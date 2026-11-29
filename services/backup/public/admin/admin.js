@@ -16,6 +16,10 @@ const DOWNLOADS = {
 let token = null;
 // A slower list answer must not paint over a newer one, or sign the operator out after they've moved on.
 let listEpoch = 0;
+let installEpoch = 0;
+// Everything that signs the operator out when the token is refused. Each is held while a code is on
+// its way to the page, so a refusal elsewhere can't clear it before it's shown.
+const SIGNS_OUT = ["sign-out", "refresh", "refresh-install", "make", "make-install"];
 
 class Refused extends Error {
   constructor(status, message) {
@@ -56,6 +60,7 @@ function signIn() {
 function signOut(reason = "") {
   token = null;
   listEpoch += 1;
+  installEpoch += 1;
   $("token").value = "";
   $("note").value = "";
   $("made").hidden = true;
@@ -68,6 +73,10 @@ function signOut(reason = "") {
   $("install-made-for").textContent = "";
   $("install-message").value = "";
   say($("install-error"), "");
+  $("install-codes").querySelector("tbody").replaceChildren();
+  $("install-codes").hidden = true;
+  $("install-none").hidden = true;
+  say($("install-list-error"), "");
   $("invites").querySelector("tbody").replaceChildren();
   $("invites").hidden = true;
   $("none").hidden = true;
@@ -138,6 +147,57 @@ async function refresh({ keepCode = false } = {}) {
     }
     if (!refusedBecauseOfToken(error)) say($("list-error"), error.message);
   }
+}
+
+function renderInstallCodes({ installCodes }) {
+  const rows = $("install-codes").querySelector("tbody");
+  rows.replaceChildren(...installCodes.map((made) => {
+    const row = document.createElement("tr");
+    const who = document.createElement("td");
+    who.textContent = made.note || "—";
+    if (!made.note) who.className = "muted";
+    const when = document.createElement("td");
+    when.textContent = date.format(new Date(made.createdAt));
+    const code = document.createElement("td");
+    const text = document.createElement("code");
+    text.className = "listed-code";
+    text.textContent = made.code;
+    code.append(text);
+    const action = document.createElement("td");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary small";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", `Copy the code for ${made.note || "this row"}`);
+    button.addEventListener("click", () => copy(button, made.code, () => getSelection().selectAllChildren(text)));
+    action.append(button);
+    row.append(who, when, code, action);
+    return row;
+  }));
+  $("install-codes").hidden = installCodes.length === 0;
+  $("install-none").hidden = installCodes.length > 0;
+}
+
+/** Fetches the install codes and paints them, unless a newer fetch or a sign-out has since taken over. */
+async function refreshInstallCodes({ keepCode = false } = {}) {
+  const epoch = ++installEpoch;
+  say($("install-list-error"), "");
+  try {
+    const answer = await call("/api/operator/install-codes");
+    if (epoch === installEpoch) renderInstallCodes(answer);
+  } catch (error) {
+    if (epoch !== installEpoch) return;
+    if (keepCode && error.status === 401) {
+      say($("install-list-error"), "That operator token doesn’t work any more. Copy the code, then enter it again.");
+      return;
+    }
+    if (!refusedBecauseOfToken(error)) say($("install-list-error"), error.message);
+  }
+}
+
+/** Holds, or lets go of, everything that could sign the operator out. */
+function holdSignOuts(held) {
+  for (const id of SIGNS_OUT) $(id).disabled = held;
 }
 
 /** What to send whoever the invite is for, in words they can act on. */
@@ -216,6 +276,7 @@ $("token-form").addEventListener("submit", async (event) => {
       return;
     }
     signIn();
+    void refreshInstallCodes();
   } catch (error) {
     token = null;
     say($("token-error"), error.status === 401 ? "That isn’t the operator token." : error.message);
@@ -226,14 +287,10 @@ $("token-form").addEventListener("submit", async (event) => {
 
 $("invite-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = $("make");
-  button.disabled = true;
   // Forget is disabled until the code is on screen. Otherwise it can land during this request
   // and clear the only copy of a code the service has already given out. So is anything else that
   // signs out when it is refused, which would clear it the same way.
-  $("sign-out").disabled = true;
-  $("refresh").disabled = true;
-  $("make-install").disabled = true;
+  holdSignOuts(true);
   say($("invite-error"), "");
   try {
     const invite = await call("/api/operator/invites", {
@@ -246,34 +303,25 @@ $("invite-form").addEventListener("submit", async (event) => {
   } catch (error) {
     if (!refusedBecauseOfToken(error)) say($("invite-error"), error.message);
   } finally {
-    button.disabled = false;
-    $("sign-out").disabled = false;
-    $("refresh").disabled = false;
-    $("make-install").disabled = false;
+    holdSignOuts(false);
   }
 });
 
 $("install-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = $("make-install");
-  button.disabled = true;
-  // As with invites: nothing may clear the page while the only copy of a code is on its way to it.
-  $("sign-out").disabled = true;
-  $("refresh").disabled = true;
-  $("make").disabled = true;
+  // As with invites: nothing may clear the page while a new code is on its way to it.
+  holdSignOuts(true);
   say($("install-error"), "");
   const note = $("install-note").value.trim();
   try {
-    const { code } = await call("/api/operator/install-codes", { method: "POST", body: {} });
-    showInstallMade(code, note);
+    const made = await call("/api/operator/install-codes", { method: "POST", body: { note: note || null } });
+    showInstallMade(made.code, made.note);
     $("install-note").value = "";
+    await refreshInstallCodes({ keepCode: true });
   } catch (error) {
     if (!refusedBecauseOfToken(error)) say($("install-error"), error.message);
   } finally {
-    button.disabled = false;
-    $("sign-out").disabled = false;
-    $("refresh").disabled = false;
-    $("make").disabled = false;
+    holdSignOuts(false);
   }
 });
 
@@ -286,4 +334,5 @@ $("copy-code").addEventListener("click", (event) =>
 $("copy-message").addEventListener("click", (event) =>
   copy(event.currentTarget, $("message").value, () => $("message").select()));
 $("refresh").addEventListener("click", () => void refresh());
+$("refresh-install").addEventListener("click", () => void refreshInstallCodes());
 $("sign-out").addEventListener("click", () => signOut());

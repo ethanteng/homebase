@@ -4,7 +4,7 @@
 import { authenticateHost } from "./hosts.mjs";
 import { body, carries, json, needDatabase, needIdrive, ServiceError } from "./http.mjs";
 import { createInvite, listInvites, redeemInvite } from "./invites.mjs";
-import { newInstallCode } from "./install-codes.mjs";
+import { createInstallCode, listInstallCodes } from "./install-codes.mjs";
 import { abandonRecovery, confirmRecovery, issueRecovery, recoverHost, removeRevokedKeys } from "./recovery.mjs";
 import { advanceSetup, BUDGET, describe, issueHostKey, timeForKey } from "./setup.mjs";
 
@@ -27,18 +27,28 @@ export async function createInviteRoute(request, { db, env, now }) {
   return json(201, await createInvite(needDatabase(db), { note, days, now }));
 }
 
-/**
- * POST /api/operator/install-codes: a new install code for the Mac app (lib/install-codes.mjs). It's
- * in this answer and nowhere else.
- */
-export async function createInstallCodeRoute(request, { env }) {
-  operatorOnly(request, env);
+function installCodeSecret(env) {
   const secret = typeof env.INSTALL_CODE_SECRET === "string" ? env.INSTALL_CODE_SECRET.trim() : "";
   if (!secret) {
     throw new ServiceError(503, "no_install_code_secret",
       "INSTALL_CODE_SECRET isn't set on the uncloud-backup project. Set it to the landing project's Production value, then redeploy.");
   }
-  return json(201, { code: newInstallCode(secret) });
+  return secret;
+}
+
+/** POST /api/operator/install-codes { note? }: a new install code for the Mac app (lib/install-codes.mjs). */
+export async function createInstallCodeRoute(request, { db, env, now }) {
+  operatorOnly(request, env);
+  const secret = installCodeSecret(env);
+  const { note = null } = await body(request);
+  return json(201, await createInstallCode(needDatabase(db), { secret, note, now }));
+}
+
+/** GET /api/operator/install-codes: every install code the operator has made, newest first. */
+export async function listInstallCodesRoute(request, { db, env }) {
+  operatorOnly(request, env);
+  const secret = installCodeSecret(env);
+  return json(200, { installCodes: await listInstallCodes(needDatabase(db), secret) });
 }
 
 /**

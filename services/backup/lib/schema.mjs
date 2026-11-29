@@ -96,6 +96,20 @@ export const migrations = [
       alter table hosts add column if not exists provisional_until timestamptz;
     `,
   },
+  {
+    name: "005_install_codes",
+    sql: `
+      -- Install codes for the Mac app that the operator made by hand (lib/install-codes.mjs), so
+      -- the operator page can list them. Only each code's id is kept: the code is the id and a tag
+      -- that only INSTALL_CODE_SECRET makes, so this table alone opens nothing.
+      create table install_codes (
+        id uuid primary key default gen_random_uuid(),
+        code_id text not null unique,
+        note text,
+        created_at timestamptz not null default now()
+      );
+    `,
+  },
 ];
 
 // Any number will do, as long as nothing else in the database takes the same advisory lock.

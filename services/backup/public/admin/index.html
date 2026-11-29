@@ -46,13 +46,30 @@
         <div id="install-made" class="made" hidden>
           <p class="made-label">Install code <span id="install-made-for"></span></p>
           <p class="code"><code id="install-code"></code></p>
-          <p class="warning">The code isn’t kept anywhere. Copy it now.</p>
+          <p class="made-label">It’s also in the list below, with who it’s for.</p>
           <div class="actions">
             <button type="button" id="copy-install-code">Copy code</button>
             <button type="button" id="copy-install-message" class="secondary">Copy message to send</button>
           </div>
           <label for="install-message">Message</label>
           <textarea id="install-message" rows="13" readonly></textarea>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="list-head">
+          <h2>Install codes so far</h2>
+          <button type="button" id="refresh-install" class="secondary small">Refresh</button>
+        </div>
+        <p id="install-list-error" class="error" role="alert" hidden></p>
+        <p id="install-none" class="muted" hidden>No install codes made here yet. Codes emailed with purchases aren’t listed.</p>
+        <div class="table-scroll">
+          <table id="install-codes" hidden>
+            <thead>
+              <tr><th scope="col">For</th><th scope="col">Made</th><th scope="col">Code</th><th scope="col"><span class="visually-hidden">Copy</span></th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
         </div>
       </section>
 
