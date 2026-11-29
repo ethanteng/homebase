@@ -6,7 +6,7 @@
 // What Uncloud costs is STRIPE_PRICE_ID, a Price in the Stripe dashboard; nothing here names an
 // amount, so keep that Price and the price the pages show the same. Stripe asks for the buyer's
 // email. When the payment goes through, Stripe tells api/stripe-webhook.js, which emails the
-// download links. Every session is marked `metadata.product = PRODUCT`, and that function sends
+// download links and install code. Every session is marked `metadata.product = PRODUCT`, and that function sends
 // links only for sessions with the mark, so nothing else sold on the same Stripe account gets them.
 //
 // It answers a GET so the button stays a plain link: it works without JavaScript, and
@@ -67,7 +67,7 @@ function sessionParameters(price, origin) {
   form.set("metadata[product]", PRODUCT);
   form.set("payment_intent_data[description]", "Uncloud Home");
   form.set("payment_intent_data[metadata][product]", PRODUCT);
-  form.set("custom_text[submit][message]", "We’ll email the download link for the Mac app to this address.");
+  form.set("custom_text[submit][message]", "We’ll email the download link for the Mac app, and your install code, to this address.");
   return form;
 }
 

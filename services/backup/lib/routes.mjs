@@ -4,6 +4,7 @@
 import { authenticateHost } from "./hosts.mjs";
 import { body, carries, json, needDatabase, needIdrive, ServiceError } from "./http.mjs";
 import { createInvite, listInvites, redeemInvite } from "./invites.mjs";
+import { newInstallCode } from "./install-codes.mjs";
 import { abandonRecovery, confirmRecovery, issueRecovery, recoverHost, removeRevokedKeys } from "./recovery.mjs";
 import { advanceSetup, BUDGET, describe, issueHostKey, timeForKey } from "./setup.mjs";
 
@@ -24,6 +25,20 @@ export async function createInviteRoute(request, { db, env, now }) {
   operatorOnly(request, env);
   const { note = null, days = 30 } = await body(request);
   return json(201, await createInvite(needDatabase(db), { note, days, now }));
+}
+
+/**
+ * POST /api/operator/install-codes: a new install code for the Mac app (lib/install-codes.mjs). It's
+ * in this answer and nowhere else.
+ */
+export async function createInstallCodeRoute(request, { env }) {
+  operatorOnly(request, env);
+  const secret = typeof env.INSTALL_CODE_SECRET === "string" ? env.INSTALL_CODE_SECRET.trim() : "";
+  if (!secret) {
+    throw new ServiceError(503, "no_install_code_secret",
+      "INSTALL_CODE_SECRET isn't set on the uncloud-backup project. Set it to the landing project's Production value, then redeploy.");
+  }
+  return json(201, { code: newInstallCode(secret) });
 }
 
 /**

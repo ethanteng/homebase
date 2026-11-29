@@ -21,10 +21,16 @@ nightly checks come next.
   30 }` makes one and answers with its code, which isn't kept anywhere, only its hash; `GET` lists
   every invite and what became of it. Both need `Authorization: Bearer <OPERATOR_TOKEN>`, and with
   no operator token set nobody gets in.
-- `public/admin/`: the operator's invites page, at `/admin` (backup.uncloud.life/admin). Type in the
-  operator token, then make an invite, with a note of who it's for and how many days it lasts, and
-  get its code and a message to send with it; below is every invite and what became of it. It's
-  the same `api/operator/invites.js` underneath. The token is kept in the page only while it's
+- `api/operator/install-codes.js`: `POST`, for the operator, makes an install code for the Mac app
+  (`lib/install-codes.mjs`): what it asks for before it sets up a new Uncloud computer. Every
+  purchase is emailed one by the landing project; this is for anybody else. Nothing is kept: the
+  code is checked by www.uncloud.life (`api/install-code.js` in the landing project) with the
+  `INSTALL_CODE_SECRET` both projects share.
+- `public/admin/`: the operator's page, at `/admin` (backup.uncloud.life/admin). Type in the
+  operator token, then make an install code, with a note of who it's for, and get the code and a
+  message to send with it, with the download links. Below that, make a backup invite, with a note
+  and how many days it lasts, and get its code and a message to send; below is every invite and
+  what became of it. It's `api/operator/install-codes.js` and `api/operator/invites.js` underneath. The token is kept in the page only while it's
   open, and the page may load nothing but its own files nor be framed (`headers` in `vercel.json`).
 - `api/hosts.js`: a host joining. `POST { "invite": "K7QM-3XPD-9TWA-HF2R", "name": "Mac mini" }`
   uses the invite once, makes the household and the host, and answers with the host's credential,
@@ -85,6 +91,11 @@ in the Vercel dashboard under the **uncloud-backup** project:
    for example from `openssl rand -base64 32`. It's what lets you make and list invites, at
    `/admin` or with the API, and it's never sent to a host. Nothing slows somebody guessing at it,
    so it has to be too long to guess: never a password somebody would type from memory.
+5. **The install code secret.** Add `INSTALL_CODE_SECRET`, marked **Sensitive**, for Production, set
+   to the same value as `INSTALL_CODE_SECRET` on the landing project's Production. It's what makes
+   the operator page's install codes ones the Mac app accepts; with a different value, they're
+   turned down. Without it, the operator page says so when you make one. It isn't part of
+   `/api/health`: backups don't need it.
 
 Then redeploy, and `/api/health` on the production address should say `"ready": true`.
 

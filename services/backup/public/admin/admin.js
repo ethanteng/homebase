@@ -1,11 +1,17 @@
-// The operator's page for making invites to Uncloud Backup. It talks only to this service, with the
-// operator token typed into it, which it keeps in this page while it's open and nowhere else: not
-// in storage, not in the address. Everything it shows is set as text, never as markup.
+// The operator's page: install codes for the Mac app, and invites to Uncloud Backup. It talks only
+// to this service, with the operator token typed into it, which it keeps in this page while it's
+// open and nowhere else: not in storage, not in the address. Everything it shows is set as text,
+// never as markup.
 
 const $ = (id) => document.getElementById(id);
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 // For the message another household gets, who may not share the operator's day: an hour and a zone.
 const expiry = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+// The Mac app, as the purchase email links it (api/stripe-webhook.js in the landing project).
+const DOWNLOADS = {
+  arm64: "https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-arm64.dmg",
+  x64: "https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-x64.dmg",
+};
 
 let token = null;
 // A slower list answer must not paint over a newer one, or sign the operator out after they've moved on.
@@ -43,7 +49,7 @@ function say(element, text) {
 function signIn() {
   $("sign-in").hidden = true;
   $("signed-in").hidden = false;
-  $("note").focus();
+  $("install-note").focus();
 }
 
 /** Back to asking for the token, saying why when there's a reason. */
@@ -56,6 +62,12 @@ function signOut(reason = "") {
   $("code").textContent = "";
   $("made-for").textContent = "";
   $("message").value = "";
+  $("install-note").value = "";
+  $("install-made").hidden = true;
+  $("install-code").textContent = "";
+  $("install-made-for").textContent = "";
+  $("install-message").value = "";
+  say($("install-error"), "");
   $("invites").querySelector("tbody").replaceChildren();
   $("invites").hidden = true;
   $("none").hidden = true;
@@ -141,6 +153,29 @@ function message(invite) {
   ].join("\n");
 }
 
+/** What to send whoever an install code is for: where to get the app, and where the code goes. */
+function installMessage(code) {
+  return [
+    `Here’s your install code for Uncloud: ${code}`,
+    "",
+    "Download Uncloud for your Mac:",
+    `Apple silicon (M1 and later): ${DOWNLOADS.arm64}`,
+    `Intel Macs: ${DOWNLOADS.x64}`,
+    "",
+    "Open the download, drag Uncloud onto the Applications folder, then open it from there. Choose Store everyone’s files here, and enter the code when Uncloud asks for it. The setup guide walks you through the rest: https://www.uncloud.life/help#set-up",
+    "",
+    "Keep this message. The code works again if you set Uncloud up again.",
+  ].join("\n");
+}
+
+function showInstallMade(code, note) {
+  $("install-code").textContent = code;
+  $("install-made-for").textContent = note ? `for ${note}` : "";
+  $("install-message").value = installMessage(code);
+  $("install-made").hidden = false;
+  $("copy-install-code").focus();
+}
+
 function showMade(invite) {
   $("code").textContent = invite.code;
   $("made-for").textContent = invite.note ? `for ${invite.note}` : "";
@@ -215,6 +250,30 @@ $("invite-form").addEventListener("submit", async (event) => {
   }
 });
 
+$("install-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("make-install");
+  button.disabled = true;
+  // As with invites: nothing may clear the page while the only copy of a code is on its way to it.
+  $("sign-out").disabled = true;
+  say($("install-error"), "");
+  const note = $("install-note").value.trim();
+  try {
+    const { code } = await call("/api/operator/install-codes", { method: "POST", body: {} });
+    showInstallMade(code, note);
+    $("install-note").value = "";
+  } catch (error) {
+    if (!refusedBecauseOfToken(error)) say($("install-error"), error.message);
+  } finally {
+    button.disabled = false;
+    $("sign-out").disabled = false;
+  }
+});
+
+$("copy-install-code").addEventListener("click", (event) =>
+  copy(event.currentTarget, $("install-code").textContent, () => getSelection().selectAllChildren($("install-code"))));
+$("copy-install-message").addEventListener("click", (event) =>
+  copy(event.currentTarget, $("install-message").value, () => $("install-message").select()));
 $("copy-code").addEventListener("click", (event) =>
   copy(event.currentTarget, $("code").textContent, () => getSelection().selectAllChildren($("code"))));
 $("copy-message").addEventListener("click", (event) =>

@@ -1,4 +1,4 @@
-// The operator's invites page (public/admin): it's static, so what keeps the operator token safe is
+// The operator's page (public/admin): it's static, so what keeps the operator token safe is
 // how it's served and what it may load. These read the page and vercel.json as they ship.
 
 import { test } from "node:test";
@@ -17,7 +17,7 @@ function headersFor(path) {
   return headers;
 }
 
-test("the invites page and its files can't be framed, cached or made to load anything from elsewhere", () => {
+test("the operator page and its files can't be framed, cached or made to load anything from elsewhere", () => {
   for (const path of ["/admin", "/admin/", "/admin/index.html", "/admin/admin.js", "/admin/admin.css"]) {
     const headers = headersFor(path);
     const policy = headers["content-security-policy"] ?? "";
@@ -43,5 +43,6 @@ test("the page loads only its own files, and keeps the token out of the address 
   const script = await read("public/admin/admin.js");
   assert.doesNotMatch(script, /localStorage|sessionStorage|document\.cookie|indexedDB/);
   assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML|outerHTML/, "what it shows is set as text");
-  assert.deepEqual([...new Set([...script.matchAll(/call\("([^"]+)"/g)].map((match) => match[1]))], ["/api/operator/invites"]);
+  assert.deepEqual([...new Set([...script.matchAll(/call\("([^"]+)"/g)].map((match) => match[1]))].sort(),
+    ["/api/operator/install-codes", "/api/operator/invites"]);
 });

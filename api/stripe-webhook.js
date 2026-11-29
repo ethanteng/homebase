@@ -5,20 +5,24 @@
 // api/checkout.js starts each Checkout Session marked `metadata.product = PRODUCT`. When one is
 // paid, Stripe posts `checkout.session.completed` here (or, for a payment method that settles
 // later, `checkout.session.async_payment_succeeded` once it has). This checks Stripe signed it,
-// then emails the address the buyer gave Stripe the links to the Mac app, through Mailtrap, as
+// then emails the address the buyer gave Stripe the links to the Mac app and the install code the
+// app asks for when it sets up a host (api/install-code.js), through Mailtrap, as
 // api/partner-interest.js does.
 //
 // Anything else is acknowledged and left alone: other events, sessions without the mark (anything
 // else sold on the same Stripe account), and sessions not paid yet. When the email can't be sent,
 // this answers 500 and Stripe tries again, for up to three days, so a Mailtrap outage delays the
 // email rather than losing it. Stripe can deliver an event more than once, so on rare occasions a
-// buyer may get the email twice; the links are the same, so that's harmless.
+// buyer may get the email twice; the links and the code are the same, so that's harmless. It also
+// means resending an event from the Stripe dashboard sends a buyer who lost their email the same
+// code again.
 //
 // The signature is over the exact bytes Stripe sent, so this is a Web handler (`POST(request)`):
 // that's how a Vercel function reads the body untouched.
 
 const crypto = require("node:crypto");
 const { PRODUCT } = require("./checkout.js");
+const { purchaseCode } = require("./install-code.js");
 
 // How old a signed delivery may be. Stripe's own libraries allow five minutes.
 const TOLERANCE_SECONDS = 300;
@@ -55,14 +59,18 @@ function https(value) {
 function readConfig(env) {
   const secret = text(env.STRIPE_WEBHOOK_SECRET);
   const token = text(env.MAILTRAP_TOKEN);
+  const codeSecret = text(env.INSTALL_CODE_SECRET);
   const missing = [];
   if (!secret) missing.push("STRIPE_WEBHOOK_SECRET");
   if (!token) missing.push("MAILTRAP_TOKEN");
+  // Without it the buyer would get an app that can't be set up, so nothing is sent until it's there.
+  if (!codeSecret) missing.push("INSTALL_CODE_SECRET");
   const inbox = text(env.MAILTRAP_INBOX_ID);
   return {
     missing,
     secret,
     token,
+    codeSecret,
     from: text(env.ORDER_EMAIL_FROM) || SUPPORT,
     downloads: {
       arm64: https(env.MAC_DOWNLOAD_ARM64_URL) || DOWNLOADS.arm64,
@@ -106,7 +114,7 @@ function verifiedEvent(payload, header, secret, nowMs = Date.now()) {
   }
 }
 
-/** The purchase this event completes, as `{ session, email }`, or null when it isn't one. */
+/** The purchase this event completes, as `{ session, email, live }`, or null when it isn't one. */
 function purchaseIn(event) {
   if (!FULFILLING_EVENTS.has(event.type)) return null;
   const session = event.data && event.data.object;
@@ -114,15 +122,16 @@ function purchaseIn(event) {
   if (!session.metadata || session.metadata.product !== PRODUCT) return null;
   if (!PAID.has(session.payment_status)) return null;
   const email = text(session.customer_details && session.customer_details.email) || text(session.customer_email);
-  return { session: text(session.id), email };
+  // Stripe's test mode makes codes no host accepts (api/install-code.js).
+  return { session: text(session.id), email, live: event.livemode === true };
 }
 
 const escapeHtml = (s) =>
   String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /** The email a buyer gets: subject, plain text and HTML. */
-function downloadEmail(downloads) {
-  const subject = "Your Uncloud download";
+function downloadEmail(downloads, code) {
+  const subject = "Your Uncloud download and install code";
   const textBody = [
     "Thanks for buying Uncloud.",
     "",
@@ -136,7 +145,11 @@ function downloadEmail(downloads) {
     "Open the download and drag Uncloud onto the Applications folder. The setup guide walks you through the rest; it takes about five minutes:",
     HELP_URL,
     "",
-    "Keep this email. The links always download the latest version, so you can use them again to reinstall.",
+    `Your install code: ${code}`,
+    "",
+    "Uncloud asks for it when you set up the Mac that stores everyone’s files. Your other computers don’t need it.",
+    "",
+    "Keep this email. The links always download the latest version, and the code works again if you set Uncloud up again.",
     "",
     "Questions? Just reply to this email.",
     "",
@@ -156,7 +169,12 @@ ${button(downloads.arm64, "Download for Apple silicon (M1 and later)")}
 ${button(downloads.x64, "Download for Intel Macs")}
 <p style="margin:8px 0 20px;color:#667189;font-size:14px">Not sure which you have? Open the Apple menu and choose <strong>About This Mac</strong>. It says <strong>Chip: Apple M…</strong> or <strong>Processor: Intel</strong>.</p>
 <p style="margin:0 0 16px">Open the download and drag <strong>Uncloud</strong> onto the <strong>Applications</strong> folder. The <a href="${escapeHtml(HELP_URL)}" style="color:#1a66d8">setup guide</a> walks you through the rest; it takes about five minutes.</p>
-<p style="margin:0 0 16px">Keep this email. The links always download the latest version, so you can use them again to reinstall.</p>
+<div style="margin:0 0 16px;padding:16px 18px;border-radius:10px;background:#eef4fd">
+<p style="margin:0 0 4px;color:#667189;font-size:14px">Your install code</p>
+<p style="margin:0 0 8px;font:600 22px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:1px">${escapeHtml(code)}</p>
+<p style="margin:0;font-size:14px">Uncloud asks for it when you set up the Mac that stores everyone’s files. Your other computers don’t need it.</p>
+</div>
+<p style="margin:0 0 16px">Keep this email. The links always download the latest version, and the code works again if you set Uncloud up again.</p>
 <p style="margin:0">Questions? Just reply to this email.</p>
 </div>
 </body>
@@ -165,14 +183,14 @@ ${button(downloads.x64, "Download for Intel Macs")}
   return { subject, text: textBody, html };
 }
 
-async function sendDownloadEmail(email, config, fetchImpl) {
-  const message = downloadEmail(config.downloads);
+async function sendDownloadEmail(purchase, config, fetchImpl) {
+  const message = downloadEmail(config.downloads, purchaseCode(purchase.session, config.codeSecret, purchase.live));
   const response = await fetchImpl(config.url, {
     method: "POST",
     headers: { "Api-Token": config.token, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: { email: config.from, name: "Uncloud" },
-      to: [{ email }],
+      to: [{ email: purchase.email }],
       headers: { "Reply-To": SUPPORT },
       subject: message.subject,
       text: message.text,
@@ -216,7 +234,7 @@ async function handle(request, env, fetchImpl, now) {
   }
 
   try {
-    await sendDownloadEmail(purchase.email, config, fetchImpl);
+    await sendDownloadEmail(purchase, config, fetchImpl);
   } catch (failure) {
     console.error(`Download email for session ${purchase.session} failed:`, failure.message);
     return reply(500, { error: "Couldn’t send the email." });

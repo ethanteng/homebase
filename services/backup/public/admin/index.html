@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <title>Uncloud Backup invites</title>
+  <title>Uncloud operator</title>
   <link rel="stylesheet" href="/admin/admin.css">
   <script type="module" src="/admin/admin.js"></script>
 </head>
 <body>
   <main class="page">
     <header>
-      <p class="eyebrow">Uncloud Backup</p>
-      <h1>Invites</h1>
-      <p class="lede">An invite lets one household join the offsite backup trial. Each code works once.</p>
+      <p class="eyebrow">Uncloud</p>
+      <h1>Operator</h1>
+      <p class="lede">Install codes for the Mac app, and invites to the offsite backup trial.</p>
     </header>
 
     <!-- The operator token is kept in this page only while it's open: never stored, never in the address. -->
@@ -34,7 +34,31 @@
 
     <div id="signed-in" hidden>
       <section class="panel">
-        <h2>Make an invite</h2>
+        <h2>Make an install code</h2>
+        <p class="muted">The Mac app asks for one before it sets up a new Uncloud computer. Every purchase is emailed one; make one here for anybody else. A code works every time it’s used, and can’t be taken back.</p>
+        <form id="install-form" method="post">
+          <label for="install-note">Who it’s for <span class="optional">(only you see this)</span></label>
+          <input id="install-note" name="note" maxlength="200" placeholder="Sam Taylor" autocomplete="off">
+          <button type="submit" id="make-install">Make an install code</button>
+          <p id="install-error" class="error" role="alert" hidden></p>
+        </form>
+
+        <div id="install-made" class="made" hidden>
+          <p class="made-label">Install code <span id="install-made-for"></span></p>
+          <p class="code"><code id="install-code"></code></p>
+          <p class="warning">The code isn’t kept anywhere. Copy it now.</p>
+          <div class="actions">
+            <button type="button" id="copy-install-code">Copy code</button>
+            <button type="button" id="copy-install-message" class="secondary">Copy message to send</button>
+          </div>
+          <label for="install-message">Message</label>
+          <textarea id="install-message" rows="13" readonly></textarea>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Make a backup invite</h2>
+        <p class="muted">An invite lets one household join the offsite backup trial. Each code works once.</p>
         <form id="invite-form" method="post">
           <label for="note">Who it’s for <span class="optional">(only you see this)</span></label>
           <input id="note" name="note" maxlength="200" placeholder="The Smiths" autocomplete="off">
@@ -62,7 +86,7 @@
 
       <section class="panel">
         <div class="list-head">
-          <h2>Invites so far</h2>
+          <h2>Backup invites so far</h2>
           <button type="button" id="refresh" class="secondary small">Refresh</button>
         </div>
         <p id="list-error" class="error" role="alert" hidden></p>
