@@ -229,9 +229,11 @@ $("invite-form").addEventListener("submit", async (event) => {
   const button = $("make");
   button.disabled = true;
   // Forget is disabled until the code is on screen. Otherwise it can land during this request
-  // and clear the only copy of a code the service has already given out.
+  // and clear the only copy of a code the service has already given out. So is anything else that
+  // signs out when it is refused, which would clear it the same way.
   $("sign-out").disabled = true;
   $("refresh").disabled = true;
+  $("make-install").disabled = true;
   say($("invite-error"), "");
   try {
     const invite = await call("/api/operator/invites", {
@@ -247,6 +249,7 @@ $("invite-form").addEventListener("submit", async (event) => {
     button.disabled = false;
     $("sign-out").disabled = false;
     $("refresh").disabled = false;
+    $("make-install").disabled = false;
   }
 });
 
@@ -256,6 +259,8 @@ $("install-form").addEventListener("submit", async (event) => {
   button.disabled = true;
   // As with invites: nothing may clear the page while the only copy of a code is on its way to it.
   $("sign-out").disabled = true;
+  $("refresh").disabled = true;
+  $("make").disabled = true;
   say($("install-error"), "");
   const note = $("install-note").value.trim();
   try {
@@ -267,6 +272,8 @@ $("install-form").addEventListener("submit", async (event) => {
   } finally {
     button.disabled = false;
     $("sign-out").disabled = false;
+    $("refresh").disabled = false;
+    $("make").disabled = false;
   }
 });
 
