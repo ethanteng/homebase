@@ -207,8 +207,7 @@ public sealed class HostInstallTests : IAsyncDisposable
     [Fact]
     public async Task A_host_that_ran_as_its_person_takes_its_settings_with_it()
     {
-        Directory.CreateDirectory(_hostConfig);
-        await File.WriteAllTextAsync(Path.Combine(_hostConfig, "homebase.db"), "");
+        WriteAccountDatabase();
         new DesktopSettings { Mode = DesktopMode.Host }.Save(_paths);
         _install.Installed = false;
         var controller = Controller();
@@ -253,9 +252,24 @@ public sealed class HostInstallTests : IAsyncDisposable
     {
         var controller = Controller();
         Assert.True(controller.NeedsInstallCode);
+        // Asking must not create a database, which would then look like a host that already ran.
+        Assert.False(File.Exists(Path.Combine(_hostConfig, "homebase.db")));
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => controller.BecomeHostAsync(null, CancellationToken.None));
         Assert.Contains("install code", refused.Message);
         Assert.Empty(_install.Installs);
+
+        // A file put there by hand is not a host that already ran. An empty one is a database SQLite
+        // will finish, and setup would move it in and start a new host.
+        Directory.CreateDirectory(_hostConfig);
+        await File.WriteAllTextAsync(Path.Combine(_hostConfig, "homebase.db"), "");
+        Assert.True(controller.NeedsInstallCode);
+        File.Delete(Path.Combine(_hostConfig, "homebase.db"));
+        WriteDatabase("CREATE TABLE notes (id TEXT)");
+        Assert.True(controller.NeedsInstallCode);
+        foreach (var leftover in Directory.GetFiles(_hostConfig, "homebase.db*")) File.Delete(leftover);
+        WriteDatabase("CREATE TABLE users (id TEXT)");
+        Assert.True(controller.NeedsInstallCode);
+        foreach (var leftover in Directory.GetFiles(_hostConfig, "homebase.db*")) File.Delete(leftover);
 
         Assert.False(await controller.AcceptInstallCodeAsync("ZZZZ-ZZZZ-ZZZZ-ZZZZ", CancellationToken.None));
         Assert.False(await controller.AcceptInstallCodeAsync("   ", CancellationToken.None));
@@ -306,10 +320,13 @@ public sealed class HostInstallTests : IAsyncDisposable
         _install.HasKeptHost = true;
         Assert.False(Controller().NeedsInstallCode);
         _install.HasKeptHost = false;
-        Directory.CreateDirectory(_hostConfig);
-        File.WriteAllText(Path.Combine(_hostConfig, "homebase.db"), "");
+        WriteAccountDatabase();
         Assert.False(Controller().NeedsInstallCode);
-        File.Delete(Path.Combine(_hostConfig, "homebase.db"));
+        foreach (var leftover in Directory.GetFiles(_hostConfig, "homebase.db*")) File.Delete(leftover);
+        // As the app leaves it: the journal is WAL, and a check must not need to write beside it.
+        WriteDatabase("PRAGMA journal_mode=WAL; CREATE TABLE users (id TEXT); INSERT INTO users (id) VALUES ('ada');");
+        Assert.False(Controller().NeedsInstallCode);
+        foreach (var leftover in Directory.GetFiles(_hostConfig, "homebase.db*")) File.Delete(leftover);
         Assert.True(Controller().NeedsInstallCode);
 
         // Nor does a build run from source, which sets no host up in an account of its own.
@@ -532,6 +549,20 @@ public sealed class HostInstallTests : IAsyncDisposable
         Assert.Empty(controller.PowerFindings);
         // Though setting it up as the host is told it's a laptop, to say what keeping it awake can't do.
         Assert.True(controller.Power?.HasBattery);
+    }
+
+    /// <summary>A database with an account in it, as a host that ran as this person would have.</summary>
+    private void WriteAccountDatabase() => WriteDatabase("CREATE TABLE users (id TEXT); INSERT INTO users (id) VALUES ('ada');");
+
+    private void WriteDatabase(string sql)
+    {
+        Directory.CreateDirectory(_hostConfig);
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={Path.Combine(_hostConfig, "homebase.db")};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
     }
 
     private static async Task<string> RunAsync(string program, params string[] arguments)

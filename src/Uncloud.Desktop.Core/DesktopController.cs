@@ -3,6 +3,7 @@ using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Providers;
 using Homebase.Core.Sync;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace Uncloud.Desktop;
@@ -76,8 +77,37 @@ public sealed class DesktopController(
     /// Whether becoming a host would start a new one: in a copy that sets hosts up at all, with no
     /// Uncloud already on this Mac, run as this person or turned off with everything kept.
     /// </summary>
-    private bool IsNewHost => _install.Packaged && !HasKeptHost
-        && !File.Exists(Path.Combine(_hostConfig, "homebase.db"));
+    private bool IsNewHost => _install.Packaged && !HasKeptHost && !HasAccountHere();
+
+    /// <summary>
+    /// Whether Uncloud already ran as this person: the database has an account in it. A file that is
+    /// merely present does not count. SQLite opens a zero-length file and finishes it, and setup would
+    /// move that file in and start a new host, so an empty file would skip the install code.
+    /// </summary>
+    private bool HasAccountHere()
+    {
+        var path = Path.Combine(_hostConfig, "homebase.db");
+        try
+        {
+            var info = new FileInfo(path);
+            // Shorter than a database header, including a file of no bytes at all.
+            if (!info.Exists || info.Length < 100) return false;
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT 1 FROM users LIMIT 1";
+            return command.ExecuteScalar() is not null;
+        }
+        catch (Exception failure) when (failure is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Whether becoming a host waits for an install code, the one emailed with each purchase. Only a
