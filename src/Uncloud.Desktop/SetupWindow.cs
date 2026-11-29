@@ -38,6 +38,8 @@ public sealed class SetupWindow : Window
 {
     private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#1f6fe5"));
     private static readonly TimeSpan Poll = TimeSpan.FromSeconds(2);
+    private const string InstallCodeHelp = "https://www.uncloud.life/help#install-code";
+    private const string Buy = "https://www.uncloud.life/buy";
 
     private readonly DesktopController _controller;
     private readonly StackPanel _body = new() { Spacing = 16, Margin = new Thickness(28) };
@@ -104,7 +106,7 @@ public sealed class SetupWindow : Window
     {
         Reset("Welcome to Uncloud", "How will you use this Mac?");
         _body.Children.Add(Choice("Store everyone’s files here",
-            "For the Mac that stays home and on", () => ShowHost()));
+            "For the Mac that stays home and on", ShowHostOrCode));
         _body.Children.Add(Choice("Connect to your Uncloud",
             "Keep a folder on this Mac in sync", ShowFind));
         if (VersionLabel is { } version)
@@ -550,6 +552,78 @@ public sealed class SetupWindow : Window
         var open = new Button { Content = "Open Uncloud Folder", Background = Accent, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Right };
         open.Click += (_, _) => { App.Open(_controller.Paths.Files); Close(); };
         _body.Children.Add(open);
+    }
+
+    /// <summary>
+    /// On to setting this Mac up as the host, by way of the install code when it would be a new one.
+    /// A copy that can't set a host up from where it is says so first: moving it means opening it
+    /// again, and the code would have to be typed again.
+    /// </summary>
+    private void ShowHostOrCode()
+    {
+        if (_controller.NeedsInstallCode && _controller.CannotSetUpPrivately is null) ShowInstallCode();
+        else ShowHost();
+    }
+
+    /// <summary>
+    /// The install code from the purchase email, checked with uncloud.life before anything else
+    /// happens, so a wrong one costs nothing but typing it again.
+    /// </summary>
+    private void ShowInstallCode()
+    {
+        Reset("Enter your install code", "It’s in the email you got when you bought Uncloud, from hello@uncloud.life.");
+        var code = new TextBox { Watermark = "Install code, such as K7QM-3XPD-9TWA-HF2R" };
+        var next = new Button { Content = "Continue", Background = Accent, Foreground = Brushes.White, IsDefault = true };
+        var back = new Button { Content = "Back" };
+        back.Click += (_, _) => ShowChoice();
+
+        void Ready()
+        {
+            next.Content = "Continue";
+            next.IsEnabled = true;
+            code.IsEnabled = true;
+        }
+
+        next.Click += async (_, _) =>
+        {
+            var typed = code.Text?.Trim() ?? "";
+            if (typed.Length == 0)
+            {
+                Problem("Enter the install code from your email.");
+                return;
+            }
+            var stop = Begin();
+            next.Content = "Checking…";
+            next.IsEnabled = false;
+            code.IsEnabled = false;
+            _problem.IsVisible = false;
+            bool right;
+            try { right = await _controller.AcceptInstallCodeAsync(typed, stop); }
+            catch (OperationCanceledException) { return; }
+            catch (InstallCodeException error)
+            {
+                if (stop.IsCancellationRequested) return;
+                Problem(error.Message);
+                Ready();
+                return;
+            }
+            // Gone on to something else while it was being checked.
+            if (stop.IsCancellationRequested) return;
+            if (right)
+            {
+                ShowHost();
+                return;
+            }
+            Problem("That isn’t an Uncloud install code. Check it against your email, then try again.");
+            Ready();
+        };
+
+        _body.Children.Add(Labelled("Install code", code));
+        _body.Children.Add(_problem);
+        _body.Children.Add(Buttons(back, next));
+        _body.Children.Add(Links(
+            ("Can’t find your code?", () => App.Open(InstallCodeHelp)),
+            ("Don’t have one? Buy Uncloud", () => App.Open(Buy))));
     }
 
     private void ShowHost(string? root = null)

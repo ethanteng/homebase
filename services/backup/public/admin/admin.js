@@ -1,15 +1,25 @@
-// The operator's page for making invites to Uncloud Backup. It talks only to this service, with the
-// operator token typed into it, which it keeps in this page while it's open and nowhere else: not
-// in storage, not in the address. Everything it shows is set as text, never as markup.
+// The operator's page: install codes for the Mac app, and invites to Uncloud Backup. It talks only
+// to this service, with the operator token typed into it, which it keeps in this page while it's
+// open and nowhere else: not in storage, not in the address. Everything it shows is set as text,
+// never as markup.
 
 const $ = (id) => document.getElementById(id);
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 // For the message another household gets, who may not share the operator's day: an hour and a zone.
 const expiry = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+// The Mac app, as the purchase email links it (api/stripe-webhook.js in the landing project).
+const DOWNLOADS = {
+  arm64: "https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-arm64.dmg",
+  x64: "https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-x64.dmg",
+};
 
 let token = null;
 // A slower list answer must not paint over a newer one, or sign the operator out after they've moved on.
 let listEpoch = 0;
+let installEpoch = 0;
+// Everything that signs the operator out when the token is refused. Each is held while a code is on
+// its way to the page, so a refusal elsewhere can't clear it before it's shown.
+const SIGNS_OUT = ["sign-out", "refresh", "refresh-install", "make", "make-install"];
 
 class Refused extends Error {
   constructor(status, message) {
@@ -43,19 +53,30 @@ function say(element, text) {
 function signIn() {
   $("sign-in").hidden = true;
   $("signed-in").hidden = false;
-  $("note").focus();
+  $("install-note").focus();
 }
 
 /** Back to asking for the token, saying why when there's a reason. */
 function signOut(reason = "") {
   token = null;
   listEpoch += 1;
+  installEpoch += 1;
   $("token").value = "";
   $("note").value = "";
   $("made").hidden = true;
   $("code").textContent = "";
   $("made-for").textContent = "";
   $("message").value = "";
+  $("install-note").value = "";
+  $("install-made").hidden = true;
+  $("install-code").textContent = "";
+  $("install-made-for").textContent = "";
+  $("install-message").value = "";
+  say($("install-error"), "");
+  $("install-codes").querySelector("tbody").replaceChildren();
+  $("install-codes").hidden = true;
+  $("install-none").hidden = true;
+  say($("install-list-error"), "");
   $("invites").querySelector("tbody").replaceChildren();
   $("invites").hidden = true;
   $("none").hidden = true;
@@ -128,6 +149,57 @@ async function refresh({ keepCode = false } = {}) {
   }
 }
 
+function renderInstallCodes({ installCodes }) {
+  const rows = $("install-codes").querySelector("tbody");
+  rows.replaceChildren(...installCodes.map((made) => {
+    const row = document.createElement("tr");
+    const who = document.createElement("td");
+    who.textContent = made.note || "—";
+    if (!made.note) who.className = "muted";
+    const when = document.createElement("td");
+    when.textContent = date.format(new Date(made.createdAt));
+    const code = document.createElement("td");
+    const text = document.createElement("code");
+    text.className = "listed-code";
+    text.textContent = made.code;
+    code.append(text);
+    const action = document.createElement("td");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary small";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", `Copy the code for ${made.note || "this row"}`);
+    button.addEventListener("click", () => copy(button, made.code, () => getSelection().selectAllChildren(text)));
+    action.append(button);
+    row.append(who, when, code, action);
+    return row;
+  }));
+  $("install-codes").hidden = installCodes.length === 0;
+  $("install-none").hidden = installCodes.length > 0;
+}
+
+/** Fetches the install codes and paints them, unless a newer fetch or a sign-out has since taken over. */
+async function refreshInstallCodes({ keepCode = false } = {}) {
+  const epoch = ++installEpoch;
+  say($("install-list-error"), "");
+  try {
+    const answer = await call("/api/operator/install-codes");
+    if (epoch === installEpoch) renderInstallCodes(answer);
+  } catch (error) {
+    if (epoch !== installEpoch) return;
+    if (keepCode && error.status === 401) {
+      say($("install-list-error"), "That operator token doesn’t work any more. Copy the code, then enter it again.");
+      return;
+    }
+    if (!refusedBecauseOfToken(error)) say($("install-list-error"), error.message);
+  }
+}
+
+/** Holds, or lets go of, everything that could sign the operator out. */
+function holdSignOuts(held) {
+  for (const id of SIGNS_OUT) $(id).disabled = held;
+}
+
 /** What to send whoever the invite is for, in words they can act on. */
 function message(invite) {
   return [
@@ -139,6 +211,29 @@ function message(invite) {
     "",
     "More in the guide: https://uncloud.life/help#offsite-backup",
   ].join("\n");
+}
+
+/** What to send whoever an install code is for: where to get the app, and where the code goes. */
+function installMessage(code) {
+  return [
+    `Here’s your install code for Uncloud: ${code}`,
+    "",
+    "Download Uncloud for your Mac:",
+    `Apple silicon (M1 and later): ${DOWNLOADS.arm64}`,
+    `Intel Macs: ${DOWNLOADS.x64}`,
+    "",
+    "Open the download, drag Uncloud onto the Applications folder, then open it from there. Choose Store everyone’s files here, and enter the code when Uncloud asks for it. The setup guide walks you through the rest: https://www.uncloud.life/help#set-up",
+    "",
+    "Keep this message. The code works again if you set Uncloud up again.",
+  ].join("\n");
+}
+
+function showInstallMade(code, note) {
+  $("install-code").textContent = code;
+  $("install-made-for").textContent = note ? `for ${note}` : "";
+  $("install-message").value = installMessage(code);
+  $("install-made").hidden = false;
+  $("copy-install-code").focus();
 }
 
 function showMade(invite) {
@@ -181,6 +276,7 @@ $("token-form").addEventListener("submit", async (event) => {
       return;
     }
     signIn();
+    void refreshInstallCodes();
   } catch (error) {
     token = null;
     say($("token-error"), error.status === 401 ? "That isn’t the operator token." : error.message);
@@ -191,12 +287,10 @@ $("token-form").addEventListener("submit", async (event) => {
 
 $("invite-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = $("make");
-  button.disabled = true;
   // Forget is disabled until the code is on screen. Otherwise it can land during this request
-  // and clear the only copy of a code the service has already given out.
-  $("sign-out").disabled = true;
-  $("refresh").disabled = true;
+  // and clear the only copy of a code the service has already given out. So is anything else that
+  // signs out when it is refused, which would clear it the same way.
+  holdSignOuts(true);
   say($("invite-error"), "");
   try {
     const invite = await call("/api/operator/invites", {
@@ -209,15 +303,36 @@ $("invite-form").addEventListener("submit", async (event) => {
   } catch (error) {
     if (!refusedBecauseOfToken(error)) say($("invite-error"), error.message);
   } finally {
-    button.disabled = false;
-    $("sign-out").disabled = false;
-    $("refresh").disabled = false;
+    holdSignOuts(false);
   }
 });
 
+$("install-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  // As with invites: nothing may clear the page while a new code is on its way to it.
+  holdSignOuts(true);
+  say($("install-error"), "");
+  const note = $("install-note").value.trim();
+  try {
+    const made = await call("/api/operator/install-codes", { method: "POST", body: { note: note || null } });
+    showInstallMade(made.code, made.note);
+    $("install-note").value = "";
+    await refreshInstallCodes({ keepCode: true });
+  } catch (error) {
+    if (!refusedBecauseOfToken(error)) say($("install-error"), error.message);
+  } finally {
+    holdSignOuts(false);
+  }
+});
+
+$("copy-install-code").addEventListener("click", (event) =>
+  copy(event.currentTarget, $("install-code").textContent, () => getSelection().selectAllChildren($("install-code"))));
+$("copy-install-message").addEventListener("click", (event) =>
+  copy(event.currentTarget, $("install-message").value, () => $("install-message").select()));
 $("copy-code").addEventListener("click", (event) =>
   copy(event.currentTarget, $("code").textContent, () => getSelection().selectAllChildren($("code"))));
 $("copy-message").addEventListener("click", (event) =>
   copy(event.currentTarget, $("message").value, () => $("message").select()));
 $("refresh").addEventListener("click", () => void refresh());
+$("refresh-install").addEventListener("click", () => void refreshInstallCodes());
 $("sign-out").addEventListener("click", () => signOut());

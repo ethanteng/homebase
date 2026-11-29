@@ -4,9 +4,11 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { POST, handle, DOWNLOADS, verifiedEvent, downloadEmail } = require("./stripe-webhook.js");
+const { isValid, purchaseCode } = require("./install-code.js");
 
 const SECRET = "whsec_test_secret";
-const CONFIGURED = { STRIPE_WEBHOOK_SECRET: SECRET, MAILTRAP_TOKEN: "token" };
+const CODE_SECRET = "install-code-secret";
+const CONFIGURED = { STRIPE_WEBHOOK_SECRET: SECRET, MAILTRAP_TOKEN: "token", INSTALL_CODE_SECRET: CODE_SECRET };
 const NOW = 1_790_000_000_000;
 const now = () => NOW;
 
@@ -21,8 +23,10 @@ function session(overrides = {}) {
   };
 }
 
-const event = (object, type = "checkout.session.completed") =>
-  JSON.stringify({ id: "evt_1", object: "event", type, livemode: false, data: { object } });
+const event = (object, type = "checkout.session.completed", livemode = false) =>
+  JSON.stringify({ id: "evt_1", object: "event", type, livemode, data: { object } });
+
+const codeIn = (body) => /([2-9A-HJ-NP-Z]{4}-){3}[2-9A-HJ-NP-Z]{4}/.exec(body)?.[0];
 
 function sign(payload, { secret = SECRET, at = NOW / 1000 } = {}) {
   const signature = crypto.createHmac("sha256", secret).update(`${at}.${payload}`).digest("hex");
@@ -66,12 +70,39 @@ test("a paid Uncloud checkout emails the buyer the download links", quiet(async 
   const sent = JSON.parse(options.body);
   assert.deepEqual(sent.to, [{ email: "buyer@example.com" }]);
   assert.deepEqual(sent.from, { email: "hello@uncloud.life", name: "Uncloud" });
-  assert.equal(sent.subject, "Your Uncloud download");
+  assert.equal(sent.subject, "Your Uncloud download and install code");
   for (const link of [DOWNLOADS.arm64, DOWNLOADS.x64]) {
     assert.ok(sent.text.includes(link), `text lacks ${link}`);
     assert.ok(sent.html.includes(`href="${link}"`), `html lacks ${link}`);
   }
   assert.match(sent.text, /help#set-up/);
+  // The same install code in both, the one this session always gets.
+  const code = codeIn(sent.text);
+  assert.equal(code, purchaseCode("cs_test_1", CODE_SECRET, false));
+  assert.equal(codeIn(sent.html), code);
+}));
+
+test("a live purchase's code sets up a host, and a test-mode purchase's never does", quiet(async () => {
+  const live = mailtrap();
+  await handle(delivery(event(session({ id: "cs_live_1" }), "checkout.session.completed", true)), CONFIGURED, live, now);
+  const liveCode = codeIn(JSON.parse(live.calls[0].options.body).text);
+  assert.ok(isValid(liveCode, CODE_SECRET));
+
+  const test = mailtrap();
+  await handle(delivery(event(session({ id: "cs_live_1" }))), CONFIGURED, test, now);
+  const testCode = codeIn(JSON.parse(test.calls[0].options.body).text);
+  assert.notEqual(testCode, liveCode);
+  assert.ok(!isValid(testCode, CODE_SECRET));
+}));
+
+test("Stripe delivering a purchase again emails the same code again", quiet(async () => {
+  const first = mailtrap();
+  const again = mailtrap();
+  const payload = event(session(), "checkout.session.completed", true);
+  await handle(delivery(payload), CONFIGURED, first, now);
+  await handle(delivery(payload), CONFIGURED, again, now);
+  const code = (calls) => codeIn(JSON.parse(calls[0].options.body).text);
+  assert.equal(code(first.calls), code(again.calls));
 }));
 
 test("a payment that settles later is emailed when it succeeds, not when checkout ends", quiet(async () => {
@@ -134,7 +165,13 @@ test("when the email can't be sent, Stripe is told to try again", quiet(async ()
 }));
 
 test("unconfigured, every delivery fails so Stripe keeps it for later", quiet(async () => {
-  for (const env of [{}, { STRIPE_WEBHOOK_SECRET: SECRET }, { MAILTRAP_TOKEN: "token" }]) {
+  for (const env of [
+    {},
+    { STRIPE_WEBHOOK_SECRET: SECRET },
+    { MAILTRAP_TOKEN: "token" },
+    // An email without a code would be a download that can't be set up.
+    { STRIPE_WEBHOOK_SECRET: SECRET, MAILTRAP_TOKEN: "token" }
+  ]) {
     const fetchImpl = mailtrap();
     const res = await handle(delivery(event(session())), env, fetchImpl, now);
     assert.equal(res.status, 500);
@@ -169,17 +206,23 @@ test("download, sender and sandbox settings are honoured, and a bad download add
   assert.ok(!sent.html.includes("javascript:"));
 }));
 
-test("the email names both Macs and how to tell them apart", () => {
-  const { text, html } = downloadEmail(DOWNLOADS);
+test("the email names both Macs and how to tell them apart, and gives the code", () => {
+  const { text, html } = downloadEmail(DOWNLOADS, "K7QM-3XPD-9TWA-HF2R");
   for (const body of [text, html]) {
     assert.match(body, /Apple silicon/);
     assert.match(body, /Intel/);
     assert.match(body, /About This Mac/);
+    assert.match(body, /K7QM-3XPD-9TWA-HF2R/);
   }
 });
 
 test("on Vercel, POST reads process.env, not the event the runtime passes as its second argument", quiet(async () => {
-  const saved = { fetch: globalThis.fetch, secret: process.env.STRIPE_WEBHOOK_SECRET, token: process.env.MAILTRAP_TOKEN };
+  const saved = {
+    fetch: globalThis.fetch,
+    secret: process.env.STRIPE_WEBHOOK_SECRET,
+    token: process.env.MAILTRAP_TOKEN,
+    code: process.env.INSTALL_CODE_SECRET
+  };
   const fetchImpl = mailtrap();
   globalThis.fetch = fetchImpl;
   Object.assign(process.env, CONFIGURED);
@@ -191,7 +234,7 @@ test("on Vercel, POST reads process.env, not the event the runtime passes as its
     assert.equal(fetchImpl.calls.length, 1);
   } finally {
     globalThis.fetch = saved.fetch;
-    for (const [name, value] of [["STRIPE_WEBHOOK_SECRET", saved.secret], ["MAILTRAP_TOKEN", saved.token]]) {
+    for (const [name, value] of [["STRIPE_WEBHOOK_SECRET", saved.secret], ["MAILTRAP_TOKEN", saved.token], ["INSTALL_CODE_SECRET", saved.code]]) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }

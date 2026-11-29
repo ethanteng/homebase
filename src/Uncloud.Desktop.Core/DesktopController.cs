@@ -3,6 +3,7 @@ using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Providers;
 using Homebase.Core.Sync;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace Uncloud.Desktop;
@@ -43,6 +44,7 @@ public sealed class DesktopController(
     private PowerState? _power;
     private bool _powerRead;
     private DateTimeOffset _powerCheckedAt = DateTimeOffset.MinValue;
+    private bool _installCodeAccepted;
 
     public DesktopSettings Settings { get; private set; } = DesktopSettings.Load(paths);
     public DesktopPaths Paths => paths;
@@ -69,8 +71,64 @@ public sealed class DesktopController(
     /// this Mac already — one run as this person, or one turned off with everything kept — whose
     /// files stay where they are.
     /// </summary>
-    public bool AsksWhereFilesGo => _install.Packaged && !HasKeptHost
-        && !File.Exists(Path.Combine(_hostConfig, "homebase.db"));
+    public bool AsksWhereFilesGo => IsNewHost;
+
+    /// <summary>
+    /// Whether becoming a host would start a new one: in a copy that sets hosts up at all, with no
+    /// Uncloud already on this Mac, run as this person or turned off with everything kept.
+    /// </summary>
+    private bool IsNewHost => _install.Packaged && !HasKeptHost && !HasAccountHere();
+
+    /// <summary>
+    /// Whether Uncloud already ran as this person: the database has an account in it. A file that is
+    /// merely present does not count. SQLite opens a zero-length file and finishes it, and setup would
+    /// move that file in and start a new host, so an empty file would skip the install code.
+    /// </summary>
+    private bool HasAccountHere()
+    {
+        var path = Path.Combine(_hostConfig, "homebase.db");
+        try
+        {
+            var info = new FileInfo(path);
+            // Shorter than a database header, including a file of no bytes at all.
+            if (!info.Exists || info.Length < 100) return false;
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT 1 FROM users LIMIT 1";
+            return command.ExecuteScalar() is not null;
+        }
+        catch (Exception failure) when (failure is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether becoming a host waits for an install code, the one emailed with each purchase. Only a
+    /// new host asks: one already here, or brought back with everything kept, was set up once
+    /// already, and the household's other computers join it rather than becoming hosts. Nor does a
+    /// build run from source. Once a code is accepted it isn't asked for again while the app is open.
+    /// </summary>
+    public bool NeedsInstallCode => IsNewHost && !_installCodeAccepted;
+
+    /// <summary>
+    /// Checks an install code with uncloud.life, and remembers a right one until the app closes. False
+    /// for a wrong code; an <see cref="InstallCodeException"/> when it couldn't be checked.
+    /// </summary>
+    public async Task<bool> AcceptInstallCodeAsync(string code, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return false;
+        var right = await new InstallCodes(http).CheckAsync(code, cancellationToken);
+        if (right) _installCodeAccepted = true;
+        _logger.LogInformation(right ? "An install code was accepted" : "An install code was turned down");
+        return right;
+    }
 
     /// <summary>Whether Uncloud's own account already keeps everybody's files here, from before it was turned off.</summary>
     public bool HasKeptHost => _install.HasKeptHost;
@@ -160,6 +218,11 @@ public sealed class DesktopController(
     {
         if (Settings.IsPaired)
             throw new InvalidOperationException("This computer already syncs with an Uncloud. Disconnect it first.");
+        // What's wrong with where this copy is comes first: moving it means opening it again, and a
+        // code typed before that would have to be typed again.
+        if (_install.Packaged && _install.CannotInstall is { } why) throw new InvalidOperationException(why);
+        if (NeedsInstallCode)
+            throw new InvalidOperationException("Enter the install code from your Uncloud purchase email first.");
         if (_install.Packaged)
         {
             await KeepPrivateAsync(root, cancellationToken, inTerminal, awake);

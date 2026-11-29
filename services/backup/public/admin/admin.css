@@ -1,4 +1,4 @@
-/* The operator's invites page, in uncloud.life's colours (landing/styles.css). */
+/* The operator’s page, in uncloud.life’s colours (landing/styles.css). */
 :root {
   color-scheme: light;
   font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -119,3 +119,6 @@ td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--soft-line); }
 .state.expired { color: var(--muted); }
 
 .foot { text-align: center; font-size: 14px; }
+
+.listed-code { font: 600 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.03em; white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

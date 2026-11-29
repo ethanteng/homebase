@@ -117,7 +117,8 @@ This part is for whoever looks after Uncloud. With the Mac app, setup takes five
 Manual setup on Linux or from Terminal takes longer.
 
 On a Mac, [get the app](#get-the-app), drag it into **Applications**, open it, and choose **Store
-everyone's files here**, then **Set Up**. Choose where everyone's files are kept: on this Mac, or on a drive.
+everyone's files here**. Enter the install code from your purchase email (a new host needs one;
+Macs that only sync don't), then click **Set Up**. Choose where everyone's files are kept: on this Mac, or on a drive.
 macOS asks for an administrator's password, once. That's what keeps everyone's files private on
 the host: Uncloud runs in an account of its own, which nobody signs in to, and everyone's files
 belong to that account (see [Who can see what](#keeping-your-files-safe)). It also means Uncloud

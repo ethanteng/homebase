@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Uncloud.Desktop;
 
@@ -16,6 +19,7 @@ public sealed class HostInstallTests : IAsyncDisposable
     private readonly DesktopPaths _paths;
     private readonly string _hostConfig;
     private readonly FakeInstall _install = new();
+    private readonly InstallCodeCheck _codes = new();
     private readonly List<DesktopController> _controllers = [];
 
     public HostInstallTests()
@@ -28,7 +32,7 @@ public sealed class HostInstallTests : IAsyncDisposable
     private DesktopController Controller(Func<Homebase.Core.PowerState?>? power = null)
     {
         var controller = new DesktopController(_paths, Path.Combine(_temporary, "no-server-here"),
-            NullLoggerFactory.Instance, new HttpClient(), _install, _hostConfig, power ?? (() => null));
+            NullLoggerFactory.Instance, new HttpClient(_codes, disposeHandler: false), _install, _hostConfig, power ?? (() => null));
         _controllers.Add(controller);
         return controller;
     }
@@ -107,10 +111,18 @@ public sealed class HostInstallTests : IAsyncDisposable
         Assert.False(File.Exists(ran));
     }
 
+    /// <summary>A controller for a new host, its install code already accepted.</summary>
+    private async Task<DesktopController> NewHostAsync()
+    {
+        var controller = Controller();
+        Assert.True(await controller.AcceptInstallCodeAsync(InstallCodeCheck.Right, CancellationToken.None));
+        return controller;
+    }
+
     [Fact]
     public async Task Each_step_can_ask_for_the_password_in_Terminal_instead()
     {
-        var controller = Controller();
+        var controller = await NewHostAsync();
         await controller.BecomeHostAsync(null, CancellationToken.None, inTerminal: true);
         Assert.True(_install.LastInTerminal);
         await controller.KeepPrivateAsync(null, CancellationToken.None);
@@ -170,7 +182,7 @@ public sealed class HostInstallTests : IAsyncDisposable
     [Fact]
     public async Task A_new_host_is_set_up_in_its_own_account_and_the_app_runs_no_server_of_its_own()
     {
-        var controller = Controller();
+        var controller = await NewHostAsync();
         Assert.True(controller.AsksWhereFilesGo);
 
         await controller.BecomeHostAsync("/Volumes/Big", CancellationToken.None);
@@ -195,8 +207,7 @@ public sealed class HostInstallTests : IAsyncDisposable
     [Fact]
     public async Task A_host_that_ran_as_its_person_takes_its_settings_with_it()
     {
-        Directory.CreateDirectory(_hostConfig);
-        await File.WriteAllTextAsync(Path.Combine(_hostConfig, "homebase.db"), "");
+        WriteAccountDatabase();
         new DesktopSettings { Mode = DesktopMode.Host }.Save(_paths);
         _install.Installed = false;
         var controller = Controller();
@@ -215,7 +226,7 @@ public sealed class HostInstallTests : IAsyncDisposable
     public async Task Not_typing_the_password_changes_nothing()
     {
         _install.Refusal = new OperationCanceledException();
-        var controller = Controller();
+        var controller = await NewHostAsync();
 
         await Assert.ThrowsAsync<OperationCanceledException>(() => controller.BecomeHostAsync(null, CancellationToken.None));
         Assert.Equal(DesktopMode.Unset, DesktopSettings.Load(_paths).Mode);
@@ -232,6 +243,103 @@ public sealed class HostInstallTests : IAsyncDisposable
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => controller.BecomeHostAsync(null, CancellationToken.None));
         Assert.Equal(_install.CannotInstall, refused.Message);
         Assert.Empty(_install.Installs);
+        // Not even the install code: once it's been moved, it's opened again, and the code with it.
+        Assert.Empty(_codes.Asked);
+    }
+
+    [Fact]
+    public async Task A_new_host_waits_for_an_install_code_and_a_wrong_one_changes_nothing()
+    {
+        var controller = Controller();
+        Assert.True(controller.NeedsInstallCode);
+        // Asking must not create a database, which would then look like a host that already ran.
+        Assert.False(File.Exists(Path.Combine(_hostConfig, "homebase.db")));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => controller.BecomeHostAsync(null, CancellationToken.None));
+        Assert.Contains("install code", refused.Message);
+        Assert.Empty(_install.Installs);
+
+        // A file put there by hand is not a host that already ran. An empty one is a database SQLite
+        // will finish, and setup would move it in and start a new host.
+        Directory.CreateDirectory(_hostConfig);
+        await File.WriteAllTextAsync(Path.Combine(_hostConfig, "homebase.db"), "");
+        Assert.True(controller.NeedsInstallCode);
+        File.Delete(Path.Combine(_hostConfig, "homebase.db"));
+        WriteDatabase("CREATE TABLE notes (id TEXT)");
+        Assert.True(controller.NeedsInstallCode);
+        foreach (var leftover in Directory.GetFiles(_hostConfig, "homebase.db*")) File.Delete(leftover);
+        WriteDatabase("CREATE TABLE users (id TEXT)");
+        Assert.True(controller.NeedsInstallCode);
+        foreach (var leftover in Directory.GetFiles(_hostConfig, "homebase.db*")) File.Delete(leftover);
+
+        Assert.False(await controller.AcceptInstallCodeAsync("ZZZZ-ZZZZ-ZZZZ-ZZZZ", CancellationToken.None));
+        Assert.False(await controller.AcceptInstallCodeAsync("   ", CancellationToken.None));
+        Assert.True(controller.NeedsInstallCode);
+        // Only what was typed goes, trimmed; a blank one isn't sent at all.
+        Assert.Equal(["ZZZZ-ZZZZ-ZZZZ-ZZZZ"], _codes.Asked);
+
+        Assert.True(await controller.AcceptInstallCodeAsync($" {InstallCodeCheck.Right.ToLowerInvariant()} ", CancellationToken.None));
+        Assert.False(controller.NeedsInstallCode);
+        await controller.BecomeHostAsync(null, CancellationToken.None);
+        Assert.Single(_install.Installs);
+        Assert.Equal(DesktopMode.Host, DesktopSettings.Load(_paths).Mode);
+
+        // Accepted for as long as the app is open, not for good.
+        _install.Installed = false;
+        new DesktopSettings().Save(_paths);
+        Assert.True(Controller().NeedsInstallCode);
+    }
+
+    [Fact]
+    public async Task A_code_that_cant_be_checked_says_so_and_isnt_taken_as_right()
+    {
+        var controller = Controller();
+        _codes.Failure = new HttpRequestException("No route to host");
+        var offline = await Assert.ThrowsAsync<InstallCodeException>(() => controller.AcceptInstallCodeAsync(InstallCodeCheck.Right, CancellationToken.None));
+        Assert.Contains("internet", offline.Message);
+
+        _codes.Failure = null;
+        _codes.Status = HttpStatusCode.ServiceUnavailable;
+        await Assert.ThrowsAsync<InstallCodeException>(() => controller.AcceptInstallCodeAsync(InstallCodeCheck.Right, CancellationToken.None));
+        _codes.Status = HttpStatusCode.OK;
+        _codes.Body = "<html>not the answer</html>";
+        await Assert.ThrowsAsync<InstallCodeException>(() => controller.AcceptInstallCodeAsync(InstallCodeCheck.Right, CancellationToken.None));
+        Assert.True(controller.NeedsInstallCode);
+
+        // The window going away mid-check stops it, rather than being reported as a problem.
+        _codes.Status = null;
+        _codes.Body = null;
+        using var closed = new CancellationTokenSource();
+        await closed.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => controller.AcceptInstallCodeAsync(InstallCodeCheck.Right, closed.Token));
+    }
+
+    [Fact]
+    public void Only_a_new_host_needs_an_install_code()
+    {
+        // One that ran as its person, or was turned off with everything kept, was set up once already.
+        _install.HasKeptHost = true;
+        Assert.False(Controller().NeedsInstallCode);
+        _install.HasKeptHost = false;
+        WriteAccountDatabase();
+        Assert.False(Controller().NeedsInstallCode);
+        foreach (var leftover in Directory.GetFiles(_hostConfig, "homebase.db*")) File.Delete(leftover);
+        // As the app leaves it: the journal is WAL, and a check must not need to write beside it.
+        WriteDatabase("PRAGMA journal_mode=WAL; CREATE TABLE users (id TEXT); INSERT INTO users (id) VALUES ('ada');");
+        Assert.False(Controller().NeedsInstallCode);
+        foreach (var leftover in Directory.GetFiles(_hostConfig, "homebase.db*")) File.Delete(leftover);
+        Assert.True(Controller().NeedsInstallCode);
+
+        // Nor does a build run from source, which sets no host up in an account of its own.
+        var fromSource = new DesktopController(_paths, Path.Combine(_temporary, "no-server-here"), NullLoggerFactory.Instance,
+            new HttpClient(_codes, disposeHandler: false), new HostInstall(Path.Combine(_temporary, "no-server-here")), _hostConfig, () => null);
+        _controllers.Add(fromSource);
+        Assert.False(fromSource.NeedsInstallCode);
+    }
+
+    [Fact]
+    public void The_app_checks_codes_with_uncloud_life_itself()
+    {
+        Assert.Equal(new Uri("https://www.uncloud.life/api/install-code"), InstallCodes.Endpoint);
     }
 
     [Fact]
@@ -286,7 +394,7 @@ public sealed class HostInstallTests : IAsyncDisposable
     [Fact]
     public async Task A_new_host_kept_awake_is_never_asked_about_it_again()
     {
-        var controller = Controller();
+        var controller = await NewHostAsync();
         Assert.True(controller.OffersToKeepAwake);
 
         await controller.BecomeHostAsync(null, CancellationToken.None, awake: true);
@@ -443,6 +551,20 @@ public sealed class HostInstallTests : IAsyncDisposable
         Assert.True(controller.Power?.HasBattery);
     }
 
+    /// <summary>A database with an account in it, as a host that ran as this person would have.</summary>
+    private void WriteAccountDatabase() => WriteDatabase("CREATE TABLE users (id TEXT); INSERT INTO users (id) VALUES ('ada');");
+
+    private void WriteDatabase(string sql)
+    {
+        Directory.CreateDirectory(_hostConfig);
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={Path.Combine(_hostConfig, "homebase.db")};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
     private static async Task<string> RunAsync(string program, params string[] arguments)
     {
         var start = new ProcessStartInfo(program) { RedirectStandardOutput = true, RedirectStandardError = true };
@@ -459,6 +581,33 @@ public sealed class HostInstallTests : IAsyncDisposable
     {
         foreach (var controller in _controllers) await controller.DisposeAsync();
         try { Directory.Delete(_temporary, true); } catch (IOException) { }
+    }
+
+    /// <summary>
+    /// uncloud.life as the app checks install codes with it: one code is right and the rest wrong,
+    /// unless it's told to fail. Anything else goes where it was sent.
+    /// </summary>
+    private sealed class InstallCodeCheck() : DelegatingHandler(new HttpClientHandler())
+    {
+        public const string Right = "K7QM-3XPD-9TWA-HF2R";
+        public List<string> Asked { get; } = [];
+        public Exception? Failure { get; set; }
+        public HttpStatusCode? Status { get; set; }
+        public string? Body { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri != InstallCodes.Endpoint) return await base.SendAsync(request, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            Assert.Equal(HttpMethod.Post, request.Method);
+            if (Failure is not null) throw Failure;
+            var code = (await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken)).GetProperty("code").GetString()!;
+            Asked.Add(code);
+            if (Body is not null) return new HttpResponseMessage(Status ?? HttpStatusCode.OK) { Content = new StringContent(Body) };
+            if (Status is { } status) return new HttpResponseMessage(status);
+            var right = string.Equals(code, Right, StringComparison.OrdinalIgnoreCase);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { valid = right }) };
+        }
     }
 
     private sealed class FakeInstall : IHostInstall
