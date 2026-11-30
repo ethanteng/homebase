@@ -4,7 +4,7 @@
 import { authenticateHost } from "./hosts.mjs";
 import { body, carries, json, needDatabase, needIdrive, ServiceError } from "./http.mjs";
 import { createInvite, listInvites, redeemInvite } from "./invites.mjs";
-import { createInstallCode, ledgerToken, listInstallCodes, recordPurchase, recordUse } from "./install-codes.mjs";
+import { createInstallCode, ledgerToken, listInstallCodes, recordPurchase, recordUse, setRevoked } from "./install-codes.mjs";
 import { abandonRecovery, confirmRecovery, issueRecovery, recoverHost, removeRevokedKeys } from "./recovery.mjs";
 import { advanceSetup, BUDGET, describe, issueHostKey, timeForKey } from "./setup.mjs";
 
@@ -54,6 +54,17 @@ export async function listInstallCodesRoute(request, { db, env }) {
   return json(200, { installCodes: await listInstallCodes(needDatabase(db), secret) });
 }
 
+/**
+ * PATCH /api/operator/install-codes { id, revoked }: revokes a code, so the Mac app is told it isn't
+ * one, or restores it. Answers with the code as the list shows it.
+ */
+export async function revokeInstallCodeRoute(request, { db, env, now }) {
+  operatorOnly(request, env);
+  const secret = installCodeSecret(env);
+  const { id, revoked } = await body(request);
+  return json(200, { installCode: await setRevoked(needDatabase(db), { secret, id, revoked, now }) });
+}
+
 /** Only the landing project, with the token made from the secret both share. */
 function landingOnly(request, env) {
   const secret = installCodeSecret(env);
@@ -71,12 +82,15 @@ export async function recordPurchaseRoute(request, { db, env, now }) {
   return json(200, { recorded: true });
 }
 
-/** POST /api/ledger/install-codes/used { code }: the Mac app accepted this code. */
+/**
+ * POST /api/ledger/install-codes/used { code }: the Mac app's code checked out. Answers whether the
+ * operator has revoked it, which www.uncloud.life then turns down; a revoked code isn't counted.
+ */
 export async function recordUseRoute(request, { db, env, now }) {
   const secret = landingOnly(request, env);
   const { code } = await body(request);
-  await recordUse(needDatabase(db), { secret, code, now });
-  return json(200, { recorded: true });
+  const { revoked } = await recordUse(needDatabase(db), { secret, code, now });
+  return json(200, { recorded: !revoked, revoked });
 }
 
 /**

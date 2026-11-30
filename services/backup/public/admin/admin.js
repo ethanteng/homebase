@@ -203,21 +203,57 @@ function renderInstallCodes({ installCodes }) {
     badge.title = FROM_DETAIL[made.source] ?? "";
     from.append(badge);
     under(from, date.format(new Date(made.createdAt)));
+    const status = redeemed(made);
+    if (made.revokedAt) {
+      row.className = "revoked";
+      under(status, `Revoked ${date.format(new Date(made.revokedAt))}`);
+      status.lastChild.classList.add("revoked-note");
+    }
     const action = document.createElement("td");
+    action.className = "row-actions";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary small";
     button.textContent = "Copy";
     button.setAttribute("aria-label", `Copy the code for ${who || "this row"}`);
     button.addEventListener("click", () => copy(button, made.code, () => getSelection().selectAllChildren(text)));
-    action.append(button);
-    row.append(code, forWhom, from, redeemed(made), action);
+    action.append(button, revokeButton(made, who));
+    row.append(code, forWhom, from, status, action);
     return row;
   }));
   const used = installCodes.filter((made) => made.firstUsedAt).length;
-  say($("install-summary"), installCodes.length ? `${installCodes.length} ${installCodes.length === 1 ? "code" : "codes"} · ${used} redeemed` : "");
+  const revoked = installCodes.filter((made) => made.revokedAt).length;
+  say($("install-summary"), installCodes.length
+    ? `${installCodes.length} ${installCodes.length === 1 ? "code" : "codes"} · ${used} redeemed${revoked ? ` · ${revoked} revoked` : ""}`
+    : "");
   $("install-codes").hidden = installCodes.length === 0;
   $("install-none").hidden = installCodes.length > 0;
+}
+
+/**
+ * Revokes a code, after asking, so the Mac app turns it down from then on; or restores one. Macs
+ * already set up with it carry on either way: the code is only asked for at setup.
+ */
+function revokeButton(made, who) {
+  const button = document.createElement("button");
+  button.type = "button";
+  const revoking = !made.revokedAt;
+  button.className = revoking ? "link danger small-text" : "link small-text";
+  button.textContent = revoking ? "Revoke" : "Restore";
+  button.setAttribute("aria-label", `${button.textContent} the code for ${who || made.code}`);
+  button.addEventListener("click", async () => {
+    if (revoking && !confirm(`Revoke ${made.code}${who ? ` (${who})` : ""}?\n\nThe Mac app will turn it down from now on. Macs already set up with it keep working. You can restore it later.`)) return;
+    button.disabled = true;
+    say($("install-list-error"), "");
+    try {
+      await call("/api/operator/install-codes", { method: "PATCH", body: { id: made.id, revoked: revoking } });
+      await refreshInstallCodes();
+    } catch (error) {
+      button.disabled = false;
+      if (!refusedBecauseOfToken(error)) say($("install-list-error"), error.message);
+    }
+  });
+  return button;
 }
 
 /** Shows one tab's panel and hides the other's. */
@@ -248,9 +284,13 @@ async function refreshInstallCodes({ keepCode = false } = {}) {
   }
 }
 
-/** Holds, or lets go of, everything that could sign the operator out. */
+/**
+ * Holds, or lets go of, everything that could sign the operator out or cover a code before it is
+ * on screen. The tabs can cover it too: an invite code is shown only once.
+ */
 function holdSignOuts(held) {
   for (const id of SIGNS_OUT) $(id).disabled = held;
+  for (const tab of document.querySelectorAll('[role="tab"]')) tab.disabled = held;
 }
 
 /** What to send whoever the invite is for, in words they can act on. */
@@ -282,6 +322,8 @@ function installMessage(code) {
 }
 
 function showInstallMade(code, note) {
+  // The other tab may have been opened while this was being made.
+  selectTab($("tab-install"));
   $("install-code").textContent = code;
   $("install-made-for").textContent = note ? `for ${note}` : "";
   $("install-message").value = installMessage(code);
@@ -290,6 +332,8 @@ function showInstallMade(code, note) {
 }
 
 function showMade(invite) {
+  // Shown only this once, so it has to be the tab on screen.
+  selectTab($("tab-invites"));
   $("code").textContent = invite.code;
   $("made-for").textContent = invite.note ? `for ${invite.note}` : "";
   $("message").value = message(invite);

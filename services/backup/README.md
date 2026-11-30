@@ -25,7 +25,8 @@ nightly checks come next.
   asks for before it sets up a new Uncloud computer. `POST` with `{ "note": "Sam Taylor" }` makes
   one, for somebody who didn't buy through the site; `GET` lists every code, newest first: those
   made here and each purchase's, with the buyer's email and Checkout Session, and when the Mac app
-  first accepted it and how many times. Both need the operator token. Only each code's id is kept
+  first accepted it and how many times. `PATCH` with `{ "id": "…", "revoked": true }` revokes a
+  code, and with `false` restores it. All need the operator token. Only each code's id is kept
   (`install_codes`): the list makes each code again from its id with `INSTALL_CODE_SECRET`, so the
   table alone opens nothing.
 - `api/ledger/install-codes.js`, `api/ledger/install-codes/used.js`: where the landing project
@@ -34,12 +35,17 @@ nightly checks come next.
   Mac app's code is accepted. Both need a token made from `INSTALL_CODE_SECRET`, so the two
   projects share nothing else, and only take live codes made with that secret. Reporting the same
   purchase again changes nothing; a code first heard of when it's used is listed as "not recorded"
-  until its purchase is reported. The landing project never waits on these to answer anybody.
+  until its purchase is reported. `used` answers `{ "revoked": true }` for a code the operator
+  revoked, which isn't counted, and www.uncloud.life then tells the Mac app it isn't a code. The
+  landing project waits at most three seconds on either, and a code it can't ask about is accepted:
+  a revoked code works while this service can't be reached.
 - `public/admin/`: the operator's page, at `/admin` (backup.uncloud.life/admin). Type in the
   operator token. Install codes and backup invites are on tabs of their own. **Install codes**:
   make one, with a note of who it's for, and get the code and a message to send with it, with the
   download links; below is every install code, with who it's for, whether it was bought or made
-  here and when, whether it has been redeemed, and a button to copy it again. **Backup invites**:
+  here and when, whether it has been redeemed, and buttons to copy it again and to revoke it (after
+  asking) or restore it. Revoking doesn't touch a Mac already set up with the code, which is only
+  asked for at setup. **Backup invites**:
   make one, with a note and how many days it lasts, and get its code and a message to send; below
   is every invite and what became of it. It's `api/operator/install-codes.js` and
   `api/operator/invites.js` underneath. The token is kept in the page only while it's

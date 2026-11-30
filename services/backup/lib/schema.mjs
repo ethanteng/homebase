@@ -125,6 +125,14 @@ export const migrations = [
       alter table install_codes add column uses integer not null default 0;
     `,
   },
+  {
+    name: "007_install_code_revoked",
+    sql: `
+      -- When the operator revoked a code: from then on the Mac app is told it isn't one, until it's
+      -- restored. Hosts already set up with it carry on; the code is only asked for at setup.
+      alter table install_codes add column revoked_at timestamptz;
+    `,
+  },
 ];
 
 // Any number will do, as long as nothing else in the database takes the same advisory lock.
