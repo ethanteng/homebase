@@ -248,9 +248,13 @@ async function refreshInstallCodes({ keepCode = false } = {}) {
   }
 }
 
-/** Holds, or lets go of, everything that could sign the operator out. */
+/**
+ * Holds, or lets go of, everything that could sign the operator out or cover a code before it is
+ * on screen. The tabs can cover it too: an invite code is shown only once.
+ */
 function holdSignOuts(held) {
   for (const id of SIGNS_OUT) $(id).disabled = held;
+  for (const tab of document.querySelectorAll('[role="tab"]')) tab.disabled = held;
 }
 
 /** What to send whoever the invite is for, in words they can act on. */
@@ -282,6 +286,8 @@ function installMessage(code) {
 }
 
 function showInstallMade(code, note) {
+  // The other tab may have been opened while this was being made.
+  selectTab($("tab-install"));
   $("install-code").textContent = code;
   $("install-made-for").textContent = note ? `for ${note}` : "";
   $("install-message").value = installMessage(code);
@@ -290,6 +296,8 @@ function showInstallMade(code, note) {
 }
 
 function showMade(invite) {
+  // Shown only this once, so it has to be the tab on screen.
+  selectTab($("tab-invites"));
   $("code").textContent = invite.code;
   $("made-for").textContent = invite.note ? `for ${invite.note}` : "";
   $("message").value = message(invite);
