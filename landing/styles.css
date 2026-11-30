@@ -462,6 +462,10 @@ h1 span {
   font-weight: 750;
 }
 
+/* The pricing card's backup add-on, under what's included. */
+.addon-line { display: flex; gap: 12px; align-items: baseline; margin: -6px 0 22px; padding: 14px 16px; border: 1px dashed #bcd2ea; border-radius: 12px; color: #3b4a5e; font-size: .92rem; line-height: 1.45; }
+.addon-line::before { content: "+"; color: var(--blue-strong); font-weight: 800; }
+.addon-line strong { color: var(--blue-strong); }
 .storage-note { color: var(--muted); font-size: .9rem; line-height: 1.6; }
 
 .video { padding-bottom: clamp(64px, 8vw, 110px); }

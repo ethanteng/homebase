@@ -9,11 +9,11 @@ const ORIGIN = "https://www.uncloud.life";
 const SRC = "U.S. prices · USD · monthly billing · checked October 2026";
 
 const A = {
-  cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, remote access, file migration and updates are included." },
-  storage: { q: "How much storage do I get?", a: "As much as your computer and connected drives can hold. Add a bigger drive when you need more room. No storage tiers or per-person charges." },
-  family: { q: "Does everyone get their own space?", a: "Yes. Each person gets their own account and private files. Unlimited household members and devices are included." },
-  platform: { q: "Does Uncloud work on Windows?", a: "Not yet. Uncloud runs on a Mac today, and Windows is coming soon. Once your Mac is set up, everyone in your household can reach their files from any web browser, including on a Windows PC or an Android phone." },
-  privacy: { q: "Where do my files live?", a: "On your own computer and drives. Each person has a private space, and files travel encrypted between your devices." },
+  cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, remote access, imports and updates are included." },
+  storage: { q: "How much storage do I get?", a: "As much as your Mac and connected drives can hold. To get more room, add a bigger drive. There are no storage tiers or per-person charges." },
+  family: { q: "Does everyone get their own space?", a: "Yes. Each person gets their own account and private files. There’s no limit on household members or devices." },
+  platform: { q: "Does Uncloud work on Windows?", a: "Not yet. Uncloud runs on a Mac with macOS 12 or later, and Windows is coming soon. Once your Mac is set up, everyone in your household can open their files from any web browser, including on a Windows PC or an Android phone." },
+  privacy: { q: "Where do my files live?", a: "On your own Mac and drives. Each person has a private space, and files are encrypted when they travel between your devices." },
 };
 
 const priceRows = (a1, a3, a5) => [
@@ -22,159 +22,153 @@ const priceRows = (a1, a3, a5) => [
   { label: "5 years", a: a5, b: "$99" },
 ];
 
+const install = { title: "Install Uncloud", body: "It runs on a Mac with macOS 12 or later. Windows is coming soon." };
+const noFee = (body) => ({ title: "No monthly fee.", body });
+const anywhere = { title: "Open files from anywhere.", body: "Use any phone, computer or browser. Each person gets their own private account." };
+
 export const PAGES = {
   "dropbox-alternative": {
     label: "Dropbox alternative",
     title: "Dropbox Alternative With No Monthly Fee | Uncloud",
-    description: "Keep your files. Lose the Dropbox bill. Uncloud uses your own computer, copies your Dropbox files and keeps them within reach. $99, paid once.",
+    description: "A Dropbox alternative that runs on your own Mac. Uncloud copies your Dropbox files and lets you open them from any device. $99, paid once.",
     eyebrow: "Dropbox alternative",
-    h1a: "Keep your files.", h1b: "Lose the Dropbox bill.",
+    h1a: "A Dropbox alternative", h1b: "with no monthly fee.",
     lede: "Cloud storage on a Mac you already own.",
-    detail: "Years of files shouldn’t keep you paying. Uncloud makes it easy to bring them home.",
+    detail: "Uncloud copies your files from Dropbox to your Mac. Everyone in your household can open their files from any device.",
     why: [
-      { title: "End the monthly storage bill.", body: "Buy Uncloud once. Use the space on your computer and drives." },
-      { title: "Move out without starting over.", body: "Connect Dropbox and copy your files. Your originals stay put." },
-      { title: "Keep the access you rely on.", body: "Reach your files anywhere. Give everyone at home their own private space." },
+      noFee("Pay $99 once. Store as much as your Mac and drives can hold."),
+      { title: "Copies your Dropbox files.", body: "Sign in to Dropbox from Uncloud and choose what to copy. Nothing in your Dropbox is changed." },
+      anywhere,
     ],
     monthly: 1999,
-    cmp: { eyebrow: "The cost of staying", heading: "The files stay. The bill doesn’t.", intro: "Dropbox Family renews monthly. Uncloud is a one-time purchase for your household, using your own storage.", caption: "Example: Dropbox Family · 2 TB", captionSub: SRC, colA: "Dropbox Family", colB: "Uncloud", align: "right", rows: priceRows("$239.88", "$719.64", "$1,199.40"), boxBig: "$1,100.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.dropbox.com/buy?_tk=plus_last_button", sourceLabel: "Dropbox pricing" },
-    sw: { eyebrow: "Switch without the project", heading: "Bring your Dropbox files home.", intro: "Set up Uncloud in 5 minutes or less. Then bring your files over.",
+    cmp: { eyebrow: "Cost", heading: "Dropbox Family vs. Uncloud over 5 years", intro: "Dropbox Family renews every month. Uncloud is a one-time purchase for your household, using your own storage.", caption: "Example: Dropbox Family · 2 TB", captionSub: SRC, colA: "Dropbox Family", colB: "Uncloud", align: "right", rows: priceRows("$239.88", "$719.64", "$1,199.40"), boxBig: "$1,100.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.dropbox.com/buy?_tk=plus_last_button", sourceLabel: "Dropbox pricing" },
+    sw: { eyebrow: "Switching", heading: "How to move from Dropbox", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
-        { title: "Install Uncloud", body: "Use a Mac you already own. Windows is coming soon." },
-        { title: "Connect Dropbox", body: "Sign in through Uncloud and choose a folder or everything." },
-        { title: "Make yourself at home", body: "Uncloud copies your files. Access them anywhere; your Dropbox originals stay put." },
+        install,
+        { title: "Connect Dropbox", body: "Sign in to Dropbox from Uncloud and choose a folder, or everything." },
+        { title: "Copy your files", body: "Uncloud copies them to your Mac. Your Dropbox files aren’t changed." },
       ] },
-    faqHeading: "Before you switch",
     faq: [
-      { q: "How do I bring my Dropbox files over?", a: "In Uncloud, choose Add files, then Connect Dropbox. Sign in and choose your files. Uncloud copies them; it never changes or deletes your Dropbox originals." },
+      { q: "How do I move my Dropbox files to Uncloud?", a: "In Uncloud, choose Add files, then Connect Dropbox. Sign in and choose your files. Uncloud copies them. It never changes or deletes anything in your Dropbox." },
       { q: "Can I disconnect Dropbox afterward?", a: "Yes. Disconnect whenever you like. Files you already copied stay in Uncloud." },
       A.family, A.storage, A.cost, A.platform,
     ],
-    close: "Keep your files. Drop the monthly bill.",
   },
   "google-drive-alternative": {
     label: "Google Drive alternative",
     title: "Google Drive Alternative With No Monthly Fee | Uncloud",
-    description: "More files shouldn’t mean a bigger Google Drive bill. Use your own computer with Uncloud: no storage tiers, access anywhere. $99, paid once.",
+    description: "A Google Drive alternative that runs on your own Mac. Import your Drive files and photos, open them from any device, and pay $99 once.",
     eyebrow: "Google Drive alternative",
-    h1a: "More room for your files.", h1b: "No bigger storage bill.",
+    h1a: "A Google Drive alternative", h1b: "with no monthly fee.",
     lede: "Cloud storage on a Mac you already own.",
-    detail: "Your files keep growing. Your monthly bill doesn’t have to. Put your own storage to work.",
+    detail: "Uncloud stores your files on your Mac instead of in Google Drive. Everyone in your household can open their files from any device.",
     why: [
-      { title: "Pay once for Uncloud.", body: "Keep using your own storage without a monthly fee." },
-      { title: "Grow with a drive.", body: "Add space to your computer instead of upgrading a cloud plan." },
-      { title: "Keep access from anywhere.", body: "Bring your Drive files home. Open them from your phone or browser." },
+      noFee("Pay $99 once instead of a monthly Google One plan."),
+      { title: "Add space with a drive.", body: "When you need more room, plug a drive into your Mac instead of upgrading a plan." },
+      anywhere,
     ],
     monthly: 999,
-    cmp: { eyebrow: "The cost of staying", heading: "More storage. Fewer renewals.", intro: "Uncloud replaces file storage. Gmail, Google Photos and Google’s AI features remain separate.", caption: "Example: Google AI Plus · 2 TB", captionSub: SRC, colA: "Google AI Plus", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://one.google.com/about/plans", sourceLabel: "Google One pricing" },
-    sw: { eyebrow: "Switch without the project", heading: "Bring your Google Drive files home.", intro: "Set up Uncloud in 5 minutes or less. Then bring your files over.",
+    cmp: { eyebrow: "Cost", heading: "Google’s 2 TB plan vs. Uncloud over 5 years", intro: "Uncloud replaces file storage. Gmail, Google Photos and Google’s AI features are separate.", caption: "Example: Google AI Plus · 2 TB", captionSub: SRC, colA: "Google AI Plus", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://one.google.com/about/plans", sourceLabel: "Google One pricing" },
+    sw: { eyebrow: "Switching", heading: "How to move from Google Drive", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
-        { title: "Install Uncloud", body: "Use a Mac you already own. Windows is coming soon." },
-        { title: "Download your Drive files", body: "Download files from Drive. Export Google Docs, Sheets and Slides, too." },
-        { title: "Add them to Uncloud", body: "Choose Add files, then This device. Your Google Drive originals stay put." },
+        install,
+        { title: "Download with Google Takeout", body: "Ask Google for a copy of your Drive and Photos. Google emails you when it’s ready." },
+        { title: "Add it to Uncloud", body: "Choose Add files, then Google, and add the download. Docs, Sheets and Slides become Word, Excel and PowerPoint files." },
       ] },
-    faqHeading: "Before you switch",
     faq: [
-      { q: "How do I bring my Google Drive files over?", a: "Download your Drive files, including exports of Google Docs, Sheets and Slides. In Uncloud, choose Add files, then This device, and select the downloaded folder." },
-      { q: "Does Uncloud replace Gmail or Google Photos?", a: "No. Uncloud stores your files. Gmail, Google Photos and other Google plan benefits are separate." },
+      { q: "How do I move my Google Drive files to Uncloud?", a: "Use Google Takeout to download your Drive and Google Photos. In Uncloud, choose Add files, then Google, and add the zip files. Photos go into a folder for each year, and Docs, Sheets and Slides become Word, Excel and PowerPoint files." },
+      { q: "Does Uncloud replace Gmail or Google Photos?", a: "No. Uncloud stores your files and can keep a copy of your photos. Gmail, the Google Photos app and other Google plan benefits are separate." },
       A.privacy, A.storage, A.cost, A.platform,
     ],
-    close: "Keep your files. Drop the monthly bill.",
   },
   "icloud-alternative": {
     label: "iCloud alternative",
     title: "iCloud Alternative With No Monthly Storage Fee | Uncloud",
-    description: "Skip another iCloud storage upgrade. Bring iCloud Drive files to your own computer with Uncloud and access them anywhere. $99, paid once.",
+    description: "An iCloud Drive alternative that runs on your own Mac. Import your iCloud Drive files and photos, open them from any device, and pay $99 once.",
     eyebrow: "iCloud Drive alternative",
-    h1a: "Your files don’t need", h1b: "another storage upgrade.",
+    h1a: "An iCloud alternative", h1b: "with no monthly fee.",
     lede: "Cloud storage on a Mac you already own.",
-    detail: "Running out of room in iCloud Drive? Bring your files home and use the space you already have.",
+    detail: "Uncloud stores your iCloud Drive files and photos on your Mac. Everyone in your household can open their files from any device.",
     why: [
-      { title: "Use space you already own.", body: "Keep files on your computer and connected drives. No storage tiers." },
-      { title: "Drop the file-storage subscription.", body: "One Uncloud purchase covers your household and devices." },
-      { title: "Reach files beyond your Mac.", body: "Open them from a phone or browser, at home or away." },
+      { title: "Uses the space you already have.", body: "Store files on your Mac and connected drives. There are no storage tiers." },
+      noFee("Pay $99 once for your whole household."),
+      { title: "Open files from anywhere.", body: "Use any phone, computer or browser, at home or away." },
     ],
     monthly: 999,
-    cmp: { eyebrow: "The cost of staying", heading: "Keep your files. Skip the upgrade.", intro: "Uncloud replaces iCloud Drive file storage. iPhone backups, iCloud Photos and Mail remain separate.", caption: "Example: iCloud+ · 2 TB", captionSub: SRC, colA: "iCloud+", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://support.apple.com/en-us/108047", sourceLabel: "iCloud+ pricing" },
-    sw: { eyebrow: "Switch without the project", heading: "Bring your iCloud Drive files home.", intro: "Set up Uncloud in 5 minutes or less. Then bring your files over.",
+    cmp: { eyebrow: "Cost", heading: "iCloud+ 2 TB vs. Uncloud over 5 years", intro: "Uncloud replaces iCloud Drive file storage. iPhone backups, iCloud Photos and Mail are separate.", caption: "Example: iCloud+ · 2 TB", captionSub: SRC, colA: "iCloud+", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://support.apple.com/en-us/108047", sourceLabel: "iCloud+ pricing" },
+    sw: { eyebrow: "Switching", heading: "How to move from iCloud", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
-        { title: "Install Uncloud", body: "Use a Mac you already own. Windows is coming soon." },
-        { title: "Download your iCloud files", body: "On a Mac, keep your iCloud Drive files downloaded. Or download them from iCloud.com." },
-        { title: "Add them to Uncloud", body: "Choose Add files, then This device. Your iCloud originals stay put." },
+        install,
+        { title: "Request your iCloud data", body: "Ask Apple for a copy of your iCloud Drive and Photos at privacy.apple.com. It can take a few days." },
+        { title: "Add it to Uncloud", body: "Choose Add files, then iCloud, and add the download. Photos go into a folder for each year." },
       ] },
-    faqHeading: "Before you switch",
     faq: [
-      { q: "How do I bring my iCloud Drive files over?", a: "Download them to the computer running Uncloud. On a Mac, turn off Optimize Mac Storage for iCloud Drive; on other computers, download from iCloud.com. Then choose Add files in Uncloud and select the folder." },
-      { q: "Does Uncloud replace iPhone backups or iCloud Photos?", a: "No. Uncloud stores files. iPhone backups, iCloud Photos and iCloud Mail remain separate." },
+      { q: "How do I move my iCloud files to Uncloud?", a: "Request a copy of your iCloud Drive and Photos at privacy.apple.com. When Apple emails you that it’s ready, download the zip files. In Uncloud, choose Add files, then iCloud, and add them all at once." },
+      { q: "Does Uncloud replace iPhone backups or iCloud Photos?", a: "No. Uncloud stores files and can keep a copy of your photos. iPhone backups, the Photos app’s syncing and iCloud Mail are separate." },
       A.family,
-      { q: "Can I open my files on my iPhone?", a: "Yes. Sign in from Safari or any browser to reach your Uncloud files at home or away." },
+      { q: "Can I open my files on my iPhone?", a: "Yes. Sign in from Safari or any browser to open your Uncloud files at home or away." },
       A.cost, A.platform,
     ],
-    close: "Your files. Your space. One less bill.",
   },
   "onedrive-alternative": {
     label: "OneDrive alternative",
     title: "OneDrive Alternative With No Monthly Fee | Uncloud",
-    description: "Use your own storage instead of renewing OneDrive. Uncloud keeps household files at home and within reach, with no storage tiers. $99, paid once.",
+    description: "A OneDrive alternative that runs on your own Mac. Copy your OneDrive files over and open them from any device. No storage tiers. $99, paid once.",
     eyebrow: "OneDrive alternative",
-    h1a: "Your files at home.", h1b: "One less subscription.",
+    h1a: "A OneDrive alternative", h1b: "with no monthly fee.",
     lede: "Cloud storage on a Mac you already own.",
-    detail: "Already have room on your computer? Put it to work instead of paying for another storage plan.",
+    detail: "Uncloud stores your files on your Mac instead of in OneDrive. Everyone in your household can open their files from any device.",
     why: [
-      { title: "Pay once, for your household.", body: "One purchase includes everyone at home. No per-person fees." },
-      { title: "Your drives set the limit.", body: "Use all the space your computer and connected drives can hold." },
-      { title: "Keep files within reach.", body: "Bring your OneDrive files home and access them from anywhere." },
+      { title: "$99 for your whole household.", body: "One purchase covers everyone. There are no per-person fees." },
+      { title: "No storage tiers.", body: "Store as much as your Mac and connected drives can hold." },
+      anywhere,
     ],
     monthly: 1299,
-    cmp: { eyebrow: "The cost of staying", heading: "Own the storage. End the renewals.", intro: "Uncloud replaces OneDrive file storage. Word, Excel, Outlook and other Microsoft 365 benefits remain separate.", caption: "Example: Microsoft 365 Family", captionSub: SRC, colA: "Microsoft 365 Family", colB: "Uncloud", align: "right", rows: priceRows("$155.88", "$467.64", "$779.40"), boxBig: "$680.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products", sourceLabel: "Microsoft 365 pricing" },
-    sw: { eyebrow: "Switch without the project", heading: "Bring your OneDrive files home.", intro: "Set up Uncloud in 5 minutes or less. Then bring your files over.",
+    cmp: { eyebrow: "Cost", heading: "Microsoft 365 Family vs. Uncloud over 5 years", intro: "Uncloud replaces OneDrive file storage. Word, Excel, Outlook and other Microsoft 365 benefits are separate.", caption: "Example: Microsoft 365 Family", captionSub: SRC, colA: "Microsoft 365 Family", colB: "Uncloud", align: "right", rows: priceRows("$155.88", "$467.64", "$779.40"), boxBig: "$680.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products", sourceLabel: "Microsoft 365 pricing" },
+    sw: { eyebrow: "Switching", heading: "How to move from OneDrive", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
-        { title: "Install Uncloud", body: "Use a Mac you already own. Windows is coming soon." },
+        install,
         { title: "Download your OneDrive files", body: "Choose Always keep on this device, or download your files from OneDrive on the web." },
-        { title: "Add them to Uncloud", body: "Choose Add files, then This device. Your OneDrive originals stay put." },
+        { title: "Add them to Uncloud", body: "Choose Add files, then This device. Your OneDrive files aren’t changed." },
       ] },
-    faqHeading: "Before you switch",
     faq: [
-      { q: "How do I bring my OneDrive files over?", a: "Set your OneDrive folder to Always keep on this device, or download your files from the web. In Uncloud, choose Add files, then This device, and select the downloaded folder." },
-      { q: "Does Uncloud replace Word, Excel or Outlook?", a: "No. Uncloud stores your files. Microsoft 365 apps and Outlook mail remain separate." },
+      { q: "How do I move my OneDrive files to Uncloud?", a: "Set your OneDrive folder to Always keep on this device, or download your files from the web. In Uncloud, choose Add files, then This device, and select the downloaded folder." },
+      { q: "Does Uncloud replace Word, Excel or Outlook?", a: "No. Uncloud stores your files. Microsoft 365 apps and Outlook mail are separate." },
       A.family, A.storage, A.cost, A.platform,
     ],
-    close: "Keep your files. Drop the monthly bill.",
   },
   "uncloud-vs-nextcloud": {
     label: "Uncloud vs. Nextcloud",
-    title: "Uncloud vs. Nextcloud: Your Cloud, Without the Server Setup",
-    description: "Files at home without a server project. Uncloud sets up in 5 minutes or less, with remote access and private household accounts. Compare with Nextcloud.",
+    title: "Uncloud vs. Nextcloud: File Storage Without Running a Server",
+    description: "Compare Uncloud and Nextcloud. Uncloud is a Mac app that sets up in about 5 minutes, with remote access and a private account for each person.",
     eyebrow: "Uncloud vs. Nextcloud",
-    h1a: "Your own cloud.", h1b: "Without the server project.",
+    h1a: "Uncloud vs. Nextcloud", h1b: "for household file storage.",
     lede: "Cloud storage on a Mac you already own.",
-    detail: "You want your files at home. Uncloud handles the complicated setup so you can get on with your day.",
+    detail: "Both keep your files on your own hardware. Uncloud is a Mac app for household file storage. Nextcloud is a server with a wider set of apps.",
     why: [
-      { title: "Set up in 5 minutes or less.", body: "Install the app, choose where files live, and let Uncloud handle the setup." },
-      { title: "Remote access is built in.", body: "Turn it on in Uncloud. Reach your files from a phone or browser." },
-      { title: "Made for everyone at home.", body: "Separate accounts and private files, with no server apps to manage." },
+      { title: "Sets up in about 5 minutes.", body: "Install the app and choose where files go. There’s no server to configure." },
+      { title: "Remote access is built in.", body: "Turn it on in Uncloud to open files from a phone or browser." },
+      { title: "An account for each person.", body: "Each person gets private files. There are no server apps to manage." },
     ],
-    cmp: { eyebrow: "Choose the right fit", heading: "Your files, without a new IT hobby.", intro: "Choose Uncloud for simple household storage. Choose Nextcloud if you want a broader workspace and control over its server setup.", caption: "Uncloud vs. self-hosted Nextcloud", captionSub: "Nextcloud also offers hosted providers", colA: "Nextcloud", colB: "Uncloud", align: "left", rows: [
+    cmp: { eyebrow: "Comparison", heading: "How they compare", intro: "Uncloud is for simple household file storage. Nextcloud is for a broader workspace, if you want to run and manage its server.", caption: "Uncloud vs. self-hosted Nextcloud", captionSub: "Nextcloud also offers hosted providers", colA: "Nextcloud", colB: "Uncloud", align: "left", rows: [
       { label: "Focus", a: "Files, office, calendars, chat and apps", b: "Your household’s files" },
-      { label: "Setup", a: "Set up a server with a guided installer", b: "Install an app; 5 minutes or less" },
+      { label: "Setup", a: "Set up a server with a guided installer", b: "Install an app; about 5 minutes" },
       { label: "Away from home", a: "Configure server access or choose a provider", b: "Turn on built-in remote access" },
-      { label: "Storage", a: "Your own drives or a hosting plan", b: "Your computer and connected drives" },
+      { label: "Storage", a: "Your own drives or a hosting plan", b: "Your Mac and connected drives" },
       { label: "Price", a: "Free software; hardware or hosting extra", b: "$99 once" },
-    ], boxBig: "5 minutes or less", boxSmall: "to set up Uncloud on a Mac", source: "https://nextcloud.com/install/", sourceLabel: "Nextcloud setup options" },
-    sw: { eyebrow: "Switch without the project", heading: "Bring your household’s files home.", intro: "Uncloud copies your files into each person’s private space.",
+    ], boxBig: "About 5 minutes", boxSmall: "to set up Uncloud on a Mac", source: "https://nextcloud.com/install/", sourceLabel: "Nextcloud setup options" },
+    sw: { eyebrow: "Switching", heading: "How to move from Nextcloud", intro: "Uncloud copies your files into each person’s private space.",
       steps: [
-        { title: "Install Uncloud", body: "Use your own Mac and choose where your files live." },
+        { title: "Install Uncloud", body: "Install it on your Mac and choose where your files go." },
         { title: "Add your Nextcloud files", body: "Choose the local folder your Nextcloud desktop app keeps on your computer." },
-        { title: "Invite your household", body: "Give each person their own account and private space." },
+        { title: "Add your household", body: "Give each person their own account and private space." },
       ] },
-    faqHeading: "Before you choose",
     faq: [
-      { q: "When is Nextcloud the better fit?", a: "When you want office documents, calendars, contacts, chat and a large app ecosystem. Its All-in-One installer simplifies self-hosting, and hosted providers can handle the server for you." },
-      { q: "Is Uncloud built on Nextcloud?", a: "No. Uncloud is its own app, focused on household file storage. It uses Syncthing for laptop sync and Tailscale for secure remote access." },
+      { q: "When is Nextcloud the better fit?", a: "When you want office documents, calendars, contacts, chat and a large set of apps. Its All-in-One installer makes running a server easier, and hosted providers can run the server for you." },
+      { q: "Is Uncloud built on Nextcloud?", a: "No. Uncloud is its own app, for household file storage. It uses Syncthing to sync laptops and Tailscale for remote access." },
       { q: "Do I need a domain name or open router ports?", a: "No. Turn on remote access in Uncloud to get a secure address for your files." },
       A.family, A.cost, A.platform,
     ],
-    close: "Your household’s files. Your time back.",
   },
 };
 
@@ -272,12 +266,12 @@ export function render(slug) {
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — cloud storage without the monthly bill. Use your own computer. Move your files over easily." />
+    <meta property="og:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${esc(p.title)}" />
     <meta name="twitter:description" content="${esc(p.description)}" />
     <meta name="twitter:image" content="${ORIGIN}/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — cloud storage without the monthly bill. Use your own computer. Move your files over easily." />
+    <meta name="twitter:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
     <link rel="canonical" href="${url}" />
     <script type="application/ld+json">
 ${indent(jsonLd(structuredData(slug, p)), 6)}
@@ -297,7 +291,7 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
           Uncloud
         </a>
         <div class="header-actions">
-          <a class="space-link" href="/hardware">Need more space?</a>
+          <a class="space-link" href="/hardware">Add storage</a>
           <a class="faq-link" href="/faq">FAQ</a>
           <a class="pricing-link" href="#pricing">Pricing</a>
           <a class="header-cta" href="#early-access">Buy now</a>
@@ -315,7 +309,7 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
             <p class="hero-description">
               <strong>${esc(p.lede)}</strong>
             </p>
-            <p class="hero-detail">${esc(p.detail)}</p>${p.monthly ? '\n            <p class="compare-setup"><span aria-hidden="true">✓</span> Set up in <strong>5 minutes or less.</strong></p>' : ""}
+            <p class="hero-detail">${esc(p.detail)}</p>${p.monthly ? '\n            <p class="compare-setup"><span aria-hidden="true">✓</span> Setup takes <strong>about 5 minutes.</strong></p>' : ""}
           </div>
 
           <!-- Ahead of the aside so a single column reaches the offer first; wider, the aside sits beside both. -->
@@ -330,7 +324,7 @@ ${indent(reserve("hero"), 14)}
 
           <aside class="why-uncloud" aria-labelledby="why-heading">
             <div class="why-heading">
-              <h2 id="why-heading">Why choose Uncloud?</h2>
+              <h2 id="why-heading">What Uncloud does</h2>
               <div class="solution-computer" aria-hidden="true">
                 <div class="solution-screen"><img src="./uncloud.png" width="64" height="64" alt="" /></div>
                 <div class="solution-base"></div>
@@ -340,7 +334,7 @@ ${indent(reserve("hero"), 14)}
 ${indent(reasons, 14)}
             </ul>
             <p class="compare-platforms">
-              <span><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac</span>
+              <span><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac · macOS 12 or later</span>
               <span class="platform-soon"><span class="platform-mark platform-pc" aria-hidden="true"></span>Windows <small>coming soon</small></span>
             </p>
           </aside>
@@ -379,14 +373,14 @@ ${indent(steps, 12)}
         <section class="video" id="video" aria-labelledby="video-heading">
           <div class="video-card">
             <div class="video-card__header">
-              <p class="eyebrow">Cloud storage without the monthly bill.</p>
-              <h2 id="video-heading">Meet Uncloud Home</h2>
+              <p class="eyebrow">Video</p>
+              <h2 id="video-heading">What Uncloud does</h2>
             </div>
             <div class="video-card__player">
-              <iframe src="/video/embed" title="Uncloud Home teaser video" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+              <iframe src="/video/embed" title="What Uncloud does" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
             </div>
             <div class="video-card__footer">
-              <p>Use your own computer. Skip the server project.</p>
+              <p>Uncloud runs on a Mac you already own.</p>
               <a href="/video" target="_blank" rel="noopener noreferrer">Watch in a new tab <span aria-hidden="true">↗</span></a>
             </div>
           </div>
@@ -394,8 +388,8 @@ ${indent(steps, 12)}
 
         <section class="pricing" id="pricing" aria-labelledby="pricing-heading">
           <div class="section-heading">
-            <p class="eyebrow">Compare with Uncloud</p>
-            <h2 id="pricing-heading">One home. One price.</h2>
+            <p class="eyebrow">Price</p>
+            <h2 id="pricing-heading">What you get for $99</h2>
           </div>
           <div class="pricing-card">
             <div class="pricing-offer">
@@ -405,15 +399,16 @@ ${indent(steps, 12)}
 ${indent(reserve("pricing"), 14)}
             </div>
             <div class="pricing-includes">
-              <h3>Included for your household</h3>
+              <h3>Included</h3>
               <ul class="included-features" role="list">
                 <li>Unlimited household members and devices</li>
-                <li>Separate accounts and files for everyone</li>
-                <li>Access your files from anywhere</li>
-                <li>File migration from Dropbox, Google Drive &amp; more</li>
-                <li>Software updates included</li>
-                <li>1 primary computer</li>
+                <li>A private account and files for each person</li>
+                <li>Open files from anywhere</li>
+                <li>Imports from Dropbox, Google Drive, iCloud and Evernote</li>
+                <li>Software updates</li>
+                <li>Runs on 1 Mac (macOS 12 or later)</li>
               </ul>
+              <p class="addon-line"><span><strong>Optional add-on:</strong> nightly offsite backup with IDrive.</span></p>
               <p class="storage-note">Use as much storage as your computer and connected drives can hold. No storage tiers.</p>
             </div>
           </div>
@@ -422,7 +417,7 @@ ${indent(reserve("pricing"), 14)}
         <section class="faq" id="faq" aria-labelledby="faq-heading">
           <div class="section-heading">
             <p class="eyebrow">Questions</p>
-            <h2 id="faq-heading">${esc(p.faqHeading)}</h2>
+            <h2 id="faq-heading">Common questions</h2>
           </div>
           <div class="faq-list">
 ${indent(faq, 12)}
@@ -431,7 +426,7 @@ ${indent(faq, 12)}
 
         <section class="join" id="join" aria-labelledby="join-heading">
           <p class="eyebrow">Get Uncloud</p>
-          <h2 id="join-heading">${esc(p.close)}</h2>
+          <h2 id="join-heading">Get Uncloud for your Mac</h2>
           <div class="join-action" id="early-access">
 ${indent(reserve("close"), 12)}
           </div>
