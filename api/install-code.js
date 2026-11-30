@@ -12,18 +12,21 @@
 //
 // The operator page lists every code and whether it has been redeemed, from the backup service's
 // database (services/backup/lib/install-codes.mjs). This project has no database, so it reports
-// there: the webhook each purchase's code, and this check each code the app accepts. A report that
-// doesn't get through is logged and the check answers all the same, so the backup service being
-// down never stops anybody setting up.
+// there: the webhook each purchase's code, and this check each code the app accepts.
+//
+// The operator can revoke a code there, and the backup service says so when this check reports it:
+// a revoked code is turned down. A report that doesn't get through is logged and the code is
+// accepted all the same, so the backup service being down never stops a buyer setting up; the cost
+// is that a revoked code works while it's down.
 //
 // A purchase's id comes from its Checkout Session, so Stripe delivering the same event twice emails
 // the same code twice, and the code for a session can be worked out again. A Checkout Session in
 // Stripe's test mode gets a code with a tag for test mode, which no check here accepts: a test
 // purchase on a Preview never makes a code that sets up a real host, whatever secret it shares.
 //
-// A code works for as many installs as its buyer makes, as the download links always have, and
-// nothing here revokes one. The check is a lock on the front door of the official app, not on its
-// source.
+// A code works for as many installs as its buyer makes, as the download links always have, until
+// it's revoked; revoking it doesn't touch a Mac already set up. The check is a lock on the front door
+// of the official app, not on its source.
 //
 // services/backup/lib/install-codes.mjs makes tags the same way. Change one, change both:
 // services/backup/test/install-codes.test.mjs checks they agree.
@@ -123,12 +126,13 @@ function https(value) {
 }
 
 /**
- * Tells the backup service about a code, for the operator's list. Whether it got there is logged, and
- * returned, but never stops what reported it: a missed purchase shows up when its code is first used.
+ * Tells the backup service about a code, for the operator's list, and answers with what it said back,
+ * or null when it couldn't be told. That's logged, but never stops what reported it: a missed
+ * purchase shows up when its code is first used.
  */
 async function report(path, payload, env, fetchImpl) {
   const secret = text(env.INSTALL_CODE_SECRET);
-  if (!secret) return false;
+  if (!secret) return null;
   const base = https(env.INSTALL_CODE_LEDGER_URL) || LEDGER;
   try {
     const response = await fetchImpl(new URL(path, base).href, {
@@ -141,10 +145,11 @@ async function report(path, payload, env, fetchImpl) {
       signal: AbortSignal.timeout(REPORT_TIMEOUT_MS)
     });
     if (!response.ok) throw new Error(`the backup service answered ${response.status}`);
-    return true;
+    const said = typeof response.json === "function" ? await response.json().catch(() => null) : null;
+    return said && typeof said === "object" ? said : {};
   } catch (failure) {
     console.error(`Couldn't record an install code (${path}):`, failure.message);
-    return false;
+    return null;
   }
 }
 
@@ -176,10 +181,11 @@ async function handle(request, env, fetchImpl) {
   }
 
   // A code that isn't even the right shape is wrong in the same way as one with the wrong tag.
-  const valid = isValid(payload.code, secret);
-  // Waited for, briefly: a function's work stops when it has answered.
-  if (valid) await report("/api/ledger/install-codes/used", { code: payload.code }, env, fetchImpl);
-  return reply(200, { valid });
+  if (!isValid(payload.code, secret)) return reply(200, { valid: false });
+  // Waited for, briefly: a function's work stops when it has answered, and the answer says whether
+  // the operator has revoked the code. Unheard from, it hasn't.
+  const said = await report("/api/ledger/install-codes/used", { code: payload.code }, env, fetchImpl);
+  return reply(200, { valid: said?.revoked !== true });
 }
 
 // Vercel calls a Web handler as handler(request, event), so the second argument is the runtime's

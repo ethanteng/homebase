@@ -21,9 +21,7 @@
 .hero-value-number small { color: #52637b; font-size: .76rem; font-weight: 400; }
 .hero-value-number s { text-decoration-thickness: 1.5px; }
 .hero-signup { margin-top: 18px; }
-.hero-signup .primary-link { width: 100%; max-width: 420px; }
 .hero-signup .reserve-offer { font-size: .9rem; }
-.homepage .primary-link { display: inline-flex; align-items: center; justify-content: center; gap: 28px; border-radius: 9px; }
 .hero-film { max-width: 1000px; margin: 48px auto 0; }
 .film-caption { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 0 2px 14px; }
 .film-caption h2 { font-size: .85rem; font-weight: 650; letter-spacing: -.02em; }
@@ -99,7 +97,6 @@
 .homepage .pricing { padding-bottom: 0; }
 .signup-close { max-width: 780px; padding: clamp(76px, 9vw, 120px) 0; margin: 0 auto; }
 .signup-close .reserve-offer { margin-top: 30px; }
-.signup-close .primary-link { padding: 0 28px; }
 .peerlist-badge { display: flex; justify-content: center; padding-bottom: 40px; }
 .peerlist-badge img { display: block; width: auto; height: 72px; }
 @media (min-width: 1100px) {

@@ -69,7 +69,7 @@ Video files live in a **public** Vercel Blob store (Storage → Create Database 
 
 ## Checkout
 
-Each call to action is a “Buy now” button linking to `/buy` (the price is shown beside it, not on it), with nothing below it. The download link is emailed after payment; the page doesn't say so. The closing sections, which show no price above the button, also carry **“Pay $99 once. No monthly storage bill.”** in bold above it; the hero and pricing card don't, since the $99 is right there. The header's button reads “Buy now” and goes to the closing section. The homepage and each acquisition page have the button in the hero, the pricing card and the closing section; `/faq` and `/hardware` have it in their closing sections.
+Each call to action is a “Buy now” button linking to `/buy` (the price is shown beside it, not on it), with nothing below it. Every one looks like the hero’s: 60px tall with 22px text, and as wide as its column, up to 420px. The download link is emailed after payment; the page doesn't say so. The closing sections, which show no price above the button, also carry **“Pay $99 once. No monthly storage bill.”** in bold above it; the hero and pricing card don't, since the $99 is right there. The header's button reads “Buy now” and goes to the closing section. The homepage and each acquisition page have the button in the hero, the pricing card and the closing section; `/faq` and `/hardware` have it in their closing sections.
 
 How a purchase goes:
 
@@ -84,7 +84,9 @@ A code is 16 characters, `K7QM-3XPD-9TWA-HF2R`: a 40-bit id and a 40-bit tag tha
 
 Every code is listed on the operator page at [backup.uncloud.life/admin](https://backup.uncloud.life/admin) ([`services/backup`](../services/backup/README.md)), with who it's for and whether it has been redeemed. This project has no database, so it reports to the backup service's: the webhook reports each live purchase's code, buyer's email and Checkout Session once the email has gone, and `/api/install-code` reports each code it accepts. Both wait at most three seconds and carry on whatever the answer, so the backup service being down never holds up an email or an install; a purchase it missed is listed, as "not recorded", when its code is first used. To make a code by hand, for a reviewer, a friend, or a buyer whose email went astray, use the same page.
 
-What it doesn't do: there's no revoking one code (rotating `INSTALL_CODE_SECRET` invalidates every code not yet used to set up a host, and hosts already set up carry on), and no limit on how many Macs one code sets up. It keeps the official app from being set up by anyone who only has the download; anyone who can build the source, or patch the app, isn't stopped by it.
+To stop a code working, for a refund say, revoke it on the operator page: `/api/install-code` asks the backup service about each code that checks out, and turns down one it says is revoked. Restoring it there makes it work again. A Mac already set up with the code carries on either way, since the code is only asked for at setup. When the backup service can't be reached, a revoked code is accepted: a buyer setting up is never stopped by it being down. Rotating `INSTALL_CODE_SECRET` stops every code at once.
+
+What it doesn't do: there's no limit on how many Macs one code sets up. It keeps the official app from being set up by anyone who only has the download; anyone who can build the source, or patch the app, isn't stopped by it.
 
 The download links in the email are the same `mac-latest` release files the help page links to; `help.test.cjs` fails if the two disagree.
 
