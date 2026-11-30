@@ -191,7 +191,6 @@
   .film-caption a { display: none; }
   .hero-film .video-card__player { border-radius: 10px; }
   .hero-film figcaption { max-width: 280px; margin: 20px auto 0; font-size: 1.1rem; }
-  .hero-film figcaption strong { display: block; }
   .story-copy h2, .homepage .section-heading h2, .homepage .savings h2, .signup-close h2 { font-size: 2.15rem; }
   .story-copy > p:not(.eyebrow), .section-intro { font-size: .94rem; }
   .homepage .setup .section-heading { text-align: center; }
