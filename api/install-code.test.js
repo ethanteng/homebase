@@ -21,7 +21,8 @@ function ledger(answer = { ok: true, status: 200 }) {
   const fetchImpl = async (url, options) => {
     calls.push({ url, options, body: JSON.parse(options.body) });
     if (answer instanceof Error) throw answer;
-    return { ok: answer.ok, status: answer.status };
+    const said = answer.said;
+    return { ok: answer.ok, status: answer.status, ...(said === undefined ? {} : { json: async () => said }) };
   };
   fetchImpl.calls = calls;
   return fetchImpl;
@@ -131,6 +132,16 @@ test("a code the app accepts is reported to the backup service, and only that", 
   await handle(check({ code: good }), { ...CONFIGURED, INSTALL_CODE_LEDGER_URL: "http://backup.example" }, plain);
   assert.equal(plain.calls[0].url, "https://backup.uncloud.life/api/ledger/install-codes/used");
 });
+
+test("a code the operator revoked is turned down; one the backup service says nothing about isn't", quiet(async () => {
+  const good = purchaseCode("cs_live_a", SECRET, true);
+  const answer = async (said) => (await handle(check({ code: good }), CONFIGURED, ledger({ ok: true, status: 200, said }))).json();
+  assert.deepEqual(await answer({ recorded: false, revoked: true }), { valid: false });
+  assert.deepEqual(await answer({ recorded: true, revoked: false }), { valid: true });
+  assert.deepEqual(await answer({ recorded: true }), { valid: true });
+  assert.deepEqual(await answer(null), { valid: true });
+  assert.deepEqual(await answer("revoked"), { valid: true });
+}));
 
 test("the backup service being down or refusing never changes the answer", quiet(async () => {
   const good = purchaseCode("cs_live_a", SECRET, true);

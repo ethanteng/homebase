@@ -156,3 +156,10 @@ td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--soft-line); }
 #install-codes td { vertical-align: top; }
 #install-codes td:nth-child(2) { overflow-wrap: anywhere; min-width: 9em; }
 #install-codes .listed-code { font-size: 13px; }
+
+/* A revoked install code: still listed, plainly no longer working. */
+#install-codes tr.revoked .listed-code { text-decoration: line-through; color: var(--muted); }
+.revoked-note { color: var(--danger); font-weight: 600; }
+.row-actions { white-space: nowrap; }
+.row-actions .link { display: block; margin: 6px auto 0; }
+button.link.danger { color: var(--danger); }
