@@ -19,8 +19,11 @@ let token = null;
 let listEpoch = 0;
 let installEpoch = 0;
 // Everything that signs the operator out when the token is refused. Each is held while a code is on
-// its way to the page, so a refusal elsewhere can't clear it before it's shown.
+// its way to the page, so a refusal elsewhere can't clear it before it's shown. Revoke and Restore
+// are made per row; holdSignOuts covers those too, and codeArriving is how one already in flight
+// knows not to sign out.
 const SIGNS_OUT = ["sign-out", "refresh", "refresh-install", "make", "make-install"];
+let codeArriving = false;
 
 class Refused extends Error {
   constructor(status, message) {
@@ -241,16 +244,26 @@ function revokeButton(made, who) {
   button.className = revoking ? "link danger small-text" : "link small-text";
   button.textContent = revoking ? "Revoke" : "Restore";
   button.setAttribute("aria-label", `${button.textContent} the code for ${who || made.code}`);
+  // Painted by the refresh that follows making a code, which is still the only copy on screen.
+  if (codeArriving) button.disabled = true;
   button.addEventListener("click", async () => {
     if (revoking && !confirm(`Revoke ${made.code}${who ? ` (${who})` : ""}?\n\nThe Mac app will turn it down from now on. Macs already set up with it keep working. You can restore it later.`)) return;
     button.disabled = true;
+    button.dataset.busy = "true";
     say($("install-list-error"), "");
     try {
       await call("/api/operator/install-codes", { method: "PATCH", body: { id: made.id, revoked: revoking } });
-      await refreshInstallCodes();
+      await refreshInstallCodes({ keepCode: codeArriving });
     } catch (error) {
-      button.disabled = false;
+      // An invite's code is shown once. Signing out here would hide it before it's copied.
+      if (codeArriving && error.status === 401) {
+        say($("install-list-error"), "That operator token doesn’t work any more. Copy the code, then enter it again.");
+        return;
+      }
       if (!refusedBecauseOfToken(error)) say($("install-list-error"), error.message);
+    } finally {
+      delete button.dataset.busy;
+      if (button.isConnected) button.disabled = codeArriving;
     }
   });
   return button;
@@ -276,7 +289,9 @@ async function refreshInstallCodes({ keepCode = false } = {}) {
     if (epoch === installEpoch) renderInstallCodes(answer);
   } catch (error) {
     if (epoch !== installEpoch) return;
-    if (keepCode && error.status === 401) {
+    // keepCode: this refresh follows making a code. codeArriving: one is on its way, and this refresh
+    // belongs to a revoke that must not clear it.
+    if ((keepCode || codeArriving) && error.status === 401) {
       say($("install-list-error"), "That operator token doesn’t work any more. Copy the code, then enter it again.");
       return;
     }
@@ -289,8 +304,12 @@ async function refreshInstallCodes({ keepCode = false } = {}) {
  * on screen. The tabs can cover it too: an invite code is shown only once.
  */
 function holdSignOuts(held) {
+  codeArriving = held;
   for (const id of SIGNS_OUT) $(id).disabled = held;
   for (const tab of document.querySelectorAll('[role="tab"]')) tab.disabled = held;
+  for (const button of document.querySelectorAll("#install-codes button.link")) {
+    button.disabled = held || button.dataset.busy === "true";
+  }
 }
 
 /** What to send whoever the invite is for, in words they can act on. */
