@@ -12,7 +12,7 @@ import { ServiceError } from "./http.mjs";
 // A code is a 40-bit id and a tag only INSTALL_CODE_SECRET can make for it, so this project needs the
 // same INSTALL_CODE_SECRET as the landing project's Production. Only each code's id is kept
 // (install_codes): the list makes each code again from its id and the secret, so the table alone opens
-// nothing. A code works for every install, and there's no taking one back.
+// nothing. A code works for every install, until the operator revokes it.
 //
 // The landing project reports here with a token made from the same secret (ledgerToken), so the two
 // share nothing else.
