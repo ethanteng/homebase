@@ -277,6 +277,9 @@ h1 span {
 
 .primary-link:disabled { opacity: .62; cursor: default; }
 
+/* Every "Buy now" button is the homepage hero's: as wide as its column, up to 420px. */
+.primary-link[data-buy] { display: inline-flex; align-items: center; justify-content: center; width: 100%; max-width: 420px; border-radius: 9px; }
+
 .setup {
   padding: clamp(64px, 8vw, 110px) 0;
   text-align: center;
@@ -430,12 +433,7 @@ h1 span {
 .regular-price strong { color: var(--blue-strong); font-weight: 700; }
 .price-promise { margin-top: 20px; font-weight: 700; }
 
-.pricing-offer .primary-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 24px;
-}
+.pricing-offer .primary-link { margin-top: 24px; }
 
 /* Above a buy button that has no price beside it: the offer, bold and a step larger, on one line wherever it fits. */
 .reserve-offer { color: var(--ink); font-size: 1.05rem; font-weight: 700; line-height: 1.5; text-wrap: pretty; }
