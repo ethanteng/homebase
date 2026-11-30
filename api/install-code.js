@@ -133,6 +133,9 @@ async function report(path, payload, env, fetchImpl) {
   try {
     const response = await fetchImpl(new URL(path, base).href, {
       method: "POST",
+      // A redirect is not the backup service recording it, and would take the code and the buyer's
+      // email with it. Failing here changes nothing else: a missed purchase shows up when it's used.
+      redirect: "error",
       headers: { Authorization: `Bearer ${ledgerToken(secret)}`, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(REPORT_TIMEOUT_MS)

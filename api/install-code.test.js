@@ -114,6 +114,7 @@ test("a code the app accepts is reported to the backup service, and only that", 
   const [{ url, options, body }] = reported.calls;
   assert.equal(url, "https://backup.uncloud.life/api/ledger/install-codes/used");
   assert.equal(options.method, "POST");
+  assert.equal(options.redirect, "error");
   assert.equal(options.headers.Authorization, `Bearer ${ledgerToken(SECRET)}`);
   assert.ok(!options.headers.Authorization.includes(SECRET));
   assert.deepEqual(body, { code: good.toLowerCase() });
