@@ -40,7 +40,7 @@ Calculation in cents:
 - First year after the purchase: 50,340 − 9,900 = 40,440 ($404.40).
 - Subsequent years: $503.40 in avoided subscription bills, assuming unchanged prices and no renewals of those subscriptions.
 
-“Save up to $500 a year in subscription costs” and the hero’s shorter “Save up to $500 a year” round down this conditional example. The detailed comparison retains the exact $503.40 annual total. These are not claims of $500 in first-year net savings or of typical household savings. All five plans must be canceled for twelve months; retaining any reduces the result. Electricity, additional drives, backup and tax are excluded from this calculation. These assumptions are retained here as the pricing source record.
+The savings heading (“Five common storage plans cost $503 a year.”) and the hero’s caption (“$99 once. Five common storage plans cost $503 a year.”) round this conditional example to the dollar. The detailed comparison retains the exact $503.40 annual total. These are not claims of first-year net savings or of typical household savings. All five plans must be canceled for twelve months; retaining any reduces the result. Electricity, additional drives, backup and tax are excluded from this calculation. These assumptions are retained here as the pricing source record.
 
 This is a spending comparison, not feature equivalence. Moving files does not replace Evernote note editing, Gmail/Outlook storage, iCloud device backups, or other bundled benefits. Cancel only plans whose other features are no longer needed. The homepage shows the subscription costs and source links without a disclaimer or first-year savings breakdown.
 

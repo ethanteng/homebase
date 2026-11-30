@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Only the public landing site sends measurement. Local/preview builds stay quiet. -->
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() { dataLayer.push(arguments); }
+      gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });
+      if (new URLSearchParams(location.search).get('measurement_debug') === '1') {
+        gtag('set', { debug_mode: true });
+      }
+      if (['uncloud.life', 'www.uncloud.life'].includes(location.hostname)) {
+        (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+        new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+        j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+        'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+        })(window,document,'script','dataLayer','GTM-KS2XST5Z');
+      }
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7fafd" />
+    <title>Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud</title>
+    <meta name="description" content="A Dropbox, Google Drive, iCloud and Evernote alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once." />
+    <meta property="og:title" content="Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud" />
+    <meta property="og:description" content="A Dropbox, Google Drive, iCloud and Evernote alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Uncloud" />
+    <meta property="og:url" content="https://www.uncloud.life/switch" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://www.uncloud.life/social-card.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud" />
+    <meta name="twitter:description" content="A Dropbox, Google Drive, iCloud and Evernote alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once." />
+    <meta name="twitter:image" content="https://www.uncloud.life/social-card.png" />
+    <meta name="twitter:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
+    <link rel="canonical" href="https://www.uncloud.life/switch" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://www.uncloud.life/switch#webpage",
+            "url": "https://www.uncloud.life/switch",
+            "name": "Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud",
+            "description": "A Dropbox, Google Drive, iCloud and Evernote alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@id": "https://www.uncloud.life/#website"
+            },
+            "about": {
+              "@id": "https://www.uncloud.life/#software"
+            },
+            "breadcrumb": {
+              "@id": "https://www.uncloud.life/switch#breadcrumb"
+            },
+            "image": "https://www.uncloud.life/social-card.png"
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://www.uncloud.life/switch#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Uncloud",
+                "item": "https://www.uncloud.life/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Switching to Uncloud",
+                "item": "https://www.uncloud.life/switch"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://www.uncloud.life/switch#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is Uncloud a good Dropbox alternative?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "If you want your household’s files on your own Mac with no monthly fee, yes. Uncloud copies your Dropbox files, gives each person a private account, and lets everyone open their files from any device. It’s made for a household’s files, not for a company’s team."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Will my Dropbox, Google, iCloud or Evernote files be changed?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Uncloud only copies them. It can read your Dropbox but can’t change or delete anything in it, and the Google, iCloud and Evernote imports use downloads you make yourself."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I check everything came over before I cancel?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. When you add a Google or iCloud download, Uncloud shows how many photos and files it holds, and whether a part is missing. For Evernote, it shows how many notes it imported. Compare the numbers with the service before you cancel."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How much space do I need?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Enough for everyone’s files. While you import from Google or iCloud, you need about twice the size of the download, because the zip files and the imported files are both on the drive until you delete the zip files."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do I need a Mac?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Uncloud runs on a Mac with macOS 12 or later, Apple silicon or Intel. Windows is coming soon. Everyone else in your household can open their files from any browser, including on Windows and Android."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do I need the backup add-on?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "You need some backup. Uncloud keeps one copy of everyone’s files, on one drive. Time Machine with a second drive protects you from a failed drive. The IDrive add-on also keeps a copy offsite, which protects you from fire, theft or a lost Mac."
+                }
+              }
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://www.uncloud.life/#website",
+            "name": "Uncloud",
+            "url": "https://www.uncloud.life/"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://www.uncloud.life/#software",
+            "name": "Uncloud Home",
+            "url": "https://www.uncloud.life/",
+            "applicationCategory": "UtilitiesApplication",
+            "applicationSubCategory": "Private cloud storage",
+            "operatingSystem": [
+              "macOS"
+            ]
+          }
+        ]
+      }
+    </script>
+    <link rel="icon" type="image/png" href="./uncloud.png" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./hero-visual.css" />
+    <link rel="stylesheet" href="./switch.css" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body class="switching">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="page">
+      <header class="site-header">
+        <a class="wordmark" href="/" aria-label="Uncloud home">
+          <img src="./uncloud.png" width="32" height="32" alt="" />
+          Uncloud
+        </a>
+        <div class="header-actions">
+          <a class="space-link" href="/hardware">Add storage</a>
+          <a class="faq-link" href="/faq">FAQ</a>
+          <a class="pricing-link" href="/#pricing">Pricing</a>
+          <a class="header-cta" href="#early-access">Buy now</a>
+        </div>
+      </header>
+
+      <main id="main">
+        <section class="move-hero" aria-labelledby="hero-heading">
+          <p class="eyebrow">Switching to Uncloud</p>
+          <h1 id="hero-heading">Moving to Uncloud <span>from other services</span></h1>
+          <p class="move-lede">How Uncloud copies your files from Dropbox, Google Drive, iCloud and Evernote to your Mac, and how the optional IDrive backup works.</p>
+          <nav class="move-jump" aria-label="On this page">
+            <a href="#dropbox"><i class="bill-mark bill-dropbox" aria-hidden="true"></i>Dropbox</a>
+            <a href="#google"><i class="bill-mark bill-drive" aria-hidden="true"></i>Google Drive</a>
+            <a href="#icloud"><i class="bill-mark bill-icloud" aria-hidden="true"></i>iCloud</a>
+            <a href="#evernote"><i class="bill-mark bill-evernote" aria-hidden="true"></i>Evernote</a>
+            <a class="move-jump-backup" href="#backup"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 8.5M12 21v-8m-3 3 3-3 3 3"/></svg>Backup</a>
+          </nav>
+          <p class="move-mac"><span class="platform-mark platform-mac" aria-hidden="true"></span>Uncloud runs on a Mac with macOS 12 or later. Windows is coming soon.</p>
+        </section>
+
+        <section class="move-service" id="dropbox" aria-labelledby="dropbox-heading">
+          <div class="move-copy">
+            <p class="eyebrow"><i class="bill-mark bill-dropbox" aria-hidden="true"></i>Dropbox</p>
+            <h2 id="dropbox-heading">Moving from Dropbox</h2>
+            <p>Connect your Dropbox to Uncloud and choose a folder, or everything. Uncloud copies it to your Mac in the background, and you can close the page while it does. It can only read your Dropbox, so nothing there is changed or deleted.</p>
+            <p>When you’re done, sign Uncloud out of Dropbox. The files you copied stay.</p>
+            <a class="move-link" href="/dropbox-alternative">Dropbox alternative: costs compared <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="move-card">
+            <h3>What arrives in Uncloud</h3>
+            <ul class="move-arrives" role="list">
+              <li><span aria-hidden="true">✓</span>A Dropbox folder in My files <small>Dropbox/</small></li>
+              <li><span aria-hidden="true">✓</span>Your folders and files, as you had them</li>
+              <li><span aria-hidden="true">✓</span>Progress shown while it copies</li>
+            </ul>
+            <p class="move-how"><b>How it’s copied</b><span>Signs in to Dropbox</span><span>No downloads needed</span></p>
+          </div>
+        </section>
+        <section class="move-service" id="google" aria-labelledby="google-heading">
+          <div class="move-copy">
+            <p class="eyebrow"><i class="bill-mark bill-drive" aria-hidden="true"></i>Google</p>
+            <h2 id="google-heading">Moving from Google Drive and Google Photos</h2>
+            <p>Ask Google for a copy of your Drive and Photos with Google Takeout. Google emails you when it’s ready. Download the zip files and add them all to Uncloud at once.</p>
+            <p>Uncloud puts each photo in a folder for its year, with the date it was taken, and rebuilds your albums. Docs, Sheets and Slides become Word, Excel and PowerPoint files.</p>
+            <a class="move-link" href="/google-drive-alternative">Google Drive alternative: costs compared <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="move-card">
+            <h3>What arrives in Uncloud</h3>
+            <ul class="move-arrives" role="list">
+              <li><span aria-hidden="true">✓</span>Photos in a folder for each year <small>Google/Photos/</small></li>
+              <li><span aria-hidden="true">✓</span>Albums, each as a page</li>
+              <li><span aria-hidden="true">✓</span>Docs, Sheets and Slides as Word, Excel and PowerPoint</li>
+            </ul>
+            <p class="move-how"><b>How it’s copied</b><span>Uses Google Takeout</span><span>Shows counts to check</span></p>
+          </div>
+        </section>
+        <section class="move-service" id="icloud" aria-labelledby="icloud-heading">
+          <div class="move-copy">
+            <p class="eyebrow"><i class="bill-mark bill-icloud" aria-hidden="true"></i>iCloud</p>
+            <h2 id="icloud-heading">Moving from iCloud Drive and iCloud Photos</h2>
+            <p>Request a copy of your iCloud Drive and Photos at privacy.apple.com. Apple emails you when it’s ready, which can take a few days. Download the zip files and add them all to Uncloud at once.</p>
+            <p>Your iCloud Drive folders arrive as they were. Each photo arrives once, in a folder for its year, and your albums and shared albums come too. If Advanced Data Protection is on, Apple leaves photos out of the copy, so export them from the Photos app instead.</p>
+            <a class="move-link" href="/icloud-alternative">iCloud alternative: costs compared <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="move-card">
+            <h3>What arrives in Uncloud</h3>
+            <ul class="move-arrives" role="list">
+              <li><span aria-hidden="true">✓</span>iCloud Drive files and folders <small>iCloud/</small></li>
+              <li><span aria-hidden="true">✓</span>Photos in a folder for each year, no duplicates</li>
+              <li><span aria-hidden="true">✓</span>Albums and shared albums</li>
+            </ul>
+            <p class="move-how"><b>How it’s copied</b><span>Uses Apple’s data download</span><span>Shows counts to check</span></p>
+          </div>
+        </section>
+        <section class="move-service" id="evernote" aria-labelledby="evernote-heading">
+          <div class="move-copy">
+            <p class="eyebrow"><i class="bill-mark bill-evernote" aria-hidden="true"></i>Evernote</p>
+            <h2 id="evernote-heading">Moving from Evernote</h2>
+            <p>Export your notebooks from the Evernote app on a Mac or PC, then add the exported files to Uncloud. The Evernote website and phone app can’t export.</p>
+            <p>Each notebook becomes a folder, and each note a page you can open in any browser, with its attachments beside it. You can read your notes in Uncloud but not edit them. The exported files are kept too, in case you want them in another notes app later.</p>
+            <a class="move-link" href="/faq">Questions about notes in the FAQ <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="move-card">
+            <h3>What arrives in Uncloud</h3>
+            <ul class="move-arrives" role="list">
+              <li><span aria-hidden="true">✓</span>A folder for each notebook <small>Evernote/</small></li>
+              <li><span aria-hidden="true">✓</span>Each note as a page that opens in a browser</li>
+              <li><span aria-hidden="true">✓</span>Attachments beside each note</li>
+            </ul>
+            <p class="move-how"><b>How it’s copied</b><span>Uses Evernote’s export</span><span>Shows note counts to check</span></p>
+          </div>
+        </section>
+
+        <section class="move-other" id="other" aria-labelledby="other-heading">
+          <h2 id="other-heading">OneDrive and other services</h2>
+          <p>Uncloud can’t sign in to OneDrive yet. Install the OneDrive app on your Mac, set your files to stay on the Mac, and add the OneDrive folder to Uncloud. The same works for any service whose Mac app keeps your files in a folder.</p>
+          <a class="move-link" href="/onedrive-alternative">OneDrive alternative: costs compared <span aria-hidden="true">→</span></a>
+        </section>
+
+        <section class="move-backup" id="backup" aria-labelledby="backup-heading">
+          <p class="eyebrow">Optional add-on</p>
+          <h2 id="backup-heading">Offsite backup with IDrive</h2>
+          <p class="move-backup-intro">Uncloud keeps one copy of your files, on your Mac. The backup add-on keeps a second copy offsite, in IDrive’s cloud storage. Uncloud sets it up for you, so you don’t need an IDrive account.</p>
+          <div class="move-backup-steps">
+            <div>
+              <h3>When it runs</h3>
+              <p>Every night, Uncloud backs up everyone’s new and changed files. They’re encrypted on your Mac before they’re uploaded, and only your household has the password.</p>
+            </div>
+            <div>
+              <h3>What it keeps</h3>
+              <p>A copy from each of the last 7 days, 4 weeks and 12 months. Each backup is locked for 30 days, so it can’t be deleted, even by malware on your Mac.</p>
+            </div>
+            <div>
+              <h3>How to restore</h3>
+              <p>Open Backups, pick a date, and restore a file or folder. Files you have now aren’t overwritten. If you lose the Mac, set up a new one and use your recovery kit to bring everything back.</p>
+            </div>
+          </div>
+          <p class="move-backup-note">When you turn on backup, Uncloud gives you a recovery kit: a password and a recovery token. Keep it somewhere other than the Mac. It’s the only way to restore everything if the Mac is lost. <a href="/help#offsite-backup">Setting it up, in the help guide <span aria-hidden="true">→</span></a></p>
+        </section>
+
+        <section class="move-faq" id="faq" aria-labelledby="faq-heading">
+          <div class="section-heading">
+            <p class="eyebrow">Questions</p>
+            <h2 id="faq-heading">Common questions</h2>
+          </div>
+          <div class="faq-list">
+            <details>
+              <summary><h3>Is Uncloud a good Dropbox alternative?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>If you want your household’s files on your own Mac with no monthly fee, yes. Uncloud copies your Dropbox files, gives each person a private account, and lets everyone open their files from any device. It’s made for a household’s files, not for a company’s team.</p>
+            </details>
+            <details>
+              <summary><h3>Will my Dropbox, Google, iCloud or Evernote files be changed?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>No. Uncloud only copies them. It can read your Dropbox but can’t change or delete anything in it, and the Google, iCloud and Evernote imports use downloads you make yourself.</p>
+            </details>
+            <details>
+              <summary><h3>Can I check everything came over before I cancel?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Yes. When you add a Google or iCloud download, Uncloud shows how many photos and files it holds, and whether a part is missing. For Evernote, it shows how many notes it imported. Compare the numbers with the service before you cancel.</p>
+            </details>
+            <details>
+              <summary><h3>How much space do I need?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Enough for everyone’s files. While you import from Google or iCloud, you need about twice the size of the download, because the zip files and the imported files are both on the drive until you delete the zip files.</p>
+            </details>
+            <details>
+              <summary><h3>Do I need a Mac?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Yes. Uncloud runs on a Mac with macOS 12 or later, Apple silicon or Intel. Windows is coming soon. Everyone else in your household can open their files from any browser, including on Windows and Android.</p>
+            </details>
+            <details>
+              <summary><h3>Do I need the backup add-on?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>You need some backup. Uncloud keeps one copy of everyone’s files, on one drive. Time Machine with a second drive protects you from a failed drive. The IDrive add-on also keeps a copy offsite, which protects you from fire, theft or a lost Mac.</p>
+            </details>
+          </div>
+        </section>
+
+        <section class="move-join" id="early-access" aria-labelledby="join-heading">
+          <p class="eyebrow">Uncloud Home</p>
+          <h2 id="join-heading">Get Uncloud for your Mac</h2>
+          <p class="reserve-offer">Pay $99 once. No monthly storage bill.</p>
+          <a class="primary-link" id="buy-close" href="/buy" rel="nofollow" data-buy>Buy now</a>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <nav class="compare-nav" aria-label="Compare Uncloud">
+          <a href="/switch" aria-current="page">Switching to Uncloud</a>
+          <a href="/dropbox-alternative">Dropbox alternative</a>
+          <a href="/google-drive-alternative">Google Drive alternative</a>
+          <a href="/icloud-alternative">iCloud alternative</a>
+          <a href="/onedrive-alternative">OneDrive alternative</a>
+          <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+        </nav>
+        <div class="footer-links">
+          <a class="partners-link" href="/help">Help</a>
+          <a class="partners-link" href="/faq">FAQ</a>
+          <a class="partners-link" href="/hardware">Buy more storage</a>
+          <a class="partners-link" href="/partners">For Partners</a>
+          <span class="social-links">
+            <a id="instagram-footer" class="instagram-link" href="https://www.instagram.com/uncloudlife/" aria-label="Uncloud on Instagram">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2.6" y="2.6" width="18.8" height="18.8" rx="5.4"/><circle cx="12" cy="12" r="4.4"/></g><circle cx="17.5" cy="6.5" r="1.35" fill="currentColor"/></svg>
+            </a>
+            <a id="x-footer" class="x-link" href="https://x.com/uncloudlife" aria-label="Uncloud on X">
+              <svg viewBox="-1.5 -1.5 27 27" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg>
+            </a>
+            <a id="youtube-footer" class="youtube-link" href="https://www.youtube.com/@Uncloud-life" aria-label="Uncloud on YouTube">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+            </a>
+            <a id="github-footer" class="github-link" href="https://github.com/ethanteng/homebase" aria-label="Uncloud on GitHub">
+              <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+            </a>
+          </span>
+        </div>
+        <div class="footer-legal">
+          <p>© 2026 Ethan Teng Consulting LLC</p>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

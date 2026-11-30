@@ -32,7 +32,7 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — cloud storage without the monthly bill. Use your own computer. Move your files over easily." />
+    <meta property="og:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Frequently Asked Questions | Uncloud" />
     <meta name="twitter:description" content="Answers to common questions about Uncloud: when your computer is off, when your IP address changes, offsite backup, and notes apps like Evernote." />
@@ -88,7 +88,7 @@
                 "name": "Does Uncloud work on Windows?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Not yet. Uncloud runs on a Mac today, and Windows is coming soon. The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can reach their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can even keep a folder in sync with it today, using the free Syncthing app; the help guide shows how. Want to know when Windows is ready? Email hello@uncloud.life and we’ll tell you."
+                  "text": "Not yet. Uncloud runs on a Mac with macOS 12 or later. Windows is coming soon. The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can open their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can also keep a folder in sync with it today, using the free Syncthing app. The help guide shows how. To hear when Windows support is ready, email hello@uncloud.life."
                 }
               },
               {
@@ -96,7 +96,7 @@
                 "name": "What happens when my computer is off or asleep and I need a file from my phone?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Uncloud serves your files from your host computer, so for access around the clock, keep the host on and awake. It doesn’t need to be a powerful machine: an old laptop that stays plugged in, or a desktop you already leave on, works great. It only takes a minute to set up. On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in. And if your laptop keeps a folder in sync with Uncloud, those files live on your laptop too, so you can open them even while the host is off. Any changes catch up as soon as it’s back."
+                  "text": "Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine. On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in. If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on."
                 }
               },
               {
@@ -104,7 +104,7 @@
                 "name": "What happens when my internet provider gives me a new IP address?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Nothing you need to worry about. Uncloud uses Tailscale under the hood for its secure connection, and Tailscale finds your host again automatically whenever your IP address changes. Your Uncloud address stays the same, so everyone in your household keeps using the same link at home and on the go. There’s no domain name to buy, no router settings to change and no ports to open."
+                  "text": "Nothing changes for you. Uncloud uses Tailscale for its secure connection, and Tailscale finds your host again whenever your IP address changes. Your Uncloud address stays the same, so everyone in your household keeps using the same link at home and away. You don’t need a domain name, router settings or open ports."
                 }
               },
               {
@@ -112,7 +112,7 @@
                 "name": "If my computer’s disk dies, are my files gone?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Not if you back them up, and that part is easy. Uncloud keeps your files on your host computer, so look after it like any computer that holds things you care about. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder. Laptops that keep a folder in sync have their own copy too, which helps. A separate backup is what protects you from a disk failure or a file deleted by mistake. We want backup to be effortless, so we’re in discussions with a leading offsite secure backup & recovery partner to offer it as a value-add through Uncloud. Details are still to be decided, and we hope to share good news soon."
+                  "text": "Only if you have no backup. Uncloud keeps one copy of your files, on your host computer. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder. Uncloud also offers an optional offsite backup add-on with IDrive. It backs up everyone’s files every night, encrypted on your Mac first, and keeps a copy from each of the last 7 days, 4 weeks and 12 months. If the Mac is lost, you can set up a new one from your recovery kit. Laptops that keep a folder in sync have their own copy too, but syncing isn’t a backup: a file deleted on one computer is deleted on the others."
                 }
               },
               {
@@ -120,7 +120,7 @@
                 "name": "Does Uncloud replace a notes app like Evernote?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. You can’t write or edit notes in Uncloud. But it can keep your Evernote notes. Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page you can open in a web browser, and the exported files are kept in case you want to import them into another notes app. Have an idea for how notes should work? We’d love to hear it at hello@uncloud.life."
+                  "text": "No. You can’t write or edit notes in Uncloud. It can keep your Evernote notes, though. Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page you can open in a web browser, and the exported files are kept in case you want to import them into another notes app. Ideas for how notes should work? Email hello@uncloud.life."
                 }
               }
             ]
@@ -160,7 +160,7 @@
           Uncloud
         </a>
         <div class="header-actions">
-          <a class="space-link" href="/hardware">Need more space?</a>
+          <a class="space-link" href="/hardware">Add storage</a>
           <a class="faq-link" href="/faq" aria-current="page">FAQ</a>
           <a class="pricing-link" href="/#pricing">Pricing</a>
           <a class="header-cta" href="/#early-access">Buy now</a>
@@ -171,8 +171,8 @@
         <section class="faq-hero" aria-labelledby="hero-heading">
           <p class="eyebrow">FAQ</p>
           <h1 id="hero-heading">
-            Your questions,
-            <span>answered.</span>
+            Frequently asked
+            <span>questions</span>
           </h1>
           <p class="hero-detail">Setting up or using Uncloud? See the <a href="/help">help guide</a>. Don’t see your question? Email us at <a href="mailto:hello@uncloud.life">hello@uncloud.life</a> and we’ll get back to you.</p>
         </section>
@@ -182,40 +182,40 @@
             <!-- questions:start (generated by faq-questions.mjs) -->
             <details>
               <summary><h2>Does Uncloud work on Windows?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Not yet. Uncloud runs on a Mac today, and Windows is coming soon.</p>
-              <p>The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can reach their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can even keep a folder in sync with it today, using the free Syncthing app; the help guide shows how.</p>
-              <p>Want to know when Windows is ready? Email hello@uncloud.life and we’ll tell you.</p>
+              <p>Not yet. Uncloud runs on a Mac with macOS 12 or later. Windows is coming soon.</p>
+              <p>The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can open their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can also keep a folder in sync with it today, using the free Syncthing app. The help guide shows how.</p>
+              <p>To hear when Windows support is ready, email hello@uncloud.life.</p>
             </details>
             <details>
               <summary><h2>What happens when my computer is off or asleep and I need a file from my phone?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Uncloud serves your files from your host computer, so for access around the clock, keep the host on and awake. It doesn’t need to be a powerful machine: an old laptop that stays plugged in, or a desktop you already leave on, works great.</p>
-              <p>It only takes a minute to set up. On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in.</p>
-              <p>And if your laptop keeps a folder in sync with Uncloud, those files live on your laptop too, so you can open them even while the host is off. Any changes catch up as soon as it’s back.</p>
+              <p>Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine.</p>
+              <p>On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in.</p>
+              <p>If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on.</p>
             </details>
             <details>
               <summary><h2>What happens when my internet provider gives me a new IP address?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Nothing you need to worry about. Uncloud uses Tailscale under the hood for its secure connection, and Tailscale finds your host again automatically whenever your IP address changes.</p>
-              <p>Your Uncloud address stays the same, so everyone in your household keeps using the same link at home and on the go. There’s no domain name to buy, no router settings to change and no ports to open.</p>
+              <p>Nothing changes for you. Uncloud uses Tailscale for its secure connection, and Tailscale finds your host again whenever your IP address changes.</p>
+              <p>Your Uncloud address stays the same, so everyone in your household keeps using the same link at home and away. You don’t need a domain name, router settings or open ports.</p>
             </details>
             <details>
               <summary><h2>If my computer’s disk dies, are my files gone?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Not if you back them up, and that part is easy. Uncloud keeps your files on your host computer, so look after it like any computer that holds things you care about. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder.</p>
-              <p>Laptops that keep a folder in sync have their own copy too, which helps. A separate backup is what protects you from a disk failure or a file deleted by mistake.</p>
-              <p>We want backup to be effortless, so we’re in discussions with a leading offsite secure backup &amp; recovery partner to offer it as a value-add through Uncloud. Details are still to be decided, and we hope to share good news soon.</p>
+              <p>Only if you have no backup. Uncloud keeps one copy of your files, on your host computer. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder.</p>
+              <p>Uncloud also offers an optional offsite backup add-on with IDrive. It backs up everyone’s files every night, encrypted on your Mac first, and keeps a copy from each of the last 7 days, 4 weeks and 12 months. If the Mac is lost, you can set up a new one from your recovery kit.</p>
+              <p>Laptops that keep a folder in sync have their own copy too, but syncing isn’t a backup: a file deleted on one computer is deleted on the others.</p>
             </details>
             <details>
               <summary><h2>Does Uncloud replace a notes app like Evernote?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>No. You can’t write or edit notes in Uncloud.</p>
-              <p>But it can keep your Evernote notes. Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page you can open in a web browser, and the exported files are kept in case you want to import them into another notes app.</p>
-              <p>Have an idea for how notes should work? We’d love to hear it at hello@uncloud.life.</p>
+              <p>It can keep your Evernote notes, though. Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page you can open in a web browser, and the exported files are kept in case you want to import them into another notes app.</p>
+              <p>Ideas for how notes should work? Email hello@uncloud.life.</p>
             </details>
             <!-- questions:end -->
           </div>
         </section>
 
         <section class="faq-join" aria-labelledby="join-heading">
-          <p class="eyebrow">Don’t have Uncloud yet?</p>
-          <h2 id="join-heading">Keep the convenience. Lose the monthly bill.</h2>
+          <p class="eyebrow">Uncloud Home</p>
+          <h2 id="join-heading">Get Uncloud for your Mac</h2>
           <p class="reserve-offer">Pay $99 once. No monthly storage bill.</p>
           <a class="primary-link" id="buy-close" href="/buy" rel="nofollow" data-buy>Buy now</a>
         </section>
@@ -223,6 +223,7 @@
 
       <footer class="site-footer">
         <nav class="compare-nav" aria-label="Compare Uncloud">
+          <a href="/switch">Switching to Uncloud</a>
           <a href="/dropbox-alternative">Dropbox alternative</a>
           <a href="/google-drive-alternative">Google Drive alternative</a>
           <a href="/icloud-alternative">iCloud alternative</a>

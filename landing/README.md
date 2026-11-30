@@ -1,8 +1,8 @@
 # Uncloud landing page
 
-A landing page for **Uncloud Home**, at **https://www.uncloud.life/**. The homepage follows the [October 2026 messaging source of truth](https://app.notion.com/p/3edbb8ed8da28156991af46426c65cca): recurring storage bills persist because moving years of files feels like a project. Uncloud makes switching easy on a computer the household already owns, without a home-server project. The hero leads with **“Cloud storage without the monthly bill.”** alongside the video on desktop and above it on mobile. The hero lists three equal points on one line (5-minute setup, access anywhere, no new hardware), then a large $99 one-time price with the “Buy now” button beneath it, and up to $500 in yearly subscription savings. On phones the hero drops the benefit list and the header's “Get early access” button and sets the price and button in a card, so the offer comes straight after the headline and one line of support; setup time and access anywhere are covered further down the page. The lines around the button say Uncloud is $99 once with no monthly storage bill, and that the download link for the Mac app comes by email. The search title describes private cloud storage without monthly fees, while the social-sharing titles echo the headline.
+A landing page for **Uncloud Home**, at **https://www.uncloud.life/**. The homepage follows the [October 2026 messaging source of truth](https://app.notion.com/p/3edbb8ed8da28156991af46426c65cca) on what to say (recurring storage bills persist because moving years of files takes time; Uncloud copies them to a Mac the household already owns), and since November 30, 2026 says it in plain language (see [Writing the copy](#writing-the-copy)). The hero leads with **“Cloud storage without a monthly fee.”** alongside the video on desktop and above it on mobile, then “It runs on a Mac you already own.” and a line naming the four services Uncloud imports from. It lists three equal points on one line (5-minute setup, open files from anywhere, no new hardware), then a large $99 one-time price with the “Buy now” button beneath it. Under the video, the caption gives the $99 price beside the $503 a year that five common storage plans cost. On phones the hero drops the benefit list and the header’s “Buy now” button and sets the price and button in a card, so the offer comes straight after the headline and one line of support; setup time and access anywhere are covered further down the page. The search title describes private cloud storage on a Mac with no monthly fee, while the social-sharing titles and card echo the headline.
 
-The page then shows a highlighted subscription statement, easy migration and separate household accounts, three setup steps with the Mac icon and Windows marked “coming soon”, the household savings example, the pricing card, and the buy button again. Copy is kept brief: one point per section, short setup instructions, and the full offer details in the pricing and signup sections. The savings example focuses on subscription bills; purchase pricing stays in the separate offer sections. The statement is illustrative, not a representation of a visitor’s actual bills. The existing blue accents, pale background, navy type, and simple computer illustration continue the film’s visual direction. Homepage-only styles live in `homepage.css`; shared acquisition, hardware, and partner page styles remain unchanged.
+Right under the hero, a strip says what Uncloud works with: the Mac app (macOS 12 or later, Windows coming soon), the services it imports from (Dropbox, Google Drive, iCloud and Evernote) and the optional IDrive backup add-on, which links to the backup card further down. On phones the strip’s services sit in a 2 × 2 grid. The page then shows a highlighted subscription statement, “Imports and backup” (a card for each import source saying how its files come over, and a card for the backup add-on; both link to [`/switch`](#switching-page)), three setup steps with the Mac icon and Windows marked “coming soon”, the household savings example, the pricing card (with the backup add-on under what’s included), and the buy button again. Copy is kept brief: one point per section, short setup instructions, and the full offer details in the pricing and signup sections. The savings example focuses on subscription bills; purchase pricing stays in the separate offer sections. The statement is illustrative, not a representation of a visitor’s actual bills. The existing blue accents, pale background and navy type continue the film’s visual direction. Homepage-only styles live in `homepage.css`; the add-on line under a pricing card is in `styles.css`, since the comparison pages show it too.
 
 Uncloud Home is $99 one-time. Unlimited household members, unlimited devices, remote access, migrations, software updates, and 1 primary host computer are included. Capacity comes from the computer and connected drives; there are no storage tiers. See [pricing.md](pricing.md) for the offer and source record.
 
@@ -39,7 +39,7 @@ Commit and push the configuration to trigger a new Git deployment. Redeploying a
 
 ## Homepage teaser
 
-The homepage places the video in the hero, alongside “Cloud storage without the monthly bill.” on desktop and below the hero copy on mobile. The “Watch the story” link opens `/video` in a new tab; on phones, where the player is the whole width, the link is hidden and its “Meet Uncloud” heading is kept only for screen readers. The supplied MP4 is not checked into the repository; the hero uses the existing configurable video routes. The acquisition pages use the same card after their setup steps and before the savings comparison. The player starts by itself, muted, the first time half of it is on screen: `main.js` swaps the iframe to `/video/embed?autoplay=1` then, so nobody scrolls down to find it already partway through. Browsers only allow muted autoplay, so visitors unmute with the player's own control. Visitors who ask for reduced motion or to save data, and anyone without JavaScript, get the player waiting for Play. The video link opens the same video on its own. The video is either a YouTube privacy-enhanced embed or a self-hosted MP4 (see below). The base player styles live in `styles.css`, with the homepage presentation in `homepage.css`; the homepage has no video modal, focus capture, or scroll lock.
+The homepage places the video in the hero, alongside “Cloud storage without a monthly fee.” on desktop and below the hero copy on mobile. The “Watch in a new tab” link opens `/video` in a new tab; on phones, where the player is the whole width, the link is hidden and its “Video: what Uncloud does” heading is kept only for screen readers. The supplied MP4 is not checked into the repository; the hero uses the existing configurable video routes. The acquisition pages use the same card after their setup steps and before the savings comparison. The player starts by itself, muted, the first time half of it is on screen: `main.js` swaps the iframe to `/video/embed?autoplay=1` then, so nobody scrolls down to find it already partway through. Browsers only allow muted autoplay, so visitors unmute with the player's own control. Visitors who ask for reduced motion or to save data, and anyone without JavaScript, get the player waiting for Play. The video link opens the same video on its own. The video is either a YouTube privacy-enhanced embed or a self-hosted MP4 (see below). The base player styles live in `styles.css`, with the homepage presentation in `homepage.css`; the homepage has no video modal, focus capture, or scroll lock.
 
 ### Changing the video without a deploy
 
@@ -121,11 +121,11 @@ From October 12 to November 25, 2026, the button was “Reserve your spot – $5
 
 ## Refine the message
 
-Visitor-facing homepage copy and metadata are in `index.html`; its layout and story illustrations are styled in `homepage.css`. `styles.css` and `hero-visual.css` remain shared with other landing pages. The statement and migration graphic use HTML and CSS with the existing brand icons and logo. GA4 measurement is delivered through GTM; see [measurement.md](measurement.md). Purchases go through Stripe Checkout; see above.
+Visitor-facing homepage copy and metadata are in `index.html`; its layout is styled in `homepage.css`. `styles.css` and `hero-visual.css` remain shared with other landing pages. The statement, the strip and the import cards use HTML and CSS with the existing brand icons. GA4 measurement is delivered through GTM; see [measurement.md](measurement.md). Purchases go through Stripe Checkout; see above.
 
 Canonical, Open Graph, structured-data, and sitemap URLs use `https://www.uncloud.life/`, matching the production host that the bare domain redirects to. Keep these URLs and the robots.txt sitemap reference aligned. These metadata tags do not configure DNS, hosting, or deployment.
 
-The button goes to Stripe Checkout in the same tab. Keep the hero's button under the $99 price and the lines around each button as described above, and keep the Stripe price, the thanks page and the purchase email consistent with them. The header's “Get early access” reaches the closing section at `#early-access`. On phones the homepage and acquisition pages hide the header's button, which would only repeat the hero's button a few lines below it. Pricing links jump to the single offer.
+The button goes to Stripe Checkout in the same tab. Keep the hero's button under the $99 price and the lines around each button as described above, and keep the Stripe price, the thanks page and the purchase email consistent with them. The header’s “Buy now” reaches the closing section at `#early-access`. On phones the homepage and acquisition pages hide the header's button, which would only repeat the hero's button a few lines below it. Pricing links jump to the single offer.
 
 For the first few conversations, share the page and ask:
 
@@ -133,7 +133,16 @@ For the first few conversations, share the page and ask:
 2. Which files would you want to move out of a paid storage service?
 3. What would stop you from trying it?
 
-Keep the story succinct: the bill, the friction of moving files, and a practical way to switch. Lead with cost; use private cloud to explain the product after the hook. Keep the distinction between early-access positioning and available product features clear when inviting people to try the app.
+Keep the story succinct: the bill, the time it takes to move files, and a practical way to switch. Lead with cost and the Mac requirement.
+
+### Writing the copy
+
+Every page says plainly what Uncloud does, what it needs and what it costs, in short sentences a visitor could repeat to someone else:
+
+- Headings say what the section is about (“Imports and backup”, “What you get for $99”, “How to move from Dropbox”), not a slogan.
+- No paired taglines (“Keep your files. Lose the bill.”), rhetorical questions (“Sound familiar?”), metaphors (“bring your files home”, “move in”) or jargon (“migration”, “server project”, “funnel”).
+- State facts the reader can check: the price, the Mac requirement (macOS 12 or later), which services it imports from and how, and what the backup add-on keeps.
+- Say what a thing doesn’t do where someone would assume it does (Uncloud can’t edit notes; Gmail and Microsoft 365 are separate).
 
 ## Search and sharing assets
 
@@ -147,7 +156,7 @@ The landing Vite config explicitly uses `landing/public/` as its public director
 | `public/sitemap.xml` | `https://www.uncloud.life/sitemap.xml` |
 | `public/social-card.png` | `https://www.uncloud.life/social-card.png` |
 
-The sitemap lists the canonical homepage and the five acquisition pages. Add URLs when additional public pages actually exist. The social card is a 1200 × 630 PNG, with editable artwork in `social-card.svg`; regenerate the PNG after changing that artwork. Both social metadata and JSON-LD use the absolute PNG URL so sharing crawlers can fetch it without JavaScript.
+The sitemap lists every public page. Add URLs when additional public pages actually exist. The social card is a 1200 × 630 PNG, with editable artwork in `social-card.svg`; regenerate the PNG after changing that artwork. Both social metadata and JSON-LD use the absolute PNG URL so sharing crawlers can fetch it without JavaScript.
 
 After `build:landing`, check that `index.html` and all three public files exist in `artifacts/landing/`. Run `npm --prefix src/homebase-web run preview:landing` and verify `/`, `/robots.txt`, `/sitemap.xml`, and `/social-card.png` from the preview server. Verify those URLs on the deployment as well; a successful app build alone does not verify the separate landing build.
 
@@ -163,7 +172,7 @@ Five evergreen search landing pages share one template and end on the same buy b
 | `/onedrive-alternative` | OneDrive alternative |
 | `/uncloud-vs-nextcloud` | Uncloud vs. Nextcloud |
 
-Each has the homepage header, a hero comparing Uncloud Home with that service with the buy button under its $99 price (in one column the offer comes before the “Why choose Uncloud?” card, and on phones it sits in a card as on the homepage, without the setup-time line), three switching steps, the homepage's setup steps, the teaser video, a price (or side-by-side) comparison, the pricing card, an FAQ, and a closing signup. The footer on every page, including the homepage, links all five.
+Each has the homepage header, a hero comparing Uncloud Home with that service with the buy button under its $99 price (in one column the offer comes before the “What Uncloud does” card, and on phones it sits in a card as on the homepage, without the setup-time line), three switching steps, the homepage's setup steps, the teaser video, a price (or side-by-side) comparison, the pricing card, an FAQ, and a closing signup. The switching steps link to the matching section of [`/switch`](#switching-page). The footer on every page, including the homepage, links all five, after “Switching to Uncloud”.
 
 The copy and per-page SEO (title of 60 characters or fewer, description of 155 or fewer, canonical URL, Open Graph, and WebPage, BreadcrumbList, FAQPage and SoftwareApplication JSON-LD) live in [`acquisition-pages.mjs`](acquisition-pages.mjs). The `<slug>.html` files are generated from it and committed so they build and preview like `index.html`; edit the copy there, then regenerate:
 
@@ -181,6 +190,14 @@ node landing/acquisition-pages.mjs
 - **Interest form.** It posts JSON to `/api/partner-interest` ([`api/partner-interest.js`](../api/partner-interest.js)), which emails each submission through Mailtrap with Reply-To set to the sender. It reads the same Vercel variables the retired early-access function used: `MAILTRAP_TOKEN`, `MAILTRAP_FROM` (a sender on a Mailtrap-verified domain; defaults to `partners@uncloud.life`), and `PARTNER_NOTIFY_TO`, falling back to `SIGNUP_NOTIFY_TO`. Set `MAILTRAP_INBOX_ID` to capture mail in Mailtrap's sandbox instead of delivering it. A successful send pushes `partner_interest` to the dataLayer; it is not `generate_lead`, so partner leads stay out of the early-access conversion.
 
 `/partners-one-pager` is the printable US Letter version (marked `noindex`). Open it and use **Print or save as PDF**; it fits on one page.
+
+## Switching page
+
+`/switch` (`switch.html`, styles in `switch.css`) explains, at a high level, how files come over from each service and how the backup add-on works. It's for people deciding whether to buy, not a how-to: the steps themselves stay in `/help`, which it links once. It has a section for each of Dropbox, Google Drive and Google Photos, iCloud Drive and iCloud Photos, and Evernote (what the service's files become in Uncloud and how they're copied), a short one for OneDrive and other services, the IDrive backup add-on (when it runs, what it keeps, how to restore, the recovery kit), questions, and the buy button.
+
+For search it's the hub for “switch from / move from” searches and for “Evernote alternative”, which has no page of its own. It doesn't use “Dropbox alternative” and the like in its title, which would compete with the comparison pages; instead each section links to its comparison page, and each comparison page links back to its section. Every full footer links to it as “Switching to Uncloud”, and the homepage's “Imports and backup” section links to it.
+
+The page is plain HTML. Its FAQPage structured data repeats the questions word for word; `switch.test.cjs` fails if they differ, if the title (60) or description (155) is too long, if a service section loses its comparison link or an in-page link has no target, if a full footer lacks the link, or if the page drops out of the build or the sitemap.
 
 ## FAQ page
 
@@ -204,7 +221,7 @@ When the app changes what someone sees or does, update `help.html` and the repos
 
 ## Storage page
 
-`/hardware` recommends OWC drives, by size and type; Uncloud is an OWC affiliate (through Impact), and the page says so under the table. The homepage and acquisition-page headers link to it as “Need more space?” (hidden at 700px and narrower, where it would wrap the header), and every footer links to it as “Buy more storage.” Its own styles are in `hardware.css`, and `hardware.js` adds filters by type (which hides the other columns) and minimum size (which hides smaller rows). The filters ship hidden, so without JavaScript the page is the whole table.
+`/hardware` recommends OWC drives, by size and type; Uncloud is an OWC affiliate (through Impact), and the page says so under the table. The homepage and acquisition-page headers link to it as “Add storage” (hidden at 700px and narrower, where it would wrap the header), and every footer links to it as “Buy more storage.” Its own styles are in `hardware.css`, and `hardware.js` adds filters by type (which hides the other columns) and minimum size (which hides smaller rows). The filters ship hidden, so without JavaScript the page is the whole table.
 
 The table is generated. The drives, their sizes and OWC pages, and the Impact tracking link live in [`hardware-drives.mjs`](hardware-drives.mjs); edit them there, then regenerate:
 
