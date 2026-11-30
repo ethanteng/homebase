@@ -1,0 +1,80 @@
+/* The /switch page: how files come over from each service, and the backup add-on.
+   It shares styles.css with the homepage, including the question list; these are its own pieces. */
+
+.switching { background: #f5f9fc; }
+.switching .page { max-width: 1400px; }
+
+.move-hero { max-width: 880px; margin: 0 auto; padding: clamp(40px, 5vw, 64px) 0 clamp(36px, 4vw, 56px); text-align: center; }
+.move-hero h1 { margin-top: 18px; font-size: clamp(2.6rem, 5vw, 4.2rem); line-height: 1.02; letter-spacing: -.06em; text-wrap: balance; }
+.move-hero h1 span { display: block; color: var(--blue-strong); }
+.move-lede { max-width: 620px; margin: 20px auto 0; color: #5c6a80; font-size: 1.08rem; line-height: 1.65; text-wrap: pretty; }
+.move-jump { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+.move-jump a { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid #dbe5ef; border-radius: 999px; background: #fff; font-size: .85rem; font-weight: 650; }
+.move-jump a:hover { border-color: #b9cde3; }
+.move-jump .bill-mark { width: 17px; height: 17px; background: #2f4058; }
+.move-jump .move-jump-backup { border-color: var(--ink); background: var(--ink); color: #fff; }
+.move-jump .move-jump-backup:hover { border-color: #2c3a50; background: #2c3a50; }
+.move-mac { display: inline-flex; align-items: center; gap: 6px; margin-top: 18px; color: #6a778b; font-size: .82rem; }
+.move-mac .platform-mark { width: 13px; height: 13px; background: #6a778b; }
+
+/* One section per service; the card swaps sides each time. */
+.move-service { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 6vw, 80px); align-items: center; padding-block: clamp(48px, 6vw, 80px); border-top: 1px solid #e1e8ef; scroll-margin-top: 16px; }
+.move-service:nth-of-type(odd) .move-card { order: -1; }
+.move-copy .eyebrow { display: flex; align-items: center; gap: 8px; }
+.move-copy .eyebrow .bill-mark { width: 18px; height: 18px; background: #566a87; }
+.move-copy h2, .move-other h2 { margin-top: 14px; font-size: clamp(1.9rem, 3vw, 2.6rem); line-height: 1.1; letter-spacing: -.05em; text-wrap: balance; }
+.move-copy p:not(.eyebrow), .move-other p { max-width: 520px; margin-top: 16px; color: #5c6a80; font-size: 1rem; line-height: 1.7; text-wrap: pretty; }
+.move-link { display: inline-block; margin-top: 18px; color: var(--blue-strong); font-size: .92rem; font-weight: 650; }
+.move-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.move-card { padding: 26px; border: 1px solid #dce7f1; border-radius: 20px; background: #fff; box-shadow: 0 16px 45px #29486c0d; }
+.move-card h3 { color: #687386; font-size: .66rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+.move-arrives { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.move-arrives li { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid #e4eaf0; border-radius: 10px; font-size: .88rem; line-height: 1.4; }
+.move-arrives li > span { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #eef4fa; color: var(--blue-strong); font-size: .85rem; font-weight: 800; }
+.move-arrives small { margin-left: auto; padding-left: 8px; color: #7a8699; font-size: .74rem; white-space: nowrap; }
+.move-how { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #edf1f5; color: #52637b; font-size: .78rem; }
+.move-how b { color: var(--ink); }
+.move-how span { padding: 4px 9px; border-radius: 6px; background: #eef4fa; color: #3d5a7c; font-weight: 650; }
+
+.move-other { padding-block: clamp(40px, 5vw, 64px); border-top: 1px solid #e1e8ef; scroll-margin-top: 16px; }
+.move-other h2 { margin-top: 0; font-size: clamp(1.5rem, 2.2vw, 1.9rem); }
+.move-other p { max-width: 760px; }
+
+/* The backup add-on. */
+.move-backup { margin-top: 24px; padding: clamp(32px, 5vw, 64px); border-radius: 28px; background: var(--ink); color: #fff; scroll-margin-top: 16px; }
+.move-backup .eyebrow { color: #9fb3cc; }
+.move-backup h2 { margin-top: 14px; font-size: clamp(2rem, 3.4vw, 3rem); line-height: 1.08; letter-spacing: -.055em; }
+.move-backup-intro { max-width: 680px; margin-top: 16px; color: #c3cfde; line-height: 1.7; }
+.move-backup-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 36px; }
+.move-backup-steps > div { padding: 24px; border: 1px solid #ffffff1f; border-radius: 16px; background: #ffffff0f; }
+.move-backup-steps h3 { font-size: 1.2rem; letter-spacing: -.03em; }
+.move-backup-steps p { margin-top: 10px; color: #c3cfde; font-size: .92rem; line-height: 1.6; }
+.move-backup-note { max-width: 860px; margin-top: 24px; color: #9fb3cc; font-size: .86rem; line-height: 1.6; }
+.move-backup-note a { color: #9cc8ff; font-weight: 650; white-space: nowrap; }
+.move-backup-note a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.move-faq { padding-block: clamp(56px, 7vw, 96px) clamp(48px, 6vw, 80px); }
+.move-faq .section-heading { text-align: center; }
+.move-faq .section-heading h2 { margin-top: 12px; font-size: clamp(2rem, 3.2vw, 2.8rem); letter-spacing: -.05em; }
+
+/* The closing call to action, as on the FAQ and storage pages. */
+.move-join { margin-bottom: clamp(64px, 8vw, 110px); padding: clamp(40px, 6vw, 72px) clamp(24px, 4.5vw, 56px); border: 1px solid #d1e1f3; border-radius: 28px; background: linear-gradient(135deg, #edf4fc, #fff); box-shadow: var(--shadow); text-align: center; }
+.move-join h2 { max-width: 760px; margin: 17px auto 0; font-size: clamp(2rem, 3.4vw, 3rem); line-height: 1.08; letter-spacing: -.05em; text-wrap: balance; }
+.move-join .reserve-offer { margin-top: 28px; }
+
+@media (max-width: 900px) {
+  .move-service { grid-template-columns: 1fr; gap: 26px; }
+  .move-service:nth-of-type(odd) .move-card { order: 0; }
+  .move-backup-steps { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+  .move-hero { text-align: left; }
+  .move-lede { margin-inline: 0; font-size: 1rem; }
+  .move-jump { justify-content: flex-start; }
+  .move-mac { align-items: flex-start; text-align: left; }
+  .move-card { padding: 20px; border-radius: 16px; }
+  .move-arrives small { display: none; }
+  .move-backup { border-radius: 22px; }
+  .move-join { border-radius: 22px; }
+  .move-faq .section-heading { text-align: left; }
+}

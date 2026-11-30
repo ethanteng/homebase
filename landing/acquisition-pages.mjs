@@ -42,7 +42,7 @@ export const PAGES = {
     ],
     monthly: 1999,
     cmp: { eyebrow: "Cost", heading: "Dropbox Family vs. Uncloud over 5 years", intro: "Dropbox Family renews every month. Uncloud is a one-time purchase for your household, using your own storage.", caption: "Example: Dropbox Family · 2 TB", captionSub: SRC, colA: "Dropbox Family", colB: "Uncloud", align: "right", rows: priceRows("$239.88", "$719.64", "$1,199.40"), boxBig: "$1,100.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.dropbox.com/buy?_tk=plus_last_button", sourceLabel: "Dropbox pricing" },
-    sw: { eyebrow: "Switching", heading: "How to move from Dropbox", intro: "Setup takes about 5 minutes. Then copy your files over.",
+    sw: { eyebrow: "Switching", section: "dropbox", heading: "How to move from Dropbox", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
         install,
         { title: "Connect Dropbox", body: "Sign in to Dropbox from Uncloud and choose a folder, or everything." },
@@ -69,7 +69,7 @@ export const PAGES = {
     ],
     monthly: 999,
     cmp: { eyebrow: "Cost", heading: "Google’s 2 TB plan vs. Uncloud over 5 years", intro: "Uncloud replaces file storage. Gmail, Google Photos and Google’s AI features are separate.", caption: "Example: Google AI Plus · 2 TB", captionSub: SRC, colA: "Google AI Plus", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://one.google.com/about/plans", sourceLabel: "Google One pricing" },
-    sw: { eyebrow: "Switching", heading: "How to move from Google Drive", intro: "Setup takes about 5 minutes. Then copy your files over.",
+    sw: { eyebrow: "Switching", section: "google", heading: "How to move from Google Drive", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
         install,
         { title: "Download with Google Takeout", body: "Ask Google for a copy of your Drive and Photos. Google emails you when it’s ready." },
@@ -96,7 +96,7 @@ export const PAGES = {
     ],
     monthly: 999,
     cmp: { eyebrow: "Cost", heading: "iCloud+ 2 TB vs. Uncloud over 5 years", intro: "Uncloud replaces iCloud Drive file storage. iPhone backups, iCloud Photos and Mail are separate.", caption: "Example: iCloud+ · 2 TB", captionSub: SRC, colA: "iCloud+", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://support.apple.com/en-us/108047", sourceLabel: "iCloud+ pricing" },
-    sw: { eyebrow: "Switching", heading: "How to move from iCloud", intro: "Setup takes about 5 minutes. Then copy your files over.",
+    sw: { eyebrow: "Switching", section: "icloud", heading: "How to move from iCloud", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
         install,
         { title: "Request your iCloud data", body: "Ask Apple for a copy of your iCloud Drive and Photos at privacy.apple.com. It can take a few days." },
@@ -125,7 +125,7 @@ export const PAGES = {
     ],
     monthly: 1299,
     cmp: { eyebrow: "Cost", heading: "Microsoft 365 Family vs. Uncloud over 5 years", intro: "Uncloud replaces OneDrive file storage. Word, Excel, Outlook and other Microsoft 365 benefits are separate.", caption: "Example: Microsoft 365 Family", captionSub: SRC, colA: "Microsoft 365 Family", colB: "Uncloud", align: "right", rows: priceRows("$155.88", "$467.64", "$779.40"), boxBig: "$680.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products", sourceLabel: "Microsoft 365 pricing" },
-    sw: { eyebrow: "Switching", heading: "How to move from OneDrive", intro: "Setup takes about 5 minutes. Then copy your files over.",
+    sw: { eyebrow: "Switching", section: "other", heading: "How to move from OneDrive", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
         install,
         { title: "Download your OneDrive files", body: "Choose Always keep on this device, or download your files from OneDrive on the web." },
@@ -157,7 +157,7 @@ export const PAGES = {
       { label: "Storage", a: "Your own drives or a hosting plan", b: "Your Mac and connected drives" },
       { label: "Price", a: "Free software; hardware or hosting extra", b: "$99 once" },
     ], boxBig: "About 5 minutes", boxSmall: "to set up Uncloud on a Mac", source: "https://nextcloud.com/install/", sourceLabel: "Nextcloud setup options" },
-    sw: { eyebrow: "Switching", heading: "How to move from Nextcloud", intro: "Uncloud copies your files into each person’s private space.",
+    sw: { eyebrow: "Switching", section: "other", heading: "How to move from Nextcloud", intro: "Uncloud copies your files into each person’s private space.",
       steps: [
         { title: "Install Uncloud", body: "Install it on your Mac and choose where your files go." },
         { title: "Add your Nextcloud files", body: "Choose the local folder your Nextcloud desktop app keeps on your computer." },
@@ -190,7 +190,7 @@ const reserve = (where) => `${where === "close" ? '<p class="reserve-offer">Pay 
 
 /** The footer's links to every acquisition page; the homepage uses it too. */
 export function compareNav(current) {
-  const links = SLUGS.map((s) => `<a href="/${s}"${s === current ? ' aria-current="page"' : ""}>${esc(PAGES[s].label)}</a>`);
+  const links = ['<a href="/switch">Switching to Uncloud</a>', ...SLUGS.map((s) => `<a href="/${s}"${s === current ? ' aria-current="page"' : ""}>${esc(PAGES[s].label)}</a>`)];
   return `<nav class="compare-nav" aria-label="Compare Uncloud">\n  ${links.join("\n  ")}\n</nav>`;
 }
 
@@ -364,6 +364,7 @@ ${indent(rows, 16)}
             <p class="eyebrow">${esc(p.sw.eyebrow)}</p>
             <h2 id="switch-heading">${esc(p.sw.heading)}</h2>
             <p class="section-intro">${esc(p.sw.intro)}</p>
+            <p class="switch-more"><a href="/switch#${p.sw.section}">How imports and backup work <span aria-hidden="true">→</span></a></p>
           </div>
           <ol class="switch-steps" role="list">
 ${indent(steps, 12)}

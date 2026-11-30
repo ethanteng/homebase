@@ -88,6 +88,9 @@
   text-wrap: balance;
 }
 
+.switch-more { margin-top: 14px; font-size: .92rem; font-weight: 650; }
+.switch-more a { color: var(--blue-strong); }
+.switch-more a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .switch-steps {
   display: grid;
   margin: 0;
