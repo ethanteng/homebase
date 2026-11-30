@@ -4,7 +4,7 @@
 import { authenticateHost } from "./hosts.mjs";
 import { body, carries, json, needDatabase, needIdrive, ServiceError } from "./http.mjs";
 import { createInvite, listInvites, redeemInvite } from "./invites.mjs";
-import { createInstallCode, listInstallCodes } from "./install-codes.mjs";
+import { createInstallCode, ledgerToken, listInstallCodes, recordPurchase, recordUse } from "./install-codes.mjs";
 import { abandonRecovery, confirmRecovery, issueRecovery, recoverHost, removeRevokedKeys } from "./recovery.mjs";
 import { advanceSetup, BUDGET, describe, issueHostKey, timeForKey } from "./setup.mjs";
 
@@ -44,11 +44,39 @@ export async function createInstallCodeRoute(request, { db, env, now }) {
   return json(201, await createInstallCode(needDatabase(db), { secret, note, now }));
 }
 
-/** GET /api/operator/install-codes: every install code the operator has made, newest first. */
+/**
+ * GET /api/operator/install-codes: every install code, newest first: the operator's and each
+ * purchase's, with whether the Mac app has accepted it.
+ */
 export async function listInstallCodesRoute(request, { db, env }) {
   operatorOnly(request, env);
   const secret = installCodeSecret(env);
   return json(200, { installCodes: await listInstallCodes(needDatabase(db), secret) });
+}
+
+/** Only the landing project, with the token made from the secret both share. */
+function landingOnly(request, env) {
+  const secret = installCodeSecret(env);
+  if (!carries(request, ledgerToken(secret))) {
+    throw new ServiceError(401, "landing_only", "Only www.uncloud.life can report install codes.");
+  }
+  return secret;
+}
+
+/** POST /api/ledger/install-codes { code, session, email? }: the code a purchase was emailed. */
+export async function recordPurchaseRoute(request, { db, env, now }) {
+  const secret = landingOnly(request, env);
+  const { code, session, email = null } = await body(request);
+  await recordPurchase(needDatabase(db), { secret, code, session, email, now });
+  return json(200, { recorded: true });
+}
+
+/** POST /api/ledger/install-codes/used { code }: the Mac app accepted this code. */
+export async function recordUseRoute(request, { db, env, now }) {
+  const secret = landingOnly(request, env);
+  const { code } = await body(request);
+  await recordUse(needDatabase(db), { secret, code, now });
+  return json(200, { recorded: true });
 }
 
 /**

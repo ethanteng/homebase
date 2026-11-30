@@ -33,90 +33,108 @@
     </section>
 
     <div id="signed-in" hidden>
-      <section class="panel">
-        <h2>Make an install code</h2>
-        <p class="muted">The Mac app asks for one before it sets up a new Uncloud computer. Every purchase is emailed one; make one here for anybody else. A code works every time it’s used, and can’t be taken back.</p>
-        <form id="install-form" method="post">
-          <label for="install-note">Who it’s for <span class="optional">(only you see this)</span></label>
-          <input id="install-note" name="note" maxlength="200" placeholder="Sam Taylor" autocomplete="off">
-          <button type="submit" id="make-install">Make an install code</button>
-          <p id="install-error" class="error" role="alert" hidden></p>
-        </form>
+      <!-- Two separate things, kept apart: codes that let somebody set up the Mac app, and invites to
+           the offsite backup trial. -->
+      <div class="tabs" role="tablist" aria-label="What to manage">
+        <button type="button" class="tab" role="tab" id="tab-install" aria-controls="install-tab" aria-selected="true">Install codes <span class="tab-detail">Mac app</span></button>
+        <button type="button" class="tab" role="tab" id="tab-invites" aria-controls="invites-tab" aria-selected="false" tabindex="-1">Backup invites <span class="tab-detail">Offsite backup trial</span></button>
+      </div>
 
-        <div id="install-made" class="made" hidden>
-          <p class="made-label">Install code <span id="install-made-for"></span></p>
-          <p class="code"><code id="install-code"></code></p>
-          <p class="made-label">It’s also in the list below, with who it’s for.</p>
-          <div class="actions">
-            <button type="button" id="copy-install-code">Copy code</button>
-            <button type="button" id="copy-install-message" class="secondary">Copy message to send</button>
+      <div id="install-tab" class="tab-panel" role="tabpanel" aria-labelledby="tab-install">
+        <p class="tab-intro">The Mac app asks for an install code before it sets up a new Uncloud computer. Every purchase is emailed one. A code works every time it’s used, and can’t be taken back.</p>
+
+        <section class="panel">
+          <h2>Make an install code</h2>
+          <p class="muted">For anybody who should have Uncloud without buying it on the site: a reviewer, a friend, a buyer whose email went missing.</p>
+          <form id="install-form" method="post">
+            <label for="install-note">Who it’s for <span class="optional">(only you see this)</span></label>
+            <input id="install-note" name="note" maxlength="200" placeholder="Sam Taylor" autocomplete="off">
+            <button type="submit" id="make-install">Make an install code</button>
+            <p id="install-error" class="error" role="alert" hidden></p>
+          </form>
+
+          <div id="install-made" class="made" hidden>
+            <p class="made-label">Install code <span id="install-made-for"></span></p>
+            <p class="code"><code id="install-code"></code></p>
+            <p class="made-label">It’s also in the list below, with who it’s for.</p>
+            <div class="actions">
+              <button type="button" id="copy-install-code">Copy code</button>
+              <button type="button" id="copy-install-message" class="secondary">Copy message to send</button>
+            </div>
+            <label for="install-message">Message</label>
+            <textarea id="install-message" rows="13" readonly></textarea>
           </div>
-          <label for="install-message">Message</label>
-          <textarea id="install-message" rows="13" readonly></textarea>
-        </div>
-      </section>
+        </section>
 
-      <section class="panel">
-        <div class="list-head">
-          <h2>Install codes so far</h2>
-          <button type="button" id="refresh-install" class="secondary small">Refresh</button>
-        </div>
-        <p id="install-list-error" class="error" role="alert" hidden></p>
-        <p id="install-none" class="muted" hidden>No install codes made here yet. Codes emailed with purchases aren’t listed.</p>
-        <div class="table-scroll">
-          <table id="install-codes" hidden>
-            <thead>
-              <tr><th scope="col">For</th><th scope="col">Made</th><th scope="col">Code</th><th scope="col"><span class="visually-hidden">Copy</span></th></tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>Make a backup invite</h2>
-        <p class="muted">An invite lets one household join the offsite backup trial. Each code works once.</p>
-        <form id="invite-form" method="post">
-          <label for="note">Who it’s for <span class="optional">(only you see this)</span></label>
-          <input id="note" name="note" maxlength="200" placeholder="The Smiths" autocomplete="off">
-          <label for="days">Lasts</label>
-          <div class="days">
-            <input id="days" name="days" type="number" min="1" max="365" value="30" required>
-            <span>days</span>
+        <section class="panel">
+          <div class="list-head">
+            <div>
+              <h2>All install codes</h2>
+              <p id="install-summary" class="muted small-text" hidden></p>
+            </div>
+            <button type="button" id="refresh-install" class="secondary small">Refresh</button>
           </div>
-          <button type="submit" id="make">Make an invite</button>
-          <p id="invite-error" class="error" role="alert" hidden></p>
-        </form>
-
-        <div id="made" class="made" hidden>
-          <p class="made-label">Invite code <span id="made-for"></span></p>
-          <p class="code"><code id="code"></code></p>
-          <p class="warning">This is the only time the code is shown. Copy it now.</p>
-          <div class="actions">
-            <button type="button" id="copy-code">Copy code</button>
-            <button type="button" id="copy-message" class="secondary">Copy message to send</button>
+          <p class="muted small-text">Purchases and codes made here. Redeemed means the Mac app accepted the code; one code can set up more than one Mac.</p>
+          <p id="install-list-error" class="error" role="alert" hidden></p>
+          <p id="install-none" class="muted" hidden>No install codes yet.</p>
+          <div class="table-scroll">
+            <table id="install-codes" hidden>
+              <thead>
+                <tr><th scope="col">Code</th><th scope="col">For</th><th scope="col">Made</th><th scope="col">Redeemed</th><th scope="col"><span class="visually-hidden">Copy</span></th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
           </div>
-          <label for="message">Message</label>
-          <textarea id="message" rows="6" readonly></textarea>
-        </div>
-      </section>
+        </section>
+      </div>
 
-      <section class="panel">
-        <div class="list-head">
-          <h2>Backup invites so far</h2>
-          <button type="button" id="refresh" class="secondary small">Refresh</button>
-        </div>
-        <p id="list-error" class="error" role="alert" hidden></p>
-        <p id="none" class="muted" hidden>No invites yet.</p>
-        <div class="table-scroll">
-          <table id="invites" hidden>
-            <thead>
-              <tr><th scope="col">For</th><th scope="col">Made</th><th scope="col">Status</th></tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
+      <div id="invites-tab" class="tab-panel" role="tabpanel" aria-labelledby="tab-invites" hidden>
+        <p class="tab-intro">An invite lets one household join the offsite backup trial. Each invite works once, and expires.</p>
+
+        <section class="panel">
+          <h2>Make a backup invite</h2>
+          <form id="invite-form" method="post">
+            <label for="note">Who it’s for <span class="optional">(only you see this)</span></label>
+            <input id="note" name="note" maxlength="200" placeholder="The Smiths" autocomplete="off">
+            <label for="days">Lasts</label>
+            <div class="days">
+              <input id="days" name="days" type="number" min="1" max="365" value="30" required>
+              <span>days</span>
+            </div>
+            <button type="submit" id="make">Make an invite</button>
+            <p id="invite-error" class="error" role="alert" hidden></p>
+          </form>
+
+          <div id="made" class="made" hidden>
+            <p class="made-label">Invite code <span id="made-for"></span></p>
+            <p class="code"><code id="code"></code></p>
+            <p class="warning">This is the only time the code is shown. Copy it now.</p>
+            <div class="actions">
+              <button type="button" id="copy-code">Copy code</button>
+              <button type="button" id="copy-message" class="secondary">Copy message to send</button>
+            </div>
+            <label for="message">Message</label>
+            <textarea id="message" rows="6" readonly></textarea>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="list-head">
+            <h2>All backup invites</h2>
+            <button type="button" id="refresh" class="secondary small">Refresh</button>
+          </div>
+          <p id="list-error" class="error" role="alert" hidden></p>
+          <p id="none" class="muted" hidden>No invites yet.</p>
+          <div class="table-scroll">
+            <table id="invites" hidden>
+              <thead>
+                <tr><th scope="col">For</th><th scope="col">Made</th><th scope="col">Status</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
 
       <p class="foot"><button type="button" id="sign-out" class="link">Forget the token</button></p>
     </div>

@@ -5,19 +5,25 @@
 // (api/stripe-webhook.js), and the operator can make one by hand on backup.uncloud.life/admin
 // (services/backup/lib/install-codes.mjs).
 //
-// A code is checked here, at POST /api/install-code { "code": "K7QM-3XPD-9TWA-HF2R" }, and nothing
-// is kept anywhere: a code is an id and a tag, and only INSTALL_CODE_SECRET can make the tag for
-// an id. Sixteen characters from 32 is 80 bits: 40 of id, 40 of tag. Guessing a tag takes on the
-// order of a trillion tries, each one a request here.
+// A code is checked here, at POST /api/install-code { "code": "K7QM-3XPD-9TWA-HF2R" }, with nothing
+// but the secret: a code is an id and a tag, and only INSTALL_CODE_SECRET can make the tag for an
+// id. Sixteen characters from 32 is 80 bits: 40 of id, 40 of tag. Guessing a tag takes on the order
+// of a trillion tries, each one a request here.
+//
+// The operator page lists every code and whether it has been redeemed, from the backup service's
+// database (services/backup/lib/install-codes.mjs). This project has no database, so it reports
+// there: the webhook each purchase's code, and this check each code the app accepts. A report that
+// doesn't get through is logged and the check answers all the same, so the backup service being
+// down never stops anybody setting up.
 //
 // A purchase's id comes from its Checkout Session, so Stripe delivering the same event twice emails
 // the same code twice, and the code for a session can be worked out again. A Checkout Session in
 // Stripe's test mode gets a code with a tag for test mode, which no check here accepts: a test
 // purchase on a Preview never makes a code that sets up a real host, whatever secret it shares.
 //
-// A code works for as many installs as its buyer makes, as the download links always have; there
-// is no record of codes to revoke one from. The check is a lock on the front door of the official
-// app, not on its source.
+// A code works for as many installs as its buyer makes, as the download links always have, and
+// nothing here revokes one. The check is a lock on the front door of the official app, not on its
+// source.
 //
 // services/backup/lib/install-codes.mjs makes tags the same way. Change one, change both:
 // services/backup/test/install-codes.test.mjs checks they agree.
@@ -30,6 +36,9 @@ const LENGTH = 16;
 const ID_BYTES = 5;
 const TAG_BYTES = 5;
 const MAX_BODY_BYTES = 1024;
+// Where codes are recorded: the backup service, which has the database.
+const LEDGER = "https://backup.uncloud.life";
+const REPORT_TIMEOUT_MS = 3000;
 
 function text(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -98,14 +107,52 @@ function isValid(code, secret) {
   return crypto.timingSafeEqual(bytes.subarray(ID_BYTES), tagFor(id, secret, true));
 }
 
+/** The token this project reports to the backup service with, made from the secret both share. */
+function ledgerToken(secret) {
+  return crypto.createHmac("sha256", secret).update("uncloud install code ledger").digest("hex");
+}
+
+/** An https address, or null. */
+function https(value) {
+  try {
+    const url = new URL(text(value));
+    return url.protocol === "https:" && !url.username && !url.password ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tells the backup service about a code, for the operator's list. Whether it got there is logged, and
+ * returned, but never stops what reported it: a missed purchase shows up when its code is first used.
+ */
+async function report(path, payload, env, fetchImpl) {
+  const secret = text(env.INSTALL_CODE_SECRET);
+  if (!secret) return false;
+  const base = https(env.INSTALL_CODE_LEDGER_URL) || LEDGER;
+  try {
+    const response = await fetchImpl(new URL(path, base).href, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${ledgerToken(secret)}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(REPORT_TIMEOUT_MS)
+    });
+    if (!response.ok) throw new Error(`the backup service answered ${response.status}`);
+    return true;
+  } catch (failure) {
+    console.error(`Couldn't record an install code (${path}):`, failure.message);
+    return false;
+  }
+}
+
 const reply = (status, body) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }
   });
 
-/** The work of POST, with its settings passed in so tests can supply their own. */
-async function handle(request, env) {
+/** The work of POST, with its settings and the backup service passed in so tests can supply their own. */
+async function handle(request, env, fetchImpl) {
   const secret = text(env.INSTALL_CODE_SECRET);
   if (!secret) {
     // 503, which the app says is a problem this end, rather than that the code is wrong.
@@ -126,11 +173,14 @@ async function handle(request, env) {
   }
 
   // A code that isn't even the right shape is wrong in the same way as one with the wrong tag.
-  return reply(200, { valid: isValid(payload.code, secret) });
+  const valid = isValid(payload.code, secret);
+  // Waited for, briefly: a function's work stops when it has answered.
+  if (valid) await report("/api/ledger/install-codes/used", { code: payload.code }, env, fetchImpl);
+  return reply(200, { valid });
 }
 
 // Vercel calls a Web handler as handler(request, event), so the second argument is the runtime's
 // event, never settings: the handler reads process.env itself and passes it on.
-const POST = (request) => handle(request, process.env);
+const POST = (request) => handle(request, process.env, fetch);
 
-module.exports = { POST, handle, ALPHABET, codeFor, purchaseCode, isValid, decode, encode, tagFor };
+module.exports = { POST, handle, ALPHABET, codeFor, purchaseCode, isValid, decode, encode, tagFor, ledgerToken, report, LEDGER };

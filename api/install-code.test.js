@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { POST, handle, ALPHABET, codeFor, purchaseCode, isValid, decode, encode } = require("./install-code.js");
+const { POST, handle, ALPHABET, codeFor, purchaseCode, isValid, decode, encode, ledgerToken } = require("./install-code.js");
 
 const SECRET = "install-code-secret";
 const CONFIGURED = { INSTALL_CODE_SECRET: SECRET };
@@ -14,6 +14,18 @@ const quiet = (fn) => async (...args) => {
   console.error = () => {};
   try { return await fn(...args); } finally { console.error = error; }
 };
+
+/** The backup service, as the check reports to it: answering as told, and keeping what it was sent. */
+function ledger(answer = { ok: true, status: 200 }) {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(options.body) });
+    if (answer instanceof Error) throw answer;
+    return { ok: answer.ok, status: answer.status };
+  };
+  fetchImpl.calls = calls;
+  return fetchImpl;
+}
 
 function check(body) {
   return new Request("https://www.uncloud.life/api/install-code", {
@@ -70,13 +82,13 @@ test("a purchase always gets the same code, its own, and only live mode's checks
 
 test("POST says whether a code is good", async () => {
   const good = purchaseCode("cs_live_a", SECRET, true);
-  let res = await handle(check({ code: good }), CONFIGURED);
+  let res = await handle(check({ code: good }), CONFIGURED, ledger());
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.deepEqual(await res.json(), { valid: true });
 
   for (const code of [purchaseCode("cs_live_a", SECRET, false), "K7QM-3XPD-9TWA-HF2R", "not a code"]) {
-    res = await handle(check({ code }), CONFIGURED);
+    res = await handle(check({ code }), CONFIGURED, ledger());
     assert.equal(res.status, 200, code);
     assert.deepEqual(await res.json(), { valid: false }, code);
   }
@@ -84,24 +96,62 @@ test("POST says whether a code is good", async () => {
 
 test("a request that isn't a code is refused, and so is one too big to be one", async () => {
   for (const body of ["", "not json", "[]", "null", JSON.stringify({ code: 42 }), JSON.stringify({}), JSON.stringify({ code: "x".repeat(2000) })]) {
-    const res = await handle(check(body), CONFIGURED);
+    const res = await handle(check(body), CONFIGURED, ledger());
     assert.equal(res.status, 400, body.slice(0, 40));
   }
 });
 
 test("unconfigured, it says so rather than calling every code wrong", quiet(async () => {
-  const res = await handle(check({ code: "K7QM-3XPD-9TWA-HF2R" }), {});
+  const res = await handle(check({ code: "K7QM-3XPD-9TWA-HF2R" }), {}, ledger());
   assert.equal(res.status, 503);
 }));
 
+test("a code the app accepts is reported to the backup service, and only that", async () => {
+  const good = purchaseCode("cs_live_a", SECRET, true);
+  const reported = ledger();
+  await handle(check({ code: good.toLowerCase() }), CONFIGURED, reported);
+  assert.equal(reported.calls.length, 1);
+  const [{ url, options, body }] = reported.calls;
+  assert.equal(url, "https://backup.uncloud.life/api/ledger/install-codes/used");
+  assert.equal(options.method, "POST");
+  assert.equal(options.headers.Authorization, `Bearer ${ledgerToken(SECRET)}`);
+  assert.ok(!options.headers.Authorization.includes(SECRET));
+  assert.deepEqual(body, { code: good.toLowerCase() });
+
+  const wrong = ledger();
+  await handle(check({ code: "K7QM-3XPD-9TWA-HF2R" }), CONFIGURED, wrong);
+  await handle(check({ code: purchaseCode("cs_live_a", SECRET, false) }), CONFIGURED, wrong);
+  assert.equal(wrong.calls.length, 0);
+
+  // A different address for the backup service, as a Preview might use; anything but https is ignored.
+  const elsewhere = ledger();
+  await handle(check({ code: good }), { ...CONFIGURED, INSTALL_CODE_LEDGER_URL: "https://backup-preview.example/x" }, elsewhere);
+  assert.equal(elsewhere.calls[0].url, "https://backup-preview.example/api/ledger/install-codes/used");
+  const plain = ledger();
+  await handle(check({ code: good }), { ...CONFIGURED, INSTALL_CODE_LEDGER_URL: "http://backup.example" }, plain);
+  assert.equal(plain.calls[0].url, "https://backup.uncloud.life/api/ledger/install-codes/used");
+});
+
+test("the backup service being down or refusing never changes the answer", quiet(async () => {
+  const good = purchaseCode("cs_live_a", SECRET, true);
+  for (const answer of [new Error("ECONNREFUSED"), { ok: false, status: 503 }, { ok: false, status: 401 }]) {
+    const res = await handle(check({ code: good }), CONFIGURED, ledger(answer));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { valid: true });
+  }
+}));
+
 test("on Vercel, POST reads process.env, not the event the runtime passes as its second argument", async () => {
-  const saved = process.env.INSTALL_CODE_SECRET;
+  const saved = { secret: process.env.INSTALL_CODE_SECRET, fetch: globalThis.fetch };
   process.env.INSTALL_CODE_SECRET = SECRET;
+  globalThis.fetch = ledger();
   try {
     const res = await POST(check({ code: purchaseCode("cs_live_a", SECRET, true) }), { waitUntil() {} });
     assert.deepEqual(await res.json(), { valid: true });
+    assert.equal(globalThis.fetch.calls.length, 1);
   } finally {
-    if (saved === undefined) delete process.env.INSTALL_CODE_SECRET;
-    else process.env.INSTALL_CODE_SECRET = saved;
+    globalThis.fetch = saved.fetch;
+    if (saved.secret === undefined) delete process.env.INSTALL_CODE_SECRET;
+    else process.env.INSTALL_CODE_SECRET = saved.secret;
   }
 });

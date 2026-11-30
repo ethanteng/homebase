@@ -110,6 +110,21 @@ export const migrations = [
       );
     `,
   },
+  {
+    name: "006_install_code_ledger",
+    sql: `
+      -- Every install code, not just the operator's: where it came from ('manual' from the operator
+      -- page, 'purchase' from a Stripe checkout, 'unknown' for one first heard of when it was used),
+      -- the buyer's Checkout Session and email for a purchase, and when the Mac app accepted it.
+      -- A code works for every install, so it can be redeemed more than once.
+      alter table install_codes add column source text not null default 'manual';
+      alter table install_codes add column stripe_session text unique;
+      alter table install_codes add column email text;
+      alter table install_codes add column first_used_at timestamptz;
+      alter table install_codes add column last_used_at timestamptz;
+      alter table install_codes add column uses integer not null default 0;
+    `,
+  },
 ];
 
 // Any number will do, as long as nothing else in the database takes the same advisory lock.

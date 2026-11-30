@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { POST, handle, DOWNLOADS, verifiedEvent, downloadEmail } = require("./stripe-webhook.js");
-const { isValid, purchaseCode } = require("./install-code.js");
+const { isValid, purchaseCode, ledgerToken } = require("./install-code.js");
 
 const SECRET = "whsec_test_secret";
 const CODE_SECRET = "install-code-secret";
@@ -93,6 +93,44 @@ test("a live purchase's code sets up a host, and a test-mode purchase's never do
   const testCode = codeIn(JSON.parse(test.calls[0].options.body).text);
   assert.notEqual(testCode, liveCode);
   assert.ok(!isValid(testCode, CODE_SECRET));
+}));
+
+test("a live purchase's code is reported to the backup service once the email has gone", quiet(async () => {
+  const fetchImpl = mailtrap();
+  await handle(delivery(event(session({ id: "cs_live_9" }), "checkout.session.completed", true)), CONFIGURED, fetchImpl, now);
+  assert.equal(fetchImpl.calls.length, 2);
+  const [email, ledger] = fetchImpl.calls;
+  assert.match(email.url, /mailtrap/);
+  assert.equal(ledger.url, "https://backup.uncloud.life/api/ledger/install-codes");
+  assert.equal(ledger.options.headers.Authorization, `Bearer ${ledgerToken(CODE_SECRET)}`);
+  assert.deepEqual(JSON.parse(ledger.options.body), {
+    code: purchaseCode("cs_live_9", CODE_SECRET, true),
+    session: "cs_live_9",
+    email: "buyer@example.com"
+  });
+
+  // Not a test-mode purchase, whose code never works; and not before the email has gone.
+  const testMode = mailtrap();
+  await handle(delivery(event(session())), CONFIGURED, testMode, now);
+  assert.equal(testMode.calls.length, 1);
+  const unsent = mailtrap({ ok: false, status: 503 });
+  await handle(delivery(event(session(), "checkout.session.completed", true)), CONFIGURED, unsent, now);
+  assert.equal(unsent.calls.length, 1);
+}));
+
+test("the backup service not answering doesn't hold up the buyer's email", quiet(async () => {
+  let sent = 0;
+  const fetchImpl = async (url) => {
+    if (/mailtrap/.test(url)) {
+      sent += 1;
+      return { ok: true, status: 200, text: async () => "" };
+    }
+    throw new Error("ECONNREFUSED");
+  };
+  const res = await handle(delivery(event(session(), "checkout.session.completed", true)), CONFIGURED, fetchImpl, now);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { received: true, sent: true });
+  assert.equal(sent, 1);
 }));
 
 test("Stripe delivering a purchase again emails the same code again", quiet(async () => {

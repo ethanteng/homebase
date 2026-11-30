@@ -1,4 +1,5 @@
-// The operator's page: install codes for the Mac app, and invites to Uncloud Backup. It talks only
+// The operator's page: install codes for the Mac app, with every one made and whether it has been
+// redeemed, and, on a tab of their own, invites to Uncloud Backup. It talks only
 // to this service, with the operator token typed into it, which it keeps in this page while it's
 // open and nowhere else: not in storage, not in the address. Everything it shows is set as text,
 // never as markup.
@@ -76,6 +77,8 @@ function signOut(reason = "") {
   $("install-codes").querySelector("tbody").replaceChildren();
   $("install-codes").hidden = true;
   $("install-none").hidden = true;
+  say($("install-summary"), "");
+  selectTab($("tab-install"));
   say($("install-list-error"), "");
   $("invites").querySelector("tbody").replaceChildren();
   $("invites").hidden = true;
@@ -149,33 +152,83 @@ async function refresh({ keepCode = false } = {}) {
   }
 }
 
+const FROM = { purchase: "Purchase", manual: "Made here", unknown: "Not recorded" };
+const FROM_DETAIL = {
+  purchase: "Emailed with a purchase",
+  manual: "Made on this page",
+  unknown: "First heard of when the Mac app accepted it: emailed before codes were recorded, or while this service couldn’t be reached",
+};
+
+function cell(text, className = "") {
+  const td = document.createElement("td");
+  td.textContent = text;
+  if (className) td.className = className;
+  return td;
+}
+
+/** A line under a cell's main text: smaller and quieter. */
+function under(td, text) {
+  const line = document.createElement("span");
+  line.className = "under";
+  line.textContent = text;
+  td.append(line);
+}
+
+/** When a code was first redeemed, and how many times, or that it hasn't been. */
+function redeemed(made) {
+  if (!made.firstUsedAt) return cell("Not yet", "redeemed no");
+  const td = cell(date.format(new Date(made.firstUsedAt)), "redeemed yes");
+  if (made.uses > 1) under(td, `${made.uses} times, last ${date.format(new Date(made.lastUsedAt))}`);
+  return td;
+}
+
 function renderInstallCodes({ installCodes }) {
   const rows = $("install-codes").querySelector("tbody");
   rows.replaceChildren(...installCodes.map((made) => {
     const row = document.createElement("tr");
-    const who = document.createElement("td");
-    who.textContent = made.note || "—";
-    if (!made.note) who.className = "muted";
-    const when = document.createElement("td");
-    when.textContent = date.format(new Date(made.createdAt));
     const code = document.createElement("td");
     const text = document.createElement("code");
     text.className = "listed-code";
     text.textContent = made.code;
     code.append(text);
+    // Who it's for: the operator's note, or the buyer's email.
+    const who = made.note || made.email;
+    const forWhom = cell(who || "—", who ? "" : "muted");
+    if (made.session) forWhom.title = `Stripe Checkout Session ${made.session}`;
+    // Where it came from, and when.
+    const from = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = `source ${made.source}`;
+    badge.textContent = FROM[made.source] ?? made.source;
+    badge.title = FROM_DETAIL[made.source] ?? "";
+    from.append(badge);
+    under(from, date.format(new Date(made.createdAt)));
     const action = document.createElement("td");
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary small";
     button.textContent = "Copy";
-    button.setAttribute("aria-label", `Copy the code for ${made.note || "this row"}`);
+    button.setAttribute("aria-label", `Copy the code for ${who || "this row"}`);
     button.addEventListener("click", () => copy(button, made.code, () => getSelection().selectAllChildren(text)));
     action.append(button);
-    row.append(who, when, code, action);
+    row.append(code, forWhom, from, redeemed(made), action);
     return row;
   }));
+  const used = installCodes.filter((made) => made.firstUsedAt).length;
+  say($("install-summary"), installCodes.length ? `${installCodes.length} ${installCodes.length === 1 ? "code" : "codes"} · ${used} redeemed` : "");
   $("install-codes").hidden = installCodes.length === 0;
   $("install-none").hidden = installCodes.length > 0;
+}
+
+/** Shows one tab's panel and hides the other's. */
+function selectTab(tab, { focus = false } = {}) {
+  for (const each of document.querySelectorAll('[role="tab"]')) {
+    const selected = each === tab;
+    each.setAttribute("aria-selected", String(selected));
+    each.tabIndex = selected ? 0 : -1;
+    $(each.getAttribute("aria-controls")).hidden = !selected;
+  }
+  if (focus) tab.focus();
 }
 
 /** Fetches the install codes and paints them, unless a newer fetch or a sign-out has since taken over. */
@@ -335,4 +388,15 @@ $("copy-message").addEventListener("click", (event) =>
   copy(event.currentTarget, $("message").value, () => $("message").select()));
 $("refresh").addEventListener("click", () => void refresh());
 $("refresh-install").addEventListener("click", () => void refreshInstallCodes());
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => selectTab(tab));
+  // Left and right move between the tabs, as a tab list's keys do.
+  tab.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const next = tabs[(tabs.indexOf(tab) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    selectTab(next, { focus: true });
+  });
+}
 $("sign-out").addEventListener("click", () => signOut());
