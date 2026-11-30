@@ -21,20 +21,28 @@ nightly checks come next.
   30 }` makes one and answers with its code, which isn't kept anywhere, only its hash; `GET` lists
   every invite and what became of it. Both need `Authorization: Bearer <OPERATOR_TOKEN>`, and with
   no operator token set nobody gets in.
-- `api/operator/install-codes.js`: the operator's install codes for the Mac app
-  (`lib/install-codes.mjs`): what it asks for before it sets up a new Uncloud computer. Every
-  purchase is emailed one by the landing project; this is for anybody else. `POST` with `{ "note":
-  "Sam Taylor" }` makes one; `GET` lists every one made here, newest first. Both need the operator
-  token. Only each code's id and note are kept (`install_codes`): the list makes each code again
-  from its id with `INSTALL_CODE_SECRET`, so the table alone opens nothing. Codes are checked by
-  www.uncloud.life (`api/install-code.js` in the landing project) with the secret both projects
-  share. Codes emailed with purchases aren't listed.
+- `api/operator/install-codes.js`: install codes for the Mac app (`lib/install-codes.mjs`): what it
+  asks for before it sets up a new Uncloud computer. `POST` with `{ "note": "Sam Taylor" }` makes
+  one, for somebody who didn't buy through the site; `GET` lists every code, newest first: those
+  made here and each purchase's, with the buyer's email and Checkout Session, and when the Mac app
+  first accepted it and how many times. Both need the operator token. Only each code's id is kept
+  (`install_codes`): the list makes each code again from its id with `INSTALL_CODE_SECRET`, so the
+  table alone opens nothing.
+- `api/ledger/install-codes.js`, `api/ledger/install-codes/used.js`: where the landing project
+  reports codes. The Stripe webhook `POST`s `{ code, session, email }` once a live purchase's email
+  has gone, and www.uncloud.life's check (`api/install-code.js`) `POST`s `{ code }` each time the
+  Mac app's code is accepted. Both need a token made from `INSTALL_CODE_SECRET`, so the two
+  projects share nothing else, and only take live codes made with that secret. Reporting the same
+  purchase again changes nothing; a code first heard of when it's used is listed as "not recorded"
+  until its purchase is reported. The landing project never waits on these to answer anybody.
 - `public/admin/`: the operator's page, at `/admin` (backup.uncloud.life/admin). Type in the
-  operator token, then make an install code, with a note of who it's for, and get the code and a
-  message to send with it, with the download links; below is every install code made there, with
-  who it's for and a button to copy it again. Below that, make a backup invite, with a note
-  and how many days it lasts, and get its code and a message to send; below is every invite and
-  what became of it. It's `api/operator/install-codes.js` and `api/operator/invites.js` underneath. The token is kept in the page only while it's
+  operator token. Install codes and backup invites are on tabs of their own. **Install codes**:
+  make one, with a note of who it's for, and get the code and a message to send with it, with the
+  download links; below is every install code, with who it's for, whether it was bought or made
+  here and when, whether it has been redeemed, and a button to copy it again. **Backup invites**:
+  make one, with a note and how many days it lasts, and get its code and a message to send; below
+  is every invite and what became of it. It's `api/operator/install-codes.js` and
+  `api/operator/invites.js` underneath. The token is kept in the page only while it's
   open, and the page may load nothing but its own files nor be framed (`headers` in `vercel.json`).
 - `api/hosts.js`: a host joining. `POST { "invite": "K7QM-3XPD-9TWA-HF2R", "name": "Mac mini" }`
   uses the invite once, makes the household and the host, and answers with the host's credential,

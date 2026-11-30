@@ -1,16 +1,19 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { ServiceError } from "./http.mjs";
 
-// Install codes the operator makes by hand, for somebody who should be able to set up Uncloud
-// without buying it through the site: a reviewer, a friend, a buyer whose email went astray. The Mac
-// app asks for one before it sets up a new host, and www.uncloud.life checks it (api/install-code.js
-// in the landing project, which also makes the code each purchase is emailed).
+// Install codes for the Mac app, which asks for one before it sets up a new host, and the record of
+// every one: the operator's, made here for somebody who should be able to set up Uncloud without
+// buying it through the site, and each purchase's, which the landing project emails and reports here.
+// www.uncloud.life checks a code (api/install-code.js in the landing project) and reports here when
+// the app accepted one, so the operator page can say which have been redeemed.
 //
-// A code is a random id and a tag only INSTALL_CODE_SECRET can make for it, so this project needs
-// the same INSTALL_CODE_SECRET as the landing project's Production. Each code made here is listed
-// on the operator page, with who it's for. Only its id is kept (install_codes): the list makes each
-// code again from its id and the secret, so the table alone opens nothing. A code works for every
-// install, and there's no taking one back.
+// A code is a 40-bit id and a tag only INSTALL_CODE_SECRET can make for it, so this project needs the
+// same INSTALL_CODE_SECRET as the landing project's Production. Only each code's id is kept
+// (install_codes): the list makes each code again from its id and the secret, so the table alone opens
+// nothing. A code works for every install, and there's no taking one back.
+//
+// The landing project reports here with a token made from the same secret (ledgerToken), so the two
+// share nothing else.
 //
 // Tags are made here exactly as api/install-code.js makes them for live mode. Change one, change
 // both: test/install-codes.test.mjs checks they agree.
@@ -33,6 +36,25 @@ function encode(bytes) {
   return characters.match(/.{4}/g).join("-");
 }
 
+/** A code as somebody might type it, as its ten bytes; or null. */
+function decode(code) {
+  if (typeof code !== "string") return null;
+  const bare = code.toUpperCase().replace(/[\s-]/g, "");
+  if (bare.length !== LENGTH) return null;
+  let bits = 0n;
+  for (const character of bare) {
+    const value = ALPHABET.indexOf(character);
+    if (value < 0) return null;
+    bits = (bits << 5n) | BigInt(value);
+  }
+  const bytes = Buffer.alloc(ID_BYTES + TAG_BYTES);
+  for (let i = bytes.length - 1; i >= 0; i--) {
+    bytes[i] = Number(bits & 255n);
+    bits >>= 8n;
+  }
+  return bytes;
+}
+
 /** The code for an id. */
 export function codeFor(id, secret) {
   if (!secret) throw new Error("No INSTALL_CODE_SECRET to make an install code with.");
@@ -42,6 +64,25 @@ export function codeFor(id, secret) {
 /** A new install code, not recorded anywhere. */
 export function newInstallCode(secret) {
   return codeFor(randomBytes(ID_BYTES), secret);
+}
+
+/** The id of a code this secret made, as hex; or null when it isn't one. */
+export function idOf(code, secret) {
+  const bytes = decode(code);
+  if (!bytes || !secret) return null;
+  const id = bytes.subarray(0, ID_BYTES);
+  return timingSafeEqual(bytes.subarray(ID_BYTES), tagFor(id, secret)) ? id.toString("hex") : null;
+}
+
+/** The token the landing project reports with: made from the secret, so nothing else is shared. */
+export function ledgerToken(secret) {
+  return createHmac("sha256", secret).update("uncloud install code ledger").digest("hex");
+}
+
+function needCode(code, secret) {
+  const id = idOf(code, secret);
+  if (!id) throw new ServiceError(400, "not_an_install_code", "That isn't an install code made with this secret.");
+  return id;
 }
 
 /** Makes an install code and records it, with who it's for, for the operator's list. */
@@ -56,20 +97,67 @@ export async function createInstallCode(db, { secret, note = null, now = new Dat
     const id = randomBytes(ID_BYTES);
     const code = codeFor(id, secret);
     const { rows: [made] } = await db.query(
-      "insert into install_codes (code_id, note, created_at) values ($1, $2, $3) on conflict (code_id) do nothing returning id",
+      "insert into install_codes (code_id, source, note, created_at) values ($1, 'manual', $2, $3) on conflict (code_id) do nothing returning id",
       [id.toString("hex"), cleaned, now]);
-    if (made) return { id: made.id, code, note: cleaned, createdAt: now.toISOString() };
+    if (made) return { id: made.id, code, source: "manual", note: cleaned, createdAt: now.toISOString() };
   }
   throw new Error("Couldn't draw an install code that hasn't been made already.");
 }
 
-/** Every install code the operator has made, newest first, each made again from its id. */
+/**
+ * Records the code a purchase was emailed, with its Checkout Session and the buyer's email. Stripe
+ * delivers an event more than once, and a purchase always gets the same code, so recording it again
+ * changes nothing; a code heard of first when it was used becomes the purchase's.
+ */
+export async function recordPurchase(db, { secret, code, session, email = null, now = new Date() }) {
+  const id = needCode(code, secret);
+  if (typeof session !== "string" || !session.trim() || session.length > 255) {
+    throw new ServiceError(400, "bad_request", "A purchase needs its Checkout Session id.");
+  }
+  const buyer = typeof email === "string" && email.trim() && email.length <= 254 ? email.trim() : null;
+  await db.query(`
+    insert into install_codes (code_id, source, stripe_session, email, created_at) values ($1, 'purchase', $2, $3, $4)
+    on conflict (code_id) do update set
+      source = 'purchase',
+      stripe_session = excluded.stripe_session,
+      email = coalesce(excluded.email, install_codes.email),
+      created_at = least(install_codes.created_at, excluded.created_at)`,
+    [id, session.trim(), buyer, now]);
+}
+
+/**
+ * Records that the Mac app accepted a code. A code not recorded when it was made (the landing project
+ * couldn't reach this service just then, or it was emailed before codes were recorded) is recorded
+ * now, as from somewhere unknown.
+ */
+export async function recordUse(db, { secret, code, now = new Date() }) {
+  const id = needCode(code, secret);
+  await db.query(`
+    insert into install_codes (code_id, source, created_at, first_used_at, last_used_at, uses) values ($1, 'unknown', $2, $2, $2, 1)
+    on conflict (code_id) do update set
+      first_used_at = coalesce(install_codes.first_used_at, excluded.first_used_at),
+      last_used_at = excluded.last_used_at,
+      uses = install_codes.uses + 1`,
+    [id, now]);
+}
+
+const when = (value) => (value ? new Date(value).toISOString() : null);
+
+/** Every install code, newest first, each made again from its id, with whether it has been redeemed. */
 export async function listInstallCodes(db, secret) {
-  const { rows } = await db.query("select id, code_id, note, created_at from install_codes order by created_at desc");
+  const { rows } = await db.query(`
+    select id, code_id, source, note, stripe_session, email, created_at, first_used_at, last_used_at, uses
+    from install_codes order by created_at desc`);
   return rows.map((row) => ({
     id: row.id,
     code: codeFor(Buffer.from(row.code_id, "hex"), secret),
+    source: row.source,
     note: row.note,
-    createdAt: new Date(row.created_at).toISOString(),
+    email: row.email,
+    session: row.stripe_session,
+    createdAt: when(row.created_at),
+    firstUsedAt: when(row.first_used_at),
+    lastUsedAt: when(row.last_used_at),
+    uses: row.uses,
   }));
 }

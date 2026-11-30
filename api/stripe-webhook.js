@@ -17,12 +17,16 @@
 // means resending an event from the Stripe dashboard sends a buyer who lost their email the same
 // code again.
 //
+// Once the email has gone, a live purchase's code is reported to the backup service, for the
+// operator's list of codes (api/install-code.js). That can't hold up the email: a code it misses is
+// recorded when the app first accepts it.
+//
 // The signature is over the exact bytes Stripe sent, so this is a Web handler (`POST(request)`):
 // that's how a Vercel function reads the body untouched.
 
 const crypto = require("node:crypto");
 const { PRODUCT } = require("./checkout.js");
-const { purchaseCode } = require("./install-code.js");
+const { purchaseCode, report } = require("./install-code.js");
 
 // How old a signed delivery may be. Stripe's own libraries allow five minutes.
 const TOLERANCE_SECONDS = 300;
@@ -183,8 +187,8 @@ ${button(downloads.x64, "Download for Intel Macs")}
   return { subject, text: textBody, html };
 }
 
-async function sendDownloadEmail(purchase, config, fetchImpl) {
-  const message = downloadEmail(config.downloads, purchaseCode(purchase.session, config.codeSecret, purchase.live));
+async function sendDownloadEmail(purchase, code, config, fetchImpl) {
+  const message = downloadEmail(config.downloads, code);
   const response = await fetchImpl(config.url, {
     method: "POST",
     headers: { "Api-Token": config.token, "Content-Type": "application/json" },
@@ -233,14 +237,19 @@ async function handle(request, env, fetchImpl, now) {
     return reply(200, { received: true, sent: false });
   }
 
+  const code = purchaseCode(purchase.session, config.codeSecret, purchase.live);
   try {
-    await sendDownloadEmail(purchase, config, fetchImpl);
+    await sendDownloadEmail(purchase, code, config, fetchImpl);
   } catch (failure) {
     console.error(`Download email for session ${purchase.session} failed:`, failure.message);
     return reply(500, { error: "Couldn’t send the email." });
   }
   // The session id finds the buyer in the Stripe dashboard when someone says it never arrived.
   console.log(`Download email sent for session ${purchase.session}`);
+  // A test-mode code never works, so it isn't listed.
+  if (purchase.live) {
+    await report("/api/ledger/install-codes", { code, session: purchase.session, email: purchase.email }, env, fetchImpl);
+  }
   return reply(200, { received: true, sent: true });
 }
 

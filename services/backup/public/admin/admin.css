@@ -122,3 +122,37 @@ td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--soft-line); }
 
 .listed-code { font: 600 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.03em; white-space: nowrap; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Install codes and backup invites are separate things, on separate tabs. */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tab {
+  margin: 0 0 -1px;
+  padding: 10px 14px 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  white-space: nowrap;
+}
+.tab:hover { background: none; color: var(--ink); }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab-detail { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.tab-panel { display: grid; gap: 20px; }
+.tab-intro { color: var(--muted); }
+.small-text { font-size: 14px; }
+
+.source { display: inline-block; white-space: nowrap; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.source.purchase { color: var(--good); background: var(--good-wash); }
+.source.manual { color: var(--accent); background: #eaf2fd; }
+.source.unknown { color: var(--muted); background: var(--wash); }
+.redeemed { white-space: nowrap; }
+.redeemed.yes { color: var(--good); font-weight: 600; }
+.redeemed.yes .muted { font-weight: 400; }
+.redeemed.no { color: var(--muted); }
+#signed-in { display: grid; gap: 20px; }
+.under { display: block; margin-top: 3px; font-size: 13px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+#install-codes td { vertical-align: top; }
+#install-codes td:nth-child(2) { overflow-wrap: anywhere; min-width: 9em; }
+#install-codes .listed-code { font-size: 13px; }
