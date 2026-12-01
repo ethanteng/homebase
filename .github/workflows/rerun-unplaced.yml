@@ -1,0 +1,35 @@
+name: Re-run unplaced jobs
+
+# Sometimes GitHub can't find a macOS machine for one of CI's jobs. After twenty minutes or so it
+# cancels the job without running it. Publishing the Mac app needs every check and both apps, so
+# when that happens main keeps an older download. This re-runs those jobs. The script says when it
+# does and when it doesn't: never when a job ran and failed, and never once main has moved on.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  rerun:
+    name: re-run jobs GitHub never started
+    # Only runs from pushes to main, the ones that publish. A pull request from a fork whose branch
+    # happens to be called main has event pull_request. At most twice: attempts 2 and 3.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/rerun-unplaced-jobs.sh "$RUN_ID"
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

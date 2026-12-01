@@ -51,9 +51,10 @@ jobs:
       # tests: the same script a contributor runs locally.
       - run: ./scripts/check.sh
 
-      # The scripts that run as root on somebody's Mac, and the one that tries them for real.
+      # The scripts that run as root on somebody's Mac, the one that tries them for real, and the one
+      # that re-runs CI's jobs on main.
       - if: runner.os == 'Linux'
-        run: shellcheck scripts/macos-host/uncloud-host.sh scripts/smoke-macos-host.sh
+        run: shellcheck scripts/macos-host/uncloud-host.sh scripts/smoke-macos-host.sh scripts/rerun-unplaced-jobs.sh
 
       # The Syncthing and restic Uncloud ships are pinned releases checked against pinned SHA-256s.
       # Fetching them here means a pin that no longer matches fails a pull request, not somebody's
@@ -260,6 +261,16 @@ jobs:
             gh release create mac-latest dist/Uncloud-osx-arm64.dmg dist/Uncloud-osx-x64.dmg \
               --target "$GITHUB_SHA" --title "Uncloud for Mac (latest)" --notes "$notes"
             gh release upload mac-latest dist/version.json
+            exit 0
+          fi
+          # Never backwards. A re-run of an older commit's run can finish after a newer one has
+          # published: one somebody starts by hand, or one rerun-unplaced.yml started just as main
+          # moved on. Each answer is its own assignment, so a failed call stops the job (bash -e) rather
+          # than reading as "not newer" and publishing.
+          published="$(gh api "repos/$GH_REPO/git/ref/tags/mac-latest" --jq .object.sha)"
+          order="$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$published" --jq .status)"
+          if [[ "$order" == ahead ]]; then
+            echo "::notice::mac-latest is already ${published::7}, newer than ${GITHUB_SHA::7}, so it stays."
             exit 0
           fi
           # Never deleted and made again: the release stays up throughout, and if anything below

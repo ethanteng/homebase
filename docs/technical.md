@@ -1309,7 +1309,13 @@ Intel on every run and keeps both as the run's **Artifacts**; see [Signing the a
 which of those are signed. Every push to `main` that passes also
 updates the `mac-latest` release with them (never deleting it, and without being cancelled part way), so
 `https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-arm64.dmg` (and
-`…-osx-x64.dmg`) always serve the latest build; the README links there. Beside them is
+`…-osx-x64.dmg`) always serve the latest build; the README links there. Sometimes GitHub can't find a
+macOS machine for a job and cancels it after twenty minutes or so without running it ("The job was not
+acquired by Runner of type hosted even after multiple attempts"), and then nothing publishes.
+`.github/workflows/rerun-unplaced.yml` re-runs such jobs, at most twice, with
+`scripts/rerun-unplaced-jobs.sh`. It only does so when every job that failed is one GitHub never started,
+and while the run is still for main's latest commit. Publishing never moves `mac-latest` back to an older
+commit than the one it's on. Beside them is
 `version.json` (`{"version": "0.N", "build": "<sha>"}`, written by the packaging script), uploaded
 after the disk images so it never names a version that isn't there yet. The app fetches it at most
 every six hours, or a quarter of an hour after a failed try (`UpdateCheck`), and when the version is
