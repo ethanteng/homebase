@@ -201,6 +201,45 @@ public sealed class BackupRebuildTests : IDisposable
         Assert.False(HostRebuild.ApplyPending(config, NullLogger.Instance));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_rebuild_brings_back_the_password_vault_with_the_accounts_it_goes_with(bool backedUp)
+    {
+        var config = Directory.CreateDirectory(Path.Combine(_temporary, "config")).FullName;
+        var root = Root("host");
+        var staging = Directory.CreateDirectory(Path.Combine(root, ".uncloud-rebuild")).FullName;
+        var restored = Directory.CreateDirectory(Path.Combine(staging, "old", "root", "users", "person")).FullName;
+        Directory.CreateDirectory(Path.Combine(root, "users", "stand-in"));
+        File.WriteAllText(Path.Combine(config, "homebase.db"), "the stand-in's database");
+        File.WriteAllText(Path.Combine(config, "host.key"), "the stand-in's key");
+        Directory.CreateDirectory(Path.Combine(config, "vault"));
+        File.WriteAllText(Path.Combine(config, "vault", "db.sqlite3"), "the stand-in's vault");
+        var ready = Directory.CreateDirectory(Path.Combine(config, "rebuild")).FullName;
+        File.WriteAllText(Path.Combine(ready, "homebase.db"), "the lost host's database");
+        File.WriteAllText(Path.Combine(ready, "host.key"), "the lost host's key");
+        if (backedUp)
+        {
+            Directory.CreateDirectory(Path.Combine(ready, "vault"));
+            File.WriteAllText(Path.Combine(ready, "vault", "db.sqlite3"), "the lost host's vault");
+        }
+        File.WriteAllText(Path.Combine(config, "rebuild.json"), JsonSerializer.Serialize(
+            new { Root = root, Users = Path.GetDirectoryName(restored), Staging = staging, Stamp = "20261201-120000", Step = "carried" }));
+
+        Assert.True(HostRebuild.ApplyPending(config, NullLogger.Instance));
+
+        var aside = Path.Combine(config, "before-rebuild-20261201-120000");
+        // The stand-in's vault goes aside with its accounts, whether or not the backup had one: a
+        // vault is never left beside accounts it doesn't belong to.
+        Assert.Equal("the stand-in's vault", File.ReadAllText(Path.Combine(aside, "vault", "db.sqlite3")));
+        if (backedUp)
+            Assert.Equal("the lost host's vault", File.ReadAllText(Path.Combine(config, "vault", "db.sqlite3")));
+        else
+            Assert.False(Directory.Exists(Path.Combine(config, "vault")));
+        Assert.Equal("the lost host's database", File.ReadAllText(Path.Combine(config, "homebase.db")));
+        Assert.False(Directory.Exists(ready));
+    }
+
     [Fact]
     public void A_rebuild_waits_for_the_drive_with_everybodys_files_before_changing_anything()
     {

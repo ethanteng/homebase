@@ -590,6 +590,11 @@ install_payload() {
   rm -rf "$payload.new"
   # Without the app's access lists too, any of which could let somebody change the copy.
   ditto --noqtn --noacl "$app/Contents/MacOS" "$payload.new"
+  # The password vault's web pages, which the app keeps in Resources rather than among its code
+  # (package-macos-app.sh). The server looks for them beside itself.
+  if [[ -d "$app/Contents/Resources/web-vault" && ! -L "$app/Contents/Resources/web-vault" ]]; then
+    ditto --noqtn --noacl "$app/Contents/Resources/web-vault" "$payload.new/web-vault"
+  fi
   version="$(extract CFBundleVersion <"$app/Contents/Info.plist")"
   printf '%s\n' "${version:-unknown}" >"$payload.new/.uncloud-version"
   chown -R root:wheel "$payload.new"

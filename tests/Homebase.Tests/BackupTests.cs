@@ -98,6 +98,52 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public async Task A_backup_holds_the_password_vault_with_the_host_but_not_what_it_makes_again()
+    {
+        var backups = Backups();
+        _ = new SecretProtector(Config);
+        File.WriteAllText(Path.Combine(Account("alice"), "notes.txt"), "remember the milk");
+        // A vault as Vaultwarden keeps it: a database in WAL mode, still open, with what's newest in
+        // its journal, its key, and attachments, encrypted on people's devices before they arrived.
+        var vault = Directory.CreateDirectory(Path.Combine(Config, "vault")).FullName;
+        using var open = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(vault, "db.sqlite3")};Pooling=False");
+        open.Open();
+        using (var command = open.CreateCommand())
+        {
+            command.CommandText = "PRAGMA journal_mode=WAL; CREATE TABLE ciphers (data TEXT); INSERT INTO ciphers VALUES ('2.encrypted|on|the device');";
+            command.ExecuteNonQuery();
+        }
+        File.WriteAllText(Path.Combine(vault, "rsa_key.pem"), "the vault's key");
+        Directory.CreateDirectory(Path.Combine(vault, "attachments", "cipher"));
+        File.WriteAllText(Path.Combine(vault, "attachments", "cipher", "file"), "an encrypted attachment");
+        Directory.CreateDirectory(Path.Combine(vault, "icon_cache"));
+        File.WriteAllText(Path.Combine(vault, "icon_cache", "example.com.png"), "fetched again when it's wanted");
+        Directory.CreateDirectory(Path.Combine(vault, "tmp"));
+        File.WriteAllText(Path.Combine(vault, "tmp", "upload"), "scratch");
+
+        var status = await backups.RunAsync(CancellationToken.None);
+        Assert.Equal(BackupOutcome.Succeeded, status.LastOutcome);
+        var snapshot = Assert.Single(await backups.SnapshotsAsync(CancellationToken.None));
+        await backups.RestoreAsync(snapshot.Id, Restored, null, CancellationToken.None);
+
+        var staged = Back(Path.Combine(Config, "backup", "host", "vault"));
+        // The database copy is whole in itself, with no journal beside it that it needs. (Looked at
+        // before it's opened below: reading a WAL database leaves a journal file of its own.)
+        Assert.False(File.Exists(Path.Combine(staged, "db.sqlite3-wal")));
+        using (var copy = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(staged, "db.sqlite3")};Mode=ReadOnly;Pooling=False"))
+        {
+            copy.Open();
+            using var command = copy.CreateCommand();
+            command.CommandText = "SELECT data FROM ciphers";
+            Assert.Equal("2.encrypted|on|the device", command.ExecuteScalar());
+        }
+        Assert.Equal("the vault's key", File.ReadAllText(Path.Combine(staged, "rsa_key.pem")));
+        Assert.Equal("an encrypted attachment", File.ReadAllText(Path.Combine(staged, "attachments", "cipher", "file")));
+        Assert.False(Directory.Exists(Path.Combine(staged, "icon_cache")));
+        Assert.False(Directory.Exists(Path.Combine(staged, "tmp")));
+    }
+
+    [Fact]
     public async Task Each_backup_builds_on_the_last_and_older_ones_are_thinned_out()
     {
         var clock = new Clock(DateTimeOffset.Parse("2026-10-01T02:00:00Z"));

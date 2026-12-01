@@ -8,7 +8,8 @@ household leave LastPass, 1Password or the browser's own password list without m
 onto somebody else's computer.
 
 This document is the design; the phases at the end say how much is built. The Mac app carries
-Vaultwarden and its web vault, signed and with their notices, and nothing starts them yet. What it
+Vaultwarden and its web vault, signed and with their notices, and an administrator can turn the
+vault on in **Settings** and invite addresses to it from there. What it
 says about building, signing and serving Vaultwarden comes from a spike (December 2026):
 `scripts/build-vaultwarden.sh`, which builds and checks Vaultwarden for both kinds of Mac, and the
 tunnel's `-vault` listener, which was run for real over Funnel in front of it. The figures quoted
@@ -74,10 +75,14 @@ vault and says why.
 | `SIGNUPS_ALLOWED` | `false` | Nobody makes an account Uncloud didn't invite. |
 | `INVITATIONS_ALLOWED` | `false` | Vaultwarden's own invitations are off too. Uncloud invites people first; an organization can still add people who already have an account. It also shuts a side door: naming an emergency contact who has no account would otherwise invite them, mail or no mail. |
 | `ADMIN_TOKEN` | an Argon2 hash of a random token | Uncloud keeps the token sealed with `host.key`, as it does connector tokens, and uses it over loopback. |
-| `ORG_CREATION_USERS` | the household's administrators | So the household has one organization, not one per person. |
+| `ORG_CREATION_USERS` | the household's administrators | So the household has one organization, not one per person. Not set yet: Uncloud learns which vault address is whose with **People** (phase 4). |
 | `PASSWORD_HINTS_ALLOWED` | `false` | Without mail, a hint is either never seen or shown to anybody who types the address. |
 | `SIGNUPS_VERIFY` | `false` | There's no mail to verify an address with. |
 | `EMERGENCY_ACCESS_ALLOWED` | `true` | A second way back into a vault (below). |
+| `ENV_FILE` | `/dev/null` | Vaultwarden would also read a `.env` in its working directory, its own folder. One named here has to exist or it won't start, so it's a file that's always empty. |
+
+Nothing else Uncloud was started with reaches it: every `Homebase__…` variable, the backup's
+credentials among them, is taken out of Vaultwarden's environment.
 
 The spike's run used these. The Apple silicon build used about 20 MB of memory with nobody signed in.
 
@@ -417,7 +422,13 @@ household's LastPass account is worth keeping until everybody has checked their 
    only by CI's first signed run.
 3. **Running, for administrators.** Supervision; `vault/` and its settings; `-vault` passed to the
    tunnel and `vault=` read back; `/admin` refused outside; backup and rebuild; **Settings**. Enough
-   for one household to move its own passwords, ours first.
+   for one household to move its own passwords, ours first. Built, with addresses invited from
+   **Settings** until **People** does it. Turning the vault on or off opens the tunnel again, a few
+   seconds without the way in from outside. Run end to end on a Mac (December 2026): the real
+   Vaultwarden, started by Uncloud, took the Argon2 hash of its token; inviting, refusing the same
+   address twice and taking an invitation back worked through **Settings**; and over a real Funnel
+   the vault answered on 8443 with its public address, `/admin` was refused however it was written,
+   and a request through the tunnel for `127.0.0.1` was refused.
 4. **For everybody.** Invitations and turning people off under **People**; the **Passwords** page;
    the organization walk-through; help.
 5. **Later.** Push to phones, the vault without the tunnel, other tunnel providers, Linux hosts.

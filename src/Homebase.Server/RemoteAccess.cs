@@ -24,7 +24,10 @@ public sealed record RemoteAccessOptions(
     TimeSpan Timeout,
     // Said before launch, rather than turned on from the interface. Somebody who set an
     // environment variable meant it, and a switch on a web page does not get to contradict them.
-    bool FromEnvironment = false)
+    bool FromEnvironment = false,
+    // Where the password vault listens on this computer, for Uncloud's own tunnel to carry on
+    // port 8443 of the same name, or null while the vault is off (docs/vault.md).
+    Uri? Vault = null)
 {
     public bool IsEnabled => Provider is not RemoteAccessProvider.None;
 
@@ -66,6 +69,12 @@ public sealed record RemoteAccessOptions(
     /// </summary>
     public Regex? TroubleReport => Provider is RemoteAccessProvider.Builtin ? BuiltinTrouble : null;
 
+    /// <summary>
+    /// Where the tunnel carries the password vault, said after the address and only when it was
+    /// given the vault to carry. Only Uncloud's own tunnel carries one.
+    /// </summary>
+    public Regex? VaultAnnouncement => Provider is RemoteAccessProvider.Builtin ? BuiltinVault : null;
+
     // Uncloud's own tunnel says what it means rather than being read between the lines.
     private static readonly Regex BuiltinAddress =
         new(@"^uncloud-tunnel: url=https://([^\s/]+)/?$", RegexOptions.Multiline);
@@ -75,6 +84,8 @@ public sealed record RemoteAccessOptions(
         new(@"^uncloud-tunnel: allow=(\S+)$", RegexOptions.Multiline);
     private static readonly Regex BuiltinTrouble =
         new(@"^uncloud-tunnel: trouble=(.+)$", RegexOptions.Multiline);
+    private static readonly Regex BuiltinVault =
+        new(@"^uncloud-tunnel: vault=(https://[^\s/]+)/?$", RegexOptions.Multiline);
     private static readonly Regex TailscaleAddress =
         new(@"https://([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.ts\.net)", RegexOptions.IgnoreCase);
     private static readonly Regex CloudflareAddress =
@@ -101,7 +112,8 @@ public sealed record RemoteAccessOptions(
         return Provider switch
         {
             RemoteAccessProvider.Builtin =>
-                $"-target http://127.0.0.1:{port} -state \"{StateDirectory}\" -hostname {Hostname ?? "uncloud"}",
+                $"-target http://127.0.0.1:{port} -state \"{StateDirectory}\" -hostname {Hostname ?? "uncloud"}"
+                + (Vault is { } vault ? $" -vault {vault}" : ""),
             RemoteAccessProvider.Tailscale => $"funnel {port}",
             RemoteAccessProvider.Cloudflare when Tunnel is { Length: > 0 } tunnel =>
                 $"tunnel --url http://127.0.0.1:{port} run {tunnel}",
@@ -174,6 +186,14 @@ public interface ITunnel : IAsyncDisposable
     /// </summary>
     Task<string> OpenAsync(int port, Action<Consent> asked, CancellationToken cancellationToken);
     Task Closed { get; }
+
+    /// <summary>
+    /// Where the tunnel carries the password vault, once it says, which is after the address. A
+    /// tunnel that carries none never says.
+    /// </summary>
+    Task<string> VaultAddress => NeverSaid;
+
+    private static readonly Task<string> NeverSaid = new TaskCompletionSource<string>().Task;
 }
 
 /// <summary>
@@ -199,7 +219,8 @@ public sealed class TunnelTrouble(string message) : Exception(message);
 
 /// <summary>What the administrator is shown, and what the host check consults.</summary>
 public sealed record RemoteAccessState(
-    string Provider, string? Hostname, string? Url, string Status, string? Detail, string? SignInUrl);
+    string Provider, string? Hostname, string? Url, string Status, string? Detail, string? SignInUrl,
+    string? VaultUrl);
 
 /// <summary>
 /// Keeps a tunnel open for as long as Uncloud is running. The hostname is settled before the
@@ -237,6 +258,11 @@ public sealed class RemoteAccess(
     private string _status = "off";
     private string? _detail;
     private string? _signIn;
+    // Where the tunnel carries the password vault, while it does.
+    private string? _vault;
+    // The port Uncloud is carried from, once a tunnel has been asked for, so one can be opened
+    // again with the vault to carry as well.
+    private int? _port;
     // An opening that is waiting on a person rather than on a program. Startup does not hold
     // the host offline for it, so it is kept here for the watch to finish.
     private Task<string>? _pending;
@@ -263,8 +289,36 @@ public sealed class RemoteAccess(
                     _hostname is null ? null : $"https://{_hostname}",
                     _status,
                     _detail,
-                    _signIn);
+                    _signIn,
+                    _vault);
         }
+    }
+
+    /// <summary>Said each time a tunnel starts carrying the password vault, with where.</summary>
+    public event Action<string>? VaultCarried;
+
+    /// <summary>
+    /// Has Uncloud's own tunnel carry the password vault from <paramref name="target"/> on this
+    /// computer, or stop carrying it. A tunnel only takes that as it opens, so one that's open is
+    /// opened again: a few seconds without the way in from outside.
+    /// </summary>
+    public async Task CarryVaultAsync(Uri? target)
+    {
+        int? port;
+        RemoteAccessProvider provider;
+        lock (_gate)
+        {
+            if (_options.Vault == target) return;
+            _options = _options with { Vault = target };
+            port = _run is null ? null : _port;
+            provider = _options.Provider;
+        }
+        if (provider is not RemoteAccessProvider.Builtin || port is not int open) return;
+        logger.LogInformation(target is null
+            ? "Opening the tunnel again without the password vault"
+            : "Opening the tunnel again to carry the password vault as well");
+        await StopAsync();
+        Start(open, provider);
     }
 
     /// <summary>Whether a request arriving under this name is one the tunnel brought in.</summary>
@@ -286,6 +340,7 @@ public sealed class RemoteAccess(
     {
         // Startup is single-threaded and has no synchronisation context, so waiting here cannot
         // deadlock, and there is nothing else for this thread to be doing yet.
+        lock (_gate) _port = port;
         var (run, settings) = Begin();
         return OpenOnceAsync(port, run, settings).GetAwaiter().GetResult();
     }
@@ -305,6 +360,7 @@ public sealed class RemoteAccess(
         lock (_gate)
         {
             if (_run is not null) return;
+            _port = port;
             _options = _options with { Provider = provider };
             run = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
             _run = run;
@@ -564,9 +620,32 @@ public sealed class RemoteAccess(
 
     private void Settle(string? hostname, string status, string? detail)
     {
-        lock (_gate) { _hostname = hostname; _status = status; _detail = detail; }
+        ITunnel? tunnel;
+        lock (_gate)
+        {
+            _hostname = hostname; _status = status; _detail = detail;
+            if (hostname is null) _vault = null;
+            tunnel = _tunnel;
+        }
         _answering = hostname;
+        if (hostname is not null && tunnel is not null) ListenForVault(tunnel);
     }
+
+    /// <summary>
+    /// Takes where this tunnel carries the vault once it says, unless another has replaced it by
+    /// then, which would say for itself.
+    /// </summary>
+    private void ListenForVault(ITunnel tunnel) => _ = tunnel.VaultAddress.ContinueWith(said =>
+    {
+        if (!said.IsCompletedSuccessfully) return;
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_tunnel, tunnel)) return;
+            _vault = said.Result;
+        }
+        logger.LogInformation("The password vault is reachable from anywhere at {Vault}", said.Result);
+        VaultCarried?.Invoke(said.Result);
+    }, TaskScheduler.Default);
 
     public async ValueTask DisposeAsync()
     {
@@ -577,7 +656,7 @@ public sealed class RemoteAccess(
         {
             tunnel = _tunnel;
             run = _run;
-            _tunnel = null; _run = null; _pending = null; _signIn = null; _status = "off"; _hostname = null;
+            _tunnel = null; _run = null; _pending = null; _signIn = null; _status = "off"; _hostname = null; _vault = null;
         }
         _answering = null;
         run?.Dispose();
@@ -596,6 +675,7 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
 
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<string> _address = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<string> _vault = new(TaskCreationOptions.RunContinuationsAsynchronously);
     // The last thing the program said. An address is one line out of dozens, and everything a
     // failure to sign in or to reach the service would have explained is in the rest of them.
     private readonly Queue<string> _recent = new();
@@ -613,6 +693,7 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
     private Process? _process;
 
     public Task Closed => _closed.Task;
+    public Task<string> VaultAddress => _vault.Task;
 
     public async Task<string> OpenAsync(int port, Action<Consent> asked, CancellationToken cancellationToken)
     {
@@ -686,6 +767,9 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
         }
         Ask(Consent.SignIn, options.SignInPrompt, line, ref _askedToSignIn);
         Ask(Consent.Funnel, options.AllowPrompt, line, ref _askedToAllow);
+        // Said after the address, so read before what follows stops reading once there is one.
+        if (options.VaultAnnouncement?.Match(line) is { Success: true } vault)
+            _vault.TrySetResult(vault.Groups[1].Value);
         if (_address.Task.IsCompleted) return;
         if (options.Announcement.Match(line) is { Success: true } found)
             _address.TrySetResult(found.Groups[1].Value);

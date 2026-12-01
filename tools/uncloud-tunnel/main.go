@@ -30,6 +30,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path"
 	"strings"
 	"syscall"
 	"time"
@@ -166,14 +167,15 @@ const vaultPort = 8443
 // The vault is carried as Uncloud is: only requests for name, told where the client really is.
 // Vaultwarden reads that from X-Forwarded-For when told to (IP_HEADER), for its own sign-in
 // throttle. WebSocket upgrades, which Bitwarden's apps use to hear about changes, pass straight
-// through.
+// through. Its admin page and API are not carried at all: they're Uncloud's, reached from the
+// host itself.
 func openVault(ctx context.Context, server *tsnet.Server, name string, origin *url.URL) {
 	listener, err := server.ListenFunnel("tcp", fmt.Sprintf(":%d", vaultPort))
 	if err != nil {
 		note("uncloud-tunnel couldn't open the password vault to the internet on port %d: %v", vaultPort, err)
 		return
 	}
-	carry := serving(carrier(origin, name))
+	carry := serving(refusing(vaultAdmin, carrier(origin, name)))
 	go func() {
 		<-ctx.Done()
 		carry.Close()
@@ -185,6 +187,31 @@ func openVault(ctx context.Context, server *tsnet.Server, name string, origin *u
 		}
 	}()
 	say("vault=https://%s:%d", name, vaultPort)
+}
+
+// vaultAdmin is where Vaultwarden serves its admin page and the API behind it. Its token is
+// Uncloud's alone, and Uncloud uses it over loopback, so from outside there's nothing there for
+// anybody: refusing it outright means nobody gets to guess at the token.
+const vaultAdmin = "/admin"
+
+// refusing answers 404 to anything under prefix, however its path is written, and hands the rest
+// to next.
+func refusing(prefix string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if under(r.URL.Path, prefix) {
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// under reports whether p is prefix or inside it once it's read as a server might read it: with
+// dot segments resolved and empty ones dropped, so "//admin" and "/x/../admin" are /admin, and in
+// any case, so a server that matched paths without it is refused too.
+func under(p, prefix string) bool {
+	clean := strings.ToLower(path.Clean("/" + p))
+	return clean == prefix || strings.HasPrefix(clean, prefix+"/")
 }
 
 // carrier hands what arrives through the tunnel to Uncloud at origin, on this machine, telling it

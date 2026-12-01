@@ -384,7 +384,71 @@ public sealed partial class BackupService
             File.Copy(from, Path.Combine(host, name));
             Private(Path.Combine(host, name));
         }
+        StageVault(Path.Combine(host, VaultFolder));
         return host;
+    }
+
+    /// <summary>The password vault's folder in the preference directory (docs/vault.md).</summary>
+    public const string VaultFolder = "vault";
+
+    /// <summary>
+    /// The password vault, if this host has one: its database, copied by SQLite as the control
+    /// database is, so it's whole however busy the vault is; the key it signs sessions with; and the
+    /// encrypted files people attached or sent. Staged with the host, so the backup is given the same
+    /// paths as ever and restic goes on building on the last one. Its icon cache and scratch space
+    /// are made again as they're needed, and aren't taken.
+    /// </summary>
+    private void StageVault(string staged)
+    {
+        var vault = Path.Combine(_configDirectory, VaultFolder);
+        var database = Path.Combine(vault, "db.sqlite3");
+        if (!File.Exists(database)) return;
+        PrivateFolder(staged);
+        var copy = Path.Combine(staged, "db.sqlite3");
+        // Read-write, as reading a database in WAL mode needs, but never created: a vault that has
+        // gone between looking and opening stays gone.
+        using (var source = new SqliteConnection(new SqliteConnectionStringBuilder
+               { DataSource = database, Mode = SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 30 }.ToString()))
+        using (var destination = new SqliteConnection(
+                   new SqliteConnectionStringBuilder { DataSource = copy, Pooling = false }.ToString()))
+        {
+            source.Open();
+            destination.Open();
+            source.BackupDatabase(destination);
+        }
+        Private(copy);
+        foreach (var key in Directory.EnumerateFiles(vault, "rsa_key*"))
+        {
+            File.Copy(key, Path.Combine(staged, Path.GetFileName(key)));
+            Private(Path.Combine(staged, Path.GetFileName(key)));
+        }
+        foreach (var name in new[] { "attachments", "sends" })
+            CopyFolder(Path.Combine(vault, name), Path.Combine(staged, name));
+    }
+
+    /// <summary>Copies a folder's files and folders, but not links, keeping every copy private.</summary>
+    internal static void CopyFolder(string from, string to)
+    {
+        if (!Directory.Exists(from) || new DirectoryInfo(from).LinkTarget is not null) return;
+        PrivateFolder(to);
+        foreach (var entry in new DirectoryInfo(from).EnumerateFileSystemInfos())
+        {
+            if (entry.LinkTarget is not null) continue;
+            var target = Path.Combine(to, entry.Name);
+            if (entry is DirectoryInfo) CopyFolder(entry.FullName, target);
+            else
+            {
+                File.Copy(entry.FullName, target);
+                Private(target);
+            }
+        }
+    }
+
+    private static void PrivateFolder(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     private static void Private(string file)

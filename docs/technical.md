@@ -325,8 +325,15 @@ licences and notices of everything in each are in `THIRD_PARTY_SYNCTHING.txt`,
 moving a version, run it again, as the publishing and checking scripts insist.
 
 The Mac app also carries [Vaultwarden](https://github.com/dani-garcia/vaultwarden) and the web
-vault it serves, for the password vault that's on its way ([`vault.md`](vault.md)); nothing runs
-it yet. There's no Mac release to fetch, so `scripts/build-vaultwarden.sh` builds it from source,
+vault it serves, for the password vault ([`vault.md`](vault.md)), which an administrator turns on
+under **Settings → Passwords**. Uncloud then runs it, on `127.0.0.1:8396` (`Homebase__Vault__Port`)
+with its data in `vault/` in the preference directory, starts it again if it stops, and has its own
+tunnel carry it on port 8443 of the host's address, without Vaultwarden's admin page. It finds the
+program beside itself and the web vault there or in the app's Resources; `Homebase__Vault__Path`
+and `Homebase__Vault__WebVault` point elsewhere, and `Homebase__Vault__Enabled=false` keeps it off
+whatever Settings says. `GET`/`PUT /api/host/vault` read and turn it on or off, and
+`POST /api/host/vault/invitations` (`{ email }`) and `DELETE /api/host/vault/invitations/{id}` invite
+an address and take back an invitation nobody has used. There's no Mac release to fetch, so `scripts/build-vaultwarden.sh` builds it from source,
 pinned to a commit, which needs rustup (`brew install rustup`) and takes several minutes the first
 time; `publish-macos.sh` calls it and only the Mac app needs it, so a server run from source goes
 without. Its licences and notices are in `THIRD_PARTY_VAULTWARDEN.txt`, which
@@ -364,6 +371,7 @@ is done from **Settings** afterwards, not here:
 | Each account's bin, 30 days of what they deleted | `users/<id>/.homebase/bin/` (not rebuildable) |
 | Accounts, sessions, settings, sealed tokens, `host.key` | Mac app host: `/Library/Application Support/Uncloud/Host/` · from source on macOS: `~/Library/Application Support/Homebase/` · Linux: `~/.local/share/Homebase/` |
 | Syncthing's configuration and the tunnel's identity | `syncthing/` and `tunnel/` in that same preference directory |
+| The password vault, while it's on or since | `vault/` in that same preference directory |
 | Everyone's files, unless a drive was chosen | Mac app host: `/Library/Application Support/Uncloud/Files/` |
 | The server's log | Mac app host: `/Library/Logs/Uncloud/` · from source: the terminal it runs in |
 
@@ -1208,7 +1216,9 @@ An administrator sees how the last one went at `GET /api/host/backup` and starts
 
 Each backup takes everybody's folders under `users/`, without `.homebase/index.db`, uploads still
 arriving or the JPEGs made to show HEIC photos (`.homebase/previews`), plus a copy of the control database made by SQLite and `host.key`, staged under the
-preference directory's `backup/host`. Older backups are thinned to seven daily, four weekly and
+preference directory's `backup/host`, with the password vault's database (copied by SQLite too), its
+key and its attachments in `backup/host/vault` for a host that has one. A rebuild puts `vault/` back
+with the accounts, and sets aside the one that was there. Older backups are thinned to seven daily, four weekly and
 twelve monthly, and space is given back weekly. Every restic command has a time limit, and a
 storage that answers 403 is reported as refusing, without guessing whether it's full.
 

@@ -173,6 +173,31 @@ export interface PowerFinding {
   inMenu: boolean;
 }
 
+/** Somebody who may make an account in the password vault, or has made one. */
+export interface VaultAccount {
+  id: string;
+  email: string;
+  /** Whether they've made the account yet; until then it's only an invitation. */
+  registered: boolean;
+  enabled: boolean;
+  lastActive: string | null;
+}
+
+/** The password vault, as Settings shows it (docs/vault.md). */
+export interface VaultState {
+  /** Whether this build of Uncloud has the vault in it at all. */
+  carried: boolean;
+  on: boolean;
+  running: boolean;
+  detail: string | null;
+  /** Where Bitwarden's apps reach it from anywhere, once the tunnel carries it. */
+  address: string | null;
+  /** Whether the tunnel is on to carry it: only Uncloud's own tunnel can. */
+  outside: "off" | "on" | "unsupported";
+  accounts: VaultAccount[] | null;
+  accountsDetail: string | null;
+}
+
 export interface HostPower {
   // False wherever there's nothing to read: a host that isn't a Mac.
   checked: boolean;

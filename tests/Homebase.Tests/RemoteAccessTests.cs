@@ -735,6 +735,77 @@ public sealed class RemoteAccessTests : IDisposable
     }
 
     [Fact]
+    public void Uncloud_own_tunnel_carries_the_vault_only_while_it_is_on()
+    {
+        var options = Read(new() { ["Homebase:RemoteAccess:Provider"] = "builtin" });
+        var vault = new Uri("http://127.0.0.1:8396/");
+
+        Assert.DoesNotContain("-vault", options.ArgumentsFor(5210));
+        Assert.EndsWith(" -vault http://127.0.0.1:8396/", (options with { Vault = vault }).ArgumentsFor(5210));
+
+        // Read back as the whole address, port and all, and never as the host's own.
+        var said = "uncloud-tunnel: vault=https://home.tail9f3a.ts.net:8443";
+        Assert.Equal("https://home.tail9f3a.ts.net:8443", options.VaultAnnouncement!.Match(said).Groups[1].Value);
+        Assert.DoesNotMatch(options.Announcement, said);
+        Assert.DoesNotMatch(options.VaultAnnouncement, "uncloud-tunnel: url=https://home.tail9f3a.ts.net");
+        // Nobody else's tunnel carries one.
+        Assert.Null(Read(new() { ["Homebase:RemoteAccess:Provider"] = "tailscale" }).VaultAnnouncement);
+    }
+
+    [Fact]
+    public async Task A_real_tunnel_carrying_the_vault_says_where_and_stops_saying_when_it_goes()
+    {
+        if (!File.Exists("/bin/sh")) return;
+        var options = Read(new()
+        {
+            ["Homebase:RemoteAccess:Provider"] = "builtin",
+            ["Homebase:RemoteAccess:Command"] = "/bin/sh",
+            ["Homebase:RemoteAccess:Arguments"] =
+                "-c \"echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; "
+                + "echo 'uncloud-tunnel: vault=https://home.tail9f3a.ts.net:8443'; sleep 30\""
+        });
+        await using var remote = new RemoteAccess(options, NullLogger.Instance);
+        var carried = new ConcurrentQueue<string>();
+        remote.VaultCarried += carried.Enqueue;
+
+        remote.Start(5210, RemoteAccessProvider.Builtin);
+
+        await Until(() => remote.State.VaultUrl is not null);
+        Assert.Equal("https://home.tail9f3a.ts.net:8443", remote.State.VaultUrl);
+        Assert.Equal(["https://home.tail9f3a.ts.net:8443"], carried);
+        // The host itself still answers to its own name, not the vault's.
+        Assert.True(remote.Answers("home.tail9f3a.ts.net"));
+
+        await remote.StopAsync();
+        Assert.Null(remote.State.VaultUrl);
+    }
+
+    [Fact]
+    public async Task Turning_the_vault_on_opens_the_tunnel_again_to_carry_it()
+    {
+        // A tunnel takes what it carries as it opens, so one already open is opened again.
+        if (!File.Exists("/bin/sh")) return;
+        var options = Read(new()
+        {
+            ["Homebase:RemoteAccess:Provider"] = "builtin",
+            ["Homebase:RemoteAccess:Command"] = "/bin/sh",
+            ["Homebase:RemoteAccess:Arguments"] = "-c \"echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; sleep 30\""
+        });
+        await using var remote = new RemoteAccess(options, NullLogger.Instance);
+        remote.Start(5210, RemoteAccessProvider.Builtin);
+        await Until(() => remote.State.Status == "on");
+
+        await remote.CarryVaultAsync(new Uri("http://127.0.0.1:8396/"));
+
+        Assert.Equal(new Uri("http://127.0.0.1:8396/"), remote.Options.Vault);
+        Assert.Equal(RemoteAccessProvider.Builtin, remote.Options.Provider);
+        await Until(() => remote.State.Status == "on");
+        // Asked again for the same, nothing is opened again.
+        await remote.CarryVaultAsync(new Uri("http://127.0.0.1:8396/"));
+        Assert.Equal("on", remote.State.Status);
+    }
+
+    [Fact]
     public void A_named_cloudflare_tunnel_has_to_be_told_the_name_it_answers_to()
     {
         var failure = Assert.Throws<LibraryException>(() => Read(new()

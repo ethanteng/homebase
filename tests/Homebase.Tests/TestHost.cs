@@ -58,6 +58,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
             ["Homebase:ConfigDirectory"] = configDirectory,
             // A developer with Syncthing installed must not have the suite start a real one.
             ["Homebase:Syncthing:Enabled"] = "false",
+            // Nor a real password vault, for the same reason.
+            ["Homebase:Vault:Enabled"] = "false",
             // Nor announce a test host to everybody else on the developer's network.
             ["Homebase:Announce"] = "false"
         };

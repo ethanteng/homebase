@@ -315,7 +315,7 @@ public sealed class SyncthingProcess(string home, string binary, int port, ILogg
     /// Every process with its command line, as ps tells it — which every Mac and Linux has. Where
     /// there is no ps to ask, none are known, so none are stopped: the safe way to be wrong.
     /// </summary>
-    private static List<RunningProcess> Running()
+    internal static List<RunningProcess> Running()
     {
         var running = new List<RunningProcess>();
         try

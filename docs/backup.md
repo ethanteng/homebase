@@ -273,8 +273,10 @@ pinned binary comes from `scripts/fetch-restic.sh`.
   the password and the storage key are kept in its settings, sealed with `host.key`.
 
 - **Nightly backups** of everyone's folders, plus a consistent copy of the control database
-  (SQLite's online backup, not a copy of the live file) and `host.key`. Not `.homebase/index.db`
-  or `.homebase/previews/`, which are rebuilt, or `.homebase/uploads/`.
+  (SQLite's online backup, not a copy of the live file) and `host.key`, and the password vault
+  for a host that has one ([`vault.md`](vault.md)): its database copied the same way, its key and
+  its attachments, staged with the host. Not `.homebase/index.db` or `.homebase/previews/`, which
+  are rebuilt, or `.homebase/uploads/`, or the vault's icon cache.
 - **Pruning, lightly and seldom.** Under object lock every object a prune rewrites leaves its old
   copy behind, locked and billed. restic's default of tolerating 5% unused space keeps rewrites
   rare. Forcing them (`--max-unused 0`) turned 181 MB of a 235 MB backup into old versions.
@@ -308,8 +310,8 @@ pinned binary comes from `scripts/fetch-restic.sh`.
   Uncloud stops, and the Mac app or launchd starts it again. As it starts, before anything opens
   them, it carries this host's place in Uncloud Backup into the backup's database (sealed again
   with the backup's `host.key`, and no longer paused: the lost host's place in it was revoked when
-  this one took over), moves its own database and `host.key` aside, puts the backup's in their
-  place, and does the same with everybody's folders. All of these are renames. Each step is
+  this one took over), moves its own database, `host.key` and password vault aside, puts the
+  backup's in their place, and does the same with everybody's folders. All of these are renames. Each step is
   written down as it's done, so a start that's interrupted carries on from where it got to, and
   one that fails stops Uncloud starting rather than leave it half one host and half the other.
   So does the host's folder not being there yet, as an external drive may not be as the computer

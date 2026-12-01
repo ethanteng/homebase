@@ -26,6 +26,7 @@ var (
 	uncloudReadsSignIn  = regexp.MustCompile(`^uncloud-tunnel: signin=(\S+)$`)
 	uncloudReadsAllow   = regexp.MustCompile(`^uncloud-tunnel: allow=(\S+)$`)
 	uncloudReadsTrouble = regexp.MustCompile(`^uncloud-tunnel: trouble=(.+)$`)
+	uncloudReadsVault   = regexp.MustCompile(`^uncloud-tunnel: vault=(https://[^\s/]+)/?$`)
 )
 
 func TestUncloudReadsTheAddressAsABareName(t *testing.T) {
@@ -328,5 +329,65 @@ func TestLiveSyncWebSocketsPassThrough(t *testing.T) {
 	echo := make([]byte, 4)
 	if _, err := io.ReadFull(reader, echo); err != nil || string(echo) != "ping" {
 		t.Fatalf("nothing came back through the upgraded connection: %q, %v", echo, err)
+	}
+}
+
+func TestTheVaultsAdminIsNeverCarried(t *testing.T) {
+	// Vaultwarden's admin page and its API are behind a token only Uncloud holds, used from the
+	// host itself. Through the tunnel there's nothing there for anybody, however the path is put.
+	for _, p := range []string{"/admin", "/admin/", "//admin", "/ADMIN/users/overview", "/x/../admin",
+		"/./admin/invite", "/admin/config/backup_db"} {
+		if !under(p, vaultAdmin) {
+			t.Errorf("%q would reach the vault's admin page", p)
+		}
+	}
+	for _, p := range []string{"/", "/alive", "/api/config", "/identity/connect/token", "/administrator", "/notifications/hub"} {
+		if under(p, vaultAdmin) {
+			t.Errorf("%q would be refused, though it isn't the admin page", p)
+		}
+	}
+
+	reached := make(chan string, 4)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached <- r.URL.Path }))
+	defer origin.Close()
+	target, _ := url.Parse(origin.URL)
+	front := httptest.NewServer(refusing(vaultAdmin, carrier(target, announced)))
+	defer front.Close()
+	ask := func(p string) int {
+		request, _ := http.NewRequest(http.MethodPost, front.URL+p, nil)
+		request.Host = fmt.Sprintf("%s:%d", announced, vaultPort)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	if status := ask("/admin/invite"); status != http.StatusNotFound {
+		t.Errorf("the vault's admin API was answered %d through the tunnel", status)
+	}
+	select {
+	case p := <-reached:
+		t.Fatalf("%q reached the vault", p)
+	default:
+	}
+	if status := ask("/api/accounts/prelogin"); status != http.StatusOK {
+		t.Errorf("the vault's own API was answered %d", status)
+	}
+	<-reached
+}
+
+func TestUncloudReadsTheVaultAsAWholeAddress(t *testing.T) {
+	// Vaultwarden builds its links from it, and Bitwarden's apps are told it, port and all.
+	said := line("vault=https://%s:%d", announced, vaultPort)
+	found := uncloudReadsVault.FindStringSubmatch(said)
+	if found == nil {
+		t.Fatalf("Uncloud cannot read the vault out of %q", said)
+	}
+	if want := fmt.Sprintf("https://%s:%d", announced, vaultPort); found[1] != want {
+		t.Fatalf("Uncloud would tell people the vault is at %q, not %q", found[1], want)
+	}
+	if uncloudReadsVault.MatchString(line("url=https://%s", announced)) {
+		t.Fatal("Uncloud would take its own address for the vault's")
 	}
 }
