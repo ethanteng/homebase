@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Builds Vaultwarden, the Bitwarden-compatible server behind Uncloud's password manager, and puts
+# it beside the application with the web vault it serves. Vaultwarden publishes Docker images and
+# no Mac binaries, so unlike Syncthing and restic it's built here, from source.
+#
+# Pinned: the release, the commit its tag pointed at when it was pinned, and the web vault — the
+# version Vaultwarden's own images carry (docker/DockerSettings.yaml at that tag) and its archive's
+# SHA-256, taken after checking the archive's .asc against the Vaultwarden Security key
+# (13BB 3A34 C9E3 8025 8CE4  3D59 5CB1 50B3 1F64 26BC, security@vaultwarden.org on
+# keys.openpgp.org) and the release's own sha256sums.txt. A tag that has moved or an archive that
+# doesn't match is refused, so what ships is what was checked, and moving to a new version is a
+# reviewed change to this file.
+#
+#   scripts/build-vaultwarden.sh [output directory]
+#
+# GOOS and GOARCH choose the platform, as for the other helpers; they default to this machine's.
+# It needs rustup (brew install rustup), which fetches the Rust release Vaultwarden pins. The
+# source and the build are kept in artifacts/vaultwarden, or UNCLOUD_VAULTWARDEN_WORK, since a
+# build from nothing takes a while: every dependency, linked whole (lto = "fat").
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+
+vaultwarden_version="1.37.5"
+vaultwarden_commit="6ed6921cc2b0e03b4d74189574d2a5e71c512e97"
+web_vault_version="v2026.10.1"
+web_vault_sha256="354de9056c871e48db84975985e7d57c111ac6537bd4e4720488019e8638060f"
+# SQLite compiled in and OpenSSL linked statically, so the binary needs nothing from Homebrew or
+# anywhere else that a Mac doesn't already have.
+features="sqlite,vendored_openssl"
+# The oldest macOS the app opens on: LSMinimumSystemVersion in package-macos-app.sh.
+export MACOSX_DEPLOYMENT_TARGET=12.0
+
+uncloud_out="${1:-src/Homebase.Server/bin/Debug/net10.0}"
+work="${UNCLOUD_VAULTWARDEN_WORK:-artifacts/vaultwarden}"
+
+goos="${GOOS:-$(uname -s | tr '[:upper:]' '[:lower:]')}"
+goarch="${GOARCH:-$(uname -m)}"
+case "$goos" in
+  darwin) os=apple-darwin ;;
+  *) echo "Uncloud only builds Vaultwarden for macOS so far, not $goos." >&2; exit 1 ;;
+esac
+case "$goarch" in
+  arm64|aarch64) target="aarch64-$os" ;;
+  amd64|x86_64) target="x86_64-$os" ;;
+  *) echo "Uncloud doesn't build Vaultwarden for $goarch." >&2; exit 1 ;;
+esac
+
+mkdir -p -- "$uncloud_out" "$work"
+uncloud_out="$(cd -- "$uncloud_out" && pwd)"
+work="$(cd -- "$work" && pwd)"
+stamp="$uncloud_out/vaultwarden.version"
+if [[ -x "$uncloud_out/vaultwarden" && -f "$uncloud_out/web-vault/index.html" && -f "$stamp" \
+  && "$(cat "$stamp")" == "$vaultwarden_version $web_vault_version $target" ]]; then
+  echo "Vaultwarden $vaultwarden_version with web vault $web_vault_version ($target) is already in $uncloud_out"
+  exit 0
+fi
+
+# Homebrew links rustup itself but keeps its cargo out of the PATH, because it would clash with
+# Homebrew's own rust; so it's cargo that's looked for, and rustup beside it.
+if ! command -v cargo >/dev/null 2>&1 || ! command -v rustup >/dev/null 2>&1; then
+  for candidate in /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin "$HOME/.cargo/bin"; do
+    if [[ -x "$candidate/cargo" && -x "$candidate/rustup" ]]; then PATH="$candidate:$PATH"; break; fi
+  done
+fi
+if ! command -v cargo >/dev/null 2>&1 || ! command -v rustup >/dev/null 2>&1; then
+  echo "Building Vaultwarden needs rustup: brew install rustup, or https://rustup.rs." >&2
+  exit 1
+fi
+
+source="$work/src"
+if [[ ! -d "$source/.git" ]] || [[ "$(git -C "$source" rev-parse HEAD)" != "$vaultwarden_commit" ]]; then
+  rm -rf -- "$source"
+  echo "Fetching Vaultwarden $vaultwarden_version"
+  git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$vaultwarden_version" \
+    https://github.com/dani-garcia/vaultwarden.git "$source"
+fi
+actual="$(git -C "$source" rev-parse HEAD)"
+if [[ "$actual" != "$vaultwarden_commit" ]]; then
+  echo "Vaultwarden's $vaultwarden_version tag is $actual now, not $vaultwarden_commit as pinned. Refusing it." >&2
+  exit 1
+fi
+
+# The Rust release Vaultwarden tests with, from its rust-toolchain.toml, with this target's library.
+channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$source/rust-toolchain.toml")"
+rustup toolchain install "$channel" --profile minimal --target "$target" --no-self-update >/dev/null
+
+echo "Building Vaultwarden $vaultwarden_version for $target with Rust $channel"
+( cd -- "$source" && CARGO_TARGET_DIR="$work/target" \
+  cargo "+$channel" build --locked --release --features "$features" --target "$target" )
+built="$work/target/$target/release/vaultwarden"
+
+# Anything it links beyond what macOS itself provides would be missing on somebody else's Mac.
+outside="$(otool -L "$built" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/Library/' || true)"
+if [[ -n "$outside" ]]; then
+  echo "Vaultwarden links libraries a Mac doesn't have:" >&2
+  echo "$outside" >&2
+  exit 1
+fi
+
+archive_name="bw_web_$web_vault_version.tar.gz"
+archive="$work/$archive_name"
+if [[ ! -f "$archive" ]] || [[ "$(shasum -a 256 "$archive" | awk '{print $1}')" != "$web_vault_sha256" ]]; then
+  echo "Fetching the web vault $web_vault_version"
+  curl -fsSL --retry 3 -o "$archive.part" \
+    "https://github.com/dani-garcia/bw_web_builds/releases/download/$web_vault_version/$archive_name"
+  mv -- "$archive.part" "$archive"
+fi
+actual="$(shasum -a 256 "$archive" | awk '{print $1}')"
+if [[ "$actual" != "$web_vault_sha256" ]]; then
+  rm -f -- "$archive"
+  echo "The web vault archive's SHA-256 is $actual, not $web_vault_sha256 as pinned. Refusing it." >&2
+  exit 1
+fi
+
+rm -rf -- "$uncloud_out/web-vault" "$uncloud_out/vaultwarden"
+tar -xzf "$archive" -C "$uncloud_out"
+if [[ ! -f "$uncloud_out/web-vault/index.html" ]]; then
+  echo "The web vault archive didn't hold web-vault/index.html." >&2
+  exit 1
+fi
+# Source maps are half of it (81 of 161 MB) and only ever read by a browser's developer tools,
+# which carry on without them.
+find "$uncloud_out/web-vault" -name '*.map' -type f -delete
+cp -- "$built" "$uncloud_out/vaultwarden"
+echo "$vaultwarden_version $web_vault_version $target" > "$stamp"
+echo "Built Vaultwarden $vaultwarden_version ($target) into $uncloud_out"

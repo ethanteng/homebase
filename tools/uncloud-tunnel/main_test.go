@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"crypto/tls"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -234,5 +237,96 @@ func TestTheClientIsFoundUnderTheTLS(t *testing.T) {
 	defer c.Close()
 	if client := clientOf(c); client != "127.0.0.1" {
 		t.Fatalf("found a plain connection's client at %q", client)
+	}
+}
+
+func TestUncloudNeverTakesTheVaultForItsOwnAddress(t *testing.T) {
+	// Uncloud answers to whatever url= names. Were the vault's line read as that, Uncloud would
+	// answer to name:8443 and refuse its own name on 443: everybody's files, gone from outside.
+	said := line("vault=https://%s:%d", announced, vaultPort)
+	for kind, pattern := range map[string]*regexp.Regexp{
+		"address": uncloudReadsAddress, "sign-in": uncloudReadsSignIn,
+		"funnel link": uncloudReadsAllow, "trouble": uncloudReadsTrouble,
+	} {
+		if pattern.MatchString(said) {
+			t.Fatalf("Uncloud would read %q as its %s", said, kind)
+		}
+	}
+}
+
+// behindTheVaultPort starts a stand-in for the vault, and the tunnel's side in front of it.
+func behindTheVaultPort(t *testing.T, handler http.HandlerFunc) *httptest.Server {
+	t.Helper()
+	origin := httptest.NewServer(handler)
+	t.Cleanup(origin.Close)
+	target, _ := url.Parse(origin.URL)
+	front := httptest.NewServer(carrier(target, announced))
+	t.Cleanup(front.Close)
+	return front
+}
+
+func TestTheVaultHearsTheNameAndPortItWasAskedFor(t *testing.T) {
+	// Bitwarden's apps ask for name:8443. The port doesn't make it another name, and Vaultwarden
+	// builds its links from what arrives, so it arrives whole.
+	got := make(chan string, 1)
+	front := behindTheVaultPort(t, func(w http.ResponseWriter, r *http.Request) { got <- r.Host })
+	request, _ := http.NewRequest(http.MethodPost, front.URL+"/identity/connect/token", nil)
+	request.Host = fmt.Sprintf("%s:%d", announced, vaultPort)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("a request for the vault's own address was answered %d", response.StatusCode)
+	}
+	if host := <-got; host != request.Host {
+		t.Fatalf("the vault heard it was asked for %q", host)
+	}
+}
+
+func TestLiveSyncWebSocketsPassThrough(t *testing.T) {
+	// Bitwarden's apps hold a WebSocket open at /notifications/hub to hear about changes made
+	// elsewhere. Without it they still work, but only notice another device's change when synced
+	// by hand.
+	front := behindTheVaultPort(t, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			http.Error(w, "expected a websocket", http.StatusBadRequest)
+			return
+		}
+		conn, buffered, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		fmt.Fprint(buffered, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+		buffered.Flush()
+		echo := make([]byte, 4)
+		if _, err := io.ReadFull(buffered, echo); err == nil {
+			conn.Write(echo)
+		}
+	})
+
+	conn, err := net.Dial("tcp", strings.TrimPrefix(front.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprintf(conn, "GET /notifications/hub?access_token=x HTTP/1.1\r\nHost: %s:%d\r\n"+
+		"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+		announced, vaultPort)
+	reader := bufio.NewReader(conn)
+	response, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("the upgrade was answered %s", response.Status)
+	}
+	conn.Write([]byte("ping"))
+	echo := make([]byte, 4)
+	if _, err := io.ReadFull(reader, echo); err != nil || string(echo) != "ping" {
+		t.Fatalf("nothing came back through the upgraded connection: %q, %v", echo, err)
 	}
 }
