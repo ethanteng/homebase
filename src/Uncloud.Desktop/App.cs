@@ -121,17 +121,15 @@ public sealed class App : Application
 
     /// <summary>
     /// Says once, in a window, that there's a newer Uncloud to download, and in the menu from then on
-    /// until it's installed. Never over the setup window, which may be in the middle of something: it
-    /// waits until that's closed.
+    /// until it's installed. Opening the window records that, including when it was opened from the
+    /// menu. Never over the setup window, which may be in the middle of something: it waits until
+    /// that's closed.
     /// </summary>
     private async Task CheckForUpdateAsync()
     {
         await _controller.CheckForUpdateAsync(CancellationToken.None);
         if (_started && _setup is null && _controller.ShouldAnnounceUpdate)
-        {
-            _controller.AnnouncedUpdate();
             ShowSetup(null, SetupStart.NewVersion);
-        }
         RebuildMenu();
     }
 
@@ -173,7 +171,10 @@ public sealed class App : Application
         if (_controller.Settings.Mode is DesktopMode.Host)
             foreach (var finding in _controller.PowerFindings)
                 menu.Add(new NativeMenuItem("⚠︎ " + finding.Title) { IsEnabled = false });
-        if (_controller.AvailableUpdate is { } update)
+        // Not while another window is open: choosing this would close that one, including Finish
+        // updating, which doesn't come back until the next time the app opens. And not before
+        // start-up has decided whether a window is coming.
+        if (_started && _setup is null && _controller.AvailableUpdate is { } update)
             menu.Add(Item($"Uncloud {update.Version} Is Available…", () => ShowSetup(null, SetupStart.NewVersion)));
         menu.Add(new NativeMenuItemSeparator());
         var settings = _controller.Settings;

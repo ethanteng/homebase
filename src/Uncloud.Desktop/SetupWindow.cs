@@ -814,6 +814,9 @@ public sealed class SetupWindow : Window
             Close();
         };
         _body.Children.Add(Buttons(later, download));
+        // Opened on its own or from the menu, this is the one time this version is announced.
+        if (_controller.ShouldAnnounceUpdate)
+            _controller.AnnouncedUpdate();
     }
 
     /// <summary>
