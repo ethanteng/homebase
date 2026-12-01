@@ -292,6 +292,8 @@ public sealed class App : Application
         };
         _setup.Show();
         _setup.Activate();
+        // Now, rather than at the next refresh: what the menu offers depends on whether a window is open.
+        RebuildMenu();
     }
 
     private static NativeMenuItem Item(string header, Action action)

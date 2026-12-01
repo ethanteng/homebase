@@ -798,9 +798,12 @@ public sealed class SetupWindow : Window
             return;
         }
         Reset($"Uncloud {update.Version} is available", VersionNumber is { } mine ? $"This Mac has {mine}." : "");
+        // Named as the menu names it. On a host in an account of its own, that quits only the menu,
+        // which is all Finder needs: Uncloud itself carries on from its own copy meanwhile.
+        var quit = _controller.RunsInOwnAccount ? "Quit Uncloud Menu" : "Quit Uncloud";
         _body.Children.Add(new TextBlock
         {
-            Text = "Once it’s downloaded, quit Uncloud from the U in the menu bar. Then open the download and drag Uncloud onto Applications, replacing the old one, and open Uncloud again. Your files and settings stay as they are.",
+            Text = $"Once it’s downloaded, choose {quit} from the U in the menu bar. Then open the download and drag Uncloud onto Applications, replacing the old one, and open Uncloud again. Your files and settings stay as they are.",
             TextWrapping = TextWrapping.Wrap
         });
         // Uncloud itself runs from a copy only an administrator can change, which follows the app
