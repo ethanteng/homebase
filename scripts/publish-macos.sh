@@ -22,8 +22,18 @@ GOOS=darwin GOARCH="$homebase_arch" ./scripts/build-tunnel.sh "artifacts/$homeba
 GOOS=darwin GOARCH="$homebase_arch" ./scripts/fetch-syncthing.sh "artifacts/$homebase_runtime"
 # And restic, for the backups that are on their way, which shouldn't start with an install either.
 GOOS=darwin GOARCH="$homebase_arch" ./scripts/fetch-restic.sh "artifacts/$homebase_runtime"
+# And Vaultwarden, for the password vault that's on its way (docs/vault.md), with the web vault it
+# serves. Nothing starts it yet. There's no Mac release of it to fetch, so it's built from source,
+# which takes minutes: into a folder of its own, which CI keeps between runs, since it only changes
+# when build-vaultwarden.sh does.
+vault="artifacts/vault-$homebase_runtime"
+GOOS=darwin GOARCH="$homebase_arch" ./scripts/build-vaultwarden.sh "$vault"
+rm -rf -- "artifacts/$homebase_runtime/web-vault"
+cp -- "$vault/vaultwarden" "$vault/vaultwarden-LICENSE.txt" "artifacts/$homebase_runtime/"
+cp -R -- "$vault/web-vault" "artifacts/$homebase_runtime/"
 # Each carries the licences and notices of what's compiled into it in a THIRD_PARTY_* file that
 # the app ships, and none goes in that links anything its file doesn't cover.
 ./scripts/go-notices.sh --check tunnel "artifacts/$homebase_runtime/uncloud-tunnel"
 ./scripts/go-notices.sh --check syncthing "artifacts/$homebase_runtime/syncthing"
 ./scripts/go-notices.sh --check restic "artifacts/$homebase_runtime/restic"
+./scripts/cargo-notices.sh --check vaultwarden "$vault/vaultwarden.crates"

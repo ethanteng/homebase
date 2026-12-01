@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds Uncloud.app: the menu-bar app, with the Uncloud server, its Syncthing, its tunnel and
-# restic inside it. The same app is the host on one Mac and the way everybody else's Macs keep
-# their files in step, so nobody installs anything else.
+# Builds Uncloud.app: the menu-bar app, with the Uncloud server, its Syncthing, its tunnel, restic
+# and Vaultwarden inside it. The same app is the host on one Mac and the way everybody else's Macs
+# keep their files in step, so nobody installs anything else.
 #
 #   scripts/package-macos-app.sh [osx-arm64|osx-x64]
 #
@@ -32,7 +32,8 @@ app="artifacts/app-$runtime/Uncloud.app"
 rm -rf -- "artifacts/app-$runtime"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-# The server as publish-macos.sh builds it: interface, tunnel, Syncthing and restic beside it.
+# The server as publish-macos.sh builds it: interface, tunnel, Syncthing, restic and Vaultwarden
+# beside it.
 ./scripts/publish-macos.sh "$runtime"
 desktop="artifacts/app-$runtime.publish"
 rm -rf -- "$desktop"
@@ -55,6 +56,10 @@ if ((${#different[@]})); then
   exit 1
 fi
 cp -R "$desktop/." "$app/Contents/MacOS/"
+# The web vault is 266 files of pages and scripts that Vaultwarden serves, not code macOS runs. In
+# Contents/MacOS codesign would take every one of them for code and sign it on its own; in
+# Contents/Resources the bundle's signature seals them all.
+mv "$app/Contents/MacOS/web-vault" "$app/Contents/Resources/web-vault"
 
 # Preserve repository terms, upstream attributions and source-access notices in the download.
 mkdir -p "$app/Contents/Resources/Licenses"
@@ -145,8 +150,8 @@ sign "$app"
 codesign --verify --deep --strict "$app"
 
 # What people download: the app beside a shortcut to Applications, to drag it onto. Compressed
-# with LZMA (ULMO), the smallest format macOS opens with nothing extra: 59 MB for Apple silicon,
-# against 76 MB zipped.
+# with LZMA (ULMO), the smallest format macOS opens with nothing extra: 99 MB for Apple silicon,
+# about 27 MB of it Vaultwarden and its web vault.
 dmg="artifacts/Uncloud-$runtime.dmg"
 contents="$(mktemp -d)/Uncloud"
 mkdir -p "$contents"

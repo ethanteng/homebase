@@ -105,7 +105,7 @@ Macs in sync with it.
    After that it opens normally. Uncloud lives in the menu bar at the top of the screen, as a
    **U**, not in the Dock.
 
-The app is about 60 MB to download because everything it needs is inside it: there is nothing
+The app is about 100 MB to download because everything it needs is inside it: there is nothing
 else to install. These links always give you the latest build, and the app says when there's a
 newer one: a window offers the download once, and after that the menu says **Uncloud 0.… Is
 Available…** until you install it. Choose **Quit Uncloud** from the **U** (**Quit Uncloud Menu** on
