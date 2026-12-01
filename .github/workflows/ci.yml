@@ -265,9 +265,11 @@ jobs:
           fi
           # Never backwards. A re-run of an older commit's run can finish after a newer one has
           # published: one somebody starts by hand, or one rerun-unplaced.yml started just as main
-          # moved on.
+          # moved on. Each answer is its own assignment, so a failed call stops the job (bash -e) rather
+          # than reading as "not newer" and publishing.
           published="$(gh api "repos/$GH_REPO/git/ref/tags/mac-latest" --jq .object.sha)"
-          if [[ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$published" --jq .status)" == ahead ]]; then
+          order="$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$published" --jq .status)"
+          if [[ "$order" == ahead ]]; then
             echo "::notice::mac-latest is already ${published::7}, newer than ${GITHUB_SHA::7}, so it stays."
             exit 0
           fi
