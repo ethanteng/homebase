@@ -306,7 +306,11 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
             if (HasExited(process)) return;
             try
             {
-                using var response = await client.GetAsync(new Uri(BaseAddress, "alive"));
+                // The shared client waits half an hour. This is a liveness check, once a second,
+                // and a vault that accepts the connection and never answers must not hold it that long.
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+                limit.CancelAfter(TimeSpan.FromSeconds(2));
+                using var response = await client.GetAsync(new Uri(BaseAddress, "alive"), limit.Token);
                 if (response.IsSuccessStatusCode && !HasExited(process))
                 {
                     IsReady = true;
@@ -315,7 +319,10 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
                     return;
                 }
             }
-            catch (Exception error) when (error is HttpRequestException or TaskCanceledException) { }
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+            {
+                if (_stopping.IsCancellationRequested) return;
+            }
             try { await Task.Delay(TimeSpan.FromSeconds(1), _stopping.Token); }
             catch (OperationCanceledException) { return; }
         }
