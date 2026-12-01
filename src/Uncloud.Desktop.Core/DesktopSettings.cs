@@ -35,6 +35,12 @@ public sealed record DesktopSettings
     /// </summary>
     public bool AskedToKeepAwake { get; init; }
 
+    /// <summary>
+    /// The newer Uncloud the app last said was ready to download. Each version is announced once, in
+    /// a window; after that the menu says so until it's installed.
+    /// </summary>
+    public string? AnnouncedUpdate { get; init; }
+
     public bool IsPaired => Mode is DesktopMode.Computer && HostDeviceId is { Length: > 0 };
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

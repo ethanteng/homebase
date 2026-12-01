@@ -5,7 +5,8 @@
 #
 #   scripts/package-macos-app.sh [osx-arm64|osx-x64]
 #
-# On a Mac it also signs the app and puts it in a disk image, artifacts/Uncloud-<runtime>.dmg.
+# On a Mac it also signs the app and puts it in a disk image, artifacts/Uncloud-<runtime>.dmg, with
+# artifacts/Uncloud-<runtime>.json beside it saying which version that is.
 # With UNCLOUD_SIGN_IDENTITY set to a "Developer ID Application: …" identity it signs for
 # distribution. It notarizes and staples the disk image too with UNCLOUD_NOTARY_PROFILE set to a
 # notarytool keychain profile, or with an App Store Connect API key: UNCLOUD_NOTARY_KEY (the .p8
@@ -203,4 +204,7 @@ if ((${#notary[@]})); then
     exit 1
   fi
 fi
+# Which version the disk image is, beside it. CI publishes it with the disk images as version.json,
+# and an app that finds a higher version there than its own offers the download (UpdateCheck.cs).
+printf '{"version": "%s", "build": "%s"}\n' "$short_version" "$UNCLOUD_BUILD" >"artifacts/Uncloud-$runtime.json"
 echo "Built $dmg ($(du -h "$dmg" | cut -f1))"

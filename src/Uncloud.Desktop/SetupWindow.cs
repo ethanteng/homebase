@@ -23,7 +23,9 @@ public enum SetupStart
     /// <summary>Bringing Uncloud itself up to date with an app that was updated.</summary>
     Update,
     /// <summary>Keeping this Mac awake for everybody, or letting it sleep again.</summary>
-    KeepAwake
+    KeepAwake,
+    /// <summary>A newer Uncloud to download, said once when it's found and again from the menu.</summary>
+    NewVersion
 }
 
 /// <summary>
@@ -66,6 +68,7 @@ public sealed class SetupWindow : Window
         else if (start is SetupStart.TurnOff) ShowTurnOff();
         else if (start is SetupStart.Update) ShowUpdate();
         else if (start is SetupStart.KeepAwake) ShowKeepAwake();
+        else if (start is SetupStart.NewVersion) ShowNewVersion();
         else if (link is not null) ShowCode(link);
         else if (controller.Settings.Mode is DesktopMode.Computer) ShowFind();
         else ShowChoice();
@@ -86,10 +89,15 @@ public sealed class SetupWindow : Window
     /// "Version 0.492 (a553cc1)", as packaging stamped it in, so it matches what the web page shows.
     /// Nothing in a build that wasn't packaged, which only has the SDK's placeholder.
     /// </summary>
-    internal static string? VersionLabel =>
+    internal static string? VersionLabel => Stamped is { } version ? $"Version {version}" : null;
+
+    /// <summary>"0.492": the version alone, to compare with a newer one. Null in a build that wasn't packaged.</summary>
+    internal static string? VersionNumber => Stamped?.Split(' ')[0];
+
+    private static string? Stamped =>
         typeof(SetupWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             is { Length: > 0 } version && !version.StartsWith("1.0.0", StringComparison.Ordinal)
-            ? $"Version {version}"
+            ? version
             : null;
 
     /// <summary>A line that is only worth a glance: smaller, quieter, never the point of the window.</summary>
@@ -772,6 +780,40 @@ public sealed class SetupWindow : Window
         if (awake is not null) _body.Children.Add(awake);
         _body.Children.Add(_problem);
         _body.Children.Add(Buttons(later, go));
+    }
+
+    /// <summary>
+    /// A newer Uncloud to download. It replaces this one in Applications, which Finder won't do while
+    /// this one is open, so how is said here, before anything is downloaded.
+    /// </summary>
+    private void ShowNewVersion()
+    {
+        var later = new Button { Content = "Not Now" };
+        later.Click += (_, _) => Close();
+        if (_controller.AvailableUpdate is not { } update)
+        {
+            later.Content = "Close";
+            Reset("Uncloud is up to date", VersionLabel ?? "");
+            _body.Children.Add(Buttons(later));
+            return;
+        }
+        Reset($"Uncloud {update.Version} is available", VersionNumber is { } mine ? $"This Mac has {mine}." : "");
+        _body.Children.Add(new TextBlock
+        {
+            Text = "Once it’s downloaded, quit Uncloud from the U in the menu bar. Then open the download and drag Uncloud onto Applications, replacing the old one, and open Uncloud again. Your files and settings stay as they are.",
+            TextWrapping = TextWrapping.Wrap
+        });
+        // Uncloud itself runs from a copy only an administrator can change, which follows the app
+        // once somebody enters their password (ShowUpdate).
+        if (_controller.RunsInOwnAccount)
+            _body.Children.Add(Quiet("When it opens, it asks for your Mac password to finish updating."));
+        var download = new Button { Content = "Download", Background = Accent, Foreground = Brushes.White };
+        download.Click += (_, _) =>
+        {
+            App.Open(update.Download.ToString());
+            Close();
+        };
+        _body.Children.Add(Buttons(later, download));
     }
 
     /// <summary>
