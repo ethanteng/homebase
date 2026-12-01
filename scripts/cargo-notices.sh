@@ -13,7 +13,9 @@
 # OpenSSL). A crate that publishes none is named with the licence it declares and its authors, and
 # that licence's standard text is given from SPDX's licence list. Rust's own licence comes from the
 # Rust release that built it. Texts that are the same word for word are given once, under every
-# crate that carries them.
+# crate that carries them. Two exceptions are named in the script: source a crate carries only for
+# a feature Vaultwarden doesn't use is left out (SQLCipher, in libsqlite3-sys), and public-domain
+# code with no licence file is given in its own words (SQLite's blessing, from its source).
 #
 #   scripts/cargo-notices.sh vaultwarden                regenerate it. Builds Vaultwarden for both
 #                                                       kinds of Mac with build-vaultwarden.sh, which
@@ -112,6 +114,14 @@ mode, work = sys.argv[1], sys.argv[2]
 NAMED = re.compile(r"(?i)^(licen[cs]e|copying|notice|patents|copyright|unlicense)([._-][^/]*)?$")
 CODE = re.compile(r"(?i)\.(rs|c|h|cc|cpp|s|py|sh|pl|pm|json|ya?ml|toml|html?|in|tmpl|go)$")
 SKIP = {"tests", "test", "testdata", "benches", "examples", "fuzz", ".github", "target"}
+# Source a crate carries only for a feature Vaultwarden doesn't turn on, so none of it is compiled
+# in and its licence would only mislead: libsqlite3-sys compiles sqlite3/ for "bundled", which
+# Vaultwarden's sqlite feature asks for, and sqlcipher/ only for "bundled-sqlcipher".
+UNUSED = {"libsqlite3-sys": ("sqlcipher/",)}
+# Public-domain code compiled in with no licence file: its own words in place of one, from the
+# first line to the last given here, taken from its source.
+DEDICATED = {"libsqlite3-sys": ("SQLite", "sqlite3/sqlite3.c",
+                                "The author disclaims copyright", "never taking more than you give.")}
 
 def crates():
     for line in open(os.path.join(work, "crates")):
@@ -119,14 +129,27 @@ def crates():
         _, name, version = head.split(" ")
         yield name, version, where
 
-def files_in(root):
+def files_in(name, root):
     found = []
     for at, dirs, names in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP)
         for n in sorted(names):
-            if NAMED.match(n) and not CODE.search(n):
-                found.append(os.path.relpath(os.path.join(at, n), root))
+            rel = os.path.relpath(os.path.join(at, n), root)
+            if NAMED.match(n) and not CODE.search(n) and not rel.startswith(UNUSED.get(name, ())):
+                found.append(rel)
     return found
+
+def dedication(name, root):
+    what, rel, first, last = DEDICATED[name]
+    lines, taking = [], False
+    for line in open(os.path.join(root, rel), encoding="utf-8", errors="replace"):
+        line = re.sub(r"^\s*\*\*\s?", "", line.rstrip())
+        taking = taking or first in line
+        if taking:
+            lines.append(line)
+            if last in line:
+                return what, rel, "\n".join(lines)
+    sys.exit(f"{name} no longer says, in {rel}, what {what} is dedicated under; look at it by hand.")
 
 def declared(root):
     text = open(os.path.join(root, "Cargo.toml"), encoding="utf-8").read()
@@ -142,7 +165,7 @@ def ids(expression):
 if mode == "needs":
     needed = set()
     for name, version, where in crates():
-        if not files_in(where):
+        if not files_in(name, where):
             licence, _ = declared(where)
             if not licence:
                 sys.exit(f"{name} {version} has no licence file and declares no licence; look at it by hand.")
@@ -151,11 +174,13 @@ if mode == "needs":
     sys.exit()
 
 rule = "=" * 80
-texts, order, bare = {}, [], []
+texts, order, bare, dedicated = {}, [], [], []
 for name, version, where in crates():
-    found = files_in(where)
+    found = files_in(name, where)
     if not found:
         bare.append((name, version) + declared(where))
+    if name in DEDICATED:
+        dedicated.append((name, version) + dedication(name, where))
     for rel in found:
         body = open(os.path.join(where, rel), "rb").read().decode("utf-8", "replace").strip("\n")
         key = hashlib.sha256(body.encode()).hexdigest()
@@ -180,6 +205,12 @@ for key in order:
         print(c, file=out)
     print(file=out)
     print(body, file=out)
+    print(file=out)
+for name, version, what, rel, words in dedicated:
+    print(rule, file=out)
+    print(f"{name} {version}: {what}, in the public domain, from {rel}", file=out)
+    print(file=out)
+    print(words, file=out)
     print(file=out)
 for spdx in sorted({i for b in bare for i in ids(b[2])}):
     print(rule, file=out)

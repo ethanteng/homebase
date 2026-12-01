@@ -312,7 +312,9 @@ build tools, but keeping a build script's `*-src` crate, which is how OpenSSL is
 - Rust's licence, from the release that built it.
 - Every licence, notice, copyright and patents file each crate publishes, nested ones included,
   such as OpenSSL's inside `openssl-src`. A text that's the same word for word is given once,
-  under every crate that carries it, which keeps the file to 1.1 MB.
+  under every crate that carries it, which keeps the file to 1.1 MB. Not SQLCipher's, whose
+  source `libsqlite3-sys` carries only for a feature Vaultwarden doesn't use; and SQLite, which is
+  in the public domain with no licence file, is given in its own words.
 - The eleven crates that publish no file, with the licence they declare and their authors, and
   that licence's standard text from SPDX's licence list (pinned in the script).
 

@@ -39,11 +39,17 @@ check_log() {
 # Vaultwarden is carried but nothing starts it yet (docs/vault.md). It has to be there and run,
 # and to report a version: a build that could not read its tag prints
 # "Vaultwarden (Version info from Git not present)", which is not one.
-# The web vault it serves is in Resources, where package-macos-app.sh puts it.
-vault_version="$("$app/Contents/MacOS/vaultwarden" --version 2>/dev/null | head -1)" || true
+# The web vault it serves is in Resources, where package-macos-app.sh puts it, and Vaultwarden is
+# asked for it there: it reports the web vault's version from the folder it's given, as it will
+# when phase 3 starts it.
+web_vault="$app/Contents/Resources/web-vault"
+[[ -f "$web_vault/index.html" ]] || fail "The app has no web vault in Contents/Resources."
+vault_said="$(WEB_VAULT_FOLDER="$web_vault" "$app/Contents/MacOS/vaultwarden" --version 2>/dev/null)" || true
+vault_version="$(sed -n 1p <<<"$vault_said")"
+web_vault_version="$(sed -n 2p <<<"$vault_said")"
 [[ "$vault_version" == Vaultwarden\ [0-9]* ]] || fail "The Vaultwarden in the app doesn't run, or has no version: ${vault_version:-it printed nothing}."
-[[ -f "$app/Contents/Resources/web-vault/index.html" ]] || fail "The app has no web vault in Contents/Resources."
-echo "Carries $vault_version, and its web vault."
+[[ "$web_vault_version" == Web-Vault\ [0-9]* ]] || fail "Vaultwarden can't read the web vault in Contents/Resources: ${web_vault_version:-it said nothing of one}."
+echo "Carries $vault_version, and reads its $web_vault_version from Contents/Resources."
 
 open_app
 sleep 20

@@ -58,7 +58,9 @@ OpenSSL (Apache-2.0), compiled in by openssl-src, and SQLite, public domain, com
 by libsqlite3-sys. THIRD_PARTY_VAULTWARDEN.txt lists every crate linked into the builds
 for Apple silicon and Intel, as each build records them from Vaultwarden's lockfile, and
 reproduces every license, notice, copyright and patents file each publishes, nested ones
-included, plus Rust's own. A text that's the same word for word is given once, under
+included, plus Rust's own and SQLite's public-domain dedication. SQLCipher's license is
+left out: libsqlite3-sys carries its source only for a feature Vaultwarden doesn't use,
+so none of it is compiled in. A text that's the same word for word is given once, under
 every crate that carries it. The eleven crates that publish no license file are named
 with the license they declare and their authors, and those licenses' standard texts are
 given from SPDX's license list. scripts/cargo-notices.sh generates it, and
