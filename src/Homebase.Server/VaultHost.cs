@@ -150,7 +150,13 @@ public sealed class VaultHost(
         var token = Token();
         var process = new VaultProcess(
             new VaultSetup(Data, _binary!, _webVault, _port, VaultAdminToken.Hash(token)), logger, client);
-        process.Reconfigure(control.Setting(AddressSetting));
+        // The tunnel may already have said where the vault is carried, before this was listening:
+        // that happens while the host is still coming up, and the vault starts after. Remembered,
+        // so the next start has it even if the tunnel says nothing further.
+        var address = remote.State.VaultUrl ?? control.Setting(AddressSetting);
+        if (address is not null && control.Setting(AddressSetting) != address)
+            control.SetSetting(AddressSetting, address);
+        process.Reconfigure(address);
         _admin?.Dispose();
         _admin = new VaultAdmin(Loopback, () => token);
         _process = process;
