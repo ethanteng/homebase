@@ -22,9 +22,11 @@ namespace Uncloud.Desktop;
 /// Where an Uncloud run as the person signed in here keeps its settings; replaced in tests.
 /// </param>
 /// <param name="readPower">How this Mac's power settings are read; replaced in tests.</param>
+/// <param name="updates">How to find out about a newer Uncloud to download; without one, nothing is checked.</param>
 public sealed class DesktopController(
     DesktopPaths paths, string serverDirectory, ILoggerFactory loggers, HttpClient http,
-    IHostInstall? install = null, string? hostConfig = null, Func<PowerState?>? readPower = null) : IAsyncDisposable
+    IHostInstall? install = null, string? hostConfig = null, Func<PowerState?>? readPower = null,
+    UpdateCheck? updates = null) : IAsyncDisposable
 {
     /// <summary>Off the server's 8390, so a host that is also somebody's computer can't collide.</summary>
     public const int ComputerSyncthingPort = 8391;
@@ -45,6 +47,9 @@ public sealed class DesktopController(
     private bool _powerRead;
     private DateTimeOffset _powerCheckedAt = DateTimeOffset.MinValue;
     private bool _installCodeAccepted;
+    private DateTimeOffset _nextUpdateCheck = DateTimeOffset.MinValue;
+    private bool _checkingForUpdate;
+    private bool _updateCheckFailed;
 
     public DesktopSettings Settings { get; private set; } = DesktopSettings.Load(paths);
     public DesktopPaths Paths => paths;
@@ -186,6 +191,51 @@ public sealed class DesktopController(
 
     /// <summary>Has the next check read the power settings again, because something here just changed them.</summary>
     private void PowerChanged() => _powerCheckedAt = DateTimeOffset.MinValue;
+
+    /// <summary>A newer Uncloud to download, as last checked; null when this is the latest, or before anything was checked.</summary>
+    public AvailableUpdate? AvailableUpdate { get; private set; }
+
+    /// <summary>Whether to announce <see cref="AvailableUpdate"/>, which is done once for each version.</summary>
+    public bool ShouldAnnounceUpdate => AvailableUpdate is { } update && Settings.AnnouncedUpdate != update.Version;
+
+    /// <summary>Remembers that <see cref="AvailableUpdate"/> was announced, so it's only in the menu from now on.</summary>
+    public void AnnouncedUpdate()
+    {
+        if (AvailableUpdate is { } update) Save(Settings with { AnnouncedUpdate = update.Version });
+    }
+
+    /// <summary>
+    /// Asks whether there's a newer Uncloud to download, every six hours — the menu asks every few
+    /// seconds — and again after a quarter of an hour when no answer could be had: the app opens at
+    /// login, often before the Mac is online. One check at a time.
+    /// </summary>
+    public async Task CheckForUpdateAsync(CancellationToken cancellationToken)
+    {
+        if (updates is not { CanCheck: true } || _checkingForUpdate || DateTimeOffset.UtcNow < _nextUpdateCheck) return;
+        _checkingForUpdate = true;
+        var again = TimeSpan.FromHours(6);
+        try
+        {
+            var found = await updates.CheckAsync(cancellationToken);
+            if (found is not null && found != AvailableUpdate)
+                _logger.LogInformation("Uncloud {Version} is available to download", found.Version);
+            AvailableUpdate = found;
+            _updateCheckFailed = false;
+        }
+        // Nothing the app does waits on this, so nothing it does stops for it either. Said in the log
+        // once each time it starts failing, not every quarter of an hour that it goes on failing.
+        catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+        {
+            if (!_updateCheckFailed) _logger.LogInformation("Couldn’t check for a newer Uncloud: {Reason}", failure.Message);
+            _updateCheckFailed = true;
+            again = TimeSpan.FromMinutes(15);
+        }
+        finally
+        {
+            _checkingForUpdate = false;
+        }
+        _nextUpdateCheck = DateTimeOffset.UtcNow + again;
+    }
 
     /// <summary>Picks up where the app left off: Uncloud on the host, Syncthing on a computer.</summary>
     public async Task StartAsync(CancellationToken cancellationToken)

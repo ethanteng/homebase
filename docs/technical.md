@@ -1309,7 +1309,13 @@ Intel on every run and keeps both as the run's **Artifacts**; see [Signing the a
 which of those are signed. Every push to `main` that passes also
 updates the `mac-latest` release with them (never deleting it, and without being cancelled part way), so
 `https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-arm64.dmg` (and
-`…-osx-x64.dmg`) always serve the latest build; the README links there. The zips the app was first
+`…-osx-x64.dmg`) always serve the latest build; the README links there. Beside them is
+`version.json` (`{"version": "0.N", "build": "<sha>"}`, written by the packaging script), uploaded
+after the disk images so it never names a version that isn't there yet. The app fetches it at most
+every six hours, or a quarter of an hour after a failed try (`UpdateCheck`), and when the version is
+higher than its own it says so once in a window with a **Download** button for this Mac's disk image,
+and in the menu from then on. Which version it announced is kept in `desktop.json`. A build that
+wasn't packaged has no version, and never checks. The zips the app was first
 published as are removed from the release. Before the disk image is kept,
 `scripts/smoke-macos-app.sh` opens the built app on the runner, once as a Mac nobody has set up and
 once as the host, and fails the build if it doesn't stay open, logs an error, or its server doesn't

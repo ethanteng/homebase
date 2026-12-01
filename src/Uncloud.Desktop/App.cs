@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -35,6 +36,8 @@ public sealed class App : Application
     private SetupWindow? _setup;
     private string _status = "Starting…";
     private bool _paused;
+    // Until it has, the setup window may still be on its way, and nothing else should open first.
+    private bool _started;
 
     public override void Initialize()
     {
@@ -54,7 +57,8 @@ public sealed class App : Application
             _logger.LogCritical(unhandled.Exception, "Unhandled error");
             unhandled.Handled = true;
         };
-        _controller = new DesktopController(Paths, ServerDirectory, _loggers, _http);
+        _controller = new DesktopController(Paths, ServerDirectory, _loggers, _http,
+            updates: new UpdateCheck(_http, SetupWindow.VersionNumber, RuntimeInformation.OSArchitecture));
 
         _tray = new TrayIcon
         {
@@ -79,7 +83,11 @@ public sealed class App : Application
         // Once the app is running, so anything that goes wrong starting reaches the log above.
         Dispatcher.UIThread.Post(async () => await StartAsync());
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        timer.Tick += async (_, _) => await RefreshAsync();
+        timer.Tick += async (_, _) =>
+        {
+            await RefreshAsync();
+            await CheckForUpdateAsync();
+        };
         timer.Start();
         base.OnFrameworkInitializationCompleted();
     }
@@ -107,7 +115,22 @@ public sealed class App : Application
         // change — waits for a password to follow it.
         else if (_controller.RunsInOwnAccount && _controller.NeedsUpdate)
             ShowSetup(null, SetupStart.Update);
+        _started = true;
         await RefreshAsync();
+    }
+
+    /// <summary>
+    /// Says once, in a window, that there's a newer Uncloud to download, and in the menu from then on
+    /// until it's installed. Opening the window records that, including when it was opened from the
+    /// menu. Never over the setup window, which may be in the middle of something: it waits until
+    /// that's closed.
+    /// </summary>
+    private async Task CheckForUpdateAsync()
+    {
+        await _controller.CheckForUpdateAsync(CancellationToken.None);
+        if (_started && _setup is null && _controller.ShouldAnnounceUpdate)
+            ShowSetup(null, SetupStart.NewVersion);
+        RebuildMenu();
     }
 
     private async Task RefreshAsync()
@@ -148,6 +171,11 @@ public sealed class App : Application
         if (_controller.Settings.Mode is DesktopMode.Host)
             foreach (var finding in _controller.PowerFindings)
                 menu.Add(new NativeMenuItem("⚠︎ " + finding.Title) { IsEnabled = false });
+        // Not while another window is open: choosing this would close that one, including Finish
+        // updating, which doesn't come back until the next time the app opens. And not before
+        // start-up has decided whether a window is coming.
+        if (_started && _setup is null && _controller.AvailableUpdate is { } update)
+            menu.Add(Item($"Uncloud {update.Version} Is Available…", () => ShowSetup(null, SetupStart.NewVersion)));
         menu.Add(new NativeMenuItemSeparator());
         var settings = _controller.Settings;
         switch (settings.Mode)
@@ -264,6 +292,8 @@ public sealed class App : Application
         };
         _setup.Show();
         _setup.Activate();
+        // Now, rather than at the next refresh: what the menu offers depends on whether a window is open.
+        RebuildMenu();
     }
 
     private static NativeMenuItem Item(string header, Action action)
