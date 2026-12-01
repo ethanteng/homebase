@@ -150,6 +150,19 @@ jobs:
           go-version: '1.24'
           cache-dependency-path: tools/uncloud-tunnel/go.sum
 
+      # Vaultwarden, carried for the password vault, is built from source, which takes many minutes.
+      # What publish-macos.sh builds is kept between runs, keyed on the script that pins it, so it's
+      # only built again when a pin moves; build-vaultwarden.sh finds it there and builds nothing.
+      - uses: actions/cache@v4
+        id: vault
+        with:
+          path: artifacts/vault-${{ matrix.runtime }}
+          key: vaultwarden-${{ matrix.runtime }}-${{ hashFiles('scripts/build-vaultwarden.sh') }}
+
+      # Building it needs rustup, which fetches the Rust release Vaultwarden pins.
+      - if: steps.vault.outputs.cache-hit != 'true'
+        run: command -v rustup >/dev/null || brew install rustup
+
       # Signed with the Developer ID and notarized by Apple, so macOS opens it without anybody
       # allowing it in System Settings first. That's every build that can be published, and runs
       # started by hand, which is how a change to signing gets tried on a branch. Pull requests

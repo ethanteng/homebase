@@ -324,6 +324,14 @@ licences and notices of everything in each are in `THIRD_PARTY_SYNCTHING.txt`,
 `scripts/go-notices.sh` writes them from the modules recorded in the binaries themselves; after
 moving a version, run it again, as the publishing and checking scripts insist.
 
+The Mac app also carries [Vaultwarden](https://github.com/dani-garcia/vaultwarden) and the web
+vault it serves, for the password vault that's on its way ([`vault.md`](vault.md)); nothing runs
+it yet. There's no Mac release to fetch, so `scripts/build-vaultwarden.sh` builds it from source,
+pinned to a commit, which needs rustup (`brew install rustup`) and takes several minutes the first
+time; `publish-macos.sh` calls it and only the Mac app needs it, so a server run from source goes
+without. Its licences and notices are in `THIRD_PARTY_VAULTWARDEN.txt`, which
+`scripts/cargo-notices.sh` writes from the crates each build records in `vaultwarden.crates`.
+
 ### Start it
 
 ```sh
@@ -1297,8 +1305,8 @@ Build it with:
 ```
 
 On a Mac this produces `artifacts/Uncloud-osx-arm64.dmg`: the app beside a shortcut to
-Applications, compressed with LZMA (`ULMO`): 59 MB for Apple silicon and 67 MB for Intel, against 76 and 81 MB
-zipped. The
+Applications, compressed with LZMA (`ULMO`): 99 MB for Apple silicon and 109 MB for Intel, of which
+Vaultwarden and its web vault are about 27 and 30 MB. The
 script mounts it and checks the app's signature as it is inside, since the managed `.dll` files
 carry theirs in extended attributes that a careless copy drops. Signed ad hoc, as it is by default, it runs on
 the Mac that built it and has to be allowed in System Settings on any other. For distribution, set

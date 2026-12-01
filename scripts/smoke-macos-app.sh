@@ -36,6 +36,13 @@ check_log() {
   if [[ -f "$log" ]] && grep -Eq '^[0-9-]+ [0-9:]+ (Critical|Error) ' "$log"; then fail "Uncloud logged an error $1."; fi
 }
 
+# Vaultwarden is carried but nothing starts it yet (docs/vault.md). It has to be there and run,
+# with the web vault it serves in Resources, where package-macos-app.sh puts it.
+vault_version="$("$app/Contents/MacOS/vaultwarden" --version 2>/dev/null | head -1)" || true
+[[ "$vault_version" == Vaultwarden\ * ]] || fail "The Vaultwarden in the app doesn't run: ${vault_version:-it printed nothing}."
+[[ -f "$app/Contents/Resources/web-vault/index.html" ]] || fail "The app has no web vault in Contents/Resources."
+echo "Carries $vault_version, and its web vault."
+
 open_app
 sleep 20
 kill -0 "$pid" 2>/dev/null || fail "Uncloud quit on opening."

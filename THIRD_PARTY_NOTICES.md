@@ -36,6 +36,36 @@ and the same files for Syncthing and the tunnel. publish-macos.sh refuses to put
 a binary in the app that links anything its file doesn't cover, and CI checks the
 same on what it fetches and builds.
 
+## Bundled Vaultwarden and web vault
+
+The Mac app carries unmodified Vaultwarden **1.37.5**, licensed under **AGPL-3.0-only**,
+as a separate executable that Uncloud runs and talks to over HTTP; nothing runs it yet.
+scripts/build-vaultwarden.sh builds it from the exact source at
+https://github.com/dani-garcia/vaultwarden/tree/6ed6921cc2b0e03b4d74189574d2a5e71c512e97
+(the 1.37.5 tag), and that script is how to rebuild what shipped. Its license is
+reproduced in THIRD_PARTY_VAULTWARDEN.txt and kept beside the binary as
+vaultwarden-LICENSE.txt.
+
+Beside it is the web vault **v2026.10.1** it serves: Bitwarden's web client, licensed
+under **GPL-3.0**, unmodified as Vaultwarden's maintainers build it, as the open-source
+edition without any code under the Bitwarden License. Its source is
+https://github.com/bitwarden/clients/tree/web-v2026.10.1, with the changes in
+https://github.com/dani-garcia/bw_web_builds/tree/v2026.10.1. Both licenses, and the
+notices its bundled JavaScript carries, are in THIRD_PARTY_VAULTWARDEN.txt.
+
+Vaultwarden links Rust 1.99.1's standard library and 435 third-party crates, among them
+OpenSSL (Apache-2.0), compiled in by openssl-src, and SQLite, public domain, compiled in
+by libsqlite3-sys. THIRD_PARTY_VAULTWARDEN.txt lists every crate linked into the builds
+for Apple silicon and Intel, as each build records them from Vaultwarden's lockfile, and
+reproduces every license, notice, copyright and patents file each publishes, nested ones
+included, plus Rust's own. A text that's the same word for word is given once, under
+every crate that carries it. The eleven crates that publish no license file are named
+with the license they declare and their authors, and those licenses' standard texts are
+given from SPDX's license list. scripts/cargo-notices.sh generates it, and
+publish-macos.sh refuses to put a Vaultwarden in the app that links anything it doesn't
+cover. Whether carrying AGPL and GPL programs in this app meets every obligation is for
+legal review before Uncloud's password vault is offered.
+
 ## Tunnel and Go dependencies
 
 The tunnel uses **tailscale.com v1.102.4**, Copyright (c) 2020 Tailscale Inc & AUTHORS,

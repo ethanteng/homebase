@@ -13,6 +13,12 @@
 #
 #   scripts/build-vaultwarden.sh [output directory]
 #
+# Into the output directory go vaultwarden, its licence as vaultwarden-LICENSE.txt, the web vault
+# as web-vault/, and vaultwarden.crates: the Rust release and every crate linked into this build,
+# each with where its source was. A Rust binary doesn't record what it links, as a Go binary does,
+# so this is read from the pinned lockfile as Cargo resolved it for this target and these features,
+# and scripts/cargo-notices.sh checks and writes THIRD_PARTY_VAULTWARDEN.txt from it.
+#
 # GOOS and GOARCH choose the platform, as for the other helpers; they default to this machine's.
 # It needs rustup (brew install rustup), which fetches the Rust release Vaultwarden pins. The
 # source and the build are kept in artifacts/vaultwarden, or UNCLOUD_VAULTWARDEN_WORK, since a
@@ -50,6 +56,7 @@ uncloud_out="$(cd -- "$uncloud_out" && pwd)"
 work="$(cd -- "$work" && pwd)"
 stamp="$uncloud_out/vaultwarden.version"
 if [[ -x "$uncloud_out/vaultwarden" && -f "$uncloud_out/web-vault/index.html" && -f "$stamp" \
+  && -f "$uncloud_out/vaultwarden.crates" && -f "$uncloud_out/vaultwarden-LICENSE.txt" \
   && "$(cat "$stamp")" == "$vaultwarden_version $web_vault_version $target" ]]; then
   echo "Vaultwarden $vaultwarden_version with web vault $web_vault_version ($target) is already in $uncloud_out"
   exit 0
@@ -97,6 +104,40 @@ if [[ -n "$outside" ]]; then
   exit 1
 fi
 
+# What's linked in: from Vaultwarden, every crate reached through ordinary dependencies, for this
+# target and these features, as the lockfile has them. A procedural macro runs in the compiler and
+# leaves nothing in the binary, so neither it nor what only it depends on is counted; nor is
+# anything only a test uses, nor a build script's tools. The exception is a build script's *-src
+# crate, which by Rust's convention carries C source the build compiles and links in: openssl-src
+# is how OpenSSL gets into the binary. The workspace's own crates are Vaultwarden.
+crates="$work/crates-$target"
+( cd -- "$source" && cargo "+$channel" metadata --format-version 1 --locked --features "$features" \
+  --filter-platform "$target" ) | python3 -I -c '
+import json, os, sys
+channel = sys.argv[1]
+meta = json.load(sys.stdin)
+packages = {p["id"]: p for p in meta["packages"]}
+nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+macro = lambda p: any("proc-macro" in t["kind"] for t in p["targets"])
+seen, todo = set(), [meta["resolve"]["root"]]
+while todo:
+    at = todo.pop()
+    if at in seen or macro(packages[at]):
+        continue
+    seen.add(at)
+    for d in nodes[at]["deps"]:
+        kinds = {k["kind"] for k in d["dep_kinds"]}
+        if None in kinds:
+            todo.append(d["pkg"])
+        elif "build" in kinds and packages[d["pkg"]]["name"].endswith("-src"):
+            seen.add(d["pkg"])
+print("rust %s" % channel)
+for at in sorted(seen, key=lambda i: (packages[i]["name"], packages[i]["version"])):
+    p = packages[at]
+    if p["source"] is not None:
+        print("crate %s %s\t%s" % (p["name"], p["version"], os.path.dirname(p["manifest_path"])))
+' "$channel" > "$crates"
+
 archive_name="bw_web_$web_vault_version.tar.gz"
 archive="$work/$archive_name"
 if [[ ! -f "$archive" ]] || [[ "$(shasum -a 256 "$archive" | awk '{print $1}')" != "$web_vault_sha256" ]]; then
@@ -112,7 +153,8 @@ if [[ "$actual" != "$web_vault_sha256" ]]; then
   exit 1
 fi
 
-rm -rf -- "$uncloud_out/web-vault" "$uncloud_out/vaultwarden"
+rm -rf -- "$uncloud_out/web-vault" "$uncloud_out/vaultwarden" "$uncloud_out/vaultwarden.crates" \
+  "$uncloud_out/vaultwarden-LICENSE.txt"
 tar -xzf "$archive" -C "$uncloud_out"
 if [[ ! -f "$uncloud_out/web-vault/index.html" ]]; then
   echo "The web vault archive didn't hold web-vault/index.html." >&2
@@ -122,5 +164,7 @@ fi
 # which carry on without them.
 find "$uncloud_out/web-vault" -name '*.map' -type f -delete
 cp -- "$built" "$uncloud_out/vaultwarden"
+install -m 0644 "$source/LICENSE.txt" "$uncloud_out/vaultwarden-LICENSE.txt"
+cp -- "$crates" "$uncloud_out/vaultwarden.crates"
 echo "$vaultwarden_version $web_vault_version $target" > "$stamp"
 echo "Built Vaultwarden $vaultwarden_version ($target) into $uncloud_out"

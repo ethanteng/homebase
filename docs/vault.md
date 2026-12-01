@@ -7,11 +7,12 @@ Bitwarden's protocol, carried with the app and run by the host like Syncthing. I
 household leave LastPass, 1Password or the browser's own password list without moving its passwords
 onto somebody else's computer.
 
-This document is the design. Nothing of it is built yet except what the spike left on the branch
-`claude/vault-spike` (December 2026): `scripts/build-vaultwarden.sh`, which builds and checks
-Vaultwarden for both kinds of Mac, and the tunnel's `-vault` listener, which was run for real over
-Funnel in front of it. The figures quoted are from those runs. What is still open is listed at the
-end.
+This document is the design; the phases at the end say how much is built. The Mac app carries
+Vaultwarden and its web vault, signed and with their notices, and nothing starts them yet. What it
+says about building, signing and serving Vaultwarden comes from a spike (December 2026):
+`scripts/build-vaultwarden.sh`, which builds and checks Vaultwarden for both kinds of Mac, and the
+tunnel's `-vault` listener, which was run for real over Funnel in front of it. The figures quoted
+are from those runs. What is still open is listed at the end.
 
 ## Decisions
 
@@ -276,8 +277,8 @@ from source with `cargo`, as `build-tunnel.sh` builds the tunnel with Go. It fol
 
 On an M4 Pro, from nothing: **5 min 23 s** for Apple silicon, **4 min 22 s** for Intel
 (cross-compiled, with OpenSSL), both with link-time optimisation on everything. CI's Macs will be
-slower, and building on every push would be wasted, so CI caches the built binary by version and
-target (`actions/cache`), and only builds when the pin moves.
+slower, and building on every push would be wasted, so CI keeps what it built for each target
+(`actions/cache`), keyed on `build-vaultwarden.sh` itself, and only builds again when that changes.
 
 ### Packaging
 
@@ -285,7 +286,7 @@ target (`actions/cache`), and only builds when the pin moves.
 | --- | --- | --- |
 | `vaultwarden` | 37.6 MB | 40.9 MB |
 | `web-vault/` | 81 MB, 266 files | the same |
-| Added to the disk image, compressed | 23.8 MB, on top of today's 59 MB | about the same |
+| The disk image, compressed | 99 MB, against 72 MB without it | 109 MB, against 79 MB |
 
 `package-macos-app.sh` signs every file in `Contents/MacOS` one at a time, since codesign counts them
 all as code. The web vault goes in `Contents/Resources`, which the bundle's signature seals as a
@@ -298,11 +299,25 @@ on the branch settles it, started by hand, as changes to signing are tried.
 
 ### Notices
 
-Vaultwarden links a few hundred crates, each with a licence to carry. The tunnel's are kept by
-`scripts/go-notices.sh`, which fails the build when what's linked and what's listed disagree. The vault
-needs the same for Cargo, writing `THIRD_PARTY_VAULTWARDEN.txt` (with `cargo-about`, or the same
-idea by hand from `cargo metadata`). The web vault's notices ship inside it (`*.LICENSE.txt`), and
-are listed too.
+Vaultwarden links 435 crates, each with a licence to carry. The Go helpers' notices are kept by
+`scripts/go-notices.sh`, from the modules Go records inside each binary, and the build fails when
+what's linked and what's listed disagree. A Rust binary records nothing of the kind, so
+`build-vaultwarden.sh` writes it down beside each build instead, in `vaultwarden.crates`: Vaultwarden's
+lockfile as Cargo resolves it for that target and those features, leaving out procedural macros and
+build tools, but keeping a build script's `*-src` crate, which is how OpenSSL is compiled in.
+`scripts/cargo-notices.sh` writes `THIRD_PARTY_VAULTWARDEN.txt` from that, for both targets:
+
+- Vaultwarden's own licence, and the web vault's two, with the notices its bundled JavaScript
+  carries (`*.LICENSE.txt`).
+- Rust's licence, from the release that built it.
+- Every licence, notice, copyright and patents file each crate publishes, nested ones included,
+  such as OpenSSL's inside `openssl-src`. A text that's the same word for word is given once,
+  under every crate that carries it, which keeps the file to 1.1 MB.
+- The eleven crates that publish no file, with the licence they declare and their authors, and
+  that licence's standard text from SPDX's licence list (pinned in the script).
+
+`publish-macos.sh` runs `cargo-notices.sh --check` on what it puts in the app, as it does
+`go-notices.sh` for the rest.
 
 ### Updates
 
@@ -384,7 +399,8 @@ household's LastPass account is worth keeping until everybody has checked their 
 - **A person with no email address.** Bitwarden wants something shaped like one. An address made up
   by Uncloud (`<username>@<host name>`) would work, but invites confusion with a real one.
 - **`/admin` over the tunnel.** Refusing it on 8443 is decided but not built.
-- **CI.** Whether GitHub's macOS images carry `rustup`, and how long a cold build takes there.
+- **CI.** How long a cold build of Vaultwarden takes on GitHub's Macs. CI installs `rustup` with
+  Homebrew if the image doesn't carry it.
 - **Price.** Included, or part of an add-on.
 - **The lawyer.** Above.
 
@@ -394,7 +410,9 @@ household's LastPass account is worth keeping until everybody has checked their 
    and only the tunnel's own name may be asked for through it
    ([ethanteng/homebase#162](https://github.com/ethanteng/homebase/pull/162), merged December 2026).
 2. **Carried, not run.** `build-vaultwarden.sh` in `publish-macos.sh`; the CI cache; the notices;
-   the web vault in `Resources`; a notarized app with the vault inside. Nothing starts it.
+   the web vault in `Resources`; a notarized app with the vault inside. Nothing starts it. Built,
+   and both apps packaged and checked on a Mac, signed ad hoc. That a notarized app passes is shown
+   only by CI's first signed run.
 3. **Running, for administrators.** Supervision; `vault/` and its settings; `-vault` passed to the
    tunnel and `vault=` read back; `/admin` refused outside; backup and rebuild; **Settings**. Enough
    for one household to move its own passwords, ours first.
