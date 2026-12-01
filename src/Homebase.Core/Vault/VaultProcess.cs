@@ -152,10 +152,6 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
         // What Uncloud was started with is Uncloud's: its backup's credentials among it.
         foreach (var inherited in start.Environment.Keys.Where(key => key.StartsWith("Homebase__", StringComparison.OrdinalIgnoreCase)).ToList())
             start.Environment.Remove(inherited);
-        string? domain;
-        lock (_gate) domain = _domain;
-        foreach (var (key, value) in Settings(setup, domain)) start.Environment[key] = value;
-
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         var said = new LastLines(SaidKept);
         // Drained, or Vaultwarden blocks on its next line once the pipe is full.
@@ -180,6 +176,10 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
                 process.Dispose();
                 return;
             }
+            // The address is read in the same step that starts it and makes it the one Reconfigure
+            // sees. Read any earlier, an address that arrived in between would be taken as already
+            // given to a vault that was started without it, and never given to it.
+            foreach (var (key, value) in Settings(setup, _domain)) start.Environment[key] = value;
             started = DateTimeOffset.UtcNow;
             try { process.Start(); }
             catch

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Check, Copy, LoaderCircle, UserPlus } from "lucide-react";
 import { api } from "./api";
@@ -18,15 +18,22 @@ export function HostPasswords() {
   const [copied, setCopied] = useState(false);
   const [email, setEmail] = useState("");
   const [notice, setNotice] = useState("");
+  // Counts changes as they start and as they finish. A refresh that began before one finished
+  // can answer after it with how things stood before, so it's dropped rather than shown over it.
+  const changes = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    const read = () =>
-      api<VaultState>("/host/vault", { signal: controller.signal })
-        .then(setVault)
+    const read = () => {
+      const began = changes.current;
+      return api<VaultState>("/host/vault", { signal: controller.signal })
+        .then((state) => {
+          if (changes.current === began) setVault(state);
+        })
         .catch(() => {
           // An older host, or one that couldn't answer. The rest of Settings is still worth showing.
         });
+    };
     void read();
     // The vault starting, the tunnel opening to carry it, and invitations being taken up all
     // happen on their own; this is how they show without a reload.
@@ -41,6 +48,7 @@ export function HostPasswords() {
     setBusy(true);
     setError("");
     setNotice("");
+    changes.current += 1;
     try {
       setVault(await api<VaultState>(path, init));
       setNotice(done);
@@ -49,6 +57,7 @@ export function HostPasswords() {
       setError(failure instanceof Error ? failure.message : "Couldn’t change that just now.");
       return false;
     } finally {
+      changes.current += 1;
       setBusy(false);
     }
   }

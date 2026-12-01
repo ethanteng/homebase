@@ -87,6 +87,38 @@ describe("the password vault in Settings", () => {
     expect(screen.getByText("Uncloud is still starting the vault.")).toBeInTheDocument();
   });
 
+  it("doesn't put back how things stood before a change, from a refresh that answers after it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await show();
+      const answer = globalThis.fetch;
+      let release: (() => void) | undefined;
+      const before = { ...vault };
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+        (init?.method ?? "GET") === "GET"
+          ? new Promise<Response>((resolve) => {
+              release = () => resolve(json(before));
+            })
+          : answer(input, init),
+      );
+      // A refresh goes out, and is still out when the switch is turned on.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(release).toBeDefined();
+      vault = { ...vault, on: true, running: true, accounts: [] };
+      await click(screen.getByRole("switch", { name: "Password vault" }));
+      expect(screen.getByRole("switch", { name: "Password vault" })).toHaveAttribute("aria-checked", "true");
+
+      await act(async () => {
+        release!();
+      });
+      expect(screen.getByRole("switch", { name: "Password vault" })).toHaveAttribute("aria-checked", "true");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says Bitwarden's apps need Access from anywhere while it's off", async () => {
     vault = { ...off, on: true, running: true, outside: "off", accounts: [] };
     await show();
