@@ -128,7 +128,7 @@ func main() {
 	// moment it hears it.
 	say("url=https://%s", name)
 
-	carry := serving(carrier(origin))
+	carry := serving(carrier(origin, name))
 	go func() {
 		<-ctx.Done()
 		carry.Close()
@@ -140,8 +140,15 @@ func main() {
 
 // carrier hands what arrives through the tunnel to Uncloud at origin, on this machine, telling it
 // what the browser asked for and from where.
-func carrier(origin *url.URL) http.Handler {
-	return &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+//
+// Only requests for name, the address announced, are carried. Uncloud tells somebody arriving
+// through the tunnel from somebody at the computer by the name they asked for, since the tunnel
+// reaches it over loopback as they would. Anybody can put any name in a request, so one that came
+// through here asking for 127.0.0.1 would otherwise be taken for somebody at the host: allowed to
+// make the first account on a host with none, and counted against the throttle of everybody who is.
+// Browsers following the address always ask for it.
+func carrier(origin *url.URL, name string) http.Handler {
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(origin)
 		// The name the browser asked for, not the loopback address behind it: Uncloud answers
 		// to its public name and refuses everything else.
@@ -164,6 +171,22 @@ func carrier(origin *url.URL) http.Handler {
 			r.Out.Header.Del("X-Forwarded-For")
 		}
 	}}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !asksFor(r.Host, name) {
+			http.Error(w, "This address only answers to "+name+".", http.StatusMisdirectedRequest)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})
+}
+
+// asksFor reports whether host, as a request gave it, is name: whatever the port, the case, or a
+// trailing dot.
+func asksFor(host, name string) bool {
+	if bare, _, err := net.SplitHostPort(host); err == nil {
+		host = bare
+	}
+	return strings.EqualFold(strings.TrimSuffix(host, "."), name)
 }
 
 type clientKey struct{}

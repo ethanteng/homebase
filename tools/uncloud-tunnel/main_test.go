@@ -77,6 +77,51 @@ func TestFailSaysWhyInOneLineUncloudCanRead(t *testing.T) {
 	}
 }
 
+// announced is the name the tunnel's tests say it announced in url=.
+const announced = "home.tail9f3a.ts.net"
+
+func TestOnlyTheAnnouncedNameIsCarried(t *testing.T) {
+	// Uncloud takes a request that doesn't ask for the tunnel's name, over loopback, for somebody
+	// at the computer: allowed to make the first account, and charged to their throttle. Through
+	// the tunnel, nobody may ask for any other name.
+	reached := make(chan string, 16)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- r.Host
+	}))
+	defer origin.Close()
+	target, _ := url.Parse(origin.URL)
+	front := httptest.NewServer(carrier(target, announced))
+	defer front.Close()
+
+	ask := func(host string) int {
+		request, _ := http.NewRequest(http.MethodPost, front.URL+"/api/setup", nil)
+		request.Host = host
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	for _, host := range []string{"127.0.0.1", "127.0.0.1:5210", "localhost", "[::1]", "[::1]:443", "somewhere.else", "home.tail9f3a.ts.net.evil.example"} {
+		if status := ask(host); status != http.StatusMisdirectedRequest {
+			t.Errorf("a request for %q was answered %d, not refused", host, status)
+		}
+	}
+	select {
+	case host := <-reached:
+		t.Fatalf("a request for %q reached Uncloud", host)
+	default:
+	}
+	// The name itself, however it's written.
+	for _, host := range []string{announced, "HOME.tail9f3a.ts.net", announced + ":443", announced + "."} {
+		if status := ask(host); status != http.StatusOK {
+			t.Errorf("a request for %q was answered %d", host, status)
+		}
+		<-reached
+	}
+}
+
 func TestUncloudHearsWhoAskedAndHowButNotWhatTheyClaim(t *testing.T) {
 	type heard struct{ host, proto, forwardedFor, forwardedHost string }
 	got := make(chan heard, 1)
@@ -85,11 +130,11 @@ func TestUncloudHearsWhoAskedAndHowButNotWhatTheyClaim(t *testing.T) {
 	}))
 	defer origin.Close()
 	target, _ := url.Parse(origin.URL)
-	front := httptest.NewServer(carrier(target))
+	front := httptest.NewServer(carrier(target, announced))
 	defer front.Close()
 
 	request, _ := http.NewRequest(http.MethodPost, front.URL+"/api/session", nil)
-	request.Host = "home.tail9f3a.ts.net"
+	request.Host = announced
 	request.Header.Set("X-Forwarded-For", "203.0.113.9")
 	request.Header.Set("X-Forwarded-Host", "somewhere.else")
 	response, err := http.DefaultClient.Do(request)
@@ -99,7 +144,7 @@ func TestUncloudHearsWhoAskedAndHowButNotWhatTheyClaim(t *testing.T) {
 	response.Body.Close()
 
 	h := <-got
-	if h.host != "home.tail9f3a.ts.net" {
+	if h.host != announced {
 		t.Errorf("Uncloud heard it was asked for %q", h.host)
 	}
 	if h.proto != "https" {
@@ -144,11 +189,13 @@ func TestEverybodyIsTheirOwnClientNotTheRelays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := serving(carrier(target))
+	server := serving(carrier(target, announced))
 	go server.Serve(funnelled{inner, netip.MustParseAddrPort("198.51.100.7:51234")})
 	defer server.Close()
 
-	response, err := http.Get("http://" + inner.Addr().String() + "/api/session")
+	request, _ := http.NewRequest(http.MethodGet, "http://"+inner.Addr().String()+"/api/session", nil)
+	request.Host = announced
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
