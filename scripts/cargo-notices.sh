@@ -20,11 +20,14 @@
 #                                                       is quick once they're built, and needs the
 #                                                       network.
 #   scripts/cargo-notices.sh --check vaultwarden FILE   check the build whose vaultwarden.crates is
-#                                                       FILE links nothing the notices leave out
+#                                                       FILE links nothing the notices leave out,
+#                                                       and that those notices are for the
+#                                                       Vaultwarden and web vault named in
+#                                                       vaultwarden.version beside FILE
 #
 # Run it after moving any pin in build-vaultwarden.sh. publish-macos.sh runs --check on what it puts
 # in the app, so a Vaultwarden that has moved on without new notices stops a pull request and a
-# release.
+# release. A new web vault is not a new crate, so the version is checked too.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 
@@ -46,13 +49,37 @@ linked_in() { cut -f1 "$1" | sort; }
 
 if ((checking)); then
   crates="${2:?Which build? Give the path of its vaultwarden.crates.}"
+  # A missing list must not count as covered. comm against an empty side reports nothing missing,
+  # and a failure inside the process substitution would not stop the script.
+  if [[ ! -s "$crates" ]]; then
+    echo "No crate list at $crates, so $notices can't be checked against this build." >&2
+    exit 1
+  fi
+  if [[ ! -s "$notices" ]]; then
+    echo "No notices at $notices. Run scripts/cargo-notices.sh vaultwarden to write them." >&2
+    exit 1
+  fi
+  version_file="$(dirname -- "$crates")/vaultwarden.version"
+  if [[ ! -s "$version_file" ]]; then
+    echo "No version beside $crates, so $notices can't be checked against this build." >&2
+    exit 1
+  fi
   missing="$(comm -23 <(linked_in "$crates") <(recorded_in "$notices"))"
   if [[ -n "$missing" ]]; then
     echo "$crates links what $notices doesn't cover. Run scripts/cargo-notices.sh vaultwarden to regenerate it:" >&2
     echo "$missing" >&2
     exit 1
   fi
-  echo "$notices covers everything $crates links"
+  # The web vault and Vaultwarden itself are not crates. Their versions are the first two lines.
+  read -r want_vault want_web _ < "$version_file"
+  got_vault="$(sed -n '1s/^Third-party licences and notices for Vaultwarden \(.*\) and its web vault$/\1/p' "$notices")"
+  got_web="$(sed -n '2s/^\(.*\), as carried by Uncloud$/\1/p' "$notices")"
+  if [[ -z "$want_vault" || -z "$want_web" || "$got_vault" != "$want_vault" || "$got_web" != "$want_web" ]]; then
+    echo "$notices is for Vaultwarden ${got_vault:-?} and web vault ${got_web:-?}, not ${want_vault:-?} and ${want_web:-?}." >&2
+    echo "Run scripts/cargo-notices.sh vaultwarden to regenerate it." >&2
+    exit 1
+  fi
+  echo "$notices covers Vaultwarden $want_vault, web vault $want_web, and everything $crates links"
   exit 0
 fi
 
