@@ -593,6 +593,28 @@ public sealed class RemoteAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tunnel_opened_again_for_the_vault_at_startup_is_watched_once()
+    {
+        // Startup on a host whose tunnel was set before launch: it's opened, opened again to carry
+        // the password vault (which watches the new run itself), and then startup asks for the watch
+        // it always asks for. Two watches would each replace the tunnel when it closed.
+        using var tunnels = new Tunnels(null, "home.tail9f3a.ts.net");
+        var options = Read(new() { ["Homebase:RemoteAccess:Provider"] = "builtin" });
+        await using var remote = new RemoteAccess(options, NullLogger.Instance, tunnels.Next);
+        Assert.Equal("home.tail9f3a.ts.net", remote.Open(5210));
+        await remote.CarryVaultAsync(new Uri("http://127.0.0.1:8396/"));
+        await Settled(remote);
+        remote.Watch(5210);
+        var opened = tunnels.Opened;
+
+        tunnels.Latest!.Drop();
+
+        await Until(() => tunnels.Opened > opened && remote.State.Status == "on");
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.Equal(opened + 1, tunnels.Opened);
+    }
+
+    [Fact]
     public async Task Turning_it_on_twice_leaves_one_tunnel_running()
     {
         using var tunnels = new Tunnels(null, "first.tail9f3a.ts.net", "second.tail9f3a.ts.net");

@@ -260,6 +260,8 @@ public sealed class RemoteAccess(
     private string? _signIn;
     // Where the tunnel carries the password vault, while it does.
     private string? _vault;
+    // The run being watched, so it's never watched twice.
+    private CancellationTokenSource? _watching;
     // The port Uncloud is carried from, once a tunnel has been asked for, so one can be opened
     // again with the vault to carry as well.
     private int? _port;
@@ -478,6 +480,14 @@ public sealed class RemoteAccess(
     private void Watch(int port, CancellationTokenSource run, RemoteAccessOptions settings)
     {
         if (!settings.IsEnabled) return;
+        // One watch to a run. Two would each replace the tunnel when it closed, and leave one of the
+        // replacements running with nothing holding on to it: as when startup asks for a watch on a
+        // run that opening the tunnel again for the password vault has already started watching.
+        lock (_gate)
+        {
+            if (ReferenceEquals(_watching, run)) return;
+            _watching = run;
+        }
         _ = Task.Run(async () =>
         {
             var backoff = TimeSpan.FromSeconds(2);

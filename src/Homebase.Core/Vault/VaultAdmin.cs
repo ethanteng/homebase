@@ -95,6 +95,14 @@ public sealed class VaultAdmin : IDisposable
             throw new LibraryException(
                 "That doesn't look like an email address. Bitwarden's apps sign in with one, though nothing is ever sent to it.",
                 "invalid_email");
+        // An invitation taken back is an account turned off (Withdraw): inviting the address again
+        // turns it back on.
+        if ((await Accounts(cancellation)).FirstOrDefault(account =>
+                string.Equals(account.Email, email, StringComparison.OrdinalIgnoreCase)) is { Registered: false, Enabled: false } taken)
+        {
+            await Enable(taken.Id, cancellation);
+            return taken with { Enabled = true };
+        }
         using var response = await Send(() => new HttpRequestMessage(HttpMethod.Post, "admin/invite")
         {
             Content = new StringContent(JsonSerializer.Serialize(new { email }), Encoding.UTF8, "application/json"),
@@ -108,8 +116,12 @@ public sealed class VaultAdmin : IDisposable
     }
 
     /// <summary>
-    /// Takes back an invitation nobody has taken up. An account somebody has made holds their
-    /// passwords, and isn't removed from here.
+    /// Takes back an invitation nobody has taken up, by turning off the account it stands for
+    /// rather than removing it. Vaultwarden can't be asked to remove an account only while it's still
+    /// waiting to be made, and somebody could finish making theirs between its being looked at here
+    /// and its being removed, which would take their new account and whatever is in it with it. Off,
+    /// an invitation is no use: an account made from it stays off and can't sign in. Nothing is lost
+    /// either way: inviting the address again turns it back on, and so does <see cref="Enable"/>.
     /// </summary>
     public async Task Withdraw(string id, CancellationToken cancellation = default)
     {
@@ -117,15 +129,28 @@ public sealed class VaultAdmin : IDisposable
             ?? throw new LibraryException("There's no such invitation.", "not_found");
         if (account.Registered)
             throw new LibraryException(
-                $"{account.Email} has made their account, so it holds their passwords now. It can't be removed from here.",
+                $"{account.Email} has made their account, so it holds their passwords now. It isn't an invitation to take back.",
                 "registered");
-        // Vaultwarden only routes this for a JSON request, though it reads nothing from it.
+        await Turn(account, "disable", "take back the invitation for", cancellation);
+    }
+
+    /// <summary>Turns an account, or an invitation taken back, on again.</summary>
+    public async Task Enable(string id, CancellationToken cancellation = default)
+    {
+        var account = (await Accounts(cancellation)).FirstOrDefault(account => account.Id == id)
+            ?? throw new LibraryException("There's no such account.", "not_found");
+        await Turn(account, "enable", "turn on the account for", cancellation);
+    }
+
+    private async Task Turn(VaultAccount account, string how, string what, CancellationToken cancellation)
+    {
+        // Vaultwarden only routes these for a JSON request, though it reads nothing from it.
         using var response = await Send(
-            () => new HttpRequestMessage(HttpMethod.Post, $"admin/users/{Uri.EscapeDataString(id)}/delete")
+            () => new HttpRequestMessage(HttpMethod.Post, $"admin/users/{Uri.EscapeDataString(account.Id)}/{how}")
             {
                 Content = new StringContent("{}", Encoding.UTF8, "application/json"),
             }, cancellation);
-        await Succeeded(response, "take back the invitation for " + account.Email, cancellation);
+        await Succeeded(response, $"{what} {account.Email}", cancellation);
     }
 
     private async Task<HttpResponseMessage> Send(Func<HttpRequestMessage> request, CancellationToken cancellation)

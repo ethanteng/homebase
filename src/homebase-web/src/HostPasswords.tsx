@@ -172,7 +172,16 @@ export function HostPasswords() {
                     void change(
                       `/host/vault/invitations/${encodeURIComponent(account.id)}`,
                       { method: "DELETE" },
-                      `Removed. ${account.email} can’t make an account now.`,
+                      `Taken back. ${account.email} can’t use the vault now.`,
+                    )
+                  }
+                  onEnable={() =>
+                    void change(
+                      `/host/vault/accounts/${encodeURIComponent(account.id)}/enable`,
+                      { method: "POST" },
+                      account.registered
+                        ? `Turned on. ${account.email} can sign in again.`
+                        : `Invited again. ${account.email} can make an account now.`,
                     )
                   }
                 />
@@ -213,22 +222,44 @@ export function HostPasswords() {
   );
 }
 
-function Account({ account, busy, onWithdraw }: { account: VaultAccount; busy: boolean; onWithdraw: () => void }) {
+/**
+ * One address, how it stands, and the one thing to do about it. Taking an invitation back turns
+ * its account off rather than removing it, so somebody who made theirs at that moment loses nothing:
+ * theirs shows as turned off, to turn on again.
+ */
+function Account({
+  account,
+  busy,
+  onWithdraw,
+  onEnable,
+}: {
+  account: VaultAccount;
+  busy: boolean;
+  onWithdraw: () => void;
+  onEnable: () => void;
+}) {
+  const action = !account.enabled
+    ? { label: account.registered ? "Turn on" : "Invite again", onClick: onEnable }
+    : !account.registered
+      ? { label: "Take back", onClick: onWithdraw }
+      : null;
   return (
     <li>
       <span>{account.email}</span>{" "}
       <span className="setting-sub">
-        {!account.registered
-          ? "Invited · hasn’t made the account yet"
-          : !account.enabled
+        {!account.enabled
+          ? account.registered
             ? "Turned off"
+            : "Taken back"
+          : !account.registered
+            ? "Invited · hasn’t made the account yet"
             : account.lastActive
               ? `Last used ${account.lastActive}`
               : "Made"}
       </span>
-      {!account.registered && (
-        <button type="button" className="button secondary" onClick={onWithdraw} disabled={busy}>
-          Take back
+      {action && (
+        <button type="button" className="button secondary" onClick={action.onClick} disabled={busy}>
+          {action.label}
         </button>
       )}
     </li>

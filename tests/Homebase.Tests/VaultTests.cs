@@ -90,21 +90,43 @@ public sealed class VaultTests : IDisposable
     }
 
     [Fact]
-    public async Task Only_an_invitation_nobody_took_up_is_taken_back_from_here()
+    public async Task Taking_an_invitation_back_turns_it_off_and_never_removes_anything()
     {
-        // An account somebody has made holds their passwords: taking it away isn't a Settings click.
         var vault = new FakeVault();
-        vault.Users.Add(new("made", "bo@example.com", Status: 0));
-        vault.Users.Add(new("waiting", "cy@example.com", Status: 1));
+        vault.Users.Add(new("made", "bo@example.com", status: 0));
+        vault.Users.Add(new("waiting", "cy@example.com", status: 1));
         using var admin = vault.Admin();
 
+        // An account somebody has made holds their passwords, and isn't an invitation.
         var refused = await Assert.ThrowsAsync<LibraryException>(() => admin.Withdraw("made"));
         Assert.Equal("registered", refused.Code);
-        Assert.DoesNotContain(vault.Calls, call => call.Contains("/made/delete"));
 
         await admin.Withdraw("waiting");
-        Assert.Contains("POST /admin/users/waiting/delete", vault.Calls);
-        Assert.Equal(["bo@example.com"], (await admin.Accounts()).Select(account => account.Email));
+        Assert.False(Assert.Single(await admin.Accounts(), account => account.Id == "waiting").Enabled);
+        Assert.DoesNotContain(vault.Calls, call => call.EndsWith("/delete"));
+
+        // Inviting the address again turns it back on, rather than being refused as already there.
+        Assert.True((await admin.Invite("cy@example.com")).Enabled);
+        Assert.True(Assert.Single(await admin.Accounts(), account => account.Id == "waiting").Enabled);
+    }
+
+    [Fact]
+    public async Task Somebody_who_makes_their_account_as_it_is_taken_back_loses_nothing()
+    {
+        // Vaultwarden can't be asked to remove an account only while it's still waiting to be made,
+        // and somebody can finish making theirs between its being looked at and its being taken
+        // back. Removing it then would take their new account, and anything in it, with it.
+        var vault = new FakeVault { RegistersAsItIsTurnedOff = "racing" };
+        vault.Users.Add(new("racing", "dee@example.com", status: 1));
+        using var admin = vault.Admin();
+
+        await admin.Withdraw("racing");
+
+        var theirs = Assert.Single(await admin.Accounts());
+        Assert.True(theirs.Registered);
+        Assert.False(theirs.Enabled);
+        await admin.Enable("racing");
+        Assert.True(Assert.Single(await admin.Accounts()).Enabled);
     }
 
     [Fact]
@@ -345,7 +367,16 @@ public sealed class VaultTests : IDisposable
     /// </summary>
     private sealed class FakeVault : HttpMessageHandler
     {
-        public sealed record User(string Id, string Email, int Status);
+        public sealed class User(string id, string email, int status)
+        {
+            public string Id { get; } = id;
+            public string Email { get; } = email;
+            public int Status { get; set; } = status;
+            public bool Enabled { get; set; } = true;
+        }
+
+        /// <summary>An account whose owner finishes making it just as it's turned off.</summary>
+        public string? RegistersAsItIsTurnedOff { get; init; }
 
         public string Token { get; init; } = "the token";
         public bool CookieExpired { get; set; }
@@ -381,15 +412,30 @@ public sealed class VaultTests : IDisposable
                     .RootElement.GetProperty("email").GetString()!;
                 if (Users.Any(user => user.Email == email))
                     return new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent("User already exists") };
-                var user = new User(Guid.NewGuid().ToString(), email, Status: 1);
+                var user = new User(Guid.NewGuid().ToString(), email, status: 1);
                 Users.Add(user);
                 return Json(Describe(user));
             }
-            if (request.Method == HttpMethod.Post && path.StartsWith("/admin/users/", StringComparison.Ordinal) && path.EndsWith("/delete", StringComparison.Ordinal))
+            if (request.Method == HttpMethod.Post && path.StartsWith("/admin/users/", StringComparison.Ordinal))
             {
                 Assert.Equal("application/json", request.Content?.Headers.ContentType?.MediaType);
-                var id = path["/admin/users/".Length..^"/delete".Length];
-                Users.RemoveAll(user => user.Id == id);
+                var parts = path["/admin/users/".Length..].Split('/');
+                var user = Users.Single(user => user.Id == parts[0]);
+                switch (parts[1])
+                {
+                    case "disable":
+                        if (user.Id == RegistersAsItIsTurnedOff) user.Status = 0;
+                        user.Enabled = false;
+                        break;
+                    case "enable":
+                        user.Enabled = true;
+                        break;
+                    case "delete":
+                        Users.Remove(user);
+                        break;
+                    default:
+                        return new HttpResponseMessage(HttpStatusCode.NotFound);
+                }
                 return new HttpResponseMessage(HttpStatusCode.OK);
             }
             return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -398,7 +444,7 @@ public sealed class VaultTests : IDisposable
         private static object Describe(User user) => new Dictionary<string, object?>
         {
             ["id"] = user.Id, ["email"] = user.Email, ["_status"] = user.Status,
-            ["userEnabled"] = true, ["lastActive"] = null,
+            ["userEnabled"] = user.Enabled, ["lastActive"] = null,
         };
 
         private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK)

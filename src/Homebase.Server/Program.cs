@@ -1501,9 +1501,16 @@ app.MapPost("/api/host/vault/invitations", async (InviteToVault request, VaultHo
     await vault.Admin.Invite(request.Email ?? "");
     return Results.Ok(await VaultReport(vault));
 });
+// Taking an invitation back turns its account off rather than removing it (VaultAdmin.Withdraw),
+// so this turns one on again: an invitation taken back, or an account made just as it was.
 app.MapDelete("/api/host/vault/invitations/{id}", async (string id, VaultHost vault) =>
 {
     await vault.Admin.Withdraw(id);
+    return Results.Ok(await VaultReport(vault));
+});
+app.MapPost("/api/host/vault/accounts/{id}/enable", async (string id, VaultHost vault) =>
+{
+    await vault.Admin.Enable(id);
     return Results.Ok(await VaultReport(vault));
 });
 

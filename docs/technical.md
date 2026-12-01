@@ -333,7 +333,10 @@ program beside itself and the web vault there or in the app's Resources; `Homeba
 and `Homebase__Vault__WebVault` point elsewhere, and `Homebase__Vault__Enabled=false` keeps it off
 whatever Settings says. `GET`/`PUT /api/host/vault` read and turn it on or off, and
 `POST /api/host/vault/invitations` (`{ email }`) and `DELETE /api/host/vault/invitations/{id}` invite
-an address and take back an invitation nobody has used. There's no Mac release to fetch, so `scripts/build-vaultwarden.sh` builds it from source,
+an address and take back an invitation nobody has used. Taking one back turns its account off rather
+than removing it, since Vaultwarden can't remove an account only while it's still unmade, and
+somebody finishing theirs at that moment would lose it; `POST /api/host/vault/accounts/{id}/enable`
+turns one on again, and inviting the address again does the same. There's no Mac release to fetch, so `scripts/build-vaultwarden.sh` builds it from source,
 pinned to a commit, which needs rustup (`brew install rustup`) and takes several minutes the first
 time; `publish-macos.sh` calls it and only the Mac app needs it, so a server run from source goes
 without. Its licences and notices are in `THIRD_PARTY_VAULTWARDEN.txt`, which

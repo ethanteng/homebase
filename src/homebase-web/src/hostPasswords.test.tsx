@@ -40,7 +40,11 @@ beforeEach(() => {
         accounts: [...(vault.accounts ?? []), { id: "new", email, registered: false, enabled: true, lastActive: null }],
       };
     }
-    if (method === "DELETE") vault = { ...vault, accounts: (vault.accounts ?? []).filter((account) => !path.endsWith(account.id)) };
+    // Taking an invitation back turns its account off; turning it on again is its own request.
+    const turn = (enabled: boolean, id: string) =>
+      (vault = { ...vault, accounts: (vault.accounts ?? []).map((account) => (account.id === id ? { ...account, enabled } : account)) });
+    if (method === "DELETE") turn(false, decodeURIComponent(path.split("/").pop()!));
+    if (method === "POST" && path.endsWith("/enable")) turn(true, decodeURIComponent(path.split("/").at(-2)!));
     return Promise.resolve(json(vault));
   });
 });
@@ -117,9 +121,30 @@ describe("the password vault in Settings", () => {
     expect(screen.getByText("Invited · hasn’t made the account yet")).toBeInTheDocument();
     expect(screen.getByLabelText("Email address to invite")).toHaveValue("");
 
+    // Taken back, it's turned off rather than removed, and can be invited again.
     await click(screen.getByRole("button", { name: "Take back" }));
     expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/host/vault/invitations/new", body: undefined });
-    expect(screen.queryByText("cy@example.com")).not.toBeInTheDocument();
+    expect(screen.getByText("Taken back")).toBeInTheDocument();
+    expect(screen.getByText("Taken back. cy@example.com can’t use the vault now.")).toBeInTheDocument();
+
+    await click(screen.getByRole("button", { name: "Invite again" }));
+    expect(sent.at(-1)).toEqual({ method: "POST", path: "/host/vault/accounts/new/enable", body: undefined });
+    expect(screen.getByText("Invited · hasn’t made the account yet")).toBeInTheDocument();
+  });
+
+  it("offers to turn on an account made just as its invitation was taken back", async () => {
+    vault = {
+      ...off,
+      on: true,
+      running: true,
+      accounts: [{ id: "racing", email: "dee@example.com", registered: true, enabled: false, lastActive: null }],
+    };
+    await show();
+    expect(screen.getByText("Turned off")).toBeInTheDocument();
+
+    await click(screen.getByRole("button", { name: "Turn on" }));
+    expect(sent).toEqual([{ method: "POST", path: "/host/vault/accounts/racing/enable", body: undefined }]);
+    expect(screen.getByText("Turned on. dee@example.com can sign in again.")).toBeInTheDocument();
   });
 
   it("says why an invitation didn't go, and keeps what was typed", async () => {
