@@ -615,6 +615,39 @@ public sealed class RemoteAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task A_watch_while_the_vault_reopens_the_tunnel_does_not_open_another()
+    {
+        // Startup asks for its watch as soon as the vault has asked for the tunnel to be opened
+        // again, which is before that open has a tunnel in place. A watch that opened one of its
+        // own then would leave the two running, and the state directory is only for one.
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        ITunnel Next(RemoteAccessOptions _)
+        {
+            var n = Interlocked.Increment(ref calls);
+            if (n > 1) release.Task.GetAwaiter().GetResult();
+            return new Tunnel("home.tail9f3a.ts.net");
+        }
+        var options = Read(new() { ["Homebase:RemoteAccess:Provider"] = "builtin" });
+        await using var remote = new RemoteAccess(options, NullLogger.Instance, Next);
+        try
+        {
+            Assert.Equal("home.tail9f3a.ts.net", remote.Open(5210));
+            await remote.CarryVaultAsync(new Uri("http://127.0.0.1:8396/"));
+            remote.Watch(5210);
+            await Until(() => Volatile.Read(ref calls) >= 2);
+            // Longer than the watch's first wait before it opens a replacement, so one it opened
+            // would have been counted. The reopen itself is held until this returns.
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            Assert.Equal(2, Volatile.Read(ref calls));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
     public async Task Turning_it_on_twice_leaves_one_tunnel_running()
     {
         using var tunnels = new Tunnels(null, "first.tail9f3a.ts.net", "second.tail9f3a.ts.net");

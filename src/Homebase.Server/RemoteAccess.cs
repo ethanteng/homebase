@@ -262,6 +262,10 @@ public sealed class RemoteAccess(
     private string? _vault;
     // The run being watched, so it's never watched twice.
     private CancellationTokenSource? _watching;
+    // Set while Start's open is still getting its tunnel in place. A watch that begins in that
+    // gap — startup asks for one without waiting — must wait for it rather than opening one of
+    // its own, or two tunnels would run and only one of them anything would be holding on to.
+    private bool _opening;
     // The port Uncloud is carried from, once a tunnel has been asked for, so one can be opened
     // again with the vault to carry as well.
     private int? _port;
@@ -367,6 +371,10 @@ public sealed class RemoteAccess(
             run = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
             _run = run;
             settings = _options;
+            // Claimed before the open starts, so a watch that arrives first doesn't open a second
+            // tunnel beside this one. Cleared once this run's open has the tunnel in place, or has
+            // given up; a later run's claim is left alone.
+            _opening = true;
         }
         _ = Task.Run(async () =>
         {
@@ -379,6 +387,13 @@ public sealed class RemoteAccess(
                 if (run.IsCancellationRequested) return;
                 logger.LogWarning(failure, "Couldn’t open a tunnel to this Uncloud");
                 Settle(null, "reconnecting", Retrying(failure));
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_run, run)) _opening = false;
+                }
             }
             if (run.IsCancellationRequested) return;
             Watch(port, run, settings);
@@ -397,7 +412,7 @@ public sealed class RemoteAccess(
         {
             run = _run;
             tunnel = _tunnel;
-            _run = null; _tunnel = null; _pending = null;
+            _run = null; _tunnel = null; _pending = null; _opening = false;
             _options = _options with { Provider = RemoteAccessProvider.None };
         }
         if (run is not null)
@@ -495,7 +510,8 @@ public sealed class RemoteAccess(
             {
                 ITunnel? current;
                 Task<string>? pending;
-                lock (_gate) { current = _tunnel; pending = _pending; }
+                bool stillOpening;
+                lock (_gate) { current = _tunnel; pending = _pending; stillOpening = _opening; }
 
                 if (pending is not null)
                 {
@@ -529,6 +545,15 @@ public sealed class RemoteAccess(
                     catch (Exception failure) { logger.LogWarning(failure, "The tunnel to this Uncloud stopped"); }
                     if (run.IsCancellationRequested) return;
                     Settle(null, "reconnecting", "The tunnel stopped and Uncloud is opening another.");
+                }
+                else if (stillOpening)
+                {
+                    // This run's tunnel is still being opened. Opening another would leave two, and
+                    // only one of them anything is holding on to: as when startup asks for a watch
+                    // while the vault is still reopening the tunnel.
+                    try { await Task.Delay(TimeSpan.FromMilliseconds(50), run.Token); }
+                    catch (OperationCanceledException) { return; }
+                    continue;
                 }
 
                 // Whatever it was, it is not the current tunnel any more. Waiting on a tunnel
@@ -666,7 +691,7 @@ public sealed class RemoteAccess(
         {
             tunnel = _tunnel;
             run = _run;
-            _tunnel = null; _run = null; _pending = null; _signIn = null; _status = "off"; _hostname = null; _vault = null;
+            _tunnel = null; _run = null; _pending = null; _opening = false; _signIn = null; _status = "off"; _hostname = null; _vault = null;
         }
         _answering = null;
         run?.Dispose();

@@ -306,7 +306,9 @@ if (binding.Warning is { } warning) app.Logger.LogWarning("{Warning}", warning);
 // application was built, because only the container knows which directory this host keeps its
 // own things in — a test host's is not the one a person's would be. Nothing waits on it: the
 // address arrives through the watch, as it does for a tunnel still to be allowed.
-// The first tunnel carries the password vault, if it's on, rather than being opened again for it.
+// A tunnel opened above didn't know about the vault yet. Carrying it means opening that tunnel
+// again, and that opening watches itself. The watch below is the one startup always asks for;
+// while the new tunnel is still opening it's a wait, not a second tunnel.
 if (app.Services.GetRequiredService<VaultHost>().TunnelTarget is { } vaultTarget)
     remote.CarryVaultAsync(vaultTarget).GetAwaiter().GetResult();
 // A provider named before launch settles it, including when it named none: somebody who turned
