@@ -838,6 +838,9 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
 
     public async ValueTask DisposeAsync()
     {
+        // Whether or not the program is still here: a watch on the vault's address holds this
+        // tunnel until the address arrives, and a tunnel that never carries one never says.
+        _vault.TrySetCanceled();
         var process = Interlocked.Exchange(ref _process, null);
         if (process is null) return;
         // Stopped before it ever gave an address — a timeout, most often. Whatever it did say is
@@ -864,6 +867,7 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
         {
             _closed.TrySetResult();
             _address.TrySetCanceled();
+            _vault.TrySetCanceled();
             process.Dispose();
         }
     }
