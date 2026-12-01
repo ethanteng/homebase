@@ -92,6 +92,9 @@ channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$source/ru
 rustup toolchain install "$channel" --profile minimal --target "$target" --no-self-update >/dev/null
 
 echo "Building Vaultwarden $vaultwarden_version for $target with Rust $channel"
+# What `vaultwarden --version` prints. build.rs reads this, and otherwise asks git: a clone that
+# has no tag compiles in "(Version info from Git not present)" instead of the release that was pinned.
+export VW_VERSION="$vaultwarden_version"
 ( cd -- "$source" && CARGO_TARGET_DIR="$work/target" \
   cargo "+$channel" build --locked --release --features "$features" --target "$target" )
 built="$work/target/$target/release/vaultwarden"
