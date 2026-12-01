@@ -8,9 +8,15 @@
 //	uncloud-tunnel: allow=https://login.tailscale.com/f/…    somebody has to allow Funnel, once
 //	uncloud-tunnel: url=https://name.tailnet.ts.net          the address it now answers to
 //	uncloud-tunnel: trouble=…                                why it is giving up, for a person
+//	uncloud-tunnel: vault=https://name.tailnet.ts.net:8443   the password vault's address, with -vault
 //
 // Everything else it prints goes to stderr, where Uncloud keeps the last of it to explain a
 // failure with. The node's identity lives in -state, so neither yes is asked for twice.
+//
+// With -vault it carries a second service, the password vault, on port 8443 of the same name:
+// one of the three ports Funnel opens (443, 8443 and 10000). A port of its own makes it an origin
+// of its own, so the vault's pages and Uncloud's can't read each other's storage in a browser,
+// and Bitwarden's apps reach it without meeting any of Uncloud's own rules about requests.
 package main
 
 import (
@@ -39,6 +45,7 @@ func main() {
 	target := flag.String("target", "http://127.0.0.1:5210", "where Uncloud is listening")
 	dir := flag.String("state", "", "directory holding this node's identity (required)")
 	hostname := flag.String("hostname", "uncloud", "the name to ask the tailnet for")
+	vault := flag.String("vault", "", "where the password vault is listening, to carry it on port 8443; empty leaves it closed")
 	flag.Parse()
 
 	if *dir == "" {
@@ -47,6 +54,12 @@ func main() {
 	origin, err := url.Parse(*target)
 	if err != nil || origin.Host == "" {
 		fail("uncloud-tunnel needs -target to be a URL, not %q.", *target)
+	}
+	var vaultOrigin *url.URL
+	if *vault != "" {
+		if vaultOrigin, err = url.Parse(*vault); err != nil || vaultOrigin.Host == "" {
+			fail("uncloud-tunnel needs -vault to be a URL, not %q.", *vault)
+		}
 	}
 	// Only this user: the directory holds a key that is this host's place in the tailnet.
 	if err := os.MkdirAll(*dir, 0o700); err != nil {
@@ -128,6 +141,10 @@ func main() {
 	// moment it hears it.
 	say("url=https://%s", name)
 
+	if vaultOrigin != nil {
+		openVault(ctx, server, name, vaultOrigin)
+	}
+
 	carry := serving(carrier(origin, name))
 	go func() {
 		<-ctx.Done()
@@ -136,6 +153,38 @@ func main() {
 	if err := carry.Serve(listener); err != nil && ctx.Err() == nil {
 		fail("uncloud-tunnel stopped carrying traffic: %v", err)
 	}
+}
+
+// vaultPort is where the password vault is reached: the same name as Uncloud, on the other port
+// Funnel will open that people's networks generally let through.
+const vaultPort = 8443
+
+// openVault carries the password vault on vaultPort, under the certificate certify already got
+// for name. Uncloud doesn't depend on it, so a vault that can't be opened is noted rather than
+// taking everybody's files offline with it.
+//
+// The vault is carried as Uncloud is: only requests for name, told where the client really is.
+// Vaultwarden reads that from X-Forwarded-For when told to (IP_HEADER), for its own sign-in
+// throttle. WebSocket upgrades, which Bitwarden's apps use to hear about changes, pass straight
+// through.
+func openVault(ctx context.Context, server *tsnet.Server, name string, origin *url.URL) {
+	listener, err := server.ListenFunnel("tcp", fmt.Sprintf(":%d", vaultPort))
+	if err != nil {
+		note("uncloud-tunnel couldn't open the password vault to the internet on port %d: %v", vaultPort, err)
+		return
+	}
+	carry := serving(carrier(origin, name))
+	go func() {
+		<-ctx.Done()
+		carry.Close()
+		listener.Close()
+	}()
+	go func() {
+		if err := carry.Serve(listener); err != nil && ctx.Err() == nil {
+			note("uncloud-tunnel stopped carrying the password vault: %v", err)
+		}
+	}()
+	say("vault=https://%s:%d", name, vaultPort)
 }
 
 // carrier hands what arrives through the tunnel to Uncloud at origin, on this machine, telling it
