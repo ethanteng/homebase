@@ -58,6 +58,9 @@ public static class HostRebuild
 
     private static readonly string[] Database = ["homebase.db", "homebase.db-wal", "homebase.db-shm"];
     private static readonly string[] Host = [.. Database, "host.key"];
+    // Folders that go with the database: the password vault. Set aside with it even when the backup
+    // has none, so a vault is never left beside accounts it doesn't belong to.
+    private static readonly string[] Folders = [BackupService.VaultFolder];
 
     /// <summary>When and from which backup this host was rebuilt, as kept in its settings.</summary>
     internal sealed record Rebuilt(DateTimeOffset At, DateTimeOffset From, string Snapshot);
@@ -115,11 +118,13 @@ public static class HostRebuild
             Directory.CreateDirectory(aside);
             Private(aside);
             foreach (var name in Host) Move(Path.Combine(configDirectory, name), Path.Combine(aside, name));
+            foreach (var name in Folders) MoveFolder(Path.Combine(configDirectory, name), Path.Combine(aside, name));
             pending = Advance(marker, pending, "aside");
         }
         if (pending.Step == "aside")
         {
             foreach (var name in Host) Move(Path.Combine(ready, name), Path.Combine(configDirectory, name));
+            foreach (var name in Folders) MoveFolder(Path.Combine(ready, name), Path.Combine(configDirectory, name));
             pending = Advance(marker, pending, "in");
         }
         if (pending.Step == "in")
@@ -219,6 +224,12 @@ public static class HostRebuild
     private static void Move(string from, string to)
     {
         if (File.Exists(from)) File.Move(from, to);
+    }
+
+    /// <summary>The same for a folder: moved if it's there and nothing is yet where it's going.</summary>
+    private static void MoveFolder(string from, string to)
+    {
+        if (Directory.Exists(from) && !Directory.Exists(to)) Directory.Move(from, to);
     }
 
     private static void Private(string path)

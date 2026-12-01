@@ -180,6 +180,12 @@ program="$(plutil -extract ProgramArguments.0 raw -o - /Library/LaunchDaemons/li
 [[ "$program" == "$base/Server/Homebase.Server" ]] || fail "The service runs $program, not its own copy."
 [[ "$(stat -f %Su "$program")" == root && ! -w "$program" && ! -w "$base/Server" ]] ||
   fail "$USER can change the copy of Uncloud the service runs."
+# And the password vault travels with it: Vaultwarden, and its web pages, which the app keeps in
+# Resources, beside the copy the service runs.
+if [[ -e "$app/Contents/MacOS/vaultwarden" ]]; then
+  [[ -x "$base/Server/vaultwarden" && -f "$base/Server/web-vault/index.html" ]] ||
+    fail "The copy of Uncloud the service runs is missing the password vault or its web pages."
+fi
 private "$base/Host" homebase.db
 private "$logs" server.log
 upload "$holiday" "Somewhere warm"

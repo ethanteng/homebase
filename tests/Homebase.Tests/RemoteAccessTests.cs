@@ -593,6 +593,61 @@ public sealed class RemoteAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tunnel_opened_again_for_the_vault_at_startup_is_watched_once()
+    {
+        // Startup on a host whose tunnel was set before launch: it's opened, opened again to carry
+        // the password vault (which watches the new run itself), and then startup asks for the watch
+        // it always asks for. Two watches would each replace the tunnel when it closed.
+        using var tunnels = new Tunnels(null, "home.tail9f3a.ts.net");
+        var options = Read(new() { ["Homebase:RemoteAccess:Provider"] = "builtin" });
+        await using var remote = new RemoteAccess(options, NullLogger.Instance, tunnels.Next);
+        Assert.Equal("home.tail9f3a.ts.net", remote.Open(5210));
+        await remote.CarryVaultAsync(new Uri("http://127.0.0.1:8396/"));
+        await Settled(remote);
+        remote.Watch(5210);
+        var opened = tunnels.Opened;
+
+        tunnels.Latest!.Drop();
+
+        await Until(() => tunnels.Opened > opened && remote.State.Status == "on");
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.Equal(opened + 1, tunnels.Opened);
+    }
+
+    [Fact]
+    public async Task A_watch_while_the_vault_reopens_the_tunnel_does_not_open_another()
+    {
+        // Startup asks for its watch as soon as the vault has asked for the tunnel to be opened
+        // again, which is before that open has a tunnel in place. A watch that opened one of its
+        // own then would leave the two running, and the state directory is only for one.
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        ITunnel Next(RemoteAccessOptions _)
+        {
+            var n = Interlocked.Increment(ref calls);
+            if (n > 1) release.Task.GetAwaiter().GetResult();
+            return new Tunnel("home.tail9f3a.ts.net");
+        }
+        var options = Read(new() { ["Homebase:RemoteAccess:Provider"] = "builtin" });
+        await using var remote = new RemoteAccess(options, NullLogger.Instance, Next);
+        try
+        {
+            Assert.Equal("home.tail9f3a.ts.net", remote.Open(5210));
+            await remote.CarryVaultAsync(new Uri("http://127.0.0.1:8396/"));
+            remote.Watch(5210);
+            await Until(() => Volatile.Read(ref calls) >= 2);
+            // Longer than the watch's first wait before it opens a replacement, so one it opened
+            // would have been counted. The reopen itself is held until this returns.
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            Assert.Equal(2, Volatile.Read(ref calls));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
     public async Task Turning_it_on_twice_leaves_one_tunnel_running()
     {
         using var tunnels = new Tunnels(null, "first.tail9f3a.ts.net", "second.tail9f3a.ts.net");
@@ -732,6 +787,77 @@ public sealed class RemoteAccessTests : IDisposable
         // Said on standard error, as the real one says it, and still the thing the panel shows.
         Assert.Contains(Said, remote.State.Detail);
         Assert.DoesNotContain("exit 1", remote.State.Detail);
+    }
+
+    [Fact]
+    public void Uncloud_own_tunnel_carries_the_vault_only_while_it_is_on()
+    {
+        var options = Read(new() { ["Homebase:RemoteAccess:Provider"] = "builtin" });
+        var vault = new Uri("http://127.0.0.1:8396/");
+
+        Assert.DoesNotContain("-vault", options.ArgumentsFor(5210));
+        Assert.EndsWith(" -vault http://127.0.0.1:8396/", (options with { Vault = vault }).ArgumentsFor(5210));
+
+        // Read back as the whole address, port and all, and never as the host's own.
+        var said = "uncloud-tunnel: vault=https://home.tail9f3a.ts.net:8443";
+        Assert.Equal("https://home.tail9f3a.ts.net:8443", options.VaultAnnouncement!.Match(said).Groups[1].Value);
+        Assert.DoesNotMatch(options.Announcement, said);
+        Assert.DoesNotMatch(options.VaultAnnouncement, "uncloud-tunnel: url=https://home.tail9f3a.ts.net");
+        // Nobody else's tunnel carries one.
+        Assert.Null(Read(new() { ["Homebase:RemoteAccess:Provider"] = "tailscale" }).VaultAnnouncement);
+    }
+
+    [Fact]
+    public async Task A_real_tunnel_carrying_the_vault_says_where_and_stops_saying_when_it_goes()
+    {
+        if (!File.Exists("/bin/sh")) return;
+        var options = Read(new()
+        {
+            ["Homebase:RemoteAccess:Provider"] = "builtin",
+            ["Homebase:RemoteAccess:Command"] = "/bin/sh",
+            ["Homebase:RemoteAccess:Arguments"] =
+                "-c \"echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; "
+                + "echo 'uncloud-tunnel: vault=https://home.tail9f3a.ts.net:8443'; sleep 30\""
+        });
+        await using var remote = new RemoteAccess(options, NullLogger.Instance);
+        var carried = new ConcurrentQueue<string>();
+        remote.VaultCarried += carried.Enqueue;
+
+        remote.Start(5210, RemoteAccessProvider.Builtin);
+
+        await Until(() => remote.State.VaultUrl is not null);
+        Assert.Equal("https://home.tail9f3a.ts.net:8443", remote.State.VaultUrl);
+        Assert.Equal(["https://home.tail9f3a.ts.net:8443"], carried);
+        // The host itself still answers to its own name, not the vault's.
+        Assert.True(remote.Answers("home.tail9f3a.ts.net"));
+
+        await remote.StopAsync();
+        Assert.Null(remote.State.VaultUrl);
+    }
+
+    [Fact]
+    public async Task Turning_the_vault_on_opens_the_tunnel_again_to_carry_it()
+    {
+        // A tunnel takes what it carries as it opens, so one already open is opened again.
+        if (!File.Exists("/bin/sh")) return;
+        var options = Read(new()
+        {
+            ["Homebase:RemoteAccess:Provider"] = "builtin",
+            ["Homebase:RemoteAccess:Command"] = "/bin/sh",
+            ["Homebase:RemoteAccess:Arguments"] = "-c \"echo 'uncloud-tunnel: url=https://home.tail9f3a.ts.net'; sleep 30\""
+        });
+        await using var remote = new RemoteAccess(options, NullLogger.Instance);
+        remote.Start(5210, RemoteAccessProvider.Builtin);
+        await Until(() => remote.State.Status == "on");
+
+        await remote.CarryVaultAsync(new Uri("http://127.0.0.1:8396/"));
+
+        Assert.Equal(new Uri("http://127.0.0.1:8396/"), remote.Options.Vault);
+        Assert.Equal(RemoteAccessProvider.Builtin, remote.Options.Provider);
+        await Until(() => remote.State.Status == "on");
+        // Asked again for the same, nothing is opened again.
+        await remote.CarryVaultAsync(new Uri("http://127.0.0.1:8396/"));
+        Assert.Equal("on", remote.State.Status);
     }
 
     [Fact]

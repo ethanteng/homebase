@@ -3188,6 +3188,20 @@ tbody tr.drop-target,
 .status-list > li + li {
   border-top: 1px solid var(--line);
 }
+/* Who can make an account in the password vault: the address, how it stands, and Take back. */
+.vault-accounts > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 0;
+}
+.vault-accounts > li .setting-sub {
+  display: inline;
+}
+.vault-accounts > li .button {
+  margin-left: auto;
+}
 .setting-sub {
   display: block;
   font-size: 15px;

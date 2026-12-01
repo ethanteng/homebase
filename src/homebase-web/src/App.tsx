@@ -28,6 +28,7 @@ import HostDropbox from "./HostDropbox";
 import HostStorage from "./HostStorage";
 import HostPower from "./HostPower";
 import HostBackup from "./HostBackup";
+import { HostPasswords } from "./HostPasswords";
 import { StorageCard, StoragePill } from "./StorageMeter";
 import FileBrowser from "./FileBrowser";
 import Bin from "./Bin";
@@ -662,6 +663,8 @@ export default function App() {
                     <RemoteAccessSetting />
                     <HostDropbox expanded={dropboxFocus} />
                   </SettingsGroup>
+                  {/* After Access, which Bitwarden's apps need to reach the vault. */}
+                  <HostPasswords />
                   <HostPower />
                   {/* Backups set up from here appear in My files without a reload. */}
                   <HostBackup onChanged={() => setRevision((value) => value + 1)} />

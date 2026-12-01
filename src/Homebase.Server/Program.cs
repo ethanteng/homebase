@@ -5,6 +5,7 @@ using Homebase.Core.Backup;
 using Homebase.Core.Providers;
 using Homebase.Core.Sharing;
 using Homebase.Core.Sync;
+using Homebase.Core.Vault;
 using Homebase.Server;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -160,6 +161,16 @@ builder.Services.AddSingleton(provider => new SyncthingHost(
 builder.Services.AddSingleton<ISyncthingEndpoint>(provider => provider.GetRequiredService<SyncthingHost>());
 builder.Services.AddHostedService(provider => provider.GetRequiredService<SyncthingHost>());
 builder.Services.AddSingleton<ISyncthingApi, SyncthingApi>();
+// The password vault (docs/vault.md): Vaultwarden, run while an administrator has it on.
+builder.Services.AddSingleton(provider => new VaultHost(
+    ConfigDirectory(provider, defaultConfig),
+    provider.GetRequiredService<IConfiguration>(),
+    provider.GetRequiredService<ControlDatabase>(),
+    provider.GetRequiredService<SecretProtector>(),
+    provider.GetRequiredService<RemoteAccess>(),
+    provider.GetRequiredService<ILogger<VaultHost>>(),
+    provider.GetRequiredService<HttpClient>()));
+builder.Services.AddHostedService(provider => provider.GetRequiredService<VaultHost>());
 // The host's backups go where Uncloud Backup says, once this host has joined it with an invite
 // (Homebase:Backup:Service is the service, for trying a copy of it). A developer can point them at
 // a restic repository in configuration instead (Homebase:Backup:Repository and :Password, and for
@@ -295,6 +306,11 @@ if (binding.Warning is { } warning) app.Logger.LogWarning("{Warning}", warning);
 // application was built, because only the container knows which directory this host keeps its
 // own things in — a test host's is not the one a person's would be. Nothing waits on it: the
 // address arrives through the watch, as it does for a tunnel still to be allowed.
+// A tunnel opened above didn't know about the vault yet. Carrying it means opening that tunnel
+// again, and that opening watches itself. The watch below is the one startup always asks for;
+// while the new tunnel is still opening it's a wait, not a second tunnel.
+if (app.Services.GetRequiredService<VaultHost>().TunnelTarget is { } vaultTarget)
+    remote.CarryVaultAsync(vaultTarget).GetAwaiter().GetResult();
 // A provider named before launch settles it, including when it named none: somebody who turned
 // this off where a web page cannot answer back must not find it on again because of something
 // they set months ago and can no longer reach.
@@ -1473,6 +1489,56 @@ static object HostStorage(string root, StorageAllotment allotment)
 // administrator reaches either.
 app.MapGet("/api/host/backup", (BackupService backups) => Results.Ok(backups.Status));
 
+// The password vault (docs/vault.md): on or off, whether it's running and where people reach it,
+// and who may make an account in it. Under /api/host, so only an administrator reaches any of it.
+app.MapGet("/api/host/vault", async (VaultHost vault) => Results.Ok(await VaultReport(vault)));
+app.MapPut("/api/host/vault", async (TurnVault request, VaultHost vault) =>
+{
+    if (request.Enabled) await vault.TurnOnAsync();
+    else await vault.TurnOffAsync();
+    return Results.Ok(await VaultReport(vault));
+});
+app.MapPost("/api/host/vault/invitations", async (InviteToVault request, VaultHost vault) =>
+{
+    await vault.Admin.Invite(request.Email ?? "");
+    return Results.Ok(await VaultReport(vault));
+});
+// Taking an invitation back turns its account off rather than removing it (VaultAdmin.Withdraw),
+// so this turns one on again: an invitation taken back, or an account made just as it was.
+app.MapDelete("/api/host/vault/invitations/{id}", async (string id, VaultHost vault) =>
+{
+    await vault.Admin.Withdraw(id);
+    return Results.Ok(await VaultReport(vault));
+});
+app.MapPost("/api/host/vault/accounts/{id}/enable", async (string id, VaultHost vault) =>
+{
+    await vault.Admin.Enable(id);
+    return Results.Ok(await VaultReport(vault));
+});
+
+async Task<object> VaultReport(VaultHost vault)
+{
+    var state = vault.State;
+    IReadOnlyList<VaultAccount>? accounts = null;
+    string? accountsDetail = null;
+    if (state.Running)
+    {
+        try { accounts = await vault.Admin.Accounts(); }
+        catch (LibraryException error) { accountsDetail = error.Message; }
+    }
+    var tunnel = remote.Options.Provider;
+    return new
+    {
+        state.Carried, state.On, state.Running, state.Detail, state.Address,
+        // Whether people can reach it from outside: only Uncloud's own tunnel carries the vault,
+        // and only while Access from anywhere is on.
+        outside = tunnel is RemoteAccessProvider.None ? "off"
+            : tunnel is RemoteAccessProvider.Builtin ? "on" : "unsupported",
+        accounts,
+        accountsDetail,
+    };
+}
+
 app.MapPost("/api/host/backup", (BackupService backups, BackupAccount account, IHostApplicationLifetime lifetime) =>
 {
     if (!backups.IsConfigured)
@@ -1908,6 +1974,8 @@ public sealed record FinishUpload(string? Destination, bool Merge = false);
 /// <param name="Ids">Things in the bin, by the ids it lists them with.</param>
 public sealed record BinItems(IReadOnlyList<string>? Ids);
 public sealed record ReachFromAnywhere(bool Enabled);
+public sealed record TurnVault(bool Enabled);
+public sealed record InviteToVault(string? Email);
 /// <summary>A set amount or a share of the drive for Uncloud; neither leaves it the whole drive.</summary>
 public sealed record SetAllotment(long? Bytes, int? Percent);
 public sealed record SignIn(string? Username, string? Password);

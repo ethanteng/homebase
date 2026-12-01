@@ -223,6 +223,8 @@ public sealed partial class BackupService
             File.Copy(Path.Combine(stagedHost, name), Path.Combine(ready, name));
             Private(Path.Combine(ready, name));
         }
+        // The password vault, for a host that had one, comes back with the accounts it goes with.
+        CopyFolder(Path.Combine(stagedHost, VaultFolder), Path.Combine(ready, VaultFolder));
         var rebuilt = new ControlDatabase(ready);
         using (var connection = rebuilt.Open())
         using (var command = connection.CreateCommand())
