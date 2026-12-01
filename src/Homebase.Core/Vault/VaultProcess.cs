@@ -89,14 +89,6 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
             Directory.CreateDirectory(setup.Data);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(setup.Data, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            if (File.Exists(Path.Combine(setup.Data, OverridingConfig)))
-            {
-                Unavailable = $"Uncloud didn’t start the vault, because there’s a {OverridingConfig} in its folder "
-                    + $"({setup.Data}) that would overrule how Uncloud sets it up. Vaultwarden’s admin page writes one; "
-                    + "move it out of that folder and turn Passwords off and on again.";
-                logger.LogWarning("Not starting the vault: {File} is in its folder", OverridingConfig);
-                return Task.CompletedTask;
-            }
             Serve();
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
@@ -137,6 +129,17 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
         lock (_gate)
         {
             if (_stopped) return;
+        }
+        // Checked on every start, not only the first. A config.json written while the vault is
+        // running — Vaultwarden's admin page does, when somebody saves there — would otherwise
+        // be how the next start, a new address or a crash, is run: it overrules the environment.
+        if (File.Exists(Path.Combine(setup.Data, OverridingConfig)))
+        {
+            Unavailable = $"Uncloud didn’t start the vault, because there’s a {OverridingConfig} in its folder "
+                + $"({setup.Data}) that would overrule how Uncloud sets it up. Vaultwarden’s admin page writes one; "
+                + "move it out of that folder and turn Passwords off and on again.";
+            logger.LogWarning("Not starting the vault: {File} is in its folder", OverridingConfig);
+            return;
         }
         StopLeftovers();
         var start = new ProcessStartInfo(setup.Binary)

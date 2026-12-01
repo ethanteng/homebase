@@ -231,6 +231,31 @@ public sealed class VaultTests : IDisposable
     }
 
     [Fact]
+    public async Task A_config_json_that_appears_while_the_vault_is_running_is_not_started_with()
+    {
+        // The next start is a new address, or the vault stopping. Either one would otherwise run
+        // with the saved settings over Uncloud's, which is what refusing the file is for.
+        if (OperatingSystem.IsWindows()) return;
+        var port = FreePort();
+        using var alive = Answer(port);
+        var setup = Setup(port, FakeVaultwarden("exec sleep 300"));
+        using var process = new VaultProcess(setup, NullLogger.Instance, new HttpClient())
+        {
+            RestartAfter = [TimeSpan.FromHours(1)],
+        };
+        await process.StartAsync(CancellationToken.None);
+        await Until(() => Starts == 1 && process.IsReady);
+
+        File.WriteAllText(Path.Combine(setup.Data, VaultProcess.OverridingConfig), "{\"signups_allowed\": true}");
+        process.Reconfigure("https://home.tail9f3a.ts.net:8443");
+
+        await Until(() => process.Unavailable?.Contains(VaultProcess.OverridingConfig) == true);
+        await Task.Delay(300);
+        Assert.Equal(1, Starts);
+        Assert.False(process.IsReady);
+    }
+
+    [Fact]
     public void A_vault_left_running_from_before_is_known_by_its_program_alone()
     {
         var binary = Path.Combine(_root, "vaultwarden");
