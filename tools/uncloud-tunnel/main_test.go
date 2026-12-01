@@ -1,9 +1,18 @@
 package main
 
 import (
+	"crypto/tls"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"tailscale.com/ipn"
 )
 
 // The patterns from src/Homebase.Server/RemoteAccess.cs, copied verbatim. Uncloud reads this
@@ -65,5 +74,165 @@ func TestFailSaysWhyInOneLineUncloudCanRead(t *testing.T) {
 	}
 	if !strings.Contains(found[1], "HTTPS must be enabled") {
 		t.Fatalf("the part that says what to do went missing: %q", found[1])
+	}
+}
+
+// announced is the name the tunnel's tests say it announced in url=.
+const announced = "home.tail9f3a.ts.net"
+
+func TestOnlyTheAnnouncedNameIsCarried(t *testing.T) {
+	// Uncloud takes a request that doesn't ask for the tunnel's name, over loopback, for somebody
+	// at the computer: allowed to make the first account, and charged to their throttle. Through
+	// the tunnel, nobody may ask for any other name.
+	reached := make(chan string, 16)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- r.Host
+	}))
+	defer origin.Close()
+	target, _ := url.Parse(origin.URL)
+	front := httptest.NewServer(carrier(target, announced))
+	defer front.Close()
+
+	ask := func(host string) int {
+		request, _ := http.NewRequest(http.MethodPost, front.URL+"/api/setup", nil)
+		request.Host = host
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	for _, host := range []string{"127.0.0.1", "127.0.0.1:5210", "localhost", "[::1]", "[::1]:443", "somewhere.else", "home.tail9f3a.ts.net.evil.example"} {
+		if status := ask(host); status != http.StatusMisdirectedRequest {
+			t.Errorf("a request for %q was answered %d, not refused", host, status)
+		}
+	}
+	select {
+	case host := <-reached:
+		t.Fatalf("a request for %q reached Uncloud", host)
+	default:
+	}
+	// The name itself, however it's written.
+	for _, host := range []string{announced, "HOME.tail9f3a.ts.net", announced + ":443", announced + "."} {
+		if status := ask(host); status != http.StatusOK {
+			t.Errorf("a request for %q was answered %d", host, status)
+		}
+		<-reached
+	}
+}
+
+func TestUncloudHearsWhoAskedAndHowButNotWhatTheyClaim(t *testing.T) {
+	type heard struct{ host, proto, forwardedFor, forwardedHost string }
+	got := make(chan heard, 1)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- heard{r.Host, r.Header.Get("X-Forwarded-Proto"), r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Forwarded-Host")}
+	}))
+	defer origin.Close()
+	target, _ := url.Parse(origin.URL)
+	front := httptest.NewServer(carrier(target, announced))
+	defer front.Close()
+
+	request, _ := http.NewRequest(http.MethodPost, front.URL+"/api/session", nil)
+	request.Host = announced
+	request.Header.Set("X-Forwarded-For", "203.0.113.9")
+	request.Header.Set("X-Forwarded-Host", "somewhere.else")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+
+	h := <-got
+	if h.host != announced {
+		t.Errorf("Uncloud heard it was asked for %q", h.host)
+	}
+	if h.proto != "https" {
+		t.Errorf("Uncloud heard the request came over %q, not https", h.proto)
+	}
+	// Uncloud throttles sign-in guesses by this address. One a client could choose would let it
+	// guess forever, or lock somebody else out.
+	if h.forwardedFor != "127.0.0.1" {
+		t.Errorf("Uncloud heard the client was %q, not where the connection came from", h.forwardedFor)
+	}
+	if h.forwardedHost != "" {
+		t.Errorf("the client's own X-Forwarded-Host reached Uncloud: %q", h.forwardedHost)
+	}
+}
+
+// funnelled hands out each accepted connection as Funnel does: through a relay whose own address
+// is all the connection itself shows, with the client's in Src.
+type funnelled struct {
+	net.Listener
+	src netip.AddrPort
+}
+
+func (l funnelled) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &ipn.FunnelConn{Conn: c, Src: l.src}, nil
+}
+
+func TestEverybodyIsTheirOwnClientNotTheRelays(t *testing.T) {
+	// Everybody a Funnel relay carries arrives from its address. Passed on as the client's, one
+	// stranger's wrong guesses would use up the sign-in throttle for the whole household.
+	got := make(chan string, 1)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("X-Forwarded-For")
+	}))
+	defer origin.Close()
+	target, _ := url.Parse(origin.URL)
+
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := serving(carrier(target, announced))
+	go server.Serve(funnelled{inner, netip.MustParseAddrPort("198.51.100.7:51234")})
+	defer server.Close()
+
+	request, _ := http.NewRequest(http.MethodGet, "http://"+inner.Addr().String()+"/api/session", nil)
+	request.Host = announced
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if client := <-got; client != "198.51.100.7" {
+		t.Fatalf("the client was passed on as %q, not 198.51.100.7, where Funnel said it was", client)
+	}
+}
+
+func TestTheClientIsFoundUnderTheTLS(t *testing.T) {
+	// What ListenFunnel hands out: TLS, ended here, over the FunnelConn that knows the client.
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	under := &ipn.FunnelConn{Conn: a, Src: netip.MustParseAddrPort("[2001:db8::7]:443")}
+	if client := clientOf(tls.Server(under, &tls.Config{})); client != "2001:db8::7" {
+		t.Fatalf("found the client at %q", client)
+	}
+
+	// Anything not over Funnel is where its connection says.
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inner.Close()
+	go func() {
+		if c, err := net.Dial("tcp", inner.Addr().String()); err == nil {
+			defer c.Close()
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
+	c, err := inner.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if client := clientOf(c); client != "127.0.0.1" {
+		t.Fatalf("found a plain connection's client at %q", client)
 	}
 }

@@ -15,6 +15,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"net"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"tailscale.com/client/local"
+	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
@@ -126,7 +128,27 @@ func main() {
 	// moment it hears it.
 	say("url=https://%s", name)
 
-	carry := &http.Server{Handler: &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+	carry := serving(carrier(origin, name))
+	go func() {
+		<-ctx.Done()
+		carry.Close()
+	}()
+	if err := carry.Serve(listener); err != nil && ctx.Err() == nil {
+		fail("uncloud-tunnel stopped carrying traffic: %v", err)
+	}
+}
+
+// carrier hands what arrives through the tunnel to Uncloud at origin, on this machine, telling it
+// what the browser asked for and from where.
+//
+// Only requests for name, the address announced, are carried. Uncloud tells somebody arriving
+// through the tunnel from somebody at the computer by the name they asked for, since the tunnel
+// reaches it over loopback as they would. Anybody can put any name in a request, so one that came
+// through here asking for 127.0.0.1 would otherwise be taken for somebody at the host: allowed to
+// make the first account on a host with none, and counted against the throttle of everybody who is.
+// Browsers following the address always ask for it.
+func carrier(origin *url.URL, name string) http.Handler {
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(origin)
 		// The name the browser asked for, not the loopback address behind it: Uncloud answers
 		// to its public name and refuses everything else.
@@ -139,19 +161,60 @@ func main() {
 		// Set from the connection and never appended to what arrived: a client's own claim
 		// about its address would otherwise let anybody spend somebody else's sign-in throttle,
 		// or dodge their own.
-		if client, _, err := net.SplitHostPort(r.In.RemoteAddr); err == nil {
+		client, _ := r.In.Context().Value(clientKey{}).(string)
+		if client == "" {
+			client, _, _ = net.SplitHostPort(r.In.RemoteAddr)
+		}
+		if client != "" {
 			r.Out.Header.Set("X-Forwarded-For", client)
 		} else {
 			r.Out.Header.Del("X-Forwarded-For")
 		}
-	}}}
-	go func() {
-		<-ctx.Done()
-		carry.Close()
-	}()
-	if err := carry.Serve(listener); err != nil && ctx.Err() == nil {
-		fail("uncloud-tunnel stopped carrying traffic: %v", err)
+	}}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !asksFor(r.Host, name) {
+			http.Error(w, "This address only answers to "+name+".", http.StatusMisdirectedRequest)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})
+}
+
+// asksFor reports whether host, as a request gave it, is name: whatever the port, the case, or a
+// trailing dot.
+func asksFor(host, name string) bool {
+	if bare, _, err := net.SplitHostPort(host); err == nil {
+		host = bare
 	}
+	return strings.EqualFold(strings.TrimSuffix(host, "."), name)
+}
+
+type clientKey struct{}
+
+// serving is the server in front of a carrier, which notes where each connection really came from
+// for carrier to pass on.
+func serving(handler http.Handler) *http.Server {
+	return &http.Server{Handler: handler, ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+		return context.WithValue(ctx, clientKey{}, clientOf(c))
+	}}
+}
+
+// clientOf is the address a connection came from. Funnel brings each one in through a relay of
+// Tailscale's, so the connection's own remote address is the relay's: the same for everybody that
+// relay carries, which would put them all in one sign-in throttle, where a stranger's wrong
+// guesses lock the household out. Where the client really is, Funnel says in the FunnelConn
+// under the TLS.
+func clientOf(c net.Conn) string {
+	if t, ok := c.(*tls.Conn); ok {
+		c = t.NetConn()
+	}
+	if f, ok := c.(*ipn.FunnelConn); ok && f.Src.IsValid() {
+		return f.Src.Addr().Unmap().String()
+	}
+	if host, _, err := net.SplitHostPort(c.RemoteAddr().String()); err == nil {
+		return host
+	}
+	return ""
 }
 
 // funnelNeeds is what a tailnet has to have said yes to before Tailscale will carry this node's
