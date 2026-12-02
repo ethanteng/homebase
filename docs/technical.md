@@ -4,7 +4,7 @@ Everything about how Uncloud works, how to run it from source, and how to config
 Uncloud is and how to set it up and use it, start with the [README](../README.md).
 [`multi-user.md`](multi-user.md) is the design for accounts and isolation.
 [`ios.md`](ios.md) is the design for the iPhone and iPad app, and how to build it.
-[`vault.md`](vault.md) is the design for the password vault, which isn't built yet.
+[`vault.md`](vault.md) is the design for the password vault.
 
 - [What's built](#whats-built)
 - [Running from source](#running-from-source)
@@ -331,12 +331,25 @@ with its data in `vault/` in the preference directory, starts it again if it sto
 tunnel carry it on port 8443 of the host's address, without Vaultwarden's admin page. It finds the
 program beside itself and the web vault there or in the app's Resources; `Homebase__Vault__Path`
 and `Homebase__Vault__WebVault` point elsewhere, and `Homebase__Vault__Enabled=false` keeps it off
-whatever Settings says. `GET`/`PUT /api/host/vault` read and turn it on or off, and
-`POST /api/host/vault/invitations` (`{ email }`) and `DELETE /api/host/vault/invitations/{id}` invite
-an address and take back an invitation nobody has used. Taking one back turns its account off rather
-than removing it, since Vaultwarden can't remove an account only while it's still unmade, and
-somebody finishing theirs at that moment would lose it; `POST /api/host/vault/accounts/{id}/enable`
-turns one on again, and inviting the address again does the same. There's no Mac release to fetch, so `scripts/build-vaultwarden.sh` builds it from source,
+whatever Settings says. `GET`/`PUT /api/host/vault` read and turn it on or off, and list every
+account in it with whose it is (`person`, and `formerly` for one whose person was deleted here).
+
+Which account is whose is `vault_accounts` in `homebase.db`, and People gives it out:
+`PUT /api/users/{id}/vault` (`{ on, email }`) turns Passwords on for somebody, inviting the address
+or taking one already in the vault that nobody else has, or on again with their vault as it was, and
+`{ on: false }` turns it off, which disables their account and keeps it; `DELETE /api/users/{id}/vault`
+deletes a vault that's off. `GET /api/users` has each person's `vault`. Blocking somebody's sign-in
+turns their account off too, and `DELETE /api/users/{id}?vault=delete` deletes their vault with them;
+without it, the vault is kept off as nobody's. `VaultPeople` makes the vault match each change at
+once if it's running, when it next answers if not, and every ten minutes. For accounts that are
+nobody's, Settings keeps `DELETE /api/host/vault/invitations/{id}` (taking an invitation back, which
+turns its account off rather than removing it, since Vaultwarden can't remove an account only while
+it's still unmade), `POST /api/host/vault/accounts/{id}/enable` and `/disable`, and, for one that's
+off, `DELETE /api/host/vault/accounts/{id}`. A person's own is refused there, as People's. `GET /api/vault`
+is the **Passwords** page, for anybody signed in: the vault's address, their account, who to ask,
+and for an administrator the organizations in the vault, who in them is waiting to be confirmed,
+and everybody with Passwords. Vaultwarden is told `ORG_CREATION_USERS`, the addresses of
+administrators with Passwords, and started again when that changes. There's no Mac release to fetch, so `scripts/build-vaultwarden.sh` builds it from source,
 pinned to a commit, which needs rustup (`brew install rustup`) and takes several minutes the first
 time; `publish-macos.sh` calls it and only the Mac app needs it, so a server run from source goes
 without. Its licences and notices are in `THIRD_PARTY_VAULTWARDEN.txt`, which

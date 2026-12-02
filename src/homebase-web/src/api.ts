@@ -23,6 +23,52 @@ export interface Session {
 
 export interface ManagedUser extends User {
   usedBytes: number | null;
+  /** Their account in the password vault, if they have Passwords (docs/vault.md). */
+  vault: PersonVault | null;
+}
+
+/** Somebody's account in the password vault. */
+export interface PersonVault {
+  /** The address they sign in to the vault with. Nothing is ever sent to it. */
+  email: string;
+  /** Passwords turned off for them: the account stays, turned off, with everything in it. */
+  off: boolean;
+  /** Whether they've made the account yet; null while the vault isn't answering. */
+  registered: boolean | null;
+  /** Whether it can be signed in to now; null while the vault isn't answering. */
+  enabled: boolean | null;
+}
+
+/** An organization in the vault, the household's most likely, and who in it waits to be confirmed. */
+export interface VaultOrganization {
+  id: string;
+  name: string;
+  members: number;
+  waiting: { name: string; email: string }[];
+}
+
+/** Somebody with Passwords, for whoever sets up the household's organization. */
+export interface VaultMember {
+  name: string;
+  email: string;
+  registered: boolean | null;
+  /** The ids of the organizations they've joined. */
+  organizations: string[];
+}
+
+/** What the Passwords page shows whoever is signed in. */
+export interface PasswordsPage {
+  /** Whether the vault is on for this Uncloud at all. */
+  on: boolean;
+  running: boolean;
+  detail: string | null;
+  /** Where Bitwarden's apps reach it, while the tunnel carries it. */
+  address: string | null;
+  account: PersonVault | null;
+  /** Who to ask for Passwords. */
+  admins: string[];
+  /** For an administrator: the household's organizations, and who to add to them. */
+  household: { organizations: VaultOrganization[]; people: VaultMember[] } | null;
 }
 
 export interface HostState {
@@ -181,6 +227,10 @@ export interface VaultAccount {
   registered: boolean;
   enabled: boolean;
   lastActive: string | null;
+  /** Whose it is here, by name; null for an account that's nobody's. */
+  person: string | null;
+  /** Nobody's because the person it was is deleted here: kept turned off. */
+  formerly: boolean;
 }
 
 /** The password vault, as Settings shows it (docs/vault.md). */

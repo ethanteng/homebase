@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { HostPasswords } from "./HostPasswords";
-import type { VaultState } from "./api";
+import type { VaultAccount, VaultState } from "./api";
 
 /**
- * The password vault in Settings: the switch, where people reach it, and who may make an account.
+ * The password vault in Settings: the switch, where people reach it, and the accounts in it.
  * What the server answers is stood in for; what's sent, and what's shown for each answer, is not.
  */
 
@@ -32,19 +32,16 @@ beforeEach(() => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
     if (method !== "GET") sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (method === "POST" && path === "/host/vault/invitations") {
-      const email = (JSON.parse(String(init!.body)) as { email: string }).email;
-      if (email === "taken@example.com") return Promise.resolve(json({ detail: "taken@example.com already has an account in the vault, or an invitation." }, 400));
-      vault = {
-        ...vault,
-        accounts: [...(vault.accounts ?? []), { id: "new", email, registered: false, enabled: true, lastActive: null }],
-      };
-    }
+    if (path.includes("/refused")) return Promise.resolve(json({ detail: "That account is Bo’s, so it’s turned on from People." }, 409));
     // Taking an invitation back turns its account off; turning it on again is its own request.
     const turn = (enabled: boolean, id: string) =>
       (vault = { ...vault, accounts: (vault.accounts ?? []).map((account) => (account.id === id ? { ...account, enabled } : account)) });
-    if (method === "DELETE") turn(false, decodeURIComponent(path.split("/").pop()!));
-    if (method === "POST" && path.endsWith("/enable")) turn(true, decodeURIComponent(path.split("/").at(-2)!));
+    const id = decodeURIComponent(path.split("/").at(/\/(en|dis)able$/.test(path) ? -2 : -1)!);
+    if (method === "POST" && path.endsWith("/disable")) turn(false, id);
+    if (method === "DELETE" && path.startsWith("/host/vault/invitations/")) turn(false, id);
+    if (method === "POST" && path.endsWith("/enable")) turn(true, id);
+    if (method === "DELETE" && path.startsWith("/host/vault/accounts/"))
+      vault = { ...vault, accounts: (vault.accounts ?? []).filter((account) => account.id !== id) };
     return Promise.resolve(json(vault));
   });
 });
@@ -53,6 +50,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+function account(fields: Partial<VaultAccount> & { id: string; email: string }): VaultAccount {
+  return { registered: true, enabled: true, lastActive: null, person: null, formerly: false, ...fields };
+}
 
 async function show() {
   await act(async () => {
@@ -133,35 +134,48 @@ describe("the password vault in Settings", () => {
     expect(screen.getByText(/choose Self-hosted and enter this address/)).toBeInTheDocument();
   });
 
-  it("invites an address, and takes back an invitation nobody used", async () => {
+  it("says whose each account is, and leaves a person's own to People", async () => {
     vault = {
       ...off,
       on: true,
       running: true,
-      accounts: [{ id: "made", email: "bo@example.com", registered: true, enabled: true, lastActive: "2026-12-01 10:00:00" }],
+      accounts: [
+        account({ id: "bo", email: "bo@example.com", registered: true, lastActive: "2026-12-01 10:00:00", person: "Bo" }),
+        account({ id: "cy", email: "cy@example.com", registered: false, person: "Cy" }),
+      ],
+    };
+    const people = vi.fn();
+    await act(async () => {
+      render(<HostPasswords onOpenPeople={people} />);
+    });
+    expect(screen.getByText("Bo · Last used 2026-12-01 10:00:00")).toBeInTheDocument();
+    expect(screen.getByText("Cy · Invited · hasn’t made the account yet")).toBeInTheDocument();
+    // Theirs are looked after under People, and nothing here invites anybody.
+    expect(screen.queryByRole("button", { name: "Take back" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Email address to invite")).not.toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "People" }));
+    expect(people).toHaveBeenCalled();
+  });
+
+  it("takes back an invitation that's nobody's, and invites it again", async () => {
+    vault = {
+      ...off,
+      on: true,
+      running: true,
+      accounts: [account({ id: "new", email: "cy@example.com", registered: false })],
     };
     await show();
-    // An account somebody made holds their passwords, and isn't taken away from here.
-    expect(screen.queryByRole("button", { name: "Take back" })).not.toBeInTheDocument();
-    expect(screen.getByText("Last used 2026-12-01 10:00:00")).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText("Email address to invite"), { target: { value: " cy@example.com " } });
-    await click(screen.getByRole("button", { name: "Invite" }));
-
-    expect(sent).toEqual([{ method: "POST", path: "/host/vault/invitations", body: { email: "cy@example.com" } }]);
-    expect(screen.getByText("Invited. cy@example.com can make an account now.")).toBeInTheDocument();
-    expect(screen.getByText("Invited · hasn’t made the account yet")).toBeInTheDocument();
-    expect(screen.getByLabelText("Email address to invite")).toHaveValue("");
+    expect(screen.getByText("Nobody here · Invited · hasn’t made the account yet")).toBeInTheDocument();
 
     // Taken back, it's turned off rather than removed, and can be invited again.
     await click(screen.getByRole("button", { name: "Take back" }));
     expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/host/vault/invitations/new", body: undefined });
-    expect(screen.getByText("Taken back")).toBeInTheDocument();
+    expect(screen.getByText("Nobody here · Taken back")).toBeInTheDocument();
     expect(screen.getByText("Taken back. cy@example.com can’t use the vault now.")).toBeInTheDocument();
 
     await click(screen.getByRole("button", { name: "Invite again" }));
     expect(sent.at(-1)).toEqual({ method: "POST", path: "/host/vault/accounts/new/enable", body: undefined });
-    expect(screen.getByText("Invited · hasn’t made the account yet")).toBeInTheDocument();
+    expect(screen.getByText("Nobody here · Invited · hasn’t made the account yet")).toBeInTheDocument();
   });
 
   it("offers to turn on an account made just as its invitation was taken back", async () => {
@@ -169,23 +183,62 @@ describe("the password vault in Settings", () => {
       ...off,
       on: true,
       running: true,
-      accounts: [{ id: "racing", email: "dee@example.com", registered: true, enabled: false, lastActive: null }],
+      accounts: [account({ id: "racing", email: "dee@example.com", registered: true, enabled: false })],
     };
     await show();
-    expect(screen.getByText("Turned off")).toBeInTheDocument();
+    expect(screen.getByText("Nobody here · Turned off")).toBeInTheDocument();
 
     await click(screen.getByRole("button", { name: "Turn on" }));
     expect(sent).toEqual([{ method: "POST", path: "/host/vault/accounts/racing/enable", body: undefined }]);
     expect(screen.getByText("Turned on. dee@example.com can sign in again.")).toBeInTheDocument();
   });
 
-  it("says why an invitation didn't go, and keeps what was typed", async () => {
-    vault = { ...off, on: true, running: true, accounts: [] };
+  it("turns off an account that's nobody's, and can turn it on again", async () => {
+    vault = {
+      ...off,
+      on: true,
+      running: true,
+      accounts: [account({ id: "stray", email: "stray@example.com", registered: true, lastActive: "2026-12-01 09:00:00" })],
+    };
     await show();
-    fireEvent.change(screen.getByLabelText("Email address to invite"), { target: { value: "taken@example.com" } });
-    await click(screen.getByRole("button", { name: "Invite" }));
+    await click(screen.getByRole("button", { name: "Turn off" }));
+    expect(sent).toEqual([{ method: "POST", path: "/host/vault/accounts/stray/disable", body: undefined }]);
+    expect(screen.getByText("Nobody here · Turned off")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("already has an account in the vault");
-    expect(screen.getByLabelText("Email address to invite")).toHaveValue("taken@example.com");
+  it("deletes the vault of somebody deleted here only when asked twice", async () => {
+    vault = {
+      ...off,
+      on: true,
+      running: true,
+      accounts: [account({ id: "gone", email: "eve@example.com", registered: true, enabled: false, formerly: true })],
+    };
+    await show();
+    expect(screen.getByText("Somebody who’s been deleted · Turned off")).toBeInTheDocument();
+
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
+    await click(screen.getByRole("button", { name: "Delete" }));
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(sent).toEqual([]);
+
+    asked.mockReturnValue(true);
+    await click(screen.getByRole("button", { name: "Delete" }));
+    expect(sent).toEqual([{ method: "DELETE", path: "/host/vault/accounts/gone", body: undefined }]);
+    expect(screen.queryByText("eve@example.com")).not.toBeInTheDocument();
+    expect(screen.getByText("Deleted. eve@example.com’s vault is gone.")).toBeInTheDocument();
+  });
+
+  it("says why a change didn't go", async () => {
+    vault = {
+      ...off,
+      on: true,
+      running: true,
+      accounts: [account({ id: "refused", email: "bo@example.com", registered: true, enabled: false })],
+    };
+    await show();
+    await click(screen.getByRole("button", { name: "Turn on" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("turned on from People");
   });
 });

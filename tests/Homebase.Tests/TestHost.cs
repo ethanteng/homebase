@@ -28,6 +28,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly HttpMessageHandler? _backupService;
     private readonly IImageConverter _images;
     private readonly IPAddress _caller;
+    private readonly Homebase.Server.IVault? _vault;
 
     static TestHost() =>
         // A real host hashes once a month; this suite signs in hundreds of times a run.
@@ -49,7 +50,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
         ISyncthingApi? syncthing = null,
         IPAddress? caller = null,
         HttpMessageHandler? backupService = null,
-        IImageConverter? images = null)
+        IImageConverter? images = null,
+        Homebase.Server.IVault? vault = null)
     {
         _images = images ?? new NoImageConverter();
         _caller = caller ?? IPAddress.Loopback;
@@ -68,6 +70,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
         _dropbox = dropbox;
         _syncthing = syncthing;
         _backupService = backupService;
+        _vault = vault;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -86,6 +89,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
             builder.ConfigureTestServices(services => services.AddSingleton(
                 new Homebase.Core.Backup.BackupServiceClient(new HttpClient(_backupService), new Uri("https://backup.test/"))));
         builder.ConfigureTestServices(services => services.AddSingleton(_images));
+        // A password vault for People and the Passwords page to use, standing in for Vaultwarden.
+        if (_vault is not null)
+            builder.ConfigureTestServices(services => services.AddSingleton(_vault));
     }
 
     private sealed class NoImageConverter : IImageConverter

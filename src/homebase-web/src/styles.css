@@ -3202,10 +3202,39 @@ tbody tr.drop-target,
 .vault-accounts > li .button {
   margin-left: auto;
 }
+.vault-accounts > li .button + .button {
+  margin-left: 0;
+}
 .setting-sub {
   display: block;
   font-size: 15px;
   color: var(--muted);
+}
+/* A person's Passwords under People: the address, how it stands, and what to do about it. */
+.person-passwords {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.person-passwords .mono-small {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 14px;
+}
+.person-passwords .row-actions {
+  margin-top: 4px;
+}
+
+/* Setting up the household's organization in the vault, in the order it's done. */
+.vault-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 10px;
+  font-size: 15px;
+}
+.vault-steps .vault-accounts {
+  margin-top: 4px;
 }
 
 /* --- setup wizard and sign-in ---------------------------------------------- */

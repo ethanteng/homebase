@@ -47,7 +47,24 @@ public static class VaultAdminToken
 /// Whether whoever was invited has made the account yet. Until then there's an address and nothing
 /// else: no master password, and nothing in it.
 /// </param>
-public sealed record VaultAccount(string Id, string Email, bool Registered, bool Enabled, string? LastActive);
+/// <param name="Memberships">The organizations it's in, once it has accepted joining them.</param>
+public sealed record VaultAccount(
+    string Id, string Email, bool Registered, bool Enabled, string? LastActive,
+    IReadOnlyList<VaultMembership> Memberships)
+{
+    public VaultAccount(string id, string email, bool registered, bool enabled, string? lastActive)
+        : this(id, email, registered, enabled, lastActive, []) { }
+}
+
+/// <summary>An account's place in an organization, such as the household's.</summary>
+/// <param name="Confirmed">
+/// Whether somebody who looks after the organization has confirmed them, which is what hands them
+/// its key. Until then they're in it and can see nothing in it. With no mail, joining is accepted
+/// at once, so this is the step left waiting.
+/// </param>
+/// <param name="Manages">Whether they own the organization or are an administrator of it.</param>
+/// <param name="Owns">Whether they own it. Vaultwarden won't delete its last confirmed owner.</param>
+public sealed record VaultMembership(string OrganizationId, string Name, bool Confirmed, bool Manages, bool Owns = false);
 
 /// <summary>
 /// Vaultwarden's admin API, over loopback: who has an account, and inviting somebody. It's behind
@@ -134,12 +151,34 @@ public sealed class VaultAdmin : IDisposable
         await Turn(account, "disable", "take back the invitation for", cancellation);
     }
 
+    /// <summary>
+    /// Deletes an account and everything in it, for good: what Uncloud does only when an
+    /// administrator has said so twice. Items they shared into an organization stay in it.
+    /// </summary>
+    public async Task Delete(string id, CancellationToken cancellation = default)
+    {
+        var account = (await Accounts(cancellation)).FirstOrDefault(account => account.Id == id)
+            ?? throw new LibraryException("There's no such account.", "not_found");
+        await Turn(account, "delete", "delete the account of", cancellation);
+    }
+
     /// <summary>Turns an account, or an invitation taken back, on again.</summary>
     public async Task Enable(string id, CancellationToken cancellation = default)
     {
         var account = (await Accounts(cancellation)).FirstOrDefault(account => account.Id == id)
             ?? throw new LibraryException("There's no such account.", "not_found");
         await Turn(account, "enable", "turn on the account for", cancellation);
+    }
+
+    /// <summary>
+    /// Turns an account off: whoever it is is signed out of every Bitwarden app at once and can't sign
+    /// in again until it's turned on. Everything in it stays.
+    /// </summary>
+    public async Task Disable(string id, CancellationToken cancellation = default)
+    {
+        var account = (await Accounts(cancellation)).FirstOrDefault(account => account.Id == id)
+            ?? throw new LibraryException("There's no such account.", "not_found");
+        await Turn(account, "disable", "turn off the account of", cancellation);
     }
 
     private async Task Turn(VaultAccount account, string how, string what, CancellationToken cancellation)
@@ -200,12 +239,23 @@ public sealed class VaultAdmin : IDisposable
             "vault_unavailable");
     }
 
-    internal static bool LooksLikeAnAddress(string email) =>
+    public static bool LooksLikeAnAddress(string email) =>
         email.Length is > 2 and <= 254 && !email.Any(char.IsWhiteSpace) && email.IndexOf('@') is var at
         && at > 0 && at == email.LastIndexOf('@') && at < email.Length - 1;
 
     private static VaultAccount Describe(User user) =>
-        new(user.Id, user.Email, Registered: user.Status != 1, Enabled: user.Enabled ?? true, user.LastActive);
+        new(user.Id, user.Email, Registered: user.Status != 1, Enabled: user.Enabled ?? true, user.LastActive,
+            (user.Memberships ?? [])
+                .Where(membership => membership.OrganizationId is { Length: > 0 })
+                .Select(membership => new VaultMembership(
+                    membership.OrganizationId!, membership.Name ?? "",
+                    Confirmed: membership.Status == ConfirmedMembership,
+                    Manages: membership.Type is OwnerMembership or AdminMembership,
+                    Owns: membership.Type == OwnerMembership))
+                .ToList());
+
+    // Vaultwarden's MembershipStatus and MembershipType.
+    private const int ConfirmedMembership = 2, OwnerMembership = 0, AdminMembership = 1;
 
     public void Dispose()
     {
@@ -221,5 +271,16 @@ public sealed class VaultAdmin : IDisposable
         [JsonPropertyName("_status")] public int Status { get; set; }
         [JsonPropertyName("userEnabled")] public bool? Enabled { get; set; }
         [JsonPropertyName("lastActive")] public string? LastActive { get; set; }
+        // "organizationsNew" has the organizations an account has accepted joining, confirmed or not;
+        // "organizations" only those it's been confirmed in.
+        [JsonPropertyName("organizationsNew")] public List<Membership>? Memberships { get; set; }
+    }
+
+    private sealed class Membership
+    {
+        [JsonPropertyName("id")] public string? OrganizationId { get; set; }
+        [JsonPropertyName("name")] public string? Name { get; set; }
+        [JsonPropertyName("status")] public int Status { get; set; }
+        [JsonPropertyName("type")] public int Type { get; set; }
     }
 }

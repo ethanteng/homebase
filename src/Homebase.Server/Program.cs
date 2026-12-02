@@ -168,9 +168,15 @@ builder.Services.AddSingleton(provider => new VaultHost(
     provider.GetRequiredService<ControlDatabase>(),
     provider.GetRequiredService<SecretProtector>(),
     provider.GetRequiredService<RemoteAccess>(),
+    provider.GetRequiredService<VaultLinks>(),
     provider.GetRequiredService<ILogger<VaultHost>>(),
     provider.GetRequiredService<HttpClient>()));
 builder.Services.AddHostedService(provider => provider.GetRequiredService<VaultHost>());
+builder.Services.AddSingleton<VaultLinks>();
+builder.Services.AddSingleton<IVault>(provider => provider.GetRequiredService<VaultHost>());
+// Whose each account in the vault is, and keeping each in step with its person here.
+builder.Services.AddSingleton<VaultPeople>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<VaultPeople>());
 // The host's backups go where Uncloud Backup says, once this host has joined it with an invite
 // (Homebase:Backup:Service is the service, for trying a copy of it). A developer can point them at
 // a restic repository in configuration instead (Homebase:Backup:Repository and :Password, and for
@@ -1491,39 +1497,65 @@ app.MapGet("/api/host/backup", (BackupService backups) => Results.Ok(backups.Sta
 
 // The password vault (docs/vault.md): on or off, whether it's running and where people reach it,
 // and who may make an account in it. Under /api/host, so only an administrator reaches any of it.
-app.MapGet("/api/host/vault", async (VaultHost vault) => Results.Ok(await VaultReport(vault)));
-app.MapPut("/api/host/vault", async (TurnVault request, VaultHost vault) =>
+app.MapGet("/api/host/vault", async (IVault vault, VaultPeople people) => Results.Ok(await VaultReport(vault, people)));
+app.MapPut("/api/host/vault", async (TurnVault request, VaultHost host, IVault vault, VaultPeople people) =>
 {
-    if (request.Enabled) await vault.TurnOnAsync();
-    else await vault.TurnOffAsync();
-    return Results.Ok(await VaultReport(vault));
+    if (request.Enabled) await host.TurnOnAsync();
+    else await host.TurnOffAsync();
+    return Results.Ok(await VaultReport(vault, people));
 });
-app.MapPost("/api/host/vault/invitations", async (InviteToVault request, VaultHost vault) =>
+// The Passwords page, for anybody signed in: the vault as they see it. Their own account, where
+// Bitwarden's apps reach it, and for an administrator the household's organization.
+app.MapGet("/api/vault", async (CurrentUser user, VaultPeople people, CancellationToken cancellationToken) =>
+    Results.Ok(await people.PageAsync(user.Account, cancellationToken)));
+
+// People invites everybody now (VaultPeople). What's left here is for accounts that aren't
+// anybody's: invitations made from here before People could, and the vaults of people deleted
+// here, kept turned off. Taking an invitation back turns its account off rather than removing it
+// (VaultAdmin.Withdraw); turning one on again covers an account made just as it was taken back.
+app.MapDelete("/api/host/vault/invitations/{id}", async (string id, IVault vault, VaultPeople people) =>
 {
-    await vault.Admin.Invite(request.Email ?? "");
-    return Results.Ok(await VaultReport(vault));
+    await people.WithdrawUnownedAsync(id);
+    return Results.Ok(await VaultReport(vault, people));
 });
-// Taking an invitation back turns its account off rather than removing it (VaultAdmin.Withdraw),
-// so this turns one on again: an invitation taken back, or an account made just as it was.
-app.MapDelete("/api/host/vault/invitations/{id}", async (string id, VaultHost vault) =>
+app.MapPost("/api/host/vault/accounts/{id}/enable", async (string id, IVault vault, VaultPeople people) =>
 {
-    await vault.Admin.Withdraw(id);
-    return Results.Ok(await VaultReport(vault));
+    await people.EnableUnownedAsync(id);
+    return Results.Ok(await VaultReport(vault, people));
 });
-app.MapPost("/api/host/vault/accounts/{id}/enable", async (string id, VaultHost vault) =>
+app.MapPost("/api/host/vault/accounts/{id}/disable", async (string id, IVault vault, VaultPeople people) =>
 {
-    await vault.Admin.Enable(id);
-    return Results.Ok(await VaultReport(vault));
+    await people.DisableUnownedAsync(id);
+    return Results.Ok(await VaultReport(vault, people));
+});
+app.MapDelete("/api/host/vault/accounts/{id}", async (string id, IVault vault, VaultPeople people) =>
+{
+    await people.DeleteUnownedAsync(id);
+    return Results.Ok(await VaultReport(vault, people));
 });
 
-async Task<object> VaultReport(VaultHost vault)
+async Task<object> VaultReport(IVault vault, VaultPeople people)
 {
     var state = vault.State;
-    IReadOnlyList<VaultAccount>? accounts = null;
+    IReadOnlyList<object>? accounts = null;
     string? accountsDetail = null;
     if (state.Running)
     {
-        try { accounts = await vault.Admin.Accounts(); }
+        try
+        {
+            var owners = people.Owners();
+            accounts = (await vault.Admin.Accounts()).Select(account =>
+            {
+                var owner = owners.GetValueOrDefault(account.Id);
+                return (object)new
+                {
+                    account.Id, account.Email, account.Registered, account.Enabled, account.LastActive,
+                    // Whose it is here, and whether it was somebody's who has been deleted.
+                    person = owner.Person,
+                    formerly = owner.Formerly,
+                };
+            }).ToList();
+        }
         catch (LibraryException error) { accountsDetail = error.Message; }
     }
     var tunnel = remote.Options.Provider;
@@ -1778,8 +1810,10 @@ app.MapPut("/api/account/dropbox", (SetDropboxAppKey request, CurrentUser user, 
     });
 });
 
-app.MapGet("/api/users", (UserStore users, HostService host, UsageService usage) =>
+app.MapGet("/api/users", async (UserStore users, HostService host, UsageService usage, VaultPeople people, CancellationToken cancellationToken) =>
 {
+    // Each person's account in the password vault, if they have one: People turns it on and off.
+    var vaults = await people.DescribeAsync(cancellationToken);
     var root = host.RootPath;
     // A walk of each account's folder, cached for a minute. Fine for a household; if a host ever
     // holds many accounts, this is the line to make lazy.
@@ -1801,8 +1835,24 @@ app.MapGet("/api/users", (UserStore users, HostService host, UsageService usage)
         account.IsAdmin,
         account.CreatedAt,
         account.DisabledAt,
-        usedBytes = Used(account.Id)
+        usedBytes = Used(account.Id),
+        vault = vaults.GetValueOrDefault(account.Id)
     }));
+});
+
+// Passwords for one person (docs/vault.md, Invitations): on, with the address they'll sign in to
+// the vault with, or on again; off, which keeps their vault; and deleting it, once it's off.
+app.MapPut("/api/users/{id}/vault", async (string id, TurnPersonVault request, VaultPeople people, CancellationToken cancellationToken) =>
+{
+    // As the change left it: describing it again could find the vault starting again because of it.
+    return Results.Ok(request.On
+        ? await people.TurnOnAsync(id, request.Email, cancellationToken)
+        : await people.TurnOffAsync(id, cancellationToken));
+});
+app.MapDelete("/api/users/{id}/vault", async (string id, VaultPeople people, CancellationToken cancellationToken) =>
+{
+    await people.DeleteAsync(id, cancellationToken);
+    return Results.Ok(new { deleted = true });
 });
 
 app.MapPost("/api/users", (CreateUser request, UserStore users, UserWorkspaces workspaces, HostService host) =>
@@ -1821,7 +1871,7 @@ void StopReadingFoldersOf(IEnumerable<ImportPlace> theirs, UserWorkspaces worksp
     foreach (var place in theirs) workspaces.CancelImportsFrom(place.Id);
 }
 
-app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, CancellationToken cancellationToken) =>
+app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     if (request.DisplayName is not null) users.SetDisplayName(id, request.DisplayName);
@@ -1848,16 +1898,33 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
         try { await sync.SuspendAsync(id, disabled, cancellationToken); }
         catch (LibraryException error) { app.Logger.LogWarning(error, "Couldn’t pause or resume {Id}'s computers", id); }
     }
+    // Whatever happens to a person here happens to their vault: turned off, they're signed out of
+    // Bitwarden too; and only administrators may make the household's organization.
+    if (request.Disabled is not null || request.IsAdmin is not null) await vaultPeople.ChangedAsync(cancellationToken);
     return Results.Ok(Describe(users.Find(id)!));
 });
 
-app.MapDelete("/api/users/{id}", async (string id, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, DropboxAppKey appKey, SyncService sync, ImportPlaces places, CancellationToken cancellationToken) =>
+app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, DropboxAppKey appKey, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
+    // The last administrator can't be deleted. Said before anything else, so a no doesn't start
+    // taking their computers off Syncthing.
+    users.RequireDeletable(id);
+    // Deleting the vault needs the vault to be answering. Said before their computers are taken
+    // off, so a no leaves those as they are. LeavingAsync deletes it, once the account really goes.
+    if (vault == "delete") await vaultPeople.EnsureVaultDeletableAsync(id, cancellationToken);
     // Read before the account goes, because its folders go with it.
     var theirs = places.List().Where(place => place.OwnerId == id).ToArray();
-    // Nothing may carry on syncing into a deleted account's folder.
-    await sync.ForgetAsync(id, () => users.Delete(id), cancellationToken);
+    // Syncthing first, and the vault only once that has finished and the account is about to go.
+    // A delete that stops short — Syncthing isn't reachable, or it stops answering halfway — must
+    // not destroy a password vault, or turn one off, for an account that stays. The vault goes with
+    // them only when an administrator said so (?vault=delete); otherwise it's turned off and kept
+    // as nobody's, to delete or give back from Settings.
+    await sync.ForgetAsync(id, async () =>
+    {
+        await vaultPeople.LeavingAsync(id, deleteVault: vault == "delete", CancellationToken.None);
+        users.Delete(id);
+    }, cancellationToken);
     sessions.DeleteAllFor(id);
     workspaces.Forget(id);
     StopReadingFoldersOf(theirs, workspaces);
@@ -1975,7 +2042,7 @@ public sealed record FinishUpload(string? Destination, bool Merge = false);
 public sealed record BinItems(IReadOnlyList<string>? Ids);
 public sealed record ReachFromAnywhere(bool Enabled);
 public sealed record TurnVault(bool Enabled);
-public sealed record InviteToVault(string? Email);
+public sealed record TurnPersonVault(bool On, string? Email);
 /// <summary>A set amount or a share of the drive for Uncloud; neither leaves it the whole drive.</summary>
 public sealed record SetAllotment(long? Bytes, int? Percent);
 public sealed record SignIn(string? Username, string? Password);

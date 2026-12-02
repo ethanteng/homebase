@@ -13,6 +13,30 @@ namespace Homebase.Server;
 public sealed record VaultState(bool Carried, bool On, bool Running, string? Detail, string? Address);
 
 /// <summary>
+/// The vault as People and the Passwords page use it (<see cref="VaultPeople"/>): how it stands, its
+/// admin API while it runs, and being told when who may make an organization has changed.
+/// </summary>
+public interface IVault
+{
+    VaultState State { get; }
+
+    /// <summary>Vaultwarden's admin API, while the vault is running; otherwise it says why not.</summary>
+    VaultAdmin Admin { get; }
+
+    /// <summary>
+    /// The admin API, waiting a little first for a vault that's on but still starting: once more, as
+    /// it is after somebody's given Passwords changes who may make an organization.
+    /// </summary>
+    Task<VaultAdmin> AdminAsync(CancellationToken cancellation = default);
+
+    /// <summary>Somebody's Passwords, or whether they look after this Uncloud, has changed.</summary>
+    void OrganizationCreatorsChanged();
+
+    /// <summary>Said each time the vault answers after starting.</summary>
+    event Action? Started;
+}
+
+/// <summary>
 /// The host's password vault (docs/vault.md): Vaultwarden, run while an administrator has it on,
 /// carried by Uncloud's own tunnel on port 8443 of the host's name, set up by Uncloud alone. Off,
 /// nothing runs and nothing is carried; its folder is left as it is.
@@ -23,8 +47,9 @@ public sealed class VaultHost(
     ControlDatabase control,
     SecretProtector secrets,
     RemoteAccess remote,
+    VaultLinks links,
     ILogger<VaultHost> logger,
-    HttpClient client) : IHostedService, IDisposable
+    HttpClient client) : IVault, IHostedService, IDisposable
 {
     public const string Setting = "vault";
     private const string TokenSetting = "vault_admin_token";
@@ -41,6 +66,8 @@ public sealed class VaultHost(
     private readonly string? _webVault = WebVault(configuration["Homebase:Vault:WebVault"], AppContext.BaseDirectory);
     private VaultProcess? _process;
     private VaultAdmin? _admin;
+
+    public event Action? Started;
 
     /// <summary>The vault's folder: everything in it, and nothing else.</summary>
     public string Data => Path.Combine(configDirectory, "vault");
@@ -98,6 +125,17 @@ public sealed class VaultHost(
         : throw new LibraryException(IsOn
             ? _process?.Unavailable ?? "The vault isn’t running yet."
             : "Passwords are off on this Uncloud.", "unavailable");
+
+    /// <summary>How long a change waits for a vault that's starting. Vaultwarden takes a second or two.</summary>
+    internal static TimeSpan StartingWait { get; set; } = TimeSpan.FromSeconds(20);
+
+    public async Task<VaultAdmin> AdminAsync(CancellationToken cancellation = default)
+    {
+        var deadline = DateTimeOffset.UtcNow + StartingWait;
+        while (IsOn && _process is { IsReady: false } && DateTimeOffset.UtcNow < deadline)
+            await Task.Delay(TimeSpan.FromMilliseconds(200), cancellation);
+        return Admin;
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -157,6 +195,8 @@ public sealed class VaultHost(
         if (address is not null && control.Setting(AddressSetting) != address)
             control.SetSetting(AddressSetting, address);
         process.Reconfigure(address);
+        process.AllowOrganizationsFrom(links.OrganizationCreators());
+        process.Answering += () => Started?.Invoke();
         _admin?.Dispose();
         _admin = new VaultAdmin(Loopback, () => token);
         _process = process;
@@ -196,6 +236,13 @@ public sealed class VaultHost(
         control.SetSetting(TokenSetting, Convert.ToBase64String(secrets.Seal(made, TokenContext)));
         return made;
     }
+
+    /// <summary>
+    /// Who may make an organization is Uncloud's administrators who have Passwords. Vaultwarden reads
+    /// that as it starts, so a change starts it again, which is rare: somebody becoming an
+    /// administrator, or one getting Passwords.
+    /// </summary>
+    public void OrganizationCreatorsChanged() => _process?.AllowOrganizationsFrom(links.OrganizationCreators());
 
     // The tunnel carries the vault at an address: Vaultwarden builds links from it, and is started
     // again to take a new one. Kept, so a host that's restarted starts the vault with it.

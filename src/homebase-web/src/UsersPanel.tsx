@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Check, Copy, LoaderCircle, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
 import { api, formatSize } from "./api";
-import type { ManagedUser, User } from "./api";
+import type { ManagedUser, PasswordsPage, User } from "./api";
 import { WORDS } from "./words";
 
 interface Props {
@@ -41,6 +41,8 @@ export default function UsersPanel({ me }: Props) {
   // The username follows the name until somebody types one of their own.
   const [usernameTyped, setUsernameTyped] = useState(false);
   const sheet = useRef<HTMLDialogElement>(null);
+  // Whether the password vault is on, so People has a Passwords column (docs/vault.md).
+  const [vaultOn, setVaultOn] = useState(false);
 
   // The side panel is a dialog, so focus stays in it and Escape closes it.
   useEffect(() => {
@@ -84,6 +86,13 @@ export default function UsersPanel({ me }: Props) {
 
   useEffect(() => {
     void load();
+    const controller = new AbortController();
+    api<PasswordsPage>("/vault", { signal: controller.signal })
+      .then((page) => setVaultOn(page.on))
+      .catch(() => {
+        // An older host, or one that couldn't answer: People without Passwords.
+      });
+    return () => controller.abort();
   }, []);
 
   /** Runs one change against one account, then reloads so the list can't drift. */
@@ -143,9 +152,15 @@ export default function UsersPanel({ me }: Props) {
       )
     )
       return;
+    // Their password vault is asked about on its own: it goes only if somebody says so.
+    const vault =
+      user.vault !== null &&
+      window.confirm(
+        `Delete ${user.displayName}’s password vault too, and every password in it? OK deletes it for good. Cancel keeps it, turned off, in Settings.`,
+      );
     await change(user.id, async () => {
       const result = await api<{ filesRemainAt: string | null }>(
-        `/users/${user.id}`,
+        `/users/${user.id}${vault ? "?vault=delete" : ""}`,
         { method: "DELETE" },
       );
       setNotice(
@@ -153,6 +168,56 @@ export default function UsersPanel({ me }: Props) {
           ? `Account deleted. Their files are still at ${result.filesRemainAt}.`
           : "Account deleted. Their files weren’t touched.",
       );
+    });
+  }
+
+  async function turnOnPasswords(user: ManagedUser) {
+    const email = window.prompt(
+      `The email address ${user.displayName} will sign in to Bitwarden with. Nothing is ever sent to it.`,
+    );
+    if (!email?.trim()) return;
+    await change(user.id, async () => {
+      await api(`/users/${user.id}/vault`, {
+        method: "PUT",
+        body: JSON.stringify({ on: true, email: email.trim() }),
+      });
+      setNotice(`${user.displayName} can make their vault now, with ${email.trim().toLowerCase()}. Their Passwords page says how.`);
+    });
+  }
+
+  async function passwordsAgain(user: ManagedUser) {
+    await change(user.id, async () => {
+      await api(`/users/${user.id}/vault`, { method: "PUT", body: JSON.stringify({ on: true }) });
+      setNotice(`Passwords is on again for ${user.displayName}, with their vault as it was.`);
+    });
+  }
+
+  async function turnOffPasswords(user: ManagedUser) {
+    if (
+      !window.confirm(
+        `Turn Passwords off for ${user.displayName}? They’ll be signed out of Bitwarden everywhere. Their vault is kept, to turn on again.`,
+      )
+    )
+      return;
+    await change(user.id, async () => {
+      await api(`/users/${user.id}/vault`, { method: "PUT", body: JSON.stringify({ on: false }) });
+      setNotice(`Passwords is off for ${user.displayName}. Their vault is kept.`);
+    });
+  }
+
+  async function deleteVault(user: ManagedUser) {
+    if (
+      !window.confirm(
+        `Delete ${user.displayName}’s password vault, and every password in it? This can’t be undone.`,
+      ) ||
+      !window.confirm(
+        `Are you sure? Nobody will be able to get back what was in ${user.displayName}’s vault. What they shared into the household’s organization stays there.`,
+      )
+    )
+      return;
+    await change(user.id, async () => {
+      await api(`/users/${user.id}/vault`, { method: "DELETE" });
+      setNotice(`${user.displayName}’s vault is deleted.`);
     });
   }
 
@@ -213,6 +278,7 @@ export default function UsersPanel({ me }: Props) {
                   <th>Name</th>
                   <th className="size-cell">Storage</th>
                   <th>Role</th>
+                  {vaultOn && <th>Passwords</th>}
                   <th>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -260,6 +326,18 @@ export default function UsersPanel({ me }: Props) {
                         <option value="admin">Admin</option>
                       </select>
                     </td>
+                    {vaultOn && (
+                      <td>
+                        <PersonPasswords
+                          user={user}
+                          busy={busy === user.id}
+                          onTurnOn={() => void turnOnPasswords(user)}
+                          onAgain={() => void passwordsAgain(user)}
+                          onTurnOff={() => void turnOffPasswords(user)}
+                          onDelete={() => void deleteVault(user)}
+                        />
+                      </td>
+                    )}
                     <td>
                       <div className="row-actions">
                         <button
@@ -425,5 +503,72 @@ export default function UsersPanel({ me }: Props) {
         </form>
       </dialog>
     </>
+  );
+}
+
+/**
+ * One person's Passwords: their vault's address and how it stands, and the one or two things to do
+ * about it. Turning it off keeps their vault; deleting it is only offered once it's off.
+ */
+function PersonPasswords({
+  user,
+  busy,
+  onTurnOn,
+  onAgain,
+  onTurnOff,
+  onDelete,
+}: {
+  user: ManagedUser;
+  busy: boolean;
+  onTurnOn: () => void;
+  onAgain: () => void;
+  onTurnOff: () => void;
+  onDelete: () => void;
+}) {
+  const vault = user.vault;
+  if (!vault)
+    return (
+      <button className="row-action" disabled={busy} onClick={onTurnOn} aria-label={`Turn on Passwords for ${user.displayName}`}>
+        Turn on
+      </button>
+    );
+  const stands = vault.off
+    ? "Off · vault kept"
+    : user.disabledAt
+      ? "Can’t sign in"
+      : vault.registered === false
+        ? "Invited"
+        : "On";
+  return (
+    <div className="person-passwords">
+      <span className="muted mono-small">{vault.email}</span>
+      <span className="muted">{stands}</span>
+      <div className="row-actions">
+        {vault.off ? (
+          <>
+            <button className="row-action" disabled={busy} onClick={onAgain}>
+              Turn on
+            </button>
+            <button
+              className="row-action danger"
+              disabled={busy}
+              onClick={onDelete}
+              aria-label={`Delete ${user.displayName}’s vault`}
+            >
+              Delete vault
+            </button>
+          </>
+        ) : (
+          <button
+            className="row-action"
+            disabled={busy}
+            onClick={onTurnOff}
+            aria-label={`Turn off Passwords for ${user.displayName}`}
+          >
+            Turn off
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

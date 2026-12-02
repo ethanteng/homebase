@@ -4,6 +4,7 @@ import {
   Files,
   HardDrive,
   History,
+  KeyRound,
   Laptop,
   Link2,
   LoaderCircle,
@@ -20,7 +21,7 @@ import {
 } from "lucide-react";
 import { api, EVERNOTE, EVERNOTE_FOLDER, EXPORT_PLACES, SignedOutError } from "./api";
 import { bringNotesWhenFree, importEverything, type FollowUp } from "./evernoteFollowUp";
-import type { ImportJob, LibraryState, Session, StorageReport, User } from "./api";
+import type { ImportJob, LibraryState, PasswordsPage, Session, StorageReport, User } from "./api";
 import AddFiles from "./AddFiles";
 import ImportStatus, { useImportJob } from "./ImportStatus";
 import UploadStatus, { UnfinishedStatus, useUpload } from "./Uploads";
@@ -40,11 +41,12 @@ import { SettingsGroup } from "./Settings";
 import SignIn from "./SignIn";
 import PairApproval from "./PairApproval";
 import UsersPanel from "./UsersPanel";
+import Passwords from "./Passwords";
 import AccountPanel from "./AccountPanel";
 import { useTheme } from "./theme";
 import { versionLabel } from "./version";
 
-type View = "files" | "shares" | "bin" | "backups" | "sync" | "users" | "settings" | "account";
+type View = "files" | "shares" | "bin" | "backups" | "sync" | "passwords" | "users" | "settings" | "account";
 type Dialog = "add" | null;
 
 function readPath() {
@@ -212,6 +214,24 @@ export default function App() {
   const [dialogElement, setDialogElement] = useState<HTMLDialogElement | null>(null);
 
   const me = session?.user ?? null;
+  // Passwords is in the sidebar for whoever has a vault, turned off or not (the page says how to
+  // get it back), and for an administrator while the vault is on, to set it up. Read again on each
+  // page, so it appears once somebody's given Passwords.
+  const [passwords, setPasswords] = useState(false);
+  const signedIn = me?.id;
+  const isAdmin = me?.isAdmin;
+  useEffect(() => {
+    if (!signedIn) return;
+    const controller = new AbortController();
+    api<PasswordsPage>("/vault", { signal: controller.signal })
+      .then((page) =>
+        setPasswords(page.on && (isAdmin === true || page.account !== null)),
+      )
+      .catch(() => {
+        // An older host, or one that couldn't answer: no Passwords, and nothing else changes.
+      });
+    return () => controller.abort();
+  }, [signedIn, isAdmin, view]);
   const onImported = useCallback(() => setRevision((value) => value + 1), []);
   const imports = useImportJob(me != null && library?.rootPath != null, onImported);
   const uploads = useUpload(me != null, onImported);
@@ -599,6 +619,7 @@ export default function App() {
             {navItem("files", <Files size={20} />, "My files")}
             {navItem("shares", <Link2 size={20} />, "Shared links", !hasFolder)}
             {navItem("sync", <Laptop size={20} />, "Computers", !hasFolder)}
+            {(passwords || view === "passwords") && navItem("passwords", <KeyRound size={20} />, "Passwords")}
             {backupsAvailable && navItem("backups", <History size={20} />, "Backups", !hasFolder)}
             {navItem("bin", <Trash2 size={20} />, "Trash", !hasFolder)}
           </nav>
@@ -664,12 +685,14 @@ export default function App() {
                     <HostDropbox expanded={dropboxFocus} />
                   </SettingsGroup>
                   {/* After Access, which Bitwarden's apps need to reach the vault. */}
-                  <HostPasswords />
+                  <HostPasswords onOpenPeople={() => show("users")} />
                   <HostPower />
                   {/* Backups set up from here appear in My files without a reload. */}
                   <HostBackup onChanged={() => setRevision((value) => value + 1)} />
                 </div>
               </>
+            ) : view === "passwords" ? (
+              <Passwords me={me} onOpenPeople={me.isAdmin ? () => show("users") : undefined} />
             ) : view === "users" && me.isAdmin ? (
               <UsersPanel me={me} />
             ) : hasFolder && view === "sync" ? (

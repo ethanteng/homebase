@@ -13,6 +13,21 @@ namespace Homebase.Core.Vault;
 public sealed record VaultSetup(string Data, string Binary, string? WebVault, int Port, string AdminTokenHash);
 
 /// <summary>
+/// What Vaultwarden is told that changes while it runs. It reads each only as it starts, so a change
+/// starts it again.
+/// </summary>
+/// <param name="Domain">The address people reach it at, which it builds its links from; null for this computer only.</param>
+/// <param name="OrganizationCreators">
+/// Who may make an organization: Vaultwarden's <c>ORG_CREATION_USERS</c>, a list of addresses, or
+/// <c>none</c>. Uncloud's administrators, so the household's organization is made by somebody who
+/// looks after it (docs/vault.md).
+/// </param>
+public sealed record VaultChoices(string? Domain, string OrganizationCreators)
+{
+    public static VaultChoices Initial { get; } = new(null, "none");
+}
+
+/// <summary>
 /// One Vaultwarden, run as a child process on a loopback port of its own, with its data in a folder
 /// of its own, set up entirely by Uncloud in its environment: started again if it stops by itself,
 /// and stopped with its parent. One an earlier Uncloud left running is stopped before another is
@@ -28,7 +43,7 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
     private bool _stopped;
     // Set while one is stopped to start it again with a new address, which isn't it failing.
     private bool _replacing;
-    private string? _domain;
+    private VaultChoices _choices = VaultChoices.Initial;
     private DateTimeOffset _startedAt;
     private int _failures;
 
@@ -54,24 +69,31 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
     /// <summary>Completes once Vaultwarden answers, and never if it doesn't.</summary>
     public Task Ready => _ready.Task;
 
+    /// <summary>Said each time it answers after starting, the first time and each time again.</summary>
+    public event Action? Answering;
+
     /// <summary>
     /// Everything Vaultwarden is told, as docs/vault.md sets out: on loopback, with signing up and
     /// its own invitations off, no mail, and the client's address taken from what the tunnel says.
     /// </summary>
-    internal static IReadOnlyDictionary<string, string> Settings(VaultSetup setup, string? domain)
+    internal static IReadOnlyDictionary<string, string> Settings(VaultSetup setup, VaultChoices choices)
     {
+        var domain = choices.Domain;
         var settings = new Dictionary<string, string>
         {
             ["ROCKET_ADDRESS"] = "127.0.0.1",
             ["ROCKET_PORT"] = setup.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["DATA_FOLDER"] = setup.Data,
-            ["DOMAIN"] = domain ?? $"http://127.0.0.1:{setup.Port}",
+            // Until the tunnel says where it's carried, this computer. As localhost, because the
+            // web vault refuses a server it reaches over plain HTTP anywhere else, 127.0.0.1 included.
+            ["DOMAIN"] = domain ?? $"http://localhost:{setup.Port}",
             ["SIGNUPS_ALLOWED"] = "false",
             ["SIGNUPS_VERIFY"] = "false",
             ["INVITATIONS_ALLOWED"] = "false",
             ["PASSWORD_HINTS_ALLOWED"] = "false",
             ["EMERGENCY_ACCESS_ALLOWED"] = "true",
             ["IP_HEADER"] = "X-Forwarded-For",
+            ["ORG_CREATION_USERS"] = choices.OrganizationCreators,
             ["ADMIN_TOKEN"] = setup.AdminTokenHash,
             // Vaultwarden would also read settings from a .env file in its working directory. An
             // ENV_FILE that's set must exist or it won't start, so it's one that's always empty.
@@ -103,20 +125,32 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
     /// The address people reach the vault at, which Vaultwarden builds its links from. It only reads
     /// it as it starts, so a running one is started again with the new one.
     /// </summary>
-    public void Reconfigure(string? domain)
+    public void Reconfigure(string? domain) => Change(choices => choices with { Domain = domain });
+
+    /// <summary>Who may make an organization in it (<see cref="VaultChoices.OrganizationCreators"/>).</summary>
+    public void AllowOrganizationsFrom(string creators) =>
+        Change(choices => choices with { OrganizationCreators = creators });
+
+    // Each change is made to what it's told now, under the lock, so two at once don't undo each other.
+    private void Change(Func<VaultChoices, VaultChoices> change)
     {
         Process? running;
+        VaultChoices before;
+        VaultChoices choices;
         lock (_gate)
         {
-            if (_domain == domain) return;
-            _domain = domain;
+            before = _choices;
+            choices = change(before);
+            if (choices == before) return;
+            _choices = choices;
             running = _process is { HasExited: false } process && !_stopped ? process : null;
             _replacing = running is not null;
         }
         if (running is null) return;
-        logger.LogInformation("Starting the vault again for its address {Domain}", domain ?? "on this computer");
+        var why = before.Domain != choices.Domain ? "its new address" : "who may make an organization";
+        logger.LogInformation("Starting the vault again for {Why}", why);
         IsReady = false;
-        Unavailable = "Uncloud is starting the vault again with its new address.";
+        Unavailable = $"Uncloud is starting the vault again with {why}.";
         try { ProcessTree.Kill(running); }
         catch (Exception error) when (error is InvalidOperationException or SystemException)
         {
@@ -179,7 +213,7 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
             // The address is read in the same step that starts it and makes it the one Reconfigure
             // sees. Read any earlier, an address that arrived in between would be taken as already
             // given to a vault that was started without it, and never given to it.
-            foreach (var (key, value) in Settings(setup, _domain)) start.Environment[key] = value;
+            foreach (var (key, value) in Settings(setup, _choices)) start.Environment[key] = value;
             started = DateTimeOffset.UtcNow;
             try { process.Start(); }
             catch
@@ -316,6 +350,8 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
                     IsReady = true;
                     Unavailable = null;
                     _ready.TrySetResult();
+                    try { Answering?.Invoke(); }
+                    catch (Exception error) { logger.LogWarning(error, "Something waiting for the vault to answer failed"); }
                     return;
                 }
             }
