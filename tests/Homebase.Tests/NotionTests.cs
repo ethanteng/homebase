@@ -145,6 +145,33 @@ public sealed class NotionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_part_of_a_workspace_with_no_pages_in_it_still_arrives_and_links_reach_it()
+    {
+        const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";
+        const string tasks = "c86dcb5c74ae4e5399086dd0b8272e87";
+        // The pages in one part, inside the zip Notion sends; only a page's file and a table in
+        // another, added the way a Mac leaves it after opening that zip.
+        Add($"x_{export}.zip", ZipOf(($"{export}-Part-1.zip", ZipOf(
+            ($"{export}/Home {HomeId}.html", Page("Home",
+                $"<a href=\"Home%20{HomeId}/plans.pdf\">plans</a> <a href=\"Home%20{HomeId}/Tasks%20{tasks}.csv\">tasks</a>"))))));
+        Add($"{export}-Part-2.zip", ZipOf(
+            ($"{export}/Home {HomeId}/plans.pdf", Text("%PDF-1.7 plans")),
+            ($"{export}/Home {HomeId}/Tasks {tasks}.csv", Text("﻿Name\r\nWater plants\r\n")),
+            ("__MACOSX/._x", Text("resource fork"))));
+        var source = Notion();
+
+        Assert.Equal(["Home", "Home.html"], await Names(source, "/"));
+        var result = await _imports.ImportAsync(source, "/", CancellationToken.None);
+
+        Assert.Empty(result.Skipped);
+        Assert.Equal("%PDF-1.7 plans", Read("Notion/Home/plans.pdf"));
+        Assert.True(File.Exists(Local("Notion/Home/Tasks.csv")));
+        var home = Read("Notion/Home.html");
+        Assert.Contains("href=\"Home/plans.pdf\"", home);
+        Assert.Contains("href=\"Home/Tasks.csv\"", home);
+    }
+
+    [Fact]
     public async Task Pages_with_one_title_are_numbered_each_together_with_its_folder()
     {
         const string other = "2a889dba369b48709ec62508d5020d93";

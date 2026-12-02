@@ -72,7 +72,7 @@ public sealed partial class NotionExport : IExportLayout
             }
             // A zip that was only ever the parts inside it, which are read instead.
             if (zip.Items.Count == 0) continue;
-            if (!LooksLikeNotion(zip))
+            if (!LooksLikeNotion(zip) && !PartOfWorkspace(zip))
             {
                 notes[zip.FileName] = Elsewhere(zip);
                 continue;
@@ -304,17 +304,31 @@ public sealed partial class NotionExport : IExportLayout
         return top is null || Parse(top, file: false) is not null ? "" : top + "/";
     }
 
-    /// <summary>Whether a zip is one Notion made: there are pages in it, named the way Notion names them.</summary>
+    /// <summary>
+    /// Whether a zip is one Notion made: there are pages or databases' tables in it, named the way
+    /// Notion names them.
+    /// </summary>
     public static bool LooksLikeNotion(ExportZip zip) =>
-        zip.Items.Any(item => Parse(item.Path[(item.Path.LastIndexOf('/') + 1)..], file: true) is { Title.Length: > 0 } page
-                              && HasLinks(page.Ending));
+        zip.Items.Any(item => Parse(item.Path[(item.Path.LastIndexOf('/') + 1)..], file: true) is { Title.Length: > 0 });
+
+    /// <summary>
+    /// Whether a zip is one of the parts a whole workspace comes in: everything in it is inside
+    /// "Export-&lt;id&gt;/", as in every part. A part can hold only some pages' pictures and files, with
+    /// the pages themselves in another part, so it can't be told by having a page in it.
+    /// </summary>
+    private static bool PartOfWorkspace(ExportZip zip)
+    {
+        var items = zip.Items.Where(item => !Junk(item.Path)).ToArray();
+        return items.Length > 0 && items.All(item => item.Path.IndexOf('/') is var split and > 0
+                                                     && WorkspaceFolder().IsMatch(item.Path[..split]));
+    }
 
     /// <summary>
     /// Whether a zip came from Notion, for somebody who added it somewhere else: one of its pages, or
     /// the zip a whole workspace comes in, which holds "Export-…-Part-1.zip".
     /// </summary>
     public static bool IsFromNotion(ExportZip zip) =>
-        LooksLikeNotion(zip) || zip.Items.Any(item => WorkspacePart().IsMatch(item.Path));
+        LooksLikeNotion(zip) || PartOfWorkspace(zip) || zip.Items.Any(item => WorkspacePart().IsMatch(item.Path));
 
     /// <summary>What to say about a zip that isn't Notion's, pointing to where it goes when that can be told.</summary>
     private static string Elsewhere(ExportZip zip)
@@ -490,6 +504,10 @@ public sealed partial class NotionExport : IExportLayout
     /// <summary>A page's folder's name as Notion wrote it until late 2025. A teamspace's can end in a space.</summary>
     [GeneratedRegex(@"^(?<title>.+?) (?<id>[0-9a-f]{32}) *$")]
     private static partial Regex PageFolder();
+
+    /// <summary>The folder everything in a part of a whole workspace's export is inside.</summary>
+    [GeneratedRegex(@"^Export-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.IgnoreCase)]
+    private static partial Regex WorkspaceFolder();
 
     /// <summary>The zip inside the one a whole workspace is downloaded as.</summary>
     [GeneratedRegex(@"^Export-[0-9a-f-]{36}-Part-\d+\.zip$", RegexOptions.IgnoreCase)]

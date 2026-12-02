@@ -1002,7 +1002,9 @@ export is read and when the account's workspace is made, at the first request af
 single folder every file in a zip is inside, and that isn't a page's, is left out of where things
 land: `Export-<uuid>/`, or the one a zip gets when somebody opens Notion's and compresses it again.
 `index.html` at the top, Notion's own list of pages with unencoded links, isn't brought, nor is
-anything a Mac adds to a zip (`__MACOSX/`, `.DS_Store`).
+anything a Mac adds to a zip (`__MACOSX/`, `.DS_Store`). A zip is taken as Notion's when it has a
+titled page or table in it, or when everything in it is inside `Export-<uuid>/`: a part of a
+workspace can hold only some pages' files or tables, with the pages themselves in another part.
 
 **Names.** Pages and databases are `Title <32 hex>.html` or `.md`, databases' tables `.csv` and
 `_all.csv`; until late 2025 the folder beside a page that holds what's inside it was `Title <32
