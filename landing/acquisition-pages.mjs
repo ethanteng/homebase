@@ -405,7 +405,7 @@ ${indent(reserve("pricing"), 14)}
                 <li>Unlimited household members and devices</li>
                 <li>A private account and files for each person</li>
                 <li>Open files from anywhere</li>
-                <li>Imports from Dropbox, Google Drive, iCloud and Evernote</li>
+                <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
                 <li>Software updates</li>
                 <li>Runs on 1 Mac (macOS 12 or later)</li>
               </ul>

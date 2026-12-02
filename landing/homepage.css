@@ -68,6 +68,7 @@
 .imports-backup .section-heading { grid-column: 1 / -1; margin-bottom: 18px; text-align: center; }
 .homepage .imports-backup .section-heading h2 { margin-top: 0; }
 .import-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.import-grid > .import-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .import-card { padding: 22px; border: 1px solid #dfe7ef; border-radius: 16px; background: #fff; }
 .import-card h3 { display: flex; align-items: center; gap: 10px; font-size: 1.02rem; letter-spacing: -.02em; }
 .import-card .bill-mark { flex: none; width: 22px; height: 22px; background: #2f4058; }
@@ -167,6 +168,8 @@
   .works-label { flex-basis: 100%; }
   .works-logos { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .works-logos li { padding: 6px 8px; }
+  /* Five services in two columns: the last has the row to itself, rather than half of it. */
+  .works-logos li:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .import-grid { grid-template-columns: 1fr; }
   .imports-backup { gap: 14px; }
   .backup-card { padding: 22px; }
