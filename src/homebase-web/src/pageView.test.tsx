@@ -117,6 +117,23 @@ describe("a page in the viewer", () => {
     expect(within(viewer).getByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
 
+  it("can't be changed while it's saving, so nothing changed meanwhile is taken for saved", async () => {
+    let finish: (etag: string) => void = () => {};
+    const host = pages({ save: vi.fn(() => new Promise<string>((resolve) => (finish = resolve))) });
+    open(host);
+    const viewer = screen.getByRole("dialog");
+    await click(await within(viewer).findByRole("button", { name: "Edit" }));
+    const box = within(viewer).getByRole("checkbox", { name: "Done" });
+    await click(box);
+    await click(within(viewer).getByRole("button", { name: "Save" }));
+
+    expect(viewer.querySelector('[aria-label="Page"]')).toHaveAttribute("contenteditable", "false");
+    await click(box);
+    expect(box).toBeChecked();
+    await act(async () => finish('"two"'));
+    expect(await within(viewer).findByText("Saved.")).toBeInTheDocument();
+  });
+
   it("keeps what was typed when the page changed elsewhere meanwhile", async () => {
     const host = pages({ save: vi.fn(async () => Promise.reject(new StalePageError("This page changed since you opened it."))) });
     open(host);

@@ -122,7 +122,10 @@ class ItemView implements NodeView {
     box.setAttribute("aria-label", "Done");
     box.addEventListener("change", () => {
       const at = getPos();
-      if (at === undefined || !view.editable) return;
+      if (at === undefined || !view.editable) {
+        box.checked = this.node.attrs.checked as boolean;
+        return;
+      }
       view.dispatch(view.state.tr.setNodeMarkup(at, undefined, { ...this.node.attrs, checked: box.checked }));
     });
     this.box = box;
@@ -243,6 +246,8 @@ export function PageView({
   const [mode, setMode] = useState<"read" | "edit">("read");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  // While a save is on its way the page can't be changed, so nothing typed meanwhile is taken for saved.
+  const working = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [, setTick] = useState(0);
@@ -308,7 +313,7 @@ export function PageView({
     state.current = state.current.reconfigure({ plugins: editable ? editing : [] });
     const editor = new EditorView(mount.current, {
       state: state.current,
-      editable: () => editable,
+      editable: () => editable && !working.current,
       attributes: { class: "page-content", "aria-label": "Page", ...(editable ? { "aria-multiline": "true" } : {}) },
       nodeViews: {
         image: (node) => new PictureView(node, host, current),
@@ -406,29 +411,41 @@ export function PageView({
     setMode("read");
   };
 
+  /** Stops the page being changed while a save is on its way, and lets it be changed again after. */
+  const setWorking = (value: boolean) => {
+    working.current = value;
+    setBusy(value);
+    view.current?.setProps({});
+  };
+
   const save = async () => {
     if (!page || !host.save || !state.current) return;
-    const content = toXhtml(state.current.doc);
-    setBusy(true);
+    // What's sent, kept, so only what reached the server is ever taken for saved.
+    const submitted = state.current.doc;
+    setWorking(true);
     setMessage(null);
     try {
-      const etag = await host.save(current, content, page.data.etag);
-      saved.current = state.current.doc;
-      markDirty(false);
+      const etag = await host.save(current, toXhtml(submitted), page.data.etag);
+      saved.current = submitted;
+      const newer = !state.current.doc.eq(submitted);
+      markDirty(newer);
       setPage({ ...page, data: { ...page.data, etag, kind: "uncloud" }, simplified: [] });
-      setMode("read");
-      setMessage("Saved.");
+      if (newer) setMessage("Saved, apart from what changed while it was saving.");
+      else {
+        setMode("read");
+        setMessage("Saved.");
+      }
     } catch (error) {
       if (error instanceof StalePageError) setConflict(true);
       else setMessage(error instanceof Error ? error.message : "Couldn’t save this page.");
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   };
 
   const saveCopy = async () => {
     if (!host.saveCopy || !state.current) return;
-    setBusy(true);
+    setWorking(true);
     try {
       const copy = await host.saveCopy(current, toXhtml(state.current.doc));
       markDirty(false);
@@ -439,7 +456,7 @@ export function PageView({
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Couldn’t save a copy.");
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   };
 

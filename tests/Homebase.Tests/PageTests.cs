@@ -199,6 +199,24 @@ public sealed class PageTests : IDisposable
     }
 
     [Fact]
+    public async Task A_drive_gone_while_a_page_is_open_lets_saving_go_ahead_once_it_is_back()
+    {
+        Write("Soup.html", Note());
+        var opened = await _library.ReadPageAsync("Soup.html", CancellationToken.None);
+        var away = _root + "-away";
+        Directory.Move(_root, away);
+        Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() =>
+            _library.SavePageAsync("Soup.html", Edit, opened.Tag, CancellationToken.None))).Code);
+        Assert.Equal("unavailable", (await Assert.ThrowsAsync<LibraryException>(() =>
+            _library.SavePageCopyAsync("Soup.html", Edit, CancellationToken.None))).Code);
+        Directory.Move(away, _root);
+
+        // Neither held on to its turn, so this goes ahead rather than waiting for ever.
+        await _library.SavePageAsync("Soup.html", Edit, opened.Tag, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Contains("<title>Leek soup</title>", File.ReadAllText(Local("Soup.html")));
+    }
+
+    [Fact]
     public async Task Only_pages_Uncloud_brought_in_or_saved_can_be_changed()
     {
         Write("Saved from the web.html", "<html><head><title>A recipe</title></head><body><p>Soup</p></body></html>");
