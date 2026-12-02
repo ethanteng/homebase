@@ -20,10 +20,8 @@
 /* One section per service; the card swaps sides each time. */
 .move-service { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 6vw, 80px); align-items: center; padding-block: clamp(48px, 6vw, 80px); border-top: 1px solid #e1e8ef; scroll-margin-top: 16px; }
 .move-service:nth-of-type(odd) .move-card { order: -1; }
-.move-copy .eyebrow { display: flex; align-items: center; gap: 8px; }
-.move-copy .eyebrow .bill-mark { width: 18px; height: 18px; background: #566a87; }
-.move-copy h2, .move-other h2 { margin-top: 14px; font-size: clamp(1.9rem, 3vw, 2.6rem); line-height: 1.1; letter-spacing: -.05em; text-wrap: balance; }
-.move-copy p:not(.eyebrow), .move-other p { max-width: 520px; margin-top: 16px; color: #5c6a80; font-size: 1rem; line-height: 1.7; text-wrap: pretty; }
+.move-copy h2, .move-other h2 { font-size: clamp(1.9rem, 3vw, 2.6rem); line-height: 1.1; letter-spacing: -.05em; text-wrap: balance; }
+.move-copy p, .move-other p { max-width: 520px; margin-top: 16px; color: #5c6a80; font-size: 1rem; line-height: 1.7; text-wrap: pretty; }
 .move-link { display: inline-block; margin-top: 18px; color: var(--blue-strong); font-size: .92rem; font-weight: 650; }
 .move-link:hover { text-decoration: underline; text-underline-offset: 4px; }
 .move-card { padding: 26px; border: 1px solid #dce7f1; border-radius: 20px; background: #fff; box-shadow: 0 16px 45px #29486c0d; }

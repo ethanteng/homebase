@@ -1,190 +1,82 @@
-/* Layout for the homepage; other landing pages keep their shared styles. */
-.homepage { background: #f5f9fc; }
-.homepage .page { max-width: 1400px; }
-.homepage .site-header { min-height: 94px; }
-.homepage .eyebrow { font-size: .69rem; letter-spacing: .18em; }
+/* The homepage. It answers three questions in its first screen: what Uncloud is (files and
+   passwords on your own Mac), why switch (no monthly fees, nobody else holds your data) and what it
+   costs ($99 once). Then what a household stops paying, what's kept where, setup with the video, and
+   the price. Detail lives on /switch, /help and /faq. The hero, setup, price and close are shared
+   with the comparison pages, in styles.css. */
 
-/* Hero: the headline and the offer, then two panels of equal weight, what you stop paying and
-   where everything is kept. Wide, the offer sits beside the headline. */
-.homepage .hero { display: grid; gap: 28px; padding-top: 48px; }
-.homepage .hero-copy { width: 100%; max-width: 780px; margin: 0; text-align: left; }
-.homepage h1 { margin-top: 0; font-size: clamp(2.9rem, 5.6vw, 4.6rem); letter-spacing: -.065em; line-height: 1; }
-.homepage h1 span { display: inline; color: var(--blue-strong); }
-.homepage .hero-description { margin: 22px 0 0; }
-.homepage .hero-description strong { font-size: clamp(1.15rem, 1.8vw, 1.35rem); line-height: 1.45; font-weight: 650; }
-.homepage .hero-description > span { display: block; margin-top: 8px; color: #5c6a80; font-size: .98rem; line-height: 1.6; }
-.hero-benefits { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 18px 0 0; list-style: none; color: #3b4a5e; font-size: .85rem; line-height: 1.5; }
-.hero-benefits li { white-space: nowrap; }
-.hero-benefits li > span { margin-right: 5px; color: var(--blue-strong); font-weight: 700; }
-.hero-conversion { max-width: 420px; }
-.hero-value-number { display: flex; align-items: center; gap: 10px; }
-.hero-value-number strong { color: var(--blue-strong); font-size: clamp(2.9rem, 4.2vw, 3.75rem); letter-spacing: -.065em; line-height: 1.05; font-weight: 800; }
-.hero-value-number > span { display: grid; gap: 4px; font-size: .9rem; font-weight: 650; line-height: 1.3; white-space: nowrap; }
-.hero-value-number small { color: #52637b; font-size: .76rem; font-weight: 400; }
-.hero-signup { margin-top: 18px; }
+/* The hero's picture: each person's device, joined to the Mac at home. */
+.household { flex: 1 1 420px; min-width: 0; margin: 0; padding: 28px; border: 1px solid var(--line); border-radius: 28px; background: #fff; box-shadow: var(--shadow); }
+.household-label { color: var(--quiet); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
+.household-devices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.household-devices li { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 8px; border: 1px solid var(--soft-line); border-radius: 16px; background: var(--wash); text-align: center; }
+.household-devices strong { margin-top: 4px; font-size: .94rem; }
+.household-devices small { color: var(--quiet); font-size: .75rem; }
+.device-icon { display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #fff; color: var(--accent); }
+.household svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.household-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; height: 36px; }
+.household-links span { justify-self: center; border-left: 2px dashed #b9c6d6; }
+.household-mac { display: grid; gap: 16px; padding: 22px; border-radius: 20px; background: var(--ink); color: #fff; }
+.household-mac-title { display: flex; align-items: center; gap: 12px; }
+.household-mac-title img { border-radius: 10px; }
+.household-mac-title p { display: grid; gap: 2px; }
+.household-mac-title strong { font-size: 1.1rem; }
+.household-mac-title span { color: #b8c3d6; font-size: .875rem; }
+.household-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.household-tiles p { display: grid; gap: 6px; padding: 14px; border-radius: 14px; background: rgba(255, 255, 255, .08); }
+.household-tiles svg { color: #8fb8ff; }
+.household-tiles strong { font-size: .94rem; }
+.household-tiles span { color: #b8c3d6; font-size: .8rem; }
 
-.hero-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 8px; }
-.hero-panel { min-width: 0; padding: 24px 26px; border: 1px solid #dce6f0; border-radius: 20px; background: #fff; box-shadow: 0 14px 40px #29486c0d; scroll-margin-top: 24px; }
-.hero-panel h2 { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; letter-spacing: -.025em; line-height: 1.3; }
-.panel-icon { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: #e6effc; color: var(--blue-strong); font-size: .9rem; font-weight: 800; }
-.cost-panel .panel-icon { background: #e6f5ef; color: #0d7a5a; }
-
-.cost-panel .subscription-prices { margin-top: 6px; }
-.cost-panel .subscription-prices caption { padding: 4px 0 6px; color: var(--muted); font-size: .78rem; font-weight: 500; }
-.cost-panel .subscription-prices th, .cost-panel .subscription-prices td { padding: 9px 0; font-size: .93rem; }
-.cost-panel .subscription-prices tbody th { font-weight: 650; }
-.cost-panel .subscription-prices a { text-decoration-color: #d3deeb; }
-.cost-panel .subscription-prices small { display: inline; margin: 0 0 0 4px; }
-.cost-panel .bill-mark { display: inline-block; width: 18px; height: 18px; margin-right: 10px; background: #475a76; vertical-align: -3px; }
+/* What a household stops paying: two bars, the plans behind them a click away. */
+.savings-band { display: flex; flex-wrap: wrap; align-items: center; gap: 32px 64px; padding: clamp(24px, 4vw, 44px); border: 1px solid var(--line); border-radius: 28px; background: #fff; scroll-margin-top: 24px; }
+.savings-intro { flex: 1 1 280px; min-width: 0; display: grid; gap: 12px; }
+.savings-intro h2, .kept-heading h2 { font-size: clamp(1.9rem, 3.4vw, 2.8rem); line-height: 1.08; letter-spacing: -.04em; font-weight: 800; }
+.savings-intro p, .kept-heading p { color: var(--body); font-size: 1.06rem; line-height: 1.55; }
+.savings-bars { flex: 2 1 520px; min-width: 0; display: grid; gap: 22px; }
+.bar-row { display: grid; gap: 10px; }
+.bar-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: .94rem; font-weight: 600; }
+.bar-label strong { font-weight: 750; font-variant-numeric: tabular-nums; }
+.bar-ours-price { color: var(--accent-ink); }
+.bar { display: block; height: 22px; border-radius: 6px; }
+.bar-theirs { background: #c5cfdb; }
+/* $99 against $695.28: 14.2% of the bar. */
+.bar-ours { width: 14.2%; min-width: 32px; background: var(--accent); }
+.bar-logos { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin: 0; padding: 0; list-style: none; }
+.bar-logos .bill-mark, .feature-imports .bill-mark { display: block; width: 20px; height: 20px; background: #475a76; }
 .bill-key { --mark: url('./icons/key.svg'); }
-.cost-panel tfoot th, .cost-panel tfoot td { padding-top: 12px; font-size: 1.1rem; }
-.cost-panel .cost-total td { color: #6b7280; text-decoration: line-through; text-decoration-color: #c2410c; text-decoration-thickness: 2px; }
-.cost-panel .cost-ours th, .cost-panel .cost-ours td { padding-top: 4px; color: #0d7a5a; }
+.savings-details summary { width: fit-content; color: var(--accent-ink); font-size: .875rem; font-weight: 650; cursor: pointer; }
+.savings-details summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.savings-details .subscription-prices { margin-top: 12px; }
+.savings-details .subscription-prices caption { padding: 4px 0 6px; color: var(--quiet); font-size: .78rem; font-weight: 500; }
+.savings-details .subscription-prices th, .savings-details .subscription-prices td { padding: 8px 0; font-size: .9rem; }
+.savings-details .subscription-prices small { display: inline; margin: 0 0 0 4px; }
+.savings-details .cost-ours th, .savings-details .cost-ours td { color: var(--accent-ink); }
 
-.kept-list { margin: 10px 0 0; }
-.kept-list div { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--soft-line); font-size: .93rem; line-height: 1.5; }
-.kept-list dt { font-weight: 650; }
-.kept-list dt small { color: var(--muted); font-size: .78rem; font-weight: 500; }
-.kept-list dd { margin: 0; color: #4c5970; }
-.kept-list dd strong { color: var(--ink); font-weight: 650; }
-.kept-note { margin-top: 14px; color: var(--muted); font-size: .8rem; line-height: 1.5; }
+/* Everything stays on your Mac: files, passwords and the backup add-on. */
+.kept { display: grid; gap: 40px; padding-top: clamp(64px, 9vw, 112px); scroll-margin-top: 24px; }
+.kept-heading { display: grid; gap: 14px; max-width: 720px; }
+.feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+.feature-card { display: flex; flex-direction: column; gap: 14px; padding: 28px; border: 1px solid var(--line); border-radius: 24px; background: #fff; scroll-margin-top: 24px; }
+.feature-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.feature-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--accent-soft); color: var(--accent-ink); }
+.feature-icon svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.feature-badge { padding: 5px 10px; border: 1px solid #e3e8ee; border-radius: 999px; background: var(--wash); color: var(--body); font-size: .75rem; font-weight: 650; }
+.feature-card h3 { font-size: 1.375rem; letter-spacing: -.015em; }
+.feature-card > p { color: var(--body); line-height: 1.55; }
+.feature-more { display: grid; gap: 12px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--soft-line); color: var(--quiet); font-size: .82rem; line-height: 1.5; }
+.feature-more strong { font-weight: 650; }
+.feature-more a { width: fit-content; color: var(--accent-ink); font-size: .94rem; font-weight: 650; }
+.feature-more a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.feature-imports { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.feature-imports span { font-weight: 650; }
+.feature-imports .bill-mark { width: 18px; height: 18px; }
 
-/* The strip under the hero: Mac only, the import sources, and the backup add-on. */
-.works-with { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px 28px; margin-top: 36px; padding: 12px 22px; border: 1px solid #dce7f1; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px #29486c0a; font-size: .82rem; }
-.works-with p { display: flex; align-items: center; gap: 8px; }
-.works-with strong { font-weight: 700; white-space: nowrap; }
-.works-mac .platform-mark { width: 17px; height: 17px; background: var(--ink); }
-.works-sub { color: #6a778b; white-space: nowrap; }
-.works-imports { display: flex; align-items: center; justify-content: center; gap: 12px; padding-inline: 26px; border-inline: 1px solid #e4eaf0; }
-.works-label { color: #687386; font-size: .64rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
-.works-logos { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.works-logos li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border: 1px solid #e1e9f1; border-radius: 8px; background: #f8fbfd; font-weight: 650; white-space: nowrap; }
-.works-logos .bill-mark { width: 16px; height: 16px; background: #475a76; }
-.works-backup { display: inline-flex; align-items: center; gap: 8px; }
-.works-backup-icon { flex: none; color: var(--ink); }
-.works-backup:hover strong { text-decoration: underline; text-underline-offset: 3px; }
-.works-addon { padding: 2px 7px; border-radius: 5px; background: #eaf2fa; color: var(--blue-strong); font-size: .6rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
-
-/* Passwords: three cards, then the breaches at password companies, with their sources. */
-.passwords { padding-top: clamp(76px, 9vw, 128px); scroll-margin-top: 24px; }
-.passwords .section-heading { text-align: center; }
-.homepage .passwords .section-heading h2 { margin-top: 0; }
-.password-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 36px; }
-.breaches { margin-top: 14px; padding: 22px 24px; border-radius: 16px; background: #eaf1f8; }
-.breaches h3 { color: #52637b; font-size: .68rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
-.breaches > p { margin-top: 8px; font-size: .98rem; font-weight: 650; line-height: 1.5; }
-.breaches ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 24px; margin: 16px 0 0; padding: 0; list-style: none; }
-.breaches li { color: #4c5970; font-size: .86rem; line-height: 1.55; }
-.breaches time { display: block; margin-bottom: 2px; color: var(--blue-strong); font-size: .76rem; font-weight: 700; }
-.breaches li strong { color: var(--ink); }
-.breaches a, .passwords-details a { color: var(--blue-strong); text-decoration: underline; text-decoration-color: #b7cce6; text-underline-offset: 3px; }
-.passwords-details { margin-top: 20px; color: #52637b; font-size: .88rem; line-height: 1.9; text-align: center; }
-.passwords-details a + a { margin-left: 18px; }
-
-/* Imports and backup */
-.imports-backup { display: grid; grid-template-columns: 1.35fr 1fr; gap: 22px; padding-top: clamp(76px, 9vw, 128px); scroll-margin-top: 24px; }
-.imports-backup .section-heading { grid-column: 1 / -1; margin-bottom: 18px; text-align: center; }
-.homepage .imports-backup .section-heading h2 { margin-top: 0; }
-.import-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.import-grid > .import-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.import-card { padding: 22px; border: 1px solid #dfe7ef; border-radius: 16px; background: #fff; }
-.import-card h3 { display: flex; align-items: center; gap: 10px; font-size: 1.02rem; letter-spacing: -.02em; }
-.import-card .bill-mark { flex: none; width: 22px; height: 22px; background: #2f4058; }
-.import-card p { margin-top: 10px; color: #5c6a80; font-size: .86rem; line-height: 1.55; }
-.import-how { display: inline-block; margin-top: 12px; padding: 3px 8px; border-radius: 5px; background: #eef4fa; color: #3d5a7c; font-size: .7rem; font-weight: 700; }
-.backup-card { display: flex; flex-direction: column; padding: 28px; border: 1px solid #cfdfef; border-radius: 16px; background: linear-gradient(160deg, #eaf3fe, #fff 75%); }
-.backup-badge { align-self: flex-start; padding: 3px 9px; border-radius: 6px; background: var(--ink); color: #fff; font-size: .64rem; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
-.backup-card h3 { margin-top: 16px; font-size: 1.45rem; letter-spacing: -.04em; line-height: 1.2; }
-.backup-card > p { margin-top: 10px; color: #5c6a80; font-size: .9rem; line-height: 1.6; }
-.backup-card ul { display: grid; gap: 12px; margin: 20px 0 0; padding: 0; list-style: none; }
-.backup-card li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; font-size: .88rem; line-height: 1.45; }
-.backup-card li span { color: var(--blue-strong); font-weight: 800; }
-.backup-card > a, .imports-details a { color: var(--blue-strong); font-size: .88rem; font-weight: 650; }
-.backup-card > a { margin-top: auto; padding-top: 20px; }
-.backup-card > a:hover, .imports-details a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.imports-details { grid-column: 1 / -1; margin-top: 6px; text-align: center; }
-
-.homepage .video { padding: clamp(76px, 9vw, 128px) 0 0; }
-.homepage .setup { padding: clamp(76px, 9vw, 128px) 0 0; }
-.homepage .section-heading h2, .signup-close h2 { margin-top: 17px; font-size: clamp(2.2rem, 3.6vw, 3.25rem); line-height: 1.09; letter-spacing: -.055em; text-wrap: balance; }
-.homepage .section-heading h2 span, .signup-close h2 span { color: var(--blue-strong); }
-.section-intro { margin-top: 20px; color: #5c6a80; font-size: 1rem; line-height: 1.7; }
-.platforms { display: flex; justify-content: center; align-items: center; gap: 23px; list-style: none; margin: 24px 0 0; padding: 0; }
-.platforms li { display: flex; align-items: center; gap: 8px; color: #59677b; font-size: .8rem; font-weight: 600; }
-.platforms .platform-mark { width: 17px; height: 17px; background: #59677b; }
-.homepage .setup-steps { gap: 0; margin-top: 42px; background: #fff; border: 1px solid #dfe7ef; border-radius: 20px; }
-.homepage .setup-steps li { padding: 32px; border: 0; border-radius: 0; background: none; }
-.homepage .setup-steps li + li { border-left: 1px solid #e4eaf0; }
-.homepage .step-number { width: 34px; height: 34px; margin-bottom: 25px; background: var(--accent); border: 0; color: white; font-size: .85rem; }
-.homepage .setup-steps h3 { font-size: 1.15rem; }
-.homepage .setup-steps p { color: #5c6a80; font-size: .9rem; }
-.homepage .pricing { padding: clamp(76px, 9vw, 128px) 0 0; }
-.homepage .pricing-card { max-width: none; box-shadow: none; }
-.signup-close { max-width: 780px; padding: clamp(76px, 9vw, 120px) 0; margin: 0 auto; }
-.signup-close .reserve-offer { margin-top: 30px; }
 .peerlist-badge { display: flex; justify-content: center; padding-bottom: 40px; }
 .peerlist-badge img { display: block; width: auto; height: 72px; }
 
-@media (min-width: 1100px) {
-  .homepage .hero { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); column-gap: 64px; align-items: end; padding-block: 64px 0; }
-  .homepage .hero-conversion { justify-self: end; width: 100%; }
-  .hero-panels { grid-column: 1 / -1; }
-}
-@media (max-width: 1080px) {
-  /* The Mac and backup items share the strip's first row, the imports go under them. */
-  .works-with { grid-template-columns: auto auto; justify-content: space-between; }
-  .works-imports { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; padding: 10px 0 0; border-inline: 0; border-top: 1px solid #e4eaf0; }
-  .imports-backup { grid-template-columns: 1fr; }
-}
-@media (max-width: 860px) {
-  .hero-panels, .password-grid, .breaches ol { grid-template-columns: 1fr; }
-}
-@media (max-width: 760px) {
-  .homepage .hero { padding-top: 30px; }
-  .homepage .site-header { min-height: 78px; }
-  .homepage .setup-steps { grid-template-columns: 1fr; }
-  .homepage .setup-steps li { padding: 26px; }
-  .homepage .setup-steps li + li { border-left: 0; border-top: 1px solid #e4eaf0; }
-  .homepage .step-number { margin-bottom: 16px; }
-}
+/* Phones: the picture of the household goes, since the section after next says the same. */
 @media (max-width: 620px) {
-  .works-with { gap: 10px 12px; margin-top: 28px; padding: 12px 14px; border-radius: 12px; font-size: .78rem; }
-  .works-sub { display: none; }
-  .works-imports { flex-wrap: wrap; gap: 8px; padding-top: 10px; }
-  .works-label { flex-basis: 100%; }
-  .works-logos { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
-  .works-logos li { padding: 6px 8px; }
-  /* Five services in two columns: the last has the row to itself, rather than half of it. */
-  .works-logos li:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .import-grid { grid-template-columns: 1fr; }
-  .imports-backup { gap: 14px; }
-  .backup-card { padding: 22px; }
-  .homepage h1 { font-size: clamp(2.5rem, 9.6vw, 3.4rem); }
-  .homepage .hero-description { margin-top: 16px; }
-  .homepage .hero-description strong { font-size: 1.1rem; line-height: 1.5; }
-  /* On a phone the hero is the headline, its two sentences, then the offer; the panels follow.
-     The benefit list sat between them and outshone the price; setup time and access anywhere are
-     covered below. The header's button only repeated the one a few lines down. */
-  .hero-benefits, .homepage .header-cta { display: none; }
-  .homepage .faq-link { display: inline; }
-  .hero-conversion { max-width: none; padding: 20px 16px 14px; border: 1px solid #d3e2f2; border-radius: 16px; background: #fff; box-shadow: 0 14px 36px #29486c14; }
-  .hero-value-number { justify-content: center; gap: 12px; }
-  .hero-value-number strong { font-size: 3.6rem; }
-  .hero-value-number > span { font-size: .9rem; }
-  .hero-value-number small { font-size: .8rem; }
-  .hero-signup { margin-top: 14px; text-align: center; }
-  .hero-panel { padding: 20px 16px; border-radius: 16px; }
-  .kept-list div { grid-template-columns: 1fr; gap: 2px; }
-  .breaches { padding: 20px 16px; }
-  .passwords-details br ~ a { display: block; width: fit-content; margin: 6px auto 0; }
-  .homepage .section-heading h2, .signup-close h2 { font-size: 2.15rem; }
-  .section-intro { font-size: .94rem; }
-  .homepage .setup .section-heading { text-align: center; }
-  .homepage .setup-steps { margin-top: 30px; }
-  .homepage .pricing .section-heading { text-align: center; }
-  .signup-close { padding-inline: 5px; }
-}
-@media (max-width: 360px) {
-  .homepage h1 { font-size: 2.3rem; }
-  .hero-value-number strong { font-size: 3.2rem; }
+  .household { display: none; }
+  .savings-band { padding: 22px 20px; border-radius: 22px; gap: 20px; }
+  .feature-card { padding: 24px 20px; }
 }
