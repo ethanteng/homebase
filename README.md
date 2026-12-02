@@ -65,8 +65,8 @@ plugged into it.
 - Sync folders on your own computers with your space.
 - Get back a file deleted on a synced laptop for 30 days afterwards.
 - Add and manage everyone in the household from one screen.
-- Keep the household's passwords on the host, in Bitwarden's free apps, and move them over from
-  LastPass. See [Keep your passwords](#keep-your-passwords).
+- Keep the household's passwords on the host, in Bitwarden's free apps, and bring them over from
+  the password manager or browser you use now. See [Keep your passwords](#keep-your-passwords).
 - Back everyone's files up offsite every night, encrypted, and restore from any night's backup
   (a trial, for now, that needs an invite code).
 
@@ -550,9 +550,11 @@ in the web vault, **Settings → Emergency access**, add somebody you trust who 
 with **Takeover** access and a wait. If you forget it, they ask for access, and once the wait is
 over they can set a new master password for you.
 
-**From LastPass:** in the web vault, **Tools → Import data**, and choose LastPass (or 1Password,
-Chrome and others). Attachments don't come across, and shared folders arrive as ordinary folders.
-An exported CSV file is every password in plain text: delete it once it's in.
+**Import your passwords:** export them from the password manager or browser you use now, then in
+the web vault, **Tools → Import data**, choose where they came from, and bring the file in. Bitwarden
+reads the exports of most password managers and browsers. Attachments usually stay behind, and
+shared folders arrive as ordinary folders. An export file holds every password in plain text: delete
+it once the import is done.
 
 **Shared logins**, like the Wi-Fi, go in a Bitwarden organization, which only administrators can
 make. An administrator's **Passwords** page walks through it, and says who's waiting to be

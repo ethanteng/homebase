@@ -3222,6 +3222,13 @@ tbody tr.drop-target,
   font-size: 14px;
 }
 .person-passwords .row-actions {
+  justify-content: flex-start;
+  /* The buttons' own padding would set their words in from the address and how it stands above
+     them. Pulled back by it, the words line up with the rest of the column, and a hover still has
+     room around them. */
+  margin-left: -10px;
+}
+.person-passwords span + .row-actions {
   margin-top: 4px;
 }
 

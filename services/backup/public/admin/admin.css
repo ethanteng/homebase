@@ -162,5 +162,8 @@ td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--soft-line); }
 #install-codes tr.revoked .listed-code { text-decoration: line-through; color: var(--muted); }
 .revoked-note { color: var(--danger); font-weight: 600; }
 .row-actions { white-space: nowrap; }
-.row-actions .link { display: block; margin: 6px auto 0; }
+/* Copy with Revoke centred under it. Flex goes on a box inside the cell, not the cell: a td that's
+   display:flex stops being a table cell. */
+.code-actions { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; }
+.code-actions button { margin: 0; }
 button.link.danger { color: var(--danger); }

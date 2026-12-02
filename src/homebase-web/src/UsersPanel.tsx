@@ -528,9 +528,18 @@ function PersonPasswords({
   const vault = user.vault;
   if (!vault)
     return (
-      <button className="row-action" disabled={busy} onClick={onTurnOn} aria-label={`Turn on Passwords for ${user.displayName}`}>
-        Turn on
-      </button>
+      <div className="person-passwords">
+        <div className="row-actions">
+          <button
+            className="row-action"
+            disabled={busy}
+            onClick={onTurnOn}
+            aria-label={`Turn on Passwords for ${user.displayName}`}
+          >
+            Turn on
+          </button>
+        </div>
+      </div>
     );
   const stands = vault.off
     ? "Off · vault kept"
