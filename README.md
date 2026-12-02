@@ -59,6 +59,7 @@ plugged into it.
 - Add your photos and files from iCloud and Google, from a download of your account. Photos are
   sorted into a folder for each year.
 - Add notebooks exported from Evernote. Each note becomes a page you can open in a web browser.
+- Add pages exported from Notion, a whole workspace at once, with their folders and links.
 - Share files and folders with anyone by link, to look at or to download as well, and turn a link
   off whenever you like. Nobody needs an account to open one.
 - See how much room is left on the host at a glance, on every page.
@@ -83,10 +84,11 @@ plugged into it.
   add from.
 - **Offsite backup is a trial.** Joining needs an invite code. Otherwise Uncloud keeps one copy of
   everything. [Set up a backup](#keeping-your-files-safe).
-- **No Google Drive, iCloud or Evernote sign-in.** For Google Drive and iCloud, download your account
-  and add it (see [Photos and files from iCloud and Google](#photos-and-files-from-icloud-and-google)),
+- **No Google Drive, iCloud, Evernote or Notion sign-in.** For Google Drive and iCloud, download your
+  account and add it (see [Photos and files from iCloud and Google](#photos-and-files-from-icloud-and-google)),
   or use the folder their app keeps on the host. For Evernote, export your notebooks: see
-  [Notes from Evernote](#notes-from-evernote).
+  [Notes from Evernote](#notes-from-evernote). For Notion, export your pages: see
+  [Pages from Notion](#pages-from-notion).
 - Syncing a Windows or Linux computer needs a free app called Syncthing, set up by hand.
 - Windows can't be the host yet, though Windows computers can use Uncloud in a browser.
 
@@ -378,6 +380,7 @@ On **My files**, click **Add files** and choose where they are:
   [Photos and files from iCloud and Google](#photos-and-files-from-icloud-and-google).
 - **Evernote**, for notebooks you've exported from Evernote. See
   [Notes from Evernote](#notes-from-evernote).
+- **Notion**, for pages you've exported from Notion. See [Pages from Notion](#pages-from-notion).
 
 **Sign Uncloud out of Dropbox** at the bottom of the Dropbox list ends the connection whenever you
 like. Files you already added stay where they are; only Uncloud's way back into Dropbox goes.
@@ -472,6 +475,45 @@ Good to know:
 - If a note couldn't be fully read, its page says so.
 - A page shows its pictures when you open it on a computer that syncs with Uncloud. A page you
   download on its own from the browser doesn't include them.
+
+#### Pages from Notion
+
+Uncloud can't sign in to Notion, but it can add pages you export from Notion, up to a whole
+workspace.
+
+1. Open Notion on a computer. Go to **Settings**, then **General**, and choose **Export all workspace
+   content**. For one page and the pages inside it, choose **•••** at the top of the page, then
+   **Export**.
+2. Choose **HTML**, keep **Include subpages** on, then choose **Export**.
+3. A whole workspace can take a while. Notion emails you a link when it's ready.
+4. In Uncloud, click **Add files**, then **Notion**, and add the zip file. Don't open it first.
+
+Everything goes into a folder called **Notion** in **My files**:
+
+- Each page is a file you can open in a web browser, in the folders it had in Notion. A page's
+  pictures and attachments, and the pages inside it, go in a folder next to it with the same name.
+- Names read the way they did in Notion, without the string of letters and numbers Notion adds to
+  each one. Pages with the same name side by side are numbered, each with its own folder.
+- Links between pages still work, and so do links to a page on Notion's website when that page was
+  in the export.
+- A database becomes a page with its table, or with **Markdown & CSV** a spreadsheet you can open in
+  Numbers or Excel, and a folder with a page for each row.
+
+Good to know:
+
+- **Add files** → **Notion** shows how many pages are in each folder. Compare these with Notion before
+  you cancel it.
+- If **Export all workspace content** isn't there, export your pages one at a time instead. Most
+  people can export any page they can open.
+- If your Mac opened the zip file for you, add the zip file that was inside it. If there wasn't one,
+  right-click the folder it made, choose **Compress**, and add that.
+- Export when you've stopped using Notion. Adding a newer export later brings only new pages, not
+  changes to pages already added, even ones you've moved or renamed in Notion since.
+- **Markdown & CSV** works too, and suits moving to another notes app. HTML looks more like Notion and
+  keeps comments.
+- The zip file is kept, and a whole workspace's is unpacked once more out of sight, so you need room
+  for the pages and for the zip two or three times over. Delete the zip once everything is in, and
+  the unpacked copy goes with it.
 
 **What you add is yours alone.** A folder on this computer that you add can only be added from by
 you. To let everyone in the house add from it too — a folder of family photos, say — open it in

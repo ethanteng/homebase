@@ -6,6 +6,7 @@ using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Backup;
+using Homebase.Core.Providers;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Homebase.Tests;
@@ -66,11 +67,14 @@ public sealed class BackupTests : IDisposable
         // The Bin is kept: something deleted last week is exactly what a backup is for.
         Directory.CreateDirectory(Path.Combine(alice, ".homebase", "bin", "deletion"));
         File.WriteAllText(Path.Combine(alice, ".homebase", "bin", "deletion", "old.txt"), "deleted yesterday");
-        // Not these: one is rebuilt from the files, the other is still arriving.
+        // Not these: one is rebuilt from the files, one is still arriving, and one is made again
+        // from the zip it was unpacked from.
         File.WriteAllText(Path.Combine(alice, ".homebase", "index.db"), "rebuilt from the files");
         File.WriteAllText(Path.Combine(alice, ".homebase", "index.db-wal"), "and its journal");
         Directory.CreateDirectory(Path.Combine(alice, ".homebase", "uploads", "upload"));
         File.WriteAllText(Path.Combine(alice, ".homebase", "uploads", "upload", "half.bin"), "arriving");
+        Directory.CreateDirectory(Path.Combine(alice, ".homebase", ExportSource.UnpackedDirectory, "notion"));
+        File.WriteAllText(Path.Combine(alice, ".homebase", ExportSource.UnpackedDirectory, "notion", "part.zip"), "unpacked");
 
         var status = await backups.RunAsync(CancellationToken.None);
 
@@ -91,6 +95,7 @@ public sealed class BackupTests : IDisposable
         Assert.False(File.Exists(Back(Path.Combine(alice, ".homebase", "index.db"))));
         Assert.False(File.Exists(Back(Path.Combine(alice, ".homebase", "index.db-wal"))));
         Assert.False(Directory.Exists(Back(Path.Combine(alice, ".homebase", "uploads"))));
+        Assert.False(Directory.Exists(Back(Path.Combine(alice, ".homebase", ExportSource.UnpackedDirectory))));
         // What a new host needs to be this one again.
         var host = Back(Path.Combine(Config, "backup", "host"));
         Assert.Equal(File.ReadAllBytes(Path.Combine(Config, "host.key")), File.ReadAllBytes(Path.Combine(host, "host.key")));

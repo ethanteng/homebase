@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Accounts;
+using Homebase.Core.Providers;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Homebase.Tests;
@@ -162,6 +163,20 @@ public sealed class PhotoPreviewTests : IDisposable
         File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(root, ".homebase", PhotoPreviews.FolderName)).FullName, "a.jpg"), new byte[500]);
         File.WriteAllBytes(Path.Combine(root, ".homebase", "index.db"), new byte[20]);
         Assert.Equal(1020, new UsageService().UsedBytes(root));
+    }
+
+    [Fact]
+    public void A_zip_unpacked_from_an_export_counts_against_the_host_but_not_as_the_account_s_own()
+    {
+        var users = Directory.CreateDirectory(Path.Combine(_temporary, "users")).FullName;
+        var root = Directory.CreateDirectory(Path.Combine(users, "someone")).FullName;
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Notion")).FullName, "workspace.zip"), new byte[1000]);
+        var unpacked = Directory.CreateDirectory(Path.Combine(root, ".homebase", ExportSource.UnpackedDirectory, "notion")).FullName;
+        File.WriteAllBytes(Path.Combine(unpacked, "part.zip"), new byte[990]);
+
+        // The sidebar says what's in My files; the drive, and so the allotment, holds both.
+        Assert.Equal(1000, new UsageService().UsedBytes(root));
+        Assert.Equal(1990, UsageService.Walk(users));
     }
 
     [Fact]

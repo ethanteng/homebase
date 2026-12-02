@@ -98,7 +98,9 @@ public sealed partial class AppleExport : IExportLayout
             {
                 notes[zip.FileName] = zip.Items.Any(item => item.Path.StartsWith("Takeout/", StringComparison.Ordinal))
                     ? "This is from Google. Add it under Google instead."
-                    : "This isn’t a zip file from Apple.";
+                    : NotionExport.IsFromNotion(zip)
+                        ? "This is from Notion. Add it under Notion instead."
+                        : "This isn’t a zip file from Apple.";
                 continue;
             }
             foreach (var item in zip.Items)

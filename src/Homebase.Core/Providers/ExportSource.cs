@@ -17,7 +17,29 @@ public sealed record ExportZip(string File, string FileName, IReadOnlyList<ZipIt
 /// When it was taken or last changed, for the file to carry once it's home, or null when nothing in
 /// the export says.
 /// </param>
-public sealed record ExportFile(string Key, string Folder, string Name, ExportZip Zip, ZipItem Item, DateTimeOffset? Date);
+public sealed record ExportFile(string Key, string Folder, string Name, ExportZip Zip, ZipItem Item, DateTimeOffset? Date)
+{
+    /// <summary>
+    /// How it's made over on its way home, for a page whose links name other files by where they
+    /// were in the export rather than where they land; null when it arrives exactly as it is.
+    /// </summary>
+    public ExportRewrite? Rewrite { get; init; }
+}
+
+/// <summary>
+/// Makes a file over on its way home: a page whose links have to follow the files they point at to
+/// where those landed. <paramref name="Apply"/> is given the file as it is in the zip, the folder it
+/// lands in, and where any other file lands, by its key — or null for a key that isn't anywhere.
+/// </summary>
+/// <param name="MostAdded">
+/// The most it can grow by, so the room it takes isn't counted short of what arrives: what's put at
+/// its top, and an allowance for any link that gets longer.
+/// </param>
+/// <param name="Largest">Files bigger than this are brought as they are, not read whole to be made over.</param>
+public sealed record ExportRewrite(
+    int MostAdded,
+    Func<byte[], string, Func<string, string?>, byte[]> Apply,
+    long Largest = 64L << 20);
 
 /// <summary>
 /// An album, by the keys of the photos and videos in it. Photos arrive once each, in the folder for
@@ -48,6 +70,13 @@ public interface IExportLayout
     string FolderName { get; }
 
     /// <summary>
+    /// Whether a zip at the very top of one of its zips is a part of the export rather than a file in
+    /// it, as when a whole Notion workspace comes as one zip holding another. Such a zip is packed
+    /// too tightly to read in place, so it is unpacked once, out of sight, and read from there.
+    /// </summary>
+    bool OpensZipsInside => false;
+
+    /// <summary>
     /// Works out what the zips hold together. Files can refer to each other across zips — a photo
     /// in one, its details in another — so this always sees every zip at once.
     /// </summary>
@@ -71,8 +100,21 @@ public interface IExportLayout
 /// Every path this hands out is made of names it chose itself, and is only ever looked up among
 /// them, never joined onto a folder on disk.
 /// </summary>
-public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayout layout) : IImportSource
+public sealed class ExportSource(
+    string libraryRoot, ImportLog log, IExportLayout layout, Func<string, StorageReport?>? space = null) : IImportSource
 {
+    /// <summary>
+    /// How much room a write has. The account's allotment when there is one, and the drive otherwise:
+    /// the same question every other write asks.
+    /// </summary>
+    private readonly Func<string, StorageReport?> _space = space ?? Storage.For;
+
+    /// <summary>
+    /// Where a zip found inside an export is unpacked, under the account's <c>.homebase</c>.
+    /// Backups leave it out: it is made again from the zip it came from.
+    /// </summary>
+    public const string UnpackedDirectory = "exports";
+
     /// <summary>Files are known by a path that starts with this, which no folder's name can.</summary>
     private const string FileMark = "/:";
 
@@ -89,7 +131,7 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
     public string DestinationPrefix => layout.FolderName;
     public bool KeepsDates => true;
 
-    private readonly ConcurrentDictionary<string, Lazy<Task<ExportZip>>> _zips = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<ExportZip>>>> _zips = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private (string Key, Lazy<Task<ExportReading>> Reading)? _reading;
     private (ExportReading Reading, Tree Tree)? _named;
@@ -111,8 +153,13 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
         /// </summary>
         public bool Frozen { get; init; }
 
-        public long Size => File?.Item.Size ?? System.Text.Encoding.UTF8.GetByteCount(Page ?? "");
+        public long Size => File is { } exported
+            ? exported.Item.Size + (Rewritten(exported) ? exported.Rewrite!.MostAdded : 0)
+            : System.Text.Encoding.UTF8.GetByteCount(Page ?? "");
     }
+
+    /// <summary>Whether a file is made over on its way home, rather than brought exactly as it is.</summary>
+    private static bool Rewritten(ExportFile file) => file.Rewrite is { } rewrite && file.Item.Size <= rewrite.Largest;
 
     /// <summary>Everything named, by folder: what each folder holds, files and the folders under it.</summary>
     private sealed record Tree(
@@ -125,7 +172,8 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
     {
         var zips = new List<ExportZip>();
         foreach (var file in Zips())
-            zips.Add(await ZipAsync(file, cancellationToken));
+            zips.AddRange(await ZipAsync(file, cancellationToken));
+        ForgetUnpacked();
 
         var key = string.Join('\n', zips.Select(zip => $"{zip.File}\t{zip.Items.Count}\t{Revision(new FileInfo(zip.File))}"));
         Lazy<Task<ExportReading>> reading;
@@ -244,8 +292,23 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
         if (!path.StartsWith(FileMark, StringComparison.Ordinal)) throw Gone();
         var (_, tree) = await NamedAsync(afresh: false, cancellationToken);
         if (!tree.Files.TryGetValue(path[FileMark.Length..], out var file)) throw Gone();
-        if (file.File is { } exported) return ZipIndex.Open(exported.Zip.File, exported.Item);
-        return new MemoryStream(System.Text.Encoding.UTF8.GetBytes(file.Page ?? ""), writable: false);
+        if (file.File is not { } exported)
+            return new MemoryStream(System.Text.Encoding.UTF8.GetBytes(file.Page ?? ""), writable: false);
+        if (!Rewritten(exported)) return ZipIndex.Open(exported.Zip.File, exported.Item);
+
+        var bytes = new byte[exported.Item.Size];
+        await using (var original = ZipIndex.Open(exported.Zip.File, exported.Item))
+        {
+            await original.ReadExactlyAsync(bytes, cancellationToken);
+            // Read to the end, so a page that isn't what its zip says fails here rather than arriving.
+            if (await original.ReadAsync(new byte[1], cancellationToken) != 0)
+                throw new LibraryException(ZipIndex.DamagedMessage, "invalid");
+        }
+        // Where every other file lands is settled in the same tree as this one's own name, so a link
+        // and the file it points at can never disagree.
+        var made = exported.Rewrite!.Apply(bytes, file.Folder,
+            key => tree.Files.TryGetValue(key, out var other) ? other.Path : null);
+        return new MemoryStream(made, writable: false);
     }
 
     /// <summary>
@@ -400,7 +463,7 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
         var item = exported.Item;
         // When nothing says when a photo was taken, it has no date to carry: the zip's own is only
         // when the export was made.
-        return new SourceEntry(path, file.Name, path, "/" + file.Path, false, item.Size,
+        return new SourceEntry(path, file.Name, path, "/" + file.Path, false, file.Size,
             $"{item.Size}-{item.Crc.ToString("x8", CultureInfo.InvariantCulture)}", exported.Date);
     }
 
@@ -426,31 +489,27 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
             .ToArray();
     }
 
-    private static string Revision(FileInfo file) => $"{file.Length}-{file.LastWriteTimeUtc.Ticks}";
+    /// <summary>Which version of a file this is. A part that couldn't be unpacked isn't there to have one.</summary>
+    private static string Revision(FileInfo file) => file.Exists ? $"{file.Length}-{file.LastWriteTimeUtc.Ticks}" : "none";
 
-    /// <summary>One zip's table of contents, read once and kept until the zip changes.</summary>
-    private async Task<ExportZip> ZipAsync(FileInfo file, CancellationToken cancellationToken)
+    private const string CantOpen =
+        "Uncloud can’t open this zip file. If it was still downloading, add it again once it’s done.";
+
+    /// <summary>
+    /// One zip's table of contents, and those of any parts inside it, read once and kept until the
+    /// zip changes.
+    /// </summary>
+    private async Task<IReadOnlyList<ExportZip>> ZipAsync(FileInfo file, CancellationToken cancellationToken)
     {
         var key = $"{file.FullName}\n{Revision(file)}";
         foreach (var stale in _zips.Keys)
             if (stale.StartsWith(file.FullName + "\n", StringComparison.Ordinal) && stale != key)
                 _zips.TryRemove(stale, out _);
-        var reading = _zips.GetOrAdd(key, _ => new Lazy<Task<ExportZip>>(() => Task.Run(() =>
-        {
-            try
-            {
-                var contents = ZipIndex.Read(file.FullName);
-                return new ExportZip(file.FullName, file.Name, contents.Items, contents.Unreadable, null);
-            }
-            catch (InvalidDataException)
-            {
-                return new ExportZip(file.FullName, file.Name, [], 0,
-                    "Uncloud can’t open this zip file. If it was still downloading, add it again once it’s done.");
-            }
-        })));
+        var reading = _zips.GetOrAdd(key, _ => new Lazy<Task<IReadOnlyList<ExportZip>>>(() => Task.Run(() => Open(file))));
+        IReadOnlyList<ExportZip> zips;
         try
         {
-            return await reading.Value.WaitAsync(cancellationToken);
+            zips = await reading.Value.WaitAsync(cancellationToken);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -458,6 +517,131 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
             _zips.TryRemove(key, out _);
             throw;
         }
+        // Nor is a part that couldn't be unpacked for want of room, or for the disk not answering:
+        // next time, it's tried again.
+        if (zips.Any(zip => zip.Problem is { } problem
+                            && (problem.StartsWith(NoRoom, StringComparison.Ordinal) || problem == NotNow)))
+            _zips.TryRemove(key, out _);
+        return zips;
+    }
+
+    private const string NoRoom = "There isn’t room on your Uncloud drive to open this.";
+    private const string NotNow = "Uncloud couldn’t open this just now. Try again in a moment.";
+
+    /// <summary>What one zip in the export's folder holds: itself, and any parts of the export inside it.</summary>
+    private IReadOnlyList<ExportZip> Open(FileInfo file)
+    {
+        ZipContents contents;
+        try
+        {
+            contents = ZipIndex.Read(file.FullName);
+        }
+        catch (InvalidDataException)
+        {
+            return [new ExportZip(file.FullName, file.Name, [], 0, CantOpen)];
+        }
+        var parts = layout.OpensZipsInside
+            ? contents.Items.Where(item => !item.Path.Contains('/') && item.Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)).ToArray()
+            : [];
+        if (parts.Length == 0) return [new ExportZip(file.FullName, file.Name, contents.Items, contents.Unreadable, null)];
+
+        var zips = new List<ExportZip>();
+        // The zip is nearly always only the parts, and then is nothing in itself; anything else in it
+        // is read too, and so is said, along with anything in it that can't be read.
+        var rest = contents.Items.Where(item => !parts.Contains(item)).ToArray();
+        if (rest.Length > 0 || contents.Unreadable > 0)
+            zips.Add(new ExportZip(file.FullName, file.Name, rest, contents.Unreadable, null));
+        // Each part is called by the zip it came in, which is the one somebody added and would know.
+        foreach (var part in parts) zips.Add(Unpacked(file, part, parts.Length == 1 ? file.Name : $"{file.Name} ({part.Path})"));
+        return zips;
+    }
+
+    /// <summary>Where parts found inside the export's zips are unpacked to: Uncloud's own folder, out of sight.</summary>
+    private string UnpackedFolder() =>
+        Path.Combine(Path.GetDirectoryName(PathPolicy.PrepareMetadata(libraryRoot))!, UnpackedDirectory, layout.ProviderId);
+
+    /// <summary>
+    /// The start of the name of every part unpacked from a zip, as the zip is now: so a zip replaced
+    /// by another is unpacked again, and what was unpacked from one that has gone can be told at a
+    /// glance, without reading anything.
+    /// </summary>
+    private static string UnpackedFrom(FileInfo outer) => Hash($"{outer.FullName}\n{Revision(outer)}", 32);
+
+    private static string Hash(string text, int length) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..length]
+            .ToLowerInvariant();
+
+    /// <summary>
+    /// A part of the export that came inside one of its zips, unpacked the first time it's needed and
+    /// read from there: a zip packed inside another can't be read in place.
+    /// </summary>
+    private ExportZip Unpacked(FileInfo outer, ZipItem part, string called)
+    {
+        var folder = UnpackedFolder();
+        var which = $"{UnpackedFrom(outer)}-{Hash(part.Path, 8)}";
+        var target = Path.Combine(folder, which + ".zip");
+        var temporary = Path.Combine(folder, $"{which}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            if (!File.Exists(target))
+            {
+                Directory.CreateDirectory(folder);
+                PathPolicy.RejectLink(folder);
+                // The allotment, when there is one — not the raw drive. This copy is a write like any other.
+                if (!Storage.Fits(part.Size, _space(folder)?.FreeBytes))
+                    return new ExportZip(target, called, [], 0, $"{NoRoom} It needs {Storage.Describe(part.Size)}.");
+                using (var from = ZipIndex.Open(outer.FullName, part))
+                using (var to = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
+                    from.CopyTo(to);
+                // Somebody else asking at the same moment may have got there first, with the same zip.
+                File.Move(temporary, target, overwrite: true);
+            }
+            var contents = ZipIndex.Read(target);
+            return new ExportZip(target, called, contents.Items, contents.Unreadable, null);
+        }
+        catch (InvalidDataException)
+        {
+            return new ExportZip(target, called, [], 0, CantOpen);
+        }
+        catch (LibraryException failure)
+        {
+            // Damaged on the way down, or with a password: either way, said rather than half read.
+            return new ExportZip(target, called, [], 0, failure.Message);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return new ExportZip(target, called, [], 0, NotNow);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
+    /// <summary>
+    /// Throws away parts unpacked from zips that have since gone or changed, so what's out of sight
+    /// doesn't go on taking room nobody can see.
+    /// </summary>
+    /// <remarks>
+    /// Done whenever the export is read, and when Uncloud starts, so a zip deleted from My files by
+    /// somebody who never comes back to this export doesn't leave what came out of it behind.
+    /// </remarks>
+    public void ForgetUnpacked()
+    {
+        if (!layout.OpensZipsInside) return;
+        var folder = UnpackedFolder();
+        if (!Directory.Exists(folder)) return;
+        var kept = Zips().Select(UnpackedFrom).ToHashSet(StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(folder, "*.zip"))
+            if (!kept.Contains(Path.GetFileNameWithoutExtension(file).Split('-')[0]))
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+                {
+                    // Tried again next time.
+                }
     }
 
     private static string Folder(string path) => string.Join('/', path.Split('/', StringSplitOptions.RemoveEmptyEntries));

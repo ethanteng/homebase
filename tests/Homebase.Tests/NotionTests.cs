@@ -1,0 +1,370 @@
+using System.IO.Compression;
+using System.Text;
+using Homebase.Core;
+using Homebase.Core.Providers;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Homebase.Tests;
+
+/// <summary>
+/// Bringing pages home from the zips Notion's Export makes. What matters is that what arrives reads
+/// the way it did in Notion — no ids on the end of every name — while every link between pages, and
+/// to their pictures and files, still goes where it went; that a whole workspace, which comes as a
+/// zip inside a zip, arrives as readily as one page; and that a newer export brings only what's new.
+/// The layouts here are the ones real exports have: HTML from 2024, Markdown from 2024 and 2025, and
+/// folders without ids since late 2025.
+/// </summary>
+public sealed class NotionTests : IDisposable
+{
+    private readonly string _temporary = Path.Combine(Path.GetTempPath(), "homebase-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root;
+    private readonly ImportLog _log = new();
+    private readonly ImportService _imports;
+
+    private const string HomeId = "1590080aa5a3802488c2e857dea7aa7d";
+    private const string TripId = "15f0080aa5a380c6b16cfed449a03a8b";
+    private const string NotesId = "1580080aa5a38194a9c0e77779ee82d5";
+
+    public NotionTests()
+    {
+        _root = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Library")).FullName);
+        var library = new LibraryService(_root, new MetadataIndex());
+        library.Initialize();
+        _imports = new ImportService(library, _log, NullLogger<ImportService>.Instance);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_temporary, recursive: true); }
+        catch (IOException) { }
+    }
+
+    private ExportSource Notion() => new(_root, _log, new NotionExport());
+
+    private static byte[] Text(string text) => Encoding.UTF8.GetBytes(text);
+
+    private static byte[] ZipOf(params (string Path, byte[] Data)[] entries)
+    {
+        using var memory = new MemoryStream();
+        using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var (path, data) in entries)
+            {
+                using var stream = archive.CreateEntry(path, CompressionLevel.Fastest).Open();
+                stream.Write(data);
+            }
+        return memory.ToArray();
+    }
+
+    private string Add(string name, byte[] zip, string folder = NotionExport.Folder)
+    {
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, folder)).FullName, name);
+        File.WriteAllBytes(path, zip);
+        return path;
+    }
+
+    private string Local(string relative) => Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+
+    private string Read(string relative) => File.ReadAllText(Local(relative));
+
+    /// <summary>A page as Notion's HTML export writes one: no doctype, everything in one line.</summary>
+    private static byte[] Page(string title, string body) => Text(
+        $"<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/><title>{title}</title>"
+        + $"<style>h1 > a {{ color: inherit; }}</style></head><body><article id=\"x\" class=\"page sans\"><header><h1 class=\"page-title\">{title}</h1></header>"
+        + $"<div class=\"page-body\">{body}</div></article></body></html>");
+
+    [Fact]
+    public async Task A_page_and_what_is_inside_it_arrive_without_ids_and_every_link_still_goes_where_it_went()
+    {
+        Add("Export-6a1e.zip", ZipOf(
+            ("index.html", Text("<html><body><ul><li><a href=\"Home 1590080aa5a3802488c2e857dea7aa7d.html\">Home</a></li></ul></body></html>")),
+            ($"Home {HomeId}.html", Page("Home",
+                $"<figure class=\"link-to-page\"><a href=\"Home%20{HomeId}/Trip%20planning%20{TripId}.html\">Trip planning</a></figure>"
+                + "<p><a href=\"https://example.com/a?b=1&amp;c=2\">a site</a></p>")),
+            ($"Home {HomeId}/Trip planning {TripId}.html", Page("Trip planning",
+                $"<figure class=\"image\"><a href=\"Trip%20planning%20{TripId}/%25D0%25BA%25D0%25BE%25D1%2588%25D0%25BA%25D0%25B8.jpg\">"
+                + $"<img src=\"Trip%20planning%20{TripId}/%25D0%25BA%25D0%25BE%25D1%2588%25D0%25BA%25D0%25B8.jpg\"/></a></figure>"
+                + $"<p><a href=\"https://www.notion.so/Home-{HomeId}?pvs=21\">back home</a> and "
+                + $"<a href=\"../Home%20{HomeId}.html#1580080a-a5a3-817b\">its first heading</a></p>"
+                + "<script src=\"https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js\"></script>")),
+            ($"Home {HomeId}/Trip planning {TripId}/%D0%BA%D0%BE%D1%88%D0%BA%D0%B8.jpg", Text("a cat")),
+            ("__MACOSX/._index.html", Text("resource fork"))));
+        var source = Notion();
+
+        var top = await source.ListFolderAsync("/", CancellationToken.None);
+        Assert.Equal(["Home", "Home.html"], top.Select(entry => entry.Name));
+        Assert.Equal("1 page", top[0].Detail);
+        var result = await _imports.ImportAsync(source, "/", CancellationToken.None);
+        Assert.Empty(result.Skipped);
+        Assert.Equal(3, result.Imported.Count);
+
+        var home = Read("Notion/Home.html");
+        Assert.Contains("href=\"Home/Trip%20planning.html\"", home);
+        Assert.Contains("href=\"https://example.com/a?b=1&amp;c=2\"", home);
+        // Told never to run anything, before anything else the page says about itself.
+        Assert.StartsWith("<html><head>\n<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'none';", home);
+
+        var trip = Read("Notion/Home/Trip planning.html");
+        Assert.Equal("a cat", Read("Notion/Home/Trip planning/кошки.jpg"));
+        Assert.Contains("src=\"Trip%20planning/%D0%BA%D0%BE%D1%88%D0%BA%D0%B8.jpg\"", trip);
+        Assert.Contains("href=\"../Home.html\">back home", trip);
+        Assert.Contains("href=\"../Home.html#1580080a-a5a3-817b\"", trip);
+        Assert.False(File.Exists(Local("Notion/index.html")));
+        Assert.False(Directory.Exists(Local("Notion/__MACOSX")));
+    }
+
+    [Fact]
+    public async Task A_whole_workspace_comes_as_a_zip_inside_a_zip_and_arrives_all_the_same()
+    {
+        const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";
+        var workspace = ZipOf(($"{export}-Part-1.zip", ZipOf(
+            ($"{export}/index.html", Text("<html></html>")),
+            ($"{export}/Home {HomeId}.html", Page("Home", $"<a href=\"Home%20{HomeId}/Notes%20{NotesId}.html\">Notes</a>")),
+            ($"{export}/Home {HomeId}/Notes {NotesId}.html", Page("Notes", "Buy milk")))));
+        var outer = Add($"0b5c3a2e-61bd-4e7c-9b55-91a2c2d3f4a5_{export}.zip", workspace);
+        var source = Notion();
+
+        Assert.Equal(["Home", "Home.html"], await Names(source, "/"));
+        await _imports.ImportAsync(source, "/", CancellationToken.None);
+        Assert.Contains("href=\"Home/Notes.html\"", Read("Notion/Home.html"));
+        Assert.Contains("Buy milk", Read("Notion/Home/Notes.html"));
+
+        // Unpacked out of sight, and thrown away with the zip it came in.
+        var unpacked = Path.Combine(_root, ".homebase", "exports", NotionExport.ProviderName);
+        Assert.Single(Directory.GetFiles(unpacked, "*.zip"));
+        File.Delete(outer);
+        Assert.Empty(await source.ListFolderAsync("/", CancellationToken.None));
+        Assert.Empty(Directory.GetFiles(unpacked, "*.zip"));
+
+        // And when Uncloud starts, for a zip deleted by somebody who never came back to Notion.
+        Add(Path.GetFileName(outer), workspace);
+        await Notion().ListFolderAsync("/", CancellationToken.None);
+        Assert.Single(Directory.GetFiles(unpacked, "*.zip"));
+        File.Delete(outer);
+        Notion().ForgetUnpacked();
+        Assert.Empty(Directory.GetFiles(unpacked, "*.zip"));
+    }
+
+    [Fact]
+    public async Task A_part_of_a_workspace_with_no_pages_in_it_still_arrives_and_links_reach_it()
+    {
+        const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";
+        const string tasks = "c86dcb5c74ae4e5399086dd0b8272e87";
+        // The pages in one part, inside the zip Notion sends; only a page's file and a table in
+        // another, added the way a Mac leaves it after opening that zip.
+        Add($"x_{export}.zip", ZipOf(($"{export}-Part-1.zip", ZipOf(
+            ($"{export}/Home {HomeId}.html", Page("Home",
+                $"<a href=\"Home%20{HomeId}/plans.pdf\">plans</a> <a href=\"Home%20{HomeId}/Tasks%20{tasks}.csv\">tasks</a>"))))));
+        Add($"{export}-Part-2.zip", ZipOf(
+            ($"{export}/Home {HomeId}/plans.pdf", Text("%PDF-1.7 plans")),
+            ($"{export}/Home {HomeId}/Tasks {tasks}.csv", Text("﻿Name\r\nWater plants\r\n")),
+            ("__MACOSX/._x", Text("resource fork"))));
+        var source = Notion();
+
+        Assert.Equal(["Home", "Home.html"], await Names(source, "/"));
+        var result = await _imports.ImportAsync(source, "/", CancellationToken.None);
+
+        Assert.Empty(result.Skipped);
+        Assert.Equal("%PDF-1.7 plans", Read("Notion/Home/plans.pdf"));
+        Assert.True(File.Exists(Local("Notion/Home/Tasks.csv")));
+        var home = Read("Notion/Home.html");
+        Assert.Contains("href=\"Home/plans.pdf\"", home);
+        Assert.Contains("href=\"Home/Tasks.csv\"", home);
+    }
+
+    [Fact]
+    public async Task Pages_with_one_title_are_numbered_each_together_with_its_folder()
+    {
+        const string other = "2a889dba369b48709ec62508d5020d93";
+        Add("Export-a.zip", ZipOf(
+            ($"Notes {NotesId}.html", Page("Notes", $"<img src=\"Notes%20{NotesId}/image.png\"/>")),
+            ($"Notes {NotesId}/image.png", Text("first")),
+            ($"Notes {other}.html", Page("Notes", $"<img src=\"Notes%20{other}/image.png\"/>")),
+            ($"Notes {other}/image.png", Text("second"))));
+
+        await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Contains("src=\"Notes/image.png\"", Read("Notion/Notes.html"));
+        Assert.Equal("first", Read("Notion/Notes/image.png"));
+        Assert.Contains("src=\"Notes%202/image.png\"", Read("Notion/Notes 2.html"));
+        Assert.Equal("second", Read("Notion/Notes 2/image.png"));
+    }
+
+    [Fact]
+    public async Task Since_late_2025_a_folder_is_named_by_its_page_s_title_alone_and_still_goes_with_it()
+    {
+        const string untitled = "ba969b930dec4f26b1d82ab1f6306d94";
+        const string another = "c2ab2a001e964220aef9ec04059c4367";
+        Add("Export-b.zip", ZipOf(
+            ($"Trip planning {TripId}.html", Page("Trip planning", $"<a href=\"Trip%20planning/Untitled%20{untitled}.html\">one</a>")),
+            ($"Trip planning/Untitled {untitled}.html", Page("Untitled", "<img src=\"Untitled/map.png\"/>")),
+            ("Trip planning/Untitled/map.png", Text("a map")),
+            ($"Trip planning/Untitled {another}.html", Page("Untitled", "two"))));
+
+        var result = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Empty(result.Skipped);
+        Assert.Contains("href=\"Trip%20planning/Untitled.html\"", Read("Notion/Trip planning.html"));
+        Assert.Contains("src=\"Untitled/map.png\"", Read("Notion/Trip planning/Untitled.html"));
+        Assert.Equal("a map", Read("Notion/Trip planning/Untitled/map.png"));
+        Assert.Contains("two", Read("Notion/Trip planning/Untitled 2.html"));
+    }
+
+    [Fact]
+    public async Task Markdown_links_follow_their_pages_brackets_and_all_and_a_missing_table_goes_to_its_database()
+    {
+        const string tasks = "c86dcb5c74ae4e5399086dd0b8272e87";
+        const string row = "e1a475b3f3194db193aa755bce4ea9bf";
+        Add("Export-c.zip", ZipOf(
+            ($"Home {HomeId}.md", Text(
+                $"# Home\n\n[Trip (draft)](Home%20{HomeId}/Trip%20(draft)%20{TripId}.md)\n"
+                + $"[My tasks](Home%20{HomeId}/My%20tasks%20{tasks}.csv)\n"
+                + "[Notion](https://www.notion.so/help) and [elsewhere](<https://example.com/a b>)\n")),
+            ($"Home {HomeId}/Trip (draft) {TripId}.md", Text($"# Trip (draft)\n\n![map](Trip%20(draft)%20{TripId}/map.png)\n")),
+            ($"Home {HomeId}/Trip (draft) {TripId}/map.png", Text("a map")),
+            ($"Home {HomeId}/My tasks {tasks}.md", Text("# My tasks\n")),
+            ($"Home {HomeId}/Tasks {row}.csv", Text("﻿Name,Done\r\nWater plants,No\r\n")),
+            ($"Home {HomeId}/Tasks {row}_all.csv", Text("﻿Name,Done,Created\r\nWater plants,No,@December 1 2024\r\n"))));
+
+        await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        var home = Read("Notion/Home.md");
+        Assert.Contains("[Trip (draft)](Home/Trip%20%28draft%29.md)", home);
+        Assert.Contains("[My tasks](Home/My%20tasks.md)", home);
+        Assert.Contains("[Notion](https://www.notion.so/help) and [elsewhere](<https://example.com/a b>)", home);
+        Assert.Contains("![map](Trip%20%28draft%29/map.png)", Read("Notion/Home/Trip (draft).md"));
+        Assert.Equal("a map", Read("Notion/Home/Trip (draft)/map.png"));
+        // A database's tables keep Notion's "_all" for the one with every row and every column.
+        Assert.True(File.Exists(Local("Notion/Home/Tasks.csv")));
+        Assert.True(File.Exists(Local("Notion/Home/Tasks_all.csv")));
+    }
+
+    [Fact]
+    public async Task Code_in_a_Markdown_page_is_kept_exactly_as_it_was_written()
+    {
+        var code =
+            "````markdown\n"
+            + $"[example](https://www.notion.so/Home-{HomeId})\n"
+            + $"![map](Home%20{HomeId}/map.png) <img src=\"Home%20{HomeId}/map.png\">\n"
+            + "```\n"
+            + "still inside, as the fence above is shorter than the one that opened the block\n"
+            + $"[x](Home%20{HomeId}.md)\n"
+            + "````\n"
+            + "~~~\n"
+            + $"[y](Home%20{HomeId}.md)\n"
+            + "~~~\n";
+        Add("Export-d.zip", ZipOf(
+            ($"Home {HomeId}.md", Text("# Home\n")),
+            ($"Home {HomeId}/map.png", Text("a map")),
+            ($"Notes {NotesId}.md", Text(
+                $"# Notes\n\nSee [Home](Home%20{HomeId}.md), not `[Home](Home%20{HomeId}.md)` "
+                + $"or ``a `tick` and [Home](Home%20{HomeId}.md)``.\n\n"
+                + code
+                + $"\nAnd ![the map](Home%20{HomeId}/map.png) after it.\n"))));
+
+        await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        var notes = Read("Notion/Notes.md");
+        Assert.Contains("See [Home](Home.md), not ", notes);
+        Assert.Contains($"`[Home](Home%20{HomeId}.md)`", notes);
+        Assert.Contains($"``a `tick` and [Home](Home%20{HomeId}.md)``", notes);
+        Assert.Contains(code, notes);
+        Assert.Contains("And ![the map](Home/map.png) after it.", notes);
+    }
+
+    [Fact]
+    public async Task A_newer_export_brings_only_new_pages_however_the_old_ones_were_moved_or_renamed()
+    {
+        Add("Export-1.zip", ZipOf(
+            ($"Home {HomeId}.html", Page("Home", "")),
+            ($"Home {HomeId}/Notes {NotesId}.html", Page("Notes", "<img src=\"Notes%201580080aa5a38194a9c0e77779ee82d5/a.png\"/>")),
+            ($"Home {HomeId}/Notes {NotesId}/a.png", Text("a picture"))));
+        await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        // Months later: Notes renamed and moved to the top, and a new page beside it.
+        Add("Export-2.zip", ZipOf(
+            ($"Home {HomeId}.html", Page("Home", "")),
+            ($"Shopping {NotesId}.html", Page("Shopping", "<img src=\"Shopping/a.png\"/>")),
+            ("Shopping/a.png", Text("a picture")),
+            ($"Trip planning {TripId}.html", Page("Trip planning", ""))));
+        var again = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Equal(["Notion/Trip planning.html"], again.Imported.Select(item => item.LocalPath));
+        Assert.True(File.Exists(Local("Notion/Home/Notes.html")));
+        Assert.False(File.Exists(Local("Notion/Shopping.html")));
+    }
+
+    [Fact]
+    public async Task A_zip_from_somewhere_else_says_where_it_goes_and_Notion_s_say_so_elsewhere()
+    {
+        Add("takeout-20260406T202814Z-001.zip", ZipOf(("Takeout/Drive/a.txt", Text("a"))));
+        Add("photos.zip", ZipOf(("IMG_0001.HEIC", Text("a photo"))));
+        var top = await Notion().ListFolderAsync("/", CancellationToken.None);
+        Assert.Equal(["photos.zip", "takeout-20260406T202814Z-001.zip"], top.Select(entry => entry.Name));
+        Assert.Equal("This isn’t a zip file from Notion.", top[0].Detail);
+        Assert.Equal("This is from Google. Add it under Google instead.", top[1].Detail);
+
+        const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";
+        Add($"x_{export}.zip", ZipOf(($"{export}-Part-1.zip", ZipOf(($"{export}/Home {HomeId}.html", Page("Home", ""))))),
+            GoogleTakeout.Folder);
+        var google = await new ExportSource(_root, _log, new GoogleTakeout()).ListFolderAsync("/", CancellationToken.None);
+        Assert.Equal("This is from Notion. Add it under Notion instead.", Assert.Single(google).Detail);
+    }
+
+    [Fact]
+    public async Task A_broken_percent_encoding_is_left_as_written_and_the_other_links_still_follow()
+    {
+        Add("Export-e.zip", ZipOf(
+            ($"Home {HomeId}.html", Page("Home",
+                $"<a href=\"100%\">half</a> <a href=\"Home%20{HomeId}/Notes%20{NotesId}.html\">Notes</a>")),
+            ($"Home {HomeId}/Notes {NotesId}.html", Page("Notes", "Buy milk")),
+            ($"Home {HomeId}/100%.png", Text("a picture")),
+            ($"Trip planning {TripId}.md", Text(
+                $"# Trip\n\n[Home](Home%20{HomeId}.html) and [half](50%) and [again](<Home%20{HomeId}.html>)\n"))));
+
+        var result = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Empty(result.Skipped);
+        var home = Read("Notion/Home.html");
+        Assert.Contains("href=\"100%\"", home);
+        Assert.Contains("href=\"Home/Notes.html\"", home);
+        Assert.Contains("script-src 'none'", home);
+        Assert.Equal("a picture", Read("Notion/Home/100%.png"));
+        var trip = Read("Notion/Trip planning.md");
+        Assert.Contains("[Home](Home.html)", trip);
+        Assert.Contains("[half](50%)", trip);
+        Assert.Contains("[again](<Home.html>)", trip);
+    }
+
+    [Fact]
+    public async Task A_workspace_part_is_not_unpacked_when_the_allotment_has_no_room()
+    {
+        const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";
+        Add($"x_{export}.zip", ZipOf(($"{export}-Part-1.zip", ZipOf(
+            ($"{export}/Home {HomeId}.html", Page("Home", "Hello"))))));
+        var source = new ExportSource(_root, _log, new NotionExport(), _ => new StorageReport(0, 1_000_000, Capped: true));
+
+        var entry = Assert.Single(await source.ListFolderAsync("/", CancellationToken.None));
+        Assert.Equal($"x_{export}.zip", entry.Name);
+        Assert.Contains("isn’t room", entry.Detail);
+        var unpacked = Path.Combine(_root, ".homebase", ExportSource.UnpackedDirectory, NotionExport.ProviderName);
+        Assert.False(Directory.Exists(unpacked) && Directory.EnumerateFiles(unpacked).Any());
+    }
+
+    [Fact]
+    public async Task A_damaged_workspace_zip_says_so_rather_than_bringing_half_of_it()
+    {
+        const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";
+        var zip = ZipOf(($"{export}-Part-1.zip", ZipOf(($"{export}/Home {HomeId}.html", Page("Home", new string('x', 4000))))));
+        // Spoil a byte of the part inside, which is checked against its checksum as it's unpacked.
+        zip[200] ^= 0xFF;
+        Add($"x_{export}.zip", zip);
+
+        var entry = Assert.Single(await Notion().ListFolderAsync("/", CancellationToken.None));
+        Assert.Equal($"x_{export}.zip", entry.Name);
+        Assert.Equal(ZipIndex.DamagedMessage, entry.Detail);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_root, ".homebase", "exports", NotionExport.ProviderName), "*.zip"));
+    }
+
+    private static async Task<IReadOnlyList<string>> Names(IImportSource source, string folder) =>
+        (await source.ListFolderAsync(folder, CancellationToken.None)).Select(entry => entry.Name).ToArray();
+}
