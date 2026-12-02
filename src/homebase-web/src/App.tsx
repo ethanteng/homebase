@@ -214,8 +214,9 @@ export default function App() {
   const [dialogElement, setDialogElement] = useState<HTMLDialogElement | null>(null);
 
   const me = session?.user ?? null;
-  // Passwords is in the sidebar for whoever has a vault, and for an administrator while the vault is
-  // on, to set it up. Read again on each page, so it appears once somebody's given Passwords.
+  // Passwords is in the sidebar for whoever has a vault, turned off or not (the page says how to
+  // get it back), and for an administrator while the vault is on, to set it up. Read again on each
+  // page, so it appears once somebody's given Passwords.
   const [passwords, setPasswords] = useState(false);
   const signedIn = me?.id;
   const isAdmin = me?.isAdmin;
@@ -224,7 +225,7 @@ export default function App() {
     const controller = new AbortController();
     api<PasswordsPage>("/vault", { signal: controller.signal })
       .then((page) =>
-        setPasswords(page.on && (isAdmin === true || (page.account !== null && !page.account.off))),
+        setPasswords(page.on && (isAdmin === true || page.account !== null)),
       )
       .catch(() => {
         // An older host, or one that couldn't answer: no Passwords, and nothing else changes.
