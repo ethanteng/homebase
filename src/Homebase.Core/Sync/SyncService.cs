@@ -338,12 +338,22 @@ public sealed partial class SyncService(
     /// reached to be told, the account isn't deleted.
     /// </summary>
     /// <remarks>
-    /// Syncthing is cleaned up first and the account deleted last, because deleting the account
-    /// cascades away the records that say what to clean up. Each record goes only once its
-    /// computer or folder is gone from Syncthing, so a failure part-way leaves an account whose
+    /// Syncthing is cleaned up first and <paramref name="deleteAccount"/> runs last, because deleting
+    /// the account cascades away the records that say what to clean up. Each record goes only once
+    /// its computer or folder is gone from Syncthing, so a failure part-way leaves an account whose
     /// remaining records are exactly what is left to do, and deleting it again finishes the job.
+    /// Anything that must not happen unless the account really goes belongs in
+    /// <paramref name="deleteAccount"/>, not before this.
     /// </remarks>
-    public async Task ForgetAsync(string userId, Action deleteAccount, CancellationToken cancellationToken)
+    public Task ForgetAsync(string userId, Action deleteAccount, CancellationToken cancellationToken) =>
+        ForgetAsync(userId, () =>
+        {
+            deleteAccount();
+            return Task.CompletedTask;
+        }, cancellationToken);
+
+    /// <inheritdoc cref="ForgetAsync(string, Action, CancellationToken)"/>
+    public async Task ForgetAsync(string userId, Func<Task> deleteAccount, CancellationToken cancellationToken)
     {
         var devices = ownership.Devices(userId);
         var folders = ownership.Folders(userId);
@@ -377,7 +387,7 @@ public sealed partial class SyncService(
                     ownership.ReleaseDevice(device.DeviceId);
                 }
             }
-            deleteAccount();
+            await deleteAccount();
         }
         finally
         {

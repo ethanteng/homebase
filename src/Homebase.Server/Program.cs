@@ -1902,14 +1902,24 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
 app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, DropboxAppKey appKey, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
+    // The last administrator can't be deleted. Said before anything else, so a no doesn't start
+    // taking their computers off Syncthing.
     users.RequireDeletable(id);
-    // Their password vault goes with them only if an administrator said so (?vault=delete).
-    // Otherwise it stays, turned off and nobody's, to delete or give back from Settings.
-    await vaultPeople.LeavingAsync(id, deleteVault: vault == "delete", cancellationToken);
+    // Deleting the vault needs the vault to be answering. Said before their computers are taken
+    // off, so a no leaves those as they are. LeavingAsync deletes it, once the account really goes.
+    if (vault == "delete") await vaultPeople.EnsureVaultDeletableAsync(id, cancellationToken);
     // Read before the account goes, because its folders go with it.
     var theirs = places.List().Where(place => place.OwnerId == id).ToArray();
-    // Nothing may carry on syncing into a deleted account's folder.
-    await sync.ForgetAsync(id, () => users.Delete(id), cancellationToken);
+    // Syncthing first, and the vault only once that has finished and the account is about to go.
+    // A delete that stops short — Syncthing isn't reachable, or it stops answering halfway — must
+    // not destroy a password vault, or turn one off, for an account that stays. The vault goes with
+    // them only when an administrator said so (?vault=delete); otherwise it's turned off and kept
+    // as nobody's, to delete or give back from Settings.
+    await sync.ForgetAsync(id, async () =>
+    {
+        await vaultPeople.LeavingAsync(id, deleteVault: vault == "delete", CancellationToken.None);
+        users.Delete(id);
+    }, cancellationToken);
     sessions.DeleteAllFor(id);
     workspaces.Forget(id);
     StopReadingFoldersOf(theirs, workspaces);

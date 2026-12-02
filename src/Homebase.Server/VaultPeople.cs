@@ -273,6 +273,17 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
     }
 
     /// <summary>
+    /// Deleting <paramref name="userId"/> along with their vault needs the vault to be answering.
+    /// Said before their computers are taken off Syncthing, so a refusal leaves those as they are.
+    /// Somebody with no vault can be deleted either way.
+    /// </summary>
+    public async Task EnsureVaultDeletableAsync(string userId, CancellationToken cancellation = default)
+    {
+        if (links.ForUser(userId) is null) return;
+        _ = await vault.AdminAsync(cancellation);
+    }
+
+    /// <summary>
     /// Before somebody's deleted here: their vault goes with them if an administrator said so, and
     /// otherwise stays, turned off, as nobody's, for an administrator to delete or give back later.
     /// </summary>
@@ -380,9 +391,25 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
 
     private async Task Erase(VaultLink theirs, CancellationToken cancellation)
     {
-        try { await (await vault.AdminAsync(cancellation)).Delete(theirs.VaultId, cancellation); }
-        catch (LibraryException error) when (error.Code == "not_found") { }
-        links.Forget(theirs.VaultId);
+        var admin = await vault.AdminAsync(cancellation);
+        var gone = new List<string> { theirs.VaultId };
+        try { await admin.Delete(theirs.VaultId, cancellation); }
+        catch (LibraryException error) when (error.Code == "not_found")
+        {
+            // Gone from the vault (deleted on its own admin page, or a vault restored from before
+            // this id). One made again at the same address, that nobody else has, is still theirs.
+            var same = (await admin.Accounts(cancellation)).FirstOrDefault(account =>
+                string.Equals(account.Email, theirs.Email, StringComparison.OrdinalIgnoreCase));
+            var owner = same is null ? null : links.ForVault(same.Id)?.UserId;
+            if (same is not null && (owner is null || owner == theirs.UserId))
+            {
+                await admin.Delete(same.Id, cancellation);
+                gone.Add(same.Id);
+            }
+            else if (same is not null)
+                logger.LogWarning("Not deleting {Email}: that account belongs to somebody else", theirs.Email);
+        }
+        foreach (var id in gone.Distinct()) links.Forget(id);
         vault.OrganizationCreatorsChanged();
     }
 

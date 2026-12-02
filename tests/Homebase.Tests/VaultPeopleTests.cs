@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core.Accounts;
+using Homebase.Core.Sync;
 using Homebase.Core.Vault;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Homebase.Tests;
 
@@ -309,6 +311,58 @@ public sealed class VaultPeopleTests : IDisposable
         var theirs = await cy.GetFromJsonAsync<JsonElement>("/api/vault");
         Assert.Equal(JsonValueKind.Null, theirs.GetProperty("account").ValueKind);
         Assert.Equal(["owner"], theirs.GetProperty("admins").EnumerateArray().Select(name => name.GetString()));
+    }
+
+    [Fact]
+    public async Task Deleting_a_vault_follows_an_account_made_again_at_the_same_address()
+    {
+        using var admin = await _app.SignUpAsync();
+        using var bo = await _app.AddUserAsync(admin, "bo");
+        using var cy = await _app.AddUserAsync(admin, "cy");
+        var boId = await IdOf(admin, "bo");
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = true, email = "bo@example.com" })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = false })).EnsureSuccessStatusCode();
+
+        // Deleted on Vaultwarden's own admin page and made again there, before catch-up has followed it.
+        _fake.Users.Clear();
+        var again = _fake.Registered("bo@example.com");
+        (await admin.DeleteAsync($"/api/users/{boId}/vault")).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(_fake.Users, user => user.Id == again.Id);
+        Assert.Equal(JsonValueKind.Null, (await PersonOf(admin, "bo")).GetProperty("vault").ValueKind);
+
+        // The same address already given to somebody else is theirs, and isn't deleted with Bo.
+        // Linked directly, so catch-up doesn't follow Bo's vanished id onto Cy's account first.
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = true, email = "bo@example.com" })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = false })).EnsureSuccessStatusCode();
+        _fake.Users.Clear();
+        var cys = _fake.Registered("bo@example.com");
+        new VaultLinks(new ControlDatabase(Path.Combine(_root, "config"))).Link(cys.Id, await IdOf(admin, "cy"), cys.Email);
+        (await admin.DeleteAsync($"/api/users/{boId}/vault")).EnsureSuccessStatusCode();
+        Assert.Equal(cys.Id, Assert.Single(_fake.Users).Id);
+        Assert.Equal("bo@example.com", (await PersonOf(admin, "cy")).GetProperty("vault").GetProperty("email").GetString());
+        Assert.Equal(JsonValueKind.Null, (await PersonOf(admin, "bo")).GetProperty("vault").ValueKind);
+    }
+
+    [Fact]
+    public async Task Deleting_somebody_leaves_their_vault_when_the_delete_cannot_finish()
+    {
+        var syncthing = new FakeSyncthing { Down = "Syncthing isn’t running." };
+        var fake = new FakeVault();
+        var vault = new StandInVault(fake);
+        using var app = new TestHost(Path.Combine(_root, "sync-down"), syncthing: syncthing, vault: vault);
+        using var admin = await app.SignUpAsync();
+        using var bo = await app.AddUserAsync(admin, "bo");
+        var id = await IdOf(admin, "bo");
+        (await admin.PutAsJsonAsync($"/api/users/{id}/vault", new { on = true, email = "bo@example.com" })).EnsureSuccessStatusCode();
+        // A computer of theirs is what makes the delete wait on Syncthing.
+        Assert.True(app.Services.GetRequiredService<SyncOwnership>().ClaimDevice(id, FakeSyncthing.Self, "Laptop"));
+
+        var deleted = await admin.DeleteAsync($"/api/users/{id}?vault=delete");
+        Assert.Equal(HttpStatusCode.Conflict, deleted.StatusCode);
+        Assert.True(fake.Named("bo@example.com").Enabled);
+        var kept = (await PersonOf(admin, "bo")).GetProperty("vault");
+        Assert.Equal("bo@example.com", kept.GetProperty("email").GetString());
+        Assert.False(kept.GetProperty("off").GetBoolean());
     }
 
     [Fact]
