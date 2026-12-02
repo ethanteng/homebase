@@ -740,6 +740,7 @@ export default function App() {
                 isAdmin={me.isAdmin}
                 onShowLinks={() => show("shares")}
                 onOpenSettings={me.isAdmin ? () => show("settings") : undefined}
+                onSignedOut={signedOut}
                 // The storage meter, too: copying fills the drive and deleting frees it.
                 onChanged={() => setRevision((value) => value + 1)}
                 status={

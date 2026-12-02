@@ -2,6 +2,7 @@ using System.Net;
 using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Backup;
+using Homebase.Core.Pages;
 using Homebase.Core.Providers;
 using Homebase.Core.Sharing;
 using Homebase.Core.Sync;
@@ -496,6 +497,10 @@ app.Use(async (context, next) =>
                 "not_found" => 404,
                 "unauthenticated" or "invalid_credentials" => 401,
                 "forbidden" => 403,
+                // A page saved from a version that's since changed.
+                "stale" => 412,
+                "too_large" => 413,
+                "unreadable" => 415,
                 "too_many_attempts" => 429,
                 // A request that stopped arriving partway, which can be sent again.
                 "timeout" => 408,
@@ -728,6 +733,37 @@ app.MapGet("/api/files/download", async (string path, CurrentUser user, UserWork
 // shows, under the same policy: nothing in My files runs on this address either.
 app.MapGet("/api/files/file", (string path, HttpContext context, CurrentUser user, UserWorkspaces workspaces, PhotoPreviews previews, CancellationToken cancellationToken) =>
     ShowAsync(context, workspaces.For(user.Account).Library, path, previews, cancellationToken));
+
+// A web page of your own, as text for the app to show — never as a page for the browser to open, so
+// nothing in it runs here. The app shows only what its editor knows how to. It says where the page
+// came from, which decides whether it can be changed, and which version it is, as an ETag.
+app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+{
+    var page = await workspaces.For(user.Account).Library.ReadPageAsync(path, cancellationToken);
+    context.Response.Headers.ETag = page.Tag;
+    return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), page.Editable });
+});
+
+// A page saved from the editor, in place of the version it was opened as, named in If-Match.
+app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext context, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
+{
+    var workspace = workspaces.For(user.Account);
+    var tag = await workspace.Library.SavePageAsync(path, request.Content ?? "", context.Request.Headers.IfMatch.ToString(), cancellationToken);
+    usage.Invalidate(workspace.Root);
+    context.Response.Headers.ETag = tag;
+    return Results.Ok(new { etag = tag });
+});
+
+// A page saved as a new one beside it, for when it changed while it was being edited: neither is lost.
+app.MapPost("/api/files/page/copy", async (string path, SavePage request, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
+{
+    var workspace = workspaces.For(user.Account);
+    var saved = await workspace.Library.SavePageCopyAsync(path, request.Content ?? "", cancellationToken);
+    usage.Invalidate(workspace.Root);
+    return Results.Ok(new { path = saved });
+});
+
+static string PageKindName(PageKind kind) => kind.ToString().ToLowerInvariant();
 
 // A file shown in the page, from My files or a shared link: only the kinds that can't run anything
 // on this address, sent as what they are. A photo browsers can't draw (HEIC, from an iPhone) is sent
@@ -1049,6 +1085,36 @@ app.MapGet("/api/shared/{token}/file", (string token, string? path, HttpContext 
     var (link, _, library) = Shared(token, links, users, workspaces);
     var inside = SharedInside(link, library, path, "Choose a file in what was shared.");
     return ShowAsync(context, library, inside, previews, cancellationToken);
+});
+
+// A shared web page, as text for the app to show, the same as one of your own and never changeable.
+app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+{
+    var (link, _, library) = Shared(token, links, users, workspaces);
+    var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
+    var page = await library.ReadPageAsync(inside, cancellationToken);
+    context.Response.Headers.ETag = page.Tag;
+    return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), editable = false });
+});
+
+// A picture a shared page shows, or a file it links to, named as the page names it. A page shared on
+// its own keeps its pictures and files in a folder beside it, which the link doesn't share, so what's
+// in that folder can be reached from the page too — and nothing else the link doesn't share.
+app.MapGet("/api/shared/{token}/page-file", async (string token, string? page, string? src, bool? download, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, PhotoPreviews previews, CancellationToken cancellationToken) =>
+{
+    var (link, _, library) = Shared(token, links, users, workspaces);
+    var pagePath = SharedInside(link, library, page, "Choose a page in what was shared.");
+    var target = PageSource.IsPage(pagePath)
+        && PageSource.Resolve(pagePath, src) is { } resolved
+        && (link.Paths.Any(shared => resolved.Equals(shared, StringComparison.OrdinalIgnoreCase) || PageSource.Inside(resolved, shared))
+            || PageSource.Companions(pagePath).Any(folder => PageSource.Inside(resolved, folder)))
+        && library.Find(resolved) is { IsDirectory: false }
+            ? resolved
+            : throw new LibraryException("That isn’t in what was shared.", "not_found");
+    if (download != true) return await ShowAsync(context, library, target, previews, cancellationToken);
+    if (!link.CanDownload) throw OnlyToLookAt();
+    var (stream, name) = await library.OpenFileAsync(target, cancellationToken);
+    return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
 });
 
 app.MapGet("/api/shared/{token}/download", async (string token, string? path, ShareLinks links, UserStore users, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
@@ -2027,6 +2093,7 @@ public sealed record EditFiles(IReadOnlyList<string>? Paths, string? Destination
 public sealed record RenameFile(string? Path, string? Name);
 /// <param name="Path">The folder to make the new one in. Empty is the top of My files.</param>
 public sealed record NewFolder(string? Path, string? Name);
+public sealed record SavePage(string? Content);
 /// <param name="Destination">The folder in My files the upload goes into. Empty is the top of My files.</param>
 /// <param name="Bytes">What the browser is about to send, all of it together, so a drive without room says so first.</param>
 /// <param name="Merge">Whether it's to bring what's there up to date when it's finished.</param>

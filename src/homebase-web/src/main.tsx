@@ -5,6 +5,10 @@ import "@fontsource/atkinson-hyperlegible-next/latin-ext-400.css";
 import "@fontsource/atkinson-hyperlegible-next/latin-ext-600.css";
 import "@fontsource/atkinson-hyperlegible-next/latin-ext-700.css";
 import "./fonts/fonts.css";
+// What the page editor needs to draw itself, before the app's own styles so those win.
+import "prosemirror-view/style/prosemirror.css";
+import "prosemirror-tables/style/tables.css";
+import "prosemirror-gapcursor/style/gapcursor.css";
 import App from "./App";
 import SharedPage from "./SharedPage";
 import { applyTheme, savedTheme } from "./theme";

@@ -96,7 +96,7 @@ a release-specific notice review, beyond package-level metadata.
 
 ## Web interface and landing assets
 
-THIRD_PARTY_INVENTORY.json records all 153 npm lockfile package entries, including
+THIRD_PARTY_INVENTORY.json records all 166 npm lockfile package entries, including
 optional platforms and development dependencies. THIRD_PARTY_LICENSES.txt preserves
 available exact-version license and notice texts. MIT/ISC/BSD attribution and
 Apache license/NOTICE requirements continue to apply to distributed code.

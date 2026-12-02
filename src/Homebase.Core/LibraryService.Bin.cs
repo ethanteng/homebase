@@ -120,7 +120,23 @@ public sealed partial class LibraryService
         return bin;
     }
 
-    private static void ToBin(string bin, Item item)
+    private static void ToBin(string bin, Item item) => IntoBin(bin, item, copy: false);
+
+    /// <summary>
+    /// Puts a copy of a file in the bin and leaves the file where it is: the version of a page from
+    /// before it was saved, which the saved one then replaces in a single step.
+    /// </summary>
+    private static void CopyToBin(string bin, Item item) => IntoBin(bin, item, copy: true);
+
+    /// <summary>Whether something from this path went to the bin within <see cref="KeepOneVersionPer"/>.</summary>
+    private static bool BinnedLately(string bin, string relative)
+    {
+        var since = DateTimeOffset.UtcNow - KeepOneVersionPer;
+        return Records(bin).Any(entry => entry.Record.DeletedAt > since
+            && entry.Record.Path.Equals(relative, StringComparison.Ordinal) && Held(bin, entry.Id, entry.Record) is not null);
+    }
+
+    private static void IntoBin(string bin, Item item, bool copy)
     {
         var id = Guid.NewGuid().ToString("N");
         var size = item.IsDirectory ? UsageService.Walk(item.FullPath) : new FileInfo(item.FullPath).Length;
@@ -134,6 +150,7 @@ public sealed partial class LibraryService
             var holder = Directory.CreateDirectory(Path.Combine(bin, id)).FullName;
             var to = Path.Combine(holder, item.Name);
             if (item.IsDirectory) Directory.Move(item.FullPath, to);
+            else if (copy) File.Copy(item.FullPath, to);
             else File.Move(item.FullPath, to);
         }
         catch

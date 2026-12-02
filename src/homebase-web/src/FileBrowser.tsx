@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 import {
   ArrowDown,
@@ -35,6 +35,7 @@ import EditDialog, { describe, summarize } from "./FileEdits";
 import type { Edit } from "./FileEdits";
 import { useFolderSizes } from "./folderSizes";
 import { Viewer } from "./Preview";
+import { ownPages } from "./pages/hosts";
 import ShareDialog from "./ShareDialog";
 import { pickedFromDrop } from "./Uploads";
 import type { Picked } from "./Uploads";
@@ -59,6 +60,8 @@ interface Props {
   /** Opens the list of every shared link. */
   onShowLinks?: () => void;
   onOpenSettings?: () => void;
+  /** Back to signing in, when a page finds the session has ended. */
+  onSignedOut?: () => void;
 }
 type Sort = "name" | "modified" | "size";
 /** A folder something held over the list would go into: a folder's row, or one in the path above. */
@@ -104,7 +107,10 @@ export default function FileBrowser({
   isAdmin = false,
   onShowLinks,
   onOpenSettings,
+  onSignedOut,
 }: Props) {
+  // Your own pages, which go back to signing in when the session has ended.
+  const pages = useMemo(() => ({ ...ownPages, signedOut: onSignedOut }), [onSignedOut]);
   const [listing, setListing] = useState<DirectoryListing | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -902,7 +908,7 @@ export default function FileBrowser({
                   onClick={() => setViewing(selected.path)}
                 >
                   <Eye size={16} />
-                  Preview
+                  {selected.preview === "page" ? "Open" : "Preview"}
                 </button>
               )}
               <a
@@ -960,6 +966,7 @@ export default function FileBrowser({
         onIndex={view}
         src={(entry) => fileUrl(entry.path)}
         download={(entry) => downloadUrl(entry.path)}
+        pages={pages}
       />
       <ShareDialog
         entries={sharing}

@@ -92,7 +92,7 @@ public sealed class LibraryTests : IDisposable
             entry => entry.GetProperty("preview").ValueKind == JsonValueKind.Null ? null : entry.GetProperty("preview").GetString());
         Assert.Equal("image", previews["beach.JPG"]);
         Assert.Equal("text", previews["notes.txt"]);
-        Assert.Null(previews["page.html"]);
+        Assert.Equal("page", previews["page.html"]);
         Assert.Null(previews["drawing.svg"]);
         var top = await client.GetFromJsonAsync<JsonElement>("/api/files");
         Assert.Equal(JsonValueKind.Null, top.GetProperty("entries")[0].GetProperty("preview").ValueKind);

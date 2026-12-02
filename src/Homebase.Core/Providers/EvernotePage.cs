@@ -122,7 +122,7 @@ public static partial class EvernotePage
         return page.ToString();
     }
 
-    private const string Css =
+    internal const string Css =
         ":root{color-scheme:light}"
         + "body{margin:0;background:#fff;color:#1f2328;font:17px/1.55 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif}"
         + ".page{max-width:46rem;margin:0 auto;padding:2rem 1.25rem 4rem}"
