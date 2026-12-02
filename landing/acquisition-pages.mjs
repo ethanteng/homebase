@@ -368,12 +368,12 @@ ${indent(p.vs.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${esc
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
+    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${esc(p.title)}" />
     <meta name="twitter:description" content="${esc(p.description)}" />
     <meta name="twitter:image" content="${ORIGIN}/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
+    <meta name="twitter:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
     <link rel="canonical" href="${url}" />
     <script type="application/ld+json">
 ${indent(jsonLd(structuredData(slug, p)), 6)}
