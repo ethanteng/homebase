@@ -174,7 +174,6 @@
   .hero-value-number small { font-size: .8rem; }
   .hero-signup { margin-top: 14px; text-align: center; }
   .hero-panel { padding: 20px 16px; border-radius: 16px; }
-  .cost-panel .subscription-prices small { display: none; }
   .kept-list div { grid-template-columns: 1fr; gap: 2px; }
   .breaches { padding: 20px 16px; }
   .passwords-details br ~ a { display: block; width: fit-content; margin: 6px auto 0; }
