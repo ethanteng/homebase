@@ -997,7 +997,9 @@ in place, so a layout that says `OpensZipsInside` has every zip at the very top 
 unpacked, once, into `.homebase/exports/<provider>/`, checked against its CRC on the way, after the
 same room check as every other write, so an administrator's allotment holds it. If there isn't
 room, the zip says so and it's tried again next time. Backups leave the unpacked copy out: the zip
-it came from is already kept, and the copy is made again from that. The unpacked copy is named
+it came from is already kept, and the copy is made again from that. So does the usage a person sees
+beside My files, which the zip they can see already accounts for; the host's allotment, walked from
+above every account, still counts it. The unpacked copy is named
 for the zip it came from as that zip is now (a hash of its path, size and date, then of the part's
 name), so a replaced zip is unpacked afresh and a copy whose zip has gone is deleted whenever the
 export is read and when the account's workspace is made, at the first request after a start. A
