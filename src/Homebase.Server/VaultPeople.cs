@@ -184,7 +184,17 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
         try
         {
             var theirs = links.ForUser(userId);
+            var remembered = theirs?.Email;
+            // An account gone from the vault since (deleted on its own admin page, or a vault restored
+            // from before it) is followed or forgotten first, so it's invited again rather than
+            // turned on in name only.
+            if (theirs is not null && vault.State.Running)
+            {
+                await MatchAsync(cancellation);
+                theirs = links.ForUser(userId);
+            }
             email = email?.Trim();
+            if (theirs is null && string.IsNullOrEmpty(email)) email = remembered;
             if (theirs is not null)
             {
                 if (!string.IsNullOrEmpty(email) && !string.Equals(email, theirs.Email, StringComparison.OrdinalIgnoreCase))
@@ -216,7 +226,9 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
                 }
             }
             await MatchIfRunningAsync(cancellation);
-            var described = Describe(links.ForUser(userId)!, await AccountsIfRunning(cancellation));
+            var now = links.ForUser(userId) ?? throw new LibraryException(
+                $"The vault no longer has {person.DisplayName}’s account. Turn Passwords on for them again.", "conflict");
+            var described = Describe(now, await AccountsIfRunning(cancellation));
             // Last, because it may start the vault again: whatever this needed it for is done.
             vault.OrganizationCreatorsChanged();
             return described;
@@ -240,7 +252,11 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
             if (links.ForUser(userId) is null) return null;
             links.SetOff(userId, true);
             await MatchIfRunningAsync(cancellation);
-            var described = Describe(links.ForUser(userId)!, await AccountsIfRunning(cancellation));
+            // Bringing the vault into line can find their account gone from it, and forget it: then
+            // there's nothing left to turn off, or to say.
+            var described = links.ForUser(userId) is { } theirs
+                ? Describe(theirs, await AccountsIfRunning(cancellation))
+                : null;
             vault.OrganizationCreatorsChanged();
             return described;
         }
@@ -430,6 +446,7 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
         var accounts = await admin.Accounts(cancellation);
         var byId = accounts.ToDictionary(account => account.Id);
         var people = users.List().ToDictionary(user => user.Id);
+        var readdressed = false;
         foreach (var link in links.List())
         {
             if (!byId.TryGetValue(link.VaultId, out var account))
@@ -447,12 +464,22 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
                 if (link.IsOff) links.SetOff(link.UserId, true);
                 account = same;
             }
+            // Somebody can change the address they sign in with in the web vault. It's theirs that's
+            // shown, that the household's organization invites, and that may make one.
+            if (!string.Equals(account.Email, link.Email, StringComparison.Ordinal))
+            {
+                links.SetEmail(account.Id, account.Email);
+                readdressed = true;
+                logger.LogInformation("{Old} signs in to the vault as {New} now", link.Email, account.Email);
+            }
             var wanted = !link.IsOff && link.UserId is { } id && people.TryGetValue(id, out var person) && person.IsActive;
             if (account.Enabled == wanted) continue;
             if (wanted) await admin.Enable(account.Id, cancellation);
             else await admin.Disable(account.Id, cancellation);
             logger.LogInformation("Turned {Email}'s account in the vault {How}", account.Email, wanted ? "on" : "off");
         }
+        // Last, because it may start the vault again.
+        if (readdressed) vault.OrganizationCreatorsChanged();
     }
 
     private async Task<IReadOnlyList<VaultAccount>?> AccountsIfRunning(CancellationToken cancellation)

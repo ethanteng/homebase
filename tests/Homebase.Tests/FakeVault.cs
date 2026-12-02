@@ -17,7 +17,7 @@ internal sealed class FakeVault : HttpMessageHandler
     public sealed class User(string id, string email, int status)
     {
         public string Id { get; } = id;
-        public string Email { get; } = email;
+        public string Email { get; set; } = email;
         public int Status { get; set; } = status;
         public bool Enabled { get; set; } = true;
         public List<(string Id, string Name, int Status, int Type)> Organizations { get; } = [];

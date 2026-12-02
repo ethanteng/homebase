@@ -385,6 +385,51 @@ public sealed class VaultPeopleTests : IDisposable
         Assert.Equal(JsonValueKind.Null, (await PersonOf(admin, "cy")).GetProperty("vault").ValueKind);
     }
 
+    [Fact]
+    public async Task An_address_changed_in_the_web_vault_is_the_one_shown_and_allowed_to_make_the_organization()
+    {
+        using var admin = await _app.SignUpAsync();
+        (await admin.PutAsJsonAsync($"/api/users/{await IdOf(admin, "owner")}/vault", new { on = true, email = "owner@example.com" })).EnsureSuccessStatusCode();
+        var links = new VaultLinks(new ControlDatabase(Path.Combine(_root, "config")));
+        Assert.Equal("owner@example.com", links.OrganizationCreators());
+        var told = _vault.OrganizationCreatorChanges;
+
+        _fake.Named("owner@example.com").Email = "ethan@example.com";
+        _vault.Start();
+        await Until(() => links.OrganizationCreators() == "ethan@example.com");
+
+        Assert.Equal("ethan@example.com", (await VaultOf(admin, "owner")).GetProperty("email").GetString());
+        await Until(() => _vault.OrganizationCreatorChanges > told);
+    }
+
+    [Fact]
+    public async Task Passwords_for_somebody_whose_account_vanished_from_the_vault_starts_again_or_stops_quietly()
+    {
+        using var admin = await _app.SignUpAsync();
+        using var bo = await _app.AddUserAsync(admin, "bo");
+        using var cy = await _app.AddUserAsync(admin, "cy");
+        var boId = await IdOf(admin, "bo");
+        var cyId = await IdOf(admin, "cy");
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = true, email = "bo@example.com" })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/users/{cyId}/vault", new { on = true, email = "cy@example.com" })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = false })).EnsureSuccessStatusCode();
+
+        // Bo's deleted on Vaultwarden's own admin page, before anything here noticed. Turned on
+        // again, Bo's invited afresh, at the address they had.
+        _fake.Users.Remove(_fake.Named("bo@example.com"));
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = true })).EnsureSuccessStatusCode();
+        var made = _fake.Named("bo@example.com");
+        Assert.Equal(1, made.Status);
+        Assert.True(made.Enabled);
+        Assert.False((await VaultOf(admin, "bo")).GetProperty("off").GetBoolean());
+
+        // Then Cy's. Turned off, there's nothing left to turn off, and nothing goes wrong saying so.
+        _fake.Users.Remove(_fake.Named("cy@example.com"));
+        var off = await admin.PutAsJsonAsync($"/api/users/{cyId}/vault", new { on = false });
+        off.EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.Null, (await PersonOf(admin, "cy")).GetProperty("vault").ValueKind);
+    }
+
     private static async Task<string> IdOf(HttpClient admin, string username) =>
         (await PersonOf(admin, username)).GetProperty("id").GetString()!;
 
