@@ -71,6 +71,17 @@ public sealed class VaultLinks(ControlDatabase database)
         command.ExecuteNonQuery();
     }
 
+    /// <summary>The address an account signs in with, changed in the web vault since.</summary>
+    public void SetEmail(string vaultId, string email)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE vault_accounts SET email = $email WHERE vault_id = $vault";
+        command.Parameters.AddWithValue("$vault", vaultId);
+        command.Parameters.AddWithValue("$email", email);
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>The account is gone from the vault, or is nobody's business here any more.</summary>
     public void Forget(string vaultId)
     {
