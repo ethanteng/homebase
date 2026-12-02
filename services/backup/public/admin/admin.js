@@ -152,7 +152,8 @@ async function refresh({ keepCode = false } = {}) {
   }
 }
 
-const FROM = { purchase: "Purchase", manual: "Made here", unknown: "Not recorded" };
+// Under the column headed Made, so each says how: at checkout, or by whoever runs this page.
+const FROM = { purchase: "At checkout", manual: "By you", unknown: "Not recorded" };
 const FROM_DETAIL = {
   purchase: "Emailed with a purchase",
   manual: "Made on this page",
@@ -217,7 +218,12 @@ function renderInstallCodes({ installCodes }) {
     button.textContent = "Copy";
     button.setAttribute("aria-label", `Copy the code for ${who || "this row"}`);
     button.addEventListener("click", () => copy(button, made.code, () => getSelection().selectAllChildren(text)));
-    action.append(button, revokeButton(made, who));
+    // Copy, and Revoke centred under it. They go in a box of their own: the cell is wider than
+    // Copy, and centring Revoke in the cell would set it off to one side.
+    const stack = document.createElement("div");
+    stack.className = "code-actions";
+    stack.append(button, revokeButton(made, who));
+    action.append(stack);
     row.append(code, forWhom, from, status, action);
     return row;
   }));
