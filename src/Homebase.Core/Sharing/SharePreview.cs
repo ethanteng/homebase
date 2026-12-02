@@ -46,9 +46,15 @@ public static class SharePreview
         [".json"] = ("text", "text/plain; charset=utf-8")
     };
 
-    /// <summary>How a file of this name is shown: image, video, audio, pdf or text, or null when it isn't.</summary>
+    /// <summary>
+    /// How a file of this name is shown: image, video, audio, pdf or text, page for a web page, or null
+    /// when it isn't. A page is never sent as one: the app is given its text and shows only what its
+    /// editor knows how to (see <see cref="Pages.PageSource"/>), so it has no <see cref="ContentType"/>.
+    /// </summary>
     public static string? Kind(string name) =>
-        Known.TryGetValue(Path.GetExtension(name), out var known) ? known.Kind : null;
+        Known.TryGetValue(Path.GetExtension(name), out var known) ? known.Kind
+        : Pages.PageSource.IsPage(name) ? "page"
+        : null;
 
     /// <summary>What it's sent as when shown, or null when it's only ever downloaded.</summary>
     public static string? ContentType(string name) =>

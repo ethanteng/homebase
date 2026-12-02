@@ -35,6 +35,7 @@ import EditDialog, { describe, summarize } from "./FileEdits";
 import type { Edit } from "./FileEdits";
 import { useFolderSizes } from "./folderSizes";
 import { Viewer } from "./Preview";
+import { ownPages } from "./pages/hosts";
 import ShareDialog from "./ShareDialog";
 import { pickedFromDrop } from "./Uploads";
 import type { Picked } from "./Uploads";
@@ -902,7 +903,7 @@ export default function FileBrowser({
                   onClick={() => setViewing(selected.path)}
                 >
                   <Eye size={16} />
-                  Preview
+                  {selected.preview === "page" ? "Open" : "Preview"}
                 </button>
               )}
               <a
@@ -960,6 +961,7 @@ export default function FileBrowser({
         onIndex={view}
         src={(entry) => fileUrl(entry.path)}
         download={(entry) => downloadUrl(entry.path)}
+        pages={ownPages}
       />
       <ShareDialog
         entries={sharing}

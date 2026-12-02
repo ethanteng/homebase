@@ -102,7 +102,7 @@ public sealed class ShareTests : IDisposable
         Assert.Equal(["Trips", "beach.png", "notes.txt", "page.html"], entries.Keys.Order(StringComparer.Ordinal));
         Assert.Equal("image", entries["beach.png"]);
         Assert.Equal("text", entries["notes.txt"]);
-        Assert.Null(entries["page.html"]);
+        Assert.Equal("page", entries["page.html"]);
         Assert.Equal(["day.jpg"], await NamesAsync(visitor, token, "Photos/Trips"));
 
         // A picture is shown, inline, under a policy that lets nothing in it run.

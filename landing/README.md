@@ -142,7 +142,7 @@ Every page says plainly what Uncloud does, what it needs and what it costs, in s
 - Headings say what the section is about (“Imports and backup”, “What you get for $99”, “How to move from Dropbox”), not a slogan.
 - No paired taglines (“Keep your files. Lose the bill.”), rhetorical questions (“Sound familiar?”), metaphors (“bring your files home”, “move in”) or jargon (“migration”, “server project”, “funnel”).
 - State facts the reader can check: the price, the Mac requirement (macOS 12 or later), which services it imports from and how, and what the backup add-on keeps.
-- Say what a thing doesn’t do where someone would assume it does (Uncloud can’t edit notes; Gmail and Microsoft 365 are separate).
+- Say what a thing doesn’t do where someone would assume it does (Uncloud can change notes but not make new ones; Gmail and Microsoft 365 are separate).
 
 ## Search and sharing assets
 
