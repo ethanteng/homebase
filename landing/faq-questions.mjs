@@ -21,6 +21,7 @@ export const QUESTIONS = [
       "Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine.",
       "On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in.",
       "If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on.",
+      "Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on.",
     ],
   },
   {

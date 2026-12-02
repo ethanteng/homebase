@@ -9,7 +9,7 @@ const ORIGIN = "https://www.uncloud.life";
 const SRC = "U.S. prices · USD · monthly billing · checked October 2026";
 
 const A = {
-  cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, remote access, imports and updates are included." },
+  cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, password vaults, remote access, imports and updates are included." },
   storage: { q: "How much storage do I get?", a: "As much as your Mac and connected drives can hold. To get more room, add a bigger drive. There are no storage tiers or per-person charges." },
   family: { q: "Does everyone get their own space?", a: "Yes. Each person gets their own account and private files. There’s no limit on household members or devices." },
   platform: { q: "Does Uncloud work on Windows?", a: "Not yet. Uncloud runs on a Mac with macOS 12 or later, and Windows is coming soon. Once your Mac is set up, everyone in your household can open their files from any web browser, including on a Windows PC or an Android phone." },
@@ -21,6 +21,17 @@ const priceRows = (a1, a3, a5) => [
   { label: "3 years", a: a3, b: "$99" },
   { label: "5 years", a: a5, b: "$99" },
 ];
+
+// The password manager pages share these answers, the steps up to the import, and the price note.
+const PW_SRC = "U.S. price · USD · billed yearly · checked December 2026";
+const PW = {
+  read: { q: "Can Uncloud read my passwords?", a: "No. Each vault is encrypted on your own devices with your master password before it reaches your Mac. Admins can turn a vault off or delete it, but can’t open it. Uncloud never sees your master password." },
+  asleep: { q: "Do passwords fill in when my Mac is asleep?", a: "Yes. Bitwarden’s apps keep a copy of your vault, so passwords fill in while your Mac is asleep or offline. New and changed passwords save once it’s back." },
+  forgot: { q: "What if I forget my master password?", a: "Nobody can reset it, Uncloud included. Set up emergency access first: someone you trust in your household can then set a new master password for you, after a wait you choose." },
+  apps: { q: "Which apps do I use?", a: "Bitwarden’s free apps for iPhone, Android, Mac and Windows, and its browser extensions. You point them at your Uncloud instead of Bitwarden’s servers. Uncloud isn’t affiliated with Bitwarden." },
+  ports: { q: "Do I need to open ports on my router?", a: "No. Turn on Access from anywhere in Uncloud, and Bitwarden’s apps reach your vault through it." },
+};
+const turnOn = { title: "Turn on Passwords", body: "In Settings, turn on the password vault. In People, give each person a vault." };
 
 const install = { title: "Install Uncloud", body: "It runs on a Mac with macOS 12 or later. Windows is coming soon." };
 const noFee = (body) => ({ title: "No monthly fee.", body });
@@ -137,6 +148,76 @@ export const PAGES = {
       A.family, A.storage, A.cost, A.platform,
     ],
   },
+  "1password-alternative": {
+    label: "1Password alternative",
+    title: "1Password Alternative on Your Own Mac, $99 Once | Uncloud",
+    description: "A 1Password alternative that keeps your household’s passwords on your own Mac. Works with Bitwarden’s free apps. Stores your files too. $99 once.",
+    eyebrow: "1Password alternative",
+    h1a: "A 1Password alternative", h1b: "on your own Mac.",
+    lede: "Your passwords and files on a Mac you already own.",
+    detail: "Each person gets a password vault on your Mac and fills in passwords with Bitwarden’s free apps. Uncloud stores your household’s files too.",
+    why: [
+      { title: "Your vault stays on your Mac.", body: "It’s encrypted on your devices with your master password. Uncloud can’t open it." },
+      { title: "Bitwarden’s free apps.", body: "Fill in passwords on iPhone, Android, Mac, Windows and in your browser." },
+      { title: "$99 once, files included.", body: "No yearly fee. Store your files from Dropbox, Google Drive, iCloud, Evernote and Notion." },
+    ],
+    monthly: 599,
+    cmp: { eyebrow: "Cost", heading: "1Password Families vs. Uncloud over 5 years", intro: "1Password Families renews every year. Uncloud is one purchase, and it stores your household’s files too.", caption: "Example: 1Password Families · 5 people", captionSub: PW_SRC, colA: "1Password Families", colB: "Uncloud", align: "right", rows: priceRows("$71.88", "$215.64", "$359.40"), boxBig: "$260.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://1password.com/pricing/password-manager", sourceLabel: "1Password pricing" },
+    vs: { heading: "Where your vault is kept", intro: "Both encrypt your vault on your devices. The difference is where it’s stored.", caption: "1Password Families vs. Uncloud", colA: "1Password Families", colB: "Uncloud", rows: [
+      { label: "Vaults are stored", a: "On 1Password’s servers", b: "On your Mac" },
+      { label: "Who can open your vault", a: "Only you", b: "Only you" },
+      { label: "People", a: "5", b: "Unlimited" },
+      { label: "Apps", a: "1Password’s", b: "Bitwarden’s free apps" },
+    ], note: "On November 25, 2026, 1Password said an attacker had copied customer names and email addresses. It says vaults weren’t accessed.", source: "https://techcrunch.com/2026/11/25/1password-said-hackers-broke-into-its-internal-systems-but-customer-passwords-are-safe/", sourceLabel: "TechCrunch" },
+    sw: { eyebrow: "Switching", section: "other", more: { href: "/help#passwords-import", label: "How importing passwords works" }, heading: "How to move from 1Password", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
+      steps: [
+        install,
+        turnOn,
+        { title: "Import from 1Password", body: "Export your data from the 1Password app, then import the file into your vault." },
+      ] },
+    faq: [
+      { q: "How do I move my passwords from 1Password?", a: "Export your data from the 1Password desktop app. In your Uncloud vault, open Tools, then Import data, choose 1Password, and add the file. The export holds every password in plain text, so delete it when you’re done." },
+      PW.read, PW.asleep, PW.forgot, PW.apps,
+      { q: "What happened at 1Password in November 2026?", a: "On November 25, 2026, 1Password said an attacker had used an employee’s GitHub account to copy customer names and email addresses. It says vaults weren’t accessed." },
+      PW.ports, A.cost, A.platform,
+    ],
+    close: "Pay $99 once for your passwords and files.",
+  },
+  "lastpass-alternative": {
+    label: "LastPass alternative",
+    title: "LastPass Alternative on Your Own Mac, $99 Once | Uncloud",
+    description: "A LastPass alternative that keeps your household’s passwords on your own Mac. Works with Bitwarden’s free apps. Stores your files too. $99 once.",
+    eyebrow: "LastPass alternative",
+    h1a: "A LastPass alternative", h1b: "on your own Mac.",
+    lede: "Your passwords and files on a Mac you already own.",
+    detail: "Each person gets a password vault on your Mac and fills in passwords with Bitwarden’s free apps. Uncloud stores your household’s files too.",
+    why: [
+      { title: "Your vault stays on your Mac.", body: "It’s encrypted on your devices with your master password. Uncloud can’t open it." },
+      { title: "Bitwarden’s free apps.", body: "Fill in passwords on iPhone, Android, Mac, Windows and in your browser." },
+      { title: "$99 once, files included.", body: "No yearly fee. Store your files from Dropbox, Google Drive, iCloud, Evernote and Notion." },
+    ],
+    monthly: 400,
+    cmp: { eyebrow: "Cost", heading: "LastPass Families vs. Uncloud over 5 years", intro: "LastPass Families renews every year. Uncloud is one purchase, and it stores your household’s files too.", caption: "Example: LastPass Families · 6 people", captionSub: PW_SRC, colA: "LastPass Families", colB: "Uncloud", align: "right", rows: priceRows("$48.00", "$144.00", "$240.00"), boxBig: "$141.00", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://perspectives.lastpass.com/choosing-a-password-manager-for-your-family-what-lastpass-families-includes", sourceLabel: "LastPass Families pricing" },
+    vs: { heading: "Where your vault is kept", intro: "Both encrypt your vault on your devices. The difference is where it’s stored.", caption: "LastPass Families vs. Uncloud", colA: "LastPass Families", colB: "Uncloud", rows: [
+      { label: "Vaults are stored", a: "On LastPass’s servers", b: "On your Mac" },
+      { label: "Who can open your vault", a: "Only you", b: "Only you" },
+      { label: "People", a: "6", b: "Unlimited" },
+      { label: "Apps", a: "LastPass’s", b: "Bitwarden’s free apps" },
+    ], note: "In December 2022, LastPass said attackers had copied backups of customers’ encrypted vaults.", source: "https://blog.lastpass.com/posts/2022/12/notice-of-recent-security-incident", sourceLabel: "LastPass" },
+    sw: { eyebrow: "Switching", section: "other", more: { href: "/help#passwords-import", label: "How importing passwords works" }, heading: "How to move from LastPass", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
+      steps: [
+        install,
+        turnOn,
+        { title: "Import from LastPass", body: "Export your vault from LastPass as a CSV file, then import it into your vault." },
+      ] },
+    faq: [
+      { q: "How do I move my passwords from LastPass?", a: "Export your vault from LastPass as a CSV file. In your Uncloud vault, open Tools, then Import data, choose LastPass, and add the file. The export holds every password in plain text, so delete it when you’re done." },
+      PW.read, PW.asleep, PW.forgot, PW.apps,
+      { q: "What happened at LastPass?", a: "In December 2022, LastPass said attackers had copied backups of customers’ encrypted vaults. Vaults with weak master passwords could then be cracked. In June 2026, LastPass said customer names, contact details and support records were copied through a vendor, and that vaults weren’t accessed." },
+      PW.ports, A.cost, A.platform,
+    ],
+    close: "Pay $99 once for your passwords and files.",
+  },
   "uncloud-vs-nextcloud": {
     label: "Uncloud vs. Nextcloud",
     title: "Uncloud vs. Nextcloud: File Storage Without Running a Server",
@@ -186,7 +267,7 @@ const GITHUB = '<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="tru
 
 // /buy starts a Stripe Checkout (api/checkout.js). Each button's id names its placement. The hero and
 // the pricing card show the price just above, so only the closing section says it again.
-const reserve = (where) => `${where === "close" ? '<p class="reserve-offer">Pay $99 once. No monthly storage bill.</p>\n' : ""}<a class="primary-link" id="buy-${where}" href="/buy" rel="nofollow" data-buy>Buy now</a>`;
+const reserve = (where, close = "Pay $99 once. No monthly storage bill.") => `${where === "close" ? `<p class="reserve-offer">${esc(close)}</p>\n` : ""}<a class="primary-link" id="buy-${where}" href="/buy" rel="nofollow" data-buy>Buy now</a>`;
 
 /** The footer's links to every acquisition page; the homepage uses it too. */
 export function compareNav(current) {
@@ -226,6 +307,27 @@ export function render(slug) {
   </div>
 </li>`).join("\n");
   const rows = p.cmp.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${esc(r.a)}</td><td>${esc(r.b)}</td></tr>`).join("\n");
+  const more = p.sw.more ?? { href: `/switch#${p.sw.section}`, label: "How imports and backup work" };
+  // The password manager pages add a second table, on where the vault is kept, under the cost.
+  const versus = p.vs ? `
+
+        <section class="savings versus" id="compare" aria-labelledby="compare-heading">
+          <div class="savings-copy">
+            <p class="eyebrow">Privacy</p>
+            <h2 id="compare-heading">${esc(p.vs.heading)}</h2>
+            <p class="section-intro">${esc(p.vs.intro)}</p>
+          </div>
+          <div class="savings-example">
+            <table class="cost-table cost-table--left">
+              <caption>${esc(p.vs.caption)}</caption>
+              <thead><tr><th scope="col">Compare</th><th scope="col">${esc(p.vs.colA)}</th><th scope="col">${esc(p.vs.colB)}</th></tr></thead>
+              <tbody>
+${indent(p.vs.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${esc(r.a)}</td><td>${esc(r.b)}</td></tr>`).join("\n"), 16)}
+              </tbody>
+            </table>
+            <p class="comparison-source">${esc(p.vs.note)} <a href="${esc(p.vs.source)}">${esc(p.vs.sourceLabel)} <span aria-hidden="true">↗</span></a></p>
+          </div>
+        </section>` : "";
   const faq = p.faq.map((f) => `<details>
   <summary><h3>${esc(f.q)}</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
   <p>${esc(f.a)}</p>
@@ -266,12 +368,12 @@ export function render(slug) {
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
+    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${esc(p.title)}" />
     <meta name="twitter:description" content="${esc(p.description)}" />
     <meta name="twitter:image" content="${ORIGIN}/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — cloud storage without a monthly fee. Runs on a Mac you already own." />
+    <meta name="twitter:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
     <link rel="canonical" href="${url}" />
     <script type="application/ld+json">
 ${indent(jsonLd(structuredData(slug, p)), 6)}
@@ -357,14 +459,14 @@ ${indent(rows, 16)}
             <p class="annual-total"><strong>${esc(p.cmp.boxBig)}</strong> <span>${esc(p.cmp.boxSmall)}</span></p>
             <p class="comparison-source"><a href="${esc(p.cmp.source)}">${esc(p.cmp.sourceLabel)} <span aria-hidden="true">↗</span></a></p>
           </div>
-        </section>
+        </section>${versus}
 
         <section class="switch" id="switch" aria-labelledby="switch-heading">
           <div>
             <p class="eyebrow">${esc(p.sw.eyebrow)}</p>
             <h2 id="switch-heading">${esc(p.sw.heading)}</h2>
             <p class="section-intro">${esc(p.sw.intro)}</p>
-            <p class="switch-more"><a href="/switch#${p.sw.section}">How imports and backup work <span aria-hidden="true">→</span></a></p>
+            <p class="switch-more"><a href="${esc(more.href)}">${esc(more.label)} <span aria-hidden="true">→</span></a></p>
           </div>
           <ol class="switch-steps" role="list">
 ${indent(steps, 12)}
@@ -396,7 +498,7 @@ ${indent(steps, 12)}
             <div class="pricing-offer">
               <h3>Uncloud Home</h3>
               <p class="price"><strong>$99</strong> <span>one-time</span></p>
-              <p class="price-promise">No monthly storage fees.</p>
+              <p class="price-promise">No monthly fees.</p>
 ${indent(reserve("pricing"), 14)}
             </div>
             <div class="pricing-includes">
@@ -404,6 +506,7 @@ ${indent(reserve("pricing"), 14)}
               <ul class="included-features" role="list">
                 <li>Unlimited household members and devices</li>
                 <li>A private account and files for each person</li>
+                <li>A password vault for each person</li>
                 <li>Open files from anywhere</li>
                 <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
                 <li>Software updates</li>
@@ -429,7 +532,7 @@ ${indent(faq, 12)}
           <p class="eyebrow">Get Uncloud</p>
           <h2 id="join-heading">Get Uncloud for your Mac</h2>
           <div class="join-action" id="early-access">
-${indent(reserve("close"), 12)}
+${indent(reserve("close", p.close), 12)}
           </div>
         </section>
       </main>
