@@ -247,16 +247,12 @@ export default function Passwords({ me, onOpenPeople }: { me: User; onOpenPeople
             )}
 
             {account && !account.off && (
-              <SettingsGroup title="Bring your passwords">
-                <SettingRow label="From LastPass, 1Password or a browser">
-                  <p className="field-help">
-                    In the web vault, go to <strong>Tools</strong>, then <strong>Import data</strong>, and
-                    choose where they’re coming from. LastPass can be read directly, or from its CSV
-                    export. Attachments don’t come across, and shared folders arrive as ordinary
-                    folders: move what should be shared into the household’s organization.
-                  </p>
-                  {address && (
-                    <div className="setting-buttons">
+              <SettingsGroup title="Import your passwords">
+                <SettingRow
+                  label="Where from"
+                  value="Any password manager or browser"
+                  action={
+                    address ? (
                       <a
                         className="button secondary"
                         href={vaultPage(address, "tools/import")}
@@ -266,13 +262,22 @@ export default function Passwords({ me, onOpenPeople }: { me: User; onOpenPeople
                         <ExternalLink size={15} />
                         Import data
                       </a>
-                    </div>
-                  )}
-                  <StatusLine tone="warn">
-                    An exported CSV file holds every password in plain text. Delete it, and empty the
-                    trash, as soon as it’s in.
-                  </StatusLine>
+                    ) : undefined
+                  }
+                >
+                  <p className="field-help">
+                    Export your passwords from wherever they are now, then bring the file in from the web
+                    vault, under <strong>Tools</strong>, then <strong>Import data</strong>. Bitwarden
+                    reads the exports of most password managers and browsers. Attachments usually stay
+                    behind, and shared folders arrive as ordinary folders: move what should be shared
+                    into the household’s organization.
+                  </p>
                 </SettingRow>
+                {/* A row of its own, as warnings are in Settings, rather than tucked under the text. */}
+                <StatusLine tone="warn">
+                  An export file holds every password in plain text. Delete it, and empty the trash, once
+                  the import is done.
+                </StatusLine>
               </SettingsGroup>
             )}
 

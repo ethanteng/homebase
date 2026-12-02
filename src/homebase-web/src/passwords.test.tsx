@@ -71,6 +71,9 @@ describe("the Passwords page", () => {
     );
     expect(screen.getByRole("link", { name: /Import data/ })).toHaveAttribute("href", `${address}/#/tools/import`);
     expect(screen.getByText(/holds every password in plain text/)).toBeInTheDocument();
+    // Wherever they're coming from, not one password manager in particular.
+    expect(screen.getByText("Any password manager or browser")).toBeInTheDocument();
+    expect(screen.queryByText(/LastPass/)).not.toBeInTheDocument();
   });
 
   it("tells somebody without a vault who to ask", async () => {
