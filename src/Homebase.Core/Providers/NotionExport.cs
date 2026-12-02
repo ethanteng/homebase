@@ -241,8 +241,22 @@ public sealed partial class NotionExport : IExportLayout
     private static string Readable(string name)
     {
         if (!name.Contains('%')) return name;
-        var meant = Uri.UnescapeDataString(name).Normalize(NormalizationForm.FormC);
+        // A "%" that isn't a real encoding is left as written. One bad name must not stop the import.
+        if (Decoded(name) is not { } meant) return name;
         return meant.Contains('/') || meant.Contains('\\') || meant.Any(char.IsControl) ? name : meant;
+    }
+
+    /// <summary>Percent-encoding undone once, or null when it isn't a real encoding.</summary>
+    private static string? Decoded(string text)
+    {
+        try
+        {
+            return Uri.UnescapeDataString(text).Normalize(NormalizationForm.FormC);
+        }
+        catch (UriFormatException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -402,8 +416,10 @@ public sealed partial class NotionExport : IExportLayout
             // Anything else with a scheme, such as an e-mail address, or from the top of a website.
             if (address.Length == 0 || address.StartsWith('/') || Scheme().IsMatch(address)) return null;
             if (address.IndexOf('?') is var question and >= 0) address = address[..question];
+            // A "%" that isn't a real encoding is left as written, so one bad link can't stop the page.
+            if (Decoded(address) is not { } decoded) return null;
             var parts = new List<string>(from.Length == 0 ? [] : from.Split('/'));
-            foreach (var part in Uri.UnescapeDataString(address).Normalize(NormalizationForm.FormC).Split('/'))
+            foreach (var part in decoded.Split('/'))
             {
                 if (part is "" or ".") continue;
                 if (part != "..") parts.Add(part);

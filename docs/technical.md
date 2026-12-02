@@ -1014,7 +1014,8 @@ siblings that would share a name, in the order of what Notion called them, becom
 same title beside it, the first of several. Folders that land in one place — from two zips, or two
 told apart only by their ids — are named together, a level at a time. Titles keep 120 bytes, so
 what's added still fits. An attachment's name with `%XX` in it is decoded once, since Notion spells
-out Cyrillic and the like that way and never otherwise writes a `%` in one.
+out Cyrillic and the like that way and never otherwise writes a `%` in one. A `%` that isn't a real
+encoding, in a name or in a link, is left as written, so it can't stop the import.
 
 **Keys.** A page is `<id><_all?><ending>`; a file in a page's folder is `<that page's id>/<path
 beneath it>`; anything else is `/<path>`. So a newer export, with pages moved or renamed since, brings

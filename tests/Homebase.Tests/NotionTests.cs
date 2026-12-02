@@ -311,6 +311,31 @@ public sealed class NotionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_broken_percent_encoding_is_left_as_written_and_the_other_links_still_follow()
+    {
+        Add("Export-e.zip", ZipOf(
+            ($"Home {HomeId}.html", Page("Home",
+                $"<a href=\"100%\">half</a> <a href=\"Home%20{HomeId}/Notes%20{NotesId}.html\">Notes</a>")),
+            ($"Home {HomeId}/Notes {NotesId}.html", Page("Notes", "Buy milk")),
+            ($"Home {HomeId}/100%.png", Text("a picture")),
+            ($"Trip planning {TripId}.md", Text(
+                $"# Trip\n\n[Home](Home%20{HomeId}.html) and [half](50%) and [again](<Home%20{HomeId}.html>)\n"))));
+
+        var result = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Empty(result.Skipped);
+        var home = Read("Notion/Home.html");
+        Assert.Contains("href=\"100%\"", home);
+        Assert.Contains("href=\"Home/Notes.html\"", home);
+        Assert.Contains("script-src 'none'", home);
+        Assert.Equal("a picture", Read("Notion/Home/100%.png"));
+        var trip = Read("Notion/Trip planning.md");
+        Assert.Contains("[Home](Home.html)", trip);
+        Assert.Contains("[half](50%)", trip);
+        Assert.Contains("[again](<Home.html>)", trip);
+    }
+
+    [Fact]
     public async Task A_damaged_workspace_zip_says_so_rather_than_bringing_half_of_it()
     {
         const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";
