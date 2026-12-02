@@ -996,7 +996,8 @@ Settings, as HTML or Markdown & CSV. `NotionExport` is an `IExportLayout`, so th
 in place, so a layout that says `OpensZipsInside` has every zip at the very top of one of its zips
 unpacked, once, into `.homebase/exports/<provider>/`, checked against its CRC on the way, after the
 same room check as every other write, so an administrator's allotment holds it. If there isn't
-room, the zip says so and it's tried again next time. The unpacked copy is named
+room, the zip says so and it's tried again next time. Backups leave the unpacked copy out: the zip
+it came from is already kept, and the copy is made again from that. The unpacked copy is named
 for the zip it came from as that zip is now (a hash of its path, size and date, then of the part's
 name), so a replaced zip is unpacked afresh and a copy whose zip has gone is deleted whenever the
 export is read and when the account's workspace is made, at the first request after a start. A
@@ -1299,7 +1300,8 @@ An administrator sees how the last one went at `GET /api/host/backup` and starts
 `POST /api/host/backup`.
 
 Each backup takes everybody's folders under `users/`, without `.homebase/index.db`, uploads still
-arriving or the JPEGs made to show HEIC photos (`.homebase/previews`), plus a copy of the control database made by SQLite and `host.key`, staged under the
+arriving, the JPEGs made to show HEIC photos (`.homebase/previews`), or a zip unpacked from inside an
+export (`.homebase/exports`), plus a copy of the control database made by SQLite and `host.key`, staged under the
 preference directory's `backup/host`, with the password vault's database (copied by SQLite too), its
 key and its attachments in `backup/host/vault` for a host that has one. A rebuild puts `vault/` back
 with the accounts, and sets aside the one that was there. Older backups are thinned to seven daily, four weekly and

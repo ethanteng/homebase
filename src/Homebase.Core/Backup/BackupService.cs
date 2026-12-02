@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Homebase.Core.Accounts;
+using Homebase.Core.Providers;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
@@ -295,6 +296,8 @@ public sealed partial class BackupService
             // either finished into place by the next backup or thrown away.
             "--exclude", "**/.homebase/index.db", "--exclude", "**/.homebase/index.db-*",
             "--exclude", "**/.homebase/uploads", "--exclude", $"**/.homebase/{PhotoPreviews.FolderName}",
+            // A zip unpacked from inside an export, made again from the zip the person added.
+            "--exclude", $"**/.homebase/{ExportSource.UnpackedDirectory}",
             // What's being restored from a backup into somebody's folder, on its way into place.
             "--exclude", "**/.homebase/restoring"
         ];
