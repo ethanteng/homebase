@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Homebase.Core.Providers;
 
 namespace Homebase.Core.Accounts;
 
@@ -40,8 +41,15 @@ public sealed class UsageService
     {
         if (!Directory.Exists(root)) return 0;
         long total = 0;
-        // JPEGs made to show photos are the host's to throw away whenever it likes, not anybody's files.
-        var previews = Path.Combine(root, ".homebase", PhotoPreviews.FolderName);
+        // JPEGs made to show photos are the host's to throw away whenever it likes, not anybody's files;
+        // nor is a zip unpacked out of sight from an export somebody added, which the zip they can see
+        // already stands for. Walked from above every account, as the host's allotment is, both still
+        // count: they take room on the drive all the same.
+        var skipped = new HashSet<string>(StringComparer.Ordinal)
+        {
+            Path.Combine(root, ".homebase", PhotoPreviews.FolderName),
+            Path.Combine(root, ".homebase", ExportSource.UnpackedDirectory),
+        };
         var folders = new Queue<string>();
         folders.Enqueue(root);
         while (folders.Count > 0)
@@ -66,7 +74,7 @@ public sealed class UsageService
                     if (entry.LinkTarget is not null || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
                     if (entry.Attributes.HasFlag(FileAttributes.Directory))
                     {
-                        if (!string.Equals(entry.FullName, previews, StringComparison.Ordinal)) folders.Enqueue(entry.FullName);
+                        if (!skipped.Contains(entry.FullName)) folders.Enqueue(entry.FullName);
                     }
                     else total += ((FileInfo)entry).Length;
                 }
