@@ -142,7 +142,7 @@ Every page says plainly what Uncloud does, what it needs and what it costs, in s
 - Headings say what the section is about (“Imports and backup”, “What you get for $99”, “How to move from Dropbox”), not a slogan.
 - No paired taglines (“Keep your files. Lose the bill.”), rhetorical questions (“Sound familiar?”), metaphors (“bring your files home”, “move in”) or jargon (“migration”, “server project”, “funnel”).
 - State facts the reader can check: the price, the Mac requirement (macOS 12 or later), which services it imports from and how, and what the backup add-on keeps.
-- Say what a thing doesn’t do where someone would assume it does (Uncloud can’t edit notes; Gmail and Microsoft 365 are separate).
+- Say what a thing doesn’t do where someone would assume it does (Uncloud can change notes but not make new ones; Gmail and Microsoft 365 are separate).
 - Name Bitwarden only as “Bitwarden’s free apps”, which people use with Uncloud, and say on the same page that Uncloud isn’t affiliated with Bitwarden. Uncloud runs Vaultwarden, an independent server; never “Bitwarden built in” or Bitwarden’s logo. `homepage.test.cjs` checks the disclaimer.
 - State a password company’s breach as that company described it, with its date and a source, and say what it says wasn’t taken. In 2026 neither 1Password nor LastPass lost vaults by their accounts; only LastPass in 2022 did. Don’t call Uncloud “unhackable” or say it can’t be reached from the internet: Passwords needs Access from anywhere.
 - Keep “self-hosted” out of headlines; most buyers don’t know the term.

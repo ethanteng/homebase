@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   ArrowDownToLine,
@@ -15,6 +15,7 @@ import { api, formatSize, sharedPath, sharedUrl } from "./api";
 import type { SharedLinkInfo, SharedListing } from "./api";
 import { useFolderSizes } from "./folderSizes";
 import { EntryIcon, Preview, Viewer } from "./Preview";
+import { sharedPages } from "./pages/hosts";
 import { useTheme } from "./theme";
 
 interface Props {
@@ -78,6 +79,7 @@ export default function SharedPage({ token }: Props) {
   const [info, setInfo] = useState<SharedLinkInfo | null>(null);
   const [failure, setFailure] = useState("");
   const [path, setPath] = useState(readPath);
+  const pages = useMemo(() => sharedPages(token, info?.canDownload ?? false), [token, info?.canDownload]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -172,11 +174,12 @@ export default function SharedPage({ token }: Props) {
             </a>
           ),
         )}
-        <div className="shared-single">
+        <div className={only.preview === "page" ? "shared-single shared-page" : "shared-single"}>
           <Preview
             entry={only}
             src={sharedUrl(token, "file", only.path)}
             download={info.canDownload ? sharedUrl(token, "download", only.path) : null}
+            pages={pages}
           />
         </div>
       </Frame>
@@ -218,6 +221,7 @@ function SharedFolder({
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [viewing, setViewing] = useState<number | null>(null);
+  const pages = useMemo(() => sharedPages(token, info.canDownload), [token, info.canDownload]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -393,6 +397,7 @@ function SharedFolder({
         onIndex={setViewing}
         src={(entry) => sharedUrl(token, "file", entry.path)}
         download={info.canDownload ? (entry) => sharedUrl(token, "download", entry.path) : null}
+        pages={pages}
       />
     </>
   );

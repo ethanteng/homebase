@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   ArrowDownToLine,
   ChevronLeft,
@@ -9,11 +9,16 @@ import {
   Image,
   LoaderCircle,
   Music,
+  NotebookPen,
   Video,
   X,
 } from "lucide-react";
 import { formatSize } from "./api";
 import type { PreviewKind } from "./api";
+import type { PageHost } from "./pages/PageView";
+
+// The page editor is most of the app's size, and only somebody opening a page needs it.
+const PageView = lazy(() => import("./pages/PageView").then((module) => ({ default: module.PageView })));
 
 /** What the page needs to know of a file to show it, whether it's in My files or a shared link. */
 export interface Showable {
@@ -40,6 +45,8 @@ export function EntryIcon({ entry, size = 21 }: { entry: Showable; size?: number
     case "pdf":
     case "text":
       return <FileText size={size} strokeWidth={1.6} />;
+    case "page":
+      return <NotebookPen size={size} strokeWidth={1.6} />;
     default:
       return <File size={size} strokeWidth={1.6} />;
   }
@@ -52,6 +59,7 @@ export function Viewer<Entry extends Showable>({
   onIndex,
   src,
   download,
+  pages,
 }: {
   files: Entry[];
   index: number | null;
@@ -60,9 +68,25 @@ export function Viewer<Entry extends Showable>({
   src: (entry: Entry) => string;
   /** Where a file is downloaded from, or null when it can only be looked at. */
   download: ((entry: Entry) => string) | null;
+  /** Where web pages are read from, and saved to when they're yours. Without it they aren't shown. */
+  pages?: PageHost;
 }) {
   const [element, setElement] = useState<HTMLDialogElement | null>(null);
   const entry = index === null ? null : (files[index] ?? null);
+  // A page being edited with changes not yet saved: going to another file, or closing, asks first.
+  const [dirty, setDirty] = useState(false);
+  // The page on the screen, once a link has led from the one opened to another.
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => setShown(null), [entry?.path]);
+  const onScreen = entry && shown && shown !== entry.path ? { ...entry, path: shown, name: shown.slice(shown.lastIndexOf("/") + 1) } : entry;
+  const go = useCallback(
+    (next: number | null) => {
+      if (dirty && !window.confirm("Leave without saving your changes?")) return;
+      setDirty(false);
+      onIndex(next);
+    },
+    [dirty, onIndex],
+  );
 
   useEffect(() => {
     if (entry) {
@@ -75,30 +99,40 @@ export function Viewer<Entry extends Showable>({
     const step = (event: KeyboardEvent) => {
       // Left and right also seek a video or a song, and move the cursor in a field. Those keep
       // the key; the buttons beside the title still step through the folder.
+      // A page being edited keeps them too, for moving through its text.
       const target = event.target;
-      if (target instanceof HTMLElement && target.closest("input, textarea, select, video, audio")) return;
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, video, audio, [contenteditable="true"]'))
+        return;
+      if (dirty) return;
       if (event.key === "ArrowLeft" && index > 0) onIndex(index - 1);
       if (event.key === "ArrowRight" && index < files.length - 1) onIndex(index + 1);
     };
     window.addEventListener("keydown", step);
     return () => window.removeEventListener("keydown", step);
-  }, [index, files.length, onIndex]);
+  }, [index, files.length, onIndex, dirty]);
 
   return (
     <dialog
       ref={setElement}
       className="viewer-dialog"
-      onClose={() => onIndex(null)}
+      onClose={() => {
+        setDirty(false);
+        onIndex(null);
+      }}
+      // Escape closes it, unless that would lose changes somebody wants to keep.
+      onCancel={(event) => {
+        if (dirty && !window.confirm("Leave without saving your changes?")) event.preventDefault();
+      }}
       aria-label={entry ? entry.name : "File"}
     >
       {entry && index !== null && (
         <>
           <div className="viewer-header">
             <div className="viewer-title">
-              <strong>{entry.name}</strong>
+              <strong>{onScreen!.name}</strong>
               <span>
-                {formatSize(entry.size)}
-                {files.length > 1 && ` · ${index + 1} of ${files.length}`}
+                {onScreen === entry && formatSize(entry.size)}
+                {onScreen === entry && files.length > 1 && ` · ${index + 1} of ${files.length}`}
               </span>
             </div>
             <div className="viewer-actions">
@@ -109,7 +143,7 @@ export function Viewer<Entry extends Showable>({
                     aria-label="Previous"
                     title="Previous"
                     disabled={index === 0}
-                    onClick={() => onIndex(index - 1)}
+                    onClick={() => go(index - 1)}
                   >
                     <ChevronLeft size={20} />
                   </button>
@@ -118,7 +152,7 @@ export function Viewer<Entry extends Showable>({
                     aria-label="Next"
                     title="Next"
                     disabled={index === files.length - 1}
-                    onClick={() => onIndex(index + 1)}
+                    onClick={() => go(index + 1)}
                   >
                     <ChevronRight size={20} />
                   </button>
@@ -127,25 +161,28 @@ export function Viewer<Entry extends Showable>({
               {download && (
                 <a
                   className="icon-button"
-                  href={download(entry)}
+                  href={download(onScreen!)}
                   download
-                  aria-label={`Download ${entry.name}`}
+                  aria-label={`Download ${onScreen!.name}`}
                   title="Download"
                 >
                   <ArrowDownToLine size={19} />
                 </a>
               )}
-              <button className="icon-button" aria-label="Close" title="Close" onClick={() => onIndex(null)}>
+              <button className="icon-button" aria-label="Close" title="Close" onClick={() => go(null)}>
                 <X size={20} />
               </button>
             </div>
           </div>
-          <div className="viewer-body">
+          <div className={entry.preview === "page" && pages ? "viewer-body viewer-page" : "viewer-body"}>
             <Preview
               key={entry.path}
               entry={entry}
               src={src(entry)}
               download={download && download(entry)}
+              pages={pages}
+              onDirty={setDirty}
+              onPage={setShown}
             />
           </div>
         </>
@@ -162,10 +199,18 @@ export function Preview({
   entry,
   src,
   download,
+  pages,
+  onDirty,
+  onPage,
 }: {
   entry: Showable;
   src: string;
   download: string | null;
+  /** Where a web page is read from, and saved to when it's yours. Without it a page isn't shown. */
+  pages?: PageHost;
+  onDirty?: (dirty: boolean) => void;
+  /** Told which page is on the screen, when a page links on to others. */
+  onPage?: (path: string) => void;
 }) {
   const [broken, setBroken] = useState(false);
   const lookOnly = download ? {} : { onContextMenu: (event: { preventDefault: () => void }) => event.preventDefault() };
@@ -212,6 +257,14 @@ export function Preview({
     case "pdf":
       // Chrome's and Edge's PDF viewers have their own save button, which they leave out when asked.
       return <iframe className="preview-pdf" src={download ? src : `${src}#toolbar=0`} title={entry.name} />;
+    case "page":
+      return pages ? (
+        <Suspense fallback={<Opening />}>
+          <PageView path={entry.path} host={pages} download={download} onDirty={onDirty} onPage={onPage} />
+        </Suspense>
+      ) : (
+        <Unshowable entry={entry} download={download} />
+      );
     case "text":
       return entry.size !== null && entry.size > MAX_TEXT ? (
         <Unshowable entry={entry} download={download} why="This file is too long to show here." />
@@ -241,14 +294,17 @@ function TextPreview({ src }: { src: string }) {
     return () => controller.abort();
   }, [src]);
   if (failed) return <p className="preview-note">Couldn’t open this file.</p>;
-  if (text === null)
-    return (
-      <div className="file-loading" role="status">
-        <LoaderCircle className="spin" size={22} />
-        Opening…
-      </div>
-    );
+  if (text === null) return <Opening />;
   return <pre className="preview-text">{text}</pre>;
+}
+
+function Opening() {
+  return (
+    <div className="file-loading" role="status">
+      <LoaderCircle className="spin" size={22} />
+      Opening…
+    </div>
+  );
 }
 
 function Unshowable({

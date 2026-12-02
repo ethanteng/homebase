@@ -3881,3 +3881,194 @@ dialog.side-sheet::backdrop {
     flex-direction: column;
   }
 }
+
+/* A web page from Evernote or Notion, shown and edited as a page: in the viewer, or as the whole
+   of a link that shares one. Only what the page editor knows is ever on it (pages/schema.ts). */
+.viewer-body.viewer-page {
+  align-items: stretch;
+  justify-content: stretch;
+  background: var(--paper);
+}
+.shared-single.shared-page {
+  display: block;
+  padding: 0;
+  background: var(--paper);
+  overflow: hidden;
+}
+.page-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.page-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.page-bar-name {
+  color: var(--muted);
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.page-edit {
+  margin-left: auto;
+}
+.page-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  flex: 1;
+}
+.page-toolbar .icon-button[aria-pressed="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+.page-toolbar-gap {
+  flex: 1;
+}
+.page-toolbar .button {
+  margin-left: 6px;
+}
+.page-notice {
+  margin: 12px 16px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 15px;
+}
+.page-notice p {
+  margin: 0;
+}
+.page-warning {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.page-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.shared-page .page-scroll {
+  max-height: 80vh;
+}
+.page-sheet {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+}
+.page-content {
+  outline: none;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.page-content[contenteditable="true"] {
+  caret-color: var(--accent);
+}
+.page-content h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  margin: 0 0 0.6rem;
+}
+.page-content h2 {
+  font-size: 1.3rem;
+  margin: 1.6rem 0 0.5rem;
+}
+.page-content h3 {
+  font-size: 1.1rem;
+  margin: 1.4rem 0 0.4rem;
+}
+.page-content p {
+  margin: 0.4rem 0;
+}
+.page-content a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.page-content blockquote {
+  margin: 0.8rem 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+.page-content pre {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 14px;
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 12px 16px;
+  overflow-x: auto;
+}
+.page-content code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.9em;
+}
+.page-content hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.2rem 0;
+}
+.page-content ul,
+.page-content ol {
+  padding-left: 1.6rem;
+}
+.page-content li.page-task {
+  list-style: none;
+  display: flex;
+  gap: 0.5rem;
+  margin-left: -1.6rem;
+}
+.page-content li.page-task > input {
+  margin-top: 0.45em;
+  flex-shrink: 0;
+}
+.page-content li.page-task > div {
+  flex: 1;
+  min-width: 0;
+}
+.page-content table {
+  table-layout: auto;
+  margin: 0.8rem 0;
+}
+.page-content td,
+.page-content th {
+  border: 1px solid var(--line-strong);
+  padding: 6px 10px;
+  text-align: left;
+}
+.page-content th {
+  background: var(--surface);
+}
+.page-content img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: bottom;
+}
+.page-picture-missing {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+/* A page's tables are part of the page, not rows to pick like My files' own. */
+.page-content tbody tr:hover {
+  background: none;
+}

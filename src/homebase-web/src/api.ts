@@ -731,7 +731,7 @@ export interface ShareList {
 }
 
 /// How a file is shown in the browser, in My files or a shared link, or null when it can only be downloaded.
-export type PreviewKind = "image" | "video" | "audio" | "pdf" | "text";
+export type PreviewKind = "image" | "video" | "audio" | "pdf" | "text" | "page";
 /// Something in a shared link, as whoever has the link sees it: its path is inside what was shared.
 export interface SharedEntry {
   name: string;
@@ -760,4 +760,83 @@ export function sharedPath(token: string, what: "files" | "size", path: string):
 /** Where the page shows, downloads or zips a shared link's files from. */
 export function sharedUrl(token: string, what: "file" | "download" | "zip", path: string): string {
   return `/api/shared/${encodeURIComponent(token)}/${what}?${new URLSearchParams({ path })}`;
+}
+
+/// Where a page came from: Evernote or Notion, Uncloud's own editor, an album an export made, or anywhere else.
+export type PageKind = "evernote" | "notion" | "uncloud" | "album" | "other";
+/// A web page as the server hands it to the app: as text, to be shown only through the page editor.
+export interface PageData {
+  html: string;
+  kind: PageKind;
+  /// Whether it can be changed: only pages Uncloud brought in or saved, and never through a link.
+  editable: boolean;
+  /// Which version this is, sent back when it's saved so a newer one is never overwritten.
+  etag: string;
+}
+
+/** A page saved from a version that has changed since. */
+export class StalePageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StalePageError";
+  }
+}
+
+async function problem(response: Response): Promise<string> {
+  const body = (await response.json().catch(() => null)) as { detail?: string } | null;
+  return body?.detail ?? `Uncloud couldn’t complete this request (${response.status}).`;
+}
+
+/** One of your own pages. */
+export function pageUrl(path: string): string {
+  return `/api/files/page?${new URLSearchParams({ path })}`;
+}
+
+/** A page in a shared link. */
+export function sharedPageUrl(token: string, path: string): string {
+  return `/api/shared/${encodeURIComponent(token)}/page?${new URLSearchParams({ path })}`;
+}
+
+/** A picture or file a shared page names, by the address the page gives it. */
+export function sharedPageFileUrl(token: string, page: string, src: string, download = false): string {
+  const query = new URLSearchParams({ page, src });
+  if (download) query.set("download", "true");
+  return `/api/shared/${encodeURIComponent(token)}/page-file?${query}`;
+}
+
+export async function loadPage(url: string): Promise<PageData> {
+  const response = await fetch(url, { credentials: "same-origin" });
+  if (!response.ok) {
+    const detail = await problem(response);
+    if (response.status === 401) throw new SignedOutError(detail);
+    throw new Error(detail);
+  }
+  const page = (await response.json()) as Omit<PageData, "etag">;
+  return { ...page, etag: response.headers.get("ETag") ?? "" };
+}
+
+/** Saves a page over the version it was opened as, and says which version it is now. */
+export async function savePage(path: string, content: string, etag: string): Promise<string> {
+  const response = await fetch(pageUrl(path), {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Homebase-Request": "1", "If-Match": etag },
+    body: JSON.stringify({ content }),
+  });
+  if (response.status === 412) throw new StalePageError(await problem(response));
+  if (!response.ok) {
+    const detail = await problem(response);
+    if (response.status === 401) throw new SignedOutError(detail);
+    throw new Error(detail);
+  }
+  return response.headers.get("ETag") ?? ((await response.json()) as { etag: string }).etag;
+}
+
+/** Saves a page as a new one beside it, leaving it as it is, and says where the new one is. */
+export async function savePageCopy(path: string, content: string): Promise<string> {
+  const saved = await api<{ path: string }>(`/files/page/copy?${new URLSearchParams({ path })}`, {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+  return saved.path;
 }

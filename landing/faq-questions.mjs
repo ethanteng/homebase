@@ -42,9 +42,10 @@ export const QUESTIONS = [
   {
     q: "Does Uncloud replace a notes app like Evernote or Notion?",
     a: [
-      "No. You can’t write or edit notes in Uncloud.",
-      "It can keep your Evernote notes, though. Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page you can open in a web browser, and the exported files are kept in case you want to import them into another notes app.",
+      "Not entirely. Uncloud keeps your Evernote notes and Notion pages, and you can read and change them in Uncloud, but you can’t make new ones there yet.",
+      "Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page that opens in Uncloud and in any web browser, and the exported files are kept in case you want to import them into another notes app.",
       "The same goes for Notion. Export your pages, or your whole workspace, and add the zip file. Your pages keep their folders, and the links between them still work.",
+      "In Uncloud you can change the text, headings, lists and checklists of a note or page. Colours, columns and Notion’s toggles aren’t kept once you save one, and you can’t add pictures yet.",
       "Ideas for how notes should work? Email hello@uncloud.life.",
     ],
   },
