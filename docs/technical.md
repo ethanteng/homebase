@@ -994,8 +994,9 @@ Settings, as HTML or Markdown & CSV. `NotionExport` is an `IExportLayout`, so th
 **A zip inside a zip.** A workspace comes as `<uuid>_Export-<uuid>.zip` holding one deflated
 `Export-<uuid>-Part-1.zip`, whose files are all under `Export-<uuid>/`. A deflated zip can't be read
 in place, so a layout that says `OpensZipsInside` has every zip at the very top of one of its zips
-unpacked, once, into `.homebase/exports/<provider>/`, checked against its CRC on the way, after a
-room check. If there isn't room, the zip says so and it's tried again next time. The unpacked copy is named
+unpacked, once, into `.homebase/exports/<provider>/`, checked against its CRC on the way, after the
+same room check as every other write, so an administrator's allotment holds it. If there isn't
+room, the zip says so and it's tried again next time. The unpacked copy is named
 for the zip it came from as that zip is now (a hash of its path, size and date, then of the part's
 name), so a replaced zip is unpacked afresh and a copy whose zip has gone is deleted whenever the
 export is read and when the account's workspace is made, at the first request after a start. A

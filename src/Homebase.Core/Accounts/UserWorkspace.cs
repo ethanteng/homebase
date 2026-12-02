@@ -50,8 +50,8 @@ public sealed class UserWorkspace
         Evernote = new EvernoteSource(root, log);
         Exports =
         [
-            new ExportSource(root, log, new AppleExport()), new ExportSource(root, log, new GoogleTakeout()),
-            new ExportSource(root, log, new NotionExport()),
+            new ExportSource(root, log, new AppleExport(), space), new ExportSource(root, log, new GoogleTakeout(), space),
+            new ExportSource(root, log, new NotionExport(), space),
         ];
         // What was unpacked from zips that have gone since Uncloud last looked takes room nobody can see.
         foreach (var export in Exports)

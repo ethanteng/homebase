@@ -336,6 +336,21 @@ public sealed class NotionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_workspace_part_is_not_unpacked_when_the_allotment_has_no_room()
+    {
+        const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";
+        Add($"x_{export}.zip", ZipOf(($"{export}-Part-1.zip", ZipOf(
+            ($"{export}/Home {HomeId}.html", Page("Home", "Hello"))))));
+        var source = new ExportSource(_root, _log, new NotionExport(), _ => new StorageReport(0, 1_000_000, Capped: true));
+
+        var entry = Assert.Single(await source.ListFolderAsync("/", CancellationToken.None));
+        Assert.Equal($"x_{export}.zip", entry.Name);
+        Assert.Contains("isn’t room", entry.Detail);
+        var unpacked = Path.Combine(_root, ".homebase", ExportSource.UnpackedDirectory, NotionExport.ProviderName);
+        Assert.False(Directory.Exists(unpacked) && Directory.EnumerateFiles(unpacked).Any());
+    }
+
+    [Fact]
     public async Task A_damaged_workspace_zip_says_so_rather_than_bringing_half_of_it()
     {
         const string export = "Export-950ad927-7171-4abf-9001-821e5310d286";

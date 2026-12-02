@@ -100,8 +100,21 @@ public interface IExportLayout
 /// Every path this hands out is made of names it chose itself, and is only ever looked up among
 /// them, never joined onto a folder on disk.
 /// </summary>
-public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayout layout) : IImportSource
+public sealed class ExportSource(
+    string libraryRoot, ImportLog log, IExportLayout layout, Func<string, StorageReport?>? space = null) : IImportSource
 {
+    /// <summary>
+    /// How much room a write has. The account's allotment when there is one, and the drive otherwise:
+    /// the same question every other write asks.
+    /// </summary>
+    private readonly Func<string, StorageReport?> _space = space ?? Storage.For;
+
+    /// <summary>
+    /// Where a zip found inside an export is unpacked, under the account's <c>.homebase</c>.
+    /// Backups leave it out: it is made again from the zip it came from.
+    /// </summary>
+    public const string UnpackedDirectory = "exports";
+
     /// <summary>Files are known by a path that starts with this, which no folder's name can.</summary>
     private const string FileMark = "/:";
 
@@ -545,7 +558,7 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
 
     /// <summary>Where parts found inside the export's zips are unpacked to: Uncloud's own folder, out of sight.</summary>
     private string UnpackedFolder() =>
-        Path.Combine(Path.GetDirectoryName(PathPolicy.PrepareMetadata(libraryRoot))!, "exports", layout.ProviderId);
+        Path.Combine(Path.GetDirectoryName(PathPolicy.PrepareMetadata(libraryRoot))!, UnpackedDirectory, layout.ProviderId);
 
     /// <summary>
     /// The start of the name of every part unpacked from a zip, as the zip is now: so a zip replaced
@@ -574,7 +587,8 @@ public sealed class ExportSource(string libraryRoot, ImportLog log, IExportLayou
             {
                 Directory.CreateDirectory(folder);
                 PathPolicy.RejectLink(folder);
-                if (!Storage.Fits(part.Size, Storage.For(folder)?.FreeBytes))
+                // The allotment, when there is one — not the raw drive. This copy is a write like any other.
+                if (!Storage.Fits(part.Size, _space(folder)?.FreeBytes))
                     return new ExportZip(target, called, [], 0, $"{NoRoom} It needs {Storage.Describe(part.Size)}.");
                 using (var from = ZipIndex.Open(outer.FullName, part))
                 using (var to = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
