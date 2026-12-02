@@ -28,7 +28,7 @@ import { keymap } from "prosemirror-keymap";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { fixTables, goToNextCell, tableEditing } from "prosemirror-tables";
 import { gapCursor } from "prosemirror-gapcursor";
-import { nameTogether, StalePageError } from "../api";
+import { nameTogether, SignedOutError, StalePageError } from "../api";
 import type { PageData } from "../api";
 import { cleanPage, unstyled } from "./clean";
 import type { Simplified } from "./clean";
@@ -49,6 +49,8 @@ export interface PageHost {
   /** Saving, which only your own pages have. */
   save?: (path: string, content: string, etag: string) => Promise<string>;
   saveCopy?: (path: string, content: string) => Promise<string>;
+  /** Back to signing in, when the session has ended. */
+  signedOut?: () => void;
 }
 
 const nodes = pageSchema.nodes;
@@ -220,6 +222,7 @@ const SIMPLIFIED: Record<Simplified, string> = {
   callouts: "callout boxes",
   "embedded media": "embedded videos and recordings",
   equations: "equations, kept as their TeX",
+  pictures: "pictures it can’t show, such as drawings",
 };
 
 /**
@@ -231,6 +234,7 @@ export function PageView({
   host,
   download,
   onDirty,
+  onPage,
 }: {
   path: string;
   host: PageHost;
@@ -238,6 +242,8 @@ export function PageView({
   download: string | null;
   /** Told whenever there start or stop being changes that aren't saved. */
   onDirty?: (dirty: boolean) => void;
+  /** Told which page is on the screen, as links lead from one to another and Back returns. */
+  onPage?: (path: string) => void;
 }) {
   const [trail, setTrail] = useState<string[]>([path]);
   const current = trail[trail.length - 1];
@@ -250,6 +256,8 @@ export function PageView({
   const working = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  // The session ended while there were changes: they stay on the screen to be copied before signing in.
+  const [ended, setEnded] = useState(false);
   const [, setTick] = useState(0);
   const mount = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
@@ -263,6 +271,10 @@ export function PageView({
     setDirty(value);
     told.current?.(value);
   }, []);
+
+  const shown = useRef(onPage);
+  shown.current = onPage;
+  useEffect(() => shown.current?.(current), [current]);
 
   // Each page, read afresh when it's opened or reloaded.
   useEffect(() => {
@@ -279,7 +291,10 @@ export function PageView({
         setPage({ data, doc, simplified });
       })
       .catch((error: unknown) => {
-        if (!cancelled) setFailure(error instanceof Error ? error.message : "Couldn’t open this page.");
+        if (cancelled) return;
+        // Nothing has been changed yet, so a session that's ended goes back to signing in, as elsewhere.
+        if (error instanceof SignedOutError && host.signedOut) host.signedOut();
+        else setFailure(error instanceof Error ? error.message : "Couldn’t open this page.");
       });
     return () => {
       cancelled = true;
@@ -437,6 +452,7 @@ export function PageView({
       }
     } catch (error) {
       if (error instanceof StalePageError) setConflict(true);
+      else if (error instanceof SignedOutError) setEnded(true);
       else setMessage(error instanceof Error ? error.message : "Couldn’t save this page.");
     } finally {
       setWorking(false);
@@ -454,7 +470,8 @@ export function PageView({
       setGeneration((value) => value + 1);
       setMessage(`Your changes are saved as “${copy.slice(copy.lastIndexOf("/") + 1)}”, beside this page. This is the newer version of the page.`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Couldn’t save a copy.");
+      if (error instanceof SignedOutError) setEnded(true);
+      else setMessage(error instanceof Error ? error.message : "Couldn’t save a copy.");
     } finally {
       setWorking(false);
     }
@@ -595,6 +612,18 @@ export function PageView({
               Reload the page
             </button>
           </div>
+        </div>
+      )}
+      {ended && (
+        <div className="page-notice page-warning" role="alert">
+          <p>You’ve been signed out, so your changes aren’t saved. Copy them if you want to keep them, then sign in again.</p>
+          {host.signedOut && (
+            <div className="page-notice-actions">
+              <button className="button primary" onClick={() => host.signedOut?.()}>
+                Sign in again
+              </button>
+            </div>
+          )}
         </div>
       )}
       {message && (

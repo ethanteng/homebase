@@ -75,6 +75,15 @@ describe("reading a page", () => {
     expect(readPage(page).simplified.sort()).toEqual(["callouts", "colours", "columns", "equations", "toggles"]);
   });
 
+  it("keeps pictures written into the page however large, and says when it can't keep one", () => {
+    const large = `data:image/png;base64,${"A".repeat(3 * 1024 * 1024)}`;
+    const page = readPage(
+      `<html><body><p><img src="${large}" alt="Big"><img src="data:image/svg+xml;base64,PHN2Zz4=" alt="Drawing"></p></body></html>`,
+    );
+    expect(toXhtml(page.doc)).toBe(`<p><img src="${large}" alt="Big"/></p>`);
+    expect(page.simplified).toEqual(["pictures"]);
+  });
+
   it("reads back what it saves the way it was", () => {
     const saved =
       "<h1>Soup</h1><ul><li data-checked=\"true\"><p>Buy leeks</p></li></ul><ol start=\"3\"><li><p>Three</p></li></ol>" +

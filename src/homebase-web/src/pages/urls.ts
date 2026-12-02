@@ -36,16 +36,16 @@ export function allowedLink(value: string | null): string | null {
   return relative(clean) ? tidy(value) : null;
 }
 
+// Pictures written into the page itself. However large, they're within the most a page can be,
+// which the server holds a saved page to.
 const EMBEDDED = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/i;
-/** Pictures written into a page itself beyond this are left out: they'd make the page too long to save. */
-const LARGEST_EMBEDDED = 2 * 1024 * 1024;
 
 /** A picture as it may be kept: beside the page, written into it, or on the web. Null for anything else. */
 export function allowedPicture(value: string | null): string | null {
   if (value === null) return null;
   const clean = squash(value);
   if (hasScheme(clean, "http:", "https:")) return clean;
-  if (EMBEDDED.test(clean)) return clean.length <= LARGEST_EMBEDDED ? clean : null;
+  if (EMBEDDED.test(clean)) return clean;
   return relative(clean) && !clean.startsWith("#") ? tidy(value) : null;
 }
 

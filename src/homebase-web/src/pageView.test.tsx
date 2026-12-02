@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { StalePageError } from "./api";
+import { SignedOutError, StalePageError } from "./api";
 import type { PageData } from "./api";
 import { Viewer } from "./Preview";
 import SharedPage from "./SharedPage";
@@ -168,6 +168,44 @@ describe("a page in the viewer", () => {
     confirm.mockReturnValue(true);
     await click(within(viewer).getByRole("button", { name: "Close" }));
     expect(onIndex).toHaveBeenCalledWith(null);
+  });
+
+  it("names and downloads the page on the screen once a link has led to another", async () => {
+    open(pages());
+    const viewer = screen.getByRole("dialog");
+    await click(await within(viewer).findByRole("link", { name: "Bread" }));
+    await within(viewer).findByRole("heading", { name: "Bread" });
+    expect(within(viewer).getByText("Bread.html", { selector: "strong" })).toBeInTheDocument();
+    expect(within(viewer).getByRole("link", { name: "Download Bread.html" })).toHaveAttribute(
+      "href",
+      "/api/files/download?path=Recipes/Bread.html",
+    );
+    await click(within(viewer).getByRole("button", { name: "Back" }));
+    await within(viewer).findByRole("heading", { name: "Soup" });
+    expect(within(viewer).getByRole("link", { name: "Download Soup.html" })).toBeInTheDocument();
+  });
+
+  it("keeps the changes on the screen when the session has ended, and offers to sign in again", async () => {
+    const signedOut = vi.fn();
+    const host = pages({ save: vi.fn(async () => Promise.reject(new SignedOutError("Sign in."))), signedOut });
+    open(host);
+    const viewer = screen.getByRole("dialog");
+    await click(await within(viewer).findByRole("button", { name: "Edit" }));
+    await click(within(viewer).getByRole("checkbox", { name: "Done" }));
+    await click(within(viewer).getByRole("button", { name: "Save" }));
+
+    const warning = await within(viewer).findByRole("alert");
+    expect(warning).toHaveTextContent("You’ve been signed out, so your changes aren’t saved.");
+    expect(within(viewer).getByRole("checkbox", { name: "Done" })).toBeChecked();
+    expect(signedOut).not.toHaveBeenCalled();
+    await click(within(warning).getByRole("button", { name: "Sign in again" }));
+    expect(signedOut).toHaveBeenCalled();
+  });
+
+  it("goes back to signing in when a page can't be opened because the session has ended", async () => {
+    const signedOut = vi.fn();
+    open(pages({ load: vi.fn(async () => Promise.reject(new SignedOutError("Sign in."))), signedOut }));
+    await vi.waitFor(() => expect(signedOut).toHaveBeenCalled());
   });
 
   it("isn't changeable when it's somebody else's kind of page", async () => {

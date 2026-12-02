@@ -75,6 +75,10 @@ export function Viewer<Entry extends Showable>({
   const entry = index === null ? null : (files[index] ?? null);
   // A page being edited with changes not yet saved: going to another file, or closing, asks first.
   const [dirty, setDirty] = useState(false);
+  // The page on the screen, once a link has led from the one opened to another.
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => setShown(null), [entry?.path]);
+  const onScreen = entry && shown && shown !== entry.path ? { ...entry, path: shown, name: shown.slice(shown.lastIndexOf("/") + 1) } : entry;
   const go = useCallback(
     (next: number | null) => {
       if (dirty && !window.confirm("Leave without saving your changes?")) return;
@@ -125,10 +129,10 @@ export function Viewer<Entry extends Showable>({
         <>
           <div className="viewer-header">
             <div className="viewer-title">
-              <strong>{entry.name}</strong>
+              <strong>{onScreen!.name}</strong>
               <span>
-                {formatSize(entry.size)}
-                {files.length > 1 && ` · ${index + 1} of ${files.length}`}
+                {onScreen === entry && formatSize(entry.size)}
+                {onScreen === entry && files.length > 1 && ` · ${index + 1} of ${files.length}`}
               </span>
             </div>
             <div className="viewer-actions">
@@ -157,9 +161,9 @@ export function Viewer<Entry extends Showable>({
               {download && (
                 <a
                   className="icon-button"
-                  href={download(entry)}
+                  href={download(onScreen!)}
                   download
-                  aria-label={`Download ${entry.name}`}
+                  aria-label={`Download ${onScreen!.name}`}
                   title="Download"
                 >
                   <ArrowDownToLine size={19} />
@@ -178,6 +182,7 @@ export function Viewer<Entry extends Showable>({
               download={download && download(entry)}
               pages={pages}
               onDirty={setDirty}
+              onPage={setShown}
             />
           </div>
         </>
@@ -196,6 +201,7 @@ export function Preview({
   download,
   pages,
   onDirty,
+  onPage,
 }: {
   entry: Showable;
   src: string;
@@ -203,6 +209,8 @@ export function Preview({
   /** Where a web page is read from, and saved to when it's yours. Without it a page isn't shown. */
   pages?: PageHost;
   onDirty?: (dirty: boolean) => void;
+  /** Told which page is on the screen, when a page links on to others. */
+  onPage?: (path: string) => void;
 }) {
   const [broken, setBroken] = useState(false);
   const lookOnly = download ? {} : { onContextMenu: (event: { preventDefault: () => void }) => event.preventDefault() };
@@ -252,7 +260,7 @@ export function Preview({
     case "page":
       return pages ? (
         <Suspense fallback={<Opening />}>
-          <PageView path={entry.path} host={pages} download={download} onDirty={onDirty} />
+          <PageView path={entry.path} host={pages} download={download} onDirty={onDirty} onPage={onPage} />
         </Suspense>
       ) : (
         <Unshowable entry={entry} download={download} />

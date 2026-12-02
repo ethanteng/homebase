@@ -1,3 +1,5 @@
+import { allowedPicture } from "./urls";
+
 // A page's markup, read into something the page schema can take. The page has already been parsed by
 // the browser into a document of its own that runs nothing and loads nothing; this tidies Evernote's
 // and Notion's ways of writing a page into plain blocks — Notion's one-item lists joined, its to-dos,
@@ -5,7 +7,7 @@
 // leave out, so somebody can be told before they edit.
 
 /** What an edited page won't keep, in the words a person would use. */
-export type Simplified = "colours" | "columns" | "toggles" | "callouts" | "embedded media" | "equations";
+export type Simplified = "colours" | "columns" | "toggles" | "callouts" | "embedded media" | "equations" | "pictures";
 
 const LEFT_OUT = [
   "script", "style", "x-style", "link", "meta", "title", "base", "noscript", "template", "iframe", "frame", "frameset",
@@ -76,6 +78,9 @@ export function cleanPage(document: Document): { body: HTMLElement; simplified: 
     if (MEDIA.has(element.localName)) simplified.add("embedded media");
     element.remove();
   }
+
+  // Pictures the page can't keep: a drawing written into it, say, or one from nowhere a page can reach.
+  if (all(body, "img").some((image) => allowedPicture(image.getAttribute("src")) === null)) simplified.add("pictures");
 
   // Colours: Notion's are classes, Evernote's are styles. Either way they go.
   if (body.querySelector('mark, [class*="highlight-"], [class*="block-color-"], [data-style*="color"], [data-style*="background"]'))
