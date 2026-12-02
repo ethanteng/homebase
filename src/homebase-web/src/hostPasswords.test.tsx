@@ -36,7 +36,8 @@ beforeEach(() => {
     // Taking an invitation back turns its account off; turning it on again is its own request.
     const turn = (enabled: boolean, id: string) =>
       (vault = { ...vault, accounts: (vault.accounts ?? []).map((account) => (account.id === id ? { ...account, enabled } : account)) });
-    const id = decodeURIComponent(path.split("/").at(path.endsWith("/enable") ? -2 : -1)!);
+    const id = decodeURIComponent(path.split("/").at(/\/(en|dis)able$/.test(path) ? -2 : -1)!);
+    if (method === "POST" && path.endsWith("/disable")) turn(false, id);
     if (method === "DELETE" && path.startsWith("/host/vault/invitations/")) turn(false, id);
     if (method === "POST" && path.endsWith("/enable")) turn(true, id);
     if (method === "DELETE" && path.startsWith("/host/vault/accounts/"))
@@ -190,6 +191,21 @@ describe("the password vault in Settings", () => {
     await click(screen.getByRole("button", { name: "Turn on" }));
     expect(sent).toEqual([{ method: "POST", path: "/host/vault/accounts/racing/enable", body: undefined }]);
     expect(screen.getByText("Turned on. dee@example.com can sign in again.")).toBeInTheDocument();
+  });
+
+  it("turns off an account that's nobody's, and can turn it on again", async () => {
+    vault = {
+      ...off,
+      on: true,
+      running: true,
+      accounts: [account({ id: "stray", email: "stray@example.com", registered: true, lastActive: "2026-12-01 09:00:00" })],
+    };
+    await show();
+    await click(screen.getByRole("button", { name: "Turn off" }));
+    expect(sent).toEqual([{ method: "POST", path: "/host/vault/accounts/stray/disable", body: undefined }]);
+    expect(screen.getByText("Nobody here · Turned off")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 
   it("deletes the vault of somebody deleted here only when asked twice", async () => {

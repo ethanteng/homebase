@@ -344,8 +344,8 @@ without it, the vault is kept off as nobody's. `VaultPeople` makes the vault mat
 once if it's running, when it next answers if not, and every ten minutes. For accounts that are
 nobody's, Settings keeps `DELETE /api/host/vault/invitations/{id}` (taking an invitation back, which
 turns its account off rather than removing it, since Vaultwarden can't remove an account only while
-it's still unmade), `POST /api/host/vault/accounts/{id}/enable` and, for one that's off,
-`DELETE /api/host/vault/accounts/{id}`. A person's own is refused there, as People's. `GET /api/vault`
+it's still unmade), `POST /api/host/vault/accounts/{id}/enable` and `/disable`, and, for one that's
+off, `DELETE /api/host/vault/accounts/{id}`. A person's own is refused there, as People's. `GET /api/vault`
 is the **Passwords** page, for anybody signed in: the vault's address, their account, who to ask,
 and for an administrator the organizations in the vault, who in them is waiting to be confirmed,
 and everybody with Passwords. Vaultwarden is told `ORG_CREATION_USERS`, the addresses of

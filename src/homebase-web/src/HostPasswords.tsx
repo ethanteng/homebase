@@ -206,6 +206,13 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
                     )
                   }
                   onDelete={() => remove(account)}
+                  onDisable={() =>
+                    void change(
+                      `/host/vault/accounts/${encodeURIComponent(account.id)}/disable`,
+                      { method: "POST" },
+                      `Turned off. ${account.email} is signed out of Bitwarden and can’t sign in.`,
+                    )
+                  }
                 />
               ))}
             </ul>
@@ -225,7 +232,7 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
  * One account, whose it is, and how it stands. A person's own is looked after under People, so
  * there's nothing to do about it here. One that's nobody's has what's left: taking an invitation
  * back, which turns its account off rather than removing it, so somebody who made theirs at that
- * moment loses nothing; turning it on again; and, once it's off, deleting it.
+ * moment loses nothing; turning a made one off; turning either on again; and, once off, deleting it.
  */
 function Account({
   account,
@@ -233,12 +240,14 @@ function Account({
   onWithdraw,
   onEnable,
   onDelete,
+  onDisable,
 }: {
   account: VaultAccount;
   busy: boolean;
   onWithdraw: () => void;
   onEnable: () => void;
   onDelete: () => void;
+  onDisable: () => void;
 }) {
   const owned = account.person !== null;
   const stands = !account.enabled
@@ -271,9 +280,14 @@ function Account({
           </button>
         </>
       )}
-      {!owned && account.enabled && !account.registered && (
-        <button type="button" className="button secondary" onClick={onWithdraw} disabled={busy}>
-          Take back
+      {!owned && account.enabled && (
+        <button
+          type="button"
+          className="button secondary"
+          onClick={account.registered ? onDisable : onWithdraw}
+          disabled={busy}
+        >
+          {account.registered ? "Turn off" : "Take back"}
         </button>
       )}
     </li>

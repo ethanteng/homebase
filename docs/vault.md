@@ -201,6 +201,9 @@ Whatever happens to a person in Uncloud happens to their vault:
 | Deleted | Asked separately: their vault is deleted with them (`/delete`) only if the administrator says so. Otherwise it's turned off and kept as nobody's (`user_id` goes null), for an administrator to delete or turn on again from **Settings**. Items they shared with the household stay in the organization. |
 | **Passwords** turned off for them | `/disable`. Deleting their vault is a separate button, offered once it's off, which asks twice. |
 
+Vaultwarden won't delete the only confirmed owner of an organization, so Uncloud refuses that first,
+before taking anybody's computers off Syncthing, and says to make somebody else an owner.
+
 Each of these is written down in `vault_accounts` first, then made so in the vault: at once if it's
 running, as soon as it next answers if not, and every ten minutes besides, in case it was changed on
 Vaultwarden's own admin page (`VaultPeople`). An account gone from the vault is followed to another
@@ -387,8 +390,8 @@ Inc., and help with Uncloud's vault comes from Uncloud, not from them.
 
 - **Settings** (administrators): **Passwords**, off. On, it warns while **Access from anywhere** is
   off, reminds about the backup, shows the vault's address and whether it's running, and lists
-  every account in it and whose it is. Accounts that are nobody's here can be taken back, turned on
-  again, or, once off, deleted.
+  every account in it and whose it is. Accounts that are nobody's here can be taken back or turned
+  off, turned on again, or, once off, deleted.
 - **People**: a **Passwords** column while the vault is on, with each person's vault address and
   whether they've made their account yet. **Turn on** asks for the address; **Turn off** keeps their
   vault; **Delete vault** is offered once it's off, and asks twice. Deleting a person asks

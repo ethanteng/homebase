@@ -430,6 +430,76 @@ public sealed class VaultPeopleTests : IDisposable
         Assert.Equal(JsonValueKind.Null, (await PersonOf(admin, "cy")).GetProperty("vault").ValueKind);
     }
 
+    [Fact]
+    public async Task The_only_owner_of_an_organization_keeps_their_vault_until_somebody_else_owns_it()
+    {
+        using var admin = await _app.SignUpAsync();
+        using var bo = await _app.AddUserAsync(admin, "bo");
+        using var cy = await _app.AddUserAsync(admin, "cy");
+        var boId = await IdOf(admin, "bo");
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = true, email = "bo@example.com" })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/users/{await IdOf(admin, "cy")}/vault", new { on = true, email = "cy@example.com" })).EnsureSuccessStatusCode();
+        var bos = _fake.Named("bo@example.com");
+        bos.Status = 0;
+        bos.Organizations.Add(("org", "The Tengs", 2, 0));
+        (await admin.PutAsJsonAsync($"/api/users/{boId}/vault", new { on = false })).EnsureSuccessStatusCode();
+
+        // Vaultwarden won't, and Uncloud says so before changing anything.
+        var refused = await admin.DeleteAsync($"/api/users/{boId}/vault");
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("only owner of The Tengs", await refused.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.DeleteAsync($"/api/users/{boId}?vault=delete")).StatusCode);
+        Assert.Contains(_fake.Users, user => user.Id == bos.Id);
+        Assert.Equal("bo@example.com", (await VaultOf(admin, "bo")).GetProperty("email").GetString());
+
+        // Somebody else confirmed as an owner too, and it goes.
+        var cys = _fake.Named("cy@example.com");
+        cys.Status = 0;
+        cys.Organizations.Add(("org", "The Tengs", 2, 0));
+        (await admin.DeleteAsync($"/api/users/{boId}?vault=delete")).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(_fake.Users, user => user.Id == bos.Id);
+    }
+
+    [Fact]
+    public async Task Settings_turns_off_an_account_that_is_nobody_s()
+    {
+        using var admin = await _app.SignUpAsync();
+        using var bo = await _app.AddUserAsync(admin, "bo");
+        (await admin.PutAsJsonAsync($"/api/users/{await IdOf(admin, "bo")}/vault", new { on = true, email = "bo@example.com" })).EnsureSuccessStatusCode();
+        // Made before People could, and nobody's here.
+        var stray = _fake.Registered("stray@example.com");
+
+        (await admin.PostAsync($"/api/host/vault/accounts/{stray.Id}/disable", null)).EnsureSuccessStatusCode();
+        Assert.False(stray.Enabled);
+
+        var bos = _fake.Named("bo@example.com");
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/host/vault/accounts/{bos.Id}/disable", null)).StatusCode);
+        Assert.True(bos.Enabled);
+    }
+
+    [Fact]
+    public async Task A_vault_already_answering_as_Uncloud_starts_is_brought_into_line_at_once()
+    {
+        var config = Path.Combine(_root, "again");
+        var fake = new FakeVault();
+        string bo;
+        using (var first = new TestHost(config, vault: new StandInVault(fake)))
+        {
+            using var admin = await first.SignUpAsync();
+            using var _ = await first.AddUserAsync(admin, "bo");
+            bo = await IdOf(admin, "bo");
+            (await admin.PutAsJsonAsync($"/api/users/{bo}/vault", new { on = true, email = "bo@example.com" })).EnsureSuccessStatusCode();
+            (await admin.PutAsJsonAsync($"/api/users/{bo}/vault", new { on = false })).EnsureSuccessStatusCode();
+        }
+        // Turned on again on Vaultwarden's own admin page while Uncloud was stopped.
+        var theirs = fake.Named("bo@example.com");
+        theirs.Enabled = true;
+
+        using var second = new TestHost(config, vault: new StandInVault(fake));
+        using var anyone = second.Anonymous();
+        await Until(() => !theirs.Enabled);
+    }
+
     private static async Task<string> IdOf(HttpClient admin, string username) =>
         (await PersonOf(admin, username)).GetProperty("id").GetString()!;
 

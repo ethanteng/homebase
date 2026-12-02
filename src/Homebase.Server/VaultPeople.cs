@@ -55,6 +55,9 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
     public Task StartAsync(CancellationToken cancellationToken)
     {
         vault.Started += OnStarted;
+        // Already answering, it won't say so again until it starts again: catch up now rather than
+        // in ten minutes, so nobody turned off here can sign in to Bitwarden meanwhile.
+        if (vault.State.Running) OnStarted();
         _ = Task.Run(async () =>
         {
             while (!_stopping.IsCancellationRequested)
@@ -295,8 +298,27 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
     /// </summary>
     public async Task EnsureVaultDeletableAsync(string userId, CancellationToken cancellation = default)
     {
-        if (links.ForUser(userId) is null) return;
-        _ = await vault.AdminAsync(cancellation);
+        if (links.ForUser(userId) is not { } theirs) return;
+        var accounts = await (await vault.AdminAsync(cancellation)).Accounts(cancellation);
+        RequireNotLastOwner(theirs.VaultId, accounts, users.Find(userId)?.DisplayName ?? theirs.Email);
+    }
+
+    /// <summary>
+    /// Vaultwarden won't delete the last confirmed owner of an organization, which would leave it
+    /// with nobody who can run it. Said before anything is changed, with what to do instead.
+    /// </summary>
+    private static void RequireNotLastOwner(string vaultId, IReadOnlyList<VaultAccount> accounts, string name)
+    {
+        if (accounts.FirstOrDefault(account => account.Id == vaultId) is not { } account) return;
+        foreach (var owned in account.Memberships.Where(membership => membership.Owns && membership.Confirmed))
+        {
+            var owners = accounts.Count(other => other.Memberships.Any(membership =>
+                membership.OrganizationId == owned.OrganizationId && membership.Owns && membership.Confirmed));
+            if (owners <= 1)
+                throw new LibraryException(
+                    $"{name} is the only owner of {owned.Name} in the vault, so their vault can’t be deleted. "
+                    + "Make somebody else an owner of it in the web vault first.", "conflict");
+        }
     }
 
     /// <summary>
@@ -362,6 +384,24 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
         }
     }
 
+    /// <summary>
+    /// From Settings: an account that isn't anybody's here turned off, such as one turned on from
+    /// here before: the undo on the same screen. It can be turned on again, or deleted.
+    /// </summary>
+    public async Task DisableUnownedAsync(string vaultId, CancellationToken cancellation = default)
+    {
+        await _changing.WaitAsync(cancellation);
+        try
+        {
+            RequireUnowned(vaultId, "turned off");
+            await (await vault.AdminAsync(cancellation)).Disable(vaultId, cancellation);
+        }
+        finally
+        {
+            _changing.Release();
+        }
+    }
+
     /// <summary>From Settings: an invitation that isn't anybody's here taken back.</summary>
     public async Task WithdrawUnownedAsync(string vaultId, CancellationToken cancellation = default)
     {
@@ -389,6 +429,7 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
                 ?? throw new LibraryException("There's no such account.", "not_found");
             if (account.Enabled)
                 throw new LibraryException($"Turn {account.Email} off before deleting it.", "conflict");
+            RequireNotLastOwner(vaultId, await admin.Accounts(cancellation), account.Email);
             await admin.Delete(vaultId, cancellation);
             links.Forget(vaultId);
         }
@@ -408,6 +449,8 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
     private async Task Erase(VaultLink theirs, CancellationToken cancellation)
     {
         var admin = await vault.AdminAsync(cancellation);
+        RequireNotLastOwner(theirs.VaultId, await admin.Accounts(cancellation),
+            theirs.UserId is { } userId && users.Find(userId) is { } person ? person.DisplayName : theirs.Email);
         var gone = new List<string> { theirs.VaultId };
         try { await admin.Delete(theirs.VaultId, cancellation); }
         catch (LibraryException error) when (error.Code == "not_found")

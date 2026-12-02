@@ -1523,6 +1523,11 @@ app.MapPost("/api/host/vault/accounts/{id}/enable", async (string id, IVault vau
     await people.EnableUnownedAsync(id);
     return Results.Ok(await VaultReport(vault, people));
 });
+app.MapPost("/api/host/vault/accounts/{id}/disable", async (string id, IVault vault, VaultPeople people) =>
+{
+    await people.DisableUnownedAsync(id);
+    return Results.Ok(await VaultReport(vault, people));
+});
 app.MapDelete("/api/host/vault/accounts/{id}", async (string id, IVault vault, VaultPeople people) =>
 {
     await people.DeleteUnownedAsync(id);

@@ -63,7 +63,8 @@ public sealed record VaultAccount(
 /// at once, so this is the step left waiting.
 /// </param>
 /// <param name="Manages">Whether they own the organization or are an administrator of it.</param>
-public sealed record VaultMembership(string OrganizationId, string Name, bool Confirmed, bool Manages);
+/// <param name="Owns">Whether they own it. Vaultwarden won't delete its last confirmed owner.</param>
+public sealed record VaultMembership(string OrganizationId, string Name, bool Confirmed, bool Manages, bool Owns = false);
 
 /// <summary>
 /// Vaultwarden's admin API, over loopback: who has an account, and inviting somebody. It's behind
@@ -249,7 +250,8 @@ public sealed class VaultAdmin : IDisposable
                 .Select(membership => new VaultMembership(
                     membership.OrganizationId!, membership.Name ?? "",
                     Confirmed: membership.Status == ConfirmedMembership,
-                    Manages: membership.Type is OwnerMembership or AdminMembership))
+                    Manages: membership.Type is OwnerMembership or AdminMembership,
+                    Owns: membership.Type == OwnerMembership))
                 .ToList());
 
     // Vaultwarden's MembershipStatus and MembershipType.
