@@ -362,11 +362,13 @@ public sealed partial class NotionExport : IExportLayout
             }
             string? Follow(string link) => Relink(link, from, folder, html ? ".html" : ".md", keyOf, landed);
             // Markdown pages have HTML in them too, for what Markdown can't say, such as a callout.
-            text = Attribute().Replace(text, match =>
+            string Tags(string part) => Attribute().Replace(part, match =>
                 Follow(WebUtility.HtmlDecode(match.Groups["value"].Value)) is { } relinked
                     ? $"{match.Groups["name"].Value}=\"{Attr(relinked)}\""
                     : match.Value);
-            text = html ? Safe(text) : Markdown(text, Follow);
+            // An HTML page's code is escaped, so nothing in it looks like a tag; a Markdown page's is
+            // as written, and is left that way.
+            text = html ? Safe(Tags(text)) : OutsideCode(text, part => Markdown(Tags(part), Follow));
             return Encoding.UTF8.GetBytes(text);
         });
     }
@@ -482,6 +484,86 @@ public sealed partial class NotionExport : IExportLayout
     }
 
     /// <summary>
+    /// A Markdown page with <paramref name="change"/> made to all but its code: a fenced block, or a
+    /// span in backticks, is something somebody wrote out, and a link-shaped example in one is kept
+    /// exactly as it was.
+    /// </summary>
+    private static string OutsideCode(string text, Func<string, string> change)
+    {
+        var made = new StringBuilder(text.Length);
+        var prose = new StringBuilder();
+        void Change()
+        {
+            made.Append(Spans(prose.ToString(), change));
+            prose.Clear();
+        }
+        // The fence a block was opened with, while inside one: only a line of at least as many of
+        // the same character closes it, and a block never closed runs to the end of the page.
+        (char Mark, int Length)? fence = null;
+        for (var at = 0; at < text.Length;)
+        {
+            var end = text.IndexOf('\n', at) is var newline and >= 0 ? newline + 1 : text.Length;
+            var line = text[at..end];
+            at = end;
+            if (fence is not { } open)
+            {
+                if (FenceOpen().Match(line) is { Success: true } opening)
+                {
+                    Change();
+                    fence = (opening.Groups["fence"].Value[0], opening.Groups["fence"].Value.Length);
+                    made.Append(line);
+                }
+                else prose.Append(line);
+                continue;
+            }
+            made.Append(line);
+            var trimmed = line.TrimEnd('\n', '\r', ' ', '\t');
+            var indent = trimmed.Length - trimmed.TrimStart(' ').Length;
+            if (indent <= 3 && trimmed.Length - indent >= open.Length && trimmed[indent..].All(mark => mark == open.Mark))
+                fence = null;
+        }
+        Change();
+        return made.ToString();
+    }
+
+    /// <summary>
+    /// Text with <paramref name="change"/> made to all but its code spans: a run of backticks to the
+    /// next run of just as many. A run with none to close it is only backticks.
+    /// </summary>
+    private static string Spans(string text, Func<string, string> change)
+    {
+        var made = new StringBuilder(text.Length);
+        int from = 0, at = 0;
+        while ((at = text.IndexOf('`', at)) >= 0)
+        {
+            var run = Run(text, at);
+            var close = -1;
+            for (var look = text.IndexOf('`', at + run); look >= 0; look = text.IndexOf('`', look + Run(text, look)))
+                if (Run(text, look) == run)
+                {
+                    close = look;
+                    break;
+                }
+            if (close < 0)
+            {
+                at += run;
+                continue;
+            }
+            made.Append(change(text[from..at])).Append(text, at, close + run - at);
+            from = at = close + run;
+        }
+        return made.Append(change(text[from..])).ToString();
+    }
+
+    /// <summary>How many backticks in a row start at <paramref name="at"/>.</summary>
+    private static int Run(string text, int at)
+    {
+        var end = at;
+        while (end < text.Length && text[end] == '`') end++;
+        return end - at;
+    }
+
+    /// <summary>
     /// An HTML page, told never to run anything: said first among what the page says about itself,
     /// so it holds for everything after it.
     /// </summary>
@@ -496,6 +578,10 @@ public sealed partial class NotionExport : IExportLayout
     private static string Attr(string value) =>
         value.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal)
             .Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+
+    /// <summary>A line that opens a fenced code block in Markdown: three or more backticks or tildes.</summary>
+    [GeneratedRegex(@"^ {0,3}(?<fence>`{3,}|~{3,})")]
+    private static partial Regex FenceOpen();
 
     /// <summary>A page's file name as Notion writes it, with or without a title before the id.</summary>
     [GeneratedRegex(@"^(?<title>.*?) ?(?<id>[0-9a-f]{32})(?<rest>_all)?(?<ending>\.[A-Za-z]{2,4})$")]

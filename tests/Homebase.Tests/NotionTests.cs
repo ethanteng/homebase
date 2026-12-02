@@ -239,6 +239,39 @@ public sealed class NotionTests : IDisposable
     }
 
     [Fact]
+    public async Task Code_in_a_Markdown_page_is_kept_exactly_as_it_was_written()
+    {
+        var code =
+            "````markdown\n"
+            + $"[example](https://www.notion.so/Home-{HomeId})\n"
+            + $"![map](Home%20{HomeId}/map.png) <img src=\"Home%20{HomeId}/map.png\">\n"
+            + "```\n"
+            + "still inside, as the fence above is shorter than the one that opened the block\n"
+            + $"[x](Home%20{HomeId}.md)\n"
+            + "````\n"
+            + "~~~\n"
+            + $"[y](Home%20{HomeId}.md)\n"
+            + "~~~\n";
+        Add("Export-d.zip", ZipOf(
+            ($"Home {HomeId}.md", Text("# Home\n")),
+            ($"Home {HomeId}/map.png", Text("a map")),
+            ($"Notes {NotesId}.md", Text(
+                $"# Notes\n\nSee [Home](Home%20{HomeId}.md), not `[Home](Home%20{HomeId}.md)` "
+                + $"or ``a `tick` and [Home](Home%20{HomeId}.md)``.\n\n"
+                + code
+                + $"\nAnd ![the map](Home%20{HomeId}/map.png) after it.\n"))));
+
+        await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        var notes = Read("Notion/Notes.md");
+        Assert.Contains("See [Home](Home.md), not ", notes);
+        Assert.Contains($"`[Home](Home%20{HomeId}.md)`", notes);
+        Assert.Contains($"``a `tick` and [Home](Home%20{HomeId}.md)``", notes);
+        Assert.Contains(code, notes);
+        Assert.Contains("And ![the map](Home/map.png) after it.", notes);
+    }
+
+    [Fact]
     public async Task A_newer_export_brings_only_new_pages_however_the_old_ones_were_moved_or_renamed()
     {
         Add("Export-1.zip", ZipOf(

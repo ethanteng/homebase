@@ -1025,7 +1025,9 @@ arrived isn't brought again when it has changed.
 ones are copied as they are), made over with where every other file landed, by key, from the same
 tree that named them. In HTML, every double-quoted `href` and `src` in a tag; in Markdown, every
 `](address)` and `](<address>)`, round brackets paired, and the tags Markdown pages carry for
-callouts. A relative address is decoded once (attachments' are written twice-encoded), resolved
+callouts — but not inside a fenced code block (three or more backticks or tildes, closed by a line of
+at least as many) or a code span, which keep a link-shaped example exactly as it was written. An HTML
+page's code is escaped, so nothing in it looks like a tag. A relative address is decoded once (attachments' are written twice-encoded), resolved
 against the page's folder in the export, turned into a key and pointed at where that landed; an
 address on `notion.so`, `notion.site` or `notion.com` ending in a page's id goes to that page if it
 came home; a link to a database's table that isn't in the zip, which Notion often leaves out, goes to
