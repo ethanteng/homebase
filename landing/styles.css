@@ -94,17 +94,16 @@ input:focus-visible {
 .header-cta {
   font-size: 0.92rem;
   font-weight: 700;
-  padding: 11px 16px;
-  border: 1px solid #cfd6df;
+  padding: 11px 20px;
   border-radius: 999px;
-  background: rgba(255,255,255,0.72);
-  transition: transform .15s ease, border-color .15s ease, background .15s ease;
+  background: var(--accent);
+  color: #fff;
+  transition: transform .15s ease, background .15s ease;
 }
 
 .header-cta:hover {
   transform: translateY(-1px);
-  border-color: #b7c0cb;
-  background: #fff;
+  background: var(--accent-hover);
 }
 
 .header-actions {
@@ -115,7 +114,8 @@ input:focus-visible {
 
 .faq-link,
 .pricing-link,
-.space-link {
+.space-link,
+.how-link {
   padding: 10px 4px;
   font-size: .9rem;
   font-weight: 650;
@@ -124,6 +124,7 @@ input:focus-visible {
 .faq-link:hover,
 .pricing-link:hover,
 .space-link:hover,
+.how-link:hover,
 .faq-link[aria-current="page"] { color: var(--blue-strong); }
 
 .github-link,
@@ -278,7 +279,7 @@ h1 span {
 .primary-link:disabled { opacity: .62; cursor: default; }
 
 /* Every "Buy now" button is the homepage hero's: as wide as its column, up to 420px, with large text. */
-.primary-link[data-buy] { display: inline-flex; align-items: center; justify-content: center; width: 100%; max-width: 420px; min-height: 60px; border-radius: 9px; font-size: 1.375rem; letter-spacing: -.01em; }
+.primary-link[data-buy] { display: inline-flex; align-items: center; justify-content: center; width: 100%; max-width: 420px; min-height: 60px; border-radius: 999px; font-size: 1.375rem; letter-spacing: -.01em; }
 
 .setup {
   padding: clamp(64px, 8vw, 110px) 0;
@@ -565,7 +566,7 @@ h1 span {
   .video-card__header, .video-card__footer { padding-inline: 16px; }
   .page { padding: 0 16px; }
   .site-header { min-height: 72px; }
-  .header-cta { padding: 9px 12px; font-size: .82rem; }
+  .header-cta { padding: 10px 16px; font-size: .86rem; }
   .wordmark { font-size: 1.2rem; }
   .header-actions { gap: 6px; }
 
@@ -593,8 +594,8 @@ h1 span {
   .pricing-card { grid-template-columns: 1fr; padding: 28px 24px; border-radius: 22px; }
   .pricing-includes { padding: 28px 0 0; border-left: 0; border-top: 1px solid #d1e1f3; }
   .pricing .section-heading { text-align: left; }
-  /* No room beside a Get early access button. The homepage and comparison pages hide theirs, and keep the FAQ link. */
-  .pricing-link, .faq-link { display: none; }
+  /* On phones the header is the wordmark and its Buy now button. */
+  .pricing-link, .faq-link, .how-link { display: none; }
   .faq-list summary { font-size: 1.02rem; }
   .faq-list details p { padding-right: 0; }
 }
@@ -608,4 +609,105 @@ h1 span {
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   * { transition: none !important; }
+}
+
+/* The simpler layout, on the homepage and the comparison pages: a hero that says what Uncloud is,
+   why switch and what it costs, then setup beside the video, the price, and a short close. */
+:is(.homepage, .acquisition) {
+  --body: #4a556b;
+  --quiet: #5a6579;
+  --accent-ink: #164ea0;
+  --accent-soft: rgba(31, 111, 229, .08);
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f9d63' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  background: #f7fafd;
+}
+:is(.homepage, .acquisition) .page { max-width: 1280px; }
+:is(.homepage, .acquisition) h2 { text-wrap: balance; }
+:is(.homepage, .acquisition) .header-actions { gap: 20px; }
+
+/* Hero: the words on the left, a card on the right. */
+:is(.homepage, .acquisition) .hero { display: flex; flex-wrap: wrap; align-items: center; gap: 56px; padding: clamp(28px, 5vw, 64px) 0 clamp(48px, 7vw, 88px); }
+:is(.homepage, .acquisition) .hero-copy { flex: 1 1 440px; min-width: 0; max-width: none; margin: 0; display: flex; flex-direction: column; gap: 24px; text-align: left; }
+.hero-kicker { align-self: flex-start; padding: 7px 14px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); font-size: .875rem; font-weight: 650; line-height: 1.4; }
+:is(.homepage, .acquisition) h1 { margin: 0; font-size: clamp(2.5rem, 5.2vw, 4.1rem); line-height: 1.04; letter-spacing: -.045em; font-weight: 800; }
+:is(.homepage, .acquisition) h1 span { display: inline; color: var(--accent); }
+:is(.homepage, .acquisition) .hero-description { max-width: 34em; margin: 0; color: var(--body); font-size: clamp(1.1rem, 1.6vw, 1.3rem); line-height: 1.5; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding-top: 4px; }
+.hero-actions .primary-link[data-buy] { width: auto; min-width: 220px; padding: 0 40px; box-shadow: 0 10px 24px rgba(31, 111, 229, .25); }
+.hero-price { display: grid; color: var(--body); font-size: .94rem; line-height: 1.35; }
+.hero-price strong { color: var(--ink); font-size: 1.2rem; }
+.video-link { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 650; }
+.video-link:hover { color: var(--blue-strong); }
+.video-link-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 50%; background: #fff; color: var(--accent); }
+.hero-benefits { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0; padding: 0; list-style: none; color: #3c475c; font-size: .94rem; font-weight: 500; }
+.hero-benefits li { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.hero-benefits li::before { content: ""; width: 18px; height: 18px; background: var(--check-mark) center / contain no-repeat; }
+
+/* Setup steps beside the video. */
+.how { display: flex; flex-wrap: wrap; align-items: center; gap: 48px 64px; padding-top: clamp(64px, 9vw, 112px); scroll-margin-top: 24px; }
+.how-copy { flex: 1 1 380px; min-width: 0; display: grid; gap: 14px; }
+.how h2, .signup-close h2 { font-size: clamp(1.9rem, 3.4vw, 2.8rem); line-height: 1.08; letter-spacing: -.04em; font-weight: 800; }
+.how-intro { color: var(--body); font-size: 1.06rem; line-height: 1.55; }
+.platforms { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0; padding: 0; list-style: none; }
+.platforms li { display: flex; align-items: center; gap: 8px; color: #59677b; font-size: .875rem; font-weight: 600; }
+.platforms .platform-mark { width: 17px; height: 17px; background: #59677b; }
+.how-steps { display: grid; gap: 22px; margin: 18px 0 0; padding: 0; list-style: none; }
+.how-steps li { display: flex; align-items: flex-start; gap: 16px; }
+.how-steps .step-number { flex: none; width: 36px; height: 36px; margin: 0; border: 0; background: var(--accent-soft); color: var(--accent-ink); font-size: .94rem; }
+.how-steps li > div { display: grid; gap: 4px; padding-top: 6px; }
+.how-steps h3 { font-size: 1.12rem; line-height: 1.35; }
+.how-steps p { color: var(--body); font-size: .94rem; line-height: 1.5; }
+.how-more { margin-top: 6px; }
+.how-more a { color: var(--accent-ink); font-weight: 650; }
+.how-more a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.how .video-card { flex: 1 1 480px; min-width: 0; max-width: none; margin: 0; border-color: var(--line); scroll-margin-top: 24px; }
+.how .video-card__footer { padding: 14px 22px; }
+.how .video-card__footer p { color: var(--ink); font-weight: 650; }
+
+/* The price: a dark offer beside what's included. */
+:is(.homepage, .acquisition) .pricing { padding: clamp(64px, 9vw, 112px) 0 0; }
+:is(.homepage, .acquisition) .pricing-card { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 0; max-width: none; margin: 0; padding: 0; overflow: hidden; border-color: var(--line); background: #fff; }
+:is(.homepage, .acquisition) .pricing-offer { display: flex; flex-direction: column; gap: 14px; padding: clamp(28px, 4vw, 48px); background: var(--ink); color: #fff; }
+.pricing-offer h2 { color: #b8c3d6; font-size: .875rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+:is(.homepage, .acquisition) .price { margin: 0; }
+:is(.homepage, .acquisition) .price strong { color: #fff; font-size: clamp(3.75rem, 6vw, 4.75rem); }
+:is(.homepage, .acquisition) .price span { color: #d5dceb; font-size: 1.25rem; font-weight: 500; }
+:is(.homepage, .acquisition) .price-promise { margin: 0; color: #d5dceb; font-weight: 500; line-height: 1.5; }
+:is(.homepage, .acquisition) .pricing-offer .primary-link { margin-top: 12px; }
+.price-note { color: #b8c3d6; font-size: .82rem; }
+:is(.homepage, .acquisition) .pricing-includes { display: flex; flex-direction: column; padding: clamp(28px, 4vw, 48px); border-left: 0; }
+:is(.homepage, .acquisition) .pricing-includes h3 { font-size: 1.25rem; }
+:is(.homepage, .acquisition) .included-features { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 32px; margin: 22px 0; color: #2a3448; line-height: 1.45; }
+:is(.homepage, .acquisition) .included-features li { align-items: flex-start; gap: 10px; }
+:is(.homepage, .acquisition) .included-features li::before { content: ""; flex: none; width: 20px; height: 20px; margin-top: 1px; background: var(--check-mark) center / contain no-repeat; }
+:is(.homepage, .acquisition) .addon-line { margin: auto 0 0; }
+
+/* The close: one line, the button, and where to ask. */
+:is(.homepage, .acquisition) .signup-close { display: grid; justify-items: center; gap: 18px; max-width: 720px; margin: 0 auto; padding: clamp(64px, 8vw, 96px) 0; text-align: center; scroll-margin-top: 24px; }
+:is(.homepage, .acquisition) .signup-close .reserve-offer { margin: 0; color: var(--body); }
+:is(.homepage, .acquisition) .signup-close .primary-link { margin-top: 6px; }
+.close-questions { color: var(--body); }
+.close-questions a { color: var(--accent-ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 760px) {
+  :is(.homepage, .acquisition) .pricing-card { grid-template-columns: 1fr; }
+}
+
+/* Phones: the header keeps only its button; the hero's button and links stack. */
+@media (max-width: 620px) {
+  :is(.homepage, .acquisition) .site-header { min-height: 68px; }
+  :is(.homepage, .acquisition) :is(.how-link, .faq-link, .pricing-link) { display: none; }
+  :is(.homepage, .acquisition) .hero { gap: 32px; padding: 12px 0 40px; }
+  :is(.homepage, .acquisition) .hero-copy { gap: 18px; }
+  .hero-kicker { font-size: .8rem; }
+  :is(.homepage, .acquisition) h1 { font-size: clamp(2.1rem, 9.6vw, 2.6rem); }
+  :is(.homepage, .acquisition) .hero-description { font-size: 1.06rem; }
+  .hero-actions { flex-direction: column; align-items: stretch; gap: 6px; }
+  .hero-actions .primary-link[data-buy] { width: 100%; max-width: none; }
+  .hero-price { display: block; text-align: center; }
+  .video-link { justify-content: center; }
+  .hero-benefits { justify-content: center; gap: 8px 16px; font-size: .875rem; }
+  .how .video-card { margin-inline: -16px; }
+  :is(.homepage, .acquisition) .pricing-card { border-radius: 22px; }
+  :is(.homepage, .acquisition) .pricing-offer .primary-link { width: 100%; }
 }

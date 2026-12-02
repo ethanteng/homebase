@@ -42,7 +42,6 @@ export const PAGES = {
     label: "Dropbox alternative",
     title: "Dropbox Alternative With No Monthly Fee | Uncloud",
     description: "A Dropbox alternative that runs on your own Mac. Uncloud copies your Dropbox files and lets you open them from any device. $99, paid once.",
-    eyebrow: "Dropbox alternative",
     h1a: "A Dropbox alternative", h1b: "with no monthly fee.",
     lede: "Cloud storage on a Mac you already own.",
     detail: "Uncloud copies your files from Dropbox to your Mac. Everyone in your household can open their files from any device.",
@@ -52,8 +51,8 @@ export const PAGES = {
       anywhere,
     ],
     monthly: 1999,
-    cmp: { eyebrow: "Cost", heading: "Dropbox Family vs. Uncloud over 5 years", intro: "Dropbox Family renews every month. Uncloud is a one-time purchase for your household, using your own storage.", caption: "Example: Dropbox Family · 2 TB", captionSub: SRC, colA: "Dropbox Family", colB: "Uncloud", align: "right", rows: priceRows("$239.88", "$719.64", "$1,199.40"), boxBig: "$1,100.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.dropbox.com/buy?_tk=plus_last_button", sourceLabel: "Dropbox pricing" },
-    sw: { eyebrow: "Switching", section: "dropbox", heading: "How to move from Dropbox", intro: "Setup takes about 5 minutes. Then copy your files over.",
+    cmp: { heading: "Dropbox Family vs. Uncloud over 5 years", intro: "Dropbox Family renews every month. Uncloud is a one-time purchase for your household, using your own storage.", caption: "Example: Dropbox Family · 2 TB", captionSub: SRC, colA: "Dropbox Family", colB: "Uncloud", align: "right", rows: priceRows("$239.88", "$719.64", "$1,199.40"), boxBig: "$1,100.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.dropbox.com/buy?_tk=plus_last_button", sourceLabel: "Dropbox pricing" },
+    sw: { section: "dropbox", heading: "How to move from Dropbox", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
         install,
         { title: "Connect Dropbox", body: "Sign in to Dropbox from Uncloud and choose a folder, or everything." },
@@ -69,7 +68,6 @@ export const PAGES = {
     label: "Google Drive alternative",
     title: "Google Drive Alternative With No Monthly Fee | Uncloud",
     description: "A Google Drive alternative that runs on your own Mac. Import your Drive files and photos, open them from any device, and pay $99 once.",
-    eyebrow: "Google Drive alternative",
     h1a: "A Google Drive alternative", h1b: "with no monthly fee.",
     lede: "Cloud storage on a Mac you already own.",
     detail: "Uncloud stores your files on your Mac instead of in Google Drive. Everyone in your household can open their files from any device.",
@@ -79,8 +77,8 @@ export const PAGES = {
       anywhere,
     ],
     monthly: 999,
-    cmp: { eyebrow: "Cost", heading: "Google’s 2 TB plan vs. Uncloud over 5 years", intro: "Uncloud replaces file storage. Gmail, Google Photos and Google’s AI features are separate.", caption: "Example: Google AI Plus · 2 TB", captionSub: SRC, colA: "Google AI Plus", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://one.google.com/about/plans", sourceLabel: "Google One pricing" },
-    sw: { eyebrow: "Switching", section: "google", heading: "How to move from Google Drive", intro: "Setup takes about 5 minutes. Then copy your files over.",
+    cmp: { heading: "Google’s 2 TB plan vs. Uncloud over 5 years", intro: "Uncloud replaces file storage. Gmail, Google Photos and Google’s AI features are separate.", caption: "Example: Google AI Plus · 2 TB", captionSub: SRC, colA: "Google AI Plus", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://one.google.com/about/plans", sourceLabel: "Google One pricing" },
+    sw: { section: "google", heading: "How to move from Google Drive", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
         install,
         { title: "Download with Google Takeout", body: "Ask Google for a copy of your Drive and Photos. Google emails you when it’s ready." },
@@ -96,7 +94,6 @@ export const PAGES = {
     label: "iCloud alternative",
     title: "iCloud Alternative With No Monthly Storage Fee | Uncloud",
     description: "An iCloud Drive alternative that runs on your own Mac. Import your iCloud Drive files and photos, open them from any device, and pay $99 once.",
-    eyebrow: "iCloud Drive alternative",
     h1a: "An iCloud alternative", h1b: "with no monthly fee.",
     lede: "Cloud storage on a Mac you already own.",
     detail: "Uncloud stores your iCloud Drive files and photos on your Mac. Everyone in your household can open their files from any device.",
@@ -106,8 +103,8 @@ export const PAGES = {
       { title: "Open files from anywhere.", body: "Use any phone, computer or browser, at home or away." },
     ],
     monthly: 999,
-    cmp: { eyebrow: "Cost", heading: "iCloud+ 2 TB vs. Uncloud over 5 years", intro: "Uncloud replaces iCloud Drive file storage. iPhone backups, iCloud Photos and Mail are separate.", caption: "Example: iCloud+ · 2 TB", captionSub: SRC, colA: "iCloud+", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://support.apple.com/en-us/108047", sourceLabel: "iCloud+ pricing" },
-    sw: { eyebrow: "Switching", section: "icloud", heading: "How to move from iCloud", intro: "Setup takes about 5 minutes. Then copy your files over.",
+    cmp: { heading: "iCloud+ 2 TB vs. Uncloud over 5 years", intro: "Uncloud replaces iCloud Drive file storage. iPhone backups, iCloud Photos and Mail are separate.", caption: "Example: iCloud+ · 2 TB", captionSub: SRC, colA: "iCloud+", colB: "Uncloud", align: "right", rows: priceRows("$119.88", "$359.64", "$599.40"), boxBig: "$500.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://support.apple.com/en-us/108047", sourceLabel: "iCloud+ pricing" },
+    sw: { section: "icloud", heading: "How to move from iCloud", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
         install,
         { title: "Request your iCloud data", body: "Ask Apple for a copy of your iCloud Drive and Photos at privacy.apple.com. It can take a few days." },
@@ -125,7 +122,6 @@ export const PAGES = {
     label: "OneDrive alternative",
     title: "OneDrive Alternative With No Monthly Fee | Uncloud",
     description: "A OneDrive alternative that runs on your own Mac. Copy your OneDrive files over and open them from any device. No storage tiers. $99, paid once.",
-    eyebrow: "OneDrive alternative",
     h1a: "A OneDrive alternative", h1b: "with no monthly fee.",
     lede: "Cloud storage on a Mac you already own.",
     detail: "Uncloud stores your files on your Mac instead of in OneDrive. Everyone in your household can open their files from any device.",
@@ -135,8 +131,8 @@ export const PAGES = {
       anywhere,
     ],
     monthly: 1299,
-    cmp: { eyebrow: "Cost", heading: "Microsoft 365 Family vs. Uncloud over 5 years", intro: "Uncloud replaces OneDrive file storage. Word, Excel, Outlook and other Microsoft 365 benefits are separate.", caption: "Example: Microsoft 365 Family", captionSub: SRC, colA: "Microsoft 365 Family", colB: "Uncloud", align: "right", rows: priceRows("$155.88", "$467.64", "$779.40"), boxBig: "$680.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products", sourceLabel: "Microsoft 365 pricing" },
-    sw: { eyebrow: "Switching", section: "other", heading: "How to move from OneDrive", intro: "Setup takes about 5 minutes. Then copy your files over.",
+    cmp: { heading: "Microsoft 365 Family vs. Uncloud over 5 years", intro: "Uncloud replaces OneDrive file storage. Word, Excel, Outlook and other Microsoft 365 benefits are separate.", caption: "Example: Microsoft 365 Family", captionSub: SRC, colA: "Microsoft 365 Family", colB: "Uncloud", align: "right", rows: priceRows("$155.88", "$467.64", "$779.40"), boxBig: "$680.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products", sourceLabel: "Microsoft 365 pricing" },
+    sw: { section: "other", heading: "How to move from OneDrive", intro: "Setup takes about 5 minutes. Then copy your files over.",
       steps: [
         install,
         { title: "Download your OneDrive files", body: "Choose Always keep on this device, or download your files from OneDrive on the web." },
@@ -152,7 +148,6 @@ export const PAGES = {
     label: "1Password alternative",
     title: "1Password Alternative on Your Own Mac, $99 Once | Uncloud",
     description: "A 1Password alternative that keeps your household’s passwords on your own Mac. Works with Bitwarden’s free apps. Stores your files too. $99 once.",
-    eyebrow: "1Password alternative",
     h1a: "A 1Password alternative", h1b: "on your own Mac.",
     lede: "Your passwords and files on a Mac you already own.",
     detail: "Each person gets a password vault on your Mac and fills in passwords with Bitwarden’s free apps. Uncloud stores your household’s files too.",
@@ -162,14 +157,14 @@ export const PAGES = {
       { title: "$99 once, files included.", body: "No yearly fee. Store your files from Dropbox, Google Drive, iCloud, Evernote and Notion." },
     ],
     monthly: 599,
-    cmp: { eyebrow: "Cost", heading: "1Password Families vs. Uncloud over 5 years", intro: "1Password Families renews every year. Uncloud is one purchase, and it stores your household’s files too.", caption: "Example: 1Password Families · 5 people", captionSub: PW_SRC, colA: "1Password Families", colB: "Uncloud", align: "right", rows: priceRows("$71.88", "$215.64", "$359.40"), boxBig: "$260.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://1password.com/pricing/password-manager", sourceLabel: "1Password pricing" },
+    cmp: { heading: "1Password Families vs. Uncloud over 5 years", intro: "1Password Families renews every year. Uncloud is one purchase, and it stores your household’s files too.", caption: "Example: 1Password Families · 5 people", captionSub: PW_SRC, colA: "1Password Families", colB: "Uncloud", align: "right", rows: priceRows("$71.88", "$215.64", "$359.40"), boxBig: "$260.40", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://1password.com/pricing/password-manager", sourceLabel: "1Password pricing" },
     vs: { heading: "Where your vault is kept", intro: "Both encrypt your vault on your devices. The difference is where it’s stored.", caption: "1Password Families vs. Uncloud", colA: "1Password Families", colB: "Uncloud", rows: [
       { label: "Vaults are stored", a: "On 1Password’s servers", b: "On your Mac" },
       { label: "Who can open your vault", a: "Only you", b: "Only you" },
       { label: "People", a: "5", b: "Unlimited" },
       { label: "Apps", a: "1Password’s", b: "Bitwarden’s free apps" },
     ], note: "On November 25, 2026, 1Password said an attacker had copied customer names and email addresses. It says vaults weren’t accessed.", source: "https://techcrunch.com/2026/11/25/1password-said-hackers-broke-into-its-internal-systems-but-customer-passwords-are-safe/", sourceLabel: "TechCrunch" },
-    sw: { eyebrow: "Switching", section: "other", more: { href: "/help#passwords-import", label: "How importing passwords works" }, heading: "How to move from 1Password", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
+    sw: { section: "other", more: { href: "/help#passwords-import", label: "How importing passwords works" }, heading: "How to move from 1Password", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
       steps: [
         install,
         turnOn,
@@ -187,7 +182,6 @@ export const PAGES = {
     label: "LastPass alternative",
     title: "LastPass Alternative on Your Own Mac, $99 Once | Uncloud",
     description: "A LastPass alternative that keeps your household’s passwords on your own Mac. Works with Bitwarden’s free apps. Stores your files too. $99 once.",
-    eyebrow: "LastPass alternative",
     h1a: "A LastPass alternative", h1b: "on your own Mac.",
     lede: "Your passwords and files on a Mac you already own.",
     detail: "Each person gets a password vault on your Mac and fills in passwords with Bitwarden’s free apps. Uncloud stores your household’s files too.",
@@ -197,14 +191,14 @@ export const PAGES = {
       { title: "$99 once, files included.", body: "No yearly fee. Store your files from Dropbox, Google Drive, iCloud, Evernote and Notion." },
     ],
     monthly: 400,
-    cmp: { eyebrow: "Cost", heading: "LastPass Families vs. Uncloud over 5 years", intro: "LastPass Families renews every year. Uncloud is one purchase, and it stores your household’s files too.", caption: "Example: LastPass Families · 6 people", captionSub: PW_SRC, colA: "LastPass Families", colB: "Uncloud", align: "right", rows: priceRows("$48.00", "$144.00", "$240.00"), boxBig: "$141.00", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://perspectives.lastpass.com/choosing-a-password-manager-for-your-family-what-lastpass-families-includes", sourceLabel: "LastPass Families pricing" },
+    cmp: { heading: "LastPass Families vs. Uncloud over 5 years", intro: "LastPass Families renews every year. Uncloud is one purchase, and it stores your household’s files too.", caption: "Example: LastPass Families · 6 people", captionSub: PW_SRC, colA: "LastPass Families", colB: "Uncloud", align: "right", rows: priceRows("$48.00", "$144.00", "$240.00"), boxBig: "$141.00", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://perspectives.lastpass.com/choosing-a-password-manager-for-your-family-what-lastpass-families-includes", sourceLabel: "LastPass Families pricing" },
     vs: { heading: "Where your vault is kept", intro: "Both encrypt your vault on your devices. The difference is where it’s stored.", caption: "LastPass Families vs. Uncloud", colA: "LastPass Families", colB: "Uncloud", rows: [
       { label: "Vaults are stored", a: "On LastPass’s servers", b: "On your Mac" },
       { label: "Who can open your vault", a: "Only you", b: "Only you" },
       { label: "People", a: "6", b: "Unlimited" },
       { label: "Apps", a: "LastPass’s", b: "Bitwarden’s free apps" },
     ], note: "In December 2022, LastPass said attackers had copied backups of customers’ encrypted vaults.", source: "https://blog.lastpass.com/posts/2022/12/notice-of-recent-security-incident", sourceLabel: "LastPass" },
-    sw: { eyebrow: "Switching", section: "other", more: { href: "/help#passwords-import", label: "How importing passwords works" }, heading: "How to move from LastPass", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
+    sw: { section: "other", more: { href: "/help#passwords-import", label: "How importing passwords works" }, heading: "How to move from LastPass", intro: "Setup takes about 5 minutes. Then bring your passwords over.",
       steps: [
         install,
         turnOn,
@@ -222,7 +216,6 @@ export const PAGES = {
     label: "Uncloud vs. Nextcloud",
     title: "Uncloud vs. Nextcloud: File Storage Without Running a Server",
     description: "Compare Uncloud and Nextcloud. Uncloud is a Mac app that sets up in about 5 minutes, with remote access and a private account for each person.",
-    eyebrow: "Uncloud vs. Nextcloud",
     h1a: "Uncloud vs. Nextcloud", h1b: "for household file storage.",
     lede: "Cloud storage on a Mac you already own.",
     detail: "Both keep your files on your own hardware. Uncloud is a Mac app for household file storage. Nextcloud is a server with a wider set of apps.",
@@ -231,14 +224,15 @@ export const PAGES = {
       { title: "Remote access is built in.", body: "Turn it on in Uncloud to open files from a phone or browser." },
       { title: "An account for each person.", body: "Each person gets private files. There are no server apps to manage." },
     ],
-    cmp: { eyebrow: "Comparison", heading: "How they compare", intro: "Uncloud is for simple household file storage. Nextcloud is for a broader workspace, if you want to run and manage its server.", caption: "Uncloud vs. self-hosted Nextcloud", captionSub: "Nextcloud also offers hosted providers", colA: "Nextcloud", colB: "Uncloud", align: "left", rows: [
+    benefits: ["About 5 minutes to set up", "No server to run", "Remote access built in"],
+    cmp: { heading: "How they compare", intro: "Uncloud is for simple household file storage. Nextcloud is for a broader workspace, if you want to run and manage its server.", caption: "Uncloud vs. self-hosted Nextcloud", captionSub: "Nextcloud also offers hosted providers", colA: "Nextcloud", colB: "Uncloud", align: "left", rows: [
       { label: "Focus", a: "Files, office, calendars, chat and apps", b: "Your household’s files" },
       { label: "Setup", a: "Set up a server with a guided installer", b: "Install an app; about 5 minutes" },
       { label: "Away from home", a: "Configure server access or choose a provider", b: "Turn on built-in remote access" },
       { label: "Storage", a: "Your own drives or a hosting plan", b: "Your Mac and connected drives" },
       { label: "Price", a: "Free software; hardware or hosting extra", b: "$99 once" },
     ], boxBig: "About 5 minutes", boxSmall: "to set up Uncloud on a Mac", source: "https://nextcloud.com/install/", sourceLabel: "Nextcloud setup options" },
-    sw: { eyebrow: "Switching", section: "other", heading: "How to move from Nextcloud", intro: "Uncloud copies your files into each person’s private space.",
+    sw: { section: "other", heading: "How to move from Nextcloud", intro: "Uncloud copies your files into each person’s private space.",
       steps: [
         { title: "Install Uncloud", body: "Install it on your Mac and choose where your files go." },
         { title: "Add your Nextcloud files", body: "Choose the local folder your Nextcloud desktop app keeps on your computer." },
@@ -266,7 +260,7 @@ const X = '<svg viewBox="-1.5 -1.5 27 27" width="22" height="22" aria-hidden="tr
 const GITHUB = '<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
 
 // /buy starts a Stripe Checkout (api/checkout.js). Each button's id names its placement. The hero and
-// the pricing card show the price just above, so only the closing section says it again.
+// the pricing card show the price beside the button, so only the closing section says it again.
 const reserve = (where, close = "Pay $99 once. No monthly storage bill.") => `${where === "close" ? `<p class="reserve-offer">${esc(close)}</p>\n` : ""}<a class="primary-link" id="buy-${where}" href="/buy" rel="nofollow" data-buy>Buy now</a>`;
 
 /** The footer's links to every acquisition page; the homepage uses it too. */
@@ -296,9 +290,12 @@ export function render(slug) {
   const p = PAGES[slug];
   const url = `${ORIGIN}/${slug}`;
   const reasons = p.why.map((r) => `<li>
-  <span class="reason-check" aria-hidden="true">✓</span>
-  <div><h3>${esc(r.title)}</h3><p>${esc(r.body)}</p></div>
+  <h3>${esc(r.title)}</h3>
+  <p>${esc(r.body)}</p>
 </li>`).join("\n");
+  // Three short points under the hero's button: the password pages' are about passwords.
+  const benefits = (p.benefits ?? (p.vs ? ["5-minute setup", "Fills in on every device", "No new hardware"] : ["5-minute setup", "Open files from anywhere", "No new hardware"]))
+    .map((b) => `<li>${esc(b)}</li>`).join("\n");
   const steps = p.sw.steps.map((s, i) => `<li>
   <span class="step-number" aria-hidden="true">${i + 1}</span>
   <div>
@@ -313,7 +310,6 @@ export function render(slug) {
 
         <section class="savings versus" id="compare" aria-labelledby="compare-heading">
           <div class="savings-copy">
-            <p class="eyebrow">Privacy</p>
             <h2 id="compare-heading">${esc(p.vs.heading)}</h2>
             <p class="section-intro">${esc(p.vs.intro)}</p>
           </div>
@@ -393,9 +389,9 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
           Uncloud
         </a>
         <div class="header-actions">
-          <a class="space-link" href="/hardware">Add storage</a>
-          <a class="faq-link" href="/faq">FAQ</a>
+          <a class="how-link" href="#switch">How to switch</a>
           <a class="pricing-link" href="#pricing">Pricing</a>
+          <a class="faq-link" href="/faq">FAQ</a>
           <a class="header-cta" href="#early-access">Buy now</a>
         </div>
       </header>
@@ -403,48 +399,32 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
       <main id="main">
         <section class="hero" aria-labelledby="hero-heading">
           <div class="hero-copy">
-            <p class="eyebrow">${esc(p.eyebrow)}</p>
-            <h1 id="hero-heading">
-              ${esc(p.h1a)}
-              <span>${esc(p.h1b)}</span>
-            </h1>
-            <p class="hero-description">
-              <strong>${esc(p.lede)}</strong>
-            </p>
-            <p class="hero-detail">${esc(p.detail)}</p>${p.monthly ? '\n            <p class="compare-setup"><span aria-hidden="true">✓</span> Setup takes <strong>about 5 minutes.</strong></p>' : ""}
-          </div>
-
-          <!-- Ahead of the aside so a single column reaches the offer first; wider, the aside sits beside both. -->
-          <div class="compare-offer">
-            <div>
-              <p class="compare-price"><strong>$99</strong><span>one-time<small>no monthly bill</small></span></p>
-            </div>
-            <div class="compare-signup">
+            <p class="hero-kicker">${esc(p.lede)}</p>
+            <h1 id="hero-heading">${esc(p.h1a)} <span>${esc(p.h1b)}</span></h1>
+            <p class="hero-description">${esc(p.detail)}</p>
+            <div class="hero-actions">
 ${indent(reserve("hero"), 14)}
+              <p class="hero-price"><strong>$99</strong> once, no monthly bill</p>
             </div>
+            <ul class="hero-benefits" role="list">
+${indent(benefits, 14)}
+            </ul>
           </div>
 
           <aside class="why-uncloud" aria-labelledby="why-heading">
-            <div class="why-heading">
-              <h2 id="why-heading">What Uncloud does</h2>
-              <div class="solution-computer" aria-hidden="true">
-                <div class="solution-screen"><img src="./uncloud.png" width="64" height="64" alt="" /></div>
-                <div class="solution-base"></div>
-              </div>
-            </div>
+            <h2 id="why-heading">What Uncloud does</h2>
             <ul class="why-reasons" role="list">
 ${indent(reasons, 14)}
             </ul>
-            <p class="compare-platforms">
-              <span><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac · macOS 12 or later</span>
-              <span class="platform-soon"><span class="platform-mark platform-pc" aria-hidden="true"></span>Windows <small>coming soon</small></span>
-            </p>
+            <ul class="platforms" aria-label="Supported computers" role="list">
+              <li><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac · macOS 12 or later</li>
+              <li class="platform-soon"><span class="platform-mark platform-pc" aria-hidden="true"></span>Windows <small>coming soon</small></li>
+            </ul>
           </aside>
         </section>
 
         <section class="savings" id="savings" aria-labelledby="savings-heading">
           <div class="savings-copy">
-            <p class="eyebrow">${esc(p.cmp.eyebrow)}</p>
             <h2 id="savings-heading">${esc(p.cmp.heading)}</h2>
             <p class="section-intro">${esc(p.cmp.intro)}</p>
           </div>
@@ -461,79 +441,61 @@ ${indent(rows, 16)}
           </div>
         </section>${versus}
 
-        <section class="switch" id="switch" aria-labelledby="switch-heading">
-          <div>
-            <p class="eyebrow">${esc(p.sw.eyebrow)}</p>
+        <section class="how" id="switch" aria-labelledby="switch-heading">
+          <div class="how-copy">
             <h2 id="switch-heading">${esc(p.sw.heading)}</h2>
-            <p class="section-intro">${esc(p.sw.intro)}</p>
-            <p class="switch-more"><a href="${esc(more.href)}">${esc(more.label)} <span aria-hidden="true">→</span></a></p>
+            <p class="how-intro">${esc(p.sw.intro)}</p>
+            <ol class="how-steps" role="list">
+${indent(steps, 14)}
+            </ol>
+            <p class="how-more"><a href="${esc(more.href)}">${esc(more.label)} <span aria-hidden="true">→</span></a></p>
           </div>
-          <ol class="switch-steps" role="list">
-${indent(steps, 12)}
-          </ol>
-        </section>
-
-        <section class="video" id="video" aria-labelledby="video-heading">
-          <div class="video-card">
-            <div class="video-card__header">
-              <p class="eyebrow">Video</p>
-              <h2 id="video-heading">What Uncloud does</h2>
-            </div>
+          <div class="video-card" id="video">
             <div class="video-card__player">
               <iframe src="/video/embed" title="What Uncloud does" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
             </div>
             <div class="video-card__footer">
-              <p>Uncloud runs on a Mac you already own.</p>
+              <p>What Uncloud does</p>
               <a href="/video" target="_blank" rel="noopener noreferrer">Watch in a new tab <span aria-hidden="true">↗</span></a>
             </div>
           </div>
         </section>
 
         <section class="pricing" id="pricing" aria-labelledby="pricing-heading">
-          <div class="section-heading">
-            <p class="eyebrow">Price</p>
-            <h2 id="pricing-heading">What you get for $99</h2>
-          </div>
           <div class="pricing-card">
             <div class="pricing-offer">
-              <h3>Uncloud Home</h3>
-              <p class="price"><strong>$99</strong> <span>one-time</span></p>
-              <p class="price-promise">No monthly fees.</p>
+              <h2 id="pricing-heading">Uncloud Home</h2>
+              <p class="price"><strong>$99</strong> <span>one time</span></p>
+              <p class="price-promise">No monthly fees. Software updates included.</p>
 ${indent(reserve("pricing"), 14)}
+              <p class="price-note">Runs on one Mac with macOS 12 or later</p>
             </div>
             <div class="pricing-includes">
-              <h3>Included</h3>
+              <h3>Everything included</h3>
               <ul class="included-features" role="list">
                 <li>Unlimited household members and devices</li>
-                <li>A private account and files for each person</li>
+                <li>Private files for each person</li>
                 <li>A password vault for each person</li>
                 <li>Open files from anywhere</li>
                 <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
-                <li>Software updates</li>
-                <li>Runs on 1 Mac (macOS 12 or later)</li>
+                <li>As much storage as your Mac and drives hold</li>
               </ul>
               <p class="addon-line"><span><strong>Optional add-on:</strong> nightly offsite backup with IDrive.</span></p>
-              <p class="storage-note">Use as much storage as your computer and connected drives can hold. No storage tiers.</p>
             </div>
           </div>
         </section>
 
         <section class="faq" id="faq" aria-labelledby="faq-heading">
-          <div class="section-heading">
-            <p class="eyebrow">Questions</p>
-            <h2 id="faq-heading">Common questions</h2>
-          </div>
+          <h2 id="faq-heading">Common questions</h2>
           <div class="faq-list">
 ${indent(faq, 12)}
           </div>
         </section>
 
-        <section class="join" id="join" aria-labelledby="join-heading">
-          <p class="eyebrow">Get Uncloud</p>
-          <h2 id="join-heading">Get Uncloud for your Mac</h2>
-          <div class="join-action" id="early-access">
-${indent(reserve("close", p.close), 12)}
-          </div>
+        <section class="access-action signup-close" id="early-access" aria-labelledby="access-heading">
+          <h2 id="access-heading">Get Uncloud for your Mac.</h2>
+${indent(reserve("close", p.close), 10)}
+          <p class="close-questions">Questions? <a href="/faq">Read the FAQ</a> or see <a href="/switch">how switching works</a>.</p>
         </section>
       </main>
 
