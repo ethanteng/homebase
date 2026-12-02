@@ -406,6 +406,11 @@ public sealed class PageTests : IDisposable
                      "Soup%20files/../Bread%20files/secret.txt", "https://example.com/x.png" })
             Assert.Equal(HttpStatusCode.NotFound, (await visitor.GetAsync(
                 $"/api/shared/{token}/page-file?page=Soup.html&src={Uri.EscapeDataString(elsewhere)}")).StatusCode);
+        // Capitals count, as they do on a drive that tells “Soup files” from “soup files”: written
+        // differently, a path is turned away rather than taken for the folder that's shared.
+        Assert.Equal(HttpStatusCode.NotFound, (await visitor.GetAsync(
+            $"/api/shared/{token}/page-file?page=Soup.html&src={Uri.EscapeDataString("soup%20files/leeks.png")}")).StatusCode);
+        Assert.False(PageSource.Inside("Evernote/recipes/secret.txt", "Evernote/Recipes"));
         // A visitor can only ever look.
         Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.SendAsync(Save("Evernote/Soup.html", Edit, "\"x\""))).StatusCode);
     }

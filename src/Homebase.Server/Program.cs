@@ -1106,7 +1106,8 @@ app.MapGet("/api/shared/{token}/page-file", async (string token, string? page, s
     var pagePath = SharedInside(link, library, page, "Choose a page in what was shared.");
     var target = PageSource.IsPage(pagePath)
         && PageSource.Resolve(pagePath, src) is { } resolved
-        && (link.Paths.Any(shared => resolved.Equals(shared, StringComparison.OrdinalIgnoreCase) || PageSource.Inside(resolved, shared))
+        // Capitals count, as they do to the drive, so a differently named folder never borrows this one's sharing.
+        && (link.Paths.Any(shared => resolved.Equals(shared, StringComparison.Ordinal) || PageSource.Inside(resolved, shared))
             || PageSource.Companions(pagePath).Any(folder => PageSource.Inside(resolved, folder)))
         && library.Find(resolved) is { IsDirectory: false }
             ? resolved

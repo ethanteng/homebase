@@ -140,9 +140,14 @@ public static partial class PageSource
         return [folder + stem, folder + stem + " files"];
     }
 
-    /// <summary>Whether <paramref name="path"/> is inside <paramref name="folder"/>, which it can't be and also be it.</summary>
+    /// <summary>
+    /// Whether <paramref name="path"/> is inside <paramref name="folder"/>, which it can't be and also be
+    /// it. Capitals count: on a drive where “Recipes” and “recipes” are two folders, sharing one must
+    /// never reach the other, and on one where they're the same, a path written differently is only
+    /// turned away.
+    /// </summary>
     public static bool Inside(string path, string folder) =>
-        path.StartsWith(folder.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+        path.StartsWith(folder.TrimEnd('/') + "/", StringComparison.Ordinal);
 
     /// <summary>The page's head, or as much of its start as a head could be when it doesn't say where its head ends.</summary>
     internal static string Head(string html)

@@ -358,6 +358,9 @@ export function PageView({
         },
       },
       dispatchTransaction(tr) {
+        // Nothing changes the page while a save or a copy is on its way — not a button, a key or a
+        // paste — so what's on the screen when it comes back is what was sent.
+        if (working.current && tr.docChanged) return;
         const next = editor.state.apply(tr);
         editor.updateState(next);
         state.current = next;
@@ -382,14 +385,14 @@ export function PageView({
 
   const run = (command: Command) => {
     const editor = view.current;
-    if (!editor) return;
+    if (!editor || working.current) return;
     command(editor.state, editor.dispatch);
     editor.focus();
   };
 
   const addLink = () => {
     const editor = view.current;
-    if (!editor) return;
+    if (!editor || working.current) return;
     const { from, to, empty } = editor.state.selection;
     const existing = marks.link.isInSet(editor.state.doc.resolve(from).marks())?.attrs.href as string | undefined;
     const typed = window.prompt("Link to this web address. Leave it empty to take the link off.", existing ?? "https://");
@@ -537,10 +540,11 @@ export function PageView({
           )}
           {mode === "edit" && editor && (
             <div className="page-toolbar" role="toolbar" aria-label="Formatting">
-              <ToolButton label="Bold" onClick={() => run(toggleMark(marks.strong))} icon={<Bold size={17} />} />
-              <ToolButton label="Italic" onClick={() => run(toggleMark(marks.em))} icon={<Italic size={17} />} />
-              <ToolButton label="Link" onClick={addLink} icon={<LinkIcon size={17} />} />
+              <ToolButton disabled={busy} label="Bold" onClick={() => run(toggleMark(marks.strong))} icon={<Bold size={17} />} />
+              <ToolButton disabled={busy} label="Italic" onClick={() => run(toggleMark(marks.em))} icon={<Italic size={17} />} />
+              <ToolButton disabled={busy} label="Link" onClick={addLink} icon={<LinkIcon size={17} />} />
               <ToolButton
+                disabled={busy}
                 label="Heading"
                 pressed={within(editor.state, nodes.heading)}
                 onClick={() =>
@@ -552,9 +556,10 @@ export function PageView({
                 }
                 icon={<Heading2 size={17} />}
               />
-              <ToolButton label="Bulleted list" onClick={() => run(wrapInList(nodes.bullet_list))} icon={<List size={17} />} />
-              <ToolButton label="Numbered list" onClick={() => run(wrapInList(nodes.ordered_list))} icon={<ListOrdered size={17} />} />
+              <ToolButton disabled={busy} label="Bulleted list" onClick={() => run(wrapInList(nodes.bullet_list))} icon={<List size={17} />} />
+              <ToolButton disabled={busy} label="Numbered list" onClick={() => run(wrapInList(nodes.ordered_list))} icon={<ListOrdered size={17} />} />
               <ToolButton
+                disabled={busy}
                 label="Checklist"
                 onClick={() => {
                   if (!itemAround(editor.state)) run(wrapInList(nodes.bullet_list));
@@ -563,12 +568,14 @@ export function PageView({
                 icon={<ListChecks size={17} />}
               />
               <ToolButton
+                disabled={busy}
                 label="Quote"
                 pressed={within(editor.state, nodes.blockquote)}
                 onClick={() => run(within(editor.state, nodes.blockquote) ? lift : wrapIn(nodes.blockquote))}
                 icon={<Quote size={17} />}
               />
               <ToolButton
+                disabled={busy}
                 label="Code"
                 pressed={within(editor.state, nodes.code_block)}
                 onClick={() =>
@@ -576,8 +583,8 @@ export function PageView({
                 }
                 icon={<Code size={17} />}
               />
-              <ToolButton label="Undo" disabled={undoDepth(editor.state) === 0} onClick={() => run(undo)} icon={<Undo2 size={17} />} />
-              <ToolButton label="Redo" disabled={redoDepth(editor.state) === 0} onClick={() => run(redo)} icon={<Redo2 size={17} />} />
+              <ToolButton label="Undo" disabled={busy || undoDepth(editor.state) === 0} onClick={() => run(undo)} icon={<Undo2 size={17} />} />
+              <ToolButton label="Redo" disabled={busy || redoDepth(editor.state) === 0} onClick={() => run(redo)} icon={<Redo2 size={17} />} />
               <span className="page-toolbar-gap" />
               <button className="button secondary" onClick={stopEditing} disabled={busy}>
                 Cancel

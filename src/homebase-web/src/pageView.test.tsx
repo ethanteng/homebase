@@ -130,6 +130,7 @@ describe("a page in the viewer", () => {
     expect(viewer.querySelector('[aria-label="Page"]')).toHaveAttribute("contenteditable", "false");
     await click(box);
     expect(box).toBeChecked();
+    for (const tool of ["Bold", "Checklist", "Undo"]) expect(within(viewer).getByRole("button", { name: tool })).toBeDisabled();
     await act(async () => finish('"two"'));
     expect(await within(viewer).findByText("Saved.")).toBeInTheDocument();
   });
@@ -147,6 +148,27 @@ describe("a page in the viewer", () => {
     await click(within(warning).getByRole("button", { name: "Save mine as a copy" }));
     expect(host.saveCopy).toHaveBeenCalledWith("Recipes/Soup.html", expect.stringContaining('data-checked="true"'));
     expect(await within(viewer).findByText(/saved as “Soup copy.html”, beside this page/)).toBeInTheDocument();
+  });
+
+  it("can't be changed while a copy is saving, so nothing changed meanwhile is lost", async () => {
+    let finish: (path: string) => void = () => {};
+    const host = pages({
+      save: vi.fn(async () => Promise.reject(new StalePageError("This page changed since you opened it."))),
+      saveCopy: vi.fn(() => new Promise<string>((resolve) => (finish = resolve))),
+    });
+    open(host);
+    const viewer = screen.getByRole("dialog");
+    await click(await within(viewer).findByRole("button", { name: "Edit" }));
+    await click(within(viewer).getByRole("checkbox", { name: "Done" }));
+    await click(within(viewer).getByRole("button", { name: "Save" }));
+    await click(within(await within(viewer).findByRole("alert")).getByRole("button", { name: "Save mine as a copy" }));
+
+    for (const tool of ["Bold", "Heading", "Undo"]) expect(within(viewer).getByRole("button", { name: tool })).toBeDisabled();
+    // A key the page would take for Undo does nothing to it either.
+    fireEvent.keyDown(viewer.querySelector('[aria-label="Page"]')!, { key: "z", metaKey: true, ctrlKey: true });
+    expect(within(viewer).getByRole("checkbox", { name: "Done" })).toBeChecked();
+    await act(async () => finish("Recipes/Soup copy.html"));
+    expect(await within(viewer).findByText(/saved as “Soup copy.html”/)).toBeInTheDocument();
   });
 
   it("asks before closing or stepping away from changes that aren't saved", async () => {
