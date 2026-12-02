@@ -20,7 +20,7 @@ public sealed class UserWorkspace
     public SourceSizes SourceSizes { get; } = new();
     /// <summary>The Evernote export files this account has put in its own files, as somewhere to bring notes in from.</summary>
     public EvernoteSource Evernote { get; }
-    /// <summary>The zips this account has downloaded from iCloud and Google and put in its own files.</summary>
+    /// <summary>The zips this account has downloaded from iCloud, Google and Notion and put in its own files.</summary>
     public IReadOnlyList<ExportSource> Exports { get; }
 
     private readonly ImportPlaces _places;
@@ -48,7 +48,21 @@ public sealed class UserWorkspace
         // bringing a folder home is no reason to be told to wait.
         Jobs = new ImportJobs(Imports, loggers.CreateLogger<ImportJobs>());
         Evernote = new EvernoteSource(root, log);
-        Exports = [new ExportSource(root, log, new AppleExport()), new ExportSource(root, log, new GoogleTakeout())];
+        Exports =
+        [
+            new ExportSource(root, log, new AppleExport()), new ExportSource(root, log, new GoogleTakeout()),
+            new ExportSource(root, log, new NotionExport()),
+        ];
+        // What was unpacked from zips that have gone since Uncloud last looked takes room nobody can see.
+        foreach (var export in Exports)
+            try
+            {
+                export.ForgetUnpacked();
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or LibraryException)
+            {
+                // Tried again whenever the export is next read.
+            }
     }
 
     /// <summary>The export of that name, such as iCloud's, or null.</summary>

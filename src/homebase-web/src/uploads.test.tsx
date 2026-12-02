@@ -680,7 +680,7 @@ describe("bringing notes home from Evernote", () => {
   });
 });
 
-describe("bringing everything home from an iCloud or Google export", () => {
+describe("bringing everything home from an iCloud, Google or Notion export", () => {
   beforeEach(() => window.localStorage.clear());
 
   const sources = () =>
@@ -693,6 +693,7 @@ describe("bringing everything home from an iCloud or Google export", () => {
       exports: [
         { id: "icloud", folder: "iCloud" },
         { id: "google", folder: "Google" },
+        { id: "notion", folder: "Notion" },
       ],
     });
 
@@ -789,6 +790,45 @@ describe("bringing everything home from an iCloud or Google export", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose the zip files you downloaded from Google.");
     expect(onUploadExport).not.toHaveBeenCalled();
+  });
+
+  it("says how to export from Notion in its own words, and sends the zip as it came", async () => {
+    answer = (path) =>
+      path.startsWith("/imports/sources/notion/files")
+        ? json([
+            {
+              id: "/Home",
+              name: "Home",
+              path: "/Home",
+              displayPath: "/Home",
+              isFolder: true,
+              size: null,
+              rev: null,
+              modified: null,
+              detail: "48 pages",
+            },
+          ])
+        : path.startsWith("/imports/sources/notion/size")
+          ? json({ bytes: 12 * 1024 ** 2, files: 60 })
+          : sources();
+    const onUploadExport = vi.fn(async () => {});
+    renderAddFiles(onUploadExport);
+
+    await click(await screen.findByRole("button", { name: /Pages you export from Notion/ }));
+    expect(screen.getByText("Export all workspace content")).toBeInTheDocument();
+    expect(screen.getByText("Include subpages")).toBeInTheDocument();
+    expect(await screen.findByText(/48 pages/)).toBeInTheDocument();
+    // Where pages land is said for Notion, not the photos' years iCloud and Google get.
+    expect(screen.getByText(/links between pages still working/)).toBeInTheDocument();
+    expect(screen.queryByText(/a folder for each year/)).not.toBeInTheDocument();
+
+    // A whole workspace's zip has another inside it; it's sent unopened, under its own name.
+    const workspace = file("Downloads/0b5c3a2e_Export-950ad927.zip", "zip");
+    await act(async () => {
+      fireEvent.change(screen.getByTestId("choose-files"), { target: { files: [workspace] } });
+    });
+    await waitFor(() => expect(onUploadExport).toHaveBeenCalledTimes(1));
+    expect(onUploadExport.mock.calls[0]).toEqual(["notion", [{ file: workspace, path: "0b5c3a2e_Export-950ad927.zip" }]]);
   });
 });
 

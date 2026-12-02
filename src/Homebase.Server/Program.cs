@@ -1286,8 +1286,8 @@ app.MapGet("/api/imports/sources", (HttpContext context, CurrentUser user, UserW
         // Evernote can't be signed in to, but the export files its app saves can be brought in. They
         // go into this folder in My files, and the notebooks made from them go beside them.
         evernote = new { folder = EvernoteSource.FolderName },
-        // iCloud and Google can't be signed in to either, but both will put everything in zips to
-        // download. Those go into a folder of their own in My files, and what's in them beside them.
+        // iCloud, Google and Notion can't be signed in to either, but all three will put everything in
+        // zips to download. Those go into a folder of their own in My files, and what's in them beside them.
         exports = workspace.Exports.Select(export => new { id = export.ProviderId, folder = export.DestinationPrefix }),
         places = visible.Select(place => Place(place, user.Id, places, kind)),
         suggestions = user.IsAdmin ? places.Suggestions(user.Id) : [],
@@ -1328,7 +1328,7 @@ app.MapGet("/api/imports/sources/{sourceId}/size", async (string sourceId, strin
 app.MapPost("/api/imports/evernote/folder", async (CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
     Results.Ok(new { path = await ExportFolderAsync(workspaces.For(user.Account).Library, EvernoteSource.FolderName, cancellationToken) }));
 
-// The same for the zips iCloud and Google export.
+// The same for the zips iCloud, Google and Notion export.
 app.MapPost("/api/imports/exports/{sourceId}/folder", async (string sourceId, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
 {
     var workspace = workspaces.For(user.Account);

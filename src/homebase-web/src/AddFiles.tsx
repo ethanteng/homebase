@@ -3,6 +3,7 @@ import type { ChangeEvent, DragEvent, FormEvent, ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
+  BookOpenText,
   ChevronRight,
   Cloud,
   CloudDownload,
@@ -22,7 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, formatSize, nameTogether, DROPBOX, EVERNOTE, EXPORT_PLACES, GOOGLE, ICLOUD } from "./api";
+import { api, formatSize, nameTogether, DROPBOX, EVERNOTE, EXPORT_PLACES, GOOGLE, ICLOUD, NOTION } from "./api";
 import type { FolderSize } from "./api";
 import { useFolderSizes } from "./folderSizes";
 import type { FolderSizes } from "./folderSizes";
@@ -47,6 +48,7 @@ import type {
 const EXPORTS: Record<string, { detail: string }> = {
   [ICLOUD]: { detail: "Photos and iCloud Drive, downloaded from Apple" },
   [GOOGLE]: { detail: "Google Photos and Drive, downloaded from Google" },
+  [NOTION]: { detail: "Pages you export from Notion" },
 };
 
 const LAST_SOURCE = "uncloud.add-files.source";
@@ -639,7 +641,13 @@ export default function AddFiles({
             .map((candidate) => (
               <SourceCard
                 key={candidate.id}
-                icon={<CloudDownload size={22} strokeWidth={1.5} />}
+                icon={
+                  candidate.id === NOTION ? (
+                    <BookOpenText size={22} strokeWidth={1.5} />
+                  ) : (
+                    <CloudDownload size={22} strokeWidth={1.5} />
+                  )
+                }
                 name={EXPORT_PLACES[candidate.id]?.name ?? candidate.folder}
                 detail={EXPORTS[candidate.id].detail}
                 onClick={() => go({ at: "export", id: candidate.id })}
@@ -1179,6 +1187,12 @@ export default function AddFiles({
               in My files, with a page for each note. The exported files are kept there too. Adding a
               notebook again brings only new notes.
             </p>
+          ) : exporting === NOTION ? (
+            <p className="field-help add-promise">
+              <HardDrive size={13} /> Everything goes into <strong>{source.destination}</strong> in My files, in
+              the folders it had in Notion, with links between pages still working. Adding a newer export
+              brings only new pages. Delete the zip files once it’s all in.
+            </p>
           ) : exporting ? (
             <p className="field-help add-promise">
               <HardDrive size={13} /> Everything goes into <strong>{source.destination}</strong> in My files.
@@ -1379,9 +1393,9 @@ function EvernoteSteps({
 }
 
 /**
- * How to download everything from iCloud or Google, using each one's own words for its buttons
- * since that's what people will look for, and somewhere to put the zip files. They're large, and
- * downloading them on the Uncloud computer saves sending them over the internet again.
+ * How to download everything from iCloud, Google or Notion, using each one's own words for its
+ * buttons since that's what people will look for, and somewhere to put the zip files. They're large,
+ * and downloading them on the Uncloud computer saves sending them over the internet again.
  */
 function ExportSteps({
   id,
@@ -1396,7 +1410,21 @@ function ExportSteps({
 }) {
   return (
     <div className="evernote-steps">
-      {id === ICLOUD ? (
+      {id === NOTION ? (
+        <ol className="export-steps">
+          <li>
+            Open Notion on a computer. Go to <strong>Settings</strong>, then <strong>General</strong>, and choose{" "}
+            <strong>Export all workspace content</strong>. For one page and the pages inside it, choose{" "}
+            <strong>•••</strong> at the top of the page, then <strong>Export</strong>.
+          </li>
+          <li>
+            Choose <strong>HTML</strong>, keep <strong>Include subpages</strong> on, then choose{" "}
+            <strong>Export</strong>.
+          </li>
+          <li>A whole workspace can take a while. Notion emails you a link when it’s ready.</li>
+          <li>Add the zip file here, without opening it first.</li>
+        </ol>
+      ) : id === ICLOUD ? (
         <ol className="export-steps">
           <li>
             Go to{" "}

@@ -253,8 +253,9 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   Dropbox. The Dropbox app key can be set by the administrator for everybody, or by any person for
   themselves, entirely in the app.
 - **Export files somebody downloads**, for services that can't be signed in to: the zips iCloud
-  (privacy.apple.com) and Google Takeout make of everything an account holds, and Evernote's
-  notebook exports. They're uploaded into the person's own folder and read from there.
+  (privacy.apple.com) and Google Takeout make of everything an account holds, Evernote's notebook
+  exports, and Notion's page and workspace exports. They're uploaded into the person's own folder
+  and read from there.
 - Imports run as background jobs with progress and **Stop**, check the drive has room before
   starting, never overwrite anything, bring only what's new on a repeat, and log provenance.
 
@@ -289,6 +290,7 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
 - Direct connectors for Google Drive or iCloud. Their export zips are brought in instead (see
   [iCloud's and Google's export zips](#iclouds-and-googles-export-zips)), or their synced folders. Evernote
   can't be signed in to; its export files are brought in instead (see [Evernote's export files](#evernotes-export-files)).
+  Nor is Notion; its export zips are brought in instead (see [Notion's export zips](#notions-export-zips)).
 - A packaged, signed app, a background service that starts with the computer, and a desktop client.
   The folder chooser is macOS-only; elsewhere you type a path.
 - Any backup. See [Keeping a copy](#keeping-a-copy).
@@ -977,6 +979,66 @@ Protection on, Apple sends the spreadsheets without the photos, and the Photos f
 
 Not yet: shared albums, which Apple sends as zips inside its parts, arrive as those zips; Memories
 aren't brought; nor are `.tgz` Takeouts, or a file Takeout put outside any zip for being too big.
+
+### Notion's export zips
+
+Notion can be signed in to, but only by an app that keeps a secret for the code exchange
+(`/v1/oauth/token` takes the client secret). Dropbox's relay is
+safe because PKCE leaves the code useless to it; a Notion relay would have to hold Uncloud's secret
+and make the exchange itself, and so see every household's token. And signed in, the API reaches
+only the pages ticked on its consent screen, as blocks to render, three requests a second. Notion's
+own Export is better on every count: any page with **Include subpages**, or a whole workspace from
+Settings, as HTML or Markdown & CSV. `NotionExport` is an `IExportLayout`, so these go through
+`ExportSource` like iCloud's and Google's zips, into `Notion/`.
+
+**A zip inside a zip.** A workspace comes as `<uuid>_Export-<uuid>.zip` holding one deflated
+`Export-<uuid>-Part-1.zip`, whose files are all under `Export-<uuid>/`. A deflated zip can't be read
+in place, so a layout that says `OpensZipsInside` has every zip at the very top of one of its zips
+unpacked, once, into `.homebase/exports/<provider>/`, checked against its CRC on the way, after a
+room check. If there isn't room, the zip says so and it's tried again next time. The unpacked copy is named
+for the zip it came from as that zip is now (a hash of its path, size and date, then of the part's
+name), so a replaced zip is unpacked afresh and a copy whose zip has gone is deleted whenever the
+export is read and when the account's workspace is made, at the first request after a start. A
+single folder every file in a zip is inside, and that isn't a page's, is left out of where things
+land: `Export-<uuid>/`, or the one a zip gets when somebody opens Notion's and compresses it again.
+`index.html` at the top, Notion's own list of pages with unencoded links, isn't brought, nor is
+anything a Mac adds to a zip (`__MACOSX/`, `.DS_Store`).
+
+**Names.** Pages and databases are `Title <32 hex>.html` or `.md`, databases' tables `.csv` and
+`_all.csv`; until late 2025 the folder beside a page that holds what's inside it was `Title <32
+hex>/`, and since then it's `Title/`. Ids are taken off, and a page and its folder are named as one:
+siblings that would share a name, in the order of what Notion called them, become "Notes",
+"Notes 2" and so on, each folder with its page. A folder without an id goes with the page of the
+same title beside it, the first of several. Folders that land in one place — from two zips, or two
+told apart only by their ids — are named together, a level at a time. Titles keep 120 bytes, so
+what's added still fits. An attachment's name with `%XX` in it is decoded once, since Notion spells
+out Cyrillic and the like that way and never otherwise writes a `%` in one.
+
+**Keys.** A page is `<id><_all?><ending>`; a file in a page's folder is `<that page's id>/<path
+beneath it>`; anything else is `/<path>`. So a newer export, with pages moved or renamed since, brings
+only what's new, and a page in two exports arrives once. Like Evernote's notes, a page that has
+arrived isn't brought again when it has changed.
+
+**Links.** Pages come out of the zip through `ExportFile.Rewrite`: read whole (up to 64 MB; larger
+ones are copied as they are), made over with where every other file landed, by key, from the same
+tree that named them. In HTML, every double-quoted `href` and `src` in a tag; in Markdown, every
+`](address)` and `](<address>)`, round brackets paired, and the tags Markdown pages carry for
+callouts. A relative address is decoded once (attachments' are written twice-encoded), resolved
+against the page's folder in the export, turned into a key and pointed at where that landed; an
+address on `notion.so`, `notion.site` or `notion.com` ending in a page's id goes to that page if it
+came home; a link to a database's table that isn't in the zip, which Notion often leaves out, goes to
+the database's page. `#fragments` are kept; anything else is left as it was. Links are written
+percent-encoded a part at a time. CSV cells are left as they are, ids and all. HTML pages get the
+same Content-Security-Policy and referrer `<meta>` as Evernote's, first in `<head>`; the Prism
+scripts Notion puts before code blocks don't run, and its Prism and KaTeX stylesheets still come
+from cdnjs when a page is opened, as in Notion's own export. A rewritten page's size is counted as
+the zip says plus what the header and numbered names could add, which is what the room check uses.
+
+Zips dropped under the wrong service say where they go: Google's and Apple's layouts recognise a
+Notion page or a workspace's `Export-…-Part-N.zip`, and Notion's recognises theirs.
+
+Not yet: page dates (the zip's are the export's, so pages carry the day they arrived), and full titles
+where Notion cut a name short, which are in each page's `<title>`.
 
 ### Either way
 

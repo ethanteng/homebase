@@ -81,7 +81,9 @@ public sealed partial class GoogleTakeout : IExportLayout
             if (!any)
                 notes[zip.FileName] = AppleExport.LooksLikeApple(zip)
                     ? "This is from Apple. Add it under iCloud instead."
-                    : "This isn’t a zip file from Google.";
+                    : NotionExport.IsFromNotion(zip)
+                        ? "This is from Notion. Add it under Notion instead."
+                        : "This isn’t a zip file from Google.";
             else if (Numbered().Match(zip.FileName) is { Success: true } number)
             {
                 if (!numbered.TryGetValue(number.Groups["export"].Value, out var seen)) numbered[number.Groups["export"].Value] = seen = [];

@@ -517,14 +517,17 @@ export const EVERNOTE = "evernote";
 /// The folder those export files are kept in, and where the notebooks made from them land.
 /// The same name the server uses (`EvernoteSource.FolderName`).
 export const EVERNOTE_FOLDER = "Evernote";
-/// What's in the zips Apple sends of somebody's iCloud, and Google's Takeout zips.
+/// What's in the zips Apple sends of somebody's iCloud, Google's Takeout zips, and Notion's exports.
 export const ICLOUD = "icloud";
 export const GOOGLE = "google";
+export const NOTION = "notion";
 /// What each export is called, and the folder in My files its zips go into and what's in them
-/// lands in: the same names the server uses (`AppleExport.Folder`, `GoogleTakeout.Folder`).
+/// lands in: the same names the server uses (`AppleExport.Folder`, `GoogleTakeout.Folder`,
+/// `NotionExport.Folder`).
 export const EXPORT_PLACES: Record<string, { name: string; folder: string }> = {
   [ICLOUD]: { name: "iCloud", folder: "iCloud" },
   [GOOGLE]: { name: "Google", folder: "Google" },
+  [NOTION]: { name: "Notion", folder: "Notion" },
 };
 export interface ImportedFile {
   provider: string;
