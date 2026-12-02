@@ -16,7 +16,8 @@ test("the hero's yearly bills add up to the total it shows", () => {
 
 test('every page that names Bitwarden says Uncloud isn’t affiliated with it', async () => {
   const { SLUGS, render } = await import('./acquisition-pages.mjs');
-  const pages = { index: home, ...Object.fromEntries(SLUGS.map((slug) => [slug, render(slug)])) };
+  const pages = Object.fromEntries(fs.readdirSync(__dirname).filter((name) => name.endsWith('.html')).map((name) => [name, fs.readFileSync(`${__dirname}/${name}`, 'utf8')]));
+  for (const slug of SLUGS) pages[slug] = render(slug);
   for (const [name, html] of Object.entries(pages)) {
     if (html.includes('Bitwarden')) assert.ok(html.includes('Uncloud isn’t affiliated with Bitwarden.'), `${name} names Bitwarden without the disclaimer`);
   }
