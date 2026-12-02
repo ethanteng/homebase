@@ -1,22 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { Check, Copy, LoaderCircle, UserPlus } from "lucide-react";
+import { Check, Copy, LoaderCircle } from "lucide-react";
 import { api } from "./api";
 import type { VaultAccount, VaultState } from "./api";
 import { SettingRow, SettingsGroup, StatusLine } from "./Settings";
 
 /**
  * The password vault (docs/vault.md), for whoever looks after Uncloud: on or off, where people
- * reach it with Bitwarden's apps, and who may make an account in it. A build without the vault
- * shows nothing. Until People invites everybody (the design's next phase), addresses are invited
- * from here.
+ * reach it with Bitwarden's apps, and the accounts in it and whose each is. A build without the
+ * vault shows nothing. People gives each person Passwords; what's left to do here is for accounts
+ * that are nobody's: invitations made here before People could, and the vaults of people deleted.
  */
-export function HostPasswords() {
+export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = {}) {
   const [vault, setVault] = useState<VaultState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const [email, setEmail] = useState("");
   const [notice, setNotice] = useState("");
   // Counts changes as they start and as they finish. A refresh that began before one finished
   // can answer after it with how things stood before, so it's dropped rather than shown over it.
@@ -62,16 +60,19 @@ export function HostPasswords() {
     }
   }
 
-  async function invite(event: FormEvent) {
-    event.preventDefault();
-    const address = email.trim();
-    if (!address) return;
-    const invited = await change(
-      "/host/vault/invitations",
-      { method: "POST", body: JSON.stringify({ email: address }) },
-      `Invited. ${address} can make an account now.`,
+  function remove(account: VaultAccount) {
+    if (
+      !window.confirm(
+        `Delete the vault of ${account.email}, and every password in it? This can’t be undone.`,
+      ) ||
+      !window.confirm(`Are you sure? Nobody will be able to get back what was in ${account.email}’s vault.`)
+    )
+      return;
+    void change(
+      `/host/vault/accounts/${encodeURIComponent(account.id)}`,
+      { method: "DELETE" },
+      `Deleted. ${account.email}’s vault is gone.`,
     );
-    if (invited) setEmail("");
   }
 
   async function copy(address: string) {
@@ -164,12 +165,23 @@ export function HostPasswords() {
         )}
       </SettingRow>
       {vault.running && (
-        <SettingRow label="Who can make an account">
+        <SettingRow label="Accounts">
           {vault.accountsDetail && (
             <p className="error-message" role="alert">
               {vault.accountsDetail}
             </p>
           )}
+          <p className="field-help">
+            Give somebody Passwords under{" "}
+            {onOpenPeople ? (
+              <button type="button" className="link-button" onClick={onOpenPeople}>
+                People
+              </button>
+            ) : (
+              "People"
+            )}
+            , with the email address they’ll sign in to Bitwarden with. Nothing is ever sent to it.
+          </p>
           {vault.accounts && vault.accounts.length > 0 && (
             <ul className="status-list vault-accounts">
               {vault.accounts.map((account) => (
@@ -193,33 +205,11 @@ export function HostPasswords() {
                         : `Invited again. ${account.email} can make an account now.`,
                     )
                   }
+                  onDelete={() => remove(account)}
                 />
               ))}
             </ul>
           )}
-          <form className="setting-buttons" onSubmit={(event) => void invite(event)}>
-            <label htmlFor="vault-invite" className="sr-only">
-              Email address to invite
-            </label>
-            <input
-              id="vault-invite"
-              className="path-input"
-              type="email"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="name@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-            <button type="submit" className="button primary" disabled={busy || !email.trim()}>
-              {busy ? <LoaderCircle size={15} className="spin" /> : <UserPlus size={15} />}
-              Invite
-            </button>
-          </form>
-          <p className="field-help">
-            They make their account in Bitwarden’s app, or at the address above, with the address you
-            invite and a master password of their own that nobody else ever sees. Nothing is emailed to it.
-          </p>
           {notice && (
             <p className="library-note" role="status">
               {notice}
@@ -232,43 +222,58 @@ export function HostPasswords() {
 }
 
 /**
- * One address, how it stands, and the one thing to do about it. Taking an invitation back turns
- * its account off rather than removing it, so somebody who made theirs at that moment loses nothing:
- * theirs shows as turned off, to turn on again.
+ * One account, whose it is, and how it stands. A person's own is looked after under People, so
+ * there's nothing to do about it here. One that's nobody's has what's left: taking an invitation
+ * back, which turns its account off rather than removing it, so somebody who made theirs at that
+ * moment loses nothing; turning it on again; and, once it's off, deleting it.
  */
 function Account({
   account,
   busy,
   onWithdraw,
   onEnable,
+  onDelete,
 }: {
   account: VaultAccount;
   busy: boolean;
   onWithdraw: () => void;
   onEnable: () => void;
+  onDelete: () => void;
 }) {
-  const action = !account.enabled
-    ? { label: account.registered ? "Turn on" : "Invite again", onClick: onEnable }
+  const owned = account.person !== null;
+  const stands = !account.enabled
+    ? account.registered
+      ? "Turned off"
+      : "Taken back"
     : !account.registered
-      ? { label: "Take back", onClick: onWithdraw }
-      : null;
+      ? "Invited · hasn’t made the account yet"
+      : account.lastActive
+        ? `Last used ${account.lastActive}`
+        : "Made";
+  const whose = owned
+    ? account.person
+    : account.formerly
+      ? "Somebody who’s been deleted"
+      : "Nobody here";
   return (
     <li>
       <span>{account.email}</span>{" "}
       <span className="setting-sub">
-        {!account.enabled
-          ? account.registered
-            ? "Turned off"
-            : "Taken back"
-          : !account.registered
-            ? "Invited · hasn’t made the account yet"
-            : account.lastActive
-              ? `Last used ${account.lastActive}`
-              : "Made"}
+        {whose} · {stands}
       </span>
-      {action && (
-        <button type="button" className="button secondary" onClick={action.onClick} disabled={busy}>
-          {action.label}
+      {!owned && !account.enabled && (
+        <>
+          <button type="button" className="button secondary" onClick={onEnable} disabled={busy}>
+            {account.registered ? "Turn on" : "Invite again"}
+          </button>
+          <button type="button" className="button secondary danger" onClick={onDelete} disabled={busy}>
+            Delete
+          </button>
+        </>
+      )}
+      {!owned && account.enabled && !account.registered && (
+        <button type="button" className="button secondary" onClick={onWithdraw} disabled={busy}>
+          Take back
         </button>
       )}
     </li>

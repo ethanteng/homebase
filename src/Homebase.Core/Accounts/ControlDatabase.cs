@@ -123,7 +123,19 @@ public sealed class ControlDatabase(string directory)
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_share_links_user ON share_links(user_id);
-                PRAGMA user_version = 6;
+                -- Whose each account in the password vault is (docs/vault.md). Vaultwarden knows an
+                -- account by an id of its own and an email address; this says which person here it
+                -- is. Turned off for them, a row keeps when. A person deleted here leaves their row
+                -- with nobody, which keeps the account turned off until an administrator deletes it
+                -- or turns it on again from Settings.
+                CREATE TABLE IF NOT EXISTS vault_accounts (
+                    vault_id TEXT PRIMARY KEY,
+                    user_id TEXT UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+                    email TEXT NOT NULL,
+                    added_at TEXT NOT NULL,
+                    off_at TEXT
+                );
+                PRAGMA user_version = 7;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

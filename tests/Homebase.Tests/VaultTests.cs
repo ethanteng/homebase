@@ -154,6 +154,8 @@ public sealed class VaultTests : IDisposable
             Assert.Equal("false", told["INVITATIONS_ALLOWED"]);
             Assert.Equal("false", told["PASSWORD_HINTS_ALLOWED"]);
             Assert.Equal("X-Forwarded-For", told["IP_HEADER"]);
+            // Nobody may make an organization until an administrator has Passwords.
+            Assert.Equal("none", told["ORG_CREATION_USERS"]);
             // Never a .env of its own: one that's set has to exist, so it's one that's always empty.
             Assert.Equal("/dev/null", told["ENV_FILE"]);
             Assert.DoesNotContain(told.Keys, key => key.StartsWith("Homebase__", StringComparison.OrdinalIgnoreCase));
@@ -200,7 +202,7 @@ public sealed class VaultTests : IDisposable
         };
         await process.StartAsync(CancellationToken.None);
         await Until(() => Starts == 1 && process.IsReady);
-        Assert.Equal($"http://127.0.0.1:{port}", Told()["DOMAIN"]);
+        Assert.Equal($"http://localhost:{port}", Told()["DOMAIN"]);
 
         process.Reconfigure("https://home.tail9f3a.ts.net:8443");
 
@@ -210,6 +212,31 @@ public sealed class VaultTests : IDisposable
         process.Reconfigure("https://home.tail9f3a.ts.net:8443");
         await Task.Delay(300);
         Assert.Equal(2, Starts);
+        await process.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Who_may_make_an_organization_starts_it_again_and_keeps_its_address()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var port = FreePort();
+        using var alive = Answer(port);
+        using var process = new VaultProcess(Setup(port, FakeVaultwarden("exec sleep 300")), NullLogger.Instance, new HttpClient())
+        {
+            RestartAfter = [TimeSpan.FromHours(1)],
+        };
+        var answered = 0;
+        process.Answering += () => Interlocked.Increment(ref answered);
+        process.Reconfigure("https://home.tail9f3a.ts.net:8443");
+        await process.StartAsync(CancellationToken.None);
+        await Until(() => Starts == 1 && process.IsReady && Volatile.Read(ref answered) == 1);
+
+        process.AllowOrganizationsFrom("owner@example.com");
+
+        await Until(() => Starts == 2 && process.IsReady && Volatile.Read(ref answered) == 2);
+        var told = Told();
+        Assert.Equal("owner@example.com", told["ORG_CREATION_USERS"]);
+        Assert.Equal("https://home.tail9f3a.ts.net:8443", told["DOMAIN"]);
         await process.StopAsync(CancellationToken.None);
     }
 
@@ -301,8 +328,9 @@ public sealed class VaultTests : IDisposable
         using var member = await app.AddUserAsync(admin, "bo");
 
         Assert.Equal(HttpStatusCode.Forbidden, (await member.GetAsync("/api/host/vault")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden,
-            (await member.PostAsJsonAsync("/api/host/vault/invitations", new { email = "bo@example.com" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await member.DeleteAsync("/api/host/vault/accounts/someone")).StatusCode);
+        // The Passwords page is everybody's, and says the vault is off.
+        Assert.False((await member.GetFromJsonAsync<JsonElement>("/api/vault")).GetProperty("on").GetBoolean());
 
         // The test host carries no Vaultwarden.
         var state = await admin.GetFromJsonAsync<JsonElement>("/api/host/vault");
@@ -384,97 +412,5 @@ public sealed class VaultTests : IDisposable
             Assert.True(DateTimeOffset.UtcNow < deadline, "It never happened.");
             await Task.Delay(50);
         }
-    }
-
-    /// <summary>
-    /// Vaultwarden's admin API as far as Uncloud uses it: signing in with the token, which a cookie
-    /// then stands for, the list of accounts, inviting, and deleting.
-    /// </summary>
-    private sealed class FakeVault : HttpMessageHandler
-    {
-        public sealed class User(string id, string email, int status)
-        {
-            public string Id { get; } = id;
-            public string Email { get; } = email;
-            public int Status { get; set; } = status;
-            public bool Enabled { get; set; } = true;
-        }
-
-        /// <summary>An account whose owner finishes making it just as it's turned off.</summary>
-        public string? RegistersAsItIsTurnedOff { get; init; }
-
-        public string Token { get; init; } = "the token";
-        public bool CookieExpired { get; set; }
-        public int SignIns { get; private set; }
-        public List<string> Calls { get; } = [];
-        public List<User> Users { get; } = [];
-        private bool _signedIn;
-
-        public VaultAdmin Admin() => new(new Uri("http://127.0.0.1:8396/"), () => "the token", this);
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var path = request.RequestUri!.AbsolutePath;
-            Calls.Add($"{request.Method} {path}");
-            if (request.Method == HttpMethod.Post && path == "/admin")
-            {
-                SignIns++;
-                var page = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>the admin page</html>") };
-                if (WebUtility.UrlDecode(await request.Content!.ReadAsStringAsync(cancellationToken)) == "token=" + Token)
-                {
-                    page.Headers.Add("Set-Cookie", "VW_ADMIN=a-jwt; Path=/admin; HttpOnly; SameSite=Strict");
-                    _signedIn = true;
-                    CookieExpired = false;
-                }
-                return page;
-            }
-            if (!_signedIn || CookieExpired) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
-            if (request.Method == HttpMethod.Get && path == "/admin/users")
-                return Json(Users.Select(Describe));
-            if (request.Method == HttpMethod.Post && path == "/admin/invite")
-            {
-                var email = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))
-                    .RootElement.GetProperty("email").GetString()!;
-                if (Users.Any(user => user.Email == email))
-                    return new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent("User already exists") };
-                var user = new User(Guid.NewGuid().ToString(), email, status: 1);
-                Users.Add(user);
-                return Json(Describe(user));
-            }
-            if (request.Method == HttpMethod.Post && path.StartsWith("/admin/users/", StringComparison.Ordinal))
-            {
-                Assert.Equal("application/json", request.Content?.Headers.ContentType?.MediaType);
-                var parts = path["/admin/users/".Length..].Split('/');
-                var user = Users.Single(user => user.Id == parts[0]);
-                switch (parts[1])
-                {
-                    case "disable":
-                        if (user.Id == RegistersAsItIsTurnedOff) user.Status = 0;
-                        user.Enabled = false;
-                        break;
-                    case "enable":
-                        user.Enabled = true;
-                        break;
-                    case "delete":
-                        Users.Remove(user);
-                        break;
-                    default:
-                        return new HttpResponseMessage(HttpStatusCode.NotFound);
-                }
-                return new HttpResponseMessage(HttpStatusCode.OK);
-            }
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
-        }
-
-        private static object Describe(User user) => new Dictionary<string, object?>
-        {
-            ["id"] = user.Id, ["email"] = user.Email, ["_status"] = user.Status,
-            ["userEnabled"] = user.Enabled, ["lastActive"] = null,
-        };
-
-        private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK)
-        {
-            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
-        };
     }
 }

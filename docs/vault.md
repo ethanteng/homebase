@@ -8,8 +8,9 @@ household leave LastPass, 1Password or the browser's own password list without m
 onto somebody else's computer.
 
 This document is the design; the phases at the end say how much is built. The Mac app carries
-Vaultwarden and its web vault, signed and with their notices, and an administrator can turn the
-vault on in **Settings** and invite addresses to it from there. What it
+Vaultwarden and its web vault, signed and with their notices. An administrator turns the vault on
+in **Settings** and gives each person Passwords under **People**, and everybody it's on for has a
+**Passwords** page that says how to start. What it
 says about building, signing and serving Vaultwarden comes from a spike (December 2026):
 `scripts/build-vaultwarden.sh`, which builds and checks Vaultwarden for both kinds of Mac, and the
 tunnel's `-vault` listener, which was run for real over Funnel in front of it. The figures quoted
@@ -23,7 +24,7 @@ are from those runs. What is still open is listed at the end.
 | Apps | Bitwarden's own, unchanged. Uncloud ships no password app of its own. |
 | Where it's reached | Port 8443 of the tunnel's address: the same name as Uncloud, but an origin of its own. Only through the bundled tunnel, at first. |
 | Accounts | One per person who wants one, made by invitation from **People**. Each signs in with an email address and a master password that Uncloud never sees. |
-| Forgotten master passwords | A household organization with account recovery on, so an administrator can reset the master password of anybody who enrolled. |
+| Forgotten master passwords | Emergency access with takeover: each person names somebody they trust, who can set a new master password for them after a wait the person chose. Not account recovery, which Vaultwarden offers only with mail ([below](#the-household-organization)). |
 | Vaultwarden's admin page | Uncloud's alone. Its token is random, kept sealed with `host.key`, and the tunnel refuses `/admin` from outside. |
 | Mail | None. Vaultwarden runs without SMTP; nothing is ever emailed. |
 | Signing up | Off. An invitation from Uncloud is the only way in. |
@@ -70,12 +71,12 @@ vault and says why.
 | `ROCKET_ADDRESS`, `ROCKET_PORT` | `127.0.0.1`, a free port | Nothing but the tunnel and Uncloud reaches it. |
 | `DATA_FOLDER` | `<preferences>/vault` | |
 | `WEB_VAULT_FOLDER` | the app's `web-vault` | |
-| `DOMAIN` | `https://<name>:8443` | The address the tunnel announces (`vault=`). Vaultwarden builds links from it. A host whose name changes restarts the vault. |
+| `DOMAIN` | `https://<name>:8443` | The address the tunnel announces (`vault=`). Vaultwarden builds links from it. A host whose name changes restarts the vault. Until the tunnel says, `http://localhost:<port>`: the web vault refuses a server it reaches over plain HTTP anywhere but localhost, `127.0.0.1` included ("Insecure URL not allowed"). |
 | `IP_HEADER` | `X-Forwarded-For` | Where the tunnel puts the client's address, which Vaultwarden throttles sign-ins by (10 tries, then one a minute, by default). Nothing sets the default, `X-Real-IP`, so Vaultwarden would fall back to the connection's address, which is the tunnel's, and count everybody as one. |
 | `SIGNUPS_ALLOWED` | `false` | Nobody makes an account Uncloud didn't invite. |
 | `INVITATIONS_ALLOWED` | `false` | Vaultwarden's own invitations are off too. Uncloud invites people first; an organization can still add people who already have an account. It also shuts a side door: naming an emergency contact who has no account would otherwise invite them, mail or no mail. |
 | `ADMIN_TOKEN` | an Argon2 hash of a random token | Uncloud keeps the token sealed with `host.key`, as it does connector tokens, and uses it over loopback. |
-| `ORG_CREATION_USERS` | the household's administrators | So the household has one organization, not one per person. Not set yet: Uncloud learns which vault address is whose with **People** (phase 4). |
+| `ORG_CREATION_USERS` | the addresses of administrators here who have Passwords, or `none` | So the household's organization is made by somebody who looks after it, not one per person. Vaultwarden reads it only as it starts, so it's started again when the list changes: somebody becoming an administrator, or an administrator getting Passwords, which is rare. It compares each address as given with the account's in lower case, so they're given in lower case. |
 | `PASSWORD_HINTS_ALLOWED` | `false` | Without mail, a hint is either never seen or shown to anybody who types the address. |
 | `SIGNUPS_VERIFY` | `false` | There's no mail to verify an address with. |
 | `EMERGENCY_ACCESS_ALLOWED` | `true` | A second way back into a vault (below). |
@@ -174,14 +175,20 @@ name they sign in with; nothing is ever sent to it, so any address they recognis
    approves it.)
 2. Uncloud calls `POST /admin/invite` with the address. With no mail set up, Vaultwarden notes the
    invitation instead of sending it.
-3. The person creates their account with that address, in the web vault or any Bitwarden app,
-   choosing their master password there. Vaultwarden's source is explicit that an invitation from
-   its admin is let in "regardless of other signup restrictions", so `SIGNUPS_ALLOWED=false` doesn't
-   stop them.
+3. The person creates their account with that address in the web vault, choosing their master
+   password there. With sign-ups off, the web vault's sign-in page doesn't offer to make one, but
+   its own page (`/#/signup`) still does, so **Passwords** links straight to it. Vaultwarden's
+   source is explicit that an invitation from its admin is let in "regardless of other signup
+   restrictions", so `SIGNUPS_ALLOWED=false` doesn't stop them.
 
-Uncloud keeps which address is whose in `homebase.db` (`vault_accounts`: the Uncloud account, the
-address, Vaultwarden's id once the account exists), and reads `GET /admin/users` to show who has
-finished.
+Uncloud keeps which address is whose in `homebase.db` (`vault_accounts`: Vaultwarden's id, which it
+gives the account as it's invited; the Uncloud account; the address; and when Passwords was turned
+off for them, if it was), and reads `GET /admin/users` to show who has finished. An address already
+in the vault becomes the person's, unless it's somebody else's here: an invitation from **Settings**
+before **People** could make one, or the vault of somebody deleted, who may have been them.
+
+Asking for Passwords from the **Passwords** page, for an administrator to approve, isn't built:
+somebody without it is told who to ask.
 
 ### Turning people off
 
@@ -189,34 +196,50 @@ Whatever happens to a person in Uncloud happens to their vault:
 
 | In Uncloud | In the vault |
 | --- | --- |
-| Signed out for good, or turned off | `POST /admin/users/<id>/disable`, then `/deauth`: signed out everywhere, and can't sign in. |
+| Signed out for good, or turned off | `POST /admin/users/<id>/disable`: signed out everywhere, and can't sign in. Vaultwarden's disable resets the account's security stamp and forgets its devices, so a separate `/deauth` isn't needed. |
 | Turned back on | `/enable`. |
-| Deleted | Asked separately: their vault is deleted with them (`/delete`) only if the administrator says so. Items they shared with the household stay in the organization. |
-| **Passwords** turned off for them | `/disable` and `/deauth`. Deleting their vault is a separate button, which asks twice. |
+| Deleted | Asked separately: their vault is deleted with them (`/delete`) only if the administrator says so. Otherwise it's turned off and kept as nobody's (`user_id` goes null), for an administrator to delete or turn on again from **Settings**. Items they shared with the household stay in the organization. |
+| **Passwords** turned off for them | `/disable`. Deleting their vault is a separate button, offered once it's off, which asks twice. |
+
+Each of these is written down in `vault_accounts` first, then made so in the vault: at once if it's
+running, as soon as it next answers if not, and every ten minutes besides, in case it was changed on
+Vaultwarden's own admin page (`VaultPeople`). An account gone from the vault is followed to another
+at the same address that nobody else has, or forgotten. Accounts that are nobody's here are left as
+they are.
 
 ### The household organization
 
 Shared logins (the Wi-Fi, the streaming services, a LastPass shared folder) belong in a
 Bitwarden **organization**: one for the household, with a collection for each set of shared things.
 Its keys are made on a device, like everything else, so Uncloud can't create it. **Passwords** walks
-the first administrator through it in the web vault instead, and `ORG_CREATION_USERS` keeps it to
-one. With no mail, somebody added to it is accepted at once; an administrator then **confirms**
-them, which is the step that hands them the organization's key, and **Passwords** says who's waiting
-for that.
+an administrator through it in the web vault instead, and `ORG_CREATION_USERS` keeps making one to
+administrators. With no mail, somebody added to it who already has an account is accepted at once;
+an administrator then **confirms** them, which is the step that hands them the organization's key,
+and **Passwords** says who's waiting for that. It reads that from `GET /admin/users`: each account's
+`organizationsNew` lists the organizations it has accepted, with `status` 1 until it's confirmed
+and 2 after.
 
-That administrator then turns on two of its policies:
+That administrator then turns on **Master password requirements**, so nobody picks one an attacker
+could guess offline from a stolen backup.
 
-- **Account recovery administration.** Each member who enrolls (one click in their app) gives the
-  organization a copy of their vault key, encrypted to it. An owner or administrator can then set a
-  new master password for them. This is the answer to "I forgot my master password". Whether
-  Vaultwarden enrolls new members automatically, as Bitwarden can, is still to check. If not,
-  **Passwords** reminds everybody who hasn't.
-- **Master password requirements**, so nobody picks one an attacker could guess offline from a
-  stolen backup.
+**Account recovery isn't available.** The design first had the organization's account recovery
+policy as the answer to "I forgot my master password": each member enrolls, giving the
+organization a copy of their vault key, and an owner can set a new master password for them.
+Vaultwarden 1.37 offers it only with mail on. Without, it tells the web vault the organization
+can't use it (`useResetPassword` is false), treats the automatic enrollment policy as off, and
+refuses a reset outright ("Password reset is not supported on an email-disabled instance").
 
-**Emergency access** is the second way back in: one person names another, who can ask for access
-and gets it after a wait the first person chose. It works without mail, between people who already
-have accounts.
+**Emergency access** is the way back in instead, and works without mail: one person names another
+who has an account, with **Takeover** access and a wait of their choosing. If they forget their
+master password, the other asks for access; once the wait is over, Vaultwarden grants it on its
+own, and they can set a new master password for them. The person can refuse while it waits from any
+device still signed in. A takeover takes them out of every organization they don't own, so they're
+added to the household's again and confirmed. **Passwords** asks everybody to set it up, with a link
+to the web vault's page for it. Uncloud can't see who has: Vaultwarden's admin API doesn't say.
+
+Mail could still come later: Uncloud could be Vaultwarden's mail server on loopback, keeping what
+it's sent for each person to read on their **Passwords** page. That would bring account recovery,
+and with it changes to how invitations work, since with mail on they're links sent by mail.
 
 ## Keeping it safe
 
@@ -362,17 +385,23 @@ Inc., and help with Uncloud's vault comes from Uncloud, not from them.
 
 ## What people see
 
-- **Settings** (administrators): **Passwords**, off. Turning it on asks for **Access from anywhere**
-  first if it's off, warns if there's no backup, and then shows the vault's address and whether it's
-  running.
-- **People**: each person's vault address, whether their account exists yet, **Invite**,
-  **Turn off**, and **Delete their vault**.
-- **Passwords**, in the sidebar, for everybody it's on for:
-  - their address, to type into Bitwarden's apps as a **self-hosted** server
-  - the email address they were invited with
+- **Settings** (administrators): **Passwords**, off. On, it warns while **Access from anywhere** is
+  off, reminds about the backup, shows the vault's address and whether it's running, and lists
+  every account in it and whose it is. Accounts that are nobody's here can be taken back, turned on
+  again, or, once off, deleted.
+- **People**: a **Passwords** column while the vault is on, with each person's vault address and
+  whether they've made their account yet. **Turn on** asks for the address; **Turn off** keeps their
+  vault; **Delete vault** is offered once it's off, and asks twice. Deleting a person asks
+  separately whether their vault goes too.
+- **Passwords**, in the sidebar, for everybody it's on for, and for administrators while the vault
+  is on:
+  - the server address, to type into Bitwarden's apps as a **self-hosted** server
+  - the email address they were given, and how to make the account with it
   - links to the apps and extensions
-  - how to bring passwords in from somewhere else
-  - and, for the first administrator, setting up the household organization
+  - setting up emergency access, for a forgotten master password
+  - bringing passwords in from LastPass and elsewhere
+  - and, for an administrator, setting up the household organization, and who's waiting to be
+    confirmed into it
 - **Help**: a section in the README and in [`landing/help.html`](../landing/help.html), and the
   Bitwarden apps' own help for the rest.
 
@@ -401,11 +430,9 @@ household's LastPass account is worth keeping until everybody has checked their 
   alternatives are no icons (`DISABLE_ICON_DOWNLOAD`), or asking a service, which would then know
   the whole list. Leaning towards fetching them directly: each site learns only that somebody at
   this address has an account with it, which it mostly knows already.
-- **Enrollment in account recovery.** Whether Vaultwarden 1.37 enrolls new organization members
-  automatically.
+- **Mail.** Account recovery needs it ([The household organization](#the-household-organization)).
 - **A person with no email address.** Bitwarden wants something shaped like one. An address made up
   by Uncloud (`<username>@<host name>`) would work, but invites confusion with a real one.
-- **`/admin` over the tunnel.** Refusing it on 8443 is decided but not built.
 - **CI.** How long a cold build of Vaultwarden takes on GitHub's Macs. CI installs `rustup` with
   Homebrew if the image doesn't carry it.
 - **Price.** Included, or part of an add-on.
@@ -430,5 +457,7 @@ household's LastPass account is worth keeping until everybody has checked their 
    the vault answered on 8443 with its public address, `/admin` was refused however it was written,
    and a request through the tunnel for `127.0.0.1` was refused.
 4. **For everybody.** Invitations and turning people off under **People**; the **Passwords** page;
-   the organization walk-through; help.
+   the organization walk-through; help. Built. Building it found that Vaultwarden offers account
+   recovery only with mail, so a forgotten master password is answered with emergency access
+   instead. Asking for Passwords from the **Passwords** page isn't built.
 5. **Later.** Push to phones, the vault without the tunnel, other tunnel providers, Linux hosts.

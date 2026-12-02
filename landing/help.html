@@ -102,6 +102,7 @@
             <li><a href="#add-files">Bring your files in</a></li>
             <li><a href="#sync">Sync your computers</a></li>
             <li><a href="#share">Share by link</a></li>
+            <li><a href="#passwords">Passwords</a></li>
             <li><a href="#settings">Settings and the menu bar</a></li>
             <li><a href="#backup">Keep a backup</a></li>
             <li><a href="#privacy">Who can see what</a></li>
@@ -229,6 +230,7 @@
               <li><strong>New password</strong> gives someone a new password if they forget theirs. It signs them out everywhere.</li>
               <li><strong>Block sign-in</strong> stops someone signing in, without deleting anything. Links they’ve shared stop working until you let them back in.</li>
               <li><strong>Delete</strong> removes the account. Their files are never deleted.</li>
+              <li><strong>Passwords</strong> appears once the password vault is on. See <a href="#passwords-people">Passwords for each person</a>.</li>
             </ul>
             <p>Admins can’t see anyone else’s files. See <a href="#privacy">Who can see what</a>.</p>
 
@@ -499,6 +501,9 @@
               <li><strong>Dropbox</strong> works without any setup. If you’d rather use a Dropbox app you registered yourself, click <strong>Set up</strong> and follow the steps. Anyone can also set their own under <strong>My account</strong>.</li>
             </ul>
 
+            <h3 id="passwords-settings">Passwords</h3>
+            <p>Turns the password vault on and off, shows its address, and lists every account in it and whose it is. See <a href="#passwords">Passwords</a>.</p>
+
             <h3 id="this-mac-settings">This Mac</h3>
             <p>Lists anything that could stop the Uncloud computer staying on, like sleep, battery or a closed lid, and what to do about it.</p>
 
@@ -516,6 +521,44 @@
             <h3 id="update">Update Uncloud</h3>
             <p>When there’s a new version, Uncloud tells you and offers the download. If you click <strong>Not Now</strong>, the menu bar says <strong>Uncloud 0.… Is Available…</strong> until you update. You can also download the app again from the links in <a href="#get-the-app">Get the app</a>.</p>
             <p>Once it’s downloaded, choose <strong>Quit Uncloud</strong> from the menu bar (on the Uncloud computer, <strong>Quit Uncloud Menu</strong>, which leaves Uncloud running for everyone), then open the download and drag Uncloud onto Applications, replacing the old one. Open Uncloud again. On the Uncloud computer, it asks for an administrator password to finish (or choose <strong>Update Uncloud…</strong> from the menu bar).</p>
+          </section>
+
+          <!-- Passwords -->
+          <section aria-labelledby="passwords">
+            <h2 id="passwords">Passwords</h2>
+            <p>Uncloud can keep the household’s passwords too, in a password vault on the Uncloud computer. Everyone uses Bitwarden’s free apps and browser extensions, pointed at your Uncloud instead of at Bitwarden. Everything in a vault is encrypted on your own devices with your master password, so nobody else can read it, admins and Uncloud included.</p>
+
+            <h3 id="passwords-on">Turn on Passwords</h3>
+            <ol>
+              <li>Turn on <a href="#access-anywhere">Access from anywhere</a>. Bitwarden’s apps reach the vault over the internet.</li>
+              <li>In <strong>Settings</strong> → <strong>Passwords</strong>, turn on <strong>Password vault</strong>. Its address appears after a few seconds.</li>
+              <li>In <strong>People</strong>, click <strong>Turn on</strong> under Passwords for each person who wants a vault, yourself included. Enter the email address they’ll sign in to Bitwarden with. Nothing is ever sent to it, so any address they recognize will do.</li>
+            </ol>
+
+            <h3 id="passwords-account">Make your vault</h3>
+            <ol>
+              <li>Click <strong>Passwords</strong> in the sidebar. It shows your <strong>server address</strong> and the email address you were given.</li>
+              <li>Click <strong>Make your account</strong>. In the web vault that opens, enter that email address and choose a master password nobody else knows. Keep it somewhere safe: nobody can reset it, Uncloud included.</li>
+              <li>Get Bitwarden’s app from <a href="https://bitwarden.com/download/">bitwarden.com/download</a>. When it asks where to sign in, choose <strong>Self-hosted</strong>, enter the server address, and sign in with your email address and master password.</li>
+            </ol>
+            <p>The apps keep a copy of your vault, so passwords still fill in while the Uncloud computer is asleep. New ones are saved once it’s back.</p>
+
+            <h3 id="passwords-forgotten">If you forget your master password</h3>
+            <p>Set this up before you need it. In the web vault, open <strong>Settings</strong> → <strong>Emergency access</strong>, add someone you trust who also has Passwords, give them <strong>Takeover</strong> access, and choose how long to wait. If you forget your master password, they ask for access, and once the wait is over they can set a new master password for you. Until then, you can say no from any device you’re still signed in on. The <strong>Passwords</strong> page links straight there.</p>
+
+            <h3 id="passwords-lastpass">Bring your passwords from LastPass</h3>
+            <p>In the web vault, open <strong>Tools</strong> → <strong>Import data</strong> and choose <strong>LastPass</strong>, or 1Password, Chrome and others. Attachments don’t come across, and shared folders arrive as ordinary folders. An exported CSV file holds every password in plain text, so delete it, and empty the trash, as soon as it’s in. Keep your LastPass account until everyone has checked their vault.</p>
+
+            <h3 id="passwords-household">Share logins with the household</h3>
+            <p>Shared logins, like the Wi-Fi or a streaming service, go in a Bitwarden <strong>organization</strong>, which only admins can make. An admin’s <strong>Passwords</strong> page walks through it: make the organization in the web vault, add a collection for each set of shared things, invite everyone by the address they use in Uncloud, then <strong>Confirm</strong> each of them under <strong>Members</strong>. Uncloud’s Passwords page says who’s waiting to be confirmed.</p>
+
+            <h3 id="passwords-people">Passwords for each person</h3>
+            <ul>
+              <li><strong>Turn off</strong> under Passwords in <strong>People</strong> signs that person out of Bitwarden everywhere. Their vault is kept, to turn on again.</li>
+              <li><strong>Block sign-in</strong> does the same to their vault.</li>
+              <li><strong>Delete vault</strong> appears once Passwords is off for someone. It deletes their vault and everything in it, for good, and asks twice.</li>
+              <li>Deleting a person asks separately whether to delete their vault. If you keep it, it stays turned off under <strong>Settings</strong> → <strong>Passwords</strong>.</li>
+            </ul>
           </section>
 
           <!-- Backup -->
@@ -545,6 +588,7 @@
               <li>Each person’s files are visible only to them. That includes admins: they manage accounts but can’t browse anyone’s files. They can give someone a new password, but that signs the person out, so they’d notice.</li>
               <li>On the Uncloud computer, nobody signed in to the Mac can look through anyone’s files in Finder, including you. Uncloud runs in an account of its own. The only way in is deliberately, as a Mac administrator, so keep the Mac’s administrator password to the people who look after it.</li>
               <li>Files you share by link can be opened by anyone who has the link, until you stop sharing it.</li>
+              <li>Each person’s password vault is encrypted on their own devices with their master password. Admins can turn a vault off or delete it, but can’t open it.</li>
               <li>With Access from anywhere on, passwords keep strangers out, so everyone should use a good one. Uncloud slows down anyone who keeps guessing.</li>
               <li>Files travel encrypted between your devices and the Uncloud computer, and aren’t stored with any cloud company.</li>
             </ul>
@@ -580,6 +624,9 @@
 
             <h3>I forgot my password</h3>
             <p>Ask your admin. They can give you a new one under <strong>People</strong>.</p>
+
+            <h3>I forgot my master password</h3>
+            <p>Nobody can reset it, Uncloud included. If you set up <a href="#passwords-forgotten">emergency access</a>, ask the person you chose to request access. Otherwise, what’s in your vault can’t be opened.</p>
 
             <h3>I deleted something by mistake</h3>
             <p>Look in the <a href="#trash">Trash</a> first. If you deleted it on a synced computer, email <a href="mailto:hello@uncloud.life">hello@uncloud.life</a> within 30 days. If you have <a href="#offsite-backup">offsite backup</a>, you can also restore it from <strong>Backups</strong>.</p>
