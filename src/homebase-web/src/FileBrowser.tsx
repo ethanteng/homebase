@@ -145,6 +145,13 @@ export default function FileBrowser({
   // Everything this account shares by link, by path, so a shared row can say so.
   const [shared, setShared] = useState<ReadonlySet<string>>(new Set());
   const [linksChanged, setLinksChanged] = useState(0);
+  // The details stay in sight as the list scrolls, and scroll on their own when they're taller
+  // than the window. Each file's start from the top, its name and picture, rather than wherever
+  // the last one's were left, which could be its buttons alone.
+  const details = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (details.current) details.current.scrollTop = 0;
+  }, [selected?.path]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -876,7 +883,7 @@ export default function FileBrowser({
           </div>
         </section>
         {selected && (
-          <aside className="details-panel" aria-label="File details">
+          <aside className="details-panel" aria-label="File details" ref={details}>
             <div className="details-header">
               <span>FILE DETAILS</span>
               <button
