@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 import {
   ArrowDown,
@@ -146,12 +146,45 @@ export default function FileBrowser({
   const [shared, setShared] = useState<ReadonlySet<string>>(new Set());
   const [linksChanged, setLinksChanged] = useState(0);
   // The details stay in sight as the list scrolls, and scroll on their own when they're taller
-  // than the window. Each file's start from the top, its name and picture, rather than wherever
-  // the last one's were left, which could be its buttons alone.
+  // than the window. Each file starts from the top of its details, its name and picture, rather
+  // than wherever the last one's were left, which could be its buttons alone. A narrow window
+  // holds them as a sheet over the foot of the list, and that sheet can't rise above the list, so
+  // the picked row is brought up into the room above it. A wide window pins them under the header
+  // only once the page has reached them; until then a tall panel runs past the window and its own
+  // scroll can't bring the last actions back up, so the page moves until the panel fits.
   const details = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (details.current) details.current.scrollTop = 0;
-  }, [selected?.path]);
+  const selectedPath = selected?.path;
+  useLayoutEffect(() => {
+    const panel = details.current;
+    if (!panel) return;
+    panel.scrollTop = 0;
+    if (!selectedPath) return;
+    const style = getComputedStyle(panel);
+    if (style.position !== "sticky") return;
+    if (style.bottom.endsWith("px")) {
+      const row = [
+        ...(panel.parentElement?.querySelectorAll<HTMLElement>("tr[data-path]") ?? []),
+      ].find((candidate) => candidate.dataset.path === selectedPath);
+      if (!row) return;
+      const sheetTop =
+        window.innerHeight - Number.parseFloat(style.bottom) - panel.getBoundingClientRect().height;
+      const headerBottom =
+        document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+      const bandTop = headerBottom + 8;
+      const bandBottom = sheetTop - 8;
+      const rowRect = row.getBoundingClientRect();
+      let delta = 0;
+      if (rowRect.bottom > bandBottom) delta = rowRect.bottom - bandBottom;
+      if (rowRect.top - delta < bandTop) delta = rowRect.top - bandTop;
+      if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+      return;
+    }
+    const topInset = Number.parseFloat(style.top);
+    if (!Number.isFinite(topInset)) return;
+    const rect = panel.getBoundingClientRect();
+    const delta = Math.min(rect.bottom - window.innerHeight, Math.max(0, rect.top - topInset));
+    if (delta > 1) window.scrollBy(0, delta);
+  }, [selectedPath]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -772,6 +805,7 @@ export default function FileBrowser({
                   {entries.map((entry) => (
                     <tr
                       key={entry.path}
+                      data-path={entry.path}
                       data-folder={entry.isDirectory ? entry.path : undefined}
                       // Picked up to put in a folder here or above, as a Move to… or Copy to… would.
                       draggable={!moving}

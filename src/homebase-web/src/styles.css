@@ -1144,12 +1144,17 @@ tbody tr.selected {
     flex-wrap: wrap;
   }
   /* Under the list rather than beside it: held at the foot of the window while the list runs on
-     above, over the rows there, and back in its own place once the list ends. Each label sits
-     beside what it labels, which keeps it short enough to leave some of the list in sight. */
+     above, over the rows there, and back in its own place once the list ends. The wide window's
+     cap assumed the details sat 88px down; here they sit 12px up from the foot, and still have to
+     leave the header (68px) and one file row above them. Without that, a short window cuts off
+     the last actions, and the sheet covers every row while it is stopped at the top of the list.
+     Each label sits beside what it labels, which keeps the sheet shorter still. */
   .details-panel {
     width: 100%;
     top: auto;
     bottom: 12px;
+    max-height: calc(100vh - 160px);
+    max-height: calc(100dvh - 160px);
     z-index: 5;
     box-shadow: 0 -6px 28px var(--shadow);
   }
