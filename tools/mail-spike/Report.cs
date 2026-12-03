@@ -61,6 +61,15 @@ static class Report
     public static string Seconds(TimeSpan elapsed) =>
         elapsed.TotalSeconds < 10 ? $"{elapsed.TotalSeconds:0.00} s" : $"{elapsed.TotalSeconds:0.0} s";
 
+    /// <summary>A gap that may be seconds or days, such as how long ago a message was sent.</summary>
+    public static string Span(TimeSpan span) => span.Duration() switch
+    {
+        { TotalSeconds: < 120 } => Seconds(span),
+        { TotalMinutes: < 120 } => $"{span.TotalMinutes:0} min",
+        { TotalHours: < 48 } => $"{span.TotalHours:0.0} h",
+        _ => $"{span.TotalDays:0.0} days",
+    };
+
     public static string Count(long count, string one, string many) => $"{count:N0} {(count == 1 ? one : many)}";
 
     public static string Bytes(long bytes) => bytes switch

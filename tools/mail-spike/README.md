@@ -27,8 +27,8 @@ It asks for the password, doesn't show it as you type, and doesn't keep it. Use 
 | `sync` | Downloads the newest 100 messages (`--count`) from the inbox (`--folder`) exactly as stored, times it, and checks every one parses. The copies go in a private temporary folder and are deleted afterwards, unless `--keep`. |
 
 `check`, `watch` and `sync` open folders read-only and fetch with `BODY.PEEK`, so nothing is marked as
-read, moved or deleted. Output leaves out senders, subjects and folder names, so it's safe to paste
-somewhere; `--show` puts them in. `--log <folder>` writes the IMAP and SMTP conversations with
+read, moved or deleted. Output leaves out senders, subjects and folder names (other than one you
+name with `--folder`), so it's safe to paste somewhere; `--show` puts them in. `--log <folder>` writes the IMAP and SMTP conversations with
 passwords taken out, but with whatever mail was fetched still in them.
 
 ## Signing in, provider by provider

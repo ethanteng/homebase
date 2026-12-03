@@ -56,7 +56,7 @@ static partial class Commands
             {
                 newest = await FetchNewest(imap, inbox, count);
                 DescribeSummaries(imap, newest, options.Show);
-                EstimateFirstCopy(newest, folders, account);
+                EstimateFirstCopy(newest, folders, account, options.Show);
             });
         }
 
@@ -111,6 +111,25 @@ static partial class Commands
             var arrived = 0;
             var drops = 0;
 
+            // Not cancelled by the deadline: a message noticed as the time runs out is still fetched and counted.
+            async Task ReportArrivals()
+            {
+                if (inbox.Count > known)
+                {
+                    var fresh = await inbox.FetchAsync(known, inbox.Count - 1,
+                        new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope));
+                    foreach (var summary in fresh)
+                    {
+                        arrived++;
+                        var now = DateTimeOffset.Now;
+                        var lag = summary.Envelope?.Date is { } sent ? $", {Report.Span(now - sent)} after its Date header" : "";
+                        var who = options.Show ? $": {From(summary)} · {summary.Envelope?.Subject}" : "";
+                        Console.WriteLine($"   📬 {now:HH:mm:ss} a new message{lag}{who}");
+                    }
+                }
+                known = inbox.Count;
+            }
+
             while (!stop.IsCancellationRequested)
             {
                 try
@@ -122,24 +141,13 @@ static partial class Commands
                         await inbox.OpenAsync(FolderAccess.ReadOnly, stop.Token);
                         Console.WriteLine($"   🔌 {DateTimeOffset.Now:HH:mm:ss} connected again.");
                         known = Math.Min(known, inbox.Count);
+                        // Whatever came in while the connection was down is already in the count: report it
+                        // now, not after the next wait.
+                        await ReportArrivals();
                     }
 
                     await WaitForChange(imap, inbox, idle, TimeSpan.FromMinutes(9), stop.Token);
-
-                    if (inbox.Count > known)
-                    {
-                        var fresh = await inbox.FetchAsync(known, inbox.Count - 1,
-                            new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope), stop.Token);
-                        foreach (var summary in fresh)
-                        {
-                            arrived++;
-                            var now = DateTimeOffset.Now;
-                            var lag = summary.Envelope?.Date is { } sent ? $", {Report.Seconds(now - sent)} after its Date header" : "";
-                            var who = options.Show ? $": {From(summary)} · {summary.Envelope?.Subject}" : "";
-                            Console.WriteLine($"   📬 {now:HH:mm:ss} a new message{lag}{who}");
-                        }
-                    }
-                    known = inbox.Count;
+                    await ReportArrivals();
                 }
                 catch (OperationCanceledException) when (stop.IsCancellationRequested)
                 {
@@ -163,8 +171,18 @@ static partial class Commands
                 }
             }
 
+            // A wait cut short by the deadline or Ctrl+C may have left an arrival unreported: one last look.
+            if (imap.IsAuthenticated && inbox.IsOpen)
+            {
+                await Mail.Quietly(async () =>
+                {
+                    if (!idle) await imap.NoOpAsync();
+                    await ReportArrivals();
+                });
+            }
+
             Console.WriteLine();
-            Report.Line($"Watched for {clock.Elapsed:h\\:mm\\:ss}: {Report.Count(arrived, "new message", "new messages")}, " +
+            Report.Line($"Watched for {clock.Elapsed:h\\:mm\\:ss}:{Report.Count(arrived, "new message", "new messages")}, " +
                         $"{Report.Count(drops, "lost connection", "lost connections")}.");
             await Mail.Quietly(() => imap.DisconnectAsync(quit: true));
         }
@@ -199,7 +217,7 @@ static partial class Commands
             sentFolder = folders.FirstOrDefault(f => f.Attributes.HasFlag(FolderAttributes.Sent));
             Report.Line(sentFolder is null
                 ? "No folder is marked as Sent, so whether a copy is kept can't be told."
-                : $"It's {sentFolder.FullName}.");
+                : options.Show ? $"It's {sentFolder.FullName}." : "Found it; --show names it.");
         });
 
         var inbox = imap.Inbox;
@@ -247,7 +265,7 @@ static partial class Commands
         if (sentFolder is not null)
         {
             var folder = sentFolder;
-            await Report.Step($"Look for the provider's own copy in {folder.FullName}", async () =>
+            await Report.Step($"Look for the provider's own copy in {(options.Show ? folder.FullName : "the Sent folder")}", async () =>
             {
                 await folder.OpenAsync(FolderAccess.ReadOnly);
                 var found = await WaitForMessage(imap, folder, message.MessageId, TimeSpan.FromSeconds(30));
@@ -402,11 +420,12 @@ static partial class Commands
         }
         else if (rest.Count > 0)
         {
-            Report.Line($"{Report.Count(rest.Count, "other is", "others are")} left unnamed; --show names them.");
+            Report.Line($"{Report.Count(rest.Count, "other is", "others are")} left unnamed; --show names {(rest.Count == 1 ? "it" : "them")}.");
         }
 
-        static string Row(string label, IMailFolder folder) =>
-            $"{label,-10} {folder.FullName,-32} {folder.Count,9:N0}" + (folder.Unread > 0 ? $", {folder.Unread:N0} unread" : "");
+        // A folder's name can be the account's own (a label, a parent folder), so it's shown only with --show.
+        string Row(string label, IMailFolder folder) =>
+            $"{label,-10} {(show ? $"{folder.FullName,-32} " : "")}{folder.Count,9:N0}" + (folder.Unread > 0 ? $", {folder.Unread:N0} unread" : "");
     }
 
     static async Task<IList<IMessageSummary>> FetchNewest(ImapClient imap, IMailFolder folder, int count)
@@ -439,7 +458,7 @@ static partial class Commands
     }
 
     /// <summary>A rough guess at a first full copy, from the newest messages' average size.</summary>
-    static void EstimateFirstCopy(IList<IMessageSummary> sample, IList<IMailFolder> folders, Account account)
+    static void EstimateFirstCopy(IList<IMessageSummary> sample, IList<IMailFolder> folders, Account account, bool show)
     {
         var sized = sample.Where(s => s.Size is not null).ToList();
         if (sized.Count == 0 || folders.Count == 0) return;
@@ -448,7 +467,8 @@ static partial class Commands
         var all = folders.FirstOrDefault(f => f.Attributes.HasFlag(FolderAttributes.All));
         var messages = all?.Count ?? folders.Sum(f => (long)f.Count);
         var bytes = (long)(messages * average);
-        Report.Line($"Going by them, the {messages:N0} messages in {(all is null ? "every folder" : all.FullName)} come to roughly {Report.Bytes(bytes)}.");
+        var where = all is null ? "every folder" : show ? all.FullName : "the All mail folder";
+        Report.Line($"Going by them, the {messages:N0} messages in {where} come to roughly {Report.Bytes(bytes)}.");
 
         if (account.Provider.IsGmail)
         {
