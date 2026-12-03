@@ -320,7 +320,9 @@ public sealed class NotionTests : IDisposable
                 + $"<figure class=\"link-to-page\"><a href=\"Trip%20planning/Costs%20{ExpensesId}.html\">Costs</a></figure>"
                 + AttachmentLink("../../", PackingFile, "Packing_list_%28final%29.pdf", "Packing list: final.pdf")
                 + $"<figure class=\"image\" data-notion-image=\"../../attachments/{MapFile}/map.png\">"
-                + $"<a href=\"../../attachments/{MapFile}/map.png\"><img src=\"../../attachments/{MapFile}/map.png\"/></a></figure>")),
+                + $"<a href=\"../../attachments/{MapFile}/map.png\"><img src=\"../../attachments/{MapFile}/map.png\"/></a></figure>"
+                // A picture named only where Notion writes down which file it is.
+                + "<figure class=\"image\" data-notion-image=\"../../attachments/9b6c1f3e-2a47-4e1d-8c35-7d0a2b5e9f41/route.png\"></figure>")),
             ($"{Workspace}/Home/{TeamspaceId}/Trip planning/Notes {NotesId}.html", NewPage("Notes",
                 $"<p><a href=\"../Trip%20planning%20{TripId}.html\">Back</a></p>"
                 + AttachmentLink("../../../", PackingFile, "Packing_list_%28final%29.pdf", "Packing list: final.pdf"))),
@@ -328,6 +330,7 @@ public sealed class NotionTests : IDisposable
             ($"{Workspace}/Private & Shared/Diary {HomeId}.html", NewPage("Diary", "")),
             ($"{Workspace}/attachments/{PackingFile}/Packing_list_%28final%29.pdf", Text("a list")),
             ($"{Workspace}/attachments/{MapFile}/map.png", Text("a map")),
+            ($"{Workspace}/attachments/9b6c1f3e-2a47-4e1d-8c35-7d0a2b5e9f41/route.png", Text("a route")),
             ($"{Workspace}/attachments/0e4dadf8-8765-41cd-bf4a-c8f3adf5df93/stray.txt", Text("linked from nowhere"))));
 
         var result = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
@@ -340,6 +343,7 @@ public sealed class NotionTests : IDisposable
                 "Notion/Home/Trip planning/Notes.html",
                 "Notion/Home/Trip planning/Packing list final.pdf",
                 "Notion/Home/Trip planning/map.png",
+                "Notion/Home/Trip planning/route.png",
                 "Notion/Private & Shared/Diary.html",
             ],
             result.Imported.Select(item => item.LocalPath).Order(StringComparer.Ordinal));

@@ -390,7 +390,9 @@ public sealed partial class NotionExport : IExportLayout
                     var value = WebUtility.HtmlDecode(attribute.Groups["value"].Value);
                     switch (attribute.Groups["name"].Value.ToLowerInvariant())
                     {
-                        case "href" or "src": addresses.Add(value); break;
+                        // Where Notion writes down which file a link or a picture is counts too, as it
+                        // does when the link is made over.
+                        case "href" or "src" or "data-notion-file" or "data-notion-image": addresses.Add(value); break;
                         case "data-notion-file-alias": alias = value; break;
                     }
                 }
