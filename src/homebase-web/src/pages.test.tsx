@@ -94,6 +94,13 @@ describe("reading a page", () => {
     );
   });
 
+  it("keeps a page whose stylesheet says </noframes, and still ends a real noframes where it ends", () => {
+    const page =
+      "<html><head><style>/* </noframes><textarea> */ p { margin: 0 }</style></head><body>" +
+      "<p>Kept.</p><noframes>No frames here.</noframes><p>Also kept.</p></body></html>";
+    expect(read(page)).toBe("<p>Kept.</p><p>Also kept.</p>");
+  });
+
   it("keeps pictures written into the page however large, and says when it can't keep one", () => {
     const large = `data:image/png;base64,${"A".repeat(3 * 1024 * 1024)}`;
     const page = readPage(
