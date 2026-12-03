@@ -44,9 +44,6 @@
 .household-sources > div { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; padding: 14px 10px; border: 1px solid var(--soft-line); border-radius: 16px; background: var(--wash); }
 .source-logos { gap: 14px 18px; }
 .source-logos .bill-mark { display: block; width: 22px; height: 22px; background: #475a76; }
-.source-chips { gap: 6px; }
-.source-chips span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #2a3448; font-size: .78rem; font-weight: 600; }
-.source-chips .bill-mark { width: 13px; height: 13px; background: #475a76; }
 
 /* What a household stops paying: two bars, the plans behind them a click away. */
 .savings-band { display: flex; flex-wrap: wrap; align-items: center; gap: 32px 64px; padding: clamp(24px, 4vw, 44px); border: 1px solid var(--line); border-radius: 28px; background: #fff; scroll-margin-top: 24px; }
@@ -64,7 +61,6 @@
 .bar-ours { width: 14.2%; min-width: 32px; background: var(--accent); }
 .bar-logos { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin: 0; padding: 0; list-style: none; }
 .bar-logos .bill-mark, .feature-imports .bill-mark { display: block; width: 20px; height: 20px; background: #475a76; }
-.bill-key { --mark: url('./icons/key.svg'); }
 .savings-details summary { width: fit-content; color: var(--accent-ink); font-size: .875rem; font-weight: 650; cursor: pointer; }
 .savings-details summary:hover { text-decoration: underline; text-underline-offset: 3px; }
 .savings-details .subscription-prices { margin-top: 12px; }
