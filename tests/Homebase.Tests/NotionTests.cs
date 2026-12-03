@@ -378,6 +378,62 @@ public sealed class NotionTests : IDisposable
     }
 
     [Fact]
+    public async Task An_untitled_page_s_id_folder_belongs_to_that_page()
+    {
+        const string pageId = "ba969b930dec4f26b1d82ab1f6306d94";
+        const string childId = "c2ab2a001e964220aef9ec04059c4367";
+        Add("db16cb08_Export.zip", ZipOf(
+            ($"{Workspace}/Home/{TeamspaceId}/Untitled {pageId}.html", NewPage("Untitled",
+                $"<a href=\"{pageId}/Child%20{childId}.html\">Child</a><img src=\"{pageId}/picture.png\"/>")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/Child {childId}.html", NewPage("Child", "")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/picture.png", Text("a picture"))));
+
+        await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Contains("href=\"Untitled/Child.html\"", Read("Notion/Home/Untitled.html"));
+        Assert.Contains("src=\"Untitled/picture.png\"", Read("Notion/Home/Untitled.html"));
+        Assert.Contains("Child", Read("Notion/Home/Untitled/Child.html"));
+        Assert.Equal("a picture", Read("Notion/Home/Untitled/picture.png"));
+        Assert.False(Directory.Exists(Local($"Notion/Home/{pageId}")));
+    }
+
+    [Fact]
+    public async Task A_page_s_id_folder_that_already_arrived_is_kept_so_its_files_are_not_brought_again()
+    {
+        // Brought home before this folder was treated as the page's, when a file in it was known by
+        // the whole path. A newer export has to keep both, or the picture arrives a second time.
+        const string pageId = "ba969b930dec4f26b1d82ab1f6306d94";
+        const string childId = "c2ab2a001e964220aef9ec04059c4367";
+        const string newerId = "d3bc3b112fa75331bfa0fd1516ad5478";
+        var child = $"Notion/Home/{TeamspaceId}/{pageId}/Child.html";
+        var picture = $"Notion/Home/{TeamspaceId}/{pageId}/picture.png";
+        Directory.CreateDirectory(Path.GetDirectoryName(Local(child))!);
+        File.WriteAllText(Local(child), "<html></html>");
+        File.WriteAllText(Local(picture), "a picture");
+        _log.Record(_root, new ImportedFile(NotionExport.ProviderName, $"/:{childId}.html", "1", child, 13, "x", DateTimeOffset.UtcNow));
+        _log.Record(_root, new ImportedFile(
+            NotionExport.ProviderName, $"/:/Home/{TeamspaceId}/{pageId}/picture.png", "1", picture, 9, "x", DateTimeOffset.UtcNow));
+
+        Add("db16cb08_Export.zip", ZipOf(
+            ($"{Workspace}/Home/{TeamspaceId}/Untitled {pageId}.html", NewPage("Untitled",
+                $"<a href=\"{pageId}/Child%20{childId}.html\">Child</a>"
+                + $"<a href=\"{pageId}/New%20{newerId}.html\">New</a><img src=\"{pageId}/picture.png\"/>")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/Child {childId}.html", NewPage("Child", "")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/picture.png", Text("a picture")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/New {newerId}.html", NewPage("New", ""))));
+        var result = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Equal(
+            [$"Notion/Home/{TeamspaceId}/Untitled.html", $"Notion/Home/{TeamspaceId}/{pageId}/New.html"],
+            result.Imported.Select(item => item.LocalPath).Order(StringComparer.Ordinal));
+        var page = Read($"Notion/Home/{TeamspaceId}/Untitled.html");
+        Assert.Contains($"href=\"{pageId}/Child.html\"", page);
+        Assert.Contains($"href=\"{pageId}/New.html\"", page);
+        Assert.Contains($"src=\"{pageId}/picture.png\"", page);
+        Assert.Equal("a picture", Read(picture));
+    }
+
+    [Fact]
     public async Task A_zip_from_somewhere_else_says_where_it_goes_and_Notion_s_say_so_elsewhere()
     {
         Add("takeout-20260406T202814Z-001.zip", ZipOf(("Takeout/Drive/a.txt", Text("a"))));

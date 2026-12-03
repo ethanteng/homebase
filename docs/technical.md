@@ -1023,11 +1023,13 @@ siblings that would share a name, in the order of what Notion called them, becom
 same title beside it, the first of several. Since late 2026 each teamspace's pages are in a folder
 named by an id alone inside the teamspace's, `Home/<32 hex>/`. That folder is passed through: what's
 in it lands, and is named together with, what's in the folder above. A folder named by an id alone
-beside the page of that id is that page's, and one that something already arrived inside is kept, so
-pages in a newer export join the ones brought before the id folder was left out rather than landing
-beside them. `IExportLayout.Read` is told what has arrived, by key, for this; layouts that don't need
-it ignore it. Folders that land in one place — from two zips, or two told apart only by their ids,
-or passed through — are named together, a level at a time. Titles keep 120 bytes, so
+beside the page of that id is that page's, unless something already arrived inside it. An id folder
+that something already arrived inside is kept — a teamspace's, so a newer export joins the pages
+brought before the folder was left out, and a page's, so the files already in it keep the key they
+arrived with and aren't brought again. `IExportLayout.Read` is told what has arrived, by key, for
+this; layouts that don't need it ignore it. Folders that land in one place — from two zips, or two
+told apart only by their ids, or passed through — are named together, a level at a time. Titles keep
+120 bytes, so
 what's added still fits. An attachment's name with `%XX` in it is decoded once, since Notion spells
 out Cyrillic and the like that way and never otherwise writes a `%` in one. A `%` that isn't a real
 encoding, in a name or in a link, is left as written, so it can't stop the import.

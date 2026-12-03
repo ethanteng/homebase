@@ -99,7 +99,12 @@ public sealed partial class NotionExport : IExportLayout
             }
         }
 
-        var owners = Owners(found.Select(entry => entry.Path));
+        // An id folder that an earlier import already put files inside of. A later export has to keep
+        // using it: leaving it out, or taking it over as a page's folder, would put what comes next
+        // somewhere else and know the files already in it by a new key, so they'd arrive again.
+        var keptIds = arrived.Values.SelectMany(local => local.Split('/')[..^1]).Where(part => BareId().IsMatch(part))
+            .ToHashSet(StringComparer.Ordinal);
+        var owners = Owners(found.Select(entry => entry.Path), keptIds);
         string KeyOf(string path) => Key(path, owners);
         // The first of any file that's in two zips, or in two exports of the same pages.
         var keys = new HashSet<string>(StringComparer.Ordinal);
@@ -107,8 +112,6 @@ public sealed partial class NotionExport : IExportLayout
 
         // A teamspace's id folder is passed through, unless what arrived from an earlier export of it is
         // inside one: what comes next goes beside what's there, not into a folder of its own.
-        var keptIds = arrived.Values.SelectMany(local => local.Split('/')[..^1]).Where(part => BareId().IsMatch(part))
-            .ToHashSet(StringComparer.Ordinal);
         bool PassedThrough(string folder) =>
             !owners.ContainsKey(folder) && folder[(folder.LastIndexOf('/') + 1)..] is var last
                                         && BareId().IsMatch(last) && !keptIds.Contains(last);
@@ -159,10 +162,11 @@ public sealed partial class NotionExport : IExportLayout
     /// The page each folder in the export holds what's inside of. Until late 2025 Notion named the
     /// folder after the page, id and all; since then by the page's title alone, so it's the page of
     /// that title beside it — the first, if there are several. A database's page in a Markdown export
-    /// is its table. A folder named by an id alone is a page's only when that page is beside it;
-    /// otherwise it's a teamspace's, which is no page.
+    /// is its table. A folder named by an id alone is a page's only when that page is beside it and
+    /// nothing has already arrived inside the folder; otherwise it's a teamspace's, or still the
+    /// folder an earlier import made, which is no page.
     /// </summary>
-    private static Dictionary<string, Name> Owners(IEnumerable<string> paths)
+    private static Dictionary<string, Name> Owners(IEnumerable<string> paths, IReadOnlySet<string> keptIds)
     {
         var folders = new SortedSet<string>(StringComparer.Ordinal);
         var pages = new Dictionary<string, SortedDictionary<string, Name>>(StringComparer.Ordinal);
@@ -184,10 +188,14 @@ public sealed partial class NotionExport : IExportLayout
             var name = folder[(split + 1)..];
             if (Parse(name, file: false) is { } named) owners[folder] = named;
             else if (!pages.TryGetValue(split < 0 ? "" : folder[..split], out var beside)) continue;
-            // A folder named by an id alone is the page's of that id, if there's one beside it.
+            // A folder named by an id alone is the page's of that id, if there's one beside it. Not
+            // when an earlier import already filled that folder: it would be named for the page now,
+            // and every file in it would be known by the page's id instead of the path it arrived
+            // with, so the next export would bring those files again.
             else if (BareId().IsMatch(name))
             {
-                if (beside.Values.FirstOrDefault(page => page.Id == name) is { } same) owners[folder] = same;
+                if (!keptIds.Contains(name) && beside.Values.FirstOrDefault(page => page.Id == name) is { } same)
+                    owners[folder] = same;
             }
             else if (beside.Values.FirstOrDefault(page => Title(page.Title, "") == Title(name, "")) is { } page)
                 owners[folder] = page;
