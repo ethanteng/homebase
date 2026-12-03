@@ -999,7 +999,8 @@ Settings, as HTML or Markdown & CSV. `NotionExport` is an `IExportLayout`, so th
 `Export-<uuid>-Part-1.zip`, whose files are all under `Export-<uuid>/`. A deflated zip can't be read
 in place, so a layout that says `OpensZipsInside` has every zip at the very top of one of its zips
 unpacked, once, into `.homebase/exports/<provider>/`, checked against its CRC on the way, after the
-same room check as every other write, so an administrator's allotment holds it. If there isn't
+same room check as every other write, so an administrator's allotment holds it. Since late 2026 the
+download can also be one zip with `Export-<uuid>/` straight inside it, which is read in place. If there isn't
 room, the zip says so and it's tried again next time. Backups leave the unpacked copy out: the zip
 it came from is already kept, and the copy is made again from that. So does the usage a person sees
 beside My files, which the zip they can see already accounts for; the host's allotment, walked from
@@ -1019,11 +1020,28 @@ workspace can hold only some pages' files or tables, with the pages themselves i
 hex>/`, and since then it's `Title/`. Ids are taken off, and a page and its folder are named as one:
 siblings that would share a name, in the order of what Notion called them, become "Notes",
 "Notes 2" and so on, each folder with its page. A folder without an id goes with the page of the
-same title beside it, the first of several. Folders that land in one place — from two zips, or two
-told apart only by their ids — are named together, a level at a time. Titles keep 120 bytes, so
+same title beside it, the first of several. Since late 2026 each teamspace's pages are in a folder
+named by an id alone inside the teamspace's, `Home/<32 hex>/`. That folder is passed through: what's
+in it lands, and is named together with, what's in the folder above. A folder named by an id alone
+beside the page of that id is that page's, unless something already arrived inside it. An id folder
+that something already arrived inside is kept — a teamspace's, so a newer export joins the pages
+brought before the folder was left out, and a page's, so the files already in it keep the key they
+arrived with and aren't brought again. `IExportLayout.Read` is told what has arrived, by key, for
+this; layouts that don't need it ignore it. Folders that land in one place — from two zips, or two
+told apart only by their ids, or passed through — are named together, a level at a time. Titles keep
+120 bytes, so
 what's added still fits. An attachment's name with `%XX` in it is decoded once, since Notion spells
 out Cyrillic and the like that way and never otherwise writes a `%` in one. A `%` that isn't a real
 encoding, in a name or in a link, is left as written, so it can't stop the import.
+
+**Attachments kept apart.** Until late 2026 a page's pictures and files were in its folder. Since
+then a workspace's are each alone in `attachments/<uuid>/` at the top, and pages link to them there,
+with `data-notion-file-alias` saying what the file was called in Notion (`Brian Mahony.pdf` for
+`Brian_Mahony.pdf`). So the pages are read while the export is, once each time its zips change, and
+each attachment goes back beside the first page, in the order of where pages are in the export,
+that links to it: into that page's folder, named as Notion called it, with the ending the file
+really has. One that no page links to goes into `Attachments/`. Its key stays
+`/attachments/<uuid>/<name>`, so a newer export doesn't bring it twice.
 
 **Keys.** A page is `<id><_all?><ending>`; a file in a page's folder is `<that page's id>/<path
 beneath it>`; anything else is `/<path>`. So a newer export, with pages moved or renamed since, brings
@@ -1032,15 +1050,19 @@ arrived isn't brought again when it has changed.
 
 **Links.** Pages come out of the zip through `ExportFile.Rewrite`: read whole (up to 64 MB; larger
 ones are copied as they are), made over with where every other file landed, by key, from the same
-tree that named them. In HTML, every double-quoted `href` and `src` in a tag; in Markdown, every
+tree that named them. In HTML, every double-quoted `href`, `src`, `data-notion-file` and
+`data-notion-image` in a tag; in Markdown, every
 `](address)` and `](<address>)`, round brackets paired, and the tags Markdown pages carry for
 callouts — but not inside a fenced code block (three or more backticks or tildes, closed by a line of
 at least as many) or a code span, which keep a link-shaped example exactly as it was written. An HTML
 page's code is escaped, so nothing in it looks like a tag. A relative address is decoded once (attachments' are written twice-encoded), resolved
-against the page's folder in the export, turned into a key and pointed at where that landed; an
+against the page's folder in the export, turned into a key and pointed at where that landed; if
+nothing is there, it's tried again as written, since a link to an attachment kept apart isn't
+encoded twice and its name can have `%28` in it as written. An
 address on `notion.so`, `notion.site` or `notion.com` ending in a page's id goes to that page if it
 came home; a link to a database's table that isn't in the zip, which Notion often leaves out, goes to
-the database's page. `#fragments` are kept; anything else is left as it was. Links are written
+the database's page, and a link to a database's page that isn't there goes to its table, the one
+with every row last. `#fragments` are kept; anything else is left as it was. Links are written
 percent-encoded a part at a time. CSV cells are left as they are, ids and all. HTML pages get the
 same Content-Security-Policy and referrer `<meta>` as Evernote's, first in `<head>`; the Prism
 scripts Notion puts before code blocks don't run, and its Prism and KaTeX stylesheets still come

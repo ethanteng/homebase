@@ -293,6 +293,150 @@ public sealed class NotionTests : IDisposable
         Assert.False(File.Exists(Local("Notion/Shopping.html")));
     }
 
+    private const string Workspace = "Export-dd9ecc1f-4017-45b3-8fd6-028b7bc7ba58";
+    private const string TeamspaceId = "2110080aa5a3813699ec00427135e661";
+    private const string PackingFile = "5fc232ab-fd3e-4181-bb68-3e1c5ffb25e2";
+    private const string MapFile = "adddc611-0275-4619-8f65-222e773eb0e0";
+    private const string ExpensesId = "20cbb8ed8da28092bbc5f26d8f2fa5c7";
+
+    /// <summary>A page as Notion's HTML export has written one since late 2026, with a doctype.</summary>
+    private static byte[] NewPage(string title, string body) => Text(
+        $"<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{title}</title><style>summary h1 {{ margin-top: 0; }}</style></head>"
+        + $"<body><article class=\"page sans\"><header><h1 class=\"page-title\" dir=\"auto\">{title}</h1></header>"
+        + $"<div class=\"page-body\">{body}</div></article></body></html>");
+
+    /// <summary>A link to one of the attachments kept apart at the top, as a page that far down writes one.</summary>
+    private static string AttachmentLink(string up, string id, string file, string alias) =>
+        $"<figure dir=\"ltr\"><div class=\"source\"><a href=\"{up}attachments/{id}/{file}\" data-notion-file=\"{up}attachments/{id}/{file}\" "
+        + $"data-notion-file-alias=\"{alias}\">{alias}</a></div></figure>";
+
+    [Fact]
+    public async Task Since_late_2026_a_teamspace_s_id_folder_is_left_out_and_attachments_go_back_beside_their_pages()
+    {
+        Add("db16cb08_Export.zip", ZipOf(
+            ($"{Workspace}/Home/{TeamspaceId}/Trip planning {TripId}.html", NewPage("Trip planning",
+                $"<figure class=\"link-to-page\"><a href=\"Trip%20planning/Notes%20{NotesId}.html\">Notes</a></figure>"
+                // A database Notion put in only as its table of every row.
+                + $"<figure class=\"link-to-page\"><a href=\"Trip%20planning/Costs%20{ExpensesId}.html\">Costs</a></figure>"
+                + AttachmentLink("../../", PackingFile, "Packing_list_%28final%29.pdf", "Packing list: final.pdf")
+                + $"<figure class=\"image\" data-notion-image=\"../../attachments/{MapFile}/map.png\">"
+                + $"<a href=\"../../attachments/{MapFile}/map.png\"><img src=\"../../attachments/{MapFile}/map.png\"/></a></figure>"
+                // A picture named only where Notion writes down which file it is.
+                + "<figure class=\"image\" data-notion-image=\"../../attachments/9b6c1f3e-2a47-4e1d-8c35-7d0a2b5e9f41/route.png\"></figure>")),
+            ($"{Workspace}/Home/{TeamspaceId}/Trip planning/Notes {NotesId}.html", NewPage("Notes",
+                $"<p><a href=\"../Trip%20planning%20{TripId}.html\">Back</a></p>"
+                + AttachmentLink("../../../", PackingFile, "Packing_list_%28final%29.pdf", "Packing list: final.pdf"))),
+            ($"{Workspace}/Home/{TeamspaceId}/Trip planning/Costs {ExpensesId}_all.csv", Text("Item,Cost\nTent,90\n")),
+            ($"{Workspace}/Private & Shared/Diary {HomeId}.html", NewPage("Diary", "")),
+            ($"{Workspace}/attachments/{PackingFile}/Packing_list_%28final%29.pdf", Text("a list")),
+            ($"{Workspace}/attachments/{MapFile}/map.png", Text("a map")),
+            ($"{Workspace}/attachments/9b6c1f3e-2a47-4e1d-8c35-7d0a2b5e9f41/route.png", Text("a route")),
+            ($"{Workspace}/attachments/0e4dadf8-8765-41cd-bf4a-c8f3adf5df93/stray.txt", Text("linked from nowhere"))));
+
+        var result = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Equal(
+            [
+                "Notion/Attachments/stray.txt",
+                "Notion/Home/Trip planning.html",
+                "Notion/Home/Trip planning/Costs_all.csv",
+                "Notion/Home/Trip planning/Notes.html",
+                "Notion/Home/Trip planning/Packing list final.pdf",
+                "Notion/Home/Trip planning/map.png",
+                "Notion/Home/Trip planning/route.png",
+                "Notion/Private & Shared/Diary.html",
+            ],
+            result.Imported.Select(item => item.LocalPath).Order(StringComparer.Ordinal));
+        Assert.Equal(["Attachments", "Home", "Private & Shared"],
+            Directory.GetDirectories(Local("Notion")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(["Trip planning"], Directory.GetDirectories(Local("Notion/Home")).Select(Path.GetFileName));
+
+        var trip = Read("Notion/Home/Trip planning.html");
+        Assert.Contains("href=\"Trip%20planning/Notes.html\"", trip);
+        Assert.Contains("href=\"Trip%20planning/Costs_all.csv\"", trip);
+        Assert.Contains("href=\"Trip%20planning/Packing%20list%20final.pdf\" data-notion-file=\"Trip%20planning/Packing%20list%20final.pdf\"", trip);
+        Assert.Contains("data-notion-image=\"Trip%20planning/map.png\"", trip);
+        Assert.Contains("<img src=\"Trip%20planning/map.png\"/>", trip);
+        var notes = Read("Notion/Home/Trip planning/Notes.html");
+        Assert.Contains("href=\"../Trip%20planning.html\"", notes);
+        Assert.Contains("href=\"Packing%20list%20final.pdf\"", notes);
+    }
+
+    [Fact]
+    public async Task Pages_that_arrived_inside_a_teamspace_s_id_folder_have_newer_ones_join_them_there()
+    {
+        // Brought home before the id folder was left out, so it's where the teamspace's pages are.
+        var before = $"Notion/Home/{TeamspaceId}/Trip planning.html";
+        Directory.CreateDirectory(Path.GetDirectoryName(Local(before))!);
+        File.WriteAllText(Local(before), "<html></html>");
+        _log.Record(_root, new ImportedFile(NotionExport.ProviderName, $"/:{TripId}.html", "1", before, 13, "x", DateTimeOffset.UtcNow));
+
+        Add("db16cb08_Export.zip", ZipOf(
+            ($"{Workspace}/Home/{TeamspaceId}/Trip planning {TripId}.html", NewPage("Trip planning", "")),
+            ($"{Workspace}/Home/{TeamspaceId}/Budget {NotesId}.html", NewPage("Budget",
+                $"<p><a href=\"Trip%20planning%20{TripId}.html\">The trip</a></p>"))));
+        var result = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Equal([$"Notion/Home/{TeamspaceId}/Budget.html"], result.Imported.Select(item => item.LocalPath));
+        Assert.Contains("href=\"Trip%20planning.html\"", Read($"Notion/Home/{TeamspaceId}/Budget.html"));
+    }
+
+    [Fact]
+    public async Task An_untitled_page_s_id_folder_belongs_to_that_page()
+    {
+        const string pageId = "ba969b930dec4f26b1d82ab1f6306d94";
+        const string childId = "c2ab2a001e964220aef9ec04059c4367";
+        Add("db16cb08_Export.zip", ZipOf(
+            ($"{Workspace}/Home/{TeamspaceId}/Untitled {pageId}.html", NewPage("Untitled",
+                $"<a href=\"{pageId}/Child%20{childId}.html\">Child</a><img src=\"{pageId}/picture.png\"/>")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/Child {childId}.html", NewPage("Child", "")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/picture.png", Text("a picture"))));
+
+        await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Contains("href=\"Untitled/Child.html\"", Read("Notion/Home/Untitled.html"));
+        Assert.Contains("src=\"Untitled/picture.png\"", Read("Notion/Home/Untitled.html"));
+        Assert.Contains("Child", Read("Notion/Home/Untitled/Child.html"));
+        Assert.Equal("a picture", Read("Notion/Home/Untitled/picture.png"));
+        Assert.False(Directory.Exists(Local($"Notion/Home/{pageId}")));
+    }
+
+    [Fact]
+    public async Task A_page_s_id_folder_that_already_arrived_is_kept_so_its_files_are_not_brought_again()
+    {
+        // Brought home before this folder was treated as the page's, when a file in it was known by
+        // the whole path. A newer export has to keep both, or the picture arrives a second time.
+        const string pageId = "ba969b930dec4f26b1d82ab1f6306d94";
+        const string childId = "c2ab2a001e964220aef9ec04059c4367";
+        const string newerId = "d3bc3b112fa75331bfa0fd1516ad5478";
+        var child = $"Notion/Home/{TeamspaceId}/{pageId}/Child.html";
+        var picture = $"Notion/Home/{TeamspaceId}/{pageId}/picture.png";
+        Directory.CreateDirectory(Path.GetDirectoryName(Local(child))!);
+        File.WriteAllText(Local(child), "<html></html>");
+        File.WriteAllText(Local(picture), "a picture");
+        _log.Record(_root, new ImportedFile(NotionExport.ProviderName, $"/:{childId}.html", "1", child, 13, "x", DateTimeOffset.UtcNow));
+        _log.Record(_root, new ImportedFile(
+            NotionExport.ProviderName, $"/:/Home/{TeamspaceId}/{pageId}/picture.png", "1", picture, 9, "x", DateTimeOffset.UtcNow));
+
+        Add("db16cb08_Export.zip", ZipOf(
+            ($"{Workspace}/Home/{TeamspaceId}/Untitled {pageId}.html", NewPage("Untitled",
+                $"<a href=\"{pageId}/Child%20{childId}.html\">Child</a>"
+                + $"<a href=\"{pageId}/New%20{newerId}.html\">New</a><img src=\"{pageId}/picture.png\"/>")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/Child {childId}.html", NewPage("Child", "")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/picture.png", Text("a picture")),
+            ($"{Workspace}/Home/{TeamspaceId}/{pageId}/New {newerId}.html", NewPage("New", ""))));
+        var result = await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+
+        Assert.Equal(
+            [$"Notion/Home/{TeamspaceId}/Untitled.html", $"Notion/Home/{TeamspaceId}/{pageId}/New.html"],
+            result.Imported.Select(item => item.LocalPath).Order(StringComparer.Ordinal));
+        var page = Read($"Notion/Home/{TeamspaceId}/Untitled.html");
+        Assert.Contains($"href=\"{pageId}/Child.html\"", page);
+        Assert.Contains($"href=\"{pageId}/New.html\"", page);
+        Assert.Contains($"src=\"{pageId}/picture.png\"", page);
+        Assert.Equal("a picture", Read(picture));
+    }
+
     [Fact]
     public async Task A_zip_from_somewhere_else_says_where_it_goes_and_Notion_s_say_so_elsewhere()
     {
