@@ -4,28 +4,49 @@
    the price. Detail lives on /switch, /help and /faq. The hero, setup, price and close are shared
    with the comparison pages, in styles.css. */
 
-/* The hero's picture: each person's device, joined to the Mac at home. */
-.household { flex: 1 1 420px; min-width: 0; margin: 0; padding: 28px; border: 1px solid var(--line); border-radius: 28px; background: #fff; box-shadow: var(--shadow); }
-.household-label { color: var(--quiet); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
-.household-devices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
-.household-devices li { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 8px; border: 1px solid var(--soft-line); border-radius: 16px; background: var(--wash); text-align: center; }
-.household-devices strong { margin-top: 4px; font-size: .94rem; }
-.household-devices small { color: var(--quiet); font-size: .75rem; }
-.device-icon { display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #fff; color: var(--accent); }
+/* The headline names the two things on lines of their own, both in blue, then where they're kept
+   and the price. */
+.homepage h1 { display: flex; flex-direction: column; gap: 6px; }
+.homepage h1 .hero-line { display: block; color: var(--ink); font-size: clamp(2.5rem, 5vw, 4rem); line-height: 1; }
+.homepage h1 em { font-style: normal; color: var(--accent); }
+.homepage h1 :is(.hero-where, .hero-cost) { display: block; font-size: clamp(1.5rem, 2.6vw, 2.1rem); line-height: 1.15; letter-spacing: -.03em; }
+.homepage h1 .hero-where { margin-top: 6px; color: var(--ink); }
+.homepage h1 .hero-cost { color: var(--accent); }
+
+/* The hero's picture, read from the bottom up: what a household brings in, the Mac that keeps it,
+   and everyone's devices that open it. */
+.household { flex: 1 1 420px; min-width: 0; margin: 0; padding: 26px; border: 1px solid var(--line); border-radius: 28px; background: #fff; box-shadow: var(--shadow); }
 .household svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.household-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; height: 36px; }
-.household-links span { justify-self: center; border-left: 2px dashed #b9c6d6; }
-.household-mac { display: grid; gap: 16px; padding: 22px; border-radius: 20px; background: var(--ink); color: #fff; }
+.household-label { color: var(--quiet); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
+.household-label--bottom { margin-top: 12px; }
+.household-devices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.household-devices li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--soft-line); border-radius: 14px; background: var(--wash); }
+.household-devices p { display: grid; min-width: 0; }
+.household-devices strong { font-size: .875rem; }
+.household-devices small { color: var(--quiet); font-size: .75rem; }
+.device-icon { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: #fff; color: var(--accent); }
+.flow-arrows { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; place-items: center; height: 40px; color: #9aabbf; }
+.flow-arrows svg { stroke-width: 2; }
+/* Under the Files and Passwords tiles: the Mac's 18px padding and the tiles' 12px gap. */
+.flow-arrows--sources { gap: 12px; padding-inline: 18px; color: var(--accent); }
+.household-mac { display: grid; gap: 16px; padding: 18px; border-radius: 20px; background: var(--ink); color: #fff; }
 .household-mac-title { display: flex; align-items: center; gap: 12px; }
-.household-mac-title img { border-radius: 10px; }
+.household-mac-title img { border-radius: 9px; }
 .household-mac-title p { display: grid; gap: 2px; }
-.household-mac-title strong { font-size: 1.1rem; }
-.household-mac-title span { color: #b8c3d6; font-size: .875rem; }
+.household-mac-title strong { font-size: 1rem; }
+.household-mac-title span { color: #b8c3d6; font-size: .82rem; }
 .household-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.household-tiles p { display: grid; gap: 6px; padding: 14px; border-radius: 14px; background: rgba(255, 255, 255, .08); }
+.household-tiles p { display: grid; gap: 6px; padding: 14px; border-radius: 14px; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(143, 184, 255, .35); }
 .household-tiles svg { color: #8fb8ff; }
-.household-tiles strong { font-size: .94rem; }
-.household-tiles span { color: #b8c3d6; font-size: .8rem; }
+.household-tiles strong { font-size: 1rem; }
+.household-tiles span { color: #b8c3d6; font-size: .82rem; }
+.household-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-inline: 18px; }
+.household-sources > div { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; padding: 14px 10px; border: 1px solid var(--soft-line); border-radius: 16px; background: var(--wash); }
+.source-logos { gap: 14px 18px; }
+.source-logos .bill-mark { display: block; width: 22px; height: 22px; background: #475a76; }
+.source-chips { gap: 6px; }
+.source-chips span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #2a3448; font-size: .78rem; font-weight: 600; }
+.source-chips .bill-mark { width: 13px; height: 13px; background: #475a76; }
 
 /* What a household stops paying: two bars, the plans behind them a click away. */
 .savings-band { display: flex; flex-wrap: wrap; align-items: center; gap: 32px 64px; padding: clamp(24px, 4vw, 44px); border: 1px solid var(--line); border-radius: 28px; background: #fff; scroll-margin-top: 24px; }
@@ -76,6 +97,8 @@
 
 /* Phones: the picture of the household goes, since the section after next says the same. */
 @media (max-width: 620px) {
+  .homepage h1 .hero-line { font-size: clamp(2.2rem, 10.4vw, 2.7rem); }
+  .homepage h1 :is(.hero-where, .hero-cost) { font-size: 1.45rem; }
   .household { display: none; }
   .savings-band { padding: 22px 20px; border-radius: 22px; gap: 20px; }
   .feature-card { padding: 24px 20px; }
