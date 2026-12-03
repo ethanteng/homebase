@@ -17,6 +17,12 @@ namespace Homebase.Core.Providers;
 /// to follow what it points at to where it landed. Pages with the same title side by side are
 /// numbered, each together with its folder, so "Notes 2/" is always the folder of "Notes 2.html".
 ///
+/// Since late 2026 a whole workspace is laid out differently again. Each teamspace's pages are in a
+/// folder named by an id alone inside the teamspace's, "Home/1a2b…/", which is passed through, so they
+/// land in "Home/". And a page's attachments aren't beside it any more but each in a folder of its own
+/// in "attachments/" at the top, which the page names them from. Each goes back beside the first page
+/// that links to it, in the page's folder as it always was, called what it was in Notion.
+///
 /// A page is known by its id, and a file inside one by that page's id and where it is beneath it, so
 /// a newer export of the same pages brings only pages that are new, wherever they've been moved to
 /// and whatever they've been renamed since. HTML pages are told never to run anything, as Evernote's
@@ -58,7 +64,11 @@ public sealed partial class NotionExport : IExportLayout
         public string Group => $"{Title} {Id}";
     }
 
-    public ExportReading Read(IReadOnlyList<ExportZip> zips, CancellationToken cancellationToken)
+    public ExportReading Read(IReadOnlyList<ExportZip> zips, CancellationToken cancellationToken) =>
+        Read(zips, new Dictionary<string, string>(), cancellationToken);
+
+    public ExportReading Read(IReadOnlyList<ExportZip> zips, IReadOnlyDictionary<string, string> arrived,
+        CancellationToken cancellationToken)
     {
         var notes = new Dictionary<string, string>(StringComparer.Ordinal);
         var found = new List<(ExportZip Zip, ZipItem Item, string Path)>();
@@ -95,16 +105,38 @@ public sealed partial class NotionExport : IExportLayout
         var keys = new HashSet<string>(StringComparer.Ordinal);
         found = found.Where(entry => keys.Add(KeyOf(entry.Path))).ToList();
 
-        var landed = Folders(found.Select(entry => entry.Path), owners, out var titles, cancellationToken);
+        // A teamspace's id folder is passed through, unless what arrived from an earlier export of it is
+        // inside one: what comes next goes beside what's there, not into a folder of its own.
+        var keptIds = arrived.Values.SelectMany(local => local.Split('/')[..^1]).Where(part => BareId().IsMatch(part))
+            .ToHashSet(StringComparer.Ordinal);
+        bool PassedThrough(string folder) =>
+            !owners.ContainsKey(folder) && folder[(folder.LastIndexOf('/') + 1)..] is var last
+                                        && BareId().IsMatch(last) && !keptIds.Contains(last);
+        var shared = found.Select(entry => entry.Path).Where(path => SharedAttachment(path, owners)).ToHashSet(StringComparer.Ordinal);
+        var landed = Folders(found.Select(entry => entry.Path).Where(path => !shared.Contains(path)), owners, PassedThrough,
+            out var titles, cancellationToken);
+        var beside = shared.Count == 0 ? [] : Linking(found, shared, cancellationToken);
+
         var files = new List<ExportFile>(found.Count);
         var pages = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (zip, item, path) in found)
         {
             var split = path.LastIndexOf('/');
             var name = path[(split + 1)..];
-            var folder = landed[split < 0 ? "" : path[..split]];
+            string folder, called;
             var page = Parse(name, file: true);
-            var called = page is null ? Readable(name) : titles[(folder, page.Group)] + page.Rest + page.Ending;
+            if (shared.Contains(path))
+            {
+                page = null;
+                (folder, called) = beside.TryGetValue(path, out var linked)
+                    ? (BesidePage(linked.Page, landed, titles), AttachmentName(name, linked.Alias))
+                    : (Attachments, Readable(name));
+            }
+            else
+            {
+                folder = landed[split < 0 ? "" : path[..split]];
+                called = page is null ? Readable(name) : titles[(folder, page.Group)] + page.Rest + page.Ending;
+            }
             // Notion's zips are dated when the export was made, which says nothing about the page.
             files.Add(new ExportFile(KeyOf(path), folder, called, zip, item, null)
             {
@@ -127,7 +159,8 @@ public sealed partial class NotionExport : IExportLayout
     /// The page each folder in the export holds what's inside of. Until late 2025 Notion named the
     /// folder after the page, id and all; since then by the page's title alone, so it's the page of
     /// that title beside it — the first, if there are several. A database's page in a Markdown export
-    /// is its table.
+    /// is its table. A folder named by an id alone is a page's only when that page is beside it;
+    /// otherwise it's a teamspace's, which is no page.
     /// </summary>
     private static Dictionary<string, Name> Owners(IEnumerable<string> paths)
     {
@@ -150,8 +183,13 @@ public sealed partial class NotionExport : IExportLayout
             var split = folder.LastIndexOf('/');
             var name = folder[(split + 1)..];
             if (Parse(name, file: false) is { } named) owners[folder] = named;
-            else if (pages.TryGetValue(split < 0 ? "" : folder[..split], out var beside)
-                     && beside.Values.FirstOrDefault(page => Title(page.Title, "") == Title(name, "")) is { } page)
+            else if (!pages.TryGetValue(split < 0 ? "" : folder[..split], out var beside)) continue;
+            // A folder named by an id alone is the page's of that id, if there's one beside it.
+            else if (BareId().IsMatch(name))
+            {
+                if (beside.Values.FirstOrDefault(page => page.Id == name) is { } same) owners[folder] = same;
+            }
+            else if (beside.Values.FirstOrDefault(page => Title(page.Title, "") == Title(name, "")) is { } page)
                 owners[folder] = page;
         }
         return owners;
@@ -162,13 +200,25 @@ public sealed partial class NotionExport : IExportLayout
     /// names, and pages with one title side by side told apart by number, each together with its own
     /// folder. Numbers go in the order of what Notion called them, so the same export always lands
     /// the same way. <paramref name="titles"/> is what each page is called where it lands, by that
-    /// folder and which page it is.
+    /// folder and which page it is. A folder <paramref name="passedThrough"/> says to leave out
+    /// lands where the one it's in does, and what's in it is named together with what's there.
     /// </summary>
     private static Dictionary<string, string> Folders(IEnumerable<string> paths, IReadOnlyDictionary<string, Name> owners,
-        out Dictionary<(string Folder, string Group), string> titles, CancellationToken cancellationToken)
+        Func<string, bool> passedThrough, out Dictionary<(string Folder, string Group), string> titles,
+        CancellationToken cancellationToken)
     {
-        // What each folder in the export holds that needs a name, each by which page it is — or, for
-        // a folder that isn't a page's, its own name — with what it would like to be called.
+        // The folder a folder's contents are named in: its own, or for one passed through, the first
+        // one above it that isn't.
+        static string Parent(string folder) => folder.LastIndexOf('/') is var split and >= 0 ? folder[..split] : "";
+        string Holder(string folder)
+        {
+            while (folder.Length > 0 && passedThrough(folder)) folder = Parent(folder);
+            return folder;
+        }
+
+        // What each folder in the export holds that needs a name, each folder by where it is in the
+        // export and which page it is — or, for a folder that isn't a page's, its own name — with
+        // what it would like to be called.
         var children = new Dictionary<string, (Dictionary<string, (string Group, string Title)> Folders, Dictionary<string, string> Pages)>(
             StringComparer.Ordinal);
         (Dictionary<string, (string Group, string Title)> Folders, Dictionary<string, string> Pages) Of(string folder)
@@ -177,18 +227,24 @@ public sealed partial class NotionExport : IExportLayout
                 children[folder] = held = (new(StringComparer.Ordinal), new(StringComparer.Ordinal));
             return held;
         }
+        var through = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
             var parts = path.Split('/');
             for (var depth = 0; depth < parts.Length - 1; depth++)
             {
                 var child = string.Join('/', parts[..(depth + 1)]);
-                Of(string.Join('/', parts[..depth])).Folders.TryAdd(parts[depth], owners.TryGetValue(child, out var owner)
+                if (passedThrough(child))
+                {
+                    through.Add(child);
+                    continue;
+                }
+                Of(Holder(string.Join('/', parts[..depth]))).Folders.TryAdd(child, owners.TryGetValue(child, out var owner)
                     ? (owner.Group, Title(owner.Title, "Untitled"))
                     : (parts[depth], Title(parts[depth], "Untitled folder")));
             }
             if (Parse(parts[^1], file: true) is { } page)
-                Of(string.Join('/', parts[..^1])).Pages.TryAdd(page.Group, Title(page.Title, "Untitled"));
+                Of(Holder(string.Join('/', parts[..^1]))).Pages.TryAdd(page.Group, Title(page.Title, "Untitled"));
         }
 
         var landed = new Dictionary<string, string>(StringComparer.Ordinal) { [""] = "" };
@@ -219,14 +275,14 @@ public sealed partial class NotionExport : IExportLayout
                 foreach (var folder in together)
                     foreach (var (child, (group, _)) in children[folder].Folders)
                     {
-                        var path = folder.Length == 0 ? child : $"{folder}/{child}";
                         var name = titles[(where, group)];
-                        landed[path] = where.Length == 0 ? name : $"{where}/{name}";
-                        next.Add(path);
+                        landed[child] = where.Length == 0 ? name : $"{where}/{name}";
+                        next.Add(child);
                     }
             }
             level = next;
         }
+        foreach (var folder in through) landed[folder] = landed[Holder(folder)];
         return landed;
     }
 
@@ -244,6 +300,133 @@ public sealed partial class NotionExport : IExportLayout
         // A "%" that isn't a real encoding is left as written. One bad name must not stop the import.
         if (Decoded(name) is not { } meant) return name;
         return meant.Contains('/') || meant.Contains('\\') || meant.Any(char.IsControl) ? name : meant;
+    }
+
+    /// <summary>Where an attachment no page links to goes.</summary>
+    private const string Attachments = "Attachments";
+
+    /// <summary>
+    /// Whether a file is one of the attachments Notion has kept apart from the pages since late 2026,
+    /// each alone in a folder of its own id inside "attachments/" at the top, and named by the pages
+    /// that link to it with the name it was given.
+    /// </summary>
+    private static bool SharedAttachment(string path, IReadOnlyDictionary<string, Name> owners) =>
+        path.Split('/') is [AttachmentsFolder, var id, _] && FileId().IsMatch(id) && !owners.ContainsKey(AttachmentsFolder);
+
+    private const string AttachmentsFolder = "attachments";
+
+    /// <summary>
+    /// The page each shared attachment goes beside, and what that page calls it: the first page, in
+    /// the order of where pages are in the export, that links to it. One no page links to isn't here.
+    /// </summary>
+    private static Dictionary<string, (string Page, string? Alias)> Linking(
+        IEnumerable<(ExportZip Zip, ZipItem Item, string Path)> found, IReadOnlySet<string> shared, CancellationToken cancellationToken)
+    {
+        var linking = new Dictionary<string, (string Page, string? Alias)>(StringComparer.Ordinal);
+        var pages = found.Where(entry => Parse(entry.Path[(entry.Path.LastIndexOf('/') + 1)..], file: true) is { } page
+                                         && HasLinks(page.Ending))
+            .OrderBy(entry => entry.Path, StringComparer.Ordinal);
+        foreach (var (zip, item, path) in pages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (linking.Count == shared.Count) break;
+            if (Text(zip, item) is not { } text) continue;
+            var from = path.LastIndexOf('/') is var split and >= 0 ? path[..split] : "";
+            var html = Path.GetExtension(path).Equals(".html", StringComparison.OrdinalIgnoreCase);
+            foreach (var (link, alias) in Links(text, html))
+                if (InExport(link, from).FirstOrDefault(shared.Contains) is { } target) linking.TryAdd(target, (path, alias));
+        }
+        return linking;
+    }
+
+    /// <summary>
+    /// A page's text, read to find what it links to, or null when it can't be: too large, damaged, or
+    /// not text. It's left to arrive however it can, as every other file does.
+    /// </summary>
+    private static string? Text(ExportZip zip, ZipItem item)
+    {
+        if (item.Size > LargestRead) return null;
+        try
+        {
+            using var stream = ZipIndex.Open(zip.File, item);
+            using var bytes = new MemoryStream((int)item.Size);
+            stream.CopyTo(bytes);
+            return new UTF8Encoding(false, true).GetString(bytes.GetBuffer(), 0, (int)bytes.Length);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or LibraryException
+                                          or DecoderFallbackException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The largest page read to find what it links to: as large as one that's made over on its way home.</summary>
+    private const long LargestRead = 64L << 20;
+
+    /// <summary>
+    /// Every link in a page, with the name it gives what it links to when it gives one: Notion writes
+    /// an attachment's own name beside the link to it. A Markdown page's links are only those outside
+    /// its code.
+    /// </summary>
+    private static List<(string Link, string? Alias)> Links(string text, bool html)
+    {
+        var links = new List<(string Link, string? Alias)>();
+        void Tags(string part)
+        {
+            foreach (Match tag in Tag().Matches(part))
+            {
+                string? alias = null;
+                var addresses = new List<string>(2);
+                foreach (Match attribute in AnyAttribute().Matches(tag.Value))
+                {
+                    var value = WebUtility.HtmlDecode(attribute.Groups["value"].Value);
+                    switch (attribute.Groups["name"].Value.ToLowerInvariant())
+                    {
+                        case "href" or "src": addresses.Add(value); break;
+                        case "data-notion-file-alias": alias = value; break;
+                    }
+                }
+                foreach (var address in addresses) links.Add((address, alias));
+            }
+        }
+        if (html) Tags(text);
+        else
+            OutsideCode(text, part =>
+            {
+                Tags(part);
+                Markdown(part, link =>
+                {
+                    links.Add((link, null));
+                    return null;
+                });
+                return part;
+            });
+        return links;
+    }
+
+    /// <summary>
+    /// The folder of the page at <paramref name="page"/> in the export, where it lands: beside the page,
+    /// named as it is, as Notion kept a page's attachments until late 2026.
+    /// </summary>
+    private static string BesidePage(string page, IReadOnlyDictionary<string, string> landed,
+        IReadOnlyDictionary<(string Folder, string Group), string> titles)
+    {
+        var split = page.LastIndexOf('/');
+        var folder = landed[split < 0 ? "" : page[..split]];
+        var name = titles[(folder, Parse(page[(split + 1)..], file: true)!.Group)];
+        return folder.Length == 0 ? name : $"{folder}/{name}";
+    }
+
+    /// <summary>
+    /// What an attachment is called where it lands: the name it was given in Notion, which the page
+    /// linking to it says, with the ending the file really has; or its own name, when no page says.
+    /// </summary>
+    private static string AttachmentName(string file, string? alias)
+    {
+        var own = Readable(file);
+        if (string.IsNullOrWhiteSpace(alias)) return own;
+        var ending = Path.GetExtension(own);
+        return Path.GetExtension(alias).Equals(ending, StringComparison.OrdinalIgnoreCase) ? alias : alias + ending;
     }
 
     /// <summary>Percent-encoding undone once, or null when it isn't a real encoding.</summary>
@@ -402,35 +585,54 @@ public sealed partial class NotionExport : IExportLayout
         var hash = link.IndexOf('#');
         var fragment = hash < 0 ? "" : link[hash..];
         var address = hash < 0 ? link : link[..hash];
-        string key;
+        string? Found(string key) => landed(key) ?? Instead(key, landed);
         if (Web().IsMatch(address))
         {
             if (!Uri.TryCreate(address, UriKind.Absolute, out var web) || !IsNotion(web.Host)) return null;
             // Notion's own addresses end in the page's id, after its title and a dash or on its own.
             var id = IdAtEnd().Match(web.AbsolutePath.TrimEnd('/'));
             if (!id.Success) return null;
-            key = id.Groups["id"].Value + ending;
+            return Found(id.Groups["id"].Value + ending) is { } page ? Relative(folder, page) + fragment : null;
         }
-        else
+        foreach (var path in InExport(address, from))
+            if (Found(keyOf(path)) is { } target)
+                return Relative(folder, target) + fragment;
+        return null;
+    }
+
+    /// <summary>
+    /// Where in the export a link from a page in <paramref name="from"/> may lead, the likelier first,
+    /// or nothing when it leads anywhere else: to a website, an e-mail address, or above the top of
+    /// the export. Notion spells a name out in a link the way a link has to, and spells out again
+    /// any "%" the name already had — except, since late 2026, in a link to an attachment kept apart,
+    /// whose name can have "%28" in it as written. So a link is what it says once its spelling is
+    /// undone, or else just what it says.
+    /// </summary>
+    private static IEnumerable<string> InExport(string link, string from)
+    {
+        var address = link.IndexOf('#') is var hash and >= 0 ? link[..hash] : link;
+        // Anything else with a scheme, such as an e-mail address, or from the top of a website.
+        if (address.Length == 0 || address.StartsWith('/') || Scheme().IsMatch(address)) yield break;
+        if (address.IndexOf('?') is var question and >= 0) address = address[..question];
+        // A "%" that isn't a real encoding is left as written, so one bad link can't stop the page.
+        var meant = Decoded(address) is { } decoded ? Resolve(decoded, from) : null;
+        if (meant is not null) yield return meant;
+        if (address.Contains('%') && Resolve(address, from) is { } written && written != meant) yield return written;
+    }
+
+    /// <summary>A path written from a folder in the export, as a path from the top, or null when it climbs out.</summary>
+    private static string? Resolve(string address, string from)
+    {
+        var parts = new List<string>(from.Length == 0 ? [] : from.Split('/'));
+        foreach (var part in address.Split('/'))
         {
-            // Anything else with a scheme, such as an e-mail address, or from the top of a website.
-            if (address.Length == 0 || address.StartsWith('/') || Scheme().IsMatch(address)) return null;
-            if (address.IndexOf('?') is var question and >= 0) address = address[..question];
-            // A "%" that isn't a real encoding is left as written, so one bad link can't stop the page.
-            if (Decoded(address) is not { } decoded) return null;
-            var parts = new List<string>(from.Length == 0 ? [] : from.Split('/'));
-            foreach (var part in decoded.Split('/'))
-            {
-                if (part is "" or ".") continue;
-                if (part != "..") parts.Add(part);
-                // Above the top of the export it isn't anything that came home.
-                else if (parts.Count == 0) return null;
-                else parts.RemoveAt(parts.Count - 1);
-            }
-            if (parts.Count == 0) return null;
-            key = keyOf(string.Join('/', parts));
+            if (part is "" or ".") continue;
+            if (part != "..") parts.Add(part);
+            // Above the top of the export it isn't anything that came home.
+            else if (parts.Count == 0) return null;
+            else parts.RemoveAt(parts.Count - 1);
         }
-        return (landed(key) ?? Instead(key, landed)) is { } target ? Relative(folder, target) + fragment : null;
+        return parts.Count == 0 ? null : string.Join('/', parts);
     }
 
     /// <summary>
@@ -440,7 +642,8 @@ public sealed partial class NotionExport : IExportLayout
     private static string? Instead(string key, Func<string, string?> landed)
     {
         if (PageKey().Match(key) is not { Success: true } page) return null;
-        foreach (var ending in new[] { ".md", ".html", ".csv" })
+        // Last, the table with every row, which is sometimes all of a database Notion puts in.
+        foreach (var ending in new[] { ".md", ".html", ".csv", "_all.csv" })
             if (landed(page.Groups["id"].Value + ending) is { } found) return found;
         return null;
     }
@@ -631,9 +834,28 @@ public sealed partial class NotionExport : IExportLayout
     [GeneratedRegex(@"^[a-zA-Z][a-zA-Z0-9+.-]*:")]
     private static partial Regex Scheme();
 
-    /// <summary>A link's or a picture's address, in double quotes as Notion writes them.</summary>
-    [GeneratedRegex(@"(?<=<[a-zA-Z][^<>]*\s)(?<name>href|src)=""(?<value>[^""]*)""")]
+    /// <summary>
+    /// A link's or a picture's address, in double quotes as Notion writes them, and where Notion also
+    /// writes down which file a link or a picture is.
+    /// </summary>
+    [GeneratedRegex(@"(?<=<[a-zA-Z][^<>]*\s)(?<name>href|src|data-notion-file|data-notion-image)=""(?<value>[^""]*)""")]
     private static partial Regex Attribute();
+
+    /// <summary>A tag, with whatever is written in it.</summary>
+    [GeneratedRegex(@"<[a-zA-Z][^<>]*>")]
+    private static partial Regex Tag();
+
+    /// <summary>Any attribute in a tag, in double quotes as Notion writes them.</summary>
+    [GeneratedRegex(@"(?<=\s)(?<name>[a-zA-Z_:][-a-zA-Z0-9_:.]*)=""(?<value>[^""]*)""")]
+    private static partial Regex AnyAttribute();
+
+    /// <summary>A page's id with nothing else: the name of a teamspace's folder since late 2026.</summary>
+    [GeneratedRegex(@"^[0-9a-f]{32}$")]
+    private static partial Regex BareId();
+
+    /// <summary>The name of the folder an attachment is alone in, in "attachments/" at the top: its id.</summary>
+    [GeneratedRegex(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
+    private static partial Regex FileId();
 
     /// <summary>Where an HTML page starts saying things about itself.</summary>
     [GeneratedRegex(@"<head(?:\s[^<>]*)?>", RegexOptions.IgnoreCase)]

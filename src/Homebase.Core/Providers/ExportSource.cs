@@ -81,6 +81,14 @@ public interface IExportLayout
     /// in one, its details in another — so this always sees every zip at once.
     /// </summary>
     ExportReading Read(IReadOnlyList<ExportZip> zips, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same, knowing where what has already arrived from this folder's zips landed, by key, inside
+    /// <see cref="FolderName"/>: for a layout that has changed where it puts things, so what comes in a
+    /// newer export still goes beside what's there. What has arrived stays where it is whatever this says.
+    /// </summary>
+    ExportReading Read(IReadOnlyList<ExportZip> zips, IReadOnlyDictionary<string, string> arrived,
+        CancellationToken cancellationToken) => Read(zips, cancellationToken);
 }
 
 /// <summary>
@@ -183,8 +191,9 @@ public sealed class ExportSource(
             {
                 // Read once for everybody asking, and not abandoned because the first to ask went away.
                 var snapshot = zips.ToArray();
+                // What has arrived is asked for only when the zips change, never once for each file.
                 current = (key, new Lazy<Task<ExportReading>>(() => Task.Run(() =>
-                    WithUnreadable(layout.Read(snapshot, CancellationToken.None), snapshot))));
+                    WithUnreadable(layout.Read(snapshot, ArrivedHere(), CancellationToken.None), snapshot))));
                 _reading = current;
             }
             reading = current.Reading;
@@ -200,6 +209,17 @@ public sealed class ExportSource(
                     _reading = null;
             throw;
         }
+    }
+
+    /// <summary>Where each file already brought home from this export's folder landed, by its key, inside that folder.</summary>
+    private Dictionary<string, string> ArrivedHere()
+    {
+        var prefix = layout.FolderName + "/";
+        var here = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (remote, local) in log.Arrived(libraryRoot, ProviderId))
+            if (remote.StartsWith(FileMark, StringComparison.Ordinal) && local.StartsWith(prefix, StringComparison.Ordinal))
+                here.TryAdd(remote[FileMark.Length..], local[prefix.Length..]);
+        return here;
     }
 
     /// <summary>
