@@ -182,7 +182,7 @@ static partial class Commands
             }
 
             Console.WriteLine();
-            Report.Line($"Watched for {clock.Elapsed:h\\:mm\\:ss}:{Report.Count(arrived, "new message", "new messages")}, " +
+            Report.Line($"Watched for {clock.Elapsed:h\\:mm\\:ss}: {Report.Count(arrived, "new message", "new messages")}, " +
                         $"{Report.Count(drops, "lost connection", "lost connections")}.");
             await Mail.Quietly(() => imap.DisconnectAsync(quit: true));
         }
