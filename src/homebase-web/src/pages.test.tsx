@@ -75,6 +75,32 @@ describe("reading a page", () => {
     expect(readPage(page).simplified.sort()).toEqual(["callouts", "colours", "columns", "equations", "toggles"]);
   });
 
+  it("keeps a page whose stylesheet names tags, as Notion's newer exports' does", () => {
+    // Notion's own words, in the stylesheet of every page it exports now. Read as markup, they'd
+    // open a heading and a summary that never close, and the page would be left out inside them.
+    const css =
+      "/*\n * Toggle headings render as <h1/h2/h3 style=\"display:inline-block\"> inside\n * <summary>. Without this reset, " +
+      "the heading's margin-top pushes it below the\n * ::marker (▼), so the triangle and the title appear on separate lines.\n */\n" +
+      "summary h1 { margin-top: 0; }";
+    const page =
+      `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>Business documents</title><style>${css}</style></head>` +
+      '<body><article class="page sans"><header><h1 class="page-title" dir="auto">Business documents</h1></header>' +
+      '<div class="page-body"><figure class="link-to-page"><a href="Business%20documents/LLC%20documents.html">LLC documents</a></figure>' +
+      '<p dir="auto">Kept here.</p><style>p { color: red } /* <b>not this</b> */</style><p dir="auto">And here.</p></div>' +
+      "</article></body></html>";
+    expect(read(page)).toBe(
+      '<h1>Business documents</h1><p><a href="Business%20documents/LLC%20documents.html">LLC documents</a></p>' +
+        "<p>Kept here.</p><p>And here.</p>",
+    );
+  });
+
+  it("keeps a page whose stylesheet says </noframes, and still ends a real noframes where it ends", () => {
+    const page =
+      "<html><head><style>/* </noframes><textarea> */ p { margin: 0 }</style></head><body>" +
+      "<p>Kept.</p><noframes>No frames here.</noframes><p>Also kept.</p></body></html>";
+    expect(read(page)).toBe("<p>Kept.</p><p>Also kept.</p>");
+  });
+
   it("keeps pictures written into the page however large, and says when it can't keep one", () => {
     const large = `data:image/png;base64,${"A".repeat(3 * 1024 * 1024)}`;
     const page = readPage(

@@ -10,7 +10,7 @@ import { allowedPicture } from "./urls";
 export type Simplified = "colours" | "columns" | "toggles" | "callouts" | "embedded media" | "equations" | "pictures";
 
 const LEFT_OUT = [
-  "script", "style", "x-style", "link", "meta", "title", "base", "noscript", "template", "iframe", "frame", "frameset",
+  "script", "style", "noframes", "link", "meta", "title", "base", "noscript", "template", "iframe", "frame", "frameset",
   "object", "embed", "applet", "param", "form", "button", "select", "option", "optgroup", "textarea", "svg",
   "math", "canvas", "audio", "video", "source", "track", "dialog", "map", "head",
 ];
@@ -52,10 +52,23 @@ function first(node: Node, within: Element): boolean {
  * A page's markup with its styles renamed, so the browser parsing it apart from the app doesn't try
  * them against the app's policy, which refuses them, and fill the console saying so. Nothing is lost
  * by it: no style is ever kept.
+ *
+ * A stylesheet becomes a noframes element, which the browser reads just as it reads a stylesheet,
+ * in the head or the body: as text, up to its own end tag. Renamed to anything else, what's in it
+ * would be read as markup, and a stylesheet that names a tag in a comment — Notion's mentions
+ * `<summary>` — would take the whole page into it, to be left out with it. A stylesheet that says
+ * `</noframes` itself would end there under its new name, so that's broken up first, in each
+ * stylesheet only: a real noframes element elsewhere still ends where it should.
  */
 export function unstyled(html: string): string {
-  return html.replace(/<(\/?)style\b/gi, "<$1x-style").replace(/(<[^>]*?\s)style(\s*=)/gi, "$1data-style$2");
+  return html
+    .replace(STYLESHEET, (sheet) => sheet.replace(/<\/noframes/gi, "<\\/noframes"))
+    .replace(/<(\/?)style\b/gi, "<$1noframes")
+    .replace(/(<[^>]*?\s)style(\s*=)/gi, "$1data-style$2");
 }
+
+/** A stylesheet's start tag and what's in it, to where the browser ends it: its end tag, or the end of the page. */
+const STYLESHEET = /<style(?=[\s/>])[\s\S]*?(?=<\/style[\s/>]|$)/gi;
 
 /**
  * Tidies the body of a page in place, returning it and what a saved copy would leave out. The
