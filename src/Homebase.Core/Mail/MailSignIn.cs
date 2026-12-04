@@ -90,8 +90,7 @@ internal static class MailSignIn
                 await ConnectAsync(imap, imapServer, options, token);
                 imap.Alert += (_, e) => alerts.Add(e.Message);
                 await imap.AuthenticateAsync(username, password, token);
-                var folders = await imap.GetFoldersAsync(imap.PersonalNamespaces[0], StatusItems.None, subscribedOnly: false,
-                    token);
+                var folders = await imap.GetFoldersAsync(Personal(imap, imapServer), StatusItems.None, subscribedOnly: false, token);
                 await imap.Inbox.OpenAsync(FolderAccess.ReadOnly, token);
                 check = new MailCheck(
                     imap.Capabilities.Contains("X-GM-EXT-1"),
@@ -124,6 +123,14 @@ internal static class MailSignIn
         return check;
     }
 
+    /// <summary>Where the account's own folders are: the server's personal namespace, which a server may fail to name.</summary>
+    public static FolderNamespace Personal(ImapClient imap, MailServer server) =>
+        imap.PersonalNamespaces.Count > 0
+            ? imap.PersonalNamespaces[0]
+            : throw new LibraryException(
+                $"{server.Host} didn't say where this account's folders are, so Uncloud can't read them. Check the IMAP server " +
+                "your mail service says to use.", "mail_sign_in");
+
     public static LibraryException ThisComputer(string kind) => new(
         $"The {kind} server is this computer itself, which Uncloud doesn't use as a mail server. Give the server your mail " +
         "service told you to use.", "mail_servers");
@@ -146,15 +153,21 @@ internal static class MailSignIn
         service.ServerCertificateValidationCallback = certificate.Validate;
         service.Timeout = (int)options.Timeout.TotalMilliseconds;
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        // One limit for reaching the server, its greeting and the TLS handshake: async reads ignore the socket's own
+        // timeout, so a server that accepts and then says nothing would otherwise hold whoever is connecting for good,
+        // the copy of an account as much as somebody connecting one.
+        using var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        connecting.CancelAfter(options.Timeout);
         try
         {
-            using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                connecting.CancelAfter(options.Timeout);
-                await socket.ConnectAsync(local ? addresses.Where(MailServer.IsThisComputer).ToArray() : addresses, server.Port,
-                    connecting.Token);
-            }
-            await service.ConnectAsync(socket, server.Host, server.Port, server.Socket, cancellationToken);
+            await socket.ConnectAsync(local ? addresses.Where(MailServer.IsThisComputer).ToArray() : addresses, server.Port,
+                connecting.Token);
+            await service.ConnectAsync(socket, server.Host, server.Port, server.Socket, connecting.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            socket.Dispose();
+            throw new TimeoutException($"{server} didn't answer in time.");
         }
         catch (SslHandshakeException) when (certificate.Refusal is { } refusal)
         {
