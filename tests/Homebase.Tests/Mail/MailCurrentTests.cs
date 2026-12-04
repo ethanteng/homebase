@@ -52,7 +52,7 @@ public sealed class MailCurrentTests : IAsyncDisposable
 
     private async Task<(string Id, string Root)> ConnectAsync(TestHost app)
     {
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var root = await TestHost.UserRootAsync(client);
         var response = await client.PostAsJsonAsync("/api/mail/accounts", new

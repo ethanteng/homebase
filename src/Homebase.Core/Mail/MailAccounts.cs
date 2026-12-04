@@ -49,9 +49,16 @@ public sealed class MailAccountStore(ControlDatabase database, SecretProtector p
             }).FirstOrDefault()
             : null;
 
-    /// <summary>Every account the engine should be copying: those of people whose Uncloud account is turned on.</summary>
+    /// <summary>
+    /// Every account the engine should be copying: those of people whose Uncloud account is turned on, and who have
+    /// mail turned on (<see cref="MailPeople"/>).
+    /// </summary>
     public IReadOnlyList<MailAccount> Active() =>
-        Read("WHERE user_id IN (SELECT id FROM users WHERE disabled_at IS NULL) ORDER BY added_at, id", _ => { });
+        Read($"""
+            WHERE user_id IN (SELECT id FROM users WHERE disabled_at IS NULL)
+              AND user_id IN (SELECT user_id FROM user_settings WHERE key = '{MailPeople.Key}')
+            ORDER BY added_at, id
+            """, _ => { });
 
     public MailAccount Add(string userId, string address, string providerId, string username, MailServer imap, MailServer smtp,
         string password)

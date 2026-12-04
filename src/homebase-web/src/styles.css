@@ -3239,8 +3239,9 @@ tbody tr.drop-target,
   font-size: 15px;
   color: var(--muted);
 }
-/* A person's Passwords under People: the address, how it stands, and what to do about it. */
-.person-passwords {
+/* A person's Passwords and Mail under People: the address, how it stands, and what to do about it. */
+.person-passwords,
+.person-mail {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -3250,14 +3251,16 @@ tbody tr.drop-target,
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 14px;
 }
-.person-passwords .row-actions {
+.person-passwords .row-actions,
+.person-mail .row-actions {
   justify-content: flex-start;
   /* The buttons' own padding would set their words in from the address and how it stands above
      them. Pulled back by it, the words line up with the rest of the column, and a hover still has
      room around them. */
   margin-left: -10px;
 }
-.person-passwords span + .row-actions {
+.person-passwords span + .row-actions,
+.person-mail span + .row-actions {
   margin-top: 4px;
 }
 

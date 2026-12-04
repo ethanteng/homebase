@@ -221,6 +221,41 @@ export default function UsersPanel({ me }: Props) {
     });
   }
 
+  async function turnOnMail(user: ManagedUser) {
+    await change(user.id, async () => {
+      await api(`/users/${user.id}/mail`, { method: "PUT", body: JSON.stringify({ on: true }) });
+      // A person who can't sign in isn't copied until they can: the engine only runs accounts of
+      // people whose Uncloud account is turned on.
+      setNotice(
+        user.disabledAt
+          ? user.mail.accounts > 0
+            ? `Mail is on for ${user.displayName}. Copying starts when they can sign in.`
+            : `Mail is on for ${user.displayName}.`
+          : user.mail.accounts > 0
+            ? `Mail is on again for ${user.displayName}. Their accounts are copying again.`
+            : `Mail is on for ${user.displayName}.`,
+      );
+    });
+  }
+
+  async function turnOffMail(user: ManagedUser) {
+    if (
+      user.mail.accounts > 0 &&
+      !window.confirm(
+        `Turn Mail off for ${user.displayName}? Their accounts stop copying and sending. What’s copied is kept, with the accounts, to turn on again.`,
+      )
+    )
+      return;
+    await change(user.id, async () => {
+      await api(`/users/${user.id}/mail`, { method: "PUT", body: JSON.stringify({ on: false }) });
+      setNotice(
+        user.mail.accounts > 0
+          ? `Mail is off for ${user.displayName}. Their accounts and what’s copied are kept.`
+          : `Mail is off for ${user.displayName}.`,
+      );
+    });
+  }
+
   async function resetPassword(user: ManagedUser) {
     const next = window.prompt(
       `New password for ${user.displayName}. They’ll be signed out everywhere.`,
@@ -279,6 +314,7 @@ export default function UsersPanel({ me }: Props) {
                   <th className="size-cell">Storage</th>
                   <th>Role</th>
                   {vaultOn && <th>Passwords</th>}
+                  <th>Mail</th>
                   <th>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -338,6 +374,14 @@ export default function UsersPanel({ me }: Props) {
                         />
                       </td>
                     )}
+                    <td>
+                      <PersonMail
+                        user={user}
+                        busy={busy === user.id}
+                        onTurnOn={() => void turnOnMail(user)}
+                        onTurnOff={() => void turnOffMail(user)}
+                      />
+                    </td>
                     <td>
                       <div className="row-actions">
                         <button
@@ -503,6 +547,55 @@ export default function UsersPanel({ me }: Props) {
         </form>
       </dialog>
     </>
+  );
+}
+
+/** "1 account", "2 accounts". */
+function accounts(count: number) {
+  return `${count} account${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * One person's Mail: whether it's on, how many accounts they've connected, and the switch. Turning it
+ * off stops their accounts copying and sending, and keeps them and what's copied.
+ */
+function PersonMail({
+  user,
+  busy,
+  onTurnOn,
+  onTurnOff,
+}: {
+  user: ManagedUser;
+  busy: boolean;
+  onTurnOn: () => void;
+  onTurnOff: () => void;
+}) {
+  const { on, accounts: count } = user.mail;
+  const stands = on
+    ? user.disabledAt
+      ? count > 0
+        ? `Can’t sign in · ${accounts(count)}`
+        : "Can’t sign in"
+      : count > 0
+        ? `On · ${accounts(count)}`
+        : "On"
+    : count > 0
+      ? `Off · ${accounts(count)} kept`
+      : null;
+  return (
+    <div className="person-mail">
+      {stands && <span className="muted">{stands}</span>}
+      <div className="row-actions">
+        <button
+          className="row-action"
+          disabled={busy}
+          onClick={on ? onTurnOff : onTurnOn}
+          aria-label={`Turn ${on ? "off" : "on"} Mail for ${user.displayName}`}
+        >
+          {on ? "Turn off" : "Turn on"}
+        </button>
+      </div>
+    </div>
   );
 }
 

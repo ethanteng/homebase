@@ -207,7 +207,7 @@ the next day and says so. A big mailbox can start from a Google Takeout download
 the copy by Message-ID, as a later choice.
 
 What's built of this: the engine runs inside the server, one copy per connected account of everybody
-whose Uncloud account is turned on, each with one connection that does its work in turn. A folder's
+whose Uncloud account is turned on and who has mail turned on, each with one connection that does its work in turn. A folder's
 first read asks for every UID and then their details, newest first, 500 to a request, and picks up
 where it left off; after that, `UID FETCH n:*` asks only for what's above the last UID it knows,
 remembering that `n:*` always answers with the newest message. Bodies come 25 to a request (or 16 MB,
@@ -487,7 +487,13 @@ across everything but Trash, or within one mailbox.
 - **Administrators don't read anybody's mail.** They see how much room it takes, as they do for
   files.
 - **Mail is off until an administrator turns it on for a person**, under **People**, as Passwords
-  is. Turning it off stops that person's accounts from copying and sending, and keeps what's copied.
+  is, the administrator's own included. Turning it off stops that person's accounts from copying and
+  sending, and keeps the accounts and what's copied; turning it on again starts them where they left
+  off. While it's off, nothing under `/api/mail` answers them, and says why in words. Turning the
+  person off and on again, or Uncloud starting again, leaves it as it was. A host that had mail
+  before the switch keeps it on for whoever had already connected an account. Built: `PUT
+  /api/users/{id}/mail` with `{ on }`, each person's `mail` (`on`, and how many `accounts`) in
+  `GET /api/users`, and `mail` in `GET /api/session` for the apps to show it only to whoever has it.
 - **Disconnecting an account** stops it and asks whether to keep the copy. **Deleting a person**
   leaves their folder, mail included, as it leaves their files, and the administrator is told where.
 - **Two people's Gmail accounts** each have their own daily allowance and copy at the same time. The
@@ -496,7 +502,8 @@ across everything but Trash, or within one mailbox.
 ## The API
 
 One API for both apps, under `/api/mail`, with the same rules as the rest: `X-Homebase-Request` on
-every request, problems in words in `detail`, and nothing that isn't the caller's own. Everything is
+every request, problems in words in `detail`, and nothing that isn't the caller's own. All of it
+answers *forbidden*, in words, to somebody mail isn't turned on for. Everything is
 read from the caller's own copy, so asking for anybody else's conversation answers *not found*, and
 a copy kept after its account was disconnected is read like any other.
 
@@ -594,10 +601,12 @@ notices.
    connecting, the first copy, staying current, deleted mail, the index, conversations, and reading
    through the API (mailboxes, conversations, search, changes), messages shown safely (cleaned
    HTML, attachments, pictures on request), actions written back, and sending. Drafts kept on the
-   host, and sending as an alias, come with the web app's writing (phase 4).
+   host, and sending as an alias, come with the web app's writing (phase 4). Phase 5's switch under
+   **People** is built too, so the apps' Mail is shown only to whoever has it.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
-5. **Everybody's own:** mail per person, turned on under **People**, storage counted.
+5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
+   is in each person's folder, so it counts already).
 6. **The iPhone app:** the same, then notifications through the relay.
 7. **Proton**, through Bridge on the host.
 8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,

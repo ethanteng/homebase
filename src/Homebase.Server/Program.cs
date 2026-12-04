@@ -107,6 +107,7 @@ builder.Services.AddSingleton<ConnectorStore>();
 builder.Services.AddSingleton(provider => Homebase.Core.Mail.MailOptions.From(
     provider.GetRequiredService<IConfiguration>()["Homebase:Mail:Certificates"]));
 builder.Services.AddSingleton<Homebase.Core.Mail.MailAccountStore>();
+builder.Services.AddSingleton<Homebase.Core.Mail.MailPeople>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailConnector>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailEngine>();
 builder.Services.AddHostedService<MailHost>();
@@ -557,6 +558,14 @@ app.Use(async (context, next) =>
         await Results.Problem("Only an administrator of this Uncloud can do that.", statusCode: 403).ExecuteAsync(context);
         return;
     }
+    // Mail is off for a person until an administrator turns it on for them under People (docs/mail.md).
+    if (path.StartsWithSegments("/api/mail") && context.Items[CurrentUser.Key] is CurrentUser someone
+        && !context.RequestServices.GetRequiredService<Homebase.Core.Mail.MailPeople>().IsOn(someone.Id))
+    {
+        await Results.Problem("Mail isn’t turned on for you here. An administrator can turn it on under People.",
+            statusCode: 403).ExecuteAsync(context);
+        return;
+    }
     await next(context);
 });
 
@@ -610,14 +619,16 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 
 // The one call the app makes before anything else: whether this host has been set up at all,
 // and who, if anybody, the browser is signed in as.
-app.MapGet("/api/session", (HttpContext context, UserStore users, HostService host) =>
+app.MapGet("/api/session", (HttpContext context, UserStore users, HostService host, Homebase.Core.Mail.MailPeople mailPeople) =>
 {
     var account = (context.Items[CurrentUser.Key] as CurrentUser)?.Account;
     return Results.Ok(new
     {
         setupNeeded = users.Count() == 0,
         hostConfigured = host.IsConfigured,
-        user = account is null ? null : Describe(account)
+        user = account is null ? null : Describe(account),
+        // Whether they have mail here, so the apps show it only to whoever does.
+        mail = account is not null && mailPeople.IsOn(account.Id)
     });
 });
 
@@ -1887,8 +1898,11 @@ app.MapPut("/api/account/dropbox", (SetDropboxAppKey request, CurrentUser user, 
     });
 });
 
-app.MapGet("/api/users", async (UserStore users, HostService host, UsageService usage, VaultPeople people, CancellationToken cancellationToken) =>
+app.MapGet("/api/users", async (UserStore users, HostService host, UsageService usage, VaultPeople people,
+    Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts, CancellationToken cancellationToken) =>
 {
+    // Whether each person has mail, and how many accounts they've connected: kept while it's off.
+    var mailOn = mailPeople.On();
     // Each person's account in the password vault, if they have one: People turns it on and off.
     var vaults = await people.DescribeAsync(cancellationToken);
     var root = host.RootPath;
@@ -1913,8 +1927,21 @@ app.MapGet("/api/users", async (UserStore users, HostService host, UsageService 
         account.CreatedAt,
         account.DisabledAt,
         usedBytes = Used(account.Id),
-        vault = vaults.GetValueOrDefault(account.Id)
+        vault = vaults.GetValueOrDefault(account.Id),
+        mail = new { on = mailOn.Contains(account.Id), accounts = mailAccounts.For(account.Id).Count }
     }));
+});
+
+// Mail for one person (docs/mail.md, Everybody's own): on, which starts copying whatever accounts they've
+// connected; or off, which stops their accounts copying and sending and keeps what's copied, and the accounts.
+app.MapPut("/api/users/{id}/mail", async (string id, TurnPersonMail request, UserStore users,
+    Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts, Homebase.Core.Mail.MailEngine mail) =>
+{
+    if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
+    mailPeople.Turn(id, request.On);
+    if (request.On) mail.StartFor(id);
+    else await mail.StopForAsync(id);
+    return Results.Ok(new { on = request.On, accounts = mailAccounts.For(id).Count });
 });
 
 // Passwords for one person (docs/vault.md, Invitations): on, with the address they'll sign in to
@@ -2132,6 +2159,7 @@ public sealed record BinItems(IReadOnlyList<string>? Ids);
 public sealed record ReachFromAnywhere(bool Enabled);
 public sealed record TurnVault(bool Enabled);
 public sealed record TurnPersonVault(bool On, string? Email);
+public sealed record TurnPersonMail(bool On);
 /// <summary>A set amount or a share of the drive for Uncloud; neither leaves it the whole drive.</summary>
 public sealed record SetAllotment(long? Bytes, int? Percent);
 public sealed record SignIn(string? Username, string? Password);

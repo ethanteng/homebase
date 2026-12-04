@@ -31,7 +31,8 @@ internal static class MailEndpoints
             CancellationToken cancellationToken) =>
         {
             var (account, check) = await connector.ConnectAsync(user.Id, request.ToConnection(), cancellationToken);
-            engine.Start(account);
+            // As their accounts start when mail is turned on for them: one turned off meanwhile doesn't start.
+            engine.StartFor(user.Id);
             return Results.Ok(new { account = Describe(account, engine), gmail = check.IsGmail, folders = check.Folders });
         });
 

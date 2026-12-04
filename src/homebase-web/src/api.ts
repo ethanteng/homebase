@@ -19,12 +19,23 @@ export interface Session {
   setupNeeded: boolean;
   hostConfigured: boolean;
   user: User | null;
+  /** Whether the person signed in has mail here: an administrator turns it on under People (docs/mail.md). */
+  mail?: boolean;
 }
 
 export interface ManagedUser extends User {
   usedBytes: number | null;
   /** Their account in the password vault, if they have Passwords (docs/vault.md). */
   vault: PersonVault | null;
+  /** Whether they have mail (docs/mail.md). */
+  mail: PersonMail;
+}
+
+/** Somebody's mail under People: off until an administrator turns it on. */
+export interface PersonMail {
+  on: boolean;
+  /** How many mail accounts they've connected, which are kept, with what's copied, while it's off. */
+  accounts: number;
 }
 
 /** Somebody's account in the password vault. */
