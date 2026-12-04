@@ -128,7 +128,7 @@ public sealed class MailShowingTests : IAsyncDisposable
     private async Task<(HttpClient Client, JsonElement Message)> ConnectAsync(TestHost app)
     {
         _server.Deliver("INBOX", Newsletter());
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var response = await client.PostAsJsonAsync("/api/mail/accounts", new
         {

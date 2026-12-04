@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
@@ -61,7 +62,7 @@ public sealed class MailCopyTests : IAsyncDisposable
     /// <summary>Signs up, gives the host its folder, connects the test server's account, and waits for a first copy.</summary>
     private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
     {
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var root = await TestHost.UserRootAsync(client);
         var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
@@ -361,7 +362,7 @@ public sealed class MailCopyTests : IAsyncDisposable
             BatchMessages = 3,
             DetailsChunk = 7,
         });
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var root = await TestHost.UserRootAsync(client);
         var ids = new List<string>();
@@ -445,7 +446,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         _server.Deliver("INBOX", TestMailServer.Message("Stuck", Monday, body: "quicksand"));
         _server.StallBodies = true;
         await using var app = CreateApp(Options(lookLimit: TimeSpan.FromSeconds(1)));
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var root = await TestHost.UserRootAsync(client);
         var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
@@ -552,9 +553,9 @@ public sealed class MailCopyTests : IAsyncDisposable
     {
         _server.Deliver("INBOX", TestMailServer.Message("Hello", Monday));
         await using var app = CreateApp();
-        var admin = await app.SignUpAsync("ada");
+        var admin = await app.SignUpAsync("ada", mail: true);
         await TestHost.SetHostRootAsync(admin, _host);
-        var bo = await app.AddUserAsync(admin, "bo");
+        var bo = await app.AddUserAsync(admin, "bo", mail: true);
         var response = await bo.PostAsJsonAsync("/api/mail/accounts", Connection());
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
         await PassesAsync(app, id, 1);
@@ -572,10 +573,67 @@ public sealed class MailCopyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Mail_is_off_for_a_person_until_an_administrator_turns_it_on()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Hello", Monday));
+        await using var app = CreateApp();
+        var admin = await app.SignUpAsync("ada");
+        await TestHost.SetHostRootAsync(admin, _host);
+        var bo = await app.AddUserAsync(admin, "bo");
+        var boId = (await bo.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("user").GetProperty("id").GetString();
+        var engine = app.Services.GetRequiredService<MailEngine>();
+
+        // Off, which everybody starts as, the administrator too: nothing under /api/mail answers, and it says why.
+        Assert.False((await bo.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("mail").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/mail/accounts")).StatusCode);
+        var refused = await bo.PostAsJsonAsync("/api/mail/accounts", Connection());
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Contains("An administrator can turn it on under People",
+            (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        Assert.Equal(0, _server.ImapSignIns);
+        // Only an administrator turns it on, and only for somebody who's here.
+        Assert.Equal(HttpStatusCode.Forbidden, (await bo.PutAsJsonAsync($"/api/users/{boId}/mail", new { on = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync("/api/users/nobody/mail", new { on = true })).StatusCode);
+
+        // On: they connect an account, and it's copied.
+        await TestHost.TurnMailAsync(admin, "bo", on: true);
+        Assert.True((await bo.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("mail").GetBoolean());
+        var response = await bo.PostAsJsonAsync("/api/mail/accounts", Connection());
+        response.EnsureSuccessStatusCode();
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        await PassesAsync(app, id, 1);
+        var copy = Path.Combine(await TestHost.UserRootAsync(bo), MailStore.DirectoryName, id);
+        Assert.True(Directory.Exists(copy));
+
+        // Off again: the copy stops, nothing under /api/mail answers, and the account and its copy are kept.
+        await TestHost.TurnMailAsync(admin, "bo", on: false);
+        Assert.Null(engine.Status(id));
+        Assert.Equal(HttpStatusCode.Forbidden, (await bo.GetAsync("/api/mail/conversations?mailbox=inbox")).StatusCode);
+        var mail = (await admin.GetFromJsonAsync<JsonElement>("/api/users")).EnumerateArray()
+            .Single(person => person.GetProperty("username").GetString() == "bo").GetProperty("mail");
+        Assert.False(mail.GetProperty("on").GetBoolean());
+        Assert.Equal(1, mail.GetProperty("accounts").GetInt32());
+        Assert.True(Directory.Exists(copy));
+
+        // Turning the person off and on again leaves their mail off, as does Uncloud starting again.
+        (await admin.PatchAsJsonAsync($"/api/users/{boId}", new { disabled = true })).EnsureSuccessStatusCode();
+        (await admin.PatchAsJsonAsync($"/api/users/{boId}", new { disabled = false })).EnsureSuccessStatusCode();
+        engine.StartAll();
+        Assert.Null(engine.Status(id));
+
+        // On again: the account copies again, from the copy it had.
+        await TestHost.TurnMailAsync(admin, "bo", on: true);
+        await PassesAsync(app, id, 1);
+        // Turning them off signed them out.
+        bo = await app.SignInAsync("bo");
+        Assert.Single((await bo.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray());
+    }
+
+    [Fact]
     public async Task A_folder_already_syncing_keeps_the_copy_out()
     {
         await using var app = CreateApp();
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var root = await TestHost.UserRootAsync(client);
         var ignore = Path.Combine(root, SyncService.IgnoreFile);

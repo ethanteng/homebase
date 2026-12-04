@@ -44,7 +44,7 @@ public sealed class MailSendingTests : IAsyncDisposable
 
     private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
     {
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var root = await TestHost.UserRootAsync(client);
         var response = await client.PostAsJsonAsync("/api/mail/accounts", new
@@ -267,7 +267,7 @@ public sealed class MailSendingTests : IAsyncDisposable
         Assert.Empty(_server.Sent);
 
         // Nobody sends from anybody else's account.
-        var bo = await app.AddUserAsync(client, "bo");
+        var bo = await app.AddUserAsync(client, "bo", mail: true);
         Assert.Equal(HttpStatusCode.NotFound, (await bo.PostAsJsonAsync("/api/mail/send",
             new { account = id, to = new[] { "ada@elsewhere.test" }, text = "Not mine" })).StatusCode);
         Assert.Empty(_server.Sent);
@@ -277,7 +277,7 @@ public sealed class MailSendingTests : IAsyncDisposable
     public async Task An_upload_stops_short_of_filling_the_drive()
     {
         await using var app = CreateApp(space: _ => new StorageReport(100, 1L << 40));
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
 
         using var notes = new ByteArrayContent(new byte[4096]);

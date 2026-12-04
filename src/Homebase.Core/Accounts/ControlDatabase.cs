@@ -150,6 +150,7 @@ public sealed class ControlDatabase(string directory)
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
+            KeepMailOn(connection);
             // Password hashes and sealed tokens live here; nobody else on the host needs to read it.
             if (!OperatingSystem.IsWindows() && File.Exists(_path))
                 File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -187,6 +188,32 @@ public sealed class ControlDatabase(string directory)
             UPDATE import_places SET shared = 1, owner_id = (
                 SELECT id FROM users WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY created_at, id LIMIT 1);
             """;
+        migrate.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Mail used to be open to everybody, before People could turn it on for a person (Mail.MailPeople). A host from
+    /// then keeps it on for whoever had already connected an account, so a copy partway through doesn't stop for
+    /// want of a switch nobody had; everybody else starts with it off. Done once, and said so in the host's settings,
+    /// so somebody an administrator turns it off for stays off.
+    /// </summary>
+    private static void KeepMailOn(SqliteConnection connection)
+    {
+        using var done = connection.CreateCommand();
+        done.CommandText = "SELECT COUNT(*) FROM host_settings WHERE key = 'mail_people'";
+        if (Convert.ToInt64(done.ExecuteScalar()) > 0) return;
+        // Checked again under the write lock, as OwnPlaces is.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        done.Transaction = transaction;
+        if (Convert.ToInt64(done.ExecuteScalar()) > 0) return;
+        using var migrate = connection.CreateCommand();
+        migrate.Transaction = transaction;
+        migrate.CommandText = """
+            INSERT OR IGNORE INTO user_settings(user_id, key, value) SELECT DISTINCT user_id, 'mail', $now FROM mail_accounts;
+            INSERT INTO host_settings(key, value) VALUES ('mail_people', $now);
+            """;
+        migrate.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
         migrate.ExecuteNonQuery();
         transaction.Commit();
     }

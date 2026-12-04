@@ -53,7 +53,7 @@ public sealed class MailAccountTests : IAsyncDisposable
     public async Task Connecting_signs_in_to_both_servers_before_keeping_the_account()
     {
         await using var app = CreateApp();
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
 
         var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
         response.EnsureSuccessStatusCode();
@@ -78,7 +78,7 @@ public sealed class MailAccountTests : IAsyncDisposable
     public async Task The_password_is_kept_sealed_not_as_it_was_typed()
     {
         await using var app = CreateApp();
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         (await client.PostAsJsonAsync("/api/mail/accounts", Connection())).EnsureSuccessStatusCode();
 
         foreach (var file in Directory.EnumerateFiles(Config))
@@ -92,7 +92,7 @@ public sealed class MailAccountTests : IAsyncDisposable
     public async Task A_wrong_password_keeps_nothing_and_says_so()
     {
         await using var app = CreateApp();
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
 
         var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection(password: "not it"));
 
@@ -115,7 +115,7 @@ public sealed class MailAccountTests : IAsyncDisposable
     {
         _server.ImapRefusal = refusal;
         await using var app = CreateApp();
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
 
         var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection(provider: MailProviders.Gmail));
 
@@ -129,7 +129,7 @@ public sealed class MailAccountTests : IAsyncDisposable
     {
         _server.SmtpRefusal = "Username and Password not accepted.";
         await using var app = CreateApp();
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
 
         var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
 
@@ -145,7 +145,7 @@ public sealed class MailAccountTests : IAsyncDisposable
         // account at another service the host runs.
         await using (var unpinned = new TestHost(Config))
         {
-            var client = await unpinned.SignUpAsync();
+            var client = await unpinned.SignUpAsync(mail: true);
             var refused = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
             Assert.Contains("is this computer itself", await ProblemAsync(refused));
             // Nor by a name that only leads here: what counts is where it leads, not what it says.
@@ -210,7 +210,7 @@ public sealed class MailAccountTests : IAsyncDisposable
     public async Task Uncloud_says_when_it_cant_tell_where_an_address_keeps_its_mail()
     {
         await using var app = CreateApp();
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
 
         var response = await client.PostAsJsonAsync("/api/mail/accounts",
             new { address = "someone@own-domain.example", password = "secret" });
@@ -229,8 +229,8 @@ public sealed class MailAccountTests : IAsyncDisposable
     public async Task Nobody_sees_or_disconnects_anybody_elses_mail_accounts()
     {
         await using var app = CreateApp();
-        var ada = await app.SignUpAsync("ada");
-        var bo = await app.AddUserAsync(ada, "bo");
+        var ada = await app.SignUpAsync("ada", mail: true);
+        var bo = await app.AddUserAsync(ada, "bo", mail: true);
         var response = await ada.PostAsJsonAsync("/api/mail/accounts", Connection());
         response.EnsureSuccessStatusCode();
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString();
@@ -248,7 +248,7 @@ public sealed class MailAccountTests : IAsyncDisposable
     {
         _server.NoPersonalNamespace = true;
         await using var app = CreateApp();
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
 
         var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
 
@@ -269,6 +269,38 @@ public sealed class MailAccountTests : IAsyncDisposable
 
         await Assert.ThrowsAsync<TimeoutException>(() => MailSignIn.ConnectAsync(imap, server, options, CancellationToken.None));
         (await accepted).Dispose();
+    }
+
+    [Fact]
+    public void A_host_from_before_mail_had_a_switch_keeps_it_on_for_whoever_had_connected_an_account()
+    {
+        var database = new ControlDatabase(Path.Combine(_temporary, "Before"));
+        var users = new UserStore(database);
+        var ada = users.Create("ada", "Ada", TestHost.Password, isAdmin: true);
+        var bo = users.Create("bo", "Bo", TestHost.Password, isAdmin: false);
+        using (var connection = database.Open())
+        using (var command = connection.CreateCommand())
+        {
+            // As a host was then: an account of Ada's, and nothing said about who has mail.
+            command.CommandText = """
+                INSERT INTO mail_accounts(id, user_id, address, provider, username, imap_host, imap_port, imap_security,
+                    smtp_host, smtp_port, smtp_security, secret, added_at)
+                VALUES ('before', $ada, 'ada@example.test', 'custom', 'ada', 'imap.example.test', 993, 'tls',
+                    'smtp.example.test', 465, 'tls', x'00', '2026-12-04T00:00:00.0000000+00:00');
+                DELETE FROM user_settings WHERE key = 'mail';
+                DELETE FROM host_settings WHERE key = 'mail_people';
+                """;
+            command.Parameters.AddWithValue("$ada", ada.Id);
+            command.ExecuteNonQuery();
+        }
+
+        var people = new MailPeople(database);
+        Assert.True(people.IsOn(ada.Id));
+        Assert.False(people.IsOn(bo.Id));
+        // Only the once: turned off after that, it stays off.
+        people.Turn(ada.Id, on: false);
+        Assert.False(new MailPeople(database).IsOn(ada.Id));
+        Assert.Empty(new MailPeople(database).On());
     }
 
     [Fact]

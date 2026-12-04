@@ -40,7 +40,7 @@ public sealed class MailActionsTests : IAsyncDisposable
 
     private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
     {
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var root = await TestHost.UserRootAsync(client);
         var response = await client.PostAsJsonAsync("/api/mail/accounts", new
@@ -479,7 +479,7 @@ public sealed class MailActionsTests : IAsyncDisposable
         await Until(() => _server.Uids("Trash").Count == 1, "It wasn't moved to the provider's Trash.");
 
         // Somebody else's conversation is nothing to them, and somebody else's message isn't there.
-        var bo = await app.AddUserAsync(client, "bo");
+        var bo = await app.AddUserAsync(client, "bo", mail: true);
         var acted = await (await ActAsync(bo, MailActionKinds.Read, conversations[1])).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, acted.GetProperty("messages").GetInt32());
         var theirs = (await MessageAsync(client, conversations[1])).GetProperty("id").GetInt64();

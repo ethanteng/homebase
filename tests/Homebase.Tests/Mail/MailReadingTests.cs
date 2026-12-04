@@ -259,7 +259,7 @@ public sealed class MailReadingTests : IAsyncDisposable
 
     private async Task<(HttpClient Client, string Id)> ConnectAsync(TestHost app)
     {
-        var client = await app.SignUpAsync();
+        var client = await app.SignUpAsync(mail: true);
         await TestHost.SetHostRootAsync(client, _host);
         var response = await client.PostAsJsonAsync("/api/mail/accounts", new
         {
@@ -426,7 +426,7 @@ public sealed class MailReadingTests : IAsyncDisposable
         _server.Deliver("INBOX", TestMailServer.Message("Private", Monday));
         await using var app = CreateApp();
         var (ada, _) = await ConnectAsync(app);
-        var bo = await app.AddUserAsync(ada, "bo");
+        var bo = await app.AddUserAsync(ada, "bo", mail: true);
         var id = (await ada.GetFromJsonAsync<JsonElement>("/api/mail/conversations")).GetProperty("conversations")[0].GetProperty("id").GetInt64();
 
         Assert.Equal(HttpStatusCode.NotFound, (await bo.GetAsync($"/api/mail/conversations/{id}")).StatusCode);
