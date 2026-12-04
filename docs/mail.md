@@ -546,6 +546,36 @@ list. Each account's folders and labels below. A long list is drawn as it scroll
 MIT): 94,000 messages can't all be on the page. Search at the top. A colour or mark for each account,
 so it's clear where a message came and which address a reply will go from.
 
+What's built (`Mail.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.ts`):
+
+- **Mail in the sidebar** for whoever has it turned on (`mail` in `/api/session`, read again on each
+  page, so it appears once an administrator turns it on under People).
+- **Connecting the first account** is the whole page until there is one: the address, the
+  password, and the service, worked out from the address unless one is chosen (or typed in, for
+  anything else). The chosen service's own words say which password it wants. **Accounts** opens a
+  sheet with each account, how far its copy has got, connecting another, and disconnecting one,
+  keeping its copy or not.
+- **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, Junk and Trash, then
+  each account's own; with one account, only what's its own is under it. A copy kept after its
+  account was disconnected is there too. A narrower window has them in a menu above the list.
+- **The list**, newest first, 50 at a time with **Show more**: who, the subject, a few words, the
+  date, unread, flagged and attachments, Gmail's labels, and the account's colour when there's more
+  than one account.
+- **A conversation** beside the list, its messages oldest first; the newest and any unread open,
+  the rest folded to a line. Each is shown in a frame of its own from `/messages/{id}/body`
+  (sandboxed again by the frame itself, sized to what it shows), with its attachments to download.
+  Pictures from the internet are shown only after **Show pictures**, which says that the sender
+  learns the message was opened, from this Uncloud's address. Opening a conversation marks it
+  read, here and at the provider; a kept copy has nobody to tell.
+- **Search** across every mailbox, at the top.
+- **Staying current**: one `/changes?wait=25` request waits at a time; when it answers, the
+  mailboxes, the accounts, the top of the list and the open conversation are read again, at most
+  every two seconds while a copy is filling.
+- **One column at a time on a phone**: the list, or the conversation with a way back.
+
+Not yet: the list drawn as it scrolls (TanStack Virtual), and writing, replying and the actions
+(phase 4).
+
 ## The iPhone app
 
 A **Mail** tab in the same app, in SwiftUI, through `UncloudKit` like everything else, with no
@@ -603,7 +633,8 @@ notices.
    HTML, attachments, pictures on request), actions written back, and sending. Drafts kept on the
    host, and sending as an alias, come with the web app's writing (phase 4). Phase 5's switch under
    **People** is built too, so the apps' Mail is shown only to whoever has it.
-3. **The web app, reading:** one inbox, conversations, pictures on request, search.
+3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built, but for
+   the list drawn as it scrolls.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).

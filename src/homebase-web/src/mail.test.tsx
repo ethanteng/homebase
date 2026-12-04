@@ -1,0 +1,323 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
+import App from "./App";
+import Mail from "./Mail";
+import type { MailAccount, MailConversation, MailConversationSummary, MailMailboxes } from "./mailApi";
+
+/**
+ * Mail in the web app (docs/mail.md, The web app): connecting the first account, the mailboxes and
+ * their conversations, reading one in a frame of its own with its pictures only when asked, search,
+ * keeping up with the copy through /changes, and disconnecting. What the server answers is stood in
+ * for; what the page does with the answer is not.
+ */
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+function account(id: string, address: string, fields: Partial<MailAccount> = {}): MailAccount {
+  return {
+    id,
+    address,
+    provider: "gmail",
+    providerName: "Gmail",
+    imap: null,
+    smtp: null,
+    addedAt: "2026-12-01T00:00:00Z",
+    copy: {
+      state: "current",
+      messages: 2,
+      downloaded: 2,
+      bytes: 100,
+      inTrash: 0,
+      problem: null,
+      pausedUntil: null,
+      checkedAt: null,
+    },
+    ...fields,
+  };
+}
+
+function summary(id: number, subject: string, fields: Partial<MailConversationSummary> = {}): MailConversationSummary {
+  return {
+    id,
+    account: "a1",
+    subject,
+    from: ["Bo"],
+    snippet: `About ${subject}`,
+    messages: 1,
+    unread: false,
+    flagged: false,
+    attachments: false,
+    latest: "2026-12-03T09:00:00+00:00",
+    labels: [],
+    ...fields,
+  };
+}
+
+const BOXES: MailMailboxes = {
+  cursor: 5,
+  together: [
+    { id: "inbox", name: "Inbox", role: "inbox", unread: 1 },
+    { id: "sent", name: "Sent", role: "sent", unread: null },
+  ],
+  accounts: [
+    {
+      id: "a1",
+      address: "ada@gmail.com",
+      connected: true,
+      gmail: true,
+      mailboxes: [
+        { id: "a1:inbox", name: "Inbox", role: "inbox", unread: 1 },
+        { id: "a1:label:Travel", name: "Travel", role: null, unread: null },
+      ],
+    },
+  ],
+};
+
+const CONVERSATION: MailConversation = {
+  id: 1,
+  account: "a1",
+  subject: "Lunch",
+  messages: [
+    {
+      id: 11,
+      account: "a1",
+      messageId: "<11@example.test>",
+      from: [{ name: "Bo", address: "bo@example.test" }],
+      to: [{ name: null, address: "ada@gmail.com" }],
+      cc: [],
+      subject: "Lunch",
+      date: "2026-12-03T09:00:00+00:00",
+      unread: true,
+      flagged: false,
+      answered: false,
+      labels: [],
+      folders: ["INBOX"],
+      deletedAt: null,
+      downloaded: true,
+      text: "Shall we?",
+      html: true,
+      attachments: [{ part: 2, name: "menu.pdf", type: "application/pdf", size: 2048 }],
+      pictures: 2,
+    },
+  ],
+};
+
+let accounts: MailAccount[];
+let boxes: MailMailboxes;
+let inbox: MailConversationSummary[];
+let sent: { method: string; path: string; body?: unknown }[];
+let asked: string[];
+// The one /changes request waiting, answered when a test says so.
+let answerChanges: ((body: unknown) => void) | null;
+
+beforeEach(() => {
+  accounts = [account("a1", "ada@gmail.com")];
+  boxes = structuredClone(BOXES);
+  inbox = [summary(1, "Lunch", { unread: true }), summary(2, "Tickets")];
+  sent = [];
+  asked = [];
+  answerChanges = null;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input).replace(/^.*\/api/, "");
+    const method = init?.method ?? "GET";
+    asked.push(path);
+    if (method !== "GET") sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (path.startsWith("/mail/changes"))
+      return new Promise<Response>((resolve) => {
+        answerChanges = (body) => resolve(json(body));
+      });
+    if (path === "/mail/providers")
+      return Promise.resolve(
+        json([{ id: "gmail", name: "Gmail", imap: null, smtp: null, hint: "Gmail wants an app password." }]),
+      );
+    if (path === "/mail/accounts" && method === "POST") {
+      const added = account("a1", "ada@gmail.com");
+      accounts = [added];
+      return Promise.resolve(json({ account: added, gmail: true, folders: 3 }));
+    }
+    if (path === "/mail/accounts") return Promise.resolve(json(accounts));
+    if (path.startsWith("/mail/accounts/") && method === "DELETE") {
+      accounts = [];
+      return Promise.resolve(json({ disconnected: true, copyDeleted: false }));
+    }
+    if (path === "/mail/mailboxes") return Promise.resolve(json(boxes));
+    if (path.startsWith("/mail/conversations/1")) return Promise.resolve(json(CONVERSATION));
+    if (path.startsWith("/mail/conversations"))
+      return Promise.resolve(json({ cursor: 5, conversations: path.includes("mailbox=inbox") ? inbox : [], next: null }));
+    if (path.startsWith("/mail/search"))
+      return Promise.resolve(json({ cursor: 5, conversations: [summary(2, "Tickets")], next: null }));
+    if (path === "/mail/messages/actions") return Promise.resolve(json({ messages: 1 }));
+    return Promise.resolve(json({ detail: "Not here." }, 404));
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function show() {
+  await act(async () => {
+    render(<Mail onSignedOut={() => {}} />);
+  });
+  await screen.findByRole("navigation", { name: "Mailboxes" });
+}
+
+describe("Mail", () => {
+  it("starts by connecting an account, with the service's own words about its password", async () => {
+    accounts = [];
+    boxes = { cursor: 1, together: [], accounts: [] };
+    await act(async () => {
+      render(<Mail onSignedOut={() => {}} />);
+    });
+    expect(await screen.findByRole("heading", { name: "Bring your mail home" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Service"), { target: { value: "gmail" } });
+    expect(screen.getByText("Gmail wants an app password.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: " ada@gmail.com " } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "abcd efgh ijkl mnop" } });
+    boxes = structuredClone(BOXES);
+    await act(async () => {
+      fireEvent.submit(screen.getByLabelText("Password").closest("form")!);
+    });
+
+    expect(sent[0]).toEqual({
+      method: "POST",
+      path: "/mail/accounts",
+      body: { address: "ada@gmail.com", password: "abcd efgh ijkl mnop", provider: "gmail" },
+    });
+    expect(await screen.findByRole("navigation", { name: "Mailboxes" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is connected.");
+  });
+
+  it("lists a mailbox's conversations, and one account's folders and labels under every inbox", async () => {
+    await show();
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    expect(within(nav).getByRole("button", { name: /Inbox/ })).toHaveAttribute("aria-current", "page");
+    // With one account, its inbox is the inbox above: only what's its own is under it.
+    expect(within(nav).getAllByRole("button", { name: /Inbox/ })).toHaveLength(1);
+    expect(within(nav).getByRole("button", { name: /Travel/ })).toBeInTheDocument();
+
+    const list = screen.getByRole("region", { name: "Conversations" });
+    expect(await within(list).findByText("Lunch")).toBeInTheDocument();
+    expect(within(list).getByText("Tickets")).toBeInTheDocument();
+
+    await act(async () => {
+      within(nav).getByRole("button", { name: /Travel/ }).click();
+    });
+    expect(asked).toContain("/mail/conversations?mailbox=a1%3Alabel%3ATravel");
+    expect(await within(list).findByText("Nothing here.")).toBeInTheDocument();
+  });
+
+  it("reads a conversation in a frame of its own, marks it read, and shows pictures only when asked", async () => {
+    await show();
+    await act(async () => {
+      (await screen.findByText("Lunch")).closest("button")!.click();
+    });
+
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    const frame = await within(reader).findByTitle("Message from Bo");
+    expect(frame).toHaveAttribute("src", "/api/mail/messages/11/body");
+    expect(frame).toHaveAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+    expect(within(reader).getByRole("link", { name: /menu\.pdf/ })).toHaveAttribute(
+      "href",
+      "/api/mail/messages/11/attachments/2",
+    );
+
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "POST",
+        path: "/mail/messages/actions",
+        body: { action: "read", conversations: [1] },
+      }),
+    );
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await waitFor(() => expect(within(list).getByText("Lunch").closest("button")).not.toHaveClass("unread"));
+
+    expect(within(reader).getByText(/2 pictures from the internet aren’t shown/)).toBeInTheDocument();
+    await act(async () => {
+      within(reader).getByRole("button", { name: "Show pictures" }).click();
+    });
+    expect(within(reader).getByTitle("Message from Bo")).toHaveAttribute(
+      "src",
+      "/api/mail/messages/11/body?pictures=true",
+    );
+  });
+
+  it("searches every mailbox, and goes back to the mailbox when the search is cleared", async () => {
+    await show();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search mail" }), { target: { value: " tickets " } });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("search"));
+    });
+    expect(asked).toContain("/mail/search?q=tickets");
+    expect(await screen.findByRole("heading", { name: "Results for “tickets”" })).toBeInTheDocument();
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Clear search" }).click();
+    });
+    expect(await screen.findByRole("heading", { name: "Inbox" })).toBeInTheDocument();
+  });
+
+  it("keeps up with the copy as it changes", async () => {
+    await show();
+    await screen.findByText("Lunch");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    expect(asked).toContain("/mail/changes?since=5&wait=25");
+
+    inbox = [summary(3, "Just arrived", { unread: true, latest: "2026-12-04T09:00:00+00:00" }), ...inbox];
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [3], many: false, reset: false });
+    });
+    expect(await screen.findByText("Just arrived")).toBeInTheDocument();
+  });
+
+  it("disconnects an account, keeping its copy when asked to", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: /Accounts/ }).click();
+    });
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(true);
+    await act(async () => {
+      screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
+    });
+    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its copy is kept here.");
+  });
+});
+
+describe("Mail in the sidebar", () => {
+  it("is there for whoever has mail turned on", async () => {
+    const user = {
+      id: "u1",
+      username: "ada",
+      displayName: "Ada",
+      isAdmin: false,
+      createdAt: "2026-01-01T00:00:00Z",
+      disabledAt: null,
+    };
+    let mail = false;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/session"))
+        return Promise.resolve(json({ setupNeeded: false, hostConfigured: true, user, mail }));
+      if (path.startsWith("/library"))
+        return Promise.resolve(json({ rootPath: "/Uncloud", name: "Uncloud", hostRoot: null, canPickFolder: false }));
+      if (path.startsWith("/imports/job")) return Promise.resolve(json({ job: null }));
+      if (path === "/uploads") return Promise.resolve(json([]));
+      if (path.startsWith("/files")) return Promise.resolve(json({ path: "", entries: [], parent: null }));
+      return Promise.resolve(json({ detail: "Not here." }, 404));
+    });
+    render(<App />);
+    await waitForElementToBeRemoved(() => screen.queryByText(/Opening Uncloud/i), { timeout: 4000 });
+    expect(screen.queryByRole("button", { name: "Mail" })).not.toBeInTheDocument();
+
+    // Turned on under People meanwhile: it's there by the next page.
+    mail = true;
+    await act(async () => {
+      screen.getByRole("button", { name: "Shared links" }).click();
+    });
+    expect(await screen.findByRole("button", { name: "Mail" })).toBeInTheDocument();
+  });
+});

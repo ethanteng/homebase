@@ -1,0 +1,542 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import {
+  Archive,
+  AtSign,
+  FileText,
+  Flag,
+  Folder,
+  Inbox,
+  LoaderCircle,
+  Mail as MailIcon,
+  Paperclip,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldAlert,
+  Star,
+  Tag,
+  Trash2,
+  X,
+} from "lucide-react";
+import { api, ProblemError, SignedOutError } from "./api";
+import { ACCOUNT_MARKS, conversations, shortDate } from "./mailApi";
+import type {
+  MailAccount,
+  MailChanges,
+  MailConversation,
+  MailConversationSummary,
+  MailMailbox,
+  MailMailboxes,
+} from "./mailApi";
+import { ConnectForm, MailAccountsSheet } from "./MailAccounts";
+import MailConversationView from "./MailConversation";
+
+const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+const ICONS: Record<string, ReactNode> = {
+  inbox: <Inbox size={18} />,
+  starred: <Star size={18} />,
+  sent: <Send size={18} />,
+  drafts: <FileText size={18} />,
+  junk: <ShieldAlert size={18} />,
+  trash: <Trash2 size={18} />,
+  all: <Archive size={18} />,
+  archive: <Archive size={18} />,
+};
+
+function mailboxIcon(box: MailMailbox) {
+  if (box.role && ICONS[box.role]) return ICONS[box.role];
+  return box.id.includes(":label:") ? <Tag size={18} /> : <Folder size={18} />;
+}
+
+interface List {
+  items: MailConversationSummary[];
+  next: string | null;
+}
+
+/**
+ * Mail (docs/mail.md, The web app): every account's mail in one inbox, or one account's at a time,
+ * its folders and labels beside the list, and the conversation open beside that. Everything is read
+ * from the copy on this Uncloud, which /changes keeps the page in step with as it fills and changes.
+ */
+export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
+  const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
+  const [boxes, setBoxes] = useState<MailMailboxes | null>(null);
+  const [mailbox, setMailbox] = useState("inbox");
+  // What's being searched for, once asked; and what's typed in the box meanwhile.
+  const [query, setQuery] = useState("");
+  const [typed, setTyped] = useState("");
+  const [list, setList] = useState<List | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [conversation, setConversation] = useState<MailConversation | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [sheet, setSheet] = useState(false);
+  const [cursor, setCursor] = useState<number | null>(null);
+
+  // What the list shows now, for answers that arrive after somebody has moved on.
+  const where = useRef({ mailbox, query });
+  where.current = { mailbox, query };
+
+  const fail = useCallback(
+    (failure: unknown) => {
+      if (failure instanceof SignedOutError) onSignedOut();
+      else setError(failure instanceof Error ? failure.message : "Couldn’t load your mail.");
+    },
+    [onSignedOut],
+  );
+
+  const loadAccounts = useCallback(async () => {
+    setAccounts(await api<MailAccount[]>("/mail/accounts"));
+  }, []);
+
+  const loadBoxes = useCallback(async () => {
+    const answer = await api<MailMailboxes>("/mail/mailboxes");
+    setBoxes(answer);
+    // Changes are asked for from the first answer on; each answer to /changes moves it on.
+    setCursor((current) => current ?? answer.cursor);
+  }, []);
+
+  useEffect(() => {
+    void Promise.all([loadAccounts(), loadBoxes()]).catch(fail);
+    // How a copy is getting on shows in the accounts, which change without anything in the copy changing.
+    const timer = window.setInterval(() => void loadAccounts().catch(() => {}), 30000);
+    return () => window.clearInterval(timer);
+  }, [loadAccounts, loadBoxes, fail]);
+
+  // The first page of the mailbox, or of what matches the search.
+  useEffect(() => {
+    const controller = new AbortController();
+    setList(null);
+    conversations(mailbox, query, null, controller.signal)
+      .then((page) => setList({ items: page.conversations, next: page.next }))
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) fail(failure);
+      });
+    return () => controller.abort();
+  }, [mailbox, query, fail]);
+
+  /**
+   * The first page read again, in place of what the list starts with. Pages read further down stay
+   * as they were, after it: reading everything again would jump somebody back to the top every time
+   * a message arrived.
+   */
+  const refreshList = useCallback(
+    async (everything: boolean) => {
+      const asked = where.current;
+      const page = await conversations(asked.mailbox, asked.query, null);
+      if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
+      setList((current) => {
+        const last = page.conversations.at(-1);
+        if (!current || everything || !last || page.next === null)
+          return { items: page.conversations, next: page.next };
+        const first = new Set(page.conversations.map((item) => item.id));
+        const after = Date.parse(last.latest);
+        const rest = current.items.filter((item) => !first.has(item.id) && Date.parse(item.latest) < after);
+        return { items: [...page.conversations, ...rest], next: rest.length > 0 ? current.next : page.next };
+      });
+    },
+    [],
+  );
+
+  async function showMore() {
+    if (!list?.next) return;
+    const asked = where.current;
+    setLoadingMore(true);
+    try {
+      const page = await conversations(asked.mailbox, asked.query, list.next);
+      if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
+      setList((current) => {
+        if (!current) return current;
+        const shown = new Set(current.items.map((item) => item.id));
+        return {
+          items: [...current.items, ...page.conversations.filter((item) => !shown.has(item.id))],
+          next: page.next,
+        };
+      });
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const connected = useMemo(
+    () => new Set(boxes?.accounts.filter((account) => account.connected).map((account) => account.id) ?? []),
+    [boxes],
+  );
+  const connectedRef = useRef(connected);
+  connectedRef.current = connected;
+
+  /** Opening a conversation reads it, here and at the provider, as any mail app does. */
+  const markRead = useCallback(async (view: MailConversation) => {
+    // A copy kept after its account was disconnected has nobody to tell.
+    if (!connectedRef.current.has(view.account)) return;
+    if (!view.messages.some((message) => message.unread && !message.deletedAt)) return;
+    try {
+      await api("/mail/messages/actions", {
+        method: "POST",
+        body: JSON.stringify({ action: "read", conversations: [view.id] }),
+      });
+      setList((current) =>
+        current && {
+          ...current,
+          items: current.items.map((item) => (item.id === view.id ? { ...item, unread: false } : item)),
+        },
+      );
+    } catch (failure) {
+      // Reading it is what was asked; a mark that didn't stick is shown as unread still, and that's all.
+      if (failure instanceof SignedOutError) onSignedOut();
+    }
+  }, [onSignedOut]);
+
+  const readConversation = useCallback(
+    async (id: number, signal?: AbortSignal) => {
+      try {
+        const view = await api<MailConversation>(`/mail/conversations/${id}`, { signal });
+        setConversation((current) => (current === null || current.id === id ? view : current));
+        void markRead(view);
+      } catch (failure) {
+        if (signal?.aborted) return;
+        // Deleted forever, or never there: nothing to show.
+        if (failure instanceof ProblemError && failure.status === 404) {
+          setOpenId((current) => (current === id ? null : current));
+          setConversation(null);
+        } else fail(failure);
+      }
+    },
+    [markRead, fail],
+  );
+
+  useEffect(() => {
+    setConversation(null);
+    if (openId === null) return;
+    const controller = new AbortController();
+    void readConversation(openId, controller.signal);
+    return () => controller.abort();
+  }, [openId, readConversation]);
+
+  // What to do with changes, as things stand when they arrive.
+  const onChanges = useRef<(changes: MailChanges) => void>(() => {});
+  onChanges.current = (changes) => {
+    const everything = changes.many || changes.reset;
+    void loadBoxes().catch(() => {});
+    void loadAccounts().catch(() => {});
+    void refreshList(everything).catch(() => {});
+    if (openId !== null && (everything || changes.conversations.includes(openId))) void readConversation(openId);
+  };
+
+  // One request waiting at a time, answered when anything in the copy changes.
+  const listening = cursor !== null;
+  useEffect(() => {
+    if (!listening) return;
+    const controller = new AbortController();
+    let since = cursor!;
+    void (async () => {
+      while (!controller.signal.aborted) {
+        const asked = Date.now();
+        try {
+          const changes = await api<MailChanges>(`/mail/changes?since=${since}&wait=25`, {
+            signal: controller.signal,
+          });
+          since = changes.cursor;
+          if (changes.conversations.length > 0 || changes.many || changes.reset) {
+            onChanges.current(changes);
+            // While a copy is filling, something changes all the time: what's shown is read again
+            // every couple of seconds at most, not for every message.
+            await pause(2000);
+          } else if (Date.now() - asked < 1000) await pause(1000);
+        } catch (failure) {
+          if (controller.signal.aborted) return;
+          if (failure instanceof SignedOutError) {
+            onSignedOut();
+            return;
+          }
+          await pause(5000);
+        }
+      }
+    })();
+    return () => controller.abort();
+    // Started once, from the first cursor: it keeps its own after that.
+  }, [listening]);
+
+  // The same mark for an account wherever it's shown: connected accounts in the order they were
+  // connected, then copies kept after their accounts were disconnected.
+  const marks = useMemo(() => {
+    const order = [
+      ...(accounts ?? []).map((account) => account.id),
+      ...(boxes?.accounts ?? []).map((account) => account.id),
+    ];
+    const map = new Map<string, number>();
+    for (const id of order) if (!map.has(id)) map.set(id, map.size % ACCOUNT_MARKS);
+    return map;
+  }, [accounts, boxes]);
+
+  function choose(id: string) {
+    setMailbox(id);
+    setQuery("");
+    setTyped("");
+    setOpenId(null);
+  }
+
+  function search(event: FormEvent) {
+    event.preventDefault();
+    setQuery(typed.trim());
+    setOpenId(null);
+  }
+
+  function refresh() {
+    setError("");
+    void Promise.all([loadAccounts(), loadBoxes(), refreshList(true)]).catch(fail);
+    if (openId !== null) void readConversation(openId);
+  }
+
+  function changedAccounts(message: string) {
+    setNotice(message);
+    setError("");
+    void Promise.all([loadAccounts(), loadBoxes(), refreshList(true)]).catch(fail);
+  }
+
+  const heading = (actions?: ReactNode) => (
+    <div className="page-heading">
+      <h1>Mail</h1>
+      {actions && <div className="heading-actions">{actions}</div>}
+    </div>
+  );
+
+  if (accounts === null || boxes === null)
+    return (
+      <>
+        {heading()}
+        {error ? (
+          <p className="error-message" role="alert">
+            {error}
+          </p>
+        ) : (
+          <div className="file-loading" role="status">
+            <LoaderCircle className="spin" size={22} />
+            Loading…
+          </div>
+        )}
+      </>
+    );
+
+  // Nothing connected, and nothing kept from before: connecting is the one thing to do.
+  if (accounts.length === 0 && boxes.accounts.length === 0)
+    return (
+      <>
+        {heading()}
+        <section className="mail-welcome">
+          <MailIcon size={32} aria-hidden="true" />
+          <h2>Bring your mail home</h2>
+          <p>
+            Connect the mail you already have, from Gmail, iCloud, Yahoo, Fastmail, Zoho or anywhere with
+            IMAP. Uncloud keeps a copy of it here, where you read and search it.
+          </p>
+          <ConnectForm onConnected={(account) => changedAccounts(`${account.address} is connected. Uncloud is copying its mail now, newest first.`)} />
+        </section>
+      </>
+    );
+
+  const together = new Set(boxes.together.map((box) => box.role));
+  const single = boxes.accounts.length === 1;
+  const all = [...boxes.together, ...boxes.accounts.flatMap((account) => account.mailboxes)];
+  const current = all.find((box) => box.id === mailbox);
+  const copying = accounts.some((account) => ["starting", "reading", "downloading"].includes(account.copy.state));
+  const showMarks = marks.size > 1;
+
+  const mailboxButton = (box: MailMailbox) => (
+    <button
+      key={box.id}
+      type="button"
+      className={`mail-box${!query && box.id === mailbox ? " active" : ""}`}
+      aria-current={!query && box.id === mailbox ? "page" : undefined}
+      onClick={() => choose(box.id)}
+    >
+      {mailboxIcon(box)}
+      <span className="mail-box-name">{box.name}</span>
+      {box.unread ? <span className="mail-box-count">{box.unread.toLocaleString()}</span> : null}
+    </button>
+  );
+
+  return (
+    <>
+      {heading(
+        <>
+          <form className="mail-search" role="search" onSubmit={search}>
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search mail"
+              placeholder="Search mail"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery("");
+                  setTyped("");
+                }}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </form>
+          <button
+            className="button secondary refresh-button"
+            onClick={refresh}
+            aria-label="Refresh"
+            title="Refresh"
+          >
+            <RefreshCw size={16} />
+          </button>
+          <button className="button secondary" onClick={() => setSheet(true)}>
+            <AtSign size={16} />
+            <span>Accounts</span>
+          </button>
+        </>,
+      )}
+      {notice && (
+        <p className="library-note mail-notice" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+      <div className={`mail-layout${openId !== null ? " reading" : ""}`}>
+        <nav className="mail-boxes" aria-label="Mailboxes">
+          {boxes.together.map(mailboxButton)}
+          {boxes.accounts.map((account) => {
+            const own = single
+              ? account.mailboxes.filter((box) => !together.has(box.role))
+              : account.mailboxes;
+            return (
+              <section key={account.id} className="mail-boxes-account">
+                <h2>
+                  <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
+                  <span className="mail-boxes-address">{account.address ?? "A kept copy"}</span>
+                </h2>
+                {!account.connected && <p className="muted mail-boxes-kept">Disconnected. Its copy is kept here.</p>}
+                {own.map(mailboxButton)}
+              </section>
+            );
+          })}
+        </nav>
+        <select
+          className="path-input mail-box-picker"
+          aria-label="Mailbox"
+          value={query ? "" : mailbox}
+          onChange={(event) => choose(event.target.value)}
+        >
+          {query && <option value="">Search results</option>}
+          {boxes.together.map((box) => (
+            <option key={box.id} value={box.id}>
+              {box.name}
+            </option>
+          ))}
+          {boxes.accounts.map((account) => (
+            <optgroup key={account.id} label={account.address ?? "A kept copy"}>
+              {account.mailboxes.map((box) => (
+                <option key={box.id} value={box.id}>
+                  {box.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <section className="mail-list" aria-label="Conversations" aria-busy={list === null}>
+          <div className="mail-list-head">
+            <h2>{query ? `Results for “${query}”` : (current?.name ?? "Mail")}</h2>
+          </div>
+          {list === null ? (
+            <div className="file-loading" role="status">
+              <LoaderCircle className="spin" size={22} />
+              Loading…
+            </div>
+          ) : list.items.length === 0 ? (
+            <p className="mail-empty muted">
+              {query
+                ? `No conversations match “${query}”.`
+                : copying
+                  ? "Uncloud is copying your mail. The newest arrives first."
+                  : "Nothing here."}
+            </p>
+          ) : (
+            <ul className="mail-rows">
+              {list.items.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={`mail-row${item.unread ? " unread" : ""}${item.id === openId ? " active" : ""}`}
+                    aria-current={item.id === openId ? "true" : undefined}
+                    onClick={() => setOpenId(item.id)}
+                  >
+                    <span className="mail-row-top">
+                      {showMarks && (
+                        <span className={`account-mark m${marks.get(item.account) ?? 0}`} aria-hidden="true" />
+                      )}
+                      <span className="mail-row-from">{item.from.join(", ") || "Unknown sender"}</span>
+                      {item.messages > 1 && <span className="mail-row-count">{item.messages}</span>}
+                      <time dateTime={item.latest}>{shortDate(item.latest)}</time>
+                    </span>
+                    <span className="mail-row-subject">
+                      {item.flagged && <Flag size={14} aria-label="Flagged" />}
+                      {item.attachments && <Paperclip size={14} aria-label="Has attachments" />}
+                      <span>{item.subject || "(no subject)"}</span>
+                    </span>
+                    {item.snippet && <span className="mail-row-snippet">{item.snippet}</span>}
+                    {item.labels.length > 0 && (
+                      <span className="mail-row-labels">
+                        {item.labels.map((label) => (
+                          <span key={label} className="mail-chip">
+                            {label}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {list?.next && (
+            <div className="mail-more">
+              <button className="button secondary" onClick={() => void showMore()} disabled={loadingMore}>
+                {loadingMore && <LoaderCircle className="spin" size={16} />}
+                Show more
+              </button>
+            </div>
+          )}
+        </section>
+        <section className="mail-reader" aria-label="Conversation">
+          {openId === null ? (
+            <p className="mail-empty muted">Choose a conversation to read it.</p>
+          ) : conversation === null || conversation.id !== openId ? (
+            <div className="file-loading" role="status">
+              <LoaderCircle className="spin" size={22} />
+              Loading…
+            </div>
+          ) : (
+            <MailConversationView key={conversation.id} conversation={conversation} onBack={() => setOpenId(null)} />
+          )}
+        </section>
+      </div>
+      <MailAccountsSheet
+        open={sheet}
+        accounts={accounts}
+        marks={marks}
+        onClose={() => setSheet(false)}
+        onChanged={changedAccounts}
+      />
+    </>
+  );
+}
