@@ -321,6 +321,25 @@ public sealed class MailActionsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_Gmail_message_in_Trash_is_marked_read_in_Gmails_Trash()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Trash", "\\Trash");
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Binned", Monday), gmailId: 101, gmailThread: 101, labels: ["\\Inbox"]);
+        await using var app = CreateApp();
+        var (client, _, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+        var message = (await MessageAsync(client, conversation)).GetProperty("id").GetInt64();
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("[Gmail]/Trash").Count == 1, "It wasn't moved to Gmail's Trash.");
+
+        (await client.PostAsJsonAsync("/api/mail/messages/actions", new { action = "read", messages = new[] { message } })).EnsureSuccessStatusCode();
+        await Until(() => _server.FlagsOf("[Gmail]/Trash", _server.Uids("[Gmail]/Trash").Single()).Contains("\\Seen"),
+            "Gmail wasn't told it was read.");
+    }
+
+    [Fact]
     public async Task What_the_provider_refuses_goes_back_to_how_it_is_there()
     {
         _server.AddFolder("Trash", "\\Trash");

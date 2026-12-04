@@ -287,7 +287,9 @@ internal sealed class MailCopy : IAsyncDisposable
         {
             List<MailPlace> places;
             if (gmail && action.GmailId is { } gmailId)
-                places = await GmailPlacesAsync(gmailId, stop);
+                // Marked read or flagged in Uncloud's Trash, a Gmail message is in Gmail's Trash, which isn't read otherwise.
+                places = await GmailPlacesAsync(gmailId, stop,
+                    inTrash: action.Kind is MailActionKinds.Read or MailActionKinds.Unread or MailActionKinds.Flag or MailActionKinds.Unflag);
             else if (now.TryGetValue(action.Message, out var moved))
                 places = moved;
             else
@@ -372,11 +374,11 @@ internal sealed class MailCopy : IAsyncDisposable
         if (Outgoing(action) is { } path && File.Exists(path)) File.Delete(path);
     }
 
-    /// <summary>Where a Gmail message is now, found by Gmail's own id: in All Mail, or in Spam.</summary>
-    private async Task<List<MailPlace>> GmailPlacesAsync(ulong gmailId, CancellationToken stop)
+    /// <summary>Where a Gmail message is now, found by Gmail's own id: in All Mail, or in Spam, and with <paramref name="inTrash"/> in Trash.</summary>
+    private async Task<List<MailPlace>> GmailPlacesAsync(ulong gmailId, CancellationToken stop, bool inTrash = false)
     {
         var places = new List<MailPlace>();
-        foreach (var role in new[] { MailRoles.All, MailRoles.Junk })
+        foreach (var role in inTrash ? new[] { MailRoles.All, MailRoles.Junk, MailRoles.Trash } : [MailRoles.All, MailRoles.Junk])
         {
             if (_listed.FirstOrDefault(folder => MailRoles.Of(folder) == role) is not { } folder) continue;
             if (!folder.IsOpen) await folder.OpenAsync(FolderAccess.ReadOnly, stop);
