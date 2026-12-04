@@ -1,0 +1,571 @@
+using System.Globalization;
+using System.Text.Json;
+using MailKit;
+
+namespace Homebase.Core.Mail;
+
+/// <summary>Somebody a message is from or to: their name, when the message gives one, and their address.</summary>
+public sealed record MailPerson(string? Name, string Address);
+
+/// <summary>One attachment of a message: its number among the message's attachments, its name, type and size.</summary>
+/// <param name="Size">About how big it is once decoded: what the message says, or else worked out from its encoding.</param>
+public sealed record MailAttachment(int Part, string? Name, string Type, long? Size);
+
+/// <summary>A place to look for mail, as the apps list it.</summary>
+/// <param name="Id">What to ask for its conversations by. Opaque to the apps: they give back what they were given.</param>
+/// <param name="Role">What it's for (inbox, starred, sent, drafts, junk, trash, all, archive), or null for a folder or label.</param>
+/// <param name="Unread">Conversations in it with a message not yet read, where that's worth showing.</param>
+public sealed record MailMailbox(string Id, string Name, string? Role, long? Unread);
+
+/// <summary>One mail account's mailboxes. A copy kept after its account was disconnected is still here, not connected.</summary>
+public sealed record MailAccountMailboxes(string Id, string? Address, bool Connected, bool Gmail, IReadOnlyList<MailMailbox> Mailboxes);
+
+/// <summary>Every mailbox: those of all accounts together (every inbox in one), then each account's own.</summary>
+/// <param name="Cursor">Where to ask <c>/changes</c> from, to hear of anything after these were counted.</param>
+public sealed record MailMailboxes(long Cursor, IReadOnlyList<MailMailbox> Together, IReadOnlyList<MailAccountMailboxes> Accounts);
+
+/// <summary>A conversation as a list shows it.</summary>
+/// <param name="From">Who wrote its messages, by name where there is one, first to last, each once.</param>
+/// <param name="Latest">When the newest of its messages in the mailbox asked for arrived.</param>
+/// <param name="Labels">Gmail's labels on any of its messages, other than Gmail's own (\Inbox, \Sent…).</param>
+public sealed record MailConversationSummary(
+    long Id,
+    string Account,
+    string? Subject,
+    IReadOnlyList<string> From,
+    string? Snippet,
+    int Messages,
+    bool Unread,
+    bool Flagged,
+    bool Attachments,
+    DateTimeOffset Latest,
+    IReadOnlyList<string> Labels);
+
+/// <summary>A page of conversations, newest first.</summary>
+/// <param name="Next">What to give as <c>before</c> for the page after this one, or null at the end.</param>
+public sealed record MailConversationPage(long Cursor, IReadOnlyList<MailConversationSummary> Conversations, string? Next);
+
+/// <summary>One message of a conversation, as it's read.</summary>
+/// <param name="Text">Its words: its plain text, or its HTML reduced to text. Null until it's downloaded, or if its file can't be read.</param>
+/// <param name="Html">Whether it was written in HTML, which is shown cleaned rather than as this text.</param>
+/// <param name="Folders">Where it is on the server, by folder name.</param>
+/// <param name="DeletedAt">When it went into Uncloud's Trash, if it's there.</param>
+/// <param name="Downloaded">Whether its file is in the copy, readable or not.</param>
+public sealed record MailMessageView(
+    long Id,
+    string Account,
+    string? MessageId,
+    IReadOnlyList<MailPerson> From,
+    IReadOnlyList<MailPerson> To,
+    IReadOnlyList<MailPerson> Cc,
+    string? Subject,
+    DateTimeOffset Date,
+    bool Unread,
+    bool Flagged,
+    bool Answered,
+    IReadOnlyList<string> Labels,
+    IReadOnlyList<string> Folders,
+    DateTimeOffset? DeletedAt,
+    bool Downloaded,
+    string? Text,
+    bool Html,
+    IReadOnlyList<MailAttachment> Attachments);
+
+/// <summary>A whole conversation, its messages oldest first, those in Uncloud's Trash included and marked.</summary>
+public sealed record MailConversationView(long Id, string Account, string? Subject, IReadOnlyList<MailMessageView> Messages);
+
+/// <summary>What changed since the apps last asked.</summary>
+/// <param name="Conversations">The conversations to read again; one that can't be found any more has gone.</param>
+/// <param name="Many">More changed than are listed: read everything shown again instead.</param>
+/// <param name="Reset">The copy's record of changes started again (its index was rebuilt): read everything again.</param>
+public sealed record MailChanges(long Cursor, IReadOnlyList<long> Conversations, bool Many, bool Reset);
+
+/// <summary>
+/// A mailbox as an id names it: one of what every account has (its role), for all accounts together or one of them,
+/// or one account's folder or Gmail label by name. <c>inbox</c>, <c>&lt;account&gt;:inbox</c>,
+/// <c>&lt;account&gt;:folder:&lt;name&gt;</c>, <c>&lt;account&gt;:label:&lt;name&gt;</c>.
+/// </summary>
+internal sealed record MailboxKey(string? Account, string Kind, string? Name)
+{
+    public const string Starred = "starred";
+    public const string Folder = "folder";
+    public const string Label = "label";
+
+    public static readonly IReadOnlyList<string> Roles =
+        [MailRoles.Inbox, Starred, MailRoles.Sent, MailRoles.Drafts, MailRoles.Junk, MailRoles.Trash, MailRoles.All, MailRoles.Archive];
+
+    public string Id => (Account, Name) switch
+    {
+        (null, _) => Kind,
+        (_, null) => $"{Account}:{Kind}",
+        _ => $"{Account}:{Kind}:{Name}",
+    };
+
+    public bool IsTrash => Kind == MailRoles.Trash;
+
+    public static MailboxKey Parse(string? id)
+    {
+        var parts = (id ?? "").Split(':', 3);
+        if (parts.Length == 1 && Roles.Contains(parts[0])) return new MailboxKey(null, parts[0], null);
+        if (parts.Length >= 2 && MailAccount.IsId(parts[0]))
+        {
+            if (parts.Length == 2 && Roles.Contains(parts[1])) return new MailboxKey(parts[0], parts[1], null);
+            if (parts.Length == 3 && parts[1] is Folder or Label && parts[2].Length > 0) return new MailboxKey(parts[0], parts[1], parts[2]);
+        }
+        throw new LibraryException("There’s no such mailbox.", "not_found");
+    }
+}
+
+/// <summary>A message's row in the index, as a conversation shows it.</summary>
+internal sealed record StoredMessage(
+    long Id,
+    string Account,
+    string? MessageId,
+    string File,
+    string? Subject,
+    string? Sender,
+    string? Recipients,
+    string? Cc,
+    DateTimeOffset? SentAt,
+    long Received,
+    MessageFlags Flags,
+    DateTimeOffset? DeletedAt,
+    bool Downloaded);
+
+/// <summary>The index's answers for reading: mailboxes, pages of conversations, a conversation, and what changed.</summary>
+internal sealed partial class MailIndex
+{
+    /// <summary>The conversation a message is in.</summary>
+    internal long? ConversationOf(long message) => Scalar("SELECT conversation FROM messages WHERE id = $id", ("$id", message));
+
+    /// <summary>Which layout the index is in.</summary>
+    internal long Layout() => Scalar("PRAGMA user_version") ?? 0;
+
+    /// <summary>The number of the latest change to any conversation.</summary>
+    public long Cursor() => Scalar("SELECT value FROM meta WHERE key = 'changes'") ?? 0;
+
+    /// <summary>The conversations changed after <paramref name="since"/>, at most <paramref name="most"/> of them, oldest change first.</summary>
+    public (IReadOnlyList<long> Conversations, bool Many) Changed(long since, int most)
+    {
+        using var command = Command("SELECT conversation FROM changes WHERE seq > $since ORDER BY seq LIMIT $limit",
+            ("$since", since), ("$limit", most + 1));
+        using var reader = command.ExecuteReader();
+        var changed = new List<long>();
+        while (reader.Read()) changed.Add(reader.GetInt64(0));
+        return changed.Count > most ? ([], true) : (changed, false);
+    }
+
+    /// <summary>Every account the copy holds mail of, with the address and kind it was last known by.</summary>
+    public IReadOnlyList<(string Account, string? Address, bool Gmail)> Accounts()
+    {
+        using var command = Command("""
+            SELECT ids.account, a.address,
+                   COALESCE(a.gmail, EXISTS (SELECT 1 FROM messages g WHERE g.account = ids.account AND g.gmail_id IS NOT NULL))
+            FROM (SELECT account FROM accounts UNION SELECT DISTINCT account FROM messages UNION SELECT DISTINCT account FROM folders) ids
+            LEFT JOIN accounts a ON a.account = ids.account
+            """);
+        using var reader = command.ExecuteReader();
+        var accounts = new List<(string, string?, bool)>();
+        while (reader.Read()) accounts.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt64(2) != 0));
+        return accounts;
+    }
+
+    /// <summary>The labels somebody gave the account's messages on Gmail, without Gmail's own.</summary>
+    public IReadOnlyList<string> UserLabels(string account)
+    {
+        using var command = Command("""
+            SELECT DISTINCT lb.label FROM labels lb JOIN messages m ON m.id = lb.message
+            WHERE m.account = $account AND substr(lb.label, 1, 1) != '\' ORDER BY lb.label
+            """, ("$account", account));
+        using var reader = command.ExecuteReader();
+        var labels = new List<string>();
+        while (reader.Read()) labels.Add(reader.GetString(0));
+        return labels;
+    }
+
+    /// <summary>How many conversations in the mailbox have a message not yet read.</summary>
+    public long Unread(MailboxKey mailbox)
+    {
+        var (source, parameters) = Source(mailbox);
+        return Scalar($"""
+            SELECT COUNT(DISTINCT m.conversation) FROM messages m
+            WHERE m.id IN ({source}) AND m.deleted_at IS NULL AND (m.flags & {(int)MessageFlags.Seen}) = 0
+            """, parameters) ?? 0;
+    }
+
+    /// <summary>
+    /// A page of the conversations with a message in the mailbox (or, with no mailbox, anywhere but Trash) and, with
+    /// <paramref name="match"/>, matching it: newest first by their newest such message, starting after
+    /// <paramref name="before"/>. Trash holds the messages in Uncloud's Trash; every other mailbox, those that aren't.
+    /// </summary>
+    public IReadOnlyList<(long Conversation, long Latest)> Page(MailboxKey? mailbox, string? match, (long Latest, long Conversation)? before,
+        int limit)
+    {
+        var parameters = new List<(string, object?)> { ("$limit", limit) };
+        var where = new List<string>
+        {
+            "m.conversation IS NOT NULL",
+            mailbox?.IsTrash == true ? "m.deleted_at IS NOT NULL" : "m.deleted_at IS NULL",
+        };
+        if (mailbox is not null)
+        {
+            var (source, sourceParameters) = Source(mailbox);
+            where.Add($"m.id IN ({source})");
+            parameters.AddRange(sourceParameters);
+        }
+        if (match is not null)
+        {
+            where.Add("m.id IN (SELECT rowid FROM search WHERE search MATCH $match)");
+            parameters.Add(("$match", match));
+        }
+        var having = "";
+        if (before is { } after)
+        {
+            having = "HAVING MAX(m.received) < $latest OR (MAX(m.received) = $latest AND m.conversation < $conversation)";
+            parameters.Add(("$latest", after.Latest));
+            parameters.Add(("$conversation", after.Conversation));
+        }
+        using var command = Command($"""
+            SELECT m.conversation, MAX(m.received) FROM messages m
+            WHERE {string.Join(" AND ", where)}
+            GROUP BY m.conversation
+            {having}
+            ORDER BY 2 DESC, 1 DESC
+            LIMIT $limit
+            """, [.. parameters]);
+        using var reader = command.ExecuteReader();
+        var page = new List<(long, long)>();
+        while (reader.Read()) page.Add((reader.GetInt64(0), reader.GetInt64(1)));
+        return page;
+    }
+
+    /// <summary>
+    /// The conversations of a page as a list shows them. Counted from the messages in Uncloud's Trash for Trash, and
+    /// from those that aren't for everywhere else.
+    /// </summary>
+    public IReadOnlyList<MailConversationSummary> Summaries(IReadOnlyList<(long Conversation, long Latest)> page, bool trash)
+    {
+        if (page.Count == 0) return [];
+        var rows = new List<(long Id, long Conversation, string Account, string? Subject, string? Sender, MessageFlags Flags,
+            long Received)>();
+        using (var command = Command($"""
+                   SELECT id, conversation, account, subject, sender, flags, received FROM messages
+                   WHERE conversation IN (SELECT value FROM json_each($ids)) AND deleted_at IS {(trash ? "NOT NULL" : "NULL")}
+                   ORDER BY received, id
+                   """, ("$ids", JsonSerializer.Serialize(page.Select(entry => entry.Conversation)))))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                rows.Add((reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4), (MessageFlags)reader.GetInt64(5), reader.GetInt64(6)));
+
+        // The words shown are those of the message the row is dated by: the newest in the mailbox asked for, which in
+        // the inbox isn't the reply in Sent that came after it.
+        var shown = page.Select(entry => rows.LastOrDefault(row => row.Conversation == entry.Conversation && row.Received == entry.Latest).Id)
+            .Where(id => id != 0).ToList();
+        var ids = rows.Select(row => row.Id).ToList();
+        var snippets = Snippets(shown);
+        var attached = WithAttachments(ids);
+        var labels = LabelsOf(ids);
+        var summaries = new List<MailConversationSummary>();
+        foreach (var (conversation, latest) in page)
+        {
+            var messages = rows.Where(row => row.Conversation == conversation).ToList();
+            if (messages.Count == 0) continue;
+            var dated = messages.LastOrDefault(message => message.Received == latest);
+            summaries.Add(new MailConversationSummary(
+                conversation,
+                messages[0].Account,
+                messages.Select(message => message.Subject).FirstOrDefault(subject => !string.IsNullOrWhiteSpace(subject)),
+                messages.Select(message => MailText.People(message.Sender).FirstOrDefault())
+                    .OfType<MailPerson>().Select(person => person.Name ?? person.Address).Distinct().ToList(),
+                dated.Id != 0 && snippets.TryGetValue(dated.Id, out var said) ? said : null,
+                messages.Count,
+                messages.Any(message => !message.Flags.HasFlag(MessageFlags.Seen)),
+                messages.Any(message => message.Flags.HasFlag(MessageFlags.Flagged)),
+                messages.Any(message => attached.Contains(message.Id)),
+                DateTimeOffset.FromUnixTimeMilliseconds(latest),
+                messages.SelectMany(message => labels.TryGetValue(message.Id, out var given) ? given : [])
+                    .Where(label => !label.StartsWith('\\')).Distinct().Order(StringComparer.Ordinal).ToList()));
+        }
+        return summaries;
+    }
+
+    /// <summary>The start of each of these messages' words, for a list to show, in one look through the search index.</summary>
+    private Dictionary<long, string> Snippets(IReadOnlyList<long> ids)
+    {
+        var found = new Dictionary<long, string>();
+        // Full-text search looks each rowid in a list up directly, as it would one alone.
+        using var command = Command("SELECT rowid, substr(body, 1, 400) FROM search WHERE rowid IN (SELECT value FROM json_each($ids))",
+            ("$ids", JsonSerializer.Serialize(ids)));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (reader.IsDBNull(1)) continue;
+            var snippet = string.Join(' ', reader.GetString(1).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (snippet.Length > 0) found[reader.GetInt64(0)] = snippet.Length > 200 ? snippet[..200] : snippet;
+        }
+        return found;
+    }
+
+    /// <summary>Which of these messages have attachments.</summary>
+    private HashSet<long> WithAttachments(IReadOnlyList<long> ids)
+    {
+        using var command = Command("""
+            SELECT rowid FROM search WHERE rowid IN (SELECT value FROM json_each($ids)) AND attachments != ''
+            """, ("$ids", JsonSerializer.Serialize(ids)));
+        using var reader = command.ExecuteReader();
+        var found = new HashSet<long>();
+        while (reader.Read()) found.Add(reader.GetInt64(0));
+        return found;
+    }
+
+    private Dictionary<long, List<string>> LabelsOf(IReadOnlyList<long> ids)
+    {
+        var labels = new Dictionary<long, List<string>>();
+        using var command = Command("SELECT message, label FROM labels WHERE message IN (SELECT value FROM json_each($ids)) ORDER BY label",
+            ("$ids", JsonSerializer.Serialize(ids)));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (!labels.TryGetValue(reader.GetInt64(0), out var list)) labels[reader.GetInt64(0)] = list = [];
+            list.Add(reader.GetString(1));
+        }
+        return labels;
+    }
+
+    /// <summary>Every message of a conversation, oldest first, with its labels and the folders it's in.</summary>
+    public IReadOnlyList<(StoredMessage Message, IReadOnlyList<string> Labels, IReadOnlyList<string> Folders)> Conversation(long id)
+    {
+        var messages = new List<StoredMessage>();
+        using (var command = Command("""
+                   SELECT id, account, message_id, file, subject, sender, recipients, cc, sent_at, received, flags, deleted_at, downloaded
+                   FROM messages WHERE conversation = $id ORDER BY received, id
+                   """, ("$id", id)))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                messages.Add(new StoredMessage(reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                    reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
+                    reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), Time(reader, 8),
+                    reader.GetInt64(9), (MessageFlags)reader.GetInt64(10), Time(reader, 11), reader.GetInt64(12) == 1));
+
+        var ids = messages.Select(message => message.Id).ToList();
+        var labels = LabelsOf(ids);
+        var folders = new Dictionary<long, List<string>>();
+        using (var command = Command("SELECT message, folder FROM locations WHERE message IN (SELECT value FROM json_each($ids)) ORDER BY folder",
+                   ("$ids", JsonSerializer.Serialize(ids))))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+            {
+                if (!folders.TryGetValue(reader.GetInt64(0), out var list)) folders[reader.GetInt64(0)] = list = [];
+                list.Add(reader.GetString(1));
+            }
+        return messages.Select(message => (message,
+            (IReadOnlyList<string>)(labels.TryGetValue(message.Id, out var given) ? given : []),
+            (IReadOnlyList<string>)(folders.TryGetValue(message.Id, out var found) ? found.Distinct().ToList() : []))).ToList();
+    }
+
+    private static DateTimeOffset? Time(Microsoft.Data.Sqlite.SqliteDataReader reader, int column) =>
+        !reader.IsDBNull(column) && DateTimeOffset.TryParse(reader.GetString(column), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            ? at
+            : null;
+
+    /// <summary>
+    /// What's in a mailbox, as a query for message ids. Gmail's inbox, Sent and Drafts are labels on All Mail, not
+    /// folders the copy follows; everybody else's are folders. Each is asked both ways, since only one ever answers.
+    /// </summary>
+    private static (string Sql, (string, object?)[] Parameters) Source(MailboxKey mailbox)
+    {
+        var account = mailbox.Account;
+        var parameters = new List<(string, object?)>();
+        if (account is not null) parameters.Add(("$account", account));
+        string ByRole(string role) => $"""
+            SELECT l.message FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+            WHERE f.role = '{role}'{(account is null ? "" : " AND f.account = $account")}
+            """;
+        string ByLabel(string labels) => $"""
+            SELECT lb.message FROM labels lb JOIN messages lm ON lm.id = lb.message
+            WHERE lb.label IN ({labels}){(account is null ? "" : " AND lm.account = $account")}
+            """;
+        var own = account is null ? "" : " AND account = $account";
+        var sql = mailbox.Kind switch
+        {
+            MailRoles.Inbox => $"{ByRole(MailRoles.Inbox)} UNION {ByLabel(@"'\Inbox'")}",
+            MailRoles.Sent => $"{ByRole(MailRoles.Sent)} UNION {ByLabel(@"'\Sent'")}",
+            MailRoles.Drafts => $"{ByRole(MailRoles.Drafts)} UNION {ByLabel(@"'\Draft', '\Drafts'")}",
+            MailRoles.Junk => $"{ByRole(MailRoles.Junk)} UNION {ByLabel(@"'\Spam'")}",
+            MailRoles.All or MailRoles.Archive => ByRole(mailbox.Kind),
+            MailboxKey.Starred => $"SELECT id FROM messages WHERE (flags & {(int)MessageFlags.Flagged}) != 0{own}",
+            MailRoles.Trash => $"SELECT id FROM messages WHERE deleted_at IS NOT NULL{own}",
+            MailboxKey.Folder => "SELECT message FROM locations WHERE account = $account AND folder = $name",
+            MailboxKey.Label => ByLabel("$name"),
+            _ => throw new LibraryException("There’s no such mailbox.", "not_found"),
+        };
+        if (mailbox.Name is not null) parameters.Add(("$name", mailbox.Name));
+        return (sql, [.. parameters]);
+    }
+}
+
+/// <summary>
+/// Reading one person's copy of their mail: their mailboxes, a page of conversations in one, a conversation's
+/// messages, searching, and what changed. Everything comes from their own index and files, so nothing here can reach
+/// anybody else's.
+/// </summary>
+public sealed class MailReader(MailStore store)
+{
+    public const int LongestPage = 100;
+
+    public MailMailboxes Mailboxes(IReadOnlyList<MailAccount> connected)
+    {
+        using var index = store.OpenIndex();
+        var cursor = index.Cursor();
+        var known = index.Accounts().ToDictionary(account => account.Account, StringComparer.Ordinal);
+        MailMailbox Box(MailboxKey key, string name, bool counted = false) =>
+            new(key.Id, name, key.Kind is MailboxKey.Folder or MailboxKey.Label ? null : key.Kind, counted ? index.Unread(key) : null);
+
+        var together = new List<MailMailbox>
+        {
+            Box(new MailboxKey(null, MailRoles.Inbox, null), "Inbox", counted: true),
+            Box(new MailboxKey(null, MailboxKey.Starred, null), "Starred"),
+            Box(new MailboxKey(null, MailRoles.Sent, null), "Sent"),
+            Box(new MailboxKey(null, MailRoles.Drafts, null), "Drafts"),
+            Box(new MailboxKey(null, MailRoles.Junk, null), "Junk", counted: true),
+            Box(new MailboxKey(null, MailRoles.Trash, null), "Trash"),
+        };
+
+        var accounts = new List<MailAccountMailboxes>();
+        var connectedIds = connected.Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
+        var all = connected.Select(account => (account.Id, (string?)account.Address, Connected: true))
+            .Concat(known.Values.Where(account => !connectedIds.Contains(account.Account))
+                .OrderBy(account => account.Address, StringComparer.OrdinalIgnoreCase)
+                .Select(account => (account.Account, account.Address, Connected: false)));
+        foreach (var (id, address, isConnected) in all)
+        {
+            var gmail = known.TryGetValue(id, out var found) && found.Gmail;
+            var roles = index.Folders(id).Where(folder => folder.Role is not null).Select(folder => folder.Role!).ToHashSet();
+            var boxes = new List<MailMailbox>
+            {
+                Box(new MailboxKey(id, MailRoles.Inbox, null), "Inbox", counted: true),
+                Box(new MailboxKey(id, MailboxKey.Starred, null), "Starred"),
+            };
+            if (gmail || roles.Contains(MailRoles.Sent)) boxes.Add(Box(new MailboxKey(id, MailRoles.Sent, null), "Sent"));
+            if (gmail || roles.Contains(MailRoles.Drafts)) boxes.Add(Box(new MailboxKey(id, MailRoles.Drafts, null), "Drafts"));
+            if (roles.Contains(MailRoles.Archive)) boxes.Add(Box(new MailboxKey(id, MailRoles.Archive, null), "Archive", counted: true));
+            if (roles.Contains(MailRoles.All)) boxes.Add(Box(new MailboxKey(id, MailRoles.All, null), "All Mail"));
+            if (gmail || roles.Contains(MailRoles.Junk))
+                boxes.Add(Box(new MailboxKey(id, MailRoles.Junk, null), gmail ? "Spam" : "Junk", counted: true));
+            boxes.Add(Box(new MailboxKey(id, MailRoles.Trash, null), "Trash"));
+            if (gmail)
+                boxes.AddRange(index.UserLabels(id).Select(label => Box(new MailboxKey(id, MailboxKey.Label, label), label, counted: true)));
+            else
+                boxes.AddRange(index.Folders(id).Where(folder => folder.Role is null)
+                    .OrderBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(folder => Box(new MailboxKey(id, MailboxKey.Folder, folder.Name), folder.Name, counted: true)));
+            accounts.Add(new MailAccountMailboxes(id, address, isConnected, gmail, boxes));
+        }
+        return new MailMailboxes(cursor, together, accounts);
+    }
+
+    /// <summary>
+    /// A page of the conversations in a mailbox, newest first; with <paramref name="query"/>, only those with a message
+    /// matching it. Without a mailbox, the search is of everything but Trash.
+    /// </summary>
+    /// <param name="before">The <see cref="MailConversationPage.Next"/> of the page before, or null for the first.</param>
+    public MailConversationPage Conversations(string? mailbox, string? query, string? before, int limit)
+    {
+        var key = mailbox is null ? null : MailboxKey.Parse(mailbox);
+        var match = query is null ? null : Match(query);
+        limit = Math.Clamp(limit, 1, LongestPage);
+        using var index = store.OpenIndex();
+        // Read before the page, so anything that changes while it's read is told of by /changes afterwards.
+        var cursor = index.Cursor();
+        if (query is not null && match is null) return new MailConversationPage(cursor, [], null);
+        var page = index.Page(key, match, After(before), limit + 1);
+        var shown = page.Take(limit).ToList();
+        var next = page.Count > limit ? $"{shown[^1].Latest}.{shown[^1].Conversation}" : null;
+        return new MailConversationPage(cursor, index.Summaries(shown, key?.IsTrash == true), next);
+    }
+
+    /// <summary>A conversation's messages, read from the copy: what each says comes from its file once it's downloaded.</summary>
+    public async Task<MailConversationView> ConversationAsync(long id, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<(StoredMessage Message, IReadOnlyList<string> Labels, IReadOnlyList<string> Folders)> stored;
+        using (var index = store.OpenIndex()) stored = index.Conversation(id);
+        if (stored.Count == 0) throw new LibraryException("That conversation isn’t here any more.", "not_found");
+
+        var messages = new List<MailMessageView>();
+        foreach (var (message, labels, folders) in stored)
+        {
+            MailView? view = null;
+            var kept = false;
+            if (message.Downloaded)
+            {
+                var path = store.FileOf(message.Account, message.File);
+                kept = File.Exists(path);
+                // A file that can't be read (MimeKit can't make sense of it, or it can't be opened just now) leaves its
+                // message with what the index knows, rather than failing the whole conversation.
+                try
+                {
+                    if (kept) view = await MailText.ViewAsync(path, cancellationToken);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+            messages.Add(new MailMessageView(
+                message.Id,
+                message.Account,
+                message.MessageId,
+                view?.From is { Count: > 0 } from ? from : MailText.People(message.Sender),
+                view?.To ?? MailText.People(message.Recipients),
+                view?.Cc ?? MailText.People(message.Cc),
+                view?.Subject ?? message.Subject,
+                message.SentAt ?? view?.Date ?? DateTimeOffset.FromUnixTimeMilliseconds(message.Received),
+                !message.Flags.HasFlag(MessageFlags.Seen),
+                message.Flags.HasFlag(MessageFlags.Flagged),
+                message.Flags.HasFlag(MessageFlags.Answered),
+                labels,
+                folders,
+                message.DeletedAt,
+                kept,
+                view?.Text,
+                view?.Html ?? false,
+                view?.Attachments ?? []));
+        }
+        var first = stored[0].Message;
+        return new MailConversationView(id, first.Account,
+            stored.Select(entry => entry.Message.Subject).FirstOrDefault(subject => !string.IsNullOrWhiteSpace(subject)), messages);
+    }
+
+    /// <summary>
+    /// The conversations changed after <paramref name="since"/>, a cursor from an earlier answer. Without one, only the
+    /// cursor to start from.
+    /// </summary>
+    public MailChanges Changes(long? since, int most = 500)
+    {
+        using var index = store.OpenIndex();
+        var cursor = index.Cursor();
+        if (since is not { } after) return new MailChanges(cursor, [], false, false);
+        // Further on than the copy has got: the index was thrown away and rebuilt, and numbered afresh.
+        if (after > cursor) return new MailChanges(cursor, [], false, true);
+        var (conversations, many) = index.Changed(after, most);
+        return new MailChanges(cursor, conversations, many, false);
+    }
+
+    /// <summary>Each word looked for as typed, and as the start of a longer one, so nothing in it is read as FTS5's syntax.</summary>
+    internal static string? Match(string query)
+    {
+        // A word with no letters or digits in it would be no word at all to the index, and a mistake to FTS5.
+        var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Where(word => word.Any(char.IsLetterOrDigit))
+            .Select(word => "\"" + word.Replace("\"", "\"\"") + "\"*").ToList();
+        return words.Count == 0 ? null : string.Join(" ", words);
+    }
+
+    private static (long Latest, long Conversation)? After(string? before)
+    {
+        if (string.IsNullOrEmpty(before)) return null;
+        var parts = before.Split('.');
+        if (parts.Length == 2 && long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var latest)
+            && long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var conversation))
+            return (latest, conversation);
+        throw new LibraryException("That page of conversations isn’t one Uncloud gave.", "invalid");
+    }
+}

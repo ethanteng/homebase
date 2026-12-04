@@ -11,8 +11,9 @@ and work through the tunnel the host already has. [Why not a mail server](#why-n
 says why.
 
 This document is the design. The engine is being built (phase 2 below): connecting an account, its
-first copy, keeping it current and following deletions into Uncloud's Trash are done, in
-`src/Homebase.Core/Mail`, with `/api/mail/accounts` to try them from. The spike in
+first copy, keeping it current, following deletions into Uncloud's Trash, and reading it all back as
+mailboxes, conversations, search and changes are done, in `src/Homebase.Core/Mail`, with
+[`/api/mail`](#the-api) to try them from. The spike in
 [`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
 Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
 what other checks have to settle.
@@ -21,7 +22,8 @@ what other checks have to settle.
 - [The shape of it](#the-shape-of-it)
 - [What the spike found](#what-the-spike-found)
 - [Connecting accounts](#connecting-accounts), and [Proton](#proton)
-- [Keeping a copy](#keeping-a-copy), [deleted mail](#deleted-mail) and [where it's kept](#where-its-kept)
+- [Keeping a copy](#keeping-a-copy), [deleted mail](#deleted-mail), [where it's kept](#where-its-kept) and
+  [conversations](#conversations)
 - [Reading a message safely](#reading-a-message-safely), [writing and sending](#writing-and-sending),
   and [search](#search)
 - [Everybody's own](#everybodys-own)
@@ -295,7 +297,7 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
   .mail/
     <account id>/
       messages/                every message exactly as it came, one .eml file each
-    index.db                   lists, conversations, flags, labels and search; rebuilt from messages/
+    index.db                   lists, conversations, flags, labels, search and changes; rebuilt from messages/
 ```
 
 - **The messages are the source of truth**, kept exactly as downloaded, so nothing a parser misread
@@ -316,6 +318,29 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
   connected account's copy then finds where each is on the server, without downloading any twice, and
   flags and labels come back from there; a copy kept after its account was disconnected gets its
   messages and search back, but not the flags and labels only the server knew.
+- **An index made by an earlier version is brought up to date in place**, not thrown away, which
+  would mean reading every kept message again and losing flags and labels until the server was read.
+  The index says which layout it's in (`PRAGMA user_version`, now 2).
+
+## Conversations
+
+Messages are put into conversations as they're recorded, in the index:
+
+- **On Gmail, Gmail's own**: every message with the same `X-GM-THRID`, as in Gmail itself.
+- **Elsewhere, by what each message answers**: its `In-Reply-To` when its details are read, and its
+  `References` once it's downloaded, which links a reply to the start of a conversation even when the
+  messages between never reached this account. Whichever arrives first, a message and the ones it
+  answers or that answer it end up together; where that joins two conversations they become one.
+- **Not by subject.** Two messages called *Plans* with nothing else in common may be about different
+  plans.
+- **Within one account.** The same conversation copied to two of a person's accounts is two, each
+  answered from its own address.
+- **A conversation's number is one of its messages'**, the oldest's when two are joined. A
+  conversation that's joined into another is gone, which `/changes` says.
+
+An index of layout 1 gets its conversations from `In-Reply-To` alone; `References` join in as messages
+are downloaded again, which isn't often, so an old conversation with a missing message between may
+stay in two until then.
 
 ## Reading a message safely
 
@@ -357,6 +382,10 @@ SQLite's full-text search (FTS5, which the SQLite Uncloud ships includes) over s
 subject, the text of each message (HTML reduced to text) and attachment names, in each person's own
 index, across all their accounts at once. Searching inside attachments comes later.
 
+What's built: every word typed has to be found, each as the start of a word (`invoi` finds
+*invoice*), and nothing typed is read as FTS5's own syntax. It finds conversations, newest first,
+across everything but Trash, or within one mailbox.
+
 ## Everybody's own
 
 - **Each mail account belongs to one Uncloud account.** Its password, its copy and its index are
@@ -374,22 +403,38 @@ index, across all their accounts at once. Searching inside attachments comes lat
 ## The API
 
 One API for both apps, under `/api/mail`, with the same rules as the rest: `X-Homebase-Request` on
-every request, problems in words in `detail`, and nothing that isn't the caller's own. Names are
-still to settle:
+every request, problems in words in `detail`, and nothing that isn't the caller's own. Everything is
+read from the caller's own copy, so asking for anybody else's conversation answers *not found*, and
+a copy kept after its account was disconnected is read like any other.
 
 | | |
 | --- | --- |
-| `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. |
-| `GET /mailboxes` | All inboxes together, each account's folders and labels, Sent, Spam, Trash. |
-| `GET /conversations?mailbox=&before=` | A page of conversations, newest first. |
-| `GET /conversations/{id}` | Its messages: who, when, cleaned HTML or text, attachments. |
+| `GET /providers` | The services Uncloud knows the servers of. Built. |
+| `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Built. |
+| `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, Junk and Trash likewise, then each account's own: its inbox, Sent, Drafts, Archive, All Mail and Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing. Built. |
+| `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. Built. |
+| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
+| `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches. Built. |
+| `GET /changes?since=&wait=` | The conversations changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. `wait` (up to 30 seconds) holds the answer until something changes. Built. |
 | `GET /messages/{id}/body` | The cleaned HTML, with its own policy, for the web app's frame. |
-| `GET /messages/{id}/attachments/{part}` | One attachment. |
+| `GET /messages/{id}/attachments/{part}` | One attachment, by the number `/conversations/{id}` gave it. |
 | `GET /pictures/{id}` | A picture from the internet, fetched by the host when asked. |
 | `POST /messages/actions` | Read, unread, flag, archive, delete, spam, move, label, for many at once. |
 | `POST /send` | A new message, a reply or a forward. |
-| `GET /search?q=` | Across all the person's accounts. |
-| `GET /changes?since=` | What changed since the app last asked, so both apps stay current without reading everything again. The web app waits on it; the iPhone app asks when it opens. |
+
+**Mailboxes are named by Uncloud**, and the apps give back what they were given: `inbox` (and
+`starred`, `sent`, `drafts`, `junk`, `trash`) for every account together; `<account id>:inbox` and the
+like for one account, with `all` and `archive` too; `<account id>:folder:<name>` and
+`<account id>:label:<name>` for a folder or a Gmail label. On Gmail the inbox, Sent and Drafts are
+labels on All Mail; elsewhere they're folders.
+
+**Staying current**: every answer that lists something carries a `cursor`. Asking
+`/changes?since=<cursor>&wait=25` answers as soon as anything changes, with the conversations to read
+again and a new cursor, or after 25 seconds with none, so the web app can keep one request waiting.
+Each change to a conversation is numbered in the index (a message added, removed, moved, marked,
+downloaded or deleted, or two conversations joined), and only real ones: reading a message's flags
+again as they were isn't a change. Too many at once (more than 500) answer `many`, and a cursor from
+before the index was rebuilt answers `reset`: either way, read what's shown again.
 
 ## The web app
 
@@ -452,8 +497,9 @@ notices.
 2. **The engine**, for one person and accounts with app passwords: connecting, the first copy in
    order and within allowances, staying current, the index and search, actions written back. Tested
    against a small IMAP and SMTP server inside the tests (`tests/Homebase.Tests/Mail`). Built:
-   connecting, the first copy, staying current, deleted mail, the index and its search. Still to do:
-   actions written back, sending, and search and conversations through the API.
+   connecting, the first copy, staying current, deleted mail, the index, conversations, and reading
+   through the API (mailboxes, conversations, search, changes). Still to do: messages shown safely
+   (cleaned HTML, attachments, pictures on request), actions written back, and sending.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
 5. **Everybody's own:** mail per person, turned on under **People**, storage counted.

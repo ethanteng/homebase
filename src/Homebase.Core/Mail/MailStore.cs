@@ -45,6 +45,8 @@ public static class MailRoles
 internal sealed record StoredFolder(string Name, string? Role, uint UidValidity, uint LastUid, ulong HighestModSeq);
 
 /// <summary>A message's details, as read from the server before its body is.</summary>
+/// <param name="Recipients">Who it's to.</param>
+/// <param name="Cc">Who else it was sent to, kept apart so a message not yet downloaded says which is which.</param>
 internal sealed record MessageDetails(
     uint Uid,
     string? MessageId,
@@ -59,7 +61,17 @@ internal sealed record MessageDetails(
     long Size,
     MessageFlags Flags,
     string? Keywords,
-    IReadOnlyList<string>? Labels);
+    IReadOnlyList<string>? Labels,
+    string? Cc = null)
+{
+    /// <summary>Everybody it was sent to, as search finds them.</summary>
+    public string? Everybody => (Recipients, Cc) switch
+    {
+        (null, var cc) => cc,
+        (var to, null) => to,
+        var (to, cc) => $"{to}, {cc}",
+    };
+}
 
 /// <summary>A message waiting for its body, and where it can be fetched from.</summary>
 internal sealed record WaitingMessage(long Id, string File, string Folder, uint Uid, long Size);
@@ -141,13 +153,15 @@ public sealed partial class MailStore
             cancellationToken.ThrowIfCancellationRequested();
             var file = Path.GetFileNameWithoutExtension(path);
             if (!FileName().IsMatch(file) || known.Contains(file) || new FileInfo(path).LinkTarget is not null) continue;
-            var (details, body, attachments) = await MailText.ReadAllAsync(path, cancellationToken);
+            var read = await MailText.ReadAsync(path, cancellationToken);
             // Gmail's own id is in the name the copy gave the file, and is how the copy will know it again.
             ulong? gmail = file.StartsWith('g') && ulong.TryParse(file[1..], System.Globalization.NumberStyles.HexNumber,
                 CultureInfo.InvariantCulture, out var id) ? id : null;
-            details ??= new MessageDetails(0, null, null, null, null, null, null, null, null, File.GetLastWriteTimeUtc(path),
-                new FileInfo(path).Length, MessageFlags.None, null, null);
-            if (index.Restore(accountId, file, details with { GmailId = gmail, GmailThread = null }, body, attachments)) restored++;
+            var details = read.Details ?? new MessageDetails(0, null, null, null, null, null, null, null, null,
+                File.GetLastWriteTimeUtc(path), new FileInfo(path).Length, MessageFlags.None, null, null);
+            if (index.Restore(accountId, file, details with { GmailId = gmail, GmailThread = null }, read.Body, read.Attachments,
+                    read.References))
+                restored++;
         }
         return restored;
     }
@@ -177,9 +191,12 @@ public sealed partial class MailStore
 /// The index of one person's copy, across all their accounts. Every message has a row, made when its details are
 /// read; its places on the server (folder and UID) are rows of their own, since one message can be in several.
 /// </summary>
-internal sealed class MailIndex : IDisposable
+internal sealed partial class MailIndex : IDisposable
 {
     private readonly SqliteConnection _connection;
+
+    /// <summary>The index's layout. 2 added conversations, the time to sort by, and the record of what changed.</summary>
+    private const int Version = 2;
 
     public MailIndex(string path)
     {
@@ -187,52 +204,8 @@ internal sealed class MailIndex : IDisposable
         try
         {
             _connection.Open();
-            using var command = _connection.CreateCommand();
-            command.CommandText = """
-                PRAGMA journal_mode = WAL;
-                PRAGMA foreign_keys = ON;
-                CREATE TABLE IF NOT EXISTS folders (
-                    account TEXT NOT NULL, name TEXT NOT NULL, role TEXT,
-                    uid_validity INTEGER NOT NULL DEFAULT 0, last_uid INTEGER NOT NULL DEFAULT 0,
-                    highest_modseq INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (account, name)
-                );
-                CREATE TABLE IF NOT EXISTS messages (
-                    id INTEGER PRIMARY KEY,
-                    account TEXT NOT NULL, file TEXT NOT NULL, downloaded INTEGER NOT NULL DEFAULT 0,
-                    message_id TEXT, in_reply_to TEXT, gmail_id INTEGER, gmail_thread INTEGER,
-                    subject TEXT, sender TEXT, recipients TEXT, sent_at TEXT, received_at TEXT NOT NULL,
-                    size INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, keywords TEXT,
-                    deleted_at TEXT, left_from TEXT,
-                    UNIQUE (account, file)
-                );
-                CREATE INDEX IF NOT EXISTS ix_messages_message_id ON messages(account, message_id);
-                CREATE INDEX IF NOT EXISTS ix_messages_gmail ON messages(account, gmail_id);
-                CREATE INDEX IF NOT EXISTS ix_messages_waiting ON messages(account, downloaded, received_at);
-                CREATE INDEX IF NOT EXISTS ix_messages_deleted ON messages(deleted_at);
-                -- Where each message is on the server. Tracked by UID within its folder, never by counting.
-                CREATE TABLE IF NOT EXISTS locations (
-                    account TEXT NOT NULL, folder TEXT NOT NULL, uid INTEGER NOT NULL,
-                    message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-                    PRIMARY KEY (account, folder, uid)
-                );
-                CREATE INDEX IF NOT EXISTS ix_locations_message ON locations(message);
-                -- Gmail's labels, read from its own label data rather than from 78 folders of duplicates.
-                CREATE TABLE IF NOT EXISTS labels (
-                    message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-                    label TEXT NOT NULL,
-                    PRIMARY KEY (message, label)
-                );
-                -- What has been downloaded from each Gmail account today, and when copying may carry on.
-                CREATE TABLE IF NOT EXISTS allowance (
-                    account TEXT PRIMARY KEY, day TEXT NOT NULL, bytes INTEGER NOT NULL, paused_until TEXT
-                );
-                CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
-                    sender, recipients, subject, body, attachments, tokenize = 'unicode61 remove_diacritics 2'
-                );
-                PRAGMA user_version = 1;
-                """;
-            command.ExecuteNonQuery();
+            Execute(Schema);
+            if ((Scalar("PRAGMA user_version") ?? 0) < Version) Upgrade();
         }
         catch
         {
@@ -240,6 +213,162 @@ internal sealed class MailIndex : IDisposable
             throw;
         }
     }
+
+    private const string Schema = """
+        PRAGMA journal_mode = WAL;
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE IF NOT EXISTS folders (
+            account TEXT NOT NULL, name TEXT NOT NULL, role TEXT,
+            uid_validity INTEGER NOT NULL DEFAULT 0, last_uid INTEGER NOT NULL DEFAULT 0,
+            highest_modseq INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (account, name)
+        );
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY,
+            account TEXT NOT NULL, file TEXT NOT NULL, downloaded INTEGER NOT NULL DEFAULT 0,
+            message_id TEXT, in_reply_to TEXT, gmail_id INTEGER, gmail_thread INTEGER,
+            subject TEXT, sender TEXT, recipients TEXT, sent_at TEXT, received_at TEXT NOT NULL,
+            size INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, keywords TEXT,
+            deleted_at TEXT, left_from TEXT,
+            -- When it arrived, in milliseconds since 1970 in UTC, which sorts as received_at, written with each
+            -- server's own offset, doesn't.
+            received INTEGER NOT NULL DEFAULT 0,
+            -- The conversation it's part of: the id of one of its messages.
+            conversation INTEGER,
+            -- Who else it was sent to; recipients is who it's to. (In an index of layout 1, recipients holds both.)
+            cc TEXT,
+            UNIQUE (account, file)
+        );
+        CREATE INDEX IF NOT EXISTS ix_messages_message_id ON messages(account, message_id);
+        CREATE INDEX IF NOT EXISTS ix_messages_gmail ON messages(account, gmail_id);
+        CREATE INDEX IF NOT EXISTS ix_messages_deleted ON messages(deleted_at);
+        -- Where each message is on the server. Tracked by UID within its folder, never by counting.
+        CREATE TABLE IF NOT EXISTS locations (
+            account TEXT NOT NULL, folder TEXT NOT NULL, uid INTEGER NOT NULL,
+            message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            PRIMARY KEY (account, folder, uid)
+        );
+        CREATE INDEX IF NOT EXISTS ix_locations_message ON locations(message);
+        -- Gmail's labels, read from its own label data rather than from 78 folders of duplicates.
+        CREATE TABLE IF NOT EXISTS labels (
+            message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            label TEXT NOT NULL,
+            PRIMARY KEY (message, label)
+        );
+        CREATE INDEX IF NOT EXISTS ix_labels_label ON labels(label, message);
+        -- The messages each message answers (In-Reply-To and References), which put it in their conversation.
+        CREATE TABLE IF NOT EXISTS refs (
+            message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            ref TEXT NOT NULL,
+            PRIMARY KEY (message, ref)
+        );
+        CREATE INDEX IF NOT EXISTS ix_refs_ref ON refs(ref);
+        -- The accounts this copy holds mail of, so a copy kept after its account was disconnected still has a name.
+        CREATE TABLE IF NOT EXISTS accounts (
+            account TEXT PRIMARY KEY, address TEXT NOT NULL, gmail INTEGER NOT NULL DEFAULT 0
+        );
+        -- The last change to each conversation, numbered, so the apps can ask what changed since they last looked.
+        CREATE TABLE IF NOT EXISTS changes (conversation INTEGER PRIMARY KEY, seq INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS ix_changes_seq ON changes(seq);
+        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+        INSERT OR IGNORE INTO meta(key, value) VALUES ('changes', 0);
+        -- What has been downloaded from each Gmail account today, and when copying may carry on.
+        CREATE TABLE IF NOT EXISTS allowance (
+            account TEXT PRIMARY KEY, day TEXT NOT NULL, bytes INTEGER NOT NULL, paused_until TEXT
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
+            sender, recipients, subject, body, attachments, tokenize = 'unicode61 remove_diacritics 2'
+        );
+        """;
+
+    /// <summary>
+    /// Brings an index made by an earlier version up to this one in place, rather than throwing it away: rebuilding
+    /// means reading every kept message again, and losing flags and labels until the server is read again. An index of
+    /// layout 1 gains its conversations from In-Reply-To (References come as each message is next read) and its times
+    /// to sort by.
+    /// </summary>
+    private void Upgrade()
+    {
+        using var transaction = Begin();
+        // Another connection may have upgraded it while this one waited to write.
+        var version = Scalar("PRAGMA user_version") ?? 0;
+        if (version >= Version) return;
+        if (version == 1)
+        {
+            Execute("ALTER TABLE messages ADD COLUMN received INTEGER NOT NULL DEFAULT 0");
+            Execute("ALTER TABLE messages ADD COLUMN conversation INTEGER");
+            Execute("ALTER TABLE messages ADD COLUMN cc TEXT");
+            Execute("DROP INDEX IF EXISTS ix_messages_waiting");
+        }
+        Execute("""
+            CREATE INDEX IF NOT EXISTS ix_messages_newest ON messages(account, downloaded, received);
+            CREATE INDEX IF NOT EXISTS ix_messages_conversation ON messages(conversation, received);
+            CREATE INDEX IF NOT EXISTS ix_messages_thread ON messages(account, gmail_thread);
+            """);
+        if (version == 1)
+        {
+            var rows = new List<(long Id, string Account, string Received, string? MessageId, string? InReplyTo, long? Thread)>();
+            using (var command = Command("SELECT id, account, received_at, message_id, in_reply_to, gmail_thread FROM messages ORDER BY id"))
+            using (var reader = command.ExecuteReader())
+                while (reader.Read())
+                    rows.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                        reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetInt64(5)));
+            foreach (var row in rows)
+            {
+                var received = DateTimeOffset.TryParse(row.Received, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+                    ? at.ToUnixTimeMilliseconds()
+                    : 0;
+                Execute("UPDATE messages SET received = $received WHERE id = $id", ("$id", row.Id), ("$received", received));
+                if (row.Thread is null) AddRefs(row.Id, row.MessageId, [row.InReplyTo]);
+            }
+            foreach (var row in rows) Thread(row.Id, row.Account, row.MessageId, (ulong?)row.Thread);
+        }
+        // Last, so what the upgrade itself wrote isn't counted as changes.
+        Execute(Triggers);
+        Execute($"PRAGMA user_version = {Version}");
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Numbers every change to a conversation: a message added, removed, moved, marked, downloaded or deleted, or
+    /// joined to another conversation. Writes that leave things as they were aren't changes.
+    /// </summary>
+    private static readonly string Triggers = $"""
+        CREATE TRIGGER IF NOT EXISTS messages_added AFTER INSERT ON messages
+        BEGIN {Touch("NEW.conversation")} END;
+        CREATE TRIGGER IF NOT EXISTS messages_changed AFTER UPDATE OF conversation, flags, keywords, downloaded, deleted_at ON messages
+        WHEN NEW.conversation IS NOT OLD.conversation OR NEW.flags IS NOT OLD.flags OR NEW.keywords IS NOT OLD.keywords
+          OR NEW.downloaded IS NOT OLD.downloaded OR NEW.deleted_at IS NOT OLD.deleted_at
+        BEGIN
+            {Touch("NEW.conversation")}
+            {Touch("CASE WHEN OLD.conversation IS NOT NEW.conversation THEN OLD.conversation END")}
+        END;
+        CREATE TRIGGER IF NOT EXISTS messages_removed AFTER DELETE ON messages
+        BEGIN {Touch("OLD.conversation")} END;
+        CREATE TRIGGER IF NOT EXISTS locations_added AFTER INSERT ON locations
+        BEGIN {Touch("(SELECT conversation FROM messages WHERE id = NEW.message)")} END;
+        CREATE TRIGGER IF NOT EXISTS locations_moved AFTER UPDATE OF message ON locations WHEN NEW.message IS NOT OLD.message
+        BEGIN
+            {Touch("(SELECT conversation FROM messages WHERE id = NEW.message)")}
+            {Touch("(SELECT conversation FROM messages WHERE id = OLD.message)")}
+        END;
+        CREATE TRIGGER IF NOT EXISTS locations_removed AFTER DELETE ON locations
+        BEGIN {Touch("(SELECT conversation FROM messages WHERE id = OLD.message)")} END;
+        CREATE TRIGGER IF NOT EXISTS labels_added AFTER INSERT ON labels
+        BEGIN {Touch("(SELECT conversation FROM messages WHERE id = NEW.message)")} END;
+        CREATE TRIGGER IF NOT EXISTS labels_removed AFTER DELETE ON labels
+        BEGIN {Touch("(SELECT conversation FROM messages WHERE id = OLD.message)")} END;
+        """;
+
+    /// <summary>
+    /// Marks a conversation changed, with the next number. Nothing, for no conversation: a message isn't in one until
+    /// it's threaded, and a place or label removed with its message has none left to look up.
+    /// </summary>
+    private static string Touch(string conversation) => $"""
+        UPDATE meta SET value = value + 1 WHERE key = 'changes' AND {conversation} IS NOT NULL;
+        INSERT INTO changes(conversation, seq) SELECT {conversation}, value FROM meta WHERE key = 'changes' AND {conversation} IS NOT NULL
+        ON CONFLICT(conversation) DO UPDATE SET seq = excluded.seq;
+        """;
 
     public void Dispose() => _connection.Dispose();
 
@@ -307,24 +436,35 @@ internal sealed class MailIndex : IDisposable
         return files;
     }
 
-    /// <summary>A message read back from its file: whole, searchable, and nowhere on the server until the copy finds it.</summary>
-    public bool Restore(string account, string file, MessageDetails details, string body, string attachments)
+    /// <summary>
+    /// A message read back from its file: whole, searchable, and nowhere on the server until the copy finds it. Put
+    /// with what it answers for now, Gmail's included, whose own conversations come when the copy reads them again.
+    /// All at once, so it's told of as changed only when it can be found.
+    /// </summary>
+    public bool Restore(string account, string file, MessageDetails details, string body, string attachments,
+        IReadOnlyList<string>? references = null)
     {
+        using var transaction = Begin();
         var id = Scalar("""
-            INSERT INTO messages(account, file, downloaded, message_id, in_reply_to, gmail_id, subject, sender, recipients,
-                sent_at, received_at, size, flags)
-            VALUES ($account, $file, 1, $mid, $reply, $gmail, $subject, $sender, $recipients, $sent, $received, $size, 0)
+            INSERT INTO messages(account, file, downloaded, message_id, in_reply_to, gmail_id, subject, sender, recipients, cc,
+                sent_at, received_at, received, size, flags)
+            VALUES ($account, $file, 1, $mid, $reply, $gmail, $subject, $sender, $recipients, $cc, $sent, $received_at, $received,
+                $size, 0)
             ON CONFLICT(account, file) DO NOTHING
             RETURNING id
             """,
             ("$account", account), ("$file", file), ("$mid", details.MessageId), ("$reply", details.InReplyTo),
             ("$gmail", (long?)details.GmailId), ("$subject", details.Subject), ("$sender", details.Sender),
-            ("$recipients", details.Recipients), ("$sent", details.SentAt?.ToString("O")),
-            ("$received", details.ReceivedAt.ToString("O")), ("$size", details.Size));
-        if (id is null) return false;
+            ("$recipients", details.Recipients), ("$cc", details.Cc), ("$sent", details.SentAt?.ToString("O")),
+            ("$received_at", details.ReceivedAt.ToString("O")), ("$received", details.ReceivedAt.ToUnixTimeMilliseconds()),
+            ("$size", details.Size));
+        if (id is not { } restored) return false;
+        AddRefs(restored, details.MessageId, [details.InReplyTo, .. references ?? []]);
+        Thread(restored, account, details.MessageId, null);
         Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, $body, $attachments)",
-            ("$id", id), ("$sender", details.Sender), ("$recipients", details.Recipients), ("$subject", details.Subject),
+            ("$id", id), ("$sender", details.Sender), ("$recipients", details.Everybody), ("$subject", details.Subject),
             ("$body", body), ("$attachments", attachments));
+        transaction.Commit();
         return true;
     }
 
@@ -367,33 +507,44 @@ internal sealed class MailIndex : IDisposable
             id = found;
             Execute("UPDATE messages SET flags = $flags, keywords = $keywords, left_from = NULL WHERE id = $id",
                 ("$id", id), ("$flags", (long)details.Flags), ("$keywords", details.Keywords));
+            // Read back from its file after the index was thrown away, it didn't know its Gmail conversation until now,
+            // and was put with what it answers. Gmail's own says otherwise where Gmail split them, as when a reply's
+            // subject changed, so it leaves that one rather than joining it to Gmail's.
+            if (details.GmailThread is { } thread
+                && Execute("UPDATE messages SET gmail_thread = $thread WHERE id = $id AND gmail_thread IS NULL",
+                    ("$id", id), ("$thread", (long)thread)) > 0)
+            {
+                Leave(id);
+                Thread(id, account, details.MessageId, thread);
+            }
         }
         else
         {
             id = Scalar("""
                 INSERT INTO messages(account, file, message_id, in_reply_to, gmail_id, gmail_thread, subject, sender,
-                    recipients, sent_at, received_at, size, flags, keywords)
-                VALUES ($account, $file, $mid, $reply, $gmail, $thread, $subject, $sender, $recipients, $sent, $received,
-                    $size, $flags, $keywords)
+                    recipients, cc, sent_at, received_at, received, size, flags, keywords)
+                VALUES ($account, $file, $mid, $reply, $gmail, $thread, $subject, $sender, $recipients, $cc, $sent, $received_at,
+                    $received, $size, $flags, $keywords)
                 RETURNING id
                 """,
                 ("$account", account), ("$file", file), ("$mid", details.MessageId), ("$reply", details.InReplyTo),
                 ("$gmail", (long?)details.GmailId), ("$thread", (long?)details.GmailThread), ("$subject", details.Subject),
-                ("$sender", details.Sender), ("$recipients", details.Recipients), ("$sent", details.SentAt?.ToString("O")),
-                ("$received", details.ReceivedAt.ToString("O")), ("$size", details.Size), ("$flags", (long)details.Flags),
-                ("$keywords", details.Keywords))!.Value;
+                ("$sender", details.Sender), ("$recipients", details.Recipients), ("$cc", details.Cc),
+                ("$sent", details.SentAt?.ToString("O")),
+                ("$received_at", details.ReceivedAt.ToString("O")), ("$received", details.ReceivedAt.ToUnixTimeMilliseconds()),
+                ("$size", details.Size), ("$flags", (long)details.Flags), ("$keywords", details.Keywords))!.Value;
             Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, '', '')",
-                ("$id", id), ("$sender", details.Sender), ("$recipients", details.Recipients), ("$subject", details.Subject));
+                ("$id", id), ("$sender", details.Sender), ("$recipients", details.Everybody), ("$subject", details.Subject));
+            if (details.GmailThread is null) AddRefs(id, details.MessageId, [details.InReplyTo]);
+            Thread(id, account, details.MessageId, details.GmailThread);
         }
 
-        Execute("INSERT OR REPLACE INTO locations(account, folder, uid, message) VALUES ($account, $folder, $uid, $id)",
-            ("$account", account), ("$folder", folder), ("$uid", (long)details.Uid), ("$id", id));
-        if (details.Labels is { } labels)
-        {
-            Execute("DELETE FROM labels WHERE message = $id", ("$id", id));
-            foreach (var label in labels.Distinct())
-                Execute("INSERT INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", label));
-        }
+        // Read again at the same place, nothing changes: only a place that's new, or that holds another message now.
+        Execute("""
+            INSERT INTO locations(account, folder, uid, message) VALUES ($account, $folder, $uid, $id)
+            ON CONFLICT(account, folder, uid) DO UPDATE SET message = excluded.message WHERE locations.message IS NOT excluded.message
+            """, ("$account", account), ("$folder", folder), ("$uid", (long)details.Uid), ("$id", id));
+        if (details.Labels is { } labels) SetLabels(id, labels);
         return id;
     }
 
@@ -411,7 +562,7 @@ internal sealed class MailIndex : IDisposable
             WHERE m.account = $account AND m.downloaded = 0 AND m.deleted_at IS NULL
               AND l.folder IN ({string.Join(", ", from.Select((_, index) => $"$f{index}"))})
             GROUP BY m.id
-            ORDER BY m.received_at DESC, m.id DESC
+            ORDER BY m.received DESC, m.id DESC
             LIMIT $count
             """, [("$account", account), ("$count", count + passedOver.Count), .. from.Select((name, index) => ($"$f{index}", (object?)name))]);
         using var reader = command.ExecuteReader();
@@ -425,15 +576,35 @@ internal sealed class MailIndex : IDisposable
         return waiting;
     }
 
-    /// <summary>The message's body is in its file now: what it says joins the search, and its size is known if it wasn't.</summary>
-    public void Downloaded(long id, string body, string attachments, long length)
+    /// <summary>
+    /// The message's body is in its file now: what it says joins the search, its size is known if it wasn't, and the
+    /// messages its References name join its conversation, which In-Reply-To alone may not have done. All at once, so
+    /// the change is told of only when what it says can be found: an app that read the change in between would
+    /// never hear of it again.
+    /// </summary>
+    public void Downloaded(long id, string body, string attachments, long length, IReadOnlyList<string>? references = null)
     {
+        using var transaction = Begin();
+        if (references is { Count: > 0 })
+        {
+            using var command = Command("SELECT account, message_id, gmail_thread FROM messages WHERE id = $id", ("$id", id));
+            using var reader = command.ExecuteReader();
+            if (reader.Read() && reader.IsDBNull(2))
+            {
+                var (account, messageId) = (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+                reader.Close();
+                if (AddRefs(id, messageId, references)) Thread(id, account, messageId, null);
+            }
+        }
         Execute("UPDATE messages SET downloaded = 1, size = CASE WHEN size > 0 THEN size ELSE $length END WHERE id = $id",
             ("$id", id), ("$length", length));
         Execute("""
             INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments)
-            SELECT id, sender, recipients, subject, $body, $attachments FROM messages WHERE id = $id
+            SELECT id, sender, CASE WHEN cc IS NULL THEN recipients WHEN recipients IS NULL THEN cc ELSE recipients || ', ' || cc END,
+                subject, $body, $attachments
+            FROM messages WHERE id = $id
             """, ("$id", id), ("$body", body), ("$attachments", attachments));
+        transaction.Commit();
     }
 
     /// <summary>How many of the account's messages the copy knows of, how many it has whole, and how many are in its Trash.</summary>
@@ -471,11 +642,98 @@ internal sealed class MailIndex : IDisposable
         if (id is null) return;
         Execute("UPDATE messages SET flags = $flags, keywords = $keywords WHERE id = $id",
             ("$id", id), ("$flags", (long)flags), ("$keywords", keywords));
-        if (labels is null) return;
-        Execute("DELETE FROM labels WHERE message = $id", ("$id", id));
-        foreach (var label in labels.Distinct())
-            Execute("INSERT INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", label));
+        if (labels is not null) SetLabels(id.Value, labels);
     }
+
+    /// <summary>A message's labels as Gmail says they are now, written only if they're different.</summary>
+    private void SetLabels(long id, IReadOnlyList<string> labels)
+    {
+        var wanted = labels.ToHashSet(StringComparer.Ordinal);
+        var have = Labels(id).ToHashSet(StringComparer.Ordinal);
+        foreach (var gone in have.Where(label => !wanted.Contains(label)))
+            Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", gone));
+        foreach (var added in wanted.Where(label => !have.Contains(label)))
+            Execute("INSERT INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", added));
+    }
+
+    /// <summary>
+    /// Keeps the Message-IDs a message answers, from its In-Reply-To and References, without its own or the angle
+    /// brackets around them. True when there was one it didn't have.
+    /// </summary>
+    private bool AddRefs(long id, string? messageId, IEnumerable<string?> references)
+    {
+        var own = MessageIdOf(messageId);
+        var added = false;
+        // A long References header names the conversation's first messages and its latest; any of them is enough.
+        foreach (var reference in references.Select(MessageIdOf).OfType<string>().Where(reference => reference != own).Distinct().Take(100))
+            added |= Execute("INSERT OR IGNORE INTO refs(message, ref) VALUES ($id, $ref)", ("$id", id), ("$ref", reference)) > 0;
+        return added;
+    }
+
+    private static string? MessageIdOf(string? value) =>
+        value?.Trim().TrimStart('<').TrimEnd('>').Trim() is { Length: > 0 } id ? id : null;
+
+    /// <summary>
+    /// Takes a message out of its conversation, to be put in another. A conversation numbered by this message takes
+    /// the number of the oldest of the others, so no number names two conversations.
+    /// </summary>
+    private void Leave(long id)
+    {
+        var was = Scalar("SELECT conversation FROM messages WHERE id = $id", ("$id", id));
+        if (was is null) return;
+        Execute("UPDATE messages SET conversation = NULL WHERE id = $id", ("$id", id));
+        if (was == id && Scalar("SELECT MIN(id) FROM messages WHERE conversation = $was", ("$was", was)) is { } rest)
+            Execute("UPDATE messages SET conversation = $rest WHERE conversation = $was", ("$was", was), ("$rest", rest));
+    }
+
+    /// <summary>
+    /// Puts a message in its conversation. On Gmail that's Gmail's own: every message with the same X-GM-THRID.
+    /// Elsewhere it's every message this one answers, and every one that answers it, whichever came first; where that
+    /// joins two conversations they become one, under the older one's number. Two messages with the same subject and
+    /// nothing else in common stay apart, as they may be about different things.
+    /// </summary>
+    private void Thread(long id, string account, string? messageId, ulong? gmailThread)
+    {
+        var joined = new SortedSet<long>();
+        void Collect(string sql, params (string Name, object? Value)[] parameters)
+        {
+            using var command = Command(sql, parameters);
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) joined.Add(reader.GetInt64(0));
+        }
+
+        Collect("SELECT conversation FROM messages WHERE id = $id AND conversation IS NOT NULL", ("$id", id));
+        if (gmailThread is { } thread)
+            Collect("""
+                SELECT DISTINCT conversation FROM messages
+                WHERE account = $account AND gmail_thread = $thread AND conversation IS NOT NULL
+                """, ("$account", account), ("$thread", (long)thread));
+        else
+        {
+            Collect("""
+                SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.account = $account AND m.message_id = r.ref
+                WHERE r.message = $id AND m.conversation IS NOT NULL AND m.gmail_thread IS NULL
+                """, ("$account", account), ("$id", id));
+            if (MessageIdOf(messageId) is { } own)
+                Collect("""
+                    SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.id = r.message
+                    WHERE r.ref = $mid AND m.account = $account AND m.conversation IS NOT NULL AND m.gmail_thread IS NULL
+                    """, ("$account", account), ("$mid", own));
+        }
+
+        var target = joined.Count == 0 ? id : joined.Min;
+        Execute("UPDATE messages SET conversation = $target WHERE id = $id AND conversation IS NOT $target", ("$id", id), ("$target", target));
+        foreach (var other in joined.Where(conversation => conversation != target))
+            Execute("UPDATE messages SET conversation = $target WHERE conversation = $other", ("$other", other), ("$target", target));
+    }
+
+    /// <summary>Which address an account's mail is for, and whether it's Gmail, kept for when the account itself is gone.</summary>
+    public void SetAccount(string account, string address, bool gmail) =>
+        Execute("""
+            INSERT INTO accounts(account, address, gmail) VALUES ($account, $address, $gmail)
+            ON CONFLICT(account) DO UPDATE SET address = excluded.address, gmail = excluded.gmail
+            WHERE accounts.address IS NOT excluded.address OR accounts.gmail IS NOT excluded.gmail
+            """, ("$account", account), ("$address", address), ("$gmail", gmail ? 1 : 0));
 
     /// <summary>
     /// The server no longer has these UIDs in this folder. Their messages remember what the folder was for: one that's
@@ -656,6 +914,7 @@ internal sealed class MailIndex : IDisposable
         Execute("DELETE FROM locations WHERE account = $account", ("$account", account));
         Execute("DELETE FROM folders WHERE account = $account", ("$account", account));
         Execute("DELETE FROM allowance WHERE account = $account", ("$account", account));
+        Execute("DELETE FROM accounts WHERE account = $account", ("$account", account));
         transaction.Commit();
     }
 

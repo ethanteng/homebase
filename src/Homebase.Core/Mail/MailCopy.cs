@@ -80,6 +80,8 @@ internal sealed class MailCopy : IAsyncDisposable
     /// <summary>How much room is left where the copy is kept: the host's allotment, as uploads and imports ask.</summary>
     private readonly Func<string, StorageReport?> _space;
     private readonly ILogger _logger;
+    /// <summary>Told after anything is written to the index, so somebody waiting on what changed hears at once.</summary>
+    private readonly Action _changed;
     private readonly CancellationTokenSource _stop = new();
     private readonly List<string> _alerts = [];
     private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -99,9 +101,10 @@ internal sealed class MailCopy : IAsyncDisposable
     private bool _rebuilt;
 
     public MailCopy(MailAccount account, MailAccountStore accounts, Func<MailStore> store, MailOptions options, ILogger logger,
-        Func<string, StorageReport?>? space = null)
+        Func<string, StorageReport?>? space = null, Action? changed = null)
     {
         _space = space ?? Storage.For;
+        _changed = changed ?? (() => { });
         _account = account;
         _accounts = accounts;
         _store = store;
@@ -217,13 +220,17 @@ internal sealed class MailCopy : IAsyncDisposable
         var imap = await ConnectedAsync(stop);
         var gmail = imap.Capabilities.Contains("X-GM-EXT-1");
         using var index = store.OpenIndex();
+        index.SetAccount(_account.Id, _account.Address, gmail);
 
         var folders = await FoldersAsync(imap, gmail, stop);
         index.SetFolders(_account.Id, folders.Select(folder => (folder.Folder.FullName, folder.Role)).ToList());
 
         Status.State = MailCopyState.Reading;
         foreach (var followed in folders.Where(folder => folder.Copied))
+        {
             await ReadAsync(index, imap, followed, gmail, stop);
+            _changed();
+        }
         // Trash last, so a message moved there during this pass is already known from where it was.
         foreach (var followed in folders.Where(folder => !folder.Copied))
             await ReadAsync(index, imap, followed, gmail, stop);
@@ -235,6 +242,7 @@ internal sealed class MailCopy : IAsyncDisposable
         // What's deleted at the provider goes into Uncloud's Trash; what's been there 30 days goes for good.
         index.Settle(_account.Id, Now, file => DeleteFile(store, file));
         index.Expire(_account.Id, Now - _options.KeepDeleted, file => DeleteFile(store, file));
+        _changed();
 
         Status.State = MailCopyState.Downloading;
         var more = await DownloadAsync(store, index, imap, folders.Where(folder => folder.Copied).Select(folder => folder.Folder).ToList(),
@@ -484,13 +492,14 @@ internal sealed class MailCopy : IAsyncDisposable
             summary.GMailThreadId,
             envelope?.Subject,
             Join(envelope?.From),
-            Join(envelope?.To, envelope?.Cc),
+            Join(envelope?.To),
             envelope?.Date,
             summary.InternalDate ?? envelope?.Date ?? Now,
             (long)(summary.Size ?? 0),
             summary.Flags ?? MessageFlags.None,
             summary.Keywords is { Count: > 0 } keywords ? string.Join(' ', keywords) : null,
-            summary.GMailLabels?.ToList());
+            summary.GMailLabels?.ToList(),
+            Join(envelope?.Cc));
     }
 
     private static string? Join(params MimeKit.InternetAddressList?[] lists)
@@ -564,6 +573,7 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 var folder = folders.First(candidate => candidate.FullName == group.Key);
                 var given = await FetchAsync(store, index, folder, group.ToList(), gmail, stop);
+                _changed();
                 if (given is null) return false;
                 passedOver.UnionWith(group.Where(message => !given.Contains(message.Id)).Select(message => message.Id));
             }
@@ -589,8 +599,8 @@ internal sealed class MailCopy : IAsyncDisposable
             var path = store.FileOf(_account.Id, message.File);
             if (File.Exists(path))
             {
-                var (body, attachments) = await MailText.ReadAsync(path, stop);
-                index.Downloaded(message.Id, body, attachments, new FileInfo(path).Length);
+                var read = await MailText.ReadAsync(path, stop);
+                index.Downloaded(message.Id, read.Body, read.Attachments, new FileInfo(path).Length, read.References);
                 given.Add(message.Id);
             }
             else
@@ -621,8 +631,8 @@ internal sealed class MailCopy : IAsyncDisposable
                         length = file.Length;
                     }
                     File.Move(partial, path, overwrite: true);
-                    var (body, attachments) = await MailText.ReadAsync(path, cancellation);
-                    index.Downloaded(message.Id, body, attachments, length);
+                    var read = await MailText.ReadAsync(path, cancellation);
+                    index.Downloaded(message.Id, read.Body, read.Attachments, length, read.References);
                     given.Add(message.Id);
                     if (gmail) index.Spent(_account.Id, Today, length);
                 }, stop);
