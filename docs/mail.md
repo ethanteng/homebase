@@ -211,7 +211,10 @@ whichever is less), newest first across every folder, so this week's mail is rea
 Every 2 minutes, or when told to look, a pass goes back to reading details before downloading more.
 A Gmail account counts what it downloads each day and stops at 1.5 GB until the next day (UTC), and
 if Gmail answers that the allowance is used up it stops for 24 hours; either way, new mail's details
-are still read, and the account says why and until when. Gmail is recognised by its extensions, not
+are still read, and the account says why and until when. Copying also stops short of filling the drive,
+at the room the host's allotment leaves, as uploads and imports do, and carries on by itself when
+there's room again. An account stopped for either reason is `paused`, not `current`. A message whose
+size the server doesn't give is taken as the most a request holds, so it can't slip past the allowance. Gmail is recognised by its extensions, not
 by its address. Messages are matched across folders by Gmail's own id, or elsewhere by Message-ID,
 so a message in two folders is copied once. Disconnecting stops the copy and keeps it unless asked
 to delete it (`DELETE /api/mail/accounts/{id}?keep=false`); turning a person off stops their copies,

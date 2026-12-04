@@ -16,6 +16,11 @@ public enum MailCopyState
     Downloading,
     /// <summary>Caught up: everything known is copied, and it's waiting for more.</summary>
     Current,
+    /// <summary>
+    /// Read through, but copying messages has stopped for now, said in <see cref="MailCopyStatus.Problem"/>: Gmail's
+    /// daily allowance is used up, or there isn't room on the drive. New mail's details are still read.
+    /// </summary>
+    Paused,
     /// <summary>Something went wrong, said in <see cref="MailCopyStatus.Problem"/>; it will try again.</summary>
     Failed,
     Stopped,
@@ -49,10 +54,10 @@ public sealed class MailCopyStatus
         Interlocked.Increment(ref _failures);
     }
 
-    internal void Passed(DateTimeOffset at)
+    internal void Passed(DateTimeOffset at, bool paused)
     {
         CheckedAt = at;
-        State = MailCopyState.Current;
+        State = paused ? MailCopyState.Paused : MailCopyState.Current;
         Interlocked.Increment(ref _passes);
     }
 }
@@ -72,16 +77,22 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly MailAccountStore _accounts;
     private readonly Func<MailStore> _store;
     private readonly MailOptions _options;
+    /// <summary>How much room is left where the copy is kept: the host's allotment, as uploads and imports ask.</summary>
+    private readonly Func<string, StorageReport?> _space;
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _stop = new();
     private readonly List<string> _alerts = [];
     private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ImapClient? _imap;
     private Task? _running;
+    /// <summary>Why this look stopped copying messages, if it did: Gmail's allowance, or no room on the drive.</summary>
+    private string? _note;
     private bool _rebuilt;
 
-    public MailCopy(MailAccount account, MailAccountStore accounts, Func<MailStore> store, MailOptions options, ILogger logger)
+    public MailCopy(MailAccount account, MailAccountStore accounts, Func<MailStore> store, MailOptions options, ILogger logger,
+        Func<string, StorageReport?>? space = null)
     {
+        _space = space ?? Storage.For;
         _account = account;
         _accounts = accounts;
         _store = store;
@@ -118,10 +129,11 @@ internal sealed class MailCopy : IAsyncDisposable
         {
             try
             {
+                _note = null;
                 var more = await PassAsync(stop);
-                // A pause for Gmail's allowance is said until it's over; anything else that was wrong has passed.
-                if (Status.PausedUntil is null) Status.Problem = null;
-                Status.Passed(Now);
+                // What the look had to say: why copying is paused, if it is. Anything that was wrong before has passed.
+                Status.Problem = _note;
+                Status.Passed(Now, paused: _note is not null);
                 retry = _options.RetryAfter;
                 if (more)
                 {
@@ -369,20 +381,34 @@ internal sealed class MailCopy : IAsyncDisposable
             var waiting = index.Waiting(_account.Id, _options.BatchMessages, names, passedOver);
             if (waiting.Count == 0) return false;
 
-            // Several to a request, but not more than a batch's bytes, nor past what's left of the day's allowance.
+            // Several to a request, but not more than a batch's bytes, nor past what's left of the day's allowance, nor
+            // past the room left on the drive. A size the server didn't give is taken as the most a batch holds, alone.
+            var free = _space(store.Root)?.FreeBytes;
+            var room = Storage.Room(free) ?? long.MaxValue;
             var batch = new List<WaitingMessage>();
             long bytes = 0;
+            var full = false;
             foreach (var message in waiting)
             {
-                if (batch.Count > 0 && bytes + message.Size > _options.BatchBytes) break;
-                if (bytes + message.Size > allowance) break;
+                var size = message.Size > 0 ? message.Size : _options.BatchBytes;
+                if (batch.Count > 0 && (message.Size <= 0 || bytes + size > _options.BatchBytes)) break;
+                if (bytes + size > allowance) break;
+                if (bytes + size > room)
+                {
+                    full = true;
+                    break;
+                }
                 batch.Add(message);
-                bytes += message.Size;
+                bytes += size;
+                if (message.Size <= 0) break;
             }
             if (batch.Count == 0)
             {
-                Pause(Tomorrow, "Uncloud has downloaded as much from this Gmail account today as it keeps to, so your phone and " +
-                                "other mail apps aren't cut off");
+                if (full)
+                    NoRoom(waiting[0].Size > 0 ? waiting[0].Size : _options.BatchBytes, free);
+                else
+                    Pause(Tomorrow, "Uncloud has downloaded as much from this Gmail account today as it keeps to, so your phone and " +
+                                    "other mail apps aren't cut off");
                 return false;
             }
 
@@ -416,7 +442,7 @@ internal sealed class MailCopy : IAsyncDisposable
             if (File.Exists(path))
             {
                 var (body, attachments) = await MailText.ReadAsync(path, stop);
-                index.Downloaded(message.Id, body, attachments);
+                index.Downloaded(message.Id, body, attachments, new FileInfo(path).Length);
                 given.Add(message.Id);
             }
             else
@@ -448,7 +474,7 @@ internal sealed class MailCopy : IAsyncDisposable
                     }
                     File.Move(partial, path, overwrite: true);
                     var (body, attachments) = await MailText.ReadAsync(path, cancellation);
-                    index.Downloaded(message.Id, body, attachments);
+                    index.Downloaded(message.Id, body, attachments, length);
                     given.Add(message.Id);
                     if (gmail) index.Spent(_account.Id, Today, length);
                 }, stop);
@@ -475,8 +501,16 @@ internal sealed class MailCopy : IAsyncDisposable
     private void Pause(DateTimeOffset until, string why)
     {
         Status.PausedUntil = until;
-        Status.Problem = $"{why}. Copying messages carries on after {until:yyyy-MM-dd HH:mm} UTC; new mail's details are still read.";
+        Status.Problem = _note =
+            $"{why}. Copying messages carries on after {until:yyyy-MM-dd HH:mm} UTC; new mail's details are still read.";
     }
+
+    /// <summary>Copying stops short of filling the drive, as uploads and imports do, and carries on when there's room.</summary>
+    private void NoRoom(long needed, long? free) =>
+        Status.Problem = _note =
+            $"There isn't room on your Uncloud drive for more of {_account.Address}'s mail: the next is {Storage.Describe(needed)}" +
+            (free is { } bytes ? $" and {Storage.Describe(bytes)} is free" : "") +
+            ". Make some room, and copying carries on by itself; new mail's details are still read.";
 
     private string Today => Now.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private DateTimeOffset Tomorrow => new(Now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);

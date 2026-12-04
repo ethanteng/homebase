@@ -19,7 +19,9 @@ public sealed record MailProgress(
 /// each into its owner's own folder. Accounts are copied side by side, so two people's Gmail each get their own daily
 /// allowance and their own turn.
 /// </summary>
-public sealed class MailEngine(MailAccountStore accounts, HostService host, MailOptions options, ILoggerFactory loggers)
+/// <param name="allotment">How much of the drive Uncloud may fill, which mail keeps within as uploads and imports do.</param>
+public sealed class MailEngine(MailAccountStore accounts, HostService host, MailOptions options, ILoggerFactory loggers,
+    StorageAllotment? allotment = null)
     : IAsyncDisposable
 {
     private readonly Dictionary<string, MailCopy> _copies = new(StringComparer.Ordinal);
@@ -93,7 +95,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             if (_disposed || _copies.ContainsKey(account.Id)) return;
             var copy = new MailCopy(account, accounts, () => StoreFor(account.UserId), options,
-                loggers.CreateLogger<MailCopy>());
+                loggers.CreateLogger<MailCopy>(), options.Space ?? (allotment is null ? Storage.For : allotment.Space));
             _copies[account.Id] = copy;
             copy.Start();
         }
