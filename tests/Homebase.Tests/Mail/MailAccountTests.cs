@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Homebase.Core;
@@ -172,6 +173,37 @@ public sealed class MailAccountTests : IAsyncDisposable
             (await client.PostAsJsonAsync("/api/mail/accounts", Connection(host: "localhost."))).EnsureSuccessStatusCode();
         }
         Assert.Equal(1, _server.ImapSignIns);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task A_server_that_accepts_and_then_says_nothing_is_given_up_on()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var accepted = listener.AcceptTcpClientAsync();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        // A pin lets the connection reach this computer; the stall is the handshake, after TCP has succeeded.
+        var options = new MailOptions { Timeout = TimeSpan.FromMilliseconds(500), PinnedCertificates = [new string('A', 64)] };
+        var server = new MailServer("127.0.0.1", port, MailSecurity.Tls);
+        var started = DateTime.UtcNow;
+        try
+        {
+            var error = await Assert.ThrowsAsync<LibraryException>(() => MailSignIn.CheckAsync(
+                MailProviders.Find(MailProviders.Custom)!, server, server, "a@b.test", "secret", options, CancellationToken.None));
+            var elapsed = DateTime.UtcNow - started;
+            Assert.InRange(elapsed, TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(8));
+            Assert.NotEqual("mail_servers", error.Code);
+            Assert.Contains("didn't answer in time", error.Message);
+        }
+        finally
+        {
+            listener.Stop();
+            try
+            {
+                using var client = await accepted.WaitAsync(TimeSpan.FromSeconds(1));
+            }
+            catch (Exception) { /* The accept ends when the listener does. */ }
+        }
     }
 
     [Fact]
