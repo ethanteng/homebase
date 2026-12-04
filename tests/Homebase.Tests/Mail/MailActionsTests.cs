@@ -250,7 +250,7 @@ public sealed class MailActionsTests : IAsyncDisposable
         app.Services.GetRequiredService<MailEngine>().Start(account);
 
         await Until(() => _server.Uids("Trash").Count == 1 && _server.Uids("Archive").Count == 0 && _server.Uids("INBOX").Count == 1,
-            $"Inbox {_server.Uids("INBOX").Count}, Archive {_server.Uids("Archive").Count}, Trash {_server.Uids("Trash").Count}.");
+            "They weren't done where the action before left the message.");
         await LookAsync(app, id);
         Assert.Equal([first], await ConversationsAsync(client, "trash"));
         Assert.Single(await ConversationsAsync(client, "inbox"));
@@ -348,6 +348,26 @@ public sealed class MailActionsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Deleting_forever_straight_after_deleting_finds_it_in_the_providers_Trash()
+    {
+        // The server doesn't say where it moved it, and the copy hasn't read Trash since: only its Message-ID finds it.
+        _server.AddFolder("Trash", "\\Trash");
+        _server.OmitCopyUid = true;
+        _server.Deliver("INBOX", TestMailServer.Message("Regretted", Monday, messageId: "regretted@elsewhere.test"));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        var account = await HoldAsync(app, id);
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Forget, conversation)).EnsureSuccessStatusCode();
+        app.Services.GetRequiredService<MailEngine>().Start(account);
+
+        await Until(() => _server.Uids("INBOX").Count == 0 && _server.Uids("Trash").Count == 0,
+            "It wasn't deleted forever at the provider.");
+    }
+
+    [Fact]
     public async Task Deleting_forever_is_refused_whole_before_any_file_goes()
     {
         _server.AddFolder("Trash", "\\Trash");
@@ -378,18 +398,21 @@ public sealed class MailActionsTests : IAsyncDisposable
         await using var app = CreateApp();
         var (client, id, _) = await ConnectAsync(app);
         var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
-        // Held so the refusal can't undo the delete before the copy has been seen to show it.
-        var account = await HoldAsync(app, id);
         _server.RefuseChanges = true;
+        var engine = app.Services.GetRequiredService<MailEngine>();
 
+        // Shown done while the copy hasn't tried yet; a copy that's running could try, be refused and undo it first.
+        var account = await HoldAsync(app, id);
         (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
         Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
-        app.Services.GetRequiredService<MailEngine>().Start(account);
+        engine.Start(account);
         await Until(async () => (await ConversationsAsync(client, "inbox")).Length == 1 && (await ConversationsAsync(client, "trash")).Length == 0,
             "The refused delete wasn't undone.");
 
+        account = await HoldAsync(app, id);
         (await ActAsync(client, MailActionKinds.Read, conversation)).EnsureSuccessStatusCode();
         Assert.False((await MessageAsync(client, conversation)).GetProperty("unread").GetBoolean());
+        engine.Start(account);
         await Until(async () => (await MessageAsync(client, conversation)).GetProperty("unread").GetBoolean(), "The refused read wasn't undone.");
         Assert.Single(_server.Uids("INBOX"));
     }

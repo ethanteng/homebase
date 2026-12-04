@@ -165,6 +165,9 @@ internal sealed partial class MailIndex
                 Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", target));
                 break;
             case MailActionKinds.Forget:
+                // Kept with the action, as the row it's read from goes now: the provider's Trash is searched for it, since
+                // a message deleted moments ago may be there before the copy has read where.
+                target = MessageIdOf(id);
                 delete(account, file);
                 Execute("DELETE FROM search WHERE rowid = $id", ("$id", id));
                 Execute("DELETE FROM messages WHERE id = $id", ("$id", id));
