@@ -36,6 +36,12 @@ public sealed class MailOptions
     /// <summary>How often each account is asked what's changed, whether or not IDLE has said.</summary>
     public TimeSpan AskEvery { get; init; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>
+    /// How often each folder's UIDs are compared with the copy's, to learn what was deleted: Gmail and Zoho have no
+    /// QRESYNC to say. It's also done whenever a folder holds a different number of messages than the copy knows of.
+    /// </summary>
+    public TimeSpan CompareEvery { get; init; } = TimeSpan.FromMinutes(30);
+
     /// <summary>How long after something goes wrong an account is tried again, at first.</summary>
     public TimeSpan RetryAfter { get; init; } = TimeSpan.FromSeconds(30);
 

@@ -95,13 +95,14 @@ public sealed class MailCopyTests : IAsyncDisposable
     private List<(string Folder, uint[] Uids)> BodyFetches()
     {
         var fetches = new List<(string, uint[])>();
-        var folder = "";
-        foreach (var command in _server.Commands)
+        // Which folder each connection has open: IDLE watchers open folders of their own beside the copy's.
+        var open = new Dictionary<int, string>();
+        foreach (var (session, command) in _server.SessionCommands)
         {
             var parts = command.Split(' ', 3);
-            if (parts[0] is "EXAMINE" or "SELECT") folder = parts[1].Trim('"');
+            if (parts[0] is "EXAMINE" or "SELECT") open[session] = parts[1].Trim('"');
             if (command.StartsWith("UID FETCH ", StringComparison.Ordinal) && command.Contains("BODY.PEEK[]", StringComparison.Ordinal))
-                fetches.Add((folder, Uids(command.Split(' ')[2])));
+                fetches.Add((open.GetValueOrDefault(session, ""), Uids(command.Split(' ')[2])));
         }
         return fetches;
     }
@@ -140,16 +141,21 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Empty(Directory.GetFiles(messages, "*.part"));
 
         // Every folder's details before any message whole; then several to a request, newest first across folders.
-        var commands = _server.Commands.ToList();
-        var lastDetails = commands.FindLastIndex(command => command.StartsWith("UID FETCH", StringComparison.Ordinal) && !command.Contains("BODY.PEEK[]"));
-        var firstBody = commands.FindIndex(command => command.Contains("BODY.PEEK[]", StringComparison.Ordinal));
-        Assert.True(lastDetails < firstBody);
+        var commands = _server.SessionCommands.ToList();
+        var firstBody = commands.FindIndex(entry => entry.Command.Contains("BODY.PEEK[]", StringComparison.Ordinal));
+        var detailed = new HashSet<string>();
+        var examined = new Dictionary<int, string>();
+        foreach (var (session, command) in commands.Take(firstBody))
+        {
+            if (command.StartsWith("EXAMINE ", StringComparison.Ordinal)) examined[session] = command.Split(' ')[1];
+            else if (command.StartsWith("UID FETCH", StringComparison.Ordinal)) detailed.Add(examined[session]);
+        }
+        Assert.Equal(["INBOX", "Sent", "Trash", "Work"], detailed.Order().ToArray());
         Assert.Equal(
             [("Sent", [1u]), ("INBOX", [3u]), ("INBOX", [1u, 2u]), ("Work", [1u])],
             BodyFetches().Select(fetch => (fetch.Folder, fetch.Uids.Order().ToArray())).ToList(),
             new FetchComparer());
-        // Trash is followed but not copied.
-        Assert.DoesNotContain(commands, command => command.StartsWith("EXAMINE Trash", StringComparison.Ordinal));
+        // Trash is followed, to see what's deleted, but not copied.
         Assert.Equal(sent.UidValidity, Store(root).OpenIndex().Folder(id, "Sent")!.UidValidity);
 
         using (var index = Store(root).OpenIndex())
@@ -196,8 +202,8 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal(MailRoles.Sent, roles["Sent Items"]);
         Assert.Equal(MailRoles.Junk, roles["Junk E-mail"]);
         Assert.Equal(MailRoles.Trash, roles["Deleted Items"]);
-        Assert.Equal(1, index.Counts(id).Downloaded);
-        Assert.DoesNotContain(_server.Commands, command => command.StartsWith("EXAMINE \"Deleted Items\"", StringComparison.Ordinal));
+        Assert.Equal((1, 1), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+        Assert.DoesNotContain(BodyFetches(), fetch => fetch.Folder.StartsWith("\"Deleted", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -258,9 +264,15 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
 
         // Looking again today downloads nothing that doesn't fit what's left, though new mail's details are still read.
+        // Two looks, not one counted from the start: the IDLE watcher pokes as it connects, so a pass may already
+        // have finished before this message arrived.
         _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Arrived later", Monday.AddDays(1), body: new string('y', 4000)), gmailId: 300);
-        app.Services.GetRequiredService<MailEngine>().Poke(id);
-        await PassesAsync(app, id, 2);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var passes = engine.Status(id)!.Passes;
+        engine.Poke(id);
+        await PassesAsync(app, id, passes + 1);
+        engine.Poke(id);
+        await PassesAsync(app, id, passes + 2);
         Assert.Equal(2, BodyFetches().Count);
         var copy = (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single().GetProperty("copy");
         Assert.Equal("paused", copy.GetProperty("state").GetString());

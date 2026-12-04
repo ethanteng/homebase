@@ -276,6 +276,10 @@ internal sealed class MailIndex : IDisposable
         var keep = folders.Select(folder => folder.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var gone in Folders(account).Where(folder => !keep.Contains(folder.Name)))
         {
+            Execute("""
+                UPDATE messages SET left_from = $role
+                WHERE id IN (SELECT message FROM locations WHERE account = $account AND folder = $name)
+                """, ("$account", account), ("$name", gone.Name), ("$role", gone.Role ?? ""));
             Execute("DELETE FROM locations WHERE account = $account AND folder = $name", ("$account", account), ("$name", gone.Name));
             Execute("DELETE FROM folders WHERE account = $account AND name = $name", ("$account", account), ("$name", gone.Name));
         }
@@ -338,8 +342,9 @@ internal sealed class MailIndex : IDisposable
     /// <summary>
     /// Records a message's details at its place in a folder. The same message found again, in another folder or under
     /// a new UID, is the row already there: by Gmail's own id on Gmail, by its Message-ID elsewhere. Returns its id.
+    /// With <paramref name="linkOnly"/> (Trash), only a message already known is recorded, and 0 is returned otherwise.
     /// </summary>
-    public long Record(string account, string folder, uint uidValidity, MessageDetails details, bool newOnly = false)
+    public long Record(string account, string folder, uint uidValidity, MessageDetails details, bool linkOnly = false)
     {
         long? existing = null;
         if (details.GmailId is { } gmailId)
@@ -353,13 +358,14 @@ internal sealed class MailIndex : IDisposable
             : $"{Token(folder)}-{uidValidity}-{details.Uid}";
         // Seen before at this very place (the index was rebuilt, say, for a message with no Message-ID).
         existing ??= Scalar("SELECT id FROM messages WHERE account = $account AND file = $file", ("$account", account), ("$file", file));
-        if (existing is null && newOnly) return 0;
+        if (existing is null && linkOnly) return 0;
 
         long id;
         if (existing is { } found)
         {
+            // Wherever it was before, it's somewhere now, so where it last left from no longer says how it went.
             id = found;
-            Execute("UPDATE messages SET flags = $flags, keywords = $keywords WHERE id = $id",
+            Execute("UPDATE messages SET flags = $flags, keywords = $keywords, left_from = NULL WHERE id = $id",
                 ("$id", id), ("$flags", (long)details.Flags), ("$keywords", details.Keywords));
         }
         else
@@ -430,16 +436,162 @@ internal sealed class MailIndex : IDisposable
             """, ("$id", id), ("$body", body), ("$attachments", attachments));
     }
 
-    /// <summary>How many of the account's messages the copy knows of, and how many it has whole.</summary>
-    public (long Messages, long Downloaded, long Bytes) Counts(string account)
+    /// <summary>How many of the account's messages the copy knows of, how many it has whole, and how many are in its Trash.</summary>
+    public (long Messages, long Downloaded, long Bytes, long Deleted) Counts(string account)
     {
         using var command = Command("""
-            SELECT COUNT(*), COALESCE(SUM(downloaded), 0), COALESCE(SUM(CASE WHEN downloaded = 1 THEN size ELSE 0 END), 0)
-            FROM messages WHERE account = $account AND deleted_at IS NULL
+            SELECT COALESCE(SUM(deleted_at IS NULL), 0), COALESCE(SUM(downloaded AND deleted_at IS NULL), 0),
+                   COALESCE(SUM(CASE WHEN downloaded = 1 AND deleted_at IS NULL THEN size ELSE 0 END), 0),
+                   COALESCE(SUM(deleted_at IS NOT NULL), 0)
+            FROM messages WHERE account = $account
             """, ("$account", account));
         using var reader = command.ExecuteReader();
         reader.Read();
-        return (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
+        return (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3));
+    }
+
+    /// <summary>A message by its Message-ID: its file, whether it's whole, its flags, and when it went into Trash.</summary>
+    internal (long Id, string File, bool Downloaded, MessageFlags Flags, DateTimeOffset? DeletedAt)? Find(string account, string messageId)
+    {
+        using var command = Command("""
+            SELECT id, file, downloaded, flags, deleted_at FROM messages WHERE account = $account AND message_id = $mid
+            ORDER BY id LIMIT 1
+            """, ("$account", account), ("$mid", messageId));
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        return (reader.GetInt64(0), reader.GetString(1), reader.GetInt64(2) == 1, (MessageFlags)reader.GetInt64(3),
+            reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>A known message's flags, and Gmail's labels when they're given, as the server says they are now.</summary>
+    public void UpdateFlags(string account, string folder, uint uid, MessageFlags flags, string? keywords, IReadOnlyList<string>? labels)
+    {
+        var id = Scalar("SELECT message FROM locations WHERE account = $account AND folder = $folder AND uid = $uid",
+            ("$account", account), ("$folder", folder), ("$uid", (long)uid));
+        if (id is null) return;
+        Execute("UPDATE messages SET flags = $flags, keywords = $keywords WHERE id = $id",
+            ("$id", id), ("$flags", (long)flags), ("$keywords", keywords));
+        if (labels is null) return;
+        Execute("DELETE FROM labels WHERE message = $id", ("$id", id));
+        foreach (var label in labels.Distinct())
+            Execute("INSERT INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", label));
+    }
+
+    /// <summary>
+    /// The server no longer has these UIDs in this folder. Their messages remember what the folder was for: one that's
+    /// now nowhere, and was last in Junk, was cleared by the provider rather than deleted by anybody.
+    /// </summary>
+    public void RemovePlaces(string account, string folder, string? role, IEnumerable<uint> uids)
+    {
+        using var transaction = Begin();
+        foreach (var uid in uids)
+        {
+            Execute("""
+                UPDATE messages SET left_from = $role
+                WHERE id = (SELECT message FROM locations WHERE account = $account AND folder = $folder AND uid = $uid)
+                """, ("$account", account), ("$folder", folder), ("$uid", (long)uid), ("$role", role ?? ""));
+            Execute("DELETE FROM locations WHERE account = $account AND folder = $folder AND uid = $uid",
+                ("$account", account), ("$folder", folder), ("$uid", (long)uid));
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Settles what's deleted, after every followed folder has been read. A message no longer in any followed folder
+    /// but Trash goes into Uncloud's Trash, from now; one back in a folder at the provider comes back out; and one the
+    /// provider cleared from Junk by itself goes at the next look, without waiting out the 30 days. Not at this one:
+    /// a message moved out of Junk while the folders were being read one after another would look cleared until its
+    /// new folder is read again. Returns the files of the messages that went for good, which <paramref name="delete"/>
+    /// deletes before they leave the index: stopped in between, the next settling finds them again and finishes.
+    /// </summary>
+    public IReadOnlyList<string> Settle(string account, DateTimeOffset now, Action<string>? delete = null)
+    {
+        // Somewhere other than Trash. A folder of all mail counts only while the message isn't also in Trash: on servers
+        // whose All Mail holds Trash too (Proton's does), a message moved to Trash is still in All Mail.
+        const string Live = """
+            (EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                     WHERE l.message = messages.id AND IFNULL(f.role, '') NOT IN ('trash', 'all'))
+             OR (EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                         WHERE l.message = messages.id AND f.role = 'all')
+                 AND NOT EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                                 WHERE l.message = messages.id AND f.role = 'trash')))
+            """;
+        using var transaction = Begin();
+        // Still somewhere followed, so it isn't "last seen leaving Junk": that only means the provider cleared it once
+        // it's nowhere. Clearing this for a message that was never marked deleted matters too, or a later renumbering
+        // of its remaining folder would take it for cleared spam.
+        Execute($"""
+            UPDATE messages SET deleted_at = NULL, left_from = NULL
+            WHERE account = $account AND {Live} AND (deleted_at IS NOT NULL OR left_from IS NOT NULL)
+            """, ("$account", account));
+        var cleared = Remove(delete, """
+            account = $account AND deleted_at IS NOT NULL AND left_from = 'junk'
+            AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id)
+            """, ("$account", account));
+        Execute($"UPDATE messages SET deleted_at = $now WHERE account = $account AND deleted_at IS NULL AND NOT {Live}",
+            ("$account", account), ("$now", now.ToString("O")));
+        transaction.Commit();
+        return cleared;
+    }
+
+    /// <summary>
+    /// Gmail messages last seen in Junk and now nowhere the copy follows, which the next settling would take for spam
+    /// Gmail cleared by itself: their ids here and Gmail's own.
+    /// </summary>
+    public IReadOnlyList<(long Id, ulong GmailId)> ClearedSpam(string account)
+    {
+        using var command = Command("""
+            SELECT id, gmail_id FROM messages
+            WHERE account = $account AND deleted_at IS NOT NULL AND left_from = 'junk' AND gmail_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id)
+            """, ("$account", account));
+        using var reader = command.ExecuteReader();
+        var found = new List<(long, ulong)>();
+        while (reader.Read()) found.Add((reader.GetInt64(0), (ulong)reader.GetInt64(1)));
+        return found;
+    }
+
+    /// <summary>Says where these messages went when they left, found out some other way than following that folder.</summary>
+    public void LeftFrom(IEnumerable<long> ids, string role)
+    {
+        foreach (var id in ids) Execute("UPDATE messages SET left_from = $role WHERE id = $id", ("$id", id), ("$role", role));
+    }
+
+    /// <summary>
+    /// Forgets the messages that have been in Uncloud's Trash since before then. Their files are deleted by
+    /// <paramref name="delete"/> before they leave the index, so a stop in between leaves nothing a rebuild would
+    /// bring back. Returns the files.
+    /// </summary>
+    public IReadOnlyList<string> Expire(string account, DateTimeOffset before, Action<string>? delete = null)
+    {
+        using var transaction = Begin();
+        var files = Remove(delete, "account = $account AND deleted_at IS NOT NULL AND deleted_at < $before",
+            ("$account", account), ("$before", before.ToString("O")));
+        transaction.Commit();
+        return files;
+    }
+
+    private List<string> Remove(Action<string>? delete, string where, params (string Name, object? Value)[] parameters)
+    {
+        var files = new List<string>();
+        var ids = new List<long>();
+        using (var command = Command($"SELECT id, file FROM messages WHERE {where}", parameters))
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                ids.Add(reader.GetInt64(0));
+                files.Add(reader.GetString(1));
+            }
+        }
+        // The files first: a row whose file is gone is found again and finished; a file whose row is gone would come back.
+        foreach (var file in files) delete?.Invoke(file);
+        foreach (var id in ids)
+        {
+            Execute("DELETE FROM search WHERE rowid = $id", ("$id", id));
+            Execute("DELETE FROM messages WHERE id = $id", ("$id", id));
+        }
+        return files;
     }
 
     /// <summary>The ids of the messages whose sender, recipients, subject, text or attachment names match, newest first.</summary>

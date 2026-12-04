@@ -4,7 +4,7 @@ using MailKit;
 
 namespace Homebase.Tests.Mail;
 
-/// <summary>The index's own rules for messages seen again, without a server.</summary>
+/// <summary>The index's own rules for deleted mail and for messages seen again, without a server.</summary>
 public sealed class MailIndexTests : IDisposable
 {
     private const string Account = "0123456789abcdef0123456789abcdef";
@@ -29,6 +29,124 @@ public sealed class MailIndexTests : IDisposable
     private static MessageDetails Details(uint uid, string? messageId, string subject = "Hello") =>
         new(uid, messageId, null, null, null, subject, "friend@elsewhere.test", "someone@example.test", Now, Now, 100,
             MessageFlags.None, null, null);
+
+    private DateTimeOffset? DeletedAt(string messageId) => _index.Find(Account, messageId)?.DeletedAt;
+
+    [Fact]
+    public void Spam_gone_from_Junk_waits_one_look_before_it_goes_for_good()
+    {
+        _index.Record(Account, "Junk", 1, Details(1, "spam@elsewhere.test"));
+        _index.RemovePlaces(Account, "Junk", MailRoles.Junk, [1u]);
+
+        Assert.Empty(_index.Settle(Account, Now));
+        Assert.Equal(Now, DeletedAt("spam@elsewhere.test"));
+
+        Assert.Single(_index.Settle(Account, Now.AddMinutes(2)));
+        Assert.Null(_index.Find(Account, "spam@elsewhere.test"));
+    }
+
+    [Fact]
+    public void A_message_still_in_another_folder_is_not_taken_for_cleared_spam_later()
+    {
+        _index.Record(Account, "Junk", 1, Details(1, "both@elsewhere.test"));
+        _index.Record(Account, "INBOX", 1, Details(2, "both@elsewhere.test"));
+        _index.RemovePlaces(Account, "Junk", MailRoles.Junk, [1u]);
+        _index.Settle(Account, Now);
+
+        // The inbox is numbered afresh and this row isn't matched again: it left the inbox, not Junk.
+        _index.ForgetPlaces(Account, "INBOX");
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(2)));
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(4)));
+        Assert.Equal(Now.AddMinutes(2), DeletedAt("both@elsewhere.test"));
+    }
+
+    [Fact]
+    public void Spam_moved_out_of_Junk_while_folders_were_being_read_isnt_lost()
+    {
+        // The inbox was read before the move, and Junk after it: for one look, the message is nowhere.
+        _index.Record(Account, "Junk", 1, Details(1, "wanted@elsewhere.test"));
+        _index.RemovePlaces(Account, "Junk", MailRoles.Junk, [1u]);
+        Assert.Empty(_index.Settle(Account, Now));
+
+        // The next look finds it in the inbox.
+        _index.Record(Account, "INBOX", 1, Details(7, "wanted@elsewhere.test"));
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(2)));
+        Assert.Null(DeletedAt("wanted@elsewhere.test"));
+
+        // Gone from the inbox later, it went from there, not from Junk: into Trash for 30 days.
+        _index.RemovePlaces(Account, "INBOX", MailRoles.Inbox, [7u]);
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(4)));
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(6)));
+        Assert.Equal(Now.AddMinutes(4), DeletedAt("wanted@elsewhere.test"));
+    }
+
+    [Fact]
+    public void Spam_the_person_deleted_into_Trash_is_kept_for_30_days()
+    {
+        _index.Record(Account, "Junk", 1, Details(1, "spam@elsewhere.test"));
+        _index.RemovePlaces(Account, "Junk", MailRoles.Junk, [1u]);
+        _index.Record(Account, "Trash", 1, Details(3, "spam@elsewhere.test"), linkOnly: true);
+
+        Assert.Empty(_index.Settle(Account, Now));
+        Assert.Empty(_index.Settle(Account, Now.AddDays(1)));
+        Assert.Equal(Now, DeletedAt("spam@elsewhere.test"));
+        // Expired by the engine as everything in Trash since before 30 days ago.
+        Assert.Empty(_index.Expire(Account, Now.AddDays(29) - TimeSpan.FromDays(30)));
+        Assert.Single(_index.Expire(Account, Now.AddDays(31) - TimeSpan.FromDays(30)));
+    }
+
+    [Fact]
+    public void Where_All_Mail_holds_Trash_too_a_message_in_Trash_is_deleted()
+    {
+        // Proton's All Mail holds Trash as well, so a message moved to Trash is still in All Mail.
+        _index.SetFolders(Account, [("INBOX", MailRoles.Inbox), ("All Mail", MailRoles.All), ("Trash", MailRoles.Trash)]);
+        _index.Record(Account, "All Mail", 1, Details(1, "regret@elsewhere.test"));
+        _index.Record(Account, "INBOX", 1, Details(4, "regret@elsewhere.test"));
+        _index.Settle(Account, Now);
+        Assert.Null(DeletedAt("regret@elsewhere.test"));
+
+        _index.RemovePlaces(Account, "INBOX", MailRoles.Inbox, [4u]);
+        _index.Record(Account, "Trash", 1, Details(2, "regret@elsewhere.test"), linkOnly: true);
+        _index.Settle(Account, Now.AddMinutes(2));
+        Assert.Equal(Now.AddMinutes(2), DeletedAt("regret@elsewhere.test"));
+
+        // Put back from Trash: All Mail alone holds it again, and it's back.
+        _index.RemovePlaces(Account, "Trash", MailRoles.Trash, [2u]);
+        _index.Settle(Account, Now.AddMinutes(4));
+        Assert.Null(DeletedAt("regret@elsewhere.test"));
+    }
+
+    [Fact]
+    public void A_message_is_forgotten_only_once_its_file_is_gone()
+    {
+        _index.Record(Account, "INBOX", 1, Details(1, "old@elsewhere.test"));
+        _index.RemovePlaces(Account, "INBOX", MailRoles.Inbox, [1u]);
+        _index.Settle(Account, Now);
+
+        // Deleting the file fails (or the host stops) before the index lets go: the message is still there to finish.
+        Assert.Throws<IOException>(() => _index.Expire(Account, Now.AddDays(1), _ => throw new IOException("Disk went away.")));
+        Assert.NotNull(_index.Find(Account, "old@elsewhere.test"));
+
+        var deleted = new List<string>();
+        _index.Expire(Account, Now.AddDays(1), deleted.Add);
+        Assert.Single(deleted);
+        Assert.Null(_index.Find(Account, "old@elsewhere.test"));
+    }
+
+    [Fact]
+    public void A_folder_that_vanishes_sends_its_messages_to_Trash_not_away()
+    {
+        _index.Record(Account, "Junk", 1, Details(1, "moved@elsewhere.test"));
+        _index.RemovePlaces(Account, "Junk", MailRoles.Junk, [1u]);
+        _index.Record(Account, "INBOX", 1, Details(5, "moved@elsewhere.test"));
+        _index.Settle(Account, Now);
+
+        // The inbox briefly missing from the folder list: the message last left the inbox, not Junk.
+        _index.SetFolders(Account, [("Junk", MailRoles.Junk), ("Trash", MailRoles.Trash)]);
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(2)));
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(4)));
+        Assert.Equal(Now.AddMinutes(2), DeletedAt("moved@elsewhere.test"));
+    }
 
     [Fact]
     public void A_message_seen_again_at_the_same_place_keeps_what_it_says_searchable()

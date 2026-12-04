@@ -74,6 +74,12 @@ public sealed class TestMailServer : IAsyncDisposable
     /// <summary>Once this many bytes of messages have been served, fetching more is answered as Gmail does.</summary>
     public long? BodyAllowance { get; set; }
 
+    /// <summary>
+    /// The next UID SEARCH answers as things stood, then changes this message's flags and reports the folder's new
+    /// mod-sequence on that same reply: a change that arrived while the search was being answered.
+    /// </summary>
+    public (string Folder, uint Uid, string[] Flags)? ChangeDuringSearch { get; set; }
+
     /// <summary>UIDs whose bodies are left out of any answer, as for a message expunged since its details were read.</summary>
     public ConcurrentDictionary<uint, bool> WithheldBodies { get; } = new();
 
@@ -82,6 +88,9 @@ public sealed class TestMailServer : IAsyncDisposable
     public long BodyBytesServed { get; private set; }
     /// <summary>Every IMAP command clients sent, without tags or passwords.</summary>
     public ConcurrentQueue<string> Commands { get; } = new();
+    /// <summary>The same, each with the connection it came on: a copy's IDLE watchers talk to the server beside it.</summary>
+    public ConcurrentQueue<(int Session, string Command)> SessionCommands { get; } = new();
+    private int _sessionCount;
     /// <summary>The messages accepted through SMTP.</summary>
     public ConcurrentQueue<byte[]> Sent { get; } = new();
     public int OpenSessions
@@ -388,6 +397,7 @@ public sealed class TestMailServer : IAsyncDisposable
 
     private sealed class ImapSession(TestMailServer server, TcpClient client)
     {
+        private readonly int _number = Interlocked.Increment(ref server._sessionCount);
         private readonly Wire _wire = new(client.GetStream());
         private TaskCompletionSource _changes = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _secure;
@@ -423,7 +433,9 @@ public sealed class TestMailServer : IAsyncDisposable
                         command = sub.ToUpperInvariant();
                         arguments.RemoveAt(0);
                     }
-                    server.Commands.Enqueue(command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..]);
+                    var logged = command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..];
+                    server.Commands.Enqueue(logged);
+                    server.SessionCommands.Enqueue((_number, logged));
                     if (!await HandleAsync(tag, command, uid, arguments, stop)) return;
                 }
             }
@@ -654,18 +666,34 @@ public sealed class TestMailServer : IAsyncDisposable
         {
             await FlushAsync(stop);
             List<uint> found;
+            string done = $"{tag} OK SEARCH completed\r\n";
             lock (server._lock)
             {
+                if (server.ChangeDuringSearch is { } change && _selected is not null && Same(_selected.Name, change.Folder))
+                {
+                    var message = _selected.Messages.First(candidate => candidate.Uid == change.Uid);
+                    message.Flags.Clear();
+                    foreach (var flag in change.Flags) message.Flags.Add(flag);
+                    message.ModSeq = _selected.HighestModSeq = ++server._modSeq;
+                    server.ChangeDuringSearch = null;
+                    // Said on the reply, after the search itself, so the change is not part of what was searched.
+                    done = $"{tag} OK [HIGHESTMODSEQ {_selected.HighestModSeq}] SEARCH completed\r\n";
+                }
                 var present = _view.Where(u => _selected!.Messages.Any(m => m.Uid == u)).ToList();
-                var range = arguments.Count >= 2 && arguments[0] is string key && key.Equals("UID", StringComparison.OrdinalIgnoreCase)
+                var key = arguments.Count >= 2 ? arguments[0] as string : null;
+                var range = key is not null && key.Equals("UID", StringComparison.OrdinalIgnoreCase)
                     ? Sequence.Parse((string)arguments[1], present.Count == 0 ? 0 : present.Max())
                     : null;
-                found = present.Where(u => range is null || range.Contains(u)).ToList();
+                ulong? gmailId = key is not null && key.Equals("X-GM-MSGID", StringComparison.OrdinalIgnoreCase)
+                    ? ulong.Parse((string)arguments[1], CultureInfo.InvariantCulture)
+                    : null;
+                found = present.Where(u => range is null || range.Contains(u))
+                    .Where(u => gmailId is null || _selected!.Messages.First(m => m.Uid == u).GmailId == gmailId).ToList();
             }
             var numbers = uid ? found.Select(u => u.ToString(CultureInfo.InvariantCulture))
                 : found.Select(u => (_view.IndexOf(u) + 1).ToString(CultureInfo.InvariantCulture));
             var list = string.Join(' ', numbers);
-            await _wire.WriteAsync($"* SEARCH{(list.Length == 0 ? "" : " " + list)}\r\n{tag} OK SEARCH completed\r\n", stop);
+            await _wire.WriteAsync($"* SEARCH{(list.Length == 0 ? "" : " " + list)}\r\n{done}", stop);
         }
 
         private async Task FetchAsync(string tag, bool uid, List<object> arguments, CancellationToken stop)
