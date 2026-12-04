@@ -78,16 +78,20 @@ internal static class MailSignIn
     {
         MailCheck check;
         var alerts = new List<string>();
+        // Async reads, and the TLS handshake, ignore the socket's own timeout. One limit covers finding the
+        // server, the handshake and signing in. The caller's token still stops it at once; this one only runs out.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(options.Timeout);
+        var token = budget.Token;
         using (var imap = new ImapClient())
         {
             try
             {
-                await ConnectAsync(imap, imapServer, options, cancellationToken);
+                await ConnectAsync(imap, imapServer, options, token);
                 imap.Alert += (_, e) => alerts.Add(e.Message);
-                await imap.AuthenticateAsync(username, password, cancellationToken);
-                var folders = await imap.GetFoldersAsync(imap.PersonalNamespaces[0], StatusItems.None, subscribedOnly: false,
-                    cancellationToken);
-                await imap.Inbox.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
+                await imap.AuthenticateAsync(username, password, token);
+                var folders = await imap.GetFoldersAsync(Personal(imap, imapServer), StatusItems.None, subscribedOnly: false, token);
+                await imap.Inbox.OpenAsync(FolderAccess.ReadOnly, token);
                 check = new MailCheck(
                     imap.Capabilities.Contains("X-GM-EXT-1"),
                     imap.Capabilities.Contains(ImapCapability.Idle),
@@ -104,12 +108,12 @@ internal static class MailSignIn
         using var smtp = new SmtpClient();
         try
         {
-            await ConnectAsync(smtp, smtpServer, options, cancellationToken);
+            await ConnectAsync(smtp, smtpServer, options, token);
             if (!smtp.Capabilities.Contains(SmtpCapability.Authentication))
                 throw new LibraryException(
                     $"{smtpServer.Host} doesn't let mail programs sign in to send, so Uncloud couldn't send as this account. " +
                     "Check which SMTP server your mail service says to use.", "mail_sign_in");
-            await smtp.AuthenticateAsync(username, password, cancellationToken);
+            await smtp.AuthenticateAsync(username, password, token);
             await Quietly(() => smtp.DisconnectAsync(quit: true, CancellationToken.None));
         }
         catch (Exception error) when (error is not LibraryException && !cancellationToken.IsCancellationRequested)
@@ -118,6 +122,14 @@ internal static class MailSignIn
         }
         return check;
     }
+
+    /// <summary>Where the account's own folders are: the server's personal namespace, which a server may fail to name.</summary>
+    public static FolderNamespace Personal(ImapClient imap, MailServer server) =>
+        imap.PersonalNamespaces.Count > 0
+            ? imap.PersonalNamespaces[0]
+            : throw new LibraryException(
+                $"{server.Host} didn't say where this account's folders are, so Uncloud can't read them. Check the IMAP server " +
+                "your mail service says to use.", "mail_sign_in");
 
     public static LibraryException ThisComputer(string kind) => new(
         $"The {kind} server is this computer itself, which Uncloud doesn't use as a mail server. Give the server your mail " +
@@ -141,15 +153,21 @@ internal static class MailSignIn
         service.ServerCertificateValidationCallback = certificate.Validate;
         service.Timeout = (int)options.Timeout.TotalMilliseconds;
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        // One limit for reaching the server, its greeting and the TLS handshake: async reads ignore the socket's own
+        // timeout, so a server that accepts and then says nothing would otherwise hold whoever is connecting for good,
+        // the copy of an account as much as somebody connecting one.
+        using var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        connecting.CancelAfter(options.Timeout);
         try
         {
-            using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                connecting.CancelAfter(options.Timeout);
-                await socket.ConnectAsync(local ? addresses.Where(MailServer.IsThisComputer).ToArray() : addresses, server.Port,
-                    connecting.Token);
-            }
-            await service.ConnectAsync(socket, server.Host, server.Port, server.Socket, cancellationToken);
+            await socket.ConnectAsync(local ? addresses.Where(MailServer.IsThisComputer).ToArray() : addresses, server.Port,
+                connecting.Token);
+            await service.ConnectAsync(socket, server.Host, server.Port, server.Socket, connecting.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            socket.Dispose();
+            throw new TimeoutException($"{server} didn't answer in time.");
         }
         catch (SslHandshakeException) when (certificate.Refusal is { } refusal)
         {
@@ -185,13 +203,14 @@ internal static class MailSignIn
             ImapCommandException imap => new LibraryException(
                 $"{server.Host} answered {imap.Response} when Uncloud tried {purpose} mail: {imap.ResponseText}", "mail_sign_in"),
             SocketException socket => new LibraryException(Unreachable(socket, server), "mail_unreachable"),
+            // A handshake that was given up on looks like a TLS failure, but the cause is the time running out.
+            SslHandshakeException handshake when GaveUp(handshake) => GaveUp(server),
             SslHandshakeException => new LibraryException(
                 $"Uncloud reached {server.Host} on port {server.Port} but couldn't start a secure connection. Check the port, and " +
                 "whether this server starts TLS at once or after STARTTLS.", "mail_unreachable"),
             ImapProtocolException or SmtpProtocolException => new LibraryException(
                 $"{server} didn't answer as a mail server for {purpose} should. Check the server and port.", "mail_unreachable"),
-            TimeoutException or OperationCanceledException or IOException => new LibraryException(
-                $"{server.Host} didn't answer in time. Check the server and port, or try again in a moment.", "mail_unreachable"),
+            TimeoutException or OperationCanceledException or IOException => GaveUp(server),
             _ => new LibraryException($"Uncloud couldn't connect for {purpose} mail: {error.Message}", "mail_unreachable"),
         };
     }
@@ -211,6 +230,17 @@ internal static class MailSignIn
             words = $"{server.Host} didn't accept that address and password for {purpose} mail. {provider.SignInHint}" +
                     (Generic(said) ? "" : $" It said: “{said}”");
         return new LibraryException(words, "mail_sign_in");
+    }
+
+    private static LibraryException GaveUp(MailServer server) => new(
+        $"{server.Host} didn't answer in time. Check the server and port, or try again in a moment.", "mail_unreachable");
+
+    /// <summary>Whether this failed because the time ran out, including when a handshake wraps that.</summary>
+    private static bool GaveUp(Exception error)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+            if (current is OperationCanceledException or TimeoutException) return true;
+        return false;
     }
 
     private static bool ImapOff(string text) =>

@@ -43,8 +43,11 @@ public sealed record MailProvider(
     string SignInHint,
     string? ImapHint = null);
 
-public static class MailProviders
+public static partial class MailProviders
 {
+    [System.Text.RegularExpressions.GeneratedRegex(@"^yahoo\.(com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$")]
+    private static partial System.Text.RegularExpressions.Regex YahooDomain();
+
     private static MailServer Tls(string host, int port) => new(host, port, MailSecurity.Tls);
     private static MailServer StartTls(string host, int port) => new(host, port, MailSecurity.StartTls);
 
@@ -92,7 +95,8 @@ public static class MailProviders
             "gmail.com" or "googlemail.com" => Gmail,
             "icloud.com" or "me.com" or "mac.com" => "icloud",
             "ymail.com" or "rocketmail.com" => "yahoo",
-            _ when domain.StartsWith("yahoo.", StringComparison.Ordinal) => "yahoo",
+            // yahoo.com and the country domains Yahoo uses (yahoo.co.uk, yahoo.com.au, yahoo.fr…), not any name under them.
+            _ when YahooDomain().IsMatch(domain) => "yahoo",
             "fastmail.com" or "fastmail.fm" => "fastmail",
             "zoho.com" or "zohomail.com" => "zoho",
             _ => null,
