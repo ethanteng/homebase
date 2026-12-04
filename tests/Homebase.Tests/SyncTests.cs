@@ -151,7 +151,9 @@ public sealed class SyncTests : IDisposable
         Assert.Equal([Laptop], configured.DeviceIds);
         // The ignore file was already there when Syncthing first saw the folder, so there is no
         // first scan that could pick up a live SQLite database.
-        Assert.Contains(".homebase", _syncthing.IgnoresWhenAdded[folder.Id]!.Split('\n').Select(line => line.Trim()));
+        var ignored = _syncthing.IgnoresWhenAdded[folder.Id]!.Split('\n').Select(line => line.Trim()).ToList();
+        Assert.Contains(".homebase", ignored);
+        Assert.Contains(".mail", ignored);
         Assert.True(configured.Versioned);
     }
 
@@ -168,6 +170,7 @@ public sealed class SyncTests : IDisposable
         var lines = await File.ReadAllLinesAsync(ignore);
         Assert.Equal("*.tmp", lines[0]);
         Assert.Single(lines, line => line == ".homebase");
+        Assert.Single(lines, line => line == ".mail");
     }
 
     [Fact]

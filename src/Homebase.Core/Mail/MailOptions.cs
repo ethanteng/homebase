@@ -52,6 +52,9 @@ public sealed class MailOptions
 
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
+    /// <summary>Where room on the drive is asked about, in place of the host's allotment: for tests.</summary>
+    public Func<string, StorageReport?>? Space { get; init; }
+
     /// <summary>Whether servers on this computer may be used at all: only when the host has pinned a certificate.</summary>
     public bool AllowsLoopback => PinnedCertificates.Count > 0;
 

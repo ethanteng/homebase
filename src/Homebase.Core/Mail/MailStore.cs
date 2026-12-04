@@ -425,10 +425,11 @@ internal sealed class MailIndex : IDisposable
         return waiting;
     }
 
-    /// <summary>The message's body is in its file now: what it says joins the search.</summary>
-    public void Downloaded(long id, string body, string attachments)
+    /// <summary>The message's body is in its file now: what it says joins the search, and its size is known if it wasn't.</summary>
+    public void Downloaded(long id, string body, string attachments, long length)
     {
-        Execute("UPDATE messages SET downloaded = 1 WHERE id = $id", ("$id", id));
+        Execute("UPDATE messages SET downloaded = 1, size = CASE WHEN size > 0 THEN size ELSE $length END WHERE id = $id",
+            ("$id", id), ("$length", length));
         Execute("""
             INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments)
             SELECT id, sender, recipients, subject, $body, $attachments FROM messages WHERE id = $id

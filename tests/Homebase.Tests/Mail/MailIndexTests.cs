@@ -121,7 +121,7 @@ public sealed class MailIndexTests : IDisposable
     {
         // No Message-ID to match it by: the place it was first seen at is what names it.
         var id = _index.Record(Account, "INBOX", 1, Details(4, null, "Recipe"));
-        _index.Downloaded(id, "pineapple upside-down cake", "");
+        _index.Downloaded(id, "pineapple upside-down cake", "", 100);
 
         Assert.Equal(id, _index.Record(Account, "INBOX", 1, Details(4, null, "Recipe")));
         Assert.Equal([id], _index.Search("pineapple"));

@@ -1,4 +1,5 @@
 using Homebase.Core.Accounts;
+using Homebase.Core.Sync;
 using Microsoft.Extensions.Logging;
 
 namespace Homebase.Core.Mail;
@@ -19,7 +20,9 @@ public sealed record MailProgress(
 /// each into its owner's own folder. Accounts are copied side by side, so two people's Gmail each get their own daily
 /// allowance and their own turn.
 /// </summary>
-public sealed class MailEngine(MailAccountStore accounts, HostService host, MailOptions options, ILoggerFactory loggers)
+/// <param name="allotment">How much of the drive Uncloud may fill, which mail keeps within as uploads and imports do.</param>
+public sealed class MailEngine(MailAccountStore accounts, HostService host, MailOptions options, ILoggerFactory loggers,
+    StorageAllotment? allotment = null)
     : IAsyncDisposable
 {
     private readonly Dictionary<string, MailCopy> _copies = new(StringComparer.Ordinal);
@@ -34,9 +37,32 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// </summary>
     public void StartAll()
     {
+        // Before any copy is written: a folder already syncing would otherwise pick up .mail, including
+        // the live index, and a deletion of it on a computer would delete the copy here.
+        KeepMailOutOfSync();
         foreach (var account in accounts.Active()) Start(account);
         lock (_lock)
             if (!_disposed && _rebuilding.IsCompleted) _rebuilding = Task.Run(() => RebuildKeptAsync(_stop.Token));
+    }
+
+    /// <summary>
+    /// Adds <c>.mail</c> to the ignore file of every account folder that is already synced. A folder
+    /// synced from now on is guarded when it is added; this covers one that started syncing before mail did.
+    /// </summary>
+    private void KeepMailOutOfSync()
+    {
+        if (host.RootPath is not { } root) return;
+        var users = Path.Combine(root, UserPaths.UsersDirectory);
+        if (!Directory.Exists(users)) return;
+        foreach (var userRoot in Directory.EnumerateDirectories(users))
+        {
+            if (!File.Exists(Path.Combine(userRoot, SyncService.IgnoreFile))) continue;
+            try { SyncService.GuardMetadata(userRoot); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+            {
+                loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't keep mail out of a synced folder");
+            }
+        }
     }
 
     private async Task RebuildKeptAsync(CancellationToken stop)
@@ -70,7 +96,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             if (_disposed || _copies.ContainsKey(account.Id)) return;
             var copy = new MailCopy(account, accounts, () => StoreFor(account.UserId), options,
-                loggers.CreateLogger<MailCopy>());
+                loggers.CreateLogger<MailCopy>(), options.Space ?? (allotment is null ? Storage.For : allotment.Space));
             _copies[account.Id] = copy;
             copy.Start();
         }

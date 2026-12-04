@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Mail;
+using Homebase.Core.Sync;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Homebase.Tests.Mail;
@@ -32,8 +33,11 @@ public sealed class MailCopyTests : IAsyncDisposable
 
     private string Config => Path.Combine(_temporary, "Config");
 
-    private MailOptions Options(int batch = 25, long? gmailAllowance = null) => new()
+    private MailOptions Options(int batch = 25, long? gmailAllowance = null, long? batchBytes = null,
+        Func<string, StorageReport?>? space = null) => new()
     {
+        BatchBytes = batchBytes ?? 16L * 1024 * 1024,
+        Space = space,
         PinnedCertificates = [_server.Fingerprint],
         AskEvery = TimeSpan.FromSeconds(30),
         RetryAfter = TimeSpan.FromMilliseconds(200),
@@ -66,11 +70,11 @@ public sealed class MailCopyTests : IAsyncDisposable
         return (client, id, root);
     }
 
-    /// <summary>Waits until the account's copy has been through at least this many times and is current.</summary>
+    /// <summary>Waits until the account's copy has been through at least this many times, and is current or paused.</summary>
     internal static async Task PassesAsync(TestHost app, string id, int passes)
     {
         var engine = app.Services.GetRequiredService<MailEngine>();
-        await Until(() => engine.Status(id) is { State: MailCopyState.Current } status && status.Passes >= passes,
+        await Until(() => engine.Status(id) is { State: MailCopyState.Current or MailCopyState.Paused } status && status.Passes >= passes,
             () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
     }
 
@@ -251,6 +255,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         using (var index = Store(root).OpenIndex())
             Assert.Equal((4, 2), (index.Counts(id).Messages, index.Counts(id).Downloaded));
         var status = app.Services.GetRequiredService<MailEngine>().Status(id)!;
+        Assert.Equal(MailCopyState.Paused, status.State);
         Assert.Equal(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero), status.PausedUntil);
         Assert.Contains("as much from this Gmail account today", status.Problem);
         // The newest two, since the past fills in behind.
@@ -262,6 +267,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         await PassesAsync(app, id, 2);
         Assert.Equal(2, BodyFetches().Count);
         var copy = (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single().GetProperty("copy");
+        Assert.Equal("paused", copy.GetProperty("state").GetString());
         Assert.Equal(5, copy.GetProperty("messages").GetInt64());
         Assert.Equal(2, copy.GetProperty("downloaded").GetInt64());
         Assert.NotEqual(JsonValueKind.Null, copy.GetProperty("pausedUntil").ValueKind);
@@ -279,6 +285,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         using (var index = Store(root).OpenIndex())
             Assert.Equal(1, index.Counts(id).Downloaded);
         var status = app.Services.GetRequiredService<MailEngine>().Status(id)!;
+        Assert.Equal(MailCopyState.Paused, status.State);
         Assert.Contains("Gmail said today's allowance for downloading is used up", status.Problem);
         Assert.True(status.PausedUntil > DateTimeOffset.UtcNow.AddHours(23));
 
@@ -354,6 +361,54 @@ public sealed class MailCopyTests : IAsyncDisposable
             Assert.Equal(0, engine.Status(id)!.Failures);
         }
         Assert.Equal(240, index.Search("marigold", limit: 1000).Count);
+    }
+
+    [Fact]
+    public async Task A_message_of_no_given_size_isnt_taken_past_the_days_allowance()
+    {
+        // A server that doesn't say how big its messages are: each is taken as the most a batch holds, alone.
+        FourGmailMessages();
+        _server.OmitSizes = true;
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+
+        await using var app = CreateApp(Options(gmailAllowance: size * 5 / 2, batchBytes: size * 2));
+        var (_, id, root) = await ConnectAsync(app);
+
+        using var index = Store(root).OpenIndex();
+        Assert.Equal(1, index.Counts(id).Downloaded);
+        Assert.Equal(size, index.Counts(id).Bytes);
+        Assert.Equal(MailCopyState.Paused, app.Services.GetRequiredService<MailEngine>().Status(id)!.State);
+    }
+
+    [Fact]
+    public async Task Copying_stops_short_of_filling_the_drive_and_carries_on_when_theres_room()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Waiting for room", Monday, body: "periwinkle"));
+        // The drive is all but full, as the host's allotment sees it.
+        long free = 100;
+        await using var app = CreateApp(Options(space: _ => new StorageReport(Interlocked.Read(ref free), 1L << 40)));
+        var (client, id, root) = await ConnectAsync(app);
+
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var status = engine.Status(id)!;
+        Assert.Equal(MailCopyState.Paused, status.State);
+        Assert.Contains("There isn't room on your Uncloud drive", status.Problem);
+        Assert.Null(status.PausedUntil);
+        Assert.Empty(BodyFetches());
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal((1, 0), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+
+        Interlocked.Exchange(ref free, 10L << 30);
+        var passes = status.Passes;
+        engine.Poke(id);
+        await PassesAsync(app, id, passes + 1);
+
+        Assert.Equal(MailCopyState.Current, engine.Status(id)!.State);
+        Assert.Null(engine.Status(id)!.Problem);
+        using (var index = Store(root).OpenIndex())
+            Assert.Single(index.Search("periwinkle"));
+        Assert.Equal("current", (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single()
+            .GetProperty("copy").GetProperty("state").GetString());
     }
 
     [Fact]
@@ -462,5 +517,22 @@ public sealed class MailCopyTests : IAsyncDisposable
 
         // Their copy is in their folder, not the administrator's.
         Assert.False(Directory.Exists(Path.Combine(await TestHost.UserRootAsync(admin), MailStore.DirectoryName, id)));
+    }
+
+    [Fact]
+    public async Task A_folder_already_syncing_keeps_the_copy_out()
+    {
+        await using var app = CreateApp();
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var ignore = Path.Combine(root, SyncService.IgnoreFile);
+        await File.WriteAllTextAsync(ignore, ".homebase\n(?d).DS_Store\n");
+
+        app.Services.GetRequiredService<MailEngine>().StartAll();
+
+        var lines = await File.ReadAllLinesAsync(ignore);
+        Assert.Contains(".mail", lines);
+        Assert.Contains(".homebase", lines);
     }
 }
