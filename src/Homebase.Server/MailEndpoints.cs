@@ -46,7 +46,49 @@ internal static class MailEndpoints
             if (deleted) engine.StoreFor(user.Id).Delete(id);
             return Results.Ok(new { disconnected = true, copyDeleted = deleted });
         });
+
+        // Reading. Everything comes from the person's own copy, so a kept copy of a disconnected account is read too.
+        // Every mailbox: all accounts' together, then each account's own, with what's unread.
+        app.MapGet("/api/mail/mailboxes", (CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
+            Results.Ok(engine.ReaderFor(user.Id).Mailboxes(accounts.For(user.Id))));
+
+        // A page of a mailbox's conversations, newest first. q narrows it to those that match.
+        app.MapGet("/api/mail/conversations", (string? mailbox, string? q, string? before, int? limit, CurrentUser user,
+            MailEngine engine) =>
+            Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox ?? MailRoles.Inbox, Query(q), before, limit ?? 50)));
+
+        app.MapGet("/api/mail/conversations/{id:long}", async (long id, CurrentUser user, MailEngine engine,
+            CancellationToken cancellationToken) =>
+            Results.Ok(await engine.ReaderFor(user.Id).ConversationAsync(id, cancellationToken)));
+
+        // Across all the person's accounts, or within one mailbox.
+        app.MapGet("/api/mail/search", (string? q, string? mailbox, string? before, int? limit, CurrentUser user, MailEngine engine) =>
+            Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox, Query(q) ?? "", before, limit ?? 50)));
+
+        // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers
+        // that nothing has, so the web app can stay current by asking again each time it's answered.
+        app.MapGet("/api/mail/changes", async (long? since, int? wait, CurrentUser user, MailEngine engine,
+            CancellationToken cancellationToken) =>
+        {
+            var reader = engine.ReaderFor(user.Id);
+            var until = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(wait ?? 0, 0, 30));
+            while (true)
+            {
+                var next = engine.NextChange(user.Id);
+                var changes = reader.Changes(since);
+                var left = until - DateTimeOffset.UtcNow;
+                if (since is null || changes.Conversations.Count > 0 || changes.Many || changes.Reset || left <= TimeSpan.Zero)
+                    return Results.Ok(changes);
+                // Asked again every few seconds whatever happens, for a change that came some other way.
+                try { await next.WaitAsync(Shortest(left, TimeSpan.FromSeconds(5)), cancellationToken); }
+                catch (TimeoutException) { }
+            }
+        });
     }
+
+    private static string? Query(string? q) => string.IsNullOrWhiteSpace(q) ? null : q.Trim();
+
+    private static TimeSpan Shortest(TimeSpan one, TimeSpan other) => one < other ? one : other;
 
     private static object Describe(MailAccount account, MailEngine engine)
     {

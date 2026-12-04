@@ -26,6 +26,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     : IAsyncDisposable
 {
     private readonly Dictionary<string, MailCopy> _copies = new(StringComparer.Ordinal);
+    /// <summary>For each person, what finishes the next time anything in their copy changes.</summary>
+    private readonly Dictionary<string, TaskCompletionSource> _changes = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _stop = new();
     private Task _rebuilding = Task.CompletedTask;
@@ -96,7 +98,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             if (_disposed || _copies.ContainsKey(account.Id)) return;
             var copy = new MailCopy(account, accounts, () => StoreFor(account.UserId), options,
-                loggers.CreateLogger<MailCopy>(), options.Space ?? (allotment is null ? Storage.For : allotment.Space));
+                loggers.CreateLogger<MailCopy>(), options.Space ?? (allotment is null ? Storage.For : allotment.Space),
+                () => Changed(account.UserId));
             _copies[account.Id] = copy;
             copy.Start();
         }
@@ -166,6 +169,31 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         return new MailProgress(status?.State ?? MailCopyState.Stopped, counts.Messages, counts.Downloaded, counts.Bytes,
             counts.Deleted, status?.Problem, status?.PausedUntil, status?.CheckedAt);
     }
+
+    /// <summary>
+    /// Finishes the next time anything in this person's copy changes. Asked for before looking at what has changed
+    /// already, so a change in between isn't missed.
+    /// </summary>
+    public Task NextChange(string userId)
+    {
+        lock (_lock)
+        {
+            if (!_changes.TryGetValue(userId, out var next))
+                _changes[userId] = next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return next.Task;
+        }
+    }
+
+    /// <summary>Tells whoever is waiting on this person's copy that it has changed.</summary>
+    public void Changed(string userId)
+    {
+        TaskCompletionSource? next;
+        lock (_lock) _changes.Remove(userId, out next);
+        next?.TrySetResult();
+    }
+
+    /// <summary>Reading this person's copy: their mailboxes, conversations, search and changes.</summary>
+    public MailReader ReaderFor(string userId) => new(StoreFor(userId));
 
     /// <summary>
     /// This person's copy of their mail, in their own folder. The folder comes from the account's owner, never from a
