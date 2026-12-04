@@ -372,11 +372,14 @@ internal sealed class MailCopy : IAsyncDisposable
         if (Outgoing(action) is { } path && File.Exists(path)) File.Delete(path);
     }
 
-    /// <summary>Where a Gmail message is now, found by Gmail's own id: in All Mail, or in Spam.</summary>
+    /// <summary>
+    /// Where a Gmail message is now, found by Gmail's own id. All Mail holds it until it's deleted or marked spam;
+    /// Trash and Spam are folders of their own, and a message there is in neither All Mail.
+    /// </summary>
     private async Task<List<MailPlace>> GmailPlacesAsync(ulong gmailId, CancellationToken stop)
     {
         var places = new List<MailPlace>();
-        foreach (var role in new[] { MailRoles.All, MailRoles.Junk })
+        foreach (var role in new[] { MailRoles.All, MailRoles.Junk, MailRoles.Trash })
         {
             if (_listed.FirstOrDefault(folder => MailRoles.Of(folder) == role) is not { } folder) continue;
             if (!folder.IsOpen) await folder.OpenAsync(FolderAccess.ReadOnly, stop);

@@ -268,7 +268,7 @@ labels and deletion as they were left.
 
 | Action | Gmail | Everybody else |
 | --- | --- | --- |
-| `read`, `unread`, `flag`, `unflag` | `\Seen` or `\Flagged`, on All Mail | The same, in every folder it's in |
+| `read`, `unread`, `flag`, `unflag` | `\Seen` or `\Flagged`, on All Mail, or on Trash or Spam once the message is only there | The same, in every folder it's in |
 | `archive` | `\Inbox` label taken off | Moved from the inbox to the Archive folder; refused in words where there's none |
 | `delete` | Moved to Trash, out of All Mail | Moved to Trash from every folder but a folder of all mail |
 | `restore` | Found in Trash by Gmail's id, moved to the inbox | Moved from Trash to the inbox |
