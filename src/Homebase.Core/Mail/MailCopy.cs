@@ -419,6 +419,14 @@ internal sealed class MailCopy : IAsyncDisposable
             case MailActionKinds.Forget:
                 foreach (var group in In(place => place.Role == MailRoles.Trash))
                     await ExpungeAsync(await OpenAsync(Listed(imap, group.Key)!), Uids(group));
+                // Where the copy knew it to be in Trash, and wherever it is there by its Message-ID: deleted moments ago,
+                // it may be in Trash before the copy has read where.
+                if (action.Target is { Length: > 0 } messageId
+                    && _listed.FirstOrDefault(folder => MailRoles.Of(folder) == MailRoles.Trash) is { } trashFolder)
+                {
+                    var opened = await OpenAsync(trashFolder);
+                    await ExpungeAsync(opened, await opened.SearchAsync(SearchQuery.HeaderContains("Message-ID", messageId), stop));
+                }
                 return [];
             case MailActionKinds.Spam:
                 return await MoveAsync(
