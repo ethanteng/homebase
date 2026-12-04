@@ -12,7 +12,8 @@ says why.
 
 This document is the design. Nothing of it is built yet. The spike in
 [`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
-Mac); Bridge on the host is still to run, and [Still open](#still-open) lists what they and other checks have to settle.
+Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
+what other checks have to settle.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
@@ -92,11 +93,30 @@ account on its own domain with 124, and a Proton account with 3,203, through Bri
 | Keeping current | CONDSTORE (only what changed is fetched again), UIDPLUS, MOVE, SPECIAL-USE, COMPRESS, and Gmail's own message, conversation and label IDs. No QRESYNC, so learning what was deleted means comparing lists of IDs now and then. | CONDSTORE, UIDPLUS, MOVE. No QRESYNC either. HIGHESTMODSEQ is around 10¹⁸, so it's kept as a full 64-bit number. | IDLE, UIDPLUS, MOVE. No CONDSTORE and no QRESYNC, so flags are read again for every message now and then. That's cheap on loopback. |
 | Folders | 78, most of them labels. Labels are folders in IMAP, so one message appears in several. All Mail holds every message once, except Spam and Trash, which are folders of their own. | 15, each with messages of its own; no All Mail. Sent, Drafts, Junk and Trash are marked in the folder list though SPECIAL-USE isn't advertised. Zoho's tags don't come through IMAP. | 10, marked as Zoho's are. Like Gmail's: All Mail holds every message, and the others (Inbox, Archive, labels) hold the same messages again, with no Gmail IDs to say so. Its All Mail includes Sent, Drafts and Trash: 3,191 in Archive, 3 in the inbox, 6 in Sent, 2 in Drafts and 1 in Trash make its 3,203. |
 | Size | About 86 KB a message (200 of the newest), so roughly 7.9 GB in all. | Small: 124 messages. The newest five averaged 1 MB, attachments mostly. | 3,203 messages. Bridge keeps its own decrypted copy too, and was still making it during the first check: All Mail went from 960 to 3,203 between runs, so a new Bridge account isn't complete at once. |
-| A first copy | Gmail allows 2,500 MB a day over IMAP, for each account, so about 3 to 4 days. Fetching one message per request managed 2.4 a second, so the allowance, not the speed, is what limits it. | Minutes. | Minutes: Bridge is on the same machine. |
+| A first copy | Gmail allows 2,500 MB a day over IMAP, for each account, so about 3 to 4 days. Fetching one message per request managed 2.4 a second, so the allowance, not the speed, is what limits it. | Minutes. | Bridge's own first copy from Proton took about 25 minutes for 3,203 messages on a Mac mini, about 2 a second. Uncloud's copy from Bridge, on the same machine, is quick after that. |
 | Reading | MimeKit read 200 of 200 real messages. The newest was HTML asking for 3 pictures from the internet. | The newest was HTML with no plain text beside it, asking for a picture from the internet. Search has to take its text from the HTML. | HTML with no plain text again. |
 | Sending | Accepted through `smtp.gmail.com:465` in about a second, up to 34 MB a message. Gmail filed its own copy in Sent, so Uncloud mustn't add another. | Accepted through `smtppro.zoho.com:465` in under a second, up to 51 MB. No 8BITMIME or SMTPUTF8, so a message has to go out in 7-bit (MailKit's `SmtpClient` prepares each message to an encoding limit before sending; a test with accented text and an attachment is to confirm it picks 7-bit here), and an address with letters outside ASCII before the @ can't be sent through Zoho. Zoho filed its own copy in Sent too. | Accepted in 4 seconds: Bridge encrypts the message and hands it to Proton before it answers. 8BITMIME, CHUNKING and PIPELINING, but no SMTPUTF8, and no size given. Bridge filed its own copy in Sent too. |
 
-Bridge on the host is still to run.
+**Bridge on a host**, run by `bridge-host-check.sh` on a Mac mini set up with Uncloud in its own
+account, December 2026:
+
+- **Started by launchd as `_uncloud`, with nobody signed in, it works.** It was listening on 1143 and
+  1025 within 4 seconds, and IMAP with the account's Bridge password opened the inbox while Bridge
+  was still making its first copy.
+- **Its vault is unencrypted.** It found no keychain item, couldn't make one (`Keychain Error. (-61)`,
+  no keychain it may write to), said *the vault will not be encrypted*, and carried on, as its source
+  says. Only `_uncloud` and root can read it.
+- **Signing in from a Terminal is the wrong way.** Bridge's command line, started with `sudo` from
+  somebody's desktop session, made macOS ask that person to *Reset to Defaults* a keychain that can't
+  be found. Cancelling is right; resetting could have touched their own. Run from launchd there's no
+  session and no question. Uncloud has to sign people in through the Bridge launchd started.
+- **The sign-in carried over** from the command line to the Bridge launchd started, through the same
+  vault.
+- **Each Bridge numbers its own messages**: this one's UIDVALIDITY differed from the Mac's. A Bridge
+  set up again is a new mailbox to the engine.
+- **It reports errors to Proton** (*Captured message … reportID*): the vault-key error, which it will
+  meet every time it starts. **It updates itself** (`autoUpdate="true"`). And it listens on a third loopback port of its
+  own besides IMAP and SMTP.
 
 ## Connecting accounts
 
@@ -133,14 +153,21 @@ plan.
   Uncloud's to enforce, as it is for everyone's files.
 - **Signing in** needs the person's Proton password and second factor, once. Bridge's own app does
   this over a gRPC interface that Bridge offers its front end: on a Mac, Bridge's engine runs as
-  `bridge --grpc` under the app; Uncloud would do the same,
-  from a page in the person's own browser, and never keep the Proton password. This is to be proved.
+  `bridge --grpc` under the app; Uncloud would do the same, with the Bridge launchd started, from a
+  page in the person's own browser, and never keep the Proton password. Signing in through Bridge's
+  command line works but isn't for this: started from somebody's desktop it brings up a keychain
+  question meant for them ([above](#what-the-spike-found)). Signing in over gRPC is to be proved.
 - **Its certificate** is pinned the first time the engine connects, by its SHA-256, and only ever
   accepted on loopback.
 - **Its vault.** Bridge keeps its sign-ins, and the key to its own copy of the mail, in a vault
-  encrypted with a key from the macOS Keychain. `_uncloud` has no Keychain, and Bridge's source says
-  it then keeps the vault unencrypted rather than not starting. That leaves it protected as
-  everybody's files are, by belonging to `_uncloud`. `bridge-host-check.sh` is to confirm it.
+  encrypted with a key from the macOS Keychain. `_uncloud` has no Keychain, so Bridge keeps the vault
+  unencrypted rather than not starting, as the host run showed. That leaves it protected as
+  everybody's files are, by belonging to `_uncloud`. A keychain of `_uncloud`'s own, unlocked by
+  Uncloud with a password sealed by `host.key`, would encrypt it, if that's thought worth the
+  machinery.
+- **Updates and error reports.** Bridge updates itself and reports errors to Proton unless told not
+  to. Whether Uncloud lets it, or carries Bridge and updates it as it does Vaultwarden, is
+  [still open](#still-open).
 - **Bridge keeps a copy of its own**, decrypted, so a Proton mailbox takes room on the host twice.
 
 ## Keeping a copy
@@ -316,8 +343,10 @@ notices.
    proposal: it follows the provider, into Uncloud's own Trash for 30 days, as files do. An archive
    that kept everything ever received would surprise people who delete things for a reason.
 2. **Trash folders.** Followed, so deletions show, but not copied, unless (1) decides otherwise.
-3. **Proton:** whether Uncloud can sign people in to Bridge over its gRPC interface, and whether Bridge
-   runs as `_uncloud` from launchd and what its vault comes out as (`bridge-host-check.sh`).
+3. **Proton:** whether Uncloud can sign people in to the Bridge launchd started over its gRPC
+   interface; whether to let Bridge update itself and report errors to Proton, or to carry it and
+   update it as Vaultwarden is; and whether its unencrypted vault is enough, or worth a keychain of
+   `_uncloud`'s own.
 4. **Zoho's free plan**, which users report has no IMAP. A paid account on its own domain works
    ([above](#what-the-spike-found)).
 5. **Signing in through Google.** Reading Gmail is a restricted scope: a single Uncloud app would
@@ -331,8 +360,8 @@ notices.
 
 ## Phases
 
-1. **Spike** (in [`tools/mail-spike`](../tools/mail-spike)): Gmail, Zoho, and Proton through Bridge on a Mac,
-   done. Bridge as `_uncloud` on the host, and iCloud, to go.
+1. **Spike** (in [`tools/mail-spike`](../tools/mail-spike)): done for Gmail, Zoho, and Proton through
+   Bridge on a Mac, and for Bridge as `_uncloud` on a host. iCloud to go.
 2. **The engine**, for one person and accounts with app passwords: connecting, the first copy in
    order and within allowances, staying current, the index and search, actions written back. Tested
    against a small IMAP and SMTP server inside the tests, as the spike's was.
