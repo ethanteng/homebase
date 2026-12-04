@@ -133,8 +133,13 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
         if (!current || everything || !last || page.next === null)
           return { items: page.conversations, next: page.next };
         const first = new Set(page.conversations.map((item) => item.id));
+        // In the host's own order, newest first and then by id, so a tie that runs across pages stays.
         const after = Date.parse(last.latest);
-        const rest = current.items.filter((item) => !first.has(item.id) && Date.parse(item.latest) < after);
+        const later = (item: MailConversationSummary) => {
+          const latest = Date.parse(item.latest);
+          return latest < after || (latest === after && item.id < last.id);
+        };
+        const rest = current.items.filter((item) => !first.has(item.id) && later(item));
         return { items: [...page.conversations, ...rest], next: rest.length > 0 ? current.next : page.next };
       });
     },
@@ -192,17 +197,22 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     }
   }, [onSignedOut]);
 
+  // Which conversation is open now, for answers about one that's been moved on from.
+  const openRef = useRef(openId);
+  openRef.current = openId;
+
   const readConversation = useCallback(
     async (id: number, signal?: AbortSignal) => {
       try {
         const view = await api<MailConversation>(`/mail/conversations/${id}`, { signal });
-        setConversation((current) => (current === null || current.id === id ? view : current));
+        if (openRef.current !== id) return;
+        setConversation(view);
         void markRead(view);
       } catch (failure) {
-        if (signal?.aborted) return;
+        if (signal?.aborted || openRef.current !== id) return;
         // Deleted forever, or never there: nothing to show.
         if (failure instanceof ProblemError && failure.status === 404) {
-          setOpenId((current) => (current === id ? null : current));
+          setOpenId(null);
           setConversation(null);
         } else fail(failure);
       }

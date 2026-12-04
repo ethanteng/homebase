@@ -273,6 +273,85 @@ describe("Mail", () => {
     expect(await screen.findByText("Just arrived")).toBeInTheDocument();
   });
 
+  it("shows the conversation opened last, whatever answers late about the one before", async () => {
+    const base = globalThis.fetch;
+    let lateAnswer: (() => void) | null = null;
+    let secondAnswer: (() => void) | null = null;
+    let readsOfFirst = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      // The first conversation answers at once when opened, and late when it's read again.
+      if (path === "/mail/conversations/1" && ++readsOfFirst > 1)
+        return new Promise<Response>((resolve) => {
+          lateAnswer = () => resolve(json(CONVERSATION));
+        });
+      if (path === "/mail/conversations/2")
+        return new Promise<Response>((resolve) => {
+          secondAnswer = () => resolve(json({ ...CONVERSATION, id: 2, subject: "Tickets", messages: [] }));
+        });
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    await within(reader).findByTitle("Message from Bo");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+
+    // The first is read again because it changed; meanwhile the second is opened.
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [1], many: false, reset: false });
+    });
+    await waitFor(() => expect(lateAnswer).not.toBeNull());
+    await act(async () => {
+      within(list).getByText("Tickets").closest("button")!.click();
+    });
+    // The first's late answer comes before the second's.
+    await act(async () => {
+      lateAnswer!();
+    });
+    await waitFor(() => expect(secondAnswer).not.toBeNull());
+    await act(async () => {
+      secondAnswer!();
+    });
+    expect(await within(reader).findByRole("heading", { name: "Tickets" })).toBeInTheDocument();
+    expect(within(reader).queryByRole("heading", { name: "Lunch" })).not.toBeInTheDocument();
+  });
+
+  it("keeps what was shown further down when the top is read again, ties at the edge included", async () => {
+    const base = globalThis.fetch;
+    const same = "2026-12-03T09:00:00+00:00";
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      // The host's order: newest first, then by id. The second page starts with the same time the first ends with.
+      if (path.startsWith("/mail/conversations?")) asked.push(path);
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(
+          json({ cursor: 5, conversations: [summary(5, "Five", { latest: same }), summary(4, "Four", { latest: same })], next: "p2" }),
+        );
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(3, "Three", { latest: same })], next: "p3" }));
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await within(list).findByText("Five");
+    await act(async () => {
+      within(list).getByRole("button", { name: "Show more" }).click();
+    });
+    expect(await within(list).findByText("Three")).toBeInTheDocument();
+
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [5], many: false, reset: false });
+    });
+    await waitFor(() => expect(asked.filter((path) => path === "/mail/conversations?mailbox=inbox")).toHaveLength(2));
+    expect(within(list).getByText("Three")).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Show more" })).toBeInTheDocument();
+  });
+
   it("disconnects an account, keeping its copy when asked to", async () => {
     await show();
     await act(async () => {
