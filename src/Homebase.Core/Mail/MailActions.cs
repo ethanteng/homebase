@@ -259,6 +259,14 @@ internal sealed partial class MailIndex
     public void Finished(long action) => Execute("DELETE FROM actions WHERE id = $id", ("$id", action));
 
     /// <summary>
+    /// Where a message is after an action, for whatever is still waiting on it. A look that stops before it gets there,
+    /// or one the provider refuses, would otherwise do the next where the message no longer is.
+    /// </summary>
+    public void Carry(long message, IReadOnlyList<MailPlace> places) =>
+        Execute("UPDATE actions SET places = $places WHERE message = $message",
+            ("$message", message), ("$places", JsonSerializer.Serialize(places)));
+
+    /// <summary>
     /// Has these folders read through again at the next look, as after the provider refused something: anything taken
     /// away from them in the copy ahead of the provider is found where it still is.
     /// </summary>

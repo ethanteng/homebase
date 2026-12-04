@@ -73,6 +73,50 @@ public sealed class TestMailServer : IAsyncDisposable
     public string? SmtpRefusal { get; set; }
     /// <summary>Answers STORE, MOVE, COPY and EXPUNGE with NO, as a server that won't let a message be changed.</summary>
     public bool RefuseChanges { get; set; }
+    /// <summary>Answers NO to this many of those commands, then does them. For a refusal in the middle of a queue.</summary>
+    public int RefuseNextChanges
+    {
+        get { lock (_lock) return _refuseNext; }
+        set { lock (_lock) _refuseNext = value; }
+    }
+    /// <summary>
+    /// Closes the connection before the next command after this many STORE, MOVE, COPY or EXPUNGE commands have
+    /// succeeded, once. A look can die between two actions.
+    /// </summary>
+    public int DropAfterChanges { get; set; }
+    private int _refuseNext;
+    private int _changesDone;
+    private bool _dropNext;
+
+    internal bool TakeRefusal()
+    {
+        lock (_lock)
+        {
+            if (_refuseNext <= 0) return false;
+            _refuseNext--;
+            return true;
+        }
+    }
+
+    internal void NoteChange()
+    {
+        lock (_lock)
+        {
+            if (DropAfterChanges <= 0) return;
+            if (++_changesDone >= DropAfterChanges) _dropNext = true;
+        }
+    }
+
+    internal bool TakeDrop()
+    {
+        lock (_lock)
+        {
+            if (!_dropNext) return false;
+            _dropNext = false;
+            DropAfterChanges = 0;
+            return true;
+        }
+    }
     /// <summary>Moves without saying where the messages went (no COPYUID), as a server without UIDPLUS does.</summary>
     public bool OmitCopyUid { get; set; }
     /// <summary>Once this many bytes of messages have been served, fetching more is answered as Gmail does.</summary>
@@ -486,6 +530,11 @@ public sealed class TestMailServer : IAsyncDisposable
 
         private async Task<bool> HandleAsync(string tag, string command, bool uid, List<object> arguments, CancellationToken stop)
         {
+            if (server.TakeDrop())
+            {
+                client.Close();
+                return false;
+            }
             switch (command)
             {
                 case "CAPABILITY":
@@ -559,7 +608,7 @@ public sealed class TestMailServer : IAsyncDisposable
                 case "IDLE" when server.Idle:
                     await IdleAsync(tag, stop);
                     return true;
-                case "STORE" or "MOVE" or "COPY" or "EXPUNGE" when server.RefuseChanges:
+                case "STORE" or "MOVE" or "COPY" or "EXPUNGE" when server.RefuseChanges || server.TakeRefusal():
                     await _wire.WriteAsync($"{tag} NO This server doesn't let messages be changed\r\n", stop);
                     return true;
                 case "STORE":
@@ -947,6 +996,7 @@ public sealed class TestMailServer : IAsyncDisposable
                 }
             }
             server.Notify();
+            server.NoteChange();
             await FinishAsync(tag, "STORE completed", stop);
         }
 
@@ -992,6 +1042,7 @@ public sealed class TestMailServer : IAsyncDisposable
                 return;
             }
             if (said.Length > 0) await _wire.WriteAsync(said, stop);
+            server.NoteChange();
             await FinishAsync(tag, $"{(move ? "MOVE" : "COPY")} completed", stop);
         }
 
@@ -1006,6 +1057,7 @@ public sealed class TestMailServer : IAsyncDisposable
                     server.Remove(_selected!, message.Uid);
             }
             server.Notify();
+            server.NoteChange();
             await FinishAsync(tag, "EXPUNGE completed", stop);
         }
 

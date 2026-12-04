@@ -287,11 +287,9 @@ internal sealed class MailCopy : IAsyncDisposable
         {
             List<MailPlace> places;
             if (gmail && action.GmailId is { } gmailId)
-                // Marked read or flagged in Uncloud's Trash, a Gmail message is in Gmail's Trash, which isn't read otherwise.
-                places = await GmailPlacesAsync(gmailId, stop,
-                    inTrash: action.Kind is MailActionKinds.Read or MailActionKinds.Unread or MailActionKinds.Flag or MailActionKinds.Unflag);
-            else if (now.TryGetValue(action.Message, out var moved))
-                places = moved;
+                places = await GmailPlacesAsync(gmailId, stop);
+            else if (now.TryGetValue(action.Message, out var left))
+                places = left;
             else
                 // Where it was when asked for, which this action may have taken it out of in the copy already, and
                 // where the copy has read it to be since, as after an earlier action done at an earlier look.
@@ -302,7 +300,21 @@ internal sealed class MailCopy : IAsyncDisposable
                 if (action.Kind == MailActionKinds.File)
                     await FileAsync(index, gmail, action, stop);
                 else
-                    now[action.Message] = await DoAsync(index, imap, gmail, action, places, stop);
+                {
+                    var at = await DoAsync(index, imap, gmail, action, places, stop);
+                    // Kept before this one is forgotten, so a look that stops here still does the next where the message
+                    // is. Forget leaves it nowhere. A move that couldn't say where it went doesn't wipe a place already known.
+                    if (action.Kind == MailActionKinds.Forget)
+                    {
+                        now[action.Message] = at;
+                        index.Carry(action.Message, at);
+                    }
+                    else if (at.Count > 0)
+                    {
+                        now[action.Message] = at;
+                        index.Carry(action.Message, at);
+                    }
+                }
                 index.Finished(action.Id);
             }
             catch (NotYet)
@@ -320,10 +332,16 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 _logger.LogWarning(error, "{Host} wouldn't {Kind} a message of mail account {Account}", _account.Imap.Host, action.Kind,
                     _account.Id);
+                // The provider left it where it was. What's still waiting has to look there: the copy may already have
+                // taken that place away, so the next action's own snapshot can be empty.
+                if (places.Count > 0)
+                {
+                    now[action.Message] = places;
+                    index.Carry(action.Message, places);
+                }
                 index.Finished(action.Id);
                 index.ReadAgain(_account.Id, action.Places.Concat(places).Select(place => place.Folder));
                 await RereadFlagsAsync(index, imap, gmail, places, stop);
-                now.Remove(action.Message);
             }
         }
         _changed();
@@ -351,7 +369,7 @@ internal sealed class MailCopy : IAsyncDisposable
         {
             if (Now - action.CreatedAt < _options.SentSettle) throw new NotYet();
             await sent.OpenAsync(FolderAccess.ReadOnly, stop);
-            var found = await sent.SearchAsync(SearchQuery.HeaderContains("Message-ID", message.MessageId ?? ""), stop);
+            var found = await WithMessageIdAsync(sent, message.MessageId ?? "", stop);
             index.SetKeepsSent(_account.Id, found.Count > 0);
             if (found.Count > 0)
             {
@@ -374,11 +392,11 @@ internal sealed class MailCopy : IAsyncDisposable
         if (Outgoing(action) is { } path && File.Exists(path)) File.Delete(path);
     }
 
-    /// <summary>Where a Gmail message is now, found by Gmail's own id: in All Mail, or in Spam, and with <paramref name="inTrash"/> in Trash.</summary>
-    private async Task<List<MailPlace>> GmailPlacesAsync(ulong gmailId, CancellationToken stop, bool inTrash = false)
+    /// <summary>Where a Gmail message is now, found by Gmail's own id: in All Mail, in Spam, or in Trash.</summary>
+    private async Task<List<MailPlace>> GmailPlacesAsync(ulong gmailId, CancellationToken stop)
     {
         var places = new List<MailPlace>();
-        foreach (var role in inTrash ? new[] { MailRoles.All, MailRoles.Junk, MailRoles.Trash } : [MailRoles.All, MailRoles.Junk])
+        foreach (var role in new[] { MailRoles.All, MailRoles.Junk, MailRoles.Trash })
         {
             if (_listed.FirstOrDefault(folder => MailRoles.Of(folder) == role) is not { } folder) continue;
             if (!folder.IsOpen) await folder.OpenAsync(FolderAccess.ReadOnly, stop);
@@ -433,7 +451,7 @@ internal sealed class MailCopy : IAsyncDisposable
             if (unknown && index.MessageIdOf(action.Message) is { } messageId)
             {
                 if (!destination.IsOpen) await destination.OpenAsync(FolderAccess.ReadOnly, stop);
-                foreach (var uid in await destination.SearchAsync(SearchQuery.HeaderContains("Message-ID", messageId), stop))
+                foreach (var uid in await WithMessageIdAsync(destination, messageId, stop))
                     after.Add(new MailPlace(destination.FullName, MailRoles.Of(destination), destination.UidValidity, uid.Id));
             }
             return after;
@@ -489,7 +507,7 @@ internal sealed class MailCopy : IAsyncDisposable
                     && _listed.FirstOrDefault(folder => MailRoles.Of(folder) == MailRoles.Trash) is { } trashFolder)
                 {
                     var opened = await OpenAsync(trashFolder);
-                    await ExpungeAsync(opened, await opened.SearchAsync(SearchQuery.HeaderContains("Message-ID", messageId), stop));
+                    await ExpungeAsync(opened, await WithMessageIdAsync(opened, messageId, stop));
                 }
                 return [];
             case MailActionKinds.Spam:
@@ -507,6 +525,21 @@ internal sealed class MailCopy : IAsyncDisposable
             default:
                 return places;
         }
+    }
+
+    /// <summary>
+    /// The messages in an open folder whose Message-ID is this one exactly. IMAP searches for a header that contains it,
+    /// so one whose Message-ID merely contains this one (ba@… for a@…) is passed over: it isn't to be moved, nor
+    /// deleted forever, in this one's place.
+    /// </summary>
+    private static async Task<IList<UniqueId>> WithMessageIdAsync(IMailFolder folder, string messageId, CancellationToken stop)
+    {
+        var found = await folder.SearchAsync(SearchQuery.HeaderContains("Message-ID", messageId), stop);
+        if (found.Count == 0) return found;
+        var wanted = messageId.Trim().TrimStart('<').TrimEnd('>').Trim();
+        var summaries = await folder.FetchAsync(found, new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope), stop);
+        return summaries.Where(summary => string.Equals(summary.Envelope?.MessageId, wanted, StringComparison.Ordinal))
+            .Select(summary => summary.UniqueId).ToList();
     }
 
     /// <summary>A message's flags and labels read again where it is, after the provider refused to change them.</summary>
