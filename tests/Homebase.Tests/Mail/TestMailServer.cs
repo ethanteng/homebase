@@ -63,6 +63,8 @@ public sealed class TestMailServer : IAsyncDisposable
     public bool Idle { get; set; } = true;
     /// <summary>Answers FETCH without RFC822.SIZE, as a server that doesn't say how big its messages are.</summary>
     public bool OmitSizes { get; set; }
+    /// <summary>Advertises NAMESPACE and answers that there's no personal namespace, as some servers do.</summary>
+    public bool NoPersonalNamespace { get; set; }
     /// <summary>When set, LOGIN is answered NO with this, whatever the password: how providers refuse for a reason.</summary>
     public string? ImapRefusal { get; set; }
     /// <summary>When set, AUTH is answered 535 with this, whatever the password.</summary>
@@ -456,7 +458,8 @@ public sealed class TestMailServer : IAsyncDisposable
                     await _wire.WriteAsync($"* ENABLED\r\n{tag} OK ENABLE completed\r\n", stop);
                     return true;
                 case "NAMESPACE":
-                    await _wire.WriteAsync($"* NAMESPACE ((\"\" \"/\")) NIL NIL\r\n{tag} OK NAMESPACE completed\r\n", stop);
+                    await _wire.WriteAsync((server.NoPersonalNamespace ? "* NAMESPACE NIL NIL NIL\r\n" : "* NAMESPACE ((\"\" \"/\")) NIL NIL\r\n") +
+                                           $"{tag} OK NAMESPACE completed\r\n", stop);
                     return true;
             }
 
@@ -514,6 +517,7 @@ public sealed class TestMailServer : IAsyncDisposable
             if (server.CondStore) names.Add("CONDSTORE");
             if (server.AdvertiseSpecialUse) names.Add("SPECIAL-USE");
             if (server.Gmail) names.Add("X-GM-EXT-1");
+            if (server.NoPersonalNamespace) names.Add("NAMESPACE");
             return string.Join(' ', names);
         }
 

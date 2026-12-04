@@ -140,7 +140,7 @@ public sealed class ControlDatabase(string directory)
                 CREATE TABLE IF NOT EXISTS mail_accounts (
                     id TEXT PRIMARY KEY,
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    address TEXT NOT NULL, provider TEXT NOT NULL, username TEXT NOT NULL,
+                    address TEXT NOT NULL COLLATE NOCASE, provider TEXT NOT NULL, username TEXT NOT NULL,
                     imap_host TEXT NOT NULL, imap_port INTEGER NOT NULL, imap_security TEXT NOT NULL,
                     smtp_host TEXT NOT NULL, smtp_port INTEGER NOT NULL, smtp_security TEXT NOT NULL,
                     secret BLOB NOT NULL, added_at TEXT NOT NULL,

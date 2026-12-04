@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Homebase.Core;
@@ -174,6 +175,37 @@ public sealed class MailAccountTests : IAsyncDisposable
         Assert.Equal(1, _server.ImapSignIns);
     }
 
+    [Fact(Timeout = 15000)]
+    public async Task A_server_that_accepts_and_then_says_nothing_is_given_up_on()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var accepted = listener.AcceptTcpClientAsync();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        // A pin lets the connection reach this computer; the stall is the handshake, after TCP has succeeded.
+        var options = new MailOptions { Timeout = TimeSpan.FromMilliseconds(500), PinnedCertificates = [new string('A', 64)] };
+        var server = new MailServer("127.0.0.1", port, MailSecurity.Tls);
+        var started = DateTime.UtcNow;
+        try
+        {
+            var error = await Assert.ThrowsAsync<LibraryException>(() => MailSignIn.CheckAsync(
+                MailProviders.Find(MailProviders.Custom)!, server, server, "a@b.test", "secret", options, CancellationToken.None));
+            var elapsed = DateTime.UtcNow - started;
+            Assert.InRange(elapsed, TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(8));
+            Assert.NotEqual("mail_servers", error.Code);
+            Assert.Contains("didn't answer in time", error.Message);
+        }
+        finally
+        {
+            listener.Stop();
+            try
+            {
+                using var client = await accepted.WaitAsync(TimeSpan.FromSeconds(1));
+            }
+            catch (Exception) { /* The accept ends when the listener does. */ }
+        }
+    }
+
     [Fact]
     public async Task Uncloud_says_when_it_cant_tell_where_an_address_keeps_its_mail()
     {
@@ -187,6 +219,9 @@ public sealed class MailAccountTests : IAsyncDisposable
         Assert.Equal("gmail", MailProviders.ForAddress("ada@gmail.com")?.Id);
         Assert.Equal("icloud", MailProviders.ForAddress("ada@me.com")?.Id);
         Assert.Equal("yahoo", MailProviders.ForAddress("ada@yahoo.co.uk")?.Id);
+        Assert.Equal("yahoo", MailProviders.ForAddress("ada@yahoo.com.au")?.Id);
+        Assert.Equal("yahoo", MailProviders.ForAddress("ada@yahoo.fr")?.Id);
+        Assert.Null(MailProviders.ForAddress("ada@yahoo.example.com"));
         Assert.Null(MailProviders.ForAddress("ada@own-domain.example"));
     }
 
@@ -206,6 +241,48 @@ public sealed class MailAccountTests : IAsyncDisposable
 
         Assert.Equal(HttpStatusCode.OK, (await ada.DeleteAsync($"/api/mail/accounts/{id}")).StatusCode);
         Assert.Empty((await ada.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_server_that_doesnt_say_where_its_folders_are_is_said_in_words()
+    {
+        _server.NoPersonalNamespace = true;
+        await using var app = CreateApp();
+        var client = await app.SignUpAsync();
+
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
+
+        Assert.Contains("didn't say where this account's folders are", await ProblemAsync(response));
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray());
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Reaching_a_server_that_says_nothing_is_given_up_on_for_whoever_is_connecting()
+    {
+        // The copy of an account connects the same way as connecting one does, after STARTTLS as much as with TLS.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var accepted = listener.AcceptTcpClientAsync();
+        var server = new MailServer("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, MailSecurity.StartTls);
+        var options = new MailOptions { Timeout = TimeSpan.FromMilliseconds(500), PinnedCertificates = [new string('A', 64)] };
+        using var imap = new MailKit.Net.Imap.ImapClient();
+
+        await Assert.ThrowsAsync<TimeoutException>(() => MailSignIn.ConnectAsync(imap, server, options, CancellationToken.None));
+        (await accepted).Dispose();
+    }
+
+    [Fact]
+    public void One_address_is_connected_once_whatever_its_case()
+    {
+        var database = new ControlDatabase(Config);
+        var ada = new UserStore(database).CreateFirstAdmin("ada", "Ada", TestHost.Password);
+        var store = new MailAccountStore(database, new SecretProtector(Config));
+        var server = new MailServer("imap.example.test", 993, MailSecurity.Tls);
+        store.Add(ada.Id, "ada@example.test", MailProviders.Custom, "ada@example.test", server, server, "secret");
+
+        var again = Assert.Throws<LibraryException>(() =>
+            store.Add(ada.Id, "Ada@Example.test", MailProviders.Custom, "Ada@Example.test", server, server, "secret"));
+        Assert.Equal("conflict", again.Code);
     }
 
     [Fact]
