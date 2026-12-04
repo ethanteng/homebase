@@ -96,38 +96,52 @@ static partial class Commands
             if (!await Mail.Connect(imap, account) || !await Mail.SignIn(imap, account, "to read mail"))
                 return Report.Finish();
 
-            var inbox = imap.Inbox;
-            if (!await Report.Step("Open the inbox read-only", () => inbox.OpenAsync(FolderAccess.ReadOnly)))
+            var label = FolderLabel(options);
+            IMailFolder folder = imap.Inbox;
+            if (!await Report.Step($"Open {label} read-only", async () =>
+                {
+                    folder = await FindFolder(imap, options.Folder);
+                    await folder.OpenAsync(FolderAccess.ReadOnly);
+                    Report.Line($"{Report.Count(folder.Count, "message", "messages")} in it now.");
+                }))
+            {
                 return Report.Finish();
+            }
 
             var idle = imap.Capabilities.Contains(ImapCapability.Idle);
             Console.WriteLine();
-            Console.WriteLine($"Waiting up to {options.Minutes:0.#} minute{(options.Minutes == 1 ? "" : "s")} for new mail to {account.User}" +
-                              (idle ? ", told by the server (IDLE)." : ". The server has no IDLE, so it asks every 30 seconds.") +
-                              " Send it something. Ctrl+C stops sooner.");
+            Console.WriteLine($"Waiting up to {options.Minutes:0.#} minute{(options.Minutes == 1 ? "" : "s")} for new mail in {label}. " +
+                              (idle
+                                  ? "The server should say when some arrives (IDLE); it's also asked outright every 2 minutes, and at the end."
+                                  : "The server has no IDLE, so it's asked every 30 seconds.") +
+                              " Send something. Ctrl+C stops sooner.");
 
             var clock = Stopwatch.StartNew();
-            var known = inbox.Count;
-            var arrived = 0;
+            var started = folder.Count;
+            var known = folder.Count;
+            var told = 0;
+            var asked = 0;
             var drops = 0;
 
             // Not cancelled by the deadline: a message noticed as the time runs out is still fetched and counted.
-            async Task ReportArrivals()
+            async Task ReportArrivals(bool pushed)
             {
-                if (inbox.Count > known)
+                if (folder.Count > known)
                 {
-                    var fresh = await inbox.FetchAsync(known, inbox.Count - 1,
+                    var fresh = await folder.FetchAsync(known, folder.Count - 1,
                         new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope));
                     foreach (var summary in fresh)
                     {
-                        arrived++;
+                        if (pushed) told++;
+                        else asked++;
                         var now = DateTimeOffset.Now;
                         var lag = summary.Envelope?.Date is { } sent ? $", {Report.Span(now - sent)} after its Date header" : "";
-                        var who = options.Show ? $": {From(summary)} · {summary.Envelope?.Subject}" : "";
-                        Console.WriteLine($"   📬 {now:HH:mm:ss} a new message{lag}{who}");
+                        var how = pushed ? "the server said so" : "found by asking; the server hadn't said";
+                        var who = options.Show ? $" · {From(summary)} · {summary.Envelope?.Subject}" : "";
+                        Console.WriteLine($"   📬 {now:HH:mm:ss} a new message{lag}: {how}{who}");
                     }
                 }
-                known = inbox.Count;
+                known = folder.Count;
             }
 
             while (!stop.IsCancellationRequested)
@@ -137,17 +151,19 @@ static partial class Commands
                     if (!imap.IsAuthenticated)
                     {
                         await Mail.ConnectQuietly(imap, account, stop.Token);
-                        inbox = imap.Inbox;
-                        await inbox.OpenAsync(FolderAccess.ReadOnly, stop.Token);
+                        folder = await FindFolder(imap, options.Folder, stop.Token);
+                        await folder.OpenAsync(FolderAccess.ReadOnly, stop.Token);
                         Console.WriteLine($"   🔌 {DateTimeOffset.Now:HH:mm:ss} connected again.");
-                        known = Math.Min(known, inbox.Count);
+                        known = Math.Min(known, folder.Count);
                         // Whatever came in while the connection was down is already in the count: report it
                         // now, not after the next wait.
-                        await ReportArrivals();
+                        await ReportArrivals(pushed: false);
                     }
 
-                    await WaitForChange(imap, inbox, idle, TimeSpan.FromMinutes(9), stop.Token);
-                    await ReportArrivals();
+                    var pushed = await WaitForChange(imap, folder, idle, TimeSpan.FromMinutes(2), stop.Token);
+                    // A server that said nothing is asked outright, so a late or missing push still shows up.
+                    if (!pushed) await imap.NoOpAsync();
+                    await ReportArrivals(pushed);
                 }
                 catch (OperationCanceledException) when (stop.IsCancellationRequested)
                 {
@@ -171,19 +187,21 @@ static partial class Commands
                 }
             }
 
-            // A wait cut short by the deadline or Ctrl+C may have left an arrival unreported: one last look.
-            if (imap.IsAuthenticated && inbox.IsOpen)
+            // A wait cut short by the deadline or Ctrl+C may have left an arrival unreported: ask once more.
+            if (imap.IsAuthenticated && folder.IsOpen)
             {
                 await Mail.Quietly(async () =>
                 {
-                    if (!idle) await imap.NoOpAsync();
-                    await ReportArrivals();
+                    await imap.NoOpAsync();
+                    await ReportArrivals(pushed: false);
                 });
             }
 
             Console.WriteLine();
-            Report.Line($"Watched for {clock.Elapsed:h\\:mm\\:ss}: {Report.Count(arrived, "new message", "new messages")}, " +
+            Report.Line($"Watched for {clock.Elapsed:h\\:mm\\:ss}: {Report.Count(told + asked, "new message", "new messages")} " +
+                        $"({told:N0} the server said so, {asked:N0} found by asking), " +
                         $"{Report.Count(drops, "lost connection", "lost connections")}.");
+            Report.Line($"It held {started:N0} when watching began and {folder.Count:N0} at the end.");
             await Mail.Quietly(() => imap.DisconnectAsync(quit: true));
         }
         finally
@@ -286,11 +304,10 @@ static partial class Commands
         if (!await Mail.Connect(imap, account) || !await Mail.SignIn(imap, account, "to read mail"))
             return Report.Finish();
 
-        var name = options.Folder ?? "INBOX";
         IMailFolder folder = imap.Inbox;
-        if (!await Report.Step($"Open {name} read-only", async () =>
+        if (!await Report.Step($"Open {FolderLabel(options)} read-only", async () =>
             {
-                if (!name.Equals("INBOX", StringComparison.OrdinalIgnoreCase)) folder = await imap.GetFolderAsync(name);
+                folder = await FindFolder(imap, options.Folder);
                 await folder.OpenAsync(FolderAccess.ReadOnly);
                 Report.Line($"{folder.Count:N0} messages.");
             }))
@@ -527,19 +544,26 @@ static partial class Commands
     }
 
     /// <summary>Returns when the folder's message count changes, after <paramref name="longest"/>, or when stopped.</summary>
-    static async Task WaitForChange(ImapClient imap, IMailFolder folder, bool idle, TimeSpan longest, CancellationToken stop)
+    /// <returns>Whether the server itself said the count changed, while IDLE was still waiting.</returns>
+    static async Task<bool> WaitForChange(ImapClient imap, IMailFolder folder, bool idle, TimeSpan longest, CancellationToken stop)
     {
         if (!idle)
         {
             await Task.Delay(longest < TimeSpan.FromSeconds(30) ? longest : TimeSpan.FromSeconds(30), stop);
             await imap.NoOpAsync(stop);
-            return;
+            return false;
         }
 
         // Ending IDLE well within ten minutes: some servers drop a connection left idle longer than that.
         using var done = CancellationTokenSource.CreateLinkedTokenSource(stop);
         done.CancelAfter(longest);
-        void Changed(object? sender, EventArgs e) => done.Cancel();
+        var pushed = false;
+        void Changed(object? sender, EventArgs e)
+        {
+            // A count that changes only as IDLE is being ended was flushed out by ending it, not pushed.
+            if (!done.IsCancellationRequested) pushed = true;
+            done.Cancel();
+        }
         folder.CountChanged += Changed;
         try
         {
@@ -549,7 +573,24 @@ static partial class Commands
         {
             folder.CountChanged -= Changed;
         }
+        return pushed;
     }
+
+    /// <summary>INBOX by default; "all" is whichever folder is marked as holding all mail (Gmail's All Mail).</summary>
+    static async Task<IMailFolder> FindFolder(ImapClient imap, string? name, CancellationToken cancellation = default)
+    {
+        if (name is null || name.Equals("INBOX", StringComparison.OrdinalIgnoreCase)) return imap.Inbox;
+        if (!name.Equals("all", StringComparison.OrdinalIgnoreCase)) return await imap.GetFolderAsync(name, cancellation);
+
+        var folders = await imap.GetFoldersAsync(imap.PersonalNamespaces[0], StatusItems.None, subscribedOnly: false, cancellation);
+        return folders.FirstOrDefault(f => f.Attributes.HasFlag(FolderAttributes.All)) ??
+               throw new InvalidOperationException("No folder here is marked as holding all mail, so --folder all can't be used.");
+    }
+
+    static string FolderLabel(Options options) =>
+        options.Folder is null || options.Folder.Equals("INBOX", StringComparison.OrdinalIgnoreCase) ? "the inbox"
+        : options.Folder.Equals("all", StringComparison.OrdinalIgnoreCase) ? "the All mail folder"
+        : options.Folder;
 
     static string From(IMessageSummary summary) =>
         summary.Envelope?.From.Mailboxes.FirstOrDefault()?.ToString() ?? "(nobody)";

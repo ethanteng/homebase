@@ -22,9 +22,12 @@ It asks for the password, doesn't show it as you type, and doesn't keep it. Use 
 | Command | What it does |
 | --- | --- |
 | `check` | Signs in, says which IMAP features the server has, lists the folders and how many messages each holds, reads the details of the newest 10, opens the newest whole, and signs in to the sending server without sending. For Gmail it estimates how long a first full copy would take, given Gmail's limit of 2,500 MB a day over IMAP. |
-| `watch` | Waits (10 minutes, or `--minutes`) and says when each new message arrives and how long after it was sent. Connects again if the server drops it, and counts how often that happens. |
+| `watch` | Waits on the inbox (`--folder`) for 10 minutes (`--minutes`) and says when each new message arrives, how long after it was sent, and whether the server said so (IDLE) or it was only found by asking, which it does every 2 minutes and at the end. It also gives the folder's count at the start and the end. Connects again if the server drops it, and counts how often that happens. |
 | `send` | Asks first, then sends one short message, to yourself unless `--to` says otherwise. To yourself, it times the message arriving. Either way it looks in Sent for the copy the provider keeps, if it keeps one. |
 | `sync` | Downloads the newest 100 messages (`--count`) from the inbox (`--folder`) exactly as stored, times it, and checks every one parses. The copies go in a private temporary folder and are deleted afterwards, unless `--keep`. |
+
+`--folder all` means whichever folder is marked as holding all mail, such as Gmail's All Mail, which
+is where Uncloud would read Gmail from.
 
 `check`, `watch` and `sync` open folders read-only and fetch with `BODY.PEEK`, so nothing is marked as
 read, moved or deleted. Output leaves out senders, subjects and folder names (other than one you
@@ -82,8 +85,9 @@ Paste the output of each of these. Without `--show` it names nobody but you.
 
 1. `check` for each account: Gmail, Proton through Bridge, and any others.
 2. `send` to yourself, for each: how long it took to arrive, and whether the provider kept a copy in Sent.
-3. `watch --minutes 30` on Gmail and on Bridge, sending a message or two in that time: whether new
-   mail shows up at once, and whether the connection drops.
+3. `watch --minutes 30` on Gmail (with `--folder all` too) and on Bridge, sending a message or two
+   from another account in that time and letting it run its course: whether new mail shows up at
+   once, whether the server said so or it had to be asked, and whether the connection drops.
 4. `sync --count 200` on Gmail: how fast, and whether everything parses.
 5. From the host: what `serve` and `report` printed, and whether `imap` signed in.
 

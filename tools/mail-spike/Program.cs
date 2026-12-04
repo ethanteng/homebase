@@ -9,7 +9,8 @@ const string usage = """
     Commands
       check   Sign in, see what the server supports, list the folders, read the newest messages'
               details, open the newest whole, and sign in to the sending server. Changes nothing.
-      watch   Wait for new mail and say when each message arrives.
+      watch   Wait for new mail and say when each message arrives, and whether the server said so
+              (IDLE) or it was found by asking.
       send    Send one short test message (to yourself unless --to), time it arriving, and look for
               the copy the provider keeps in Sent. Asks first.
       sync    Download the newest messages whole, time it, check each one parses, then delete them.
@@ -21,7 +22,8 @@ const string usage = """
       --show           Also print senders, subjects and folder names. Left out by default, so the
                        output is safe to paste somewhere.
       --count <n>      How many messages check reads (10) or sync downloads (100).
-      --folder <name>  The folder sync downloads from (INBOX).
+      --folder <name>  The folder watch waits on and sync downloads from (INBOX). "all" is the
+                       folder marked as holding all mail, such as Gmail's All Mail.
       --minutes <n>    How long watch waits (10).
       --to <address>   Who send sends to (yourself).
       --keep           sync keeps its downloaded copies and says where.
