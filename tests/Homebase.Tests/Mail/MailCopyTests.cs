@@ -377,6 +377,42 @@ public sealed class MailCopyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_kept_copy_is_searchable_again_after_its_index_is_lost()
+    {
+        // As after the host is put back from a backup, which leaves the index out: the account was disconnected and
+        // its copy kept, so there's no server to read details from again, only the files.
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Holiday plans", Monday, body: "lighthouse"), gmailId: 0xabc);
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Receipt", Monday.AddHours(1), body: "umbrella"), gmailId: 0xabd);
+        string id, root;
+        await using (var app = CreateApp())
+        {
+            HttpClient client;
+            (client, id, root) = await ConnectAsync(app);
+            (await client.DeleteAsync($"/api/mail/accounts/{id}")).EnsureSuccessStatusCode();
+        }
+        foreach (var file in Directory.GetFiles(Path.Combine(root, MailStore.DirectoryName), MailStore.IndexName + "*"))
+            File.Delete(file);
+
+        await using (var app = CreateApp())
+        {
+            _ = app.Server;
+            await Until(() =>
+            {
+                using var index = Store(root).OpenIndex();
+                return index.Counts(id).Messages == 2;
+            }, () => "The kept copy wasn't put back in the index.");
+        }
+
+        using var rebuilt = Store(root).OpenIndex();
+        Assert.Equal(2, rebuilt.Counts(id).Downloaded);
+        Assert.Single(rebuilt.Search("lighthouse"));
+        Assert.Single(rebuilt.Search("Receipt umbrella"));
+        Assert.Equal(["gabc", "gabd"], rebuilt.Files(id).Order().ToArray());
+    }
+
+    [Fact]
     public async Task Disconnecting_keeps_the_copy_unless_asked_to_delete_it()
     {
         _server.Deliver("INBOX", TestMailServer.Message("Keep me", Monday));

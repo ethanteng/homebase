@@ -274,8 +274,11 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
 - **A message is named by the copy**, never by a server: `g<Gmail's id in hex>.eml` for Gmail, and
   elsewhere a short hash of the folder's name with its UIDVALIDITY and the UID it was first seen at.
   It's written as `.part` and moved into place once whole, and the backup leaves `.part` files out.
-  An index that's thrown away is rebuilt by reading every folder's details again, and a message whose
-  file is already there isn't downloaded twice.
+  An index that's thrown away, or left out of the backup a host was put back from, is rebuilt from the
+  files first: every kept message is read back, searchable again, Gmail's by the id in its name. A
+  connected account's copy then finds where each is on the server, without downloading any twice, and
+  flags and labels come back from there; a copy kept after its account was disconnected gets its
+  messages and search back, but not the flags and labels only the server knew.
 
 ## Reading a message safely
 

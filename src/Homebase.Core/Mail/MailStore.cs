@@ -120,6 +120,38 @@ public sealed partial class MailStore
         }
     }
 
+    /// <summary>
+    /// Puts back in the index every message of this account kept here that it doesn't know of, read from its file
+    /// alone: after the index was thrown away, or the host was put back from a backup, which leaves the index out. A
+    /// connected account's copy then finds where each is on the server; one of an account no longer connected is
+    /// searchable again, though its flags and labels, which only the server knew, are gone. Returns how many.
+    /// </summary>
+    public async Task<int> RebuildAsync(string accountId, CancellationToken cancellationToken)
+    {
+        if (!MailAccount.IsId(accountId)) return 0;
+        var directory = Path.Combine(_root, accountId, "messages");
+        if (!Directory.Exists(directory)) return 0;
+        PathPolicy.RejectLink(Path.Combine(_root, accountId));
+        PathPolicy.RejectLink(directory);
+        using var index = OpenIndex();
+        var known = index.Files(accountId);
+        var restored = 0;
+        foreach (var path in Directory.EnumerateFiles(directory, "*.eml"))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = Path.GetFileNameWithoutExtension(path);
+            if (!FileName().IsMatch(file) || known.Contains(file) || new FileInfo(path).LinkTarget is not null) continue;
+            var (details, body, attachments) = await MailText.ReadAllAsync(path, cancellationToken);
+            // Gmail's own id is in the name the copy gave the file, and is how the copy will know it again.
+            ulong? gmail = file.StartsWith('g') && ulong.TryParse(file[1..], System.Globalization.NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture, out var id) ? id : null;
+            details ??= new MessageDetails(0, null, null, null, null, null, null, null, null, File.GetLastWriteTimeUtc(path),
+                new FileInfo(path).Length, MessageFlags.None, null, null);
+            if (index.Restore(accountId, file, details with { GmailId = gmail, GmailThread = null }, body, attachments)) restored++;
+        }
+        return restored;
+    }
+
     internal MailIndex OpenIndex()
     {
         var directory = Prepare();
@@ -260,6 +292,37 @@ internal sealed class MailIndex : IDisposable
     /// <summary>Forgets where the folder's messages were, after the server numbered it afresh. The messages stay.</summary>
     public void ForgetPlaces(string account, string folder) =>
         Execute("DELETE FROM locations WHERE account = $account AND folder = $folder", ("$account", account), ("$folder", folder));
+
+    /// <summary>The names of the files the index knows for this account.</summary>
+    public HashSet<string> Files(string account)
+    {
+        using var command = Command("SELECT file FROM messages WHERE account = $account", ("$account", account));
+        using var reader = command.ExecuteReader();
+        var files = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read()) files.Add(reader.GetString(0));
+        return files;
+    }
+
+    /// <summary>A message read back from its file: whole, searchable, and nowhere on the server until the copy finds it.</summary>
+    public bool Restore(string account, string file, MessageDetails details, string body, string attachments)
+    {
+        var id = Scalar("""
+            INSERT INTO messages(account, file, downloaded, message_id, in_reply_to, gmail_id, subject, sender, recipients,
+                sent_at, received_at, size, flags)
+            VALUES ($account, $file, 1, $mid, $reply, $gmail, $subject, $sender, $recipients, $sent, $received, $size, 0)
+            ON CONFLICT(account, file) DO NOTHING
+            RETURNING id
+            """,
+            ("$account", account), ("$file", file), ("$mid", details.MessageId), ("$reply", details.InReplyTo),
+            ("$gmail", (long?)details.GmailId), ("$subject", details.Subject), ("$sender", details.Sender),
+            ("$recipients", details.Recipients), ("$sent", details.SentAt?.ToString("O")),
+            ("$received", details.ReceivedAt.ToString("O")), ("$size", details.Size));
+        if (id is null) return false;
+        Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, $body, $attachments)",
+            ("$id", id), ("$sender", details.Sender), ("$recipients", details.Recipients), ("$subject", details.Subject),
+            ("$body", body), ("$attachments", attachments));
+        return true;
+    }
 
     /// <summary>The UIDs this folder's messages are known by.</summary>
     public HashSet<uint> Uids(string account, string folder)

@@ -78,6 +78,7 @@ internal sealed class MailCopy : IAsyncDisposable
     private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ImapClient? _imap;
     private Task? _running;
+    private bool _rebuilt;
 
     public MailCopy(MailAccount account, MailAccountStore accounts, Func<MailStore> store, MailOptions options, ILogger logger)
     {
@@ -160,6 +161,13 @@ internal sealed class MailCopy : IAsyncDisposable
     private async Task PassAsync(CancellationToken stop)
     {
         var store = _store();
+        // Before the first look: whatever is kept here and the index doesn't know of is put back from its file, so
+        // it's matched to the server rather than downloaded again.
+        if (!_rebuilt)
+        {
+            await store.RebuildAsync(_account.Id, stop);
+            _rebuilt = true;
+        }
         var imap = await ConnectedAsync(stop);
         var gmail = imap.Capabilities.Contains("X-GM-EXT-1");
         using var index = store.OpenIndex();

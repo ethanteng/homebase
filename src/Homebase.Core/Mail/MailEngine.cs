@@ -23,12 +23,44 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
 {
     private readonly Dictionary<string, MailCopy> _copies = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    private readonly CancellationTokenSource _stop = new();
+    private Task _rebuilding = Task.CompletedTask;
     private bool _disposed;
 
-    /// <summary>Starts every account that should be running and isn't.</summary>
+    /// <summary>
+    /// Starts every account that should be running and isn't, and puts the copies of accounts no longer connected back
+    /// in their owners' indexes where they're missing, as after the host is put back from a backup.
+    /// </summary>
     public void StartAll()
     {
         foreach (var account in accounts.Active()) Start(account);
+        lock (_lock)
+            if (!_disposed && _rebuilding.IsCompleted) _rebuilding = Task.Run(() => RebuildKeptAsync(_stop.Token));
+    }
+
+    private async Task RebuildKeptAsync(CancellationToken stop)
+    {
+        if (host.RootPath is not { } root) return;
+        var users = Path.Combine(root, UserPaths.UsersDirectory);
+        if (!Directory.Exists(users)) return;
+        try
+        {
+            foreach (var userRoot in Directory.EnumerateDirectories(users))
+            {
+                var mail = Path.Combine(userRoot, MailStore.DirectoryName);
+                if (!MailAccount.IsId(Path.GetFileName(userRoot)) || !Directory.Exists(mail)) continue;
+                var connected = accounts.For(Path.GetFileName(userRoot)).Select(account => account.Id).ToHashSet();
+                var store = new MailStore(userRoot);
+                foreach (var kept in Directory.EnumerateDirectories(mail).Select(Path.GetFileName).OfType<string>())
+                    if (MailAccount.IsId(kept) && !connected.Contains(kept)) await store.RebuildAsync(kept, stop);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException
+                                          or Microsoft.Data.Sqlite.SqliteException)
+        {
+            loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't put kept mail back in its index");
+        }
     }
 
     public void Start(MailAccount account)
@@ -119,10 +151,14 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         List<MailCopy> stopping;
         lock (_lock)
         {
+            if (_disposed) return;
             _disposed = true;
             stopping = [.. _copies.Values];
             _copies.Clear();
         }
+        await _stop.CancelAsync();
         foreach (var copy in stopping) await copy.DisposeAsync();
+        await _rebuilding;
+        _stop.Dispose();
     }
 }
