@@ -97,17 +97,25 @@ static class Report
 }
 
 /// <summary>
-/// Checks a server's certificate the ordinary way, and records what it was. On loopback only, a certificate
-/// nobody vouches for (Proton Mail Bridge makes its own) is accepted when its SHA-256 matches MAIL_CERT_SHA256.
+/// Checks a server's certificate the ordinary way, and records what it was. A chain that is sound apart from
+/// an unanswered revocation check is accepted, as browsers generally do: Gmail's certificates name a CRL but
+/// no OCSP responder, and .NET on macOS reports their revocation status as unknown. On loopback only, a
+/// certificate nobody vouches for
+/// (Proton Mail Bridge makes its own) is accepted when its SHA-256 matches MAIL_CERT_SHA256.
 /// </summary>
 sealed class CertificateCheck(Endpoint endpoint, string? pinned)
 {
+    const X509ChainStatusFlags RevocationUnanswered =
+        X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
+
     public string? Fingerprint { get; private set; }
     public string? Name { get; private set; }
     public string? Issuer { get; private set; }
     public DateTime? Until { get; private set; }
     public SslPolicyErrors Errors { get; private set; }
+    public string? ChainProblems { get; private set; }
     public bool AcceptedByPin { get; private set; }
+    public bool RevocationUnchecked { get; private set; }
 
     public bool Validate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
     {
@@ -121,7 +129,16 @@ sealed class CertificateCheck(Endpoint endpoint, string? pinned)
             Until = loaded.NotAfter;
         }
 
+        var statuses = chain?.ChainStatus ?? [];
+        if (statuses.Length > 0) ChainProblems = string.Join(", ", statuses.Select(s => s.Status).Distinct());
+
         if (errors == SslPolicyErrors.None) return true;
+        if (errors == SslPolicyErrors.RemoteCertificateChainErrors && statuses.Length > 0 &&
+            statuses.All(s => (s.Status & ~RevocationUnanswered) == X509ChainStatusFlags.NoError))
+        {
+            RevocationUnchecked = true;
+            return true;
+        }
         if (endpoint.IsLoopback && pinned is not null && Fingerprint is not null &&
             string.Equals(Normalize(pinned), Fingerprint, StringComparison.OrdinalIgnoreCase))
         {
@@ -136,6 +153,9 @@ sealed class CertificateCheck(Endpoint endpoint, string? pinned)
         if (Name is not null)
             Report.Line($"Certificate for {Name}, from {Issuer}, good until {Until:yyyy-MM-dd}" +
                         (AcceptedByPin ? ", accepted because it matches MAIL_CERT_SHA256" : ""));
+        if (RevocationUnchecked)
+            Report.Line("Its chain checks out, but whether it has been revoked couldn't be found out on this Mac, " +
+                        "so it was accepted on its chain alone.");
         if (service.IsConnected && service.IsSecure)
             Report.Line($"{service.SslProtocol}, {service.SslCipherSuite}");
     }
@@ -143,8 +163,9 @@ sealed class CertificateCheck(Endpoint endpoint, string? pinned)
     /// <summary>What to say when the certificate was refused, so the person can decide whether to pin it.</summary>
     public void ExplainRefusal()
     {
-        if (Errors == SslPolicyErrors.None || AcceptedByPin || Fingerprint is null) return;
-        Report.Line($"This Mac doesn't trust the certificate ({Errors}). Its SHA-256 is {Fingerprint}.");
+        if (Errors == SslPolicyErrors.None || AcceptedByPin || RevocationUnchecked || Fingerprint is null) return;
+        Report.Line($"This Mac doesn't trust the certificate ({Errors}{(ChainProblems is null ? "" : $": {ChainProblems}")}). " +
+                    $"Its SHA-256 is {Fingerprint}.");
         if (endpoint.IsLoopback)
             Report.Line("Proton Mail Bridge makes its own certificate, so this is expected of it. If this is Bridge, " +
                         $"run again with MAIL_CERT_SHA256={Fingerprint}");
