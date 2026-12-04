@@ -263,9 +263,15 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
 
         // Looking again today downloads nothing that doesn't fit what's left, though new mail's details are still read.
+        // Two looks, not one counted from the start: the IDLE watcher pokes as it connects, so a pass may already
+        // have finished before this message arrived.
         _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Arrived later", Monday.AddDays(1), body: new string('y', 4000)), gmailId: 300);
-        app.Services.GetRequiredService<MailEngine>().Poke(id);
-        await PassesAsync(app, id, 2);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var passes = engine.Status(id)!.Passes;
+        engine.Poke(id);
+        await PassesAsync(app, id, passes + 1);
+        engine.Poke(id);
+        await PassesAsync(app, id, passes + 2);
         Assert.Equal(2, BodyFetches().Count);
         var copy = (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single().GetProperty("copy");
         Assert.Equal("paused", copy.GetProperty("state").GetString());

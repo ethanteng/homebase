@@ -365,6 +365,9 @@ internal sealed class MailCopy : IAsyncDisposable
         var folder = followed.Folder;
         var linkOnly = !followed.Copied;
         await folder.OpenAsync(FolderAccess.ReadOnly, stop);
+        // The mark from opening the folder. One learned later, from a change that arrives while this look is still
+        // reading, isn't what's kept: the next look would see no difference and never ask for that change.
+        var seenModSeq = folder.HighestModSeq;
         var stored = index.Folder(_account.Id, folder.FullName)!;
         var validity = folder.UidValidity;
         var last = stored.LastUid;
@@ -379,7 +382,7 @@ internal sealed class MailCopy : IAsyncDisposable
         }
 
         // CONDSTORE is the server's, but a folder can still have no mod-sequences (NOMODSEQ): then it's read as without.
-        var condStore = imap.Capabilities.Contains(ImapCapability.CondStore) && folder.HighestModSeq > 0;
+        var condStore = imap.Capabilities.Contains(ImapCapability.CondStore) && seenModSeq > 0;
         var request = DetailsRequest(imap, gmail);
         var compareDue = !_compared.TryGetValue(folder.FullName, out var compared) || Now - compared >= _options.CompareEvery;
         // Without CONDSTORE every message's flags are read again instead, as often as UIDs are compared, on a clock of
@@ -412,7 +415,13 @@ internal sealed class MailCopy : IAsyncDisposable
             Record(index, folder, validity, fresh, linkOnly);
             if (fresh.Count > 0) last = fresh.Max(summary => summary.UniqueId.Id);
 
-            if (condStore && modSeq > 0 && folder.HighestModSeq != modSeq)
+            if (condStore && modSeq == 0)
+            {
+                // The folder had no mod-sequences last time. Read every flag once before keeping a mark, or the
+                // changes since then are skipped.
+                UpdateFlags(index, folder, await folder.FetchAsync(UniqueIdRange.All, FlagsRequest(gmail, null), stop));
+            }
+            else if (condStore && modSeq > 0 && seenModSeq != modSeq)
                 UpdateFlags(index, folder, await folder.FetchAsync(UniqueIdRange.All, FlagsRequest(gmail, modSeq), stop));
 
             // Gone from the server, or something moved: a count unlike the copy's says so at once, even when an arrival
@@ -430,7 +439,7 @@ internal sealed class MailCopy : IAsyncDisposable
                 _flagsRead[folder.FullName] = Now;
             }
         }
-        index.SetFolderState(_account.Id, folder.FullName, validity, last, condStore ? folder.HighestModSeq : 0);
+        index.SetFolderState(_account.Id, folder.FullName, validity, last, condStore ? seenModSeq : 0);
     }
 
     private static FetchRequest FlagsRequest(bool gmail, ulong? changedSince)

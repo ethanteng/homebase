@@ -74,6 +74,12 @@ public sealed class TestMailServer : IAsyncDisposable
     /// <summary>Once this many bytes of messages have been served, fetching more is answered as Gmail does.</summary>
     public long? BodyAllowance { get; set; }
 
+    /// <summary>
+    /// The next UID SEARCH answers as things stood, then changes this message's flags and reports the folder's new
+    /// mod-sequence on that same reply: a change that arrived while the search was being answered.
+    /// </summary>
+    public (string Folder, uint Uid, string[] Flags)? ChangeDuringSearch { get; set; }
+
     /// <summary>UIDs whose bodies are left out of any answer, as for a message expunged since its details were read.</summary>
     public ConcurrentDictionary<uint, bool> WithheldBodies { get; } = new();
 
@@ -654,8 +660,19 @@ public sealed class TestMailServer : IAsyncDisposable
         {
             await FlushAsync(stop);
             List<uint> found;
+            string done = $"{tag} OK SEARCH completed\r\n";
             lock (server._lock)
             {
+                if (server.ChangeDuringSearch is { } change && _selected is not null && Same(_selected.Name, change.Folder))
+                {
+                    var message = _selected.Messages.First(candidate => candidate.Uid == change.Uid);
+                    message.Flags.Clear();
+                    foreach (var flag in change.Flags) message.Flags.Add(flag);
+                    message.ModSeq = _selected.HighestModSeq = ++server._modSeq;
+                    server.ChangeDuringSearch = null;
+                    // Said on the reply, after the search itself, so the change is not part of what was searched.
+                    done = $"{tag} OK [HIGHESTMODSEQ {_selected.HighestModSeq}] SEARCH completed\r\n";
+                }
                 var present = _view.Where(u => _selected!.Messages.Any(m => m.Uid == u)).ToList();
                 var key = arguments.Count >= 2 ? arguments[0] as string : null;
                 var range = key is not null && key.Equals("UID", StringComparison.OrdinalIgnoreCase)
@@ -670,7 +687,7 @@ public sealed class TestMailServer : IAsyncDisposable
             var numbers = uid ? found.Select(u => u.ToString(CultureInfo.InvariantCulture))
                 : found.Select(u => (_view.IndexOf(u) + 1).ToString(CultureInfo.InvariantCulture));
             var list = string.Join(' ', numbers);
-            await _wire.WriteAsync($"* SEARCH{(list.Length == 0 ? "" : " " + list)}\r\n{tag} OK SEARCH completed\r\n", stop);
+            await _wire.WriteAsync($"* SEARCH{(list.Length == 0 ? "" : " " + list)}\r\n{done}", stop);
         }
 
         private async Task FetchAsync(string tag, bool uid, List<object> arguments, CancellationToken stop)
