@@ -127,12 +127,16 @@ internal static class MailEndpoints
 
     /// <summary>
     /// Something somebody sent, served as itself: if it's opened rather than downloaded or shown as a picture, it's a
-    /// page of its own where nothing runs and nothing loads.
+    /// page of its own where nothing runs and nothing loads. Kept in the browser for a while, since a message's parts
+    /// don't change, but apart for each person: every copy numbers its messages from the start, so one person's
+    /// attachment is the same address as another's, and this computer's browser would otherwise hand the first
+    /// person's to whoever signed in next.
     /// </summary>
     private static void Seal(HttpContext context, string cacheControl)
     {
         context.Response.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'";
         context.Response.Headers.CacheControl = cacheControl;
+        context.Response.Headers.Vary = "Cookie";
     }
 
     private static string? Query(string? q) => string.IsNullOrWhiteSpace(q) ? null : q.Trim();
