@@ -166,6 +166,20 @@ public sealed class MailCurrentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_flag_change_during_a_UID_comparison_is_still_read_afterwards()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Flag me", Monday, messageId: "later@elsewhere.test"));
+        await using var app = CreateApp(askEvery: TimeSpan.FromMilliseconds(200), compareEvery: TimeSpan.Zero);
+        var (id, root) = await ConnectAsync(app);
+
+        // The comparison's own reply carries a newer mod-sequence than the flags it was asked for.
+        _server.ChangeDuringSearch = ("INBOX", 1, ["\\Flagged"]);
+
+        await Until(() => Find(root, id, "later@elsewhere.test")?.Flags == MessageFlags.Flagged,
+            "The flag change that arrived during the UID comparison was never read.");
+    }
+
+    [Fact]
     public async Task Without_CONDSTORE_flags_are_read_again_even_while_changing_counts_bring_comparisons_on()
     {
         _server.CondStore = false;
