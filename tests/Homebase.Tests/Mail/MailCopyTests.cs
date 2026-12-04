@@ -285,6 +285,73 @@ public sealed class MailCopyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_message_the_server_doesnt_give_doesnt_hold_up_older_ones()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Oldest", Monday));
+        _server.Deliver("INBOX", TestMailServer.Message("Middle", Monday.AddHours(1)));
+        _server.Deliver("INBOX", TestMailServer.Message("Newest, and gone", Monday.AddHours(2)));
+        _server.WithheldBodies[3] = true;
+
+        await using var app = CreateApp(Options(batch: 1));
+        var (_, id, root) = await ConnectAsync(app);
+
+        using var index = Store(root).OpenIndex();
+        Assert.Equal((3, 2), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+        // Asked for once in that look, then passed over rather than asked for again and again.
+        Assert.Equal([3u, 2u, 1u], BodyFetches().SelectMany(fetch => fetch.Uids).Take(3).ToArray());
+    }
+
+    [Fact]
+    public async Task One_persons_accounts_are_copied_side_by_side_into_one_index()
+    {
+        await using var other = new TestMailServer { Address = "other@example.test" };
+        for (var hour = 0; hour < 120; hour++)
+        {
+            _server.Deliver("INBOX", TestMailServer.Message($"Mine {hour}", Monday.AddHours(hour), body: "marigold"));
+            other.Deliver("INBOX", TestMailServer.Message($"Theirs {hour}", Monday.AddHours(hour), to: other.Address, body: "marigold"));
+        }
+        // Small chunks and batches, so the two copies' many short writes to the one index overlap.
+        await using var app = new TestHost(Config, mail: new MailOptions
+        {
+            PinnedCertificates = [_server.Fingerprint, other.Fingerprint],
+            AskEvery = TimeSpan.FromSeconds(30),
+            RetryAfter = TimeSpan.FromMilliseconds(200),
+            Timeout = TimeSpan.FromSeconds(10),
+            BatchMessages = 3,
+            DetailsChunk = 7,
+        });
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var ids = new List<string>();
+        foreach (var server in new[] { _server, other })
+        {
+            var response = await client.PostAsJsonAsync("/api/mail/accounts", new
+            {
+                address = server.Address,
+                password = server.Password,
+                provider = "custom",
+                imap = new { host = "127.0.0.1", port = server.ImapPort, security = "starttls" },
+                smtp = new { host = "127.0.0.1", port = server.SmtpPort, security = "starttls" },
+            });
+            response.EnsureSuccessStatusCode();
+            ids.Add((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!);
+        }
+
+        foreach (var id in ids) await PassesAsync(app, id, 1);
+
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        using var index = Store(root).OpenIndex();
+        foreach (var id in ids)
+        {
+            Assert.Equal((120, 120), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+            // Neither ever had to start again for the other's writing.
+            Assert.Equal(0, engine.Status(id)!.Failures);
+        }
+        Assert.Equal(240, index.Search("marigold", limit: 1000).Count);
+    }
+
+    [Fact]
     public async Task A_thrown_away_index_is_rebuilt_without_downloading_anything_twice()
     {
         _server.Deliver("INBOX", TestMailServer.Message("One", Monday));

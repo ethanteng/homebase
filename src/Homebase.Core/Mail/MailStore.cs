@@ -211,7 +211,11 @@ internal sealed class MailIndex : IDisposable
 
     public void Dispose() => _connection.Dispose();
 
-    public SqliteTransaction Begin() => _connection.BeginTransaction();
+    /// <summary>
+    /// A write, begun as one (BEGIN IMMEDIATE): each of a person's accounts writes to this index from its own copy, and
+    /// a transaction that read first and wrote later could find another had written in between and fail outright.
+    /// </summary>
+    public SqliteTransaction Begin() => _connection.BeginTransaction(deferred: false);
 
     public IReadOnlyList<StoredFolder> Folders(string account)
     {
@@ -281,6 +285,11 @@ internal sealed class MailIndex : IDisposable
         else if (details.MessageId is { Length: > 0 } messageId)
             existing = Scalar("SELECT id FROM messages WHERE account = $account AND message_id = $mid ORDER BY id LIMIT 1",
                 ("$account", account), ("$mid", messageId));
+        var file = details.GmailId is { } gmail
+            ? $"g{gmail:x}"
+            : $"{Token(folder)}-{uidValidity}-{details.Uid}";
+        // Seen before at this very place (the index was rebuilt, say, for a message with no Message-ID).
+        existing ??= Scalar("SELECT id FROM messages WHERE account = $account AND file = $file", ("$account", account), ("$file", file));
         if (existing is null && newOnly) return 0;
 
         long id;
@@ -292,15 +301,11 @@ internal sealed class MailIndex : IDisposable
         }
         else
         {
-            var file = details.GmailId is { } gmail
-                ? $"g{gmail:x}"
-                : $"{Token(folder)}-{uidValidity}-{details.Uid}";
             id = Scalar("""
                 INSERT INTO messages(account, file, message_id, in_reply_to, gmail_id, gmail_thread, subject, sender,
                     recipients, sent_at, received_at, size, flags, keywords)
                 VALUES ($account, $file, $mid, $reply, $gmail, $thread, $subject, $sender, $recipients, $sent, $received,
                     $size, $flags, $keywords)
-                ON CONFLICT(account, file) DO UPDATE SET flags = excluded.flags
                 RETURNING id
                 """,
                 ("$account", account), ("$file", file), ("$mid", details.MessageId), ("$reply", details.InReplyTo),
@@ -323,9 +328,14 @@ internal sealed class MailIndex : IDisposable
         return id;
     }
 
-    /// <summary>Messages without their bodies yet, newest first, each with one place it can be fetched from.</summary>
-    public IReadOnlyList<WaitingMessage> Waiting(string account, int count, IReadOnlyCollection<string> from)
+    /// <summary>
+    /// Messages without their bodies yet, newest first, each with one place it can be fetched from, leaving out those
+    /// <paramref name="passedOver"/> names: asked for already in this look, and not given.
+    /// </summary>
+    public IReadOnlyList<WaitingMessage> Waiting(string account, int count, IReadOnlyCollection<string> from,
+        IReadOnlySet<long>? passedOver = null)
     {
+        passedOver ??= new HashSet<long>();
         using var command = Command($"""
             SELECT m.id, m.file, l.folder, l.uid, m.size FROM messages m
             JOIN locations l ON l.message = m.id AND l.account = m.account
@@ -334,12 +344,15 @@ internal sealed class MailIndex : IDisposable
             GROUP BY m.id
             ORDER BY m.received_at DESC, m.id DESC
             LIMIT $count
-            """, [("$account", account), ("$count", count), .. from.Select((name, index) => ($"$f{index}", (object?)name))]);
+            """, [("$account", account), ("$count", count + passedOver.Count), .. from.Select((name, index) => ($"$f{index}", (object?)name))]);
         using var reader = command.ExecuteReader();
         var waiting = new List<WaitingMessage>();
-        while (reader.Read())
+        while (reader.Read() && waiting.Count < count)
+        {
+            if (passedOver.Contains(reader.GetInt64(0))) continue;
             waiting.Add(new WaitingMessage(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), (uint)reader.GetInt64(3),
                 reader.GetInt64(4)));
+        }
         return waiting;
     }
 

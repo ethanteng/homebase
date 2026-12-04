@@ -26,6 +26,7 @@ public sealed class MailCopyStatus
 {
     private volatile string? _problem;
     private int _passes;
+    private int _failures;
 
     public MailCopyState State { get; internal set; } = MailCopyState.Starting;
     public string? Problem
@@ -38,6 +39,15 @@ public sealed class MailCopyStatus
     public DateTimeOffset? CheckedAt { get; internal set; }
     /// <summary>How many times the account has been read through and found current.</summary>
     public int Passes => Volatile.Read(ref _passes);
+    /// <summary>How many times a look went wrong and had to be started again.</summary>
+    public int Failures => Volatile.Read(ref _failures);
+
+    internal void Failed(string problem)
+    {
+        State = MailCopyState.Failed;
+        Problem = problem;
+        Interlocked.Increment(ref _failures);
+    }
 
     internal void Passed(DateTimeOffset at)
     {
@@ -120,8 +130,7 @@ internal sealed class MailCopy : IAsyncDisposable
             }
             catch (Exception error)
             {
-                Status.State = MailCopyState.Failed;
-                Status.Problem = Words(error);
+                Status.Failed(Words(error));
                 _logger.LogWarning(error, "Couldn't copy mail account {Account}", _account.Id);
                 await DisconnectAsync();
                 try { await Task.Delay(retry, stop); }
@@ -136,7 +145,13 @@ internal sealed class MailCopy : IAsyncDisposable
     private async Task WaitAsync(TimeSpan longest, CancellationToken stop)
     {
         var poked = _poked.Task;
-        if (!poked.IsCompleted) await Task.WhenAny(poked, Task.Delay(longest, stop));
+        if (!poked.IsCompleted)
+        {
+            // The timer is put away when a poke comes first, rather than left running for each one.
+            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            await Task.WhenAny(poked, Task.Delay(longest, waiting.Token));
+            await waiting.CancelAsync();
+        }
         stop.ThrowIfCancellationRequested();
         if (poked.IsCompleted) _poked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -311,6 +326,9 @@ internal sealed class MailCopy : IAsyncDisposable
     {
         var started = Now;
         var names = folders.Select(folder => folder.FullName).ToList();
+        // Asked for in this look and not given: gone since its details were read, most likely. Passed over until the
+        // next look compares UIDs, so they don't stand in front of everything older.
+        var passedOver = new HashSet<long>();
         Status.PausedUntil = null;
         while (!stop.IsCancellationRequested)
         {
@@ -326,7 +344,7 @@ internal sealed class MailCopy : IAsyncDisposable
                 allowance = _options.GmailAllowance - spent;
             }
 
-            var waiting = index.Waiting(_account.Id, _options.BatchMessages, names);
+            var waiting = index.Waiting(_account.Id, _options.BatchMessages, names, passedOver);
             if (waiting.Count == 0) return;
 
             // Several to a request, but not more than a batch's bytes, nor past what's left of the day's allowance.
@@ -349,7 +367,9 @@ internal sealed class MailCopy : IAsyncDisposable
             foreach (var group in batch.GroupBy(message => message.Folder))
             {
                 var folder = folders.First(candidate => candidate.FullName == group.Key);
-                if (!await FetchAsync(store, index, folder, group.ToList(), gmail, stop)) return;
+                var given = await FetchAsync(store, index, folder, group.ToList(), gmail, stop);
+                if (given is null) return;
+                passedOver.UnionWith(group.Where(message => !given.Contains(message.Id)).Select(message => message.Id));
             }
 
             // New mail's details come before more of the past: after a while, or when told to look, the pass ends here.
@@ -357,10 +377,11 @@ internal sealed class MailCopy : IAsyncDisposable
         }
     }
 
-    /// <returns>False when Gmail refused for its allowance, and copying is paused.</returns>
-    private async Task<bool> FetchAsync(MailStore store, MailIndex index, IMailFolder folder, List<WaitingMessage> messages,
+    /// <returns>The ids of the messages now whole, or null when Gmail refused for its allowance and copying is paused.</returns>
+    private async Task<HashSet<long>?> FetchAsync(MailStore store, MailIndex index, IMailFolder folder, List<WaitingMessage> messages,
         bool gmail, CancellationToken stop)
     {
+        var given = new HashSet<long>();
         // A message whose file is already here (the index was rebuilt) isn't downloaded again.
         var wanted = new Dictionary<uint, WaitingMessage>();
         foreach (var message in messages)
@@ -370,15 +391,19 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 var (body, attachments) = await MailText.ReadAsync(path, stop);
                 index.Downloaded(message.Id, body, attachments);
+                given.Add(message.Id);
             }
             else
             {
                 wanted[message.Uid] = message;
             }
         }
-        if (wanted.Count == 0) return true;
+        if (wanted.Count == 0) return given;
 
         if (!folder.IsOpen) await folder.OpenAsync(FolderAccess.ReadOnly, stop);
+        // The UIDs were read under the folder's UIDVALIDITY of then. Numbered afresh since, they'd name other messages:
+        // the next look reads the folder again first.
+        if (index.Folder(_account.Id, folder.FullName)?.UidValidity != folder.UidValidity) return given;
         lock (_alerts) _alerts.Clear();
         try
         {
@@ -398,6 +423,7 @@ internal sealed class MailCopy : IAsyncDisposable
                     File.Move(partial, path, overwrite: true);
                     var (body, attachments) = await MailText.ReadAsync(path, cancellation);
                     index.Downloaded(message.Id, body, attachments);
+                    given.Add(message.Id);
                     if (gmail) index.Spent(_account.Id, Today, length);
                 }, stop);
         }
@@ -406,9 +432,9 @@ internal sealed class MailCopy : IAsyncDisposable
             index.Pause(_account.Id, Today, Now.AddDays(1));
             Pause(Now.AddDays(1), "Gmail said today's allowance for downloading is used up");
             await DisconnectAsync();
-            return false;
+            return null;
         }
-        return true;
+        return given;
     }
 
     private bool OverAllowance(Exception error)

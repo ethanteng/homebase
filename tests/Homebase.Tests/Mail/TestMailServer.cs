@@ -68,6 +68,9 @@ public sealed class TestMailServer : IAsyncDisposable
     /// <summary>Once this many bytes of messages have been served, fetching more is answered as Gmail does.</summary>
     public long? BodyAllowance { get; set; }
 
+    /// <summary>UIDs whose bodies are left out of any answer, as for a message expunged since its details were read.</summary>
+    public ConcurrentDictionary<uint, bool> WithheldBodies { get; } = new();
+
     public int ImapSignIns { get; private set; }
     public int SmtpSignIns { get; private set; }
     public long BodyBytesServed { get; private set; }
@@ -684,7 +687,8 @@ public sealed class TestMailServer : IAsyncDisposable
                 var largest = uid ? (present.Count == 0 ? 0 : present.Max(entry => entry.Uid)) : (uint)_view.Count;
                 var range = Sequence.Parse(set, largest);
                 var chosen = present.Where(entry => range.Contains(uid ? entry.Uid : (uint)entry.Seq))
-                    .Where(entry => changedSince is null || entry.Message!.ModSeq > changedSince).ToList();
+                    .Where(entry => changedSince is null || entry.Message!.ModSeq > changedSince)
+                    .Where(entry => !wantsBody || !server.WithheldBodies.ContainsKey(entry.Uid)).ToList();
 
                 if (wantsBody && server.BodyAllowance is { } allowance
                     && server.BodyBytesServed + chosen.Sum(entry => (long)entry.Message!.Raw.Length) > allowance)
