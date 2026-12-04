@@ -81,6 +81,27 @@ public sealed class MailIndexTests : IDisposable
     }
 
     [Fact]
+    public void Where_All_Mail_holds_Trash_too_a_message_in_Trash_is_deleted()
+    {
+        // Proton's All Mail holds Trash as well, so a message moved to Trash is still in All Mail.
+        _index.SetFolders(Account, [("INBOX", MailRoles.Inbox), ("All Mail", MailRoles.All), ("Trash", MailRoles.Trash)]);
+        _index.Record(Account, "All Mail", 1, Details(1, "regret@elsewhere.test"));
+        _index.Record(Account, "INBOX", 1, Details(4, "regret@elsewhere.test"));
+        _index.Settle(Account, Now);
+        Assert.Null(DeletedAt("regret@elsewhere.test"));
+
+        _index.RemovePlaces(Account, "INBOX", MailRoles.Inbox, [4u]);
+        _index.Record(Account, "Trash", 1, Details(2, "regret@elsewhere.test"), linkOnly: true);
+        _index.Settle(Account, Now.AddMinutes(2));
+        Assert.Equal(Now.AddMinutes(2), DeletedAt("regret@elsewhere.test"));
+
+        // Put back from Trash: All Mail alone holds it again, and it's back.
+        _index.RemovePlaces(Account, "Trash", MailRoles.Trash, [2u]);
+        _index.Settle(Account, Now.AddMinutes(4));
+        Assert.Null(DeletedAt("regret@elsewhere.test"));
+    }
+
+    [Fact]
     public void A_folder_that_vanishes_sends_its_messages_to_Trash_not_away()
     {
         _index.Record(Account, "Junk", 1, Details(1, "moved@elsewhere.test"));

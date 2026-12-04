@@ -79,6 +79,10 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly Dictionary<string, MailWatcher> _watchers = new(StringComparer.Ordinal);
     /// <summary>When each folder's UIDs were last compared with the copy's.</summary>
     private readonly Dictionary<string, DateTimeOffset> _compared = new(StringComparer.Ordinal);
+    /// <summary>When each folder's flags were last read in full, for a folder without mod-sequences.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _flagsRead = new(StringComparer.Ordinal);
+    /// <summary>Gmail's Trash, which isn't read, only asked whether spam the copy lost track of went there.</summary>
+    private IMailFolder? _gmailTrash;
     private ImapClient? _imap;
     private Task? _running;
     private bool _rebuilt;
@@ -190,6 +194,10 @@ internal sealed class MailCopy : IAsyncDisposable
         foreach (var followed in folders.Where(folder => !folder.Copied))
             await ReadAsync(index, imap, followed, gmail, stop);
 
+        // Spam gone from Gmail's Spam went either nowhere (Gmail cleared it) or into Gmail's Trash (somebody deleted it),
+        // which isn't read. Asked by Gmail's own id, so what somebody deleted keeps its 30 days.
+        if (gmail && _gmailTrash is not null) await KeepTrashedSpamAsync(index, _gmailTrash, stop);
+
         // What's deleted at the provider goes into Uncloud's Trash; what's been there 30 days goes for good.
         foreach (var file in index.Settle(_account.Id, Now).Concat(index.Expire(_account.Id, Now - _options.KeepDeleted)))
             DeleteFile(store, file);
@@ -200,6 +208,17 @@ internal sealed class MailCopy : IAsyncDisposable
 
         if (imap.Capabilities.Contains(ImapCapability.Idle))
             await WatchAsync(folders.Where(folder => folder.Watched).Select(folder => folder.Folder.FullName).ToHashSet());
+    }
+
+    private async Task KeepTrashedSpamAsync(MailIndex index, IMailFolder trash, CancellationToken stop)
+    {
+        var candidates = index.ClearedSpam(_account.Id);
+        if (candidates.Count == 0) return;
+        await trash.OpenAsync(FolderAccess.ReadOnly, stop);
+        var deleted = new List<long>();
+        foreach (var (id, gmailId) in candidates)
+            if ((await trash.SearchAsync(MailKit.Search.SearchQuery.GMailMessageId(gmailId), stop)).Count > 0) deleted.Add(id);
+        index.LeftFrom(deleted, MailRoles.Trash);
     }
 
     private void DeleteFile(MailStore store, string file)
@@ -279,6 +298,7 @@ internal sealed class MailCopy : IAsyncDisposable
             var followed = new List<Followed> { new(allMail, MailRoles.All, Copied: true, Watched: true) };
             if (selectable.FirstOrDefault(folder => folder.Attributes.HasFlag(FolderAttributes.Junk)) is { } spam)
                 followed.Add(new Followed(spam, MailRoles.Junk, Copied: true, Watched: true));
+            _gmailTrash = selectable.FirstOrDefault(folder => folder.Attributes.HasFlag(FolderAttributes.Trash));
             return followed;
         }
 
@@ -329,6 +349,9 @@ internal sealed class MailCopy : IAsyncDisposable
         var condStore = imap.Capabilities.Contains(ImapCapability.CondStore) && folder.HighestModSeq > 0;
         var request = DetailsRequest(imap, gmail);
         var compareDue = !_compared.TryGetValue(folder.FullName, out var compared) || Now - compared >= _options.CompareEvery;
+        // Without CONDSTORE every message's flags are read again instead, as often as UIDs are compared, on a clock of
+        // their own: a comparison a changed count brought on mustn't put the next reading of flags off again.
+        var flagsDue = !condStore && (!_flagsRead.TryGetValue(folder.FullName, out var flagsRead) || Now - flagsRead >= _options.CompareEvery);
         if (folder.Count == 0)
         {
             index.RemovePlaces(_account.Id, folder.FullName, followed.Role, index.Uids(_account.Id, folder.FullName));
@@ -346,6 +369,7 @@ internal sealed class MailCopy : IAsyncDisposable
                 Record(index, folder, validity, await folder.FetchAsync(chunk, request, stop), linkOnly);
             last = all.Count == 0 ? 0 : all.Max(uid => uid.Id);
             _compared[folder.FullName] = Now;
+            _flagsRead[folder.FullName] = Now;
         }
         else
         {
@@ -365,10 +389,12 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 var present = (await folder.SearchAsync(MailKit.Search.SearchQuery.All, stop)).Select(uid => uid.Id).ToHashSet();
                 index.RemovePlaces(_account.Id, folder.FullName, followed.Role, known.Where(uid => !present.Contains(uid)));
-                // Without CONDSTORE, flags are read again for every message instead, as often as UIDs are compared.
-                if (!condStore && compareDue)
-                    UpdateFlags(index, folder, await folder.FetchAsync(UniqueIdRange.All, FlagsRequest(gmail, null), stop));
                 _compared[folder.FullName] = Now;
+            }
+            if (flagsDue)
+            {
+                UpdateFlags(index, folder, await folder.FetchAsync(UniqueIdRange.All, FlagsRequest(gmail, null), stop));
+                _flagsRead[folder.FullName] = Now;
             }
         }
         index.SetFolderState(_account.Id, folder.FullName, validity, last, condStore ? folder.HighestModSeq : 0);

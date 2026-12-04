@@ -504,9 +504,15 @@ internal sealed class MailIndex : IDisposable
     /// </summary>
     public IReadOnlyList<string> Settle(string account, DateTimeOffset now)
     {
+        // Somewhere other than Trash. A folder of all mail counts only while the message isn't also in Trash: on servers
+        // whose All Mail holds Trash too (Proton's does), a message moved to Trash is still in All Mail.
         const string Live = """
-            EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
-                    WHERE l.message = messages.id AND IFNULL(f.role, '') <> 'trash')
+            (EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                     WHERE l.message = messages.id AND IFNULL(f.role, '') NOT IN ('trash', 'all'))
+             OR (EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                         WHERE l.message = messages.id AND f.role = 'all')
+                 AND NOT EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                                 WHERE l.message = messages.id AND f.role = 'trash')))
             """;
         using var transaction = Begin();
         Execute($"UPDATE messages SET deleted_at = NULL, left_from = NULL WHERE account = $account AND deleted_at IS NOT NULL AND {Live}",
@@ -519,6 +525,29 @@ internal sealed class MailIndex : IDisposable
             ("$account", account), ("$now", now.ToString("O")));
         transaction.Commit();
         return cleared;
+    }
+
+    /// <summary>
+    /// Gmail messages last seen in Junk and now nowhere the copy follows, which the next settling would take for spam
+    /// Gmail cleared by itself: their ids here and Gmail's own.
+    /// </summary>
+    public IReadOnlyList<(long Id, ulong GmailId)> ClearedSpam(string account)
+    {
+        using var command = Command("""
+            SELECT id, gmail_id FROM messages
+            WHERE account = $account AND deleted_at IS NOT NULL AND left_from = 'junk' AND gmail_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id)
+            """, ("$account", account));
+        using var reader = command.ExecuteReader();
+        var found = new List<(long, ulong)>();
+        while (reader.Read()) found.Add((reader.GetInt64(0), (ulong)reader.GetInt64(1)));
+        return found;
+    }
+
+    /// <summary>Says where these messages went when they left, found out some other way than following that folder.</summary>
+    public void LeftFrom(IEnumerable<long> ids, string role)
+    {
+        foreach (var id in ids) Execute("UPDATE messages SET left_from = $role WHERE id = $id", ("$id", id), ("$role", role));
     }
 
     /// <summary>Forgets the messages that have been in Uncloud's Trash since before then. Returns their files, to delete.</summary>

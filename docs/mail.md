@@ -232,8 +232,8 @@ asking. A watcher reads nothing: it tells the account's one working connection t
 everything an account writes is written in one place, in order. When a watcher connects it says to
 look at once, for whatever came while it wasn't watching. Each look asks `UID FETCH n:*` for new UIDs,
 asks CONDSTORE for flags (and Gmail's labels) changed since the last HIGHESTMODSEQ, or without
-CONDSTORE (or in a folder without mod-sequences) reads every message's flags as often as UIDs are
-compared, and compares the folder's UIDs
+CONDSTORE (or in a folder without mod-sequences) reads every message's flags every 30 minutes, on a
+clock of its own, and compares the folder's UIDs
 with the copy's whenever the server holds a different number of messages than the copy knows of, and
 every 30 minutes anyway. That's how an expunge and an arrival told together are both seen: the
 arrival brings the count to one more than the server has. A folder with a new UIDVALIDITY is read
@@ -274,7 +274,10 @@ the provider) goes at the next look, a couple of minutes later, rather than afte
 once, because folders are read one after another, and a message moved out of Junk mid-look is nowhere
 until its new folder is read again); and one that has been in Uncloud's Trash for 30 days goes for good, its
 `.eml` file and its place in the index both. On providers other than Gmail, Trash is read only to see
-which known messages are in it: a message that was only ever in Trash isn't copied. Deleting in
+which known messages are in it: a message that was only ever in Trash isn't copied, and a message in
+Trash is deleted even where a folder of all mail still holds it, as Proton's does. Gmail's Trash isn't
+read, but when spam leaves Gmail's Spam it's asked for there by Gmail's own id: found, somebody
+deleted it, and it keeps its 30 days; not found, Gmail cleared it. Deleting in
 Uncloud, and *Delete forever*, come with the actions written back.
 
 ## Where it's kept

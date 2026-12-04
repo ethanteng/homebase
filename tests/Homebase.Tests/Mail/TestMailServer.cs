@@ -649,10 +649,15 @@ public sealed class TestMailServer : IAsyncDisposable
             lock (server._lock)
             {
                 var present = _view.Where(u => _selected!.Messages.Any(m => m.Uid == u)).ToList();
-                var range = arguments.Count >= 2 && arguments[0] is string key && key.Equals("UID", StringComparison.OrdinalIgnoreCase)
+                var key = arguments.Count >= 2 ? arguments[0] as string : null;
+                var range = key is not null && key.Equals("UID", StringComparison.OrdinalIgnoreCase)
                     ? Sequence.Parse((string)arguments[1], present.Count == 0 ? 0 : present.Max())
                     : null;
-                found = present.Where(u => range is null || range.Contains(u)).ToList();
+                ulong? gmailId = key is not null && key.Equals("X-GM-MSGID", StringComparison.OrdinalIgnoreCase)
+                    ? ulong.Parse((string)arguments[1], CultureInfo.InvariantCulture)
+                    : null;
+                found = present.Where(u => range is null || range.Contains(u))
+                    .Where(u => gmailId is null || _selected!.Messages.First(m => m.Uid == u).GmailId == gmailId).ToList();
             }
             var numbers = uid ? found.Select(u => u.ToString(CultureInfo.InvariantCulture))
                 : found.Select(u => (_view.IndexOf(u) + 1).ToString(CultureInfo.InvariantCulture));

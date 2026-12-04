@@ -166,6 +166,27 @@ public sealed class MailCurrentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Without_CONDSTORE_flags_are_read_again_even_while_changing_counts_bring_comparisons_on()
+    {
+        _server.CondStore = false;
+        for (var hour = 0; hour < 4; hour++)
+            _server.Deliver("INBOX", TestMailServer.Message($"Letter {hour}", Monday.AddHours(hour), messageId: $"letter-{hour}@elsewhere.test"));
+        await using var app = CreateApp();
+        var (id, root) = await ConnectAsync(app);
+
+        // Somebody reads one message, and messages keep going more often than UIDs would be compared by the clock.
+        _server.SetFlags("INBOX", 4, "\\Seen");
+        for (var expunged = 1u; expunged <= 3; expunged++)
+        {
+            _clock.Now += TimeSpan.FromMinutes(20);
+            _server.Expunge("INBOX", expunged);
+            await LookAsync(app, id);
+        }
+
+        Assert.Equal(MessageFlags.Seen, Find(root, id, "letter-3@elsewhere.test")!.Value.Flags);
+    }
+
+    [Fact]
     public async Task Gmail_labels_that_change_are_read_again()
     {
         _server.Gmail = true;
@@ -268,6 +289,30 @@ public sealed class MailCurrentTests : IAsyncDisposable
         using var index = new MailStore(root).OpenIndex();
         Assert.Empty(index.Search("stale"));
         Assert.Equal((1, 0), (index.Counts(id).Messages, index.Counts(id).Deleted));
+    }
+
+    [Fact]
+    public async Task Gmail_spam_somebody_deleted_into_Trash_keeps_its_30_days()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Spam", "\\Junk");
+        _server.AddFolder("[Gmail]/Trash", "\\Trash");
+        _server.Deliver("[Gmail]/Spam", TestMailServer.Message("Win a prize", Monday, messageId: "prize@elsewhere.test"), gmailId: 901);
+        await using var app = CreateApp();
+        var (id, root) = await ConnectAsync(app);
+        var file = new MailStore(root).FileOf(id, Find(root, id, "prize@elsewhere.test")!.Value.File);
+
+        _server.Move("[Gmail]/Spam", 1, "[Gmail]/Trash");
+        await Until(() => Find(root, id, "prize@elsewhere.test") is { DeletedAt: not null }, "The deleted spam wasn't noticed.");
+        var deletedAt = Find(root, id, "prize@elsewhere.test")!.Value.DeletedAt;
+
+        // Gmail's Trash isn't read, but asked: it's there, so it was deleted, not cleared, and keeps its 30 days.
+        await LookAsync(app, id);
+        await LookAsync(app, id);
+        Assert.Equal(deletedAt, Find(root, id, "prize@elsewhere.test")?.DeletedAt);
+        Assert.True(File.Exists(file));
+        Assert.Contains(_server.Commands, command => command.Contains("X-GM-MSGID 901", StringComparison.Ordinal));
     }
 
     [Fact]
