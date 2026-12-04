@@ -286,7 +286,9 @@ public sealed class DesktopTests : IDisposable
         var kept = _computer.Folders["uncloud-documents-1"];
         Assert.Equal(Path.Combine(_paths.Files, "Work", "Documents"), kept.Path);
         Assert.Equal([FakeSyncthing.Self], kept.DeviceIds);
-        Assert.Contains(".homebase", File.ReadAllText(Path.Combine(kept.Path, SyncService.IgnoreFile)));
+        var ignored = File.ReadAllText(Path.Combine(kept.Path, SyncService.IgnoreFile));
+        Assert.Contains(".homebase", ignored);
+        Assert.Contains(".mail", ignored);
         // Placed, it isn't asked about again.
         await computer.KeepInStepAsync(FakeSyncthing.Self, host, CancellationToken.None);
         Assert.Equal(1, asked);

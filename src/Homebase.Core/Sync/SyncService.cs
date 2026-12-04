@@ -606,10 +606,12 @@ public sealed partial class SyncService(
         var file = Path.Combine(folderPath, IgnoreFile);
         PathPolicy.RejectLink(file);
         var lines = File.Exists(file) ? File.ReadAllLines(file).ToList() : [];
-        string[] required = [".homebase", "(?d).DS_Store"];
+        // .mail is the copy of somebody's mail, index included. Same reason as .homebase: it is a live
+        // database, and a deletion on a computer would delete the copy here.
+        string[] required = [".homebase", ".mail", "(?d).DS_Store"];
         var missing = required.Where(pattern => !lines.Contains(pattern)).ToArray();
         if (missing.Length == 0) return;
-        if (lines.Count == 0) lines.Add("// Written by Uncloud. .homebase is its index and must never be synced.");
+        if (lines.Count == 0) lines.Add("// Written by Uncloud. .homebase and .mail are its own, and must never be synced.");
         lines.AddRange(missing);
         File.WriteAllLines(file, lines);
     }

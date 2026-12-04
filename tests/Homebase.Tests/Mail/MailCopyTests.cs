@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Mail;
+using Homebase.Core.Sync;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Homebase.Tests.Mail;
@@ -457,5 +458,22 @@ public sealed class MailCopyTests : IAsyncDisposable
 
         // Their copy is in their folder, not the administrator's.
         Assert.False(Directory.Exists(Path.Combine(await TestHost.UserRootAsync(admin), MailStore.DirectoryName, id)));
+    }
+
+    [Fact]
+    public async Task A_folder_already_syncing_keeps_the_copy_out()
+    {
+        await using var app = CreateApp();
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var ignore = Path.Combine(root, SyncService.IgnoreFile);
+        await File.WriteAllTextAsync(ignore, ".homebase\n(?d).DS_Store\n");
+
+        app.Services.GetRequiredService<MailEngine>().StartAll();
+
+        var lines = await File.ReadAllLinesAsync(ignore);
+        Assert.Contains(".mail", lines);
+        Assert.Contains(".homebase", lines);
     }
 }

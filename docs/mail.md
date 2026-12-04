@@ -267,7 +267,9 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
   is lost, and they can be exported or read by any mail program. The index can be thrown away and
   rebuilt from them, like `.homebase/index.db`.
 - **The file browser doesn't show `.mail`**, as it doesn't show `.homebase`: listings leave out
-  names that start with a dot, and `PathPolicy` refuses any path through one.
+  names that start with a dot, and `PathPolicy` refuses any path through one. A synced folder
+  keeps it out too, the same way it keeps `.homebase` out: the index is a live database, and a
+  deletion on a computer would delete the copy here.
 - **It counts towards the person's storage**, and is in the nightly backup with the rest of their
   folder. `index.db` is left out, as `.homebase/index.db` is, because it can be rebuilt.
 - **Nothing that unlocks an account is here**: passwords stay sealed in the control database.
