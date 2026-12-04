@@ -212,6 +212,8 @@ internal sealed class MailCopy : IAsyncDisposable
     private async Task<bool> PassAsync(CancellationToken stop)
     {
         var store = _store();
+        // An attachment uploaded and never sent is only meant to wait a day, whether or not another is uploaded.
+        store.ForgetUploadsBefore(Now.UtcDateTime.AddDays(-1));
         // Before the first look: whatever is kept here and the index doesn't know of is put back from its file, so
         // it's matched to the server rather than downloaded again.
         if (!_rebuilt)
@@ -265,6 +267,9 @@ internal sealed class MailCopy : IAsyncDisposable
     /// <summary>The provider wouldn't do what was asked, or can't: there's nowhere to do it.</summary>
     private sealed class Refused(string message) : Exception(message);
 
+    /// <summary>Not to be done yet: left waiting, without holding up what comes after it.</summary>
+    private sealed class NotYet : Exception;
+
     /// <summary>
     /// Does at the provider, in the order they were done, what people did in Uncloud, which the copy shows done
     /// already. One the provider refuses is given up on, and the folders it touched are read again, so the copy goes
@@ -294,20 +299,36 @@ internal sealed class MailCopy : IAsyncDisposable
                     .DistinctBy(place => (place.Folder, place.Uid)).ToList();
             try
             {
-                var at = await DoAsync(index, imap, gmail, action, places, stop);
-                // Kept before this one is forgotten, so a look that stops here still does the next where the message
-                // is. Forget leaves it nowhere. A move that couldn't say where it went doesn't wipe a place already known.
-                if (action.Kind == MailActionKinds.Forget)
+                if (action.Kind == MailActionKinds.File)
+                    await FileAsync(index, gmail, action, stop);
+                else
                 {
-                    now[action.Message] = at;
-                    index.Carry(action.Message, at);
-                }
-                else if (at.Count > 0)
-                {
-                    now[action.Message] = at;
-                    index.Carry(action.Message, at);
+                    var at = await DoAsync(index, imap, gmail, action, places, stop);
+                    // Kept before this one is forgotten, so a look that stops here still does the next where the message
+                    // is. Forget leaves it nowhere. A move that couldn't say where it went doesn't wipe a place already known.
+                    if (action.Kind == MailActionKinds.Forget)
+                    {
+                        now[action.Message] = at;
+                        index.Carry(action.Message, at);
+                    }
+                    else if (at.Count > 0)
+                    {
+                        now[action.Message] = at;
+                        index.Carry(action.Message, at);
+                    }
                 }
                 index.Finished(action.Id);
+            }
+            catch (NotYet)
+            {
+            }
+            catch (Exception error) when (error is ImapCommandException or Refused && action.Kind == MailActionKinds.File)
+            {
+                // Sent all the same; only the copy in Sent couldn't be filed.
+                _logger.LogWarning(error, "{Host} wouldn't file a sent message of mail account {Account} in Sent", _account.Imap.Host,
+                    _account.Id);
+                index.Finished(action.Id);
+                DeleteOutgoing(action);
             }
             catch (Exception error) when (error is ImapCommandException or Refused)
             {
@@ -326,6 +347,53 @@ internal sealed class MailCopy : IAsyncDisposable
             }
         }
         _changed();
+    }
+
+    /// <summary>
+    /// Files a sent message in Sent where the provider doesn't keep a copy itself. Gmail always does. Elsewhere, the
+    /// first time an account sends, the copy waits a while, then looks in Sent for it: found, the provider keeps its own
+    /// and is left to; not found, the copy files it, and does so from then on without looking.
+    /// </summary>
+    private async Task FileAsync(MailIndex index, bool gmail, PendingAction action, CancellationToken stop)
+    {
+        var path = Outgoing(action);
+        if (path is null || !File.Exists(path)) return;
+        var keeps = gmail ? true : index.KeepsSent(_account.Id);
+        if (keeps == true)
+        {
+            File.Delete(path);
+            return;
+        }
+        var sent = _listed.FirstOrDefault(folder => MailRoles.Of(folder) == MailRoles.Sent)
+                   ?? throw new Refused($"{_account.Imap.Host} has no Sent folder.");
+        using var message = await MimeKit.MimeMessage.LoadAsync(path, stop);
+        if (keeps is null)
+        {
+            if (Now - action.CreatedAt < _options.SentSettle) throw new NotYet();
+            await sent.OpenAsync(FolderAccess.ReadOnly, stop);
+            var found = await WithMessageIdAsync(sent, message.MessageId ?? "", stop);
+            if (found.Count > 0)
+            {
+                index.SetKeepsSent(_account.Id, true);
+                File.Delete(path);
+                return;
+            }
+        }
+        await sent.AppendAsync(new AppendRequest(message, MessageFlags.Seen, message.Date), stop);
+        // Only once the copy has filed one: a filing the provider refused leaves the next send to look again.
+        if (keeps is null) index.SetKeepsSent(_account.Id, false);
+        File.Delete(path);
+    }
+
+    /// <summary>The file a sent message waits in, named by what the sending queued, never by anything else.</summary>
+    private string? Outgoing(PendingAction action) =>
+        action.Target is { } name && System.Text.RegularExpressions.Regex.IsMatch(name, "^[0-9a-f]{32}$")
+            ? Path.Combine(_store().OutgoingOf(_account.Id), name + ".eml")
+            : null;
+
+    private void DeleteOutgoing(PendingAction action)
+    {
+        if (Outgoing(action) is { } path && File.Exists(path)) File.Delete(path);
     }
 
     /// <summary>Where a Gmail message is now, found by Gmail's own id: in All Mail, in Spam, or in Trash.</summary>

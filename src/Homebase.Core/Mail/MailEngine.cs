@@ -146,6 +146,10 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         StartAll();
     }
 
+    /// <summary>How much room is left where this person's mail is kept: the host's allotment, as the copy asks.</summary>
+    private StorageReport? Space(string path) =>
+        (options.Space ?? (allotment is null ? Storage.For : allotment.Space))(path);
+
     /// <summary>Asks an account's copy to look now.</summary>
     public void Poke(string accountId)
     {
@@ -256,6 +260,132 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         foreach (var account in touched) Poke(account);
         Changed(userId);
         return new MailActed(index.Cursor(), ids.Count);
+    }
+
+    /// <summary>Keeps a file this person will attach to a message they're writing.</summary>
+    public Task<MailUpload> UploadAsync(string userId, Stream content, string? name, string? type, CancellationToken cancellationToken)
+    {
+        var store = StoreFor(userId);
+        store.ForgetUploadsBefore(options.Clock.GetUtcNow().UtcDateTime.AddDays(-1));
+        return store.UploadAsync(content, name, type, options.LargestSend, Space, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sends a message as one of this person's accounts, through that account's own server, so it passes the same checks
+    /// as mail sent from the provider's own app, and only ever as that account's address. A reply or forward goes from
+    /// the account its message came to unless another is named. Sent, it's filed in the account's Sent folder by its
+    /// copy, where the provider doesn't keep one itself, and found there by the copy at its next look.
+    /// </summary>
+    public async Task<MailSent> SendAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
+        CancellationToken cancellationToken)
+    {
+        var store = StoreFor(userId);
+        // A file uploaded and never sent is only meant to wait a day, so one older than that is already gone.
+        store.ForgetUploadsBefore(options.Clock.GetUtcNow().UtcDateTime.AddDays(-1));
+        // What it answers or passes on, from the copy.
+        MimeKit.MimeMessage? original = null;
+        string? from = null;
+        string? originalId = null;
+        string? originalSubject = null;
+        if (draft is { InReplyTo: not null, Forward: not null })
+            throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
+        if ((draft.InReplyTo ?? draft.Forward) is { } answered)
+        {
+            StoredMessage? stored;
+            using (var index = store.OpenIndex()) stored = index.Message(answered);
+            if (stored is null) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+            (from, originalId, originalSubject) = (stored.Account, stored.MessageId, stored.Subject);
+            var path = store.FileOf(stored.Account, stored.File);
+            if (stored.Downloaded && File.Exists(path))
+            {
+                try { original = await MimeKit.MimeMessage.LoadAsync(path, cancellationToken); }
+                catch (FormatException) { /* Answered all the same, from what the index knows. */ }
+            }
+            if (draft.Forward is not null && original is null)
+                throw new LibraryException("That message hasn’t been copied yet, so it can’t be passed on with what’s attached.", "unavailable");
+            originalSubject = original?.Subject ?? originalSubject;
+        }
+        using (original)
+        {
+            var accountId = draft.Account ?? from ?? throw new LibraryException("Say which account to send it from.", "invalid");
+            var account = connected.FirstOrDefault(candidate => candidate.Id == accountId)
+                          ?? throw new LibraryException("There’s no such mail account to send from.", "not_found");
+            var password = accounts.Password(account) ?? throw new LibraryException(
+                "Uncloud can no longer read the password it kept for this account. Disconnect it and connect it again.", "host_key");
+            var uploads = (draft.Attachments ?? []).Distinct().Select(store.Upload).ToList();
+            // Before they're read in: several files can each be under the limit and together far over it.
+            var attached = uploads.Sum(item => new FileInfo(item.Path).Length);
+            if (attached > options.LargestSend)
+                throw new LibraryException(
+                    $"That message is more than the {Storage.Describe(options.LargestSend)} most mail services take.", "too_large");
+            var now = options.Clock.GetUtcNow();
+            using var message = MailComposer.Compose(account, name, draft, original, originalId, originalSubject, uploads, now);
+            if (MailComposer.SizeOf(message) is var size && size > options.LargestSend)
+                throw new LibraryException($"That message is {Storage.Describe(size)}, more than the {Storage.Describe(options.LargestSend)} " +
+                                           "most mail services take.", "too_large");
+
+            await SendAsync(account, password, message, cancellationToken);
+
+            // Sent. What's left is filing it, which can wait for the account's copy; and the files attached, which can go.
+            // Neither is a reason to say it wasn't sent: asked again, it would be sent twice.
+            try
+            {
+                using (var index = store.OpenIndex())
+                {
+                    if (!index.IsGmail(account.Id) && index.KeepsSent(account.Id) != true)
+                    {
+                        var file = System.Security.Cryptography.RandomNumberGenerator.GetHexString(32, lowercase: true);
+                        await message.WriteToAsync(Path.Combine(store.OutgoingOf(account.Id), file + ".eml"), CancellationToken.None);
+                        index.QueueFiling(account.Id, file, now);
+                        // The first time, the copy waits to see whether the provider filed it.
+                        if (index.KeepsSent(account.Id) is null) _ = PokeLaterAsync(account.Id, options.SentSettle);
+                    }
+                }
+                foreach (var (_, upload) in uploads) store.Forget(upload);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException
+                                              or Microsoft.Data.Sqlite.SqliteException)
+            {
+                loggers.CreateLogger<MailEngine>().LogWarning(error,
+                    "Sent a message from mail account {Account} but couldn't keep it to file in Sent", account.Id);
+            }
+            Poke(account.Id);
+            return new MailSent(account.Id, message.MessageId!,
+                [.. message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes).Select(mailbox => mailbox.Address)]);
+        }
+    }
+
+    private async Task SendAsync(MailAccount account, string password, MimeKit.MimeMessage message, CancellationToken cancellationToken)
+    {
+        var provider = MailProviders.Find(account.ProviderId) ?? MailProviders.Find(MailProviders.Custom)!;
+        using var smtp = new MailKit.Net.Smtp.SmtpClient();
+        try
+        {
+            await MailSignIn.ConnectAsync(smtp, account.Smtp, options, cancellationToken);
+            await smtp.AuthenticateAsync(account.Username, password, cancellationToken);
+            await smtp.SendAsync(new MailKit.SendRequest(message), cancellationToken);
+            await MailSignIn.Quietly(() => smtp.DisconnectAsync(quit: true, CancellationToken.None));
+        }
+        catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode == MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted)
+        {
+            throw new LibraryException($"{account.Smtp.Host} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_refused");
+        }
+        catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode is MailKit.Net.Smtp.SmtpErrorCode.MessageNotAccepted
+                                                                      or MailKit.Net.Smtp.SmtpErrorCode.SenderNotAccepted)
+        {
+            throw new LibraryException($"{account.Smtp.Host} wouldn’t send it: {error.Message}", "mail_refused");
+        }
+        catch (Exception error) when (error is not LibraryException && !cancellationToken.IsCancellationRequested)
+        {
+            throw MailSignIn.Explain(error, provider, account.Smtp, "sending", []);
+        }
+    }
+
+    private async Task PokeLaterAsync(string accountId, TimeSpan after)
+    {
+        try { await Task.Delay(after, _stop.Token); }
+        catch (OperationCanceledException) { return; }
+        Poke(accountId);
     }
 
     /// <summary>Reading this person's copy: their mailboxes, conversations, search and changes.</summary>

@@ -218,6 +218,33 @@ public sealed class MailActionsTests : IAsyncDisposable
         Assert.Empty(await ConversationsAsync(client, "trash"));
     }
 
+    [Fact]
+    public async Task A_Gmail_message_in_Trash_can_still_be_flagged_there()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Trash", "\\Trash");
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Later", Monday), gmailId: 101, gmailThread: 101, labels: ["\\Inbox"]);
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("[Gmail]/All Mail").Count == 0 && _server.Uids("[Gmail]/Trash").Count == 1,
+            "It wasn't moved to Gmail's Trash.");
+        await LookAsync(app, id);
+
+        // A conversation in Trash is only expanded for restore and forget. The message itself can still be flagged.
+        var message = (await MessageAsync(client, conversation)).GetProperty("id").GetInt64();
+        var flagged = await client.PostAsJsonAsync("/api/mail/messages/actions",
+            new { action = MailActionKinds.Flag, messages = new[] { message } });
+        flagged.EnsureSuccessStatusCode();
+        Assert.Equal(1, (await flagged.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("messages").GetInt32());
+        var trashed = Assert.Single(_server.Uids("[Gmail]/Trash"));
+        await Until(() => _server.FlagsOf("[Gmail]/Trash", trashed).Contains("\\Flagged"), "Gmail wasn't told it was flagged in Trash.");
+        Assert.True((await MessageAsync(client, conversation)).GetProperty("flagged").GetBoolean());
+    }
+
     /// <summary>Stops the account's copy, so what's asked for waits; the returned account starts it again.</summary>
     private static async Task<MailAccount> HoldAsync(TestHost app, string id)
     {

@@ -281,6 +281,8 @@ internal sealed partial class MailIndex : IDisposable
         );
         CREATE INDEX IF NOT EXISTS ix_actions_account ON actions(account, id);
         CREATE INDEX IF NOT EXISTS ix_actions_message ON actions(message);
+        -- Whether each account's provider files a copy of what's sent in Sent itself, once a send has found out.
+        CREATE TABLE IF NOT EXISTS sending (account TEXT PRIMARY KEY, keeps_sent INTEGER NOT NULL);
         -- What has been downloaded from each Gmail account today, and when copying may carry on.
         CREATE TABLE IF NOT EXISTS allowance (
             account TEXT PRIMARY KEY, day TEXT NOT NULL, bytes INTEGER NOT NULL, paused_until TEXT
@@ -933,6 +935,7 @@ internal sealed partial class MailIndex : IDisposable
         Execute("DELETE FROM allowance WHERE account = $account", ("$account", account));
         Execute("DELETE FROM accounts WHERE account = $account", ("$account", account));
         Execute("DELETE FROM actions WHERE account = $account", ("$account", account));
+        Execute("DELETE FROM sending WHERE account = $account", ("$account", account));
         transaction.Commit();
     }
 
