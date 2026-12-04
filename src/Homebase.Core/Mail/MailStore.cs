@@ -421,10 +421,15 @@ internal sealed partial class MailIndex : IDisposable
         return files;
     }
 
-    /// <summary>A message read back from its file: whole, searchable, and nowhere on the server until the copy finds it.</summary>
+    /// <summary>
+    /// A message read back from its file: whole, searchable, and nowhere on the server until the copy finds it. Put
+    /// with what it answers for now, Gmail's included, whose own conversations come when the copy reads them again.
+    /// All at once, so it's told of as changed only when it can be found.
+    /// </summary>
     public bool Restore(string account, string file, MessageDetails details, string body, string attachments,
         IReadOnlyList<string>? references = null)
     {
+        using var transaction = Begin();
         var id = Scalar("""
             INSERT INTO messages(account, file, downloaded, message_id, in_reply_to, gmail_id, subject, sender, recipients,
                 sent_at, received_at, received, size, flags)
@@ -444,6 +449,7 @@ internal sealed partial class MailIndex : IDisposable
         Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, $body, $attachments)",
             ("$id", id), ("$sender", details.Sender), ("$recipients", details.Recipients), ("$subject", details.Subject),
             ("$body", body), ("$attachments", attachments));
+        transaction.Commit();
         return true;
     }
 
@@ -486,11 +492,16 @@ internal sealed partial class MailIndex : IDisposable
             id = found;
             Execute("UPDATE messages SET flags = $flags, keywords = $keywords, left_from = NULL WHERE id = $id",
                 ("$id", id), ("$flags", (long)details.Flags), ("$keywords", details.Keywords));
-            // Read back from its file after the index was thrown away, it didn't know its Gmail conversation until now.
+            // Read back from its file after the index was thrown away, it didn't know its Gmail conversation until now,
+            // and was put with what it answers. Gmail's own says otherwise where Gmail split them, as when a reply's
+            // subject changed, so it leaves that one rather than joining it to Gmail's.
             if (details.GmailThread is { } thread
                 && Execute("UPDATE messages SET gmail_thread = $thread WHERE id = $id AND gmail_thread IS NULL",
                     ("$id", id), ("$thread", (long)thread)) > 0)
+            {
+                Leave(id);
                 Thread(id, account, details.MessageId, thread);
+            }
         }
         else
         {
@@ -551,10 +562,13 @@ internal sealed partial class MailIndex : IDisposable
 
     /// <summary>
     /// The message's body is in its file now: what it says joins the search, its size is known if it wasn't, and the
-    /// messages its References name join its conversation, which In-Reply-To alone may not have done.
+    /// messages its References name join its conversation, which In-Reply-To alone may not have done. All at once, so
+    /// the change is told of only when what it says can be found: an app that read the change in between would
+    /// never hear of it again.
     /// </summary>
     public void Downloaded(long id, string body, string attachments, long length, IReadOnlyList<string>? references = null)
     {
+        using var transaction = Begin();
         if (references is { Count: > 0 })
         {
             using var command = Command("SELECT account, message_id, gmail_thread FROM messages WHERE id = $id", ("$id", id));
@@ -572,6 +586,7 @@ internal sealed partial class MailIndex : IDisposable
             INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments)
             SELECT id, sender, recipients, subject, $body, $attachments FROM messages WHERE id = $id
             """, ("$id", id), ("$body", body), ("$attachments", attachments));
+        transaction.Commit();
     }
 
     /// <summary>How many of the account's messages the copy knows of, how many it has whole, and how many are in its Trash.</summary>
@@ -639,6 +654,19 @@ internal sealed partial class MailIndex : IDisposable
 
     private static string? MessageIdOf(string? value) =>
         value?.Trim().TrimStart('<').TrimEnd('>').Trim() is { Length: > 0 } id ? id : null;
+
+    /// <summary>
+    /// Takes a message out of its conversation, to be put in another. A conversation numbered by this message takes
+    /// the number of the oldest of the others, so no number names two conversations.
+    /// </summary>
+    private void Leave(long id)
+    {
+        var was = Scalar("SELECT conversation FROM messages WHERE id = $id", ("$id", id));
+        if (was is null) return;
+        Execute("UPDATE messages SET conversation = NULL WHERE id = $id", ("$id", id));
+        if (was == id && Scalar("SELECT MIN(id) FROM messages WHERE conversation = $was", ("$was", was)) is { } rest)
+            Execute("UPDATE messages SET conversation = $rest WHERE conversation = $was", ("$was", was), ("$rest", rest));
+    }
 
     /// <summary>
     /// Puts a message in its conversation. On Gmail that's Gmail's own: every message with the same X-GM-THRID.

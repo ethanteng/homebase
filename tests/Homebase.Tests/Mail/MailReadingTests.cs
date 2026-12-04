@@ -96,6 +96,30 @@ public sealed class MailReadingTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Gmails_own_conversations_learned_after_a_rebuild_take_apart_what_replies_put_together()
+    {
+        using var index = Store().OpenIndex();
+        index.SetFolders(Account, [("[Gmail]/All Mail", MailRoles.All)]);
+        // Read back from their files after the index was thrown away: both answer the first, so for now they're with it.
+        index.Restore(Account, "g1", Details(0, "a@elsewhere.test", gmailId: 1), "", "");
+        index.Restore(Account, "g2", Details(0, "b@elsewhere.test", inReplyTo: "a@elsewhere.test", gmailId: 2), "", "");
+        index.Restore(Account, "g3", Details(0, "c@elsewhere.test", inReplyTo: "a@elsewhere.test", gmailId: 3), "", "");
+        Assert.Single(new[] { "a", "b", "c" }.Select(name => ConversationOf(index, $"{name}@elsewhere.test")).Distinct());
+
+        // Gmail keeps the second apart (its subject changed, say), and the third with the first.
+        index.Record(Account, "[Gmail]/All Mail", 1, Details(1, "a@elsewhere.test", gmailId: 1, thread: 1));
+        index.Record(Account, "[Gmail]/All Mail", 1, Details(2, "b@elsewhere.test", inReplyTo: "a@elsewhere.test", gmailId: 2, thread: 2));
+        index.Record(Account, "[Gmail]/All Mail", 1, Details(3, "c@elsewhere.test", inReplyTo: "a@elsewhere.test", gmailId: 3, thread: 1));
+
+        var first = ConversationOf(index, "a@elsewhere.test");
+        Assert.Equal(first, ConversationOf(index, "c@elsewhere.test"));
+        Assert.NotEqual(first, ConversationOf(index, "b@elsewhere.test"));
+        // Each conversation is numbered by one of its own messages.
+        Assert.Equal(index.Find(Account, "a@elsewhere.test")!.Value.Id, first);
+        Assert.Equal(index.Find(Account, "b@elsewhere.test")!.Value.Id, ConversationOf(index, "b@elsewhere.test"));
+    }
+
+    [Fact]
     public void Conversations_are_newest_first_whatever_offset_each_server_gave_its_times_in()
     {
         var store = Store();
