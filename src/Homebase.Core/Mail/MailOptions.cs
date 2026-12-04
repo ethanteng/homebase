@@ -26,6 +26,13 @@ public sealed class MailOptions
     /// <summary>How much may be downloaded from one Gmail account in a day.</summary>
     public long GmailAllowance { get; init; } = GmailBytesPerDay;
 
+    /// <summary>
+    /// The longest one look through an account may take before it's given up on and tried again. Downloading ends a
+    /// look after <see cref="AskEvery"/>, so only a first read of a very large folder, or a server that has stalled,
+    /// comes near it.
+    /// </summary>
+    public TimeSpan LookLimit { get; init; } = TimeSpan.FromMinutes(30);
+
     /// <summary>How often each account is asked what's changed, whether or not IDLE has said.</summary>
     public TimeSpan AskEvery { get; init; } = TimeSpan.FromMinutes(2);
 

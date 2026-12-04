@@ -34,8 +34,9 @@ public sealed class MailCopyTests : IAsyncDisposable
     private string Config => Path.Combine(_temporary, "Config");
 
     private MailOptions Options(int batch = 25, long? gmailAllowance = null, long? batchBytes = null,
-        Func<string, StorageReport?>? space = null) => new()
+        Func<string, StorageReport?>? space = null, TimeSpan? lookLimit = null) => new()
     {
+        LookLimit = lookLimit ?? TimeSpan.FromMinutes(30),
         BatchBytes = batchBytes ?? 16L * 1024 * 1024,
         Space = space,
         PinnedCertificates = [_server.Fingerprint],
@@ -404,6 +405,30 @@ public sealed class MailCopyTests : IAsyncDisposable
             Assert.Single(index.Search("periwinkle"));
         Assert.Equal("current", (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single()
             .GetProperty("copy").GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task A_server_that_stalls_partway_is_given_up_on_and_tried_again()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Stuck", Monday, body: "quicksand"));
+        _server.StallBodies = true;
+        await using var app = CreateApp(Options(lookLimit: TimeSpan.FromSeconds(1)));
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        var engine = app.Services.GetRequiredService<MailEngine>();
+
+        await Until(() => engine.Status(id) is { Failures: > 0 } status && status.Problem?.Contains("didn't answer in time") == true,
+            () => $"The stalled look wasn't given up on: {engine.Status(id)?.State} {engine.Status(id)?.Problem}");
+
+        _server.StallBodies = false;
+        await Until(() =>
+        {
+            using var index = Store(root).OpenIndex();
+            return index.Search("quicksand").Count == 1;
+        }, () => "The look tried again didn't copy the message.");
     }
 
     [Fact]

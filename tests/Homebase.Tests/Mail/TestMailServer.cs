@@ -65,6 +65,8 @@ public sealed class TestMailServer : IAsyncDisposable
     public bool OmitSizes { get; set; }
     /// <summary>Advertises NAMESPACE and answers that there's no personal namespace, as some servers do.</summary>
     public bool NoPersonalNamespace { get; set; }
+    /// <summary>Never answers a request for whole messages, as a server that has stalled.</summary>
+    public bool StallBodies { get; set; }
     /// <summary>When set, LOGIN is answered NO with this, whatever the password: how providers refuse for a reason.</summary>
     public string? ImapRefusal { get; set; }
     /// <summary>When set, AUTH is answered 535 with this, whatever the password.</summary>
@@ -683,6 +685,7 @@ public sealed class TestMailServer : IAsyncDisposable
             if (uid && !items.Contains("UID")) items.Insert(0, "UID");
             if (changedSince is not null && !items.Contains("MODSEQ")) items.Add("MODSEQ");
             var wantsBody = items.Any(item => item.StartsWith("BODY[", StringComparison.Ordinal) || item.StartsWith("BODY.PEEK[", StringComparison.Ordinal) || item == "RFC822");
+            if (wantsBody && server.StallBodies) await Task.Delay(Timeout.Infinite, stop);
 
             var reply = new MemoryStream();
             lock (server._lock)

@@ -130,7 +130,18 @@ internal sealed class MailCopy : IAsyncDisposable
             try
             {
                 _note = null;
-                var more = await PassAsync(stop);
+                bool more;
+                // However a server stalls, partway through a request or between them, a look ends in the end, and is
+                // tried again as anything else that went wrong is.
+                using (var look = CancellationTokenSource.CreateLinkedTokenSource(stop))
+                {
+                    look.CancelAfter(_options.LookLimit);
+                    try { more = await PassAsync(look.Token); }
+                    catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+                    {
+                        throw new TimeoutException($"{_account.Imap.Host} didn't answer in time.");
+                    }
+                }
                 // What the look had to say: why copying is paused, if it is. Anything that was wrong before has passed.
                 Status.Problem = _note;
                 Status.Passed(Now, paused: _note is not null);
@@ -247,7 +258,7 @@ internal sealed class MailCopy : IAsyncDisposable
 
     private async Task<List<Followed>> FoldersAsync(ImapClient imap, bool gmail, CancellationToken stop)
     {
-        var listed = await imap.GetFoldersAsync(imap.PersonalNamespaces[0], StatusItems.None, subscribedOnly: false, stop);
+        var listed = await imap.GetFoldersAsync(MailSignIn.Personal(imap, _account.Imap), StatusItems.None, subscribedOnly: false, stop);
         var selectable = listed
             .Where(folder => !folder.Attributes.HasFlag(FolderAttributes.NoSelect) && !folder.Attributes.HasFlag(FolderAttributes.NonExistent))
             .ToList();
