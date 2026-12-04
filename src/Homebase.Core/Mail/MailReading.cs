@@ -48,6 +48,7 @@ public sealed record MailConversationPage(long Cursor, IReadOnlyList<MailConvers
 /// <summary>One message of a conversation, as it's read.</summary>
 /// <param name="Text">Its words: its plain text, or its HTML reduced to text. Null until it's downloaded, or if its file can't be read.</param>
 /// <param name="Html">Whether it was written in HTML, which is shown cleaned rather than as this text.</param>
+/// <param name="Pictures">How many pictures from the internet it asks for, which are shown only when asked for.</param>
 /// <param name="Folders">Where it is on the server, by folder name.</param>
 /// <param name="DeletedAt">When it went into Uncloud's Trash, if it's there.</param>
 /// <param name="Downloaded">Whether its file is in the copy, readable or not.</param>
@@ -69,7 +70,11 @@ public sealed record MailMessageView(
     bool Downloaded,
     string? Text,
     bool Html,
-    IReadOnlyList<MailAttachment> Attachments);
+    IReadOnlyList<MailAttachment> Attachments,
+    int Pictures);
+
+/// <summary>One of a message's parts, decoded, to download or for a picture it shows.</summary>
+public sealed record MailPartContent(byte[] Content, string Type, string Name);
 
 /// <summary>A whole conversation, its messages oldest first, those in Uncloud's Trash included and marked.</summary>
 public sealed record MailConversationView(long Id, string Account, string? Subject, IReadOnlyList<MailMessageView> Messages);
@@ -333,20 +338,33 @@ internal sealed partial class MailIndex
         return labels;
     }
 
+    /// <summary>One message's row.</summary>
+    public StoredMessage? Message(long id)
+    {
+        using var command = Command(MessageColumns + " WHERE id = $id", ("$id", id));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? Stored(reader) : null;
+    }
+
+    private const string MessageColumns = """
+        SELECT id, account, message_id, file, subject, sender, recipients, cc, sent_at, received, flags, deleted_at, downloaded
+        FROM messages
+        """;
+
+    private static StoredMessage Stored(Microsoft.Data.Sqlite.SqliteDataReader reader) =>
+        new(reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+            reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
+            reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), Time(reader, 8),
+            reader.GetInt64(9), (MessageFlags)reader.GetInt64(10), Time(reader, 11), reader.GetInt64(12) == 1);
+
     /// <summary>Every message of a conversation, oldest first, with its labels and the folders it's in.</summary>
     public IReadOnlyList<(StoredMessage Message, IReadOnlyList<string> Labels, IReadOnlyList<string> Folders)> Conversation(long id)
     {
         var messages = new List<StoredMessage>();
-        using (var command = Command("""
-                   SELECT id, account, message_id, file, subject, sender, recipients, cc, sent_at, received, flags, deleted_at, downloaded
-                   FROM messages WHERE conversation = $id ORDER BY received, id
-                   """, ("$id", id)))
+        using (var command = Command(MessageColumns + " WHERE conversation = $id ORDER BY received, id", ("$id", id)))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
-                messages.Add(new StoredMessage(reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
-                    reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), Time(reader, 8),
-                    reader.GetInt64(9), (MessageFlags)reader.GetInt64(10), Time(reader, 11), reader.GetInt64(12) == 1));
+                messages.Add(Stored(reader));
 
         var ids = messages.Select(message => message.Id).ToList();
         var labels = LabelsOf(ids);
@@ -410,9 +428,89 @@ internal sealed partial class MailIndex
 /// messages, searching, and what changed. Everything comes from their own index and files, so nothing here can reach
 /// anybody else's.
 /// </summary>
-public sealed class MailReader(MailStore store)
+public sealed class MailReader(MailStore store, MailPictures? pictures = null)
 {
     public const int LongestPage = 100;
+
+    /// <summary>
+    /// The page to show a message in: its HTML cleaned, or its text. Pictures from the internet are left out unless
+    /// <paramref name="withPictures"/> says to show them, and then come from the host.
+    /// </summary>
+    public async Task<string> BodyAsync(long id, bool withPictures, CancellationToken cancellationToken)
+    {
+        using var message = await LoadAsync(id, cancellationToken);
+        return MailHtml.Page(id, message.HtmlBody, message.TextBody, Parts(message), withPictures).Html;
+    }
+
+    /// <summary>One of a message's parts, by its number among them all: an attachment, or a picture it was sent with.</summary>
+    public async Task<MailPartContent> PartAsync(long id, int part, CancellationToken cancellationToken)
+    {
+        // The address allows a negative number; it's answered before the message is read.
+        if (part < 0) throw new LibraryException("That message has no such attachment.", "not_found");
+        using var message = await LoadAsync(id, cancellationToken);
+        var entity = message.BodyParts.Skip(part).FirstOrDefault();
+        if (entity is null) throw new LibraryException("That message has no such attachment.", "not_found");
+        using var content = new MemoryStream();
+        switch (entity)
+        {
+            case MimeKit.MimePart { Content: { } mime } single:
+                await mime.DecodeToAsync(content, cancellationToken);
+                return new MailPartContent(content.ToArray(), single.ContentType.MimeType.ToLowerInvariant(),
+                    string.IsNullOrWhiteSpace(single.FileName) ? $"Attachment {part + 1}" : single.FileName);
+            case MimeKit.MessagePart { Message: { } forwarded }:
+                await forwarded.WriteToAsync(content, cancellationToken);
+                return new MailPartContent(content.ToArray(), "message/rfc822",
+                    (string.IsNullOrWhiteSpace(forwarded.Subject) ? "Forwarded message" : forwarded.Subject) + ".eml");
+            default:
+                throw new LibraryException("That message has no such attachment.", "not_found");
+        }
+    }
+
+    /// <summary>One of the pictures from the internet a message asks for, by its number, fetched by the host now.</summary>
+    public async Task<MailPicture> PictureAsync(long id, int number, CancellationToken cancellationToken)
+    {
+        if (pictures is null) throw new LibraryException("Pictures in mail can’t be fetched here.", "unavailable");
+        string url;
+        using (var message = await LoadAsync(id, cancellationToken))
+        {
+            var found = message.HtmlBody is { } html ? MailHtml.Clean(id, html, Parts(message), pictures: false).Pictures : [];
+            if (number < 0 || number >= found.Count) throw new LibraryException("That message has no such picture.", "not_found");
+            url = found[number];
+        }
+        return await pictures.FetchAsync(url, cancellationToken);
+    }
+
+    /// <summary>A message of this person's, whole, from its file.</summary>
+    private async Task<MimeKit.MimeMessage> LoadAsync(long id, CancellationToken cancellationToken)
+    {
+        StoredMessage? stored;
+        using (var index = store.OpenIndex()) stored = index.Message(id);
+        if (stored is null) throw new LibraryException("That message isn’t here any more.", "not_found");
+        var path = store.FileOf(stored.Account, stored.File);
+        if (!stored.Downloaded || !File.Exists(path))
+            throw new LibraryException("That message hasn’t been copied yet. It will be soon.", "unavailable");
+        try
+        {
+            return await MimeKit.MimeMessage.LoadAsync(path, cancellationToken);
+        }
+        catch (FormatException)
+        {
+            throw new LibraryException("That message can’t be read. It’s kept as it came all the same.", "unreadable");
+        }
+    }
+
+    /// <summary>The parts a message names by Content-ID, for the pictures it shows from among them.</summary>
+    private static Dictionary<string, int> Parts(MimeKit.MimeMessage message)
+    {
+        var parts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var number = 0;
+        foreach (var entity in message.BodyParts)
+        {
+            if (entity.ContentId is { Length: > 0 } id) parts.TryAdd(id, number);
+            number++;
+        }
+        return parts;
+    }
 
     public MailMailboxes Mailboxes(IReadOnlyList<MailAccount> connected)
     {
@@ -527,7 +625,8 @@ public sealed class MailReader(MailStore store)
                 kept,
                 view?.Text,
                 view?.Html ?? false,
-                view?.Attachments ?? []));
+                view?.Attachments ?? [],
+                view?.Pictures ?? 0));
         }
         var first = stored[0].Message;
         return new MailConversationView(id, first.Account,

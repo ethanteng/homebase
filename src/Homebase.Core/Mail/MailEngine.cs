@@ -30,6 +30,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private readonly Dictionary<string, TaskCompletionSource> _changes = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _stop = new();
+    private readonly MailPictures _pictures = new(options);
     private Task _rebuilding = Task.CompletedTask;
     private bool _disposed;
 
@@ -193,7 +194,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     }
 
     /// <summary>Reading this person's copy: their mailboxes, conversations, search and changes.</summary>
-    public MailReader ReaderFor(string userId) => new(StoreFor(userId));
+    public MailReader ReaderFor(string userId) => new(StoreFor(userId), _pictures);
 
     /// <summary>
     /// This person's copy of their mail, in their own folder. The folder comes from the account's owner, never from a
@@ -215,5 +216,6 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         foreach (var copy in stopping) await copy.DisposeAsync();
         await _rebuilding;
         _stop.Dispose();
+        _pictures.Dispose();
     }
 }

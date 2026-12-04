@@ -11,8 +11,8 @@ and work through the tunnel the host already has. [Why not a mail server](#why-n
 says why.
 
 This document is the design. The engine is being built (phase 2 below): connecting an account, its
-first copy, keeping it current, following deletions into Uncloud's Trash, and reading it all back as
-mailboxes, conversations, search and changes are done, in `src/Homebase.Core/Mail`, with
+first copy, keeping it current, following deletions into Uncloud's Trash, reading it all back as
+mailboxes, conversations, search and changes, and showing a message safely are done, in `src/Homebase.Core/Mail`, with
 [`/api/mail`](#the-api) to try them from. The spike in
 [`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
 Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
@@ -361,6 +361,35 @@ A message is somebody else's HTML, written to be shown, and to find out when and
 - **Links** say where they go before they're followed. **Attachments** are downloaded through the
   host, and open as files do: Quick Look on the iPhone.
 
+What's built: `/messages/{id}/body` is the page to show a message in. HtmlSanitizer (with AngleSharp)
+keeps what lays a message out, its own style sheets and inline styles included, and drops scripts,
+event handlers, forms and their fields, frames, objects, audio and video, `<base>`, `<meta>`, `ping`
+and anything given as a place on the host itself (a relative address, in an attribute or a style),
+which would otherwise have the app ask the host for it with the person's session. Links open on their
+own, `noopener noreferrer`. A picture sent with the message (`cid:`) points at
+`/messages/{id}/attachments/{part}`; one written into it (`data:image/…`) stays. Pictures from the
+internet are left out and counted (`pictures` on each message of a conversation); with `?pictures=true`
+they point at `/messages/{id}/pictures/{n}`, which the host fetches then, by its number among the
+message's own pictures, so nothing a request names is fetched; at most 50 to a message, so a message
+that's little but a list of addresses can't keep the host fetching. Pictures by `srcset` or a table's
+`background` aren't kept at all. Plain text is shown as text, its web addresses as links.
+
+The page's own policy, in place of the app's: `sandbox` without scripts (and same-origin, so its
+pictures come with the person's session, safe only because nothing in it can run), `default-src
+'none'`, pictures from the host or written in, inline styles, no forms, framed by the app alone.
+Attachments and pictures are served as downloads, with a sandbox of their own too, so one opened on
+its own (an HTML attachment, an SVG) is never a page on Uncloud's address, as elsewhere in Uncloud;
+an `img` shows a picture all the same.
+
+The host fetches a picture only from the internet: every address a name leads to is checked as it's
+connected to, redirects included, so neither a name pointed at the home network nor a redirect there
+reaches it. This computer, private ranges, the tailnet's (100.64.0.0/10 and unique local IPv6),
+link-local (cloud metadata), multicast and the ranges kept for documentation and testing are refused;
+an IPv4 address inside NAT64's or 6to4's IPv6 prefix is judged as itself, so an IPv6-only host still
+reaches sites that have only IPv4.
+No proxy, no cookies, no referrer, a browser's generic name, up to 3 redirects, 20 seconds, 10 MB, and
+only what says it's a picture.
+
 ## Writing and sending
 
 - **The apps send the host what was written**: which account, to whom, the subject, the text, which
@@ -416,9 +445,9 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
 | `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches. Built. |
 | `GET /changes?since=&wait=` | The conversations changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. `wait` (up to 30 seconds) holds the answer until something changes. Built. |
-| `GET /messages/{id}/body` | The cleaned HTML, with its own policy, for the web app's frame. |
-| `GET /messages/{id}/attachments/{part}` | One attachment, by the number `/conversations/{id}` gave it. |
-| `GET /pictures/{id}` | A picture from the internet, fetched by the host when asked. |
+| `GET /messages/{id}/body?pictures=` | The page to show a message in, cleaned, with its own policy, for the web app's frame. Built. |
+| `GET /messages/{id}/attachments/{part}` | One of its parts by its number among them all: an attachment (`/conversations/{id}` gives each one's), or a picture it was sent with. Built. |
+| `GET /messages/{id}/pictures/{n}` | One of the pictures from the internet the message asks for, fetched by the host now. Built. |
 | `POST /messages/actions` | Read, unread, flag, archive, delete, spam, move, label, for many at once. |
 | `POST /send` | A new message, a reply or a forward. |
 
@@ -498,8 +527,8 @@ notices.
    order and within allowances, staying current, the index and search, actions written back. Tested
    against a small IMAP and SMTP server inside the tests (`tests/Homebase.Tests/Mail`). Built:
    connecting, the first copy, staying current, deleted mail, the index, conversations, and reading
-   through the API (mailboxes, conversations, search, changes). Still to do: messages shown safely
-   (cleaned HTML, attachments, pictures on request), actions written back, and sending.
+   through the API (mailboxes, conversations, search, changes), and messages shown safely (cleaned
+   HTML, attachments, pictures on request). Still to do: actions written back, and sending.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
 5. **Everybody's own:** mail per person, turned on under **People**, storage counted.

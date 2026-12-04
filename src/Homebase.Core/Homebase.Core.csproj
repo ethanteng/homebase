@@ -5,6 +5,7 @@
   <ItemGroup>
     <!-- Ed25519, which .NET lacks: the key Syncthing 2 makes for each computer, which signs its release. -->
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageReference Include="HtmlSanitizer" Version="11.0.75" />
     <!-- Mail (docs/mail.md): IMAP and SMTP, and reading messages. MailKit brings MimeKit.Core; both MIT. -->
     <PackageReference Include="MailKit" Version="5.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
