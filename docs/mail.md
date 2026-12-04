@@ -10,8 +10,9 @@ It is not a mail server. Uncloud doesn't receive mail for a domain of its own, s
 and work through the tunnel the host already has. [Why not a mail server](#why-not-a-mail-server)
 says why.
 
-This document is the design. The engine is being built (phase 2 below): connecting an account and
-its first copy are done, in `src/Homebase.Core/Mail`, with `/api/mail/accounts` to try them from. The spike in
+This document is the design. The engine is being built (phase 2 below): connecting an account, its
+first copy, keeping it current and following deletions into Uncloud's Trash are done, in
+`src/Homebase.Core/Mail`, with `/api/mail/accounts` to try them from. The spike in
 [`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
 Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
 what other checks have to settle.
@@ -224,6 +225,22 @@ was deleted comes from comparing UIDs now and then, since Gmail has no QRESYNC. 
 tracked by its UID within its folder, never by counting: a count that went up by one and down by one
 looks like no change. If a folder's UIDVALIDITY changes, it is read again from scratch.
 
+What's built of this: a connection of its own waits with IDLE (MailKit's idle session, which starts
+IDLE again every 9 minutes) on each folder new mail arrives in, which is Gmail's All Mail and Spam,
+and elsewhere the inbox and Junk; every other folder changes by what people do, and is caught by
+asking. A watcher reads nothing: it tells the account's one working connection to look, so
+everything an account writes is written in one place, in order. When a watcher connects it says to
+look at once, for whatever came while it wasn't watching. Each look asks `UID FETCH n:*` for new UIDs,
+asks CONDSTORE for flags (and Gmail's labels) changed since the last HIGHESTMODSEQ, or without
+CONDSTORE (or in a folder without mod-sequences) reads every message's flags as often as UIDs are
+compared, and compares the folder's UIDs
+with the copy's whenever the server holds a different number of messages than the copy knows of, and
+every 30 minutes anyway. That's how an expunge and an arrival told together are both seen: the
+arrival brings the count to one more than the server has. A folder with a new UIDVALIDITY is read
+again from the start, its messages matched again by Gmail's id or Message-ID, so nothing is
+downloaded twice and only what isn't found again counts as deleted; a message with no Message-ID on a
+server other than Gmail is the exception, and is downloaded again.
+
 **What people do in Uncloud** (read, flag, archive, delete, move, mark as spam) is done at the
 provider first and in the copy once the provider has agreed. While the provider can't be reached it
 waits in a queue, in order, and the apps show it as done.
@@ -249,6 +266,16 @@ can be seen and put back for 30 days, and is then deleted from the host, as file
   again. Nightly backups made while it was there still hold it, for as long as the backup keeps them.
 - **Disconnecting an account isn't deleting**: it asks whether to keep the copy
   ([Everybody's own](#everybodys-own)).
+
+What's built: after every look through an account, a message with no place left in a followed folder
+other than Trash goes into Uncloud's Trash, from then; one that's back in a folder comes back out,
+as it was, without being downloaded again; one last seen in Junk and now nowhere at all (cleared by
+the provider) goes at the next look, a couple of minutes later, rather than after 30 days (not at
+once, because folders are read one after another, and a message moved out of Junk mid-look is nowhere
+until its new folder is read again); and one that has been in Uncloud's Trash for 30 days goes for good, its
+`.eml` file and its place in the index both. On providers other than Gmail, Trash is read only to see
+which known messages are in it: a message that was only ever in Trash isn't copied. Deleting in
+Uncloud, and *Delete forever*, come with the actions written back.
 
 ## Where it's kept
 
@@ -414,7 +441,9 @@ notices.
    Bridge on a Mac, and for Bridge as `_uncloud` on a host. iCloud to go.
 2. **The engine**, for one person and accounts with app passwords: connecting, the first copy in
    order and within allowances, staying current, the index and search, actions written back. Tested
-   against a small IMAP and SMTP server inside the tests, as the spike's was.
+   against a small IMAP and SMTP server inside the tests (`tests/Homebase.Tests/Mail`). Built:
+   connecting, the first copy, staying current, deleted mail, the index and its search. Still to do:
+   actions written back, sending, and search and conversations through the API.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
 5. **Everybody's own:** mail per person, turned on under **People**, storage counted.

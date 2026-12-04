@@ -136,15 +136,20 @@ public sealed class MailCopyTests : IAsyncDisposable
 
         // Every folder's details before any message whole; then several to a request, newest first across folders.
         var commands = _server.Commands.ToList();
-        var lastDetails = commands.FindLastIndex(command => command.StartsWith("UID FETCH", StringComparison.Ordinal) && !command.Contains("BODY.PEEK[]"));
         var firstBody = commands.FindIndex(command => command.Contains("BODY.PEEK[]", StringComparison.Ordinal));
-        Assert.True(lastDetails < firstBody);
+        var detailed = new HashSet<string>();
+        var examined = "";
+        foreach (var command in commands.Take(firstBody))
+        {
+            if (command.StartsWith("EXAMINE ", StringComparison.Ordinal)) examined = command.Split(' ')[1];
+            else if (command.StartsWith("UID FETCH", StringComparison.Ordinal)) detailed.Add(examined);
+        }
+        Assert.Equal(["INBOX", "Sent", "Trash", "Work"], detailed.Order().ToArray());
         Assert.Equal(
             [("Sent", [1u]), ("INBOX", [3u]), ("INBOX", [1u, 2u]), ("Work", [1u])],
             BodyFetches().Select(fetch => (fetch.Folder, fetch.Uids.Order().ToArray())).ToList(),
             new FetchComparer());
-        // Trash is followed but not copied.
-        Assert.DoesNotContain(commands, command => command.StartsWith("EXAMINE Trash", StringComparison.Ordinal));
+        // Trash is followed, to see what's deleted, but not copied.
         Assert.Equal(sent.UidValidity, Store(root).OpenIndex().Folder(id, "Sent")!.UidValidity);
 
         using (var index = Store(root).OpenIndex())
@@ -191,8 +196,8 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal(MailRoles.Sent, roles["Sent Items"]);
         Assert.Equal(MailRoles.Junk, roles["Junk E-mail"]);
         Assert.Equal(MailRoles.Trash, roles["Deleted Items"]);
-        Assert.Equal(1, index.Counts(id).Downloaded);
-        Assert.DoesNotContain(_server.Commands, command => command.StartsWith("EXAMINE \"Deleted Items\"", StringComparison.Ordinal));
+        Assert.Equal((1, 1), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+        Assert.DoesNotContain(BodyFetches(), fetch => fetch.Folder.StartsWith("\"Deleted", StringComparison.Ordinal));
     }
 
     [Fact]

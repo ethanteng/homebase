@@ -9,6 +9,7 @@ public sealed record MailProgress(
     long Messages,
     long Downloaded,
     long Bytes,
+    long Deleted,
     string? Problem,
     DateTimeOffset? PausedUntil,
     DateTimeOffset? CheckedAt);
@@ -130,14 +131,14 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     public MailProgress Progress(MailAccount account)
     {
         var status = Status(account.Id);
-        (long Messages, long Downloaded, long Bytes) counts = (0, 0, 0);
+        (long Messages, long Downloaded, long Bytes, long Deleted) counts = (0, 0, 0, 0);
         if (host.IsConfigured)
         {
             using var index = StoreFor(account.UserId).OpenIndex();
             counts = index.Counts(account.Id);
         }
         return new MailProgress(status?.State ?? MailCopyState.Stopped, counts.Messages, counts.Downloaded, counts.Bytes,
-            status?.Problem, status?.PausedUntil, status?.CheckedAt);
+            counts.Deleted, status?.Problem, status?.PausedUntil, status?.CheckedAt);
     }
 
     /// <summary>

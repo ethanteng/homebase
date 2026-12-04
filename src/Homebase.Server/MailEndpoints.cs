@@ -66,6 +66,8 @@ internal static class MailEndpoints
                 progress.Messages,
                 progress.Downloaded,
                 progress.Bytes,
+                // In Uncloud's own Trash: deleted at the provider, kept here for 30 days.
+                inTrash = progress.Deleted,
                 progress.Problem,
                 progress.PausedUntil,
                 progress.CheckedAt,

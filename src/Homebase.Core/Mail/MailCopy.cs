@@ -76,6 +76,9 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly List<string> _alerts = [];
     private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Dictionary<string, MailWatcher> _watchers = new(StringComparer.Ordinal);
+    /// <summary>When each folder's UIDs were last compared with the copy's.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _compared = new(StringComparer.Ordinal);
     private ImapClient? _imap;
     private Task? _running;
     private bool _rebuilt;
@@ -107,6 +110,8 @@ internal sealed class MailCopy : IAsyncDisposable
             try { await _running; }
             catch (OperationCanceledException) { /* Stopped, as asked. */ }
         }
+        foreach (var watcher in _watchers.Values) await watcher.DisposeAsync();
+        _watchers.Clear();
         Status.State = MailCopyState.Stopped;
         _stop.Dispose();
     }
@@ -157,7 +162,10 @@ internal sealed class MailCopy : IAsyncDisposable
         if (poked.IsCompleted) _poked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    /// <summary>One look through the account: what's new in each followed folder, then bodies still to download.</summary>
+    /// <summary>
+    /// One look through the account: what's new, changed and gone in each followed folder; then what that means for
+    /// Uncloud's Trash; then bodies still to download.
+    /// </summary>
     private async Task PassAsync(CancellationToken stop)
     {
         var store = _store();
@@ -177,11 +185,43 @@ internal sealed class MailCopy : IAsyncDisposable
 
         Status.State = MailCopyState.Reading;
         foreach (var followed in folders.Where(folder => folder.Copied))
-            await ReadAsync(index, imap, followed.Folder, gmail, stop);
+            await ReadAsync(index, imap, followed, gmail, stop);
+        // Trash last, so a message moved there during this pass is already known from where it was.
+        foreach (var followed in folders.Where(folder => !folder.Copied))
+            await ReadAsync(index, imap, followed, gmail, stop);
+
+        // What's deleted at the provider goes into Uncloud's Trash; what's been there 30 days goes for good.
+        foreach (var file in index.Settle(_account.Id, Now).Concat(index.Expire(_account.Id, Now - _options.KeepDeleted)))
+            DeleteFile(store, file);
 
         Status.State = MailCopyState.Downloading;
         await DownloadAsync(store, index, imap, folders.Where(folder => folder.Copied).Select(folder => folder.Folder).ToList(),
             gmail, stop);
+
+        if (imap.Capabilities.Contains(ImapCapability.Idle))
+            await WatchAsync(folders.Where(folder => folder.Watched).Select(folder => folder.Folder.FullName).ToHashSet());
+    }
+
+    private void DeleteFile(MailStore store, string file)
+    {
+        var path = store.FileOf(_account.Id, file);
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    /// <summary>Keeps a connection waiting with IDLE on each folder new mail arrives in, and on no others.</summary>
+    private async Task WatchAsync(HashSet<string> folders)
+    {
+        foreach (var gone in _watchers.Keys.Where(folder => !folders.Contains(folder)).ToList())
+        {
+            await _watchers[gone].DisposeAsync();
+            _watchers.Remove(gone);
+        }
+        foreach (var folder in folders.Where(folder => !_watchers.ContainsKey(folder)))
+        {
+            var watcher = new MailWatcher(_account, folder, () => _accounts.Password(_account), _options, Poke, _logger);
+            _watchers[folder] = watcher;
+            watcher.Start();
+        }
     }
 
     private async Task<ImapClient> ConnectedAsync(CancellationToken stop)
@@ -220,7 +260,8 @@ internal sealed class MailCopy : IAsyncDisposable
     }
 
     /// <param name="Copied">Whether its messages are copied. Trash is followed but not copied.</param>
-    private sealed record Followed(IMailFolder Folder, string? Role, bool Copied);
+    /// <param name="Watched">Whether new mail arrives in it, so it's waited on with IDLE as well as asked.</param>
+    private sealed record Followed(IMailFolder Folder, string? Role, bool Copied, bool Watched);
 
     private async Task<List<Followed>> FoldersAsync(ImapClient imap, bool gmail, CancellationToken stop)
     {
@@ -234,16 +275,19 @@ internal sealed class MailCopy : IAsyncDisposable
         {
             // Labels are folders in IMAP, so one message appears in several. All Mail holds each once, except Spam and
             // Trash, which are folders of their own. Leaving All Mail is how a message is deleted, so Trash isn't read.
-            var followed = new List<Followed> { new(allMail, MailRoles.All, true) };
+            // Two of the fifteen connections Gmail allows wait on All Mail and Spam.
+            var followed = new List<Followed> { new(allMail, MailRoles.All, Copied: true, Watched: true) };
             if (selectable.FirstOrDefault(folder => folder.Attributes.HasFlag(FolderAttributes.Junk)) is { } spam)
-                followed.Add(new Followed(spam, MailRoles.Junk, true));
+                followed.Add(new Followed(spam, MailRoles.Junk, Copied: true, Watched: true));
             return followed;
         }
 
+        // Elsewhere new mail arrives in the inbox and Junk, which are waited on; every other folder changes by what
+        // people do, and is caught by asking.
         return selectable.Select(folder =>
         {
             var role = MailRoles.Of(folder);
-            return new Followed(folder, role, role != MailRoles.Trash);
+            return new Followed(folder, role, Copied: role != MailRoles.Trash, Watched: role is MailRoles.Inbox or MailRoles.Junk);
         }).ToList();
     }
 
@@ -256,49 +300,101 @@ internal sealed class MailCopy : IAsyncDisposable
         return new FetchRequest(items);
     }
 
-    /// <summary>Reads the details of every message in the folder the copy doesn't know yet, by UID.</summary>
-    private async Task ReadAsync(MailIndex index, ImapClient imap, IMailFolder folder, bool gmail, CancellationToken stop)
+    /// <summary>
+    /// Brings the copy's idea of one folder up to date, tracking every message by its UID, never by counting: a count
+    /// that went up by one and down by one looks like no change. New UIDs' details are read; with CONDSTORE, only the
+    /// flags that changed are read again; and what's gone is learned by comparing UIDs, whenever the server holds a
+    /// different number of messages than the copy knows of and every so often anyway. A folder numbered afresh (a new
+    /// UIDVALIDITY) is read again from the start. Trash is read only to see which known messages are in it.
+    /// </summary>
+    private async Task ReadAsync(MailIndex index, ImapClient imap, Followed followed, bool gmail, CancellationToken stop)
     {
+        var folder = followed.Folder;
+        var linkOnly = !followed.Copied;
         await folder.OpenAsync(FolderAccess.ReadOnly, stop);
         var stored = index.Folder(_account.Id, folder.FullName)!;
         var validity = folder.UidValidity;
         var last = stored.LastUid;
+        var modSeq = stored.HighestModSeq;
         if (stored.UidValidity != 0 && stored.UidValidity != validity)
         {
-            // The server numbered this folder afresh: the UIDs known for it mean nothing now, so it's read again.
+            // The UIDs known for this folder mean nothing now. Its messages are matched again by Gmail's id or their
+            // Message-ID as it's read, and only what isn't found again counts as deleted.
             index.ForgetPlaces(_account.Id, folder.FullName);
             last = 0;
+            modSeq = 0;
         }
 
+        // CONDSTORE is the server's, but a folder can still have no mod-sequences (NOMODSEQ): then it's read as without.
+        var condStore = imap.Capabilities.Contains(ImapCapability.CondStore) && folder.HighestModSeq > 0;
         var request = DetailsRequest(imap, gmail);
-        if (folder.Count > 0)
+        var compareDue = !_compared.TryGetValue(folder.FullName, out var compared) || Now - compared >= _options.CompareEvery;
+        if (folder.Count == 0)
         {
-            if (last == 0)
+            index.RemovePlaces(_account.Id, folder.FullName, followed.Role, index.Uids(_account.Id, folder.FullName));
+            _compared[folder.FullName] = Now;
+        }
+        else if (last == 0)
+        {
+            // The first read of a folder, newest first, a chunk at a time. Resumable: what's already known is skipped.
+            var all = await folder.SearchAsync(MailKit.Search.SearchQuery.All, stop);
+            var present = all.Select(uid => uid.Id).ToHashSet();
+            var known = index.Uids(_account.Id, folder.FullName);
+            index.RemovePlaces(_account.Id, folder.FullName, followed.Role, known.Where(uid => !present.Contains(uid)));
+            var missing = all.Where(uid => !known.Contains(uid.Id)).OrderByDescending(uid => uid.Id).ToList();
+            foreach (var chunk in missing.Chunk(_options.DetailsChunk))
+                Record(index, folder, validity, await folder.FetchAsync(chunk, request, stop), linkOnly);
+            last = all.Count == 0 ? 0 : all.Max(uid => uid.Id);
+            _compared[folder.FullName] = Now;
+        }
+        else
+        {
+            // "n:*" always answers with the newest message, even one already known, so only UIDs above the last count.
+            var summaries = await folder.FetchAsync(new UniqueIdRange(new UniqueId(validity, last + 1), UniqueId.MaxValue), request, stop);
+            var fresh = summaries.Where(summary => summary.UniqueId.Id > last).ToList();
+            Record(index, folder, validity, fresh, linkOnly);
+            if (fresh.Count > 0) last = fresh.Max(summary => summary.UniqueId.Id);
+
+            if (condStore && modSeq > 0 && folder.HighestModSeq != modSeq)
+                UpdateFlags(index, folder, await folder.FetchAsync(UniqueIdRange.All, FlagsRequest(gmail, modSeq), stop));
+
+            // Gone from the server, or something moved: a count unlike the copy's says so at once, even when an arrival
+            // and a removal came together; Trash, holding more than the copy follows there, is compared now and then.
+            var known = index.Uids(_account.Id, folder.FullName);
+            if ((!linkOnly && folder.Count != known.Count) || compareDue)
             {
-                // The first read of a folder, newest first, a chunk at a time. Resumable: what's already known is skipped.
-                var all = await folder.SearchAsync(SearchQuery.All, stop);
-                var known = index.Uids(_account.Id, folder.FullName);
-                var missing = all.Where(uid => !known.Contains(uid.Id)).OrderByDescending(uid => uid.Id).ToList();
-                foreach (var chunk in missing.Chunk(_options.DetailsChunk))
-                    Record(index, folder, validity, await folder.FetchAsync(chunk, request, stop));
-                last = all.Count == 0 ? 0 : all.Max(uid => uid.Id);
-            }
-            else
-            {
-                // "n:*" always answers with the newest message, even one already known, so only UIDs above the last count.
-                var summaries = await folder.FetchAsync(new UniqueIdRange(new UniqueId(validity, last + 1), UniqueId.MaxValue), request, stop);
-                var fresh = summaries.Where(summary => summary.UniqueId.Id > last).ToList();
-                Record(index, folder, validity, fresh);
-                if (fresh.Count > 0) last = fresh.Max(summary => summary.UniqueId.Id);
+                var present = (await folder.SearchAsync(MailKit.Search.SearchQuery.All, stop)).Select(uid => uid.Id).ToHashSet();
+                index.RemovePlaces(_account.Id, folder.FullName, followed.Role, known.Where(uid => !present.Contains(uid)));
+                // Without CONDSTORE, flags are read again for every message instead, as often as UIDs are compared.
+                if (!condStore && compareDue)
+                    UpdateFlags(index, folder, await folder.FetchAsync(UniqueIdRange.All, FlagsRequest(gmail, null), stop));
+                _compared[folder.FullName] = Now;
             }
         }
-        index.SetFolderState(_account.Id, folder.FullName, validity, last, folder.HighestModSeq);
+        index.SetFolderState(_account.Id, folder.FullName, validity, last, condStore ? folder.HighestModSeq : 0);
     }
 
-    private void Record(MailIndex index, IMailFolder folder, uint validity, IEnumerable<IMessageSummary> summaries)
+    private static FetchRequest FlagsRequest(bool gmail, ulong? changedSince)
+    {
+        var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Flags;
+        if (gmail) items |= MessageSummaryItems.GMailLabels;
+        if (changedSince is not null) items |= MessageSummaryItems.ModSeq;
+        return new FetchRequest(items) { ChangedSince = changedSince };
+    }
+
+    private void UpdateFlags(MailIndex index, IMailFolder folder, IEnumerable<IMessageSummary> summaries)
     {
         using var transaction = index.Begin();
-        foreach (var summary in summaries) index.Record(_account.Id, folder.FullName, validity, Details(summary));
+        foreach (var summary in summaries)
+            index.UpdateFlags(_account.Id, folder.FullName, summary.UniqueId.Id, summary.Flags ?? MessageFlags.None,
+                summary.Keywords is { Count: > 0 } keywords ? string.Join(' ', keywords) : null, summary.GMailLabels?.ToList());
+        transaction.Commit();
+    }
+
+    private void Record(MailIndex index, IMailFolder folder, uint validity, IEnumerable<IMessageSummary> summaries, bool linkOnly)
+    {
+        using var transaction = index.Begin();
+        foreach (var summary in summaries) index.Record(_account.Id, folder.FullName, validity, Details(summary), linkOnly);
         transaction.Commit();
     }
 
