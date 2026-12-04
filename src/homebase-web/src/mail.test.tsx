@@ -320,4 +320,40 @@ describe("Mail in the sidebar", () => {
     });
     expect(await screen.findByRole("button", { name: "Mail" })).toBeInTheDocument();
   });
+
+  it("is there straight after signing in, though signing in doesn't say", async () => {
+    const user = {
+      id: "u1",
+      username: "ada",
+      displayName: "Ada",
+      isAdmin: false,
+      createdAt: "2026-01-01T00:00:00Z",
+      disabledAt: null,
+    };
+    let signedIn = false;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/session" && init?.method === "POST") {
+        signedIn = true;
+        return Promise.resolve(json({ user }));
+      }
+      if (path.startsWith("/session"))
+        return Promise.resolve(
+          json({ setupNeeded: false, hostConfigured: true, user: signedIn ? user : null, mail: signedIn }),
+        );
+      if (path.startsWith("/library"))
+        return Promise.resolve(json({ rootPath: "/Uncloud", name: "Uncloud", hostRoot: null, canPickFolder: false }));
+      if (path.startsWith("/imports/job")) return Promise.resolve(json({ job: null }));
+      if (path === "/uploads") return Promise.resolve(json([]));
+      if (path.startsWith("/files")) return Promise.resolve(json({ path: "", entries: [], parent: null }));
+      return Promise.resolve(json({ detail: "Not here." }, 404));
+    });
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "ada" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
+    await act(async () => {
+      fireEvent.submit(screen.getByLabelText("Password").closest("form")!);
+    });
+    expect(await screen.findByRole("button", { name: "Mail" })).toBeInTheDocument();
+  });
 });
