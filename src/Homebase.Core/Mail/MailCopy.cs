@@ -387,7 +387,7 @@ internal sealed class MailCopy : IAsyncDisposable
             if (unknown && index.MessageIdOf(action.Message) is { } messageId)
             {
                 if (!destination.IsOpen) await destination.OpenAsync(FolderAccess.ReadOnly, stop);
-                foreach (var uid in await destination.SearchAsync(SearchQuery.HeaderContains("Message-ID", messageId), stop))
+                foreach (var uid in await WithMessageIdAsync(destination, messageId, stop))
                     after.Add(new MailPlace(destination.FullName, MailRoles.Of(destination), destination.UidValidity, uid.Id));
             }
             return after;
@@ -443,7 +443,7 @@ internal sealed class MailCopy : IAsyncDisposable
                     && _listed.FirstOrDefault(folder => MailRoles.Of(folder) == MailRoles.Trash) is { } trashFolder)
                 {
                     var opened = await OpenAsync(trashFolder);
-                    await ExpungeAsync(opened, await opened.SearchAsync(SearchQuery.HeaderContains("Message-ID", messageId), stop));
+                    await ExpungeAsync(opened, await WithMessageIdAsync(opened, messageId, stop));
                 }
                 return [];
             case MailActionKinds.Spam:
@@ -461,6 +461,21 @@ internal sealed class MailCopy : IAsyncDisposable
             default:
                 return places;
         }
+    }
+
+    /// <summary>
+    /// The messages in an open folder whose Message-ID is this one exactly. IMAP searches for a header that contains it,
+    /// so one whose Message-ID merely contains this one (ba@… for a@…) is passed over: it isn't to be moved, nor
+    /// deleted forever, in this one's place.
+    /// </summary>
+    private static async Task<IList<UniqueId>> WithMessageIdAsync(IMailFolder folder, string messageId, CancellationToken stop)
+    {
+        var found = await folder.SearchAsync(SearchQuery.HeaderContains("Message-ID", messageId), stop);
+        if (found.Count == 0) return found;
+        var wanted = messageId.Trim().TrimStart('<').TrimEnd('>').Trim();
+        var summaries = await folder.FetchAsync(found, new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope), stop);
+        return summaries.Where(summary => string.Equals(summary.Envelope?.MessageId, wanted, StringComparison.Ordinal))
+            .Select(summary => summary.UniqueId).ToList();
     }
 
     /// <summary>A message's flags and labels read again where it is, after the provider refused to change them.</summary>

@@ -278,6 +278,12 @@ its flags, labels and deletion as they were left.
 | `move` | Refused: Gmail's folders are labels | Moved to the folder |
 | `label`, `unlabel` | The label put on or taken off | Refused: only Gmail has labels |
 
+Of a conversation, `read`, `unread`, `flag` and `unflag` take only what isn't in Uncloud's Trash, as
+everything but `restore` and `forget` does; to mark a message in Trash, name it among `messages`.
+Where the provider is searched for a message by its Message-ID (a server that doesn't say where it
+moved one, or Trash for `forget`), only an exact match counts: IMAP's search finds any header that
+contains it.
+
 A refusal from the provider (or a folder it hasn't got) gives the action up, and the copy goes back to
 how the provider has it: the folders the message was in are read through again, and its flags read
 again where it is. A connection that fails leaves the action, and everything after it, waiting for the

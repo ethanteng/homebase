@@ -368,6 +368,28 @@ public sealed class MailActionsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Deleting_forever_by_Message_ID_leaves_a_message_whose_Message_ID_only_contains_it()
+    {
+        // The server's search finds "ba@…" for "a@…": only the one that is exactly a@… goes.
+        _server.AddFolder("Trash", "\\Trash");
+        _server.OmitCopyUid = true;
+        _server.Deliver("Trash", TestMailServer.Message("Somebody else's", Monday, messageId: "ba@elsewhere.test"));
+        _server.Deliver("INBOX", TestMailServer.Message("Regretted", Monday.AddHours(1), messageId: "a@elsewhere.test"));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        var account = await HoldAsync(app, id);
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Forget, conversation)).EnsureSuccessStatusCode();
+        app.Services.GetRequiredService<MailEngine>().Start(account);
+
+        await Until(() => _server.Uids("INBOX").Count == 0 && _server.Uids("Trash").Count == 1, "It wasn't deleted forever, alone.");
+        await LookAsync(app, id);
+        Assert.Equal("ba@elsewhere.test", MimeKit.MimeMessage.Load(new MemoryStream(_server.Raw("Trash", _server.Uids("Trash").Single()))).MessageId);
+    }
+
+    [Fact]
     public async Task Deleting_forever_is_refused_whole_before_any_file_goes()
     {
         _server.AddFolder("Trash", "\\Trash");
