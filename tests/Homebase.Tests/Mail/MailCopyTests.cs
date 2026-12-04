@@ -79,6 +79,30 @@ public sealed class MailCopyTests : IAsyncDisposable
             () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
     }
 
+    /// <summary>
+    /// Waits for the copy to be in this state between looks. Read once, straight after a pass, the state may already be
+    /// the next pass's: the IDLE watcher asks for a look as soon as it connects.
+    /// </summary>
+    internal static Task SettledAsync(TestHost app, string id, MailCopyState state)
+    {
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        return Until(() => engine.Status(id)?.State == state,
+            () => $"The copy is {engine.Status(id)?.State}, not {state}: {engine.Status(id)?.Problem}");
+    }
+
+    /// <summary>The account's copy as /api/mail/accounts shows it, once it says it's in this state.</summary>
+    private static async Task<JsonElement> CopyAsync(HttpClient client, string state)
+    {
+        var giveUp = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            var copy = (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single().GetProperty("copy");
+            if (copy.GetProperty("state").GetString() == state) return copy;
+            if (DateTime.UtcNow > giveUp) Assert.Fail($"The copy is {copy.GetProperty("state").GetString()}, not {state}.");
+            await Task.Delay(50);
+        }
+    }
+
     internal static async Task Until(Func<bool> condition, Func<string> otherwise)
     {
         var giveUp = DateTime.UtcNow.AddSeconds(30);
@@ -171,9 +195,7 @@ public sealed class MailCopyTests : IAsyncDisposable
             Assert.Empty(index.Search("Thrown"));
         }
 
-        var account = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray());
-        var copy = account.GetProperty("copy");
-        Assert.Equal("current", copy.GetProperty("state").GetString());
+        var copy = await CopyAsync(client, "current");
         Assert.Equal(5, copy.GetProperty("messages").GetInt64());
         Assert.Equal(5, copy.GetProperty("downloaded").GetInt64());
     }
@@ -256,8 +278,8 @@ public sealed class MailCopyTests : IAsyncDisposable
 
         using (var index = Store(root).OpenIndex())
             Assert.Equal((4, 2), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+        await SettledAsync(app, id, MailCopyState.Paused);
         var status = app.Services.GetRequiredService<MailEngine>().Status(id)!;
-        Assert.Equal(MailCopyState.Paused, status.State);
         Assert.Equal(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero), status.PausedUntil);
         Assert.Contains("as much from this Gmail account today", status.Problem);
         // The newest two, since the past fills in behind.
@@ -274,8 +296,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         engine.Poke(id);
         await PassesAsync(app, id, passes + 2);
         Assert.Equal(2, BodyFetches().Count);
-        var copy = (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single().GetProperty("copy");
-        Assert.Equal("paused", copy.GetProperty("state").GetString());
+        var copy = await CopyAsync(client, "paused");
         Assert.Equal(5, copy.GetProperty("messages").GetInt64());
         Assert.Equal(2, copy.GetProperty("downloaded").GetInt64());
         Assert.NotEqual(JsonValueKind.Null, copy.GetProperty("pausedUntil").ValueKind);
@@ -292,8 +313,8 @@ public sealed class MailCopyTests : IAsyncDisposable
 
         using (var index = Store(root).OpenIndex())
             Assert.Equal(1, index.Counts(id).Downloaded);
+        await SettledAsync(app, id, MailCopyState.Paused);
         var status = app.Services.GetRequiredService<MailEngine>().Status(id)!;
-        Assert.Equal(MailCopyState.Paused, status.State);
         Assert.Contains("Gmail said today's allowance for downloading is used up", status.Problem);
         Assert.True(status.PausedUntil > DateTimeOffset.UtcNow.AddHours(23));
 
@@ -385,7 +406,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         using var index = Store(root).OpenIndex();
         Assert.Equal(1, index.Counts(id).Downloaded);
         Assert.Equal(size, index.Counts(id).Bytes);
-        Assert.Equal(MailCopyState.Paused, app.Services.GetRequiredService<MailEngine>().Status(id)!.State);
+        await SettledAsync(app, id, MailCopyState.Paused);
     }
 
     [Fact]
@@ -398,8 +419,8 @@ public sealed class MailCopyTests : IAsyncDisposable
         var (client, id, root) = await ConnectAsync(app);
 
         var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
         var status = engine.Status(id)!;
-        Assert.Equal(MailCopyState.Paused, status.State);
         Assert.Contains("There isn't room on your Uncloud drive", status.Problem);
         Assert.Null(status.PausedUntil);
         Assert.Empty(BodyFetches());
@@ -411,12 +432,11 @@ public sealed class MailCopyTests : IAsyncDisposable
         engine.Poke(id);
         await PassesAsync(app, id, passes + 1);
 
-        Assert.Equal(MailCopyState.Current, engine.Status(id)!.State);
+        await SettledAsync(app, id, MailCopyState.Current);
         Assert.Null(engine.Status(id)!.Problem);
         using (var index = Store(root).OpenIndex())
             Assert.Single(index.Search("periwinkle"));
-        Assert.Equal("current", (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single()
-            .GetProperty("copy").GetProperty("state").GetString());
+        await CopyAsync(client, "current");
     }
 
     [Fact]
