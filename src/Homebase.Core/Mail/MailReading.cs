@@ -445,7 +445,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
     /// <summary>One of a message's parts, by its number among them all: an attachment, or a picture it was sent with.</summary>
     public async Task<MailPartContent> PartAsync(long id, int part, CancellationToken cancellationToken)
     {
-        // Skip throws on a negative count, which the address allows, before the check below could answer.
+        // The address allows a negative number; it's answered before the message is read.
         if (part < 0) throw new LibraryException("That message has no such attachment.", "not_found");
         using var message = await LoadAsync(id, cancellationToken);
         var entity = message.BodyParts.Skip(part).FirstOrDefault();
