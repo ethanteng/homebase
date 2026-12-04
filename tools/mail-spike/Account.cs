@@ -20,6 +20,12 @@ sealed record Provider(string Name, Endpoint Imap, Endpoint Smtp, string SignInH
 
 static class Providers
 {
+    const string ZohoHint =
+        "Zoho wants IMAP turned on first, in Zoho Mail's Settings under Mail Accounts, and an application-specific " +
+        "password if you sign in with two-factor authentication. Its free plan reportedly has no IMAP at all. An " +
+        "account in another region is on another domain: set MAIL_IMAP=imappro.zoho.eu:993 and " +
+        "MAIL_SMTP=smtppro.zoho.eu:465, for example (imap and smtp for an @zoho address).";
+
     static Endpoint Ssl(string host, int port) => new(host, port, SecureSocketOptions.SslOnConnect);
     static Endpoint StartTls(string host, int port) => new(host, port, SecureSocketOptions.StartTls);
 
@@ -36,6 +42,12 @@ static class Providers
             "Yahoo wants an app password, made under Account Security in your Yahoo account."),
         ["fastmail"] = new("Fastmail", Ssl("imap.fastmail.com", 993), Ssl("smtp.fastmail.com", 465),
             "Fastmail wants an app password, made in Settings under Privacy & Security."),
+        // Zoho serves personal @zoho.com addresses and addresses on your own domain from different hosts,
+        // and accounts in other regions from other domains (zoho.eu, zoho.in…): MAIL_IMAP and MAIL_SMTP name those.
+        ["zoho"] = new("Zoho Mail (an @zoho.com address)", Ssl("imap.zoho.com", 993), Ssl("smtp.zoho.com", 465),
+            ZohoHint),
+        ["zoho-domain"] = new("Zoho Mail (your own domain)", Ssl("imappro.zoho.com", 993), Ssl("smtppro.zoho.com", 465),
+            ZohoHint),
         ["outlook"] = new("Outlook.com", Ssl("outlook.office365.com", 993), StartTls("smtp-mail.outlook.com", 587),
             "Outlook.com no longer takes passwords from other apps, only a sign-in through Microsoft, which this " +
             "spike doesn't do yet. A refusal here is the expected result."),

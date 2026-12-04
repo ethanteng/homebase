@@ -16,7 +16,8 @@ const string usage = """
       sync    Download the newest messages whole, time it, check each one parses, then delete them.
 
     Providers
-      gmail, icloud, yahoo, fastmail, outlook, proton (Proton Mail Bridge on this Mac), custom
+      gmail, icloud, yahoo, fastmail, zoho (an @zoho.com address), zoho-domain (your own domain
+      at Zoho), outlook, proton (Proton Mail Bridge on this Mac), custom
 
     Options
       --show           Also print senders, subjects and folder names. Left out by default, so the

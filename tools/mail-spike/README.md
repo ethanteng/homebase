@@ -5,8 +5,8 @@ already have: read them over IMAP, hear about new mail as it arrives, send as ea
 provider's own server, and run Proton Mail Bridge on a host the way Uncloud runs its other helpers.
 
 Nothing here is part of Uncloud. It uses [MailKit](https://github.com/jstedfast/MailKit) 5 (MIT), the
-library Uncloud would use, so what works here works there. What the runs find goes into a design for
-Uncloud's mail, written once there are results to write it from.
+library Uncloud would use, so what works here works there. What the runs find goes into the design,
+[`docs/mail.md`](../../docs/mail.md).
 
 ## Running it
 
@@ -42,6 +42,8 @@ passwords taken out, but with whatever mail was fetched still in them.
 | `icloud` | An app-specific password, from account.apple.com, Sign-In and Security. | |
 | `yahoo` | An app password, from Account Security. | |
 | `fastmail` | An app password, from Settings, Privacy & Security. | |
+| `zoho` | Your Zoho password, or an application-specific password if you use two-factor authentication. | For an `@zoho.com` address. Turn on IMAP first, in Zoho Mail's Settings under Mail Accounts. Zoho's free plan reportedly has no IMAP. |
+| `zoho-domain` | The same. | For an address on your own domain hosted by Zoho (`imappro.zoho.com`). In another region, set `MAIL_IMAP` and `MAIL_SMTP` to that region's hosts, such as `imappro.zoho.eu:993`. |
 | `outlook` | None works: Outlook.com now takes only Microsoft's own sign-in. | A refusal is the expected result. This spike doesn't do that sign-in yet. |
 | `proton` | The password Proton Mail Bridge shows for the account, not your Proton password. | Bridge has to be running on the same Mac. See below. |
 | `custom` | Whatever the server wants. | Set `MAIL_IMAP=host:port` and `MAIL_SMTP=host:port`, plus `MAIL_IMAP_TLS` and `MAIL_SMTP_TLS` (`ssl` or `starttls`) if they're not 993 and 587. |
