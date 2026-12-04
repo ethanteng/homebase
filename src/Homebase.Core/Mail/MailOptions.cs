@@ -71,6 +71,9 @@ public sealed class MailOptions
     /// </summary>
     internal bool PicturesFromThisNetwork { get; init; }
 
+    /// <summary>How long fetching a picture from the internet may take, from asking to its last byte.</summary>
+    public TimeSpan PictureDeadline { get; init; } = TimeSpan.FromSeconds(20);
+
     public static string Fingerprint(string text) => string.Concat(text.Where(char.IsAsciiHexDigit)).ToUpperInvariant();
 
     public static MailOptions From(string? pinned) => new()

@@ -19,9 +19,11 @@ public sealed class MailPictures : IDisposable
     public const long Largest = 10 * 1024 * 1024;
 
     private readonly HttpClient _client;
+    private readonly TimeSpan _deadline;
 
     public MailPictures(MailOptions options)
     {
+        _deadline = options.PictureDeadline;
         var handler = new SocketsHttpHandler
         {
             // A proxy would make the connection on its own terms, past the check below.
@@ -51,7 +53,9 @@ public sealed class MailPictures : IDisposable
                 }
             },
         };
-        _client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = Largest };
+        // The deadline and the limit on size are kept while the picture is read, below: the client's own stop at its
+        // headers, which is as far as they'd reach.
+        _client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         // Nothing that says who's asking, or from where.
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible)");
         _client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*"));
@@ -63,9 +67,13 @@ public sealed class MailPictures : IDisposable
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new LibraryException("That picture isn’t on the web.", "not_found");
+        // One deadline from asking to the last byte, so a site that answers at once and then sends nothing can't
+        // keep the request open.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(_deadline);
         try
         {
-            using var response = await _client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await _client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode)
                 throw new LibraryException($"The picture’s site answered {(int)response.StatusCode}.", "unavailable");
             var type = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
@@ -73,18 +81,27 @@ public sealed class MailPictures : IDisposable
                 throw new LibraryException("That isn’t a picture.", "unreadable");
             if (response.Content.Headers.ContentLength > Largest)
                 throw new LibraryException("That picture is too big to fetch.", "too_large");
-            return new MailPicture(await response.Content.ReadAsByteArrayAsync(cancellationToken), type);
+            // Counted as it's read, decompressed: a site needn't say how big it is, nor say it truthfully.
+            await using var body = await response.Content.ReadAsStreamAsync(deadline.Token);
+            using var content = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await body.ReadAsync(buffer, deadline.Token)) > 0)
+            {
+                if (content.Length + read > Largest) throw new LibraryException("That picture is too big to fetch.", "too_large");
+                content.Write(buffer, 0, read);
+            }
+            return new MailPicture(content.ToArray(), type);
         }
         catch (HttpRequestException error) when (error.InnerException is LibraryException refused)
         {
             throw refused;
         }
-        catch (HttpRequestException error) when (error.Message.Contains("buffer", StringComparison.OrdinalIgnoreCase))
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new LibraryException("That picture is too big to fetch.", "too_large");
+            throw new LibraryException("The picture’s site took too long.", "unavailable");
         }
-        catch (Exception error) when (error is HttpRequestException or SocketException
-                                          || (error is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        catch (Exception error) when (error is HttpRequestException or SocketException or IOException)
         {
             throw new LibraryException("The picture’s site couldn’t be reached.", "unavailable");
         }

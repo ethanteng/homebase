@@ -44,7 +44,10 @@ public sealed class MailShowingTests : IAsyncDisposable
 
     private int PicturePort => ((IPEndPoint)_pictures.LocalEndpoint).Port;
 
-    /// <summary>A web server with one picture, which keeps what each request said.</summary>
+    /// <summary>
+    /// A web server that keeps what each request said, with a picture (any path), one too big that doesn't say how big
+    /// (/huge.gif), and one that starts and then stalls (/stall.gif). Each request is answered on its own.
+    /// </summary>
     private async Task ServePicturesAsync()
     {
         while (true)
@@ -52,7 +55,15 @@ public sealed class MailShowingTests : IAsyncDisposable
             TcpClient client;
             try { client = await _pictures.AcceptTcpClientAsync(); }
             catch (Exception) { return; }
-            using (client)
+            _ = AnswerAsync(client);
+        }
+    }
+
+    private async Task AnswerAsync(TcpClient client)
+    {
+        using (client)
+        {
+            try
             {
                 var stream = client.GetStream();
                 var request = new StringBuilder();
@@ -63,10 +74,27 @@ public sealed class MailShowingTests : IAsyncDisposable
                     if (read == 0) break;
                     request.Append(Encoding.ASCII.GetString(buffer, 0, read));
                 }
-                lock (_asked) _asked.Add(request.ToString());
-                var head = $"HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: {Gif.Length}\r\nConnection: close\r\n\r\n";
-                await stream.WriteAsync(Encoding.ASCII.GetBytes(head).Concat(Gif).ToArray());
+                var asked = request.ToString();
+                lock (_asked) _asked.Add(asked);
+                if (asked.StartsWith("GET /huge.gif", StringComparison.Ordinal))
+                {
+                    // No length, so it's read until the connection closes: eleven megabytes.
+                    await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nConnection: close\r\n\r\n"u8.ToArray());
+                    var chunk = new byte[1024 * 1024];
+                    for (var sent = 0; sent < 11; sent++) await stream.WriteAsync(chunk);
+                }
+                else if (asked.StartsWith("GET /stall.gif", StringComparison.Ordinal))
+                {
+                    await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: 1000\r\n\r\nGIF89a"u8.ToArray());
+                    await Task.Delay(TimeSpan.FromSeconds(60));
+                }
+                else
+                {
+                    var head = $"HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: {Gif.Length}\r\nConnection: close\r\n\r\n";
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(head).Concat(Gif).ToArray());
+                }
             }
+            catch (IOException) { /* The other end stopped reading, as it should. */ }
         }
     }
 
@@ -183,6 +211,24 @@ public sealed class MailShowingTests : IAsyncDisposable
 
         // Only a picture the message itself names.
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/messages/{id}/pictures/1")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_picture_too_big_or_too_slow_is_given_up_on_as_its_read()
+    {
+        using var pictures = new MailPictures(new MailOptions { PicturesFromThisNetwork = true, PictureDeadline = TimeSpan.FromSeconds(2) });
+
+        var huge = await Assert.ThrowsAsync<LibraryException>(() =>
+            pictures.FetchAsync($"http://127.0.0.1:{PicturePort}/huge.gif", CancellationToken.None));
+        Assert.Equal("too_large", huge.Code);
+
+        var started = DateTime.UtcNow;
+        var stalled = await Assert.ThrowsAsync<LibraryException>(() =>
+            pictures.FetchAsync($"http://127.0.0.1:{PicturePort}/stall.gif", CancellationToken.None));
+        Assert.Equal("unavailable", stalled.Code);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(10), "The stalled picture wasn't given up on in time.");
+
+        Assert.Equal(Gif, (await pictures.FetchAsync($"http://127.0.0.1:{PicturePort}/open.gif", CancellationToken.None)).Content);
     }
 
     [Theory]
