@@ -1,0 +1,96 @@
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+namespace Homebase.Core.Mail;
+
+/// <summary>
+/// How the host's mail engine behaves. The defaults are what docs/mail.md settled; a host only sets anything here to
+/// pin the certificate of a mail server it runs itself, and the tests to make minutes into moments.
+/// </summary>
+public sealed class MailOptions
+{
+    /// <summary>Gmail lets IMAP download 2,500 MB a day from each account; Uncloud keeps to about 1.5 GB of it.</summary>
+    public const long GmailBytesPerDay = 1536L * 1024 * 1024;
+
+    /// <summary>
+    /// SHA-256 fingerprints of certificates accepted from servers on this computer, and only from there: Proton's
+    /// Bridge makes its own, which nothing else vouches for. A server on loopback is refused without one, so nobody
+    /// can point their mail account at another service the host runs.
+    /// </summary>
+    public IReadOnlyCollection<string> PinnedCertificates { get; init; } = [];
+
+    /// <summary>How long a server may take to answer before it is given up on.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How much may be downloaded from one Gmail account in a day.</summary>
+    public long GmailAllowance { get; init; } = GmailBytesPerDay;
+
+    /// <summary>How often each account is asked what's changed, whether or not IDLE has said.</summary>
+    public TimeSpan AskEvery { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long after something goes wrong an account is tried again, at first.</summary>
+    public TimeSpan RetryAfter { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long messages deleted at the provider stay in Uncloud's Trash.</summary>
+    public TimeSpan KeepDeleted { get; init; } = TimeSpan.FromDays(30);
+
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>Whether servers on this computer may be used at all: only when the host has pinned a certificate.</summary>
+    public bool AllowsLoopback => PinnedCertificates.Count > 0;
+
+    public static string Fingerprint(string text) => string.Concat(text.Where(char.IsAsciiHexDigit)).ToUpperInvariant();
+
+    public static MailOptions From(string? pinned) => new()
+    {
+        PinnedCertificates = (pinned ?? "")
+            .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(Fingerprint).Where(print => print.Length == 64).ToArray(),
+    };
+}
+
+/// <summary>
+/// Checks a mail server's certificate the ordinary way, with two allowances found by the spike. A chain that is sound
+/// apart from an unanswered revocation check is accepted, as browsers do: Gmail's certificates name a CRL but no OCSP
+/// responder, and .NET on macOS calls their revocation status unknown. And on loopback only, a certificate nobody
+/// vouches for is accepted when the host has pinned its SHA-256; nothing else on loopback is.
+/// </summary>
+internal sealed class MailCertificateCheck(MailServer server, MailOptions options)
+{
+    private const X509ChainStatusFlags RevocationUnanswered =
+        X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
+
+    /// <summary>Why the last certificate was refused, in words, or null.</summary>
+    public string? Refusal { get; private set; }
+
+    public bool Validate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
+    {
+        Refusal = null;
+        if (certificate is null)
+        {
+            Refusal = $"{server.Host} offered no certificate.";
+            return false;
+        }
+
+        if (server.IsLoopback)
+        {
+            using var loaded = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
+            var fingerprint = Convert.ToHexString(SHA256.HashData(loaded.RawData));
+            if (options.PinnedCertificates.Contains(fingerprint, StringComparer.OrdinalIgnoreCase)) return true;
+            Refusal = $"The mail server on this computer offered a certificate this Uncloud hasn't been told to trust (SHA-256 {fingerprint}).";
+            return false;
+        }
+
+        if (errors == SslPolicyErrors.None) return true;
+        var statuses = chain?.ChainStatus ?? [];
+        if (errors == SslPolicyErrors.RemoteCertificateChainErrors && statuses.Length > 0 &&
+            statuses.All(status => (status.Status & ~RevocationUnanswered) == X509ChainStatusFlags.NoError))
+            return true;
+
+        Refusal = errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)
+            ? $"{server.Host}'s certificate is for another name, so it may not be the server it says it is."
+            : $"{server.Host}'s certificate couldn't be trusted ({string.Join(", ", statuses.Select(status => status.Status).Distinct())}).";
+        return false;
+    }
+}

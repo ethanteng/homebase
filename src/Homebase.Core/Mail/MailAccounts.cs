@@ -1,0 +1,138 @@
+using System.Globalization;
+using Homebase.Core.Accounts;
+using Microsoft.Data.Sqlite;
+
+namespace Homebase.Core.Mail;
+
+/// <summary>
+/// One mail account somebody has connected: an address they already have, at a provider, read and sent through its
+/// own servers. It belongs to one Uncloud account. Its id names the folder its copy is kept in, so it is opaque.
+/// </summary>
+public sealed record MailAccount(
+    string Id,
+    string UserId,
+    string Address,
+    string ProviderId,
+    string Username,
+    MailServer Imap,
+    MailServer Smtp,
+    DateTimeOffset AddedAt)
+{
+    public string ProviderName => MailProviders.Find(ProviderId)?.Name ?? ProviderId;
+
+    /// <summary>Whether this could be the id of a mail account: 32 lower-case hex digits, safe to name a folder with.</summary>
+    public static bool IsId(string? id) =>
+        id is { Length: 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+}
+
+/// <summary>
+/// Everybody's mail accounts, in the control database. A password reaches somebody's whole mailbox, so it is sealed
+/// with host.key and bound to the person and the account it was stored for: moved to another row, it no longer opens.
+/// Nothing here answers for anybody but the person asking; another person's account is simply not found.
+/// </summary>
+public sealed class MailAccountStore(ControlDatabase database, SecretProtector protector)
+{
+    private const string Columns =
+        "id, user_id, address, provider, username, imap_host, imap_port, imap_security, smtp_host, smtp_port, smtp_security, added_at";
+
+    /// <summary>This person's mail accounts, in the order they were connected.</summary>
+    public IReadOnlyList<MailAccount> For(string userId) =>
+        Read("WHERE user_id = $user ORDER BY added_at, id", command => command.Parameters.AddWithValue("$user", userId));
+
+    /// <summary>One of this person's mail accounts, or null for one that is somebody else's or doesn't exist.</summary>
+    public MailAccount? Find(string userId, string? id) =>
+        MailAccount.IsId(id)
+            ? Read("WHERE user_id = $user AND id = $id", command =>
+            {
+                command.Parameters.AddWithValue("$user", userId);
+                command.Parameters.AddWithValue("$id", id);
+            }).FirstOrDefault()
+            : null;
+
+    /// <summary>Every account the engine should be copying: those of people whose Uncloud account is turned on.</summary>
+    public IReadOnlyList<MailAccount> Active() =>
+        Read("WHERE user_id IN (SELECT id FROM users WHERE disabled_at IS NULL) ORDER BY added_at, id", _ => { });
+
+    public MailAccount Add(string userId, string address, string providerId, string username, MailServer imap, MailServer smtp,
+        string password)
+    {
+        var account = new MailAccount(Guid.NewGuid().ToString("N"), userId, address, providerId, username, imap, smtp,
+            DateTimeOffset.UtcNow);
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            INSERT INTO mail_accounts({Columns}, secret)
+            VALUES ($id, $user, $address, $provider, $username, $imapHost, $imapPort, $imapSecurity,
+                    $smtpHost, $smtpPort, $smtpSecurity, $added, $secret)
+            """;
+        command.Parameters.AddWithValue("$id", account.Id);
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$address", address);
+        command.Parameters.AddWithValue("$provider", providerId);
+        command.Parameters.AddWithValue("$username", username);
+        command.Parameters.AddWithValue("$imapHost", imap.Host);
+        command.Parameters.AddWithValue("$imapPort", imap.Port);
+        command.Parameters.AddWithValue("$imapSecurity", imap.Security.ToString());
+        command.Parameters.AddWithValue("$smtpHost", smtp.Host);
+        command.Parameters.AddWithValue("$smtpPort", smtp.Port);
+        command.Parameters.AddWithValue("$smtpSecurity", smtp.Security.ToString());
+        command.Parameters.AddWithValue("$added", account.AddedAt.ToString("O"));
+        command.Parameters.AddWithValue("$secret", protector.Seal(password, Context(userId, account.Id)));
+        try
+        {
+            command.ExecuteNonQuery();
+        }
+        catch (SqliteException error) when (error.SqliteErrorCode == 19)
+        {
+            throw new LibraryException($"{address} is already connected.", "conflict");
+        }
+        return account;
+    }
+
+    /// <summary>The account's password, or null when it no longer opens for this person and this account.</summary>
+    public string? Password(MailAccount account)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT secret FROM mail_accounts WHERE user_id = $user AND id = $id";
+        command.Parameters.AddWithValue("$user", account.UserId);
+        command.Parameters.AddWithValue("$id", account.Id);
+        return command.ExecuteScalar() is byte[] secret ? protector.Open(secret, Context(account.UserId, account.Id)) : null;
+    }
+
+    /// <summary>Forgets one of this person's accounts and its password. False when there was no such account of theirs.</summary>
+    public bool Remove(string userId, string id)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM mail_accounts WHERE user_id = $user AND id = $id";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    private List<MailAccount> Read(string where, Action<SqliteCommand> parameters)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM mail_accounts {where}";
+        parameters(command);
+        using var reader = command.ExecuteReader();
+        var accounts = new List<MailAccount>();
+        while (reader.Read())
+        {
+            accounts.Add(new MailAccount(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
+                new MailServer(reader.GetString(5), reader.GetInt32(6), Enum.Parse<MailSecurity>(reader.GetString(7))),
+                new MailServer(reader.GetString(8), reader.GetInt32(9), Enum.Parse<MailSecurity>(reader.GetString(10))),
+                DateTimeOffset.Parse(reader.GetString(11), CultureInfo.InvariantCulture)));
+        }
+        return accounts;
+    }
+
+    /// <summary>
+    /// Authenticated alongside the password but never encrypted: the person and the account it belongs to. Moving a
+    /// row to another person, or another account's id, breaks the seal instead of lending them the mailbox.
+    /// </summary>
+    private static string Context(string userId, string accountId) => $"{userId}:mail:{accountId}";
+}

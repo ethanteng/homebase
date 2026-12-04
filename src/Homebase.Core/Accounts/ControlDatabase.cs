@@ -4,7 +4,7 @@ namespace Homebase.Core.Accounts;
 
 /// <summary>
 /// The host's own database: who has an account, which sessions are live, which provider
-/// connections and synced computers belong to whom, what each account has set for itself,
+/// connections, mail accounts and synced computers belong to whom, what each account has set for itself,
 /// where the host keeps everyone's files, and which folders on this computer files may be
 /// brought in from. It lives beside the host's preferences rather than under the storage root,
 /// so it is outside the reach of the per-user boundary it helps define, and nothing in it
@@ -135,7 +135,18 @@ public sealed class ControlDatabase(string directory)
                     added_at TEXT NOT NULL,
                     off_at TEXT
                 );
-                PRAGMA user_version = 7;
+                -- Each person's own mail accounts (docs/mail.md): where to reach them, and the password,
+                -- sealed under host.key for that person and that account alone.
+                CREATE TABLE IF NOT EXISTS mail_accounts (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    address TEXT NOT NULL, provider TEXT NOT NULL, username TEXT NOT NULL,
+                    imap_host TEXT NOT NULL, imap_port INTEGER NOT NULL, imap_security TEXT NOT NULL,
+                    smtp_host TEXT NOT NULL, smtp_port INTEGER NOT NULL, smtp_security TEXT NOT NULL,
+                    secret BLOB NOT NULL, added_at TEXT NOT NULL,
+                    UNIQUE (user_id, address)
+                );
+                PRAGMA user_version = 8;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

@@ -102,6 +102,12 @@ builder.Services.AddSingleton<UserStore>();
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<ShareLinks>();
 builder.Services.AddSingleton<ConnectorStore>();
+// Mail (docs/mail.md): each person's own mail accounts. Homebase:Mail:Certificates pins the certificates of mail
+// servers this computer runs itself, which are refused without one.
+builder.Services.AddSingleton(provider => Homebase.Core.Mail.MailOptions.From(
+    provider.GetRequiredService<IConfiguration>()["Homebase:Mail:Certificates"]));
+builder.Services.AddSingleton<Homebase.Core.Mail.MailAccountStore>();
+builder.Services.AddSingleton<Homebase.Core.Mail.MailConnector>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();
 builder.Services.AddSingleton<IImageConverter, SipsImageConverter>();
@@ -2072,6 +2078,9 @@ app.MapDelete("/api/sync/folders/{folderId}", async (string folderId, CurrentUse
     await sync.StopAsync(user.Id, folderId, cancellationToken);
     return Results.Ok(await sync.StatusAsync(user.Id, cancellationToken));
 });
+
+// Each person's own mail accounts (docs/mail.md).
+app.MapMail();
 
 app.Map("/api/{**path}", () => Results.Problem("This endpoint doesn’t exist.", statusCode: 404));
 app.UseDefaultFiles();

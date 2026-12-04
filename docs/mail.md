@@ -10,7 +10,8 @@ It is not a mail server. Uncloud doesn't receive mail for a domain of its own, s
 and work through the tunnel the host already has. [Why not a mail server](#why-not-a-mail-server)
 says why.
 
-This document is the design. Nothing of it is built yet. The spike in
+This document is the design. The engine is being built (phase 2 below): connecting an account is
+done, in `src/Homebase.Core/Mail`, with `/api/mail/accounts` to try it from. The spike in
 [`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
 Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
 what other checks have to settle.
@@ -139,6 +140,16 @@ wanted, IMAP turned off, a free plan without IMAP.
 
 The password is kept sealed with `host.key`, as Dropbox's refresh tokens are, with the person's id
 and the account's id as additional data, so it can't be read as anybody else's.
+
+What's built: Uncloud knows Gmail's, iCloud's, Yahoo's, Fastmail's and Zoho's servers and guesses them
+from the address's domain; anything else is typed in (MX records aren't read yet). It signs in to IMAP,
+lists the folders and opens the inbox, then signs in to SMTP, and keeps the account only if all of that
+worked. A refusal is put into words: an app password wanted, IMAP turned off, a plan without IMAP, a
+wrong password (with the server's own words when they say more), a server that can't be found or
+reached, or a certificate that can't be trusted. Nothing on this computer is used as a mail server
+unless the host has pinned its certificate's SHA-256 in `Homebase:Mail:Certificates`, which is how
+Bridge's will be accepted, and only on loopback; the password isn't sent to a server whose certificate
+was refused.
 
 ## Proton
 
