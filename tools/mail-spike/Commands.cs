@@ -118,30 +118,35 @@ static partial class Commands
 
             var clock = Stopwatch.StartNew();
             var started = folder.Count;
-            var known = folder.Count;
+            var validity = folder.UidValidity;
+            var lastUid = await NewestUid(folder);
             var told = 0;
             var asked = 0;
             var drops = 0;
 
-            // Not cancelled by the deadline: a message noticed as the time runs out is still fetched and counted.
+            // By UID, not by count: an arrival and a removal told together (Bridge passes on Proton's changes in
+            // batches) leave the count where it was. Not cancelled by the deadline, so a message noticed as the
+            // time runs out is still fetched and counted.
             async Task ReportArrivals(bool pushed)
             {
-                if (folder.Count > known)
+                if (folder.Count == 0) return;
+                // "n:*" always answers with the newest message, even an old one, so only UIDs above lastUid count.
+                var fresh = (await folder.FetchAsync(new UniqueIdRange(new UniqueId(lastUid + 1), UniqueId.MaxValue),
+                        new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope)))
+                    .Where(summary => summary.UniqueId.Id > lastUid)
+                    .OrderBy(summary => summary.UniqueId.Id)
+                    .ToList();
+                foreach (var summary in fresh)
                 {
-                    var fresh = await folder.FetchAsync(known, folder.Count - 1,
-                        new FetchRequest(MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope));
-                    foreach (var summary in fresh)
-                    {
-                        if (pushed) told++;
-                        else asked++;
-                        var now = DateTimeOffset.Now;
-                        var lag = summary.Envelope?.Date is { } sent ? $", {Report.Span(now - sent)} after its Date header" : "";
-                        var how = pushed ? "the server said so" : "found by asking; the server hadn't said";
-                        var who = options.Show ? $" · {From(summary)} · {summary.Envelope?.Subject}" : "";
-                        Console.WriteLine($"   📬 {now:HH:mm:ss} a new message{lag}: {how}{who}");
-                    }
+                    if (pushed) told++;
+                    else asked++;
+                    var now = DateTimeOffset.Now;
+                    var lag = summary.Envelope?.Date is { } sent ? $", {Report.Span(now - sent)} after its Date header" : "";
+                    var how = pushed ? "the server said so" : "found by asking; the server hadn't said";
+                    var who = options.Show ? $" · {From(summary)} · {summary.Envelope?.Subject}" : "";
+                    Console.WriteLine($"   📬 {now:HH:mm:ss} a new message{lag}: {how}{who}");
                 }
-                known = folder.Count;
+                if (fresh.Count > 0) lastUid = fresh[^1].UniqueId.Id;
             }
 
             while (!stop.IsCancellationRequested)
@@ -154,7 +159,13 @@ static partial class Commands
                         folder = await FindFolder(imap, options.Folder, stop.Token);
                         await folder.OpenAsync(FolderAccess.ReadOnly, stop.Token);
                         Console.WriteLine($"   🔌 {DateTimeOffset.Now:HH:mm:ss} connected again.");
-                        known = Math.Min(known, folder.Count);
+                        if (folder.UidValidity != validity)
+                        {
+                            // UIDs from before mean nothing now, so start again from the newest.
+                            validity = folder.UidValidity;
+                            lastUid = await NewestUid(folder, stop.Token);
+                            Console.WriteLine("   ⚠️ the folder's UIDVALIDITY changed, so what came while away can't be told.");
+                        }
                         // Whatever came in while the connection was down is already in the count: report it
                         // now, not after the next wait.
                         await ReportArrivals(pushed: false);
@@ -574,6 +585,14 @@ static partial class Commands
             folder.CountChanged -= Changed;
         }
         return pushed;
+    }
+
+    /// <summary>The UID of the folder's newest message, or 0 for an empty folder.</summary>
+    static async Task<uint> NewestUid(IMailFolder folder, CancellationToken cancellation = default)
+    {
+        if (folder.Count == 0) return 0;
+        var newest = await folder.FetchAsync(folder.Count - 1, folder.Count - 1, new FetchRequest(MessageSummaryItems.UniqueId), cancellation);
+        return newest.Count == 0 ? 0 : newest[0].UniqueId.Id;
     }
 
     /// <summary>INBOX by default; "all" is whichever folder is marked as holding all mail (Gmail's All Mail).</summary>
