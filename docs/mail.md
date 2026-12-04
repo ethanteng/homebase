@@ -19,7 +19,7 @@ what other checks have to settle.
 - [The shape of it](#the-shape-of-it)
 - [What the spike found](#what-the-spike-found)
 - [Connecting accounts](#connecting-accounts), and [Proton](#proton)
-- [Keeping a copy](#keeping-a-copy), and [where it's kept](#where-its-kept)
+- [Keeping a copy](#keeping-a-copy), [deleted mail](#deleted-mail) and [where it's kept](#where-its-kept)
 - [Reading a message safely](#reading-a-message-safely), [writing and sending](#writing-and-sending),
   and [search](#search)
 - [Everybody's own](#everybodys-own)
@@ -39,6 +39,7 @@ what other checks have to settle.
 | Proton | Proton Mail Bridge, run by the host as a helper, one for the household. |
 | Sending | Through each account's own server, as that account, never as anybody else. |
 | Pictures in mail | Not loaded until somebody asks, and then fetched by the host, not the phone or browser. |
+| Deleted mail | Follows the provider. What's deleted there, or moved to its Trash, goes into Uncloud's own Trash for 30 days and is then gone, as files are. Decided December 2026. |
 | Off by default | An administrator turns mail on for each person under **People**, as with Passwords. |
 
 ### Why not a mail server
@@ -175,7 +176,7 @@ plan.
 **What's copied.** For Gmail, All Mail and Spam, each message once, with its labels read from
 Gmail's own label data, not by copying 78 folders of duplicates. For Proton, All Mail likewise,
 with the other folders' membership matched by Message-ID, since Bridge has no IDs that span folders. Trash is followed but not copied
-([Still open](#still-open)). For everybody else, every folder, each holding its own messages, with
+([Deleted mail](#deleted-mail)). For everybody else, every folder, each holding its own messages, with
 Sent, Drafts, Junk, Trash and Archive known from the marks in the folder list (SPECIAL-USE, which
 Zoho gives without advertising it), or else from their names.
 
@@ -203,6 +204,25 @@ waits in a queue, in order, and the apps show it as done.
 
 **When the host is asleep or down**, the providers keep the mail, and the engine catches up when it's
 back.
+
+## Deleted mail
+
+Uncloud's copy follows the provider. Something deleted there goes into Uncloud's own Trash, where it
+can be seen and put back for 30 days, and is then deleted from the host, as files are.
+
+- **What counts as deleted:** a message gone from every folder the engine follows, or moved to the
+  provider's Trash. On Gmail that means leaving All Mail, which Trash isn't part of. On Proton, whose
+  All Mail includes Trash, it means joining Trash.
+- **Put back at the provider within the 30 days**, it comes back in Uncloud, where it was.
+- **Deleted in Uncloud**, it goes to the provider's Trash first, then into Uncloud's. *Delete forever*
+  in Uncloud's Trash empties it from the provider's Trash too.
+- **The 30 days start when it was deleted**, wherever that was. A provider that empties its own Trash
+  sooner, or later, doesn't change them. Spam a provider clears by itself goes without passing
+  through Trash.
+- **After the 30 days** its `.eml` file and its place in the index are deleted, and the room is free
+  again. Nightly backups made while it was there still hold it, for as long as the backup keeps them.
+- **Disconnecting an account isn't deleting**: it asks whether to keep the copy
+  ([Everybody's own](#everybodys-own)).
 
 ## Where it's kept
 
@@ -339,24 +359,20 @@ notices.
 
 ## Still open
 
-1. **Mirror or archive.** When mail is deleted at the provider, does Uncloud's copy go too? The
-   proposal: it follows the provider, into Uncloud's own Trash for 30 days, as files do. An archive
-   that kept everything ever received would surprise people who delete things for a reason.
-2. **Trash folders.** Followed, so deletions show, but not copied, unless (1) decides otherwise.
-3. **Proton:** whether Uncloud can sign people in to the Bridge launchd started over its gRPC
+1. **Proton:** whether Uncloud can sign people in to the Bridge launchd started over its gRPC
    interface; whether to let Bridge update itself and report errors to Proton, or to carry it and
    update it as Vaultwarden is; and whether its unencrypted vault is enough, or worth a keychain of
    `_uncloud`'s own.
-4. **Zoho's free plan**, which users report has no IMAP. A paid account on its own domain works
+2. **Zoho's free plan**, which users report has no IMAP. A paid account on its own domain works
    ([above](#what-the-spike-found)).
-5. **Signing in through Google.** Reading Gmail is a restricted scope: a single Uncloud app would
+3. **Signing in through Google.** Reading Gmail is a restricted scope: a single Uncloud app would
    need Google's verification and a yearly security assessment. Each household could instead register
    its own, as it can its own Dropbox key, or stay with app passwords, which Google keeps narrowing.
-6. **Outlook.com**, which refuses passwords: a Microsoft app registration and sign-in through
+4. **Outlook.com**, which refuses passwords: a Microsoft app registration and sign-in through
    Microsoft.
-7. **Push to the iPhone**, through a relay.
-8. **Addresses to write to**, offered as people type, from the copy's own senders and recipients.
-9. **A first copy of a very large mailbox**: whether to suggest a Takeout download up front.
+5. **Push to the iPhone**, through a relay.
+6. **Addresses to write to**, offered as people type, from the copy's own senders and recipients.
+7. **A first copy of a very large mailbox**: whether to suggest a Takeout download up front.
 
 ## Phases
 
