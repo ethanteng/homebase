@@ -120,6 +120,36 @@ public sealed class MailReadingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_message_not_yet_downloaded_says_who_its_to_and_who_else_and_one_that_cant_be_read_is_still_kept()
+    {
+        var store = Store();
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(Account, [("INBOX", MailRoles.Inbox)]);
+            index.Record(Account, "INBOX", 1, Details(1, "waiting@elsewhere.test") with
+            {
+                Recipients = "Ada <ada@example.test>", Cc = "Bo <bo@example.test>",
+            });
+            var unreadable = index.Record(Account, "INBOX", 1, Details(2, "unreadable@elsewhere.test", received: Monday.AddHours(1)));
+            index.Downloaded(unreadable, "", "", 0);
+            // Nothing MimeKit can make a message of.
+            File.WriteAllBytes(store.FileOf(Account, index.Find(Account, "unreadable@elsewhere.test")!.Value.File), []);
+        }
+
+        var reader = new MailReader(store);
+        var waiting = await reader.ConversationAsync(reader.Conversations("inbox", "bo", null, 10).Conversations.Single().Id, CancellationToken.None);
+        var message = Assert.Single(waiting.Messages);
+        Assert.False(message.Downloaded);
+        Assert.Equal(["ada@example.test"], message.To.Select(person => person.Address));
+        Assert.Equal(["bo@example.test"], message.Cc.Select(person => person.Address));
+
+        var page = reader.Conversations("inbox", null, null, 10);
+        var kept = Assert.Single((await reader.ConversationAsync(page.Conversations[0].Id, CancellationToken.None)).Messages);
+        Assert.True(kept.Downloaded);
+        Assert.Null(kept.Text);
+    }
+
+    [Fact]
     public void Conversations_are_newest_first_whatever_offset_each_server_gave_its_times_in()
     {
         var store = Store();
@@ -294,8 +324,12 @@ public sealed class MailReadingTests : IAsyncDisposable
         Assert.Equal(2, plans.GetProperty("messages").GetInt32());
         Assert.Equal(["Ada", "Me"], plans.GetProperty("from").EnumerateArray().Select(name => name.GetString()));
         Assert.Equal(Monday, plans.GetProperty("latest").GetDateTimeOffset());
+        // The words of the message it's dated by, not of the later answer in Sent.
+        Assert.Equal("About Plans.", plans.GetProperty("snippet").GetString());
         Assert.Equal(JsonValueKind.Null, page.GetProperty("next").ValueKind);
-        Assert.Equal(["Plans"], Subjects(await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations?mailbox={id}:sent")));
+        var sent = await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations?mailbox={id}:sent");
+        Assert.Equal(["Plans"], Subjects(sent));
+        Assert.Equal("About Re: Plans.", sent.GetProperty("conversations")[0].GetProperty("snippet").GetString());
         Assert.Equal(["Old receipt"], Subjects(await client.GetFromJsonAsync<JsonElement>(
             $"/api/mail/conversations?mailbox={Uri.EscapeDataString($"{id}:folder:Receipts")}")));
 

@@ -45,6 +45,8 @@ public static class MailRoles
 internal sealed record StoredFolder(string Name, string? Role, uint UidValidity, uint LastUid, ulong HighestModSeq);
 
 /// <summary>A message's details, as read from the server before its body is.</summary>
+/// <param name="Recipients">Who it's to.</param>
+/// <param name="Cc">Who else it was sent to, kept apart so a message not yet downloaded says which is which.</param>
 internal sealed record MessageDetails(
     uint Uid,
     string? MessageId,
@@ -59,7 +61,17 @@ internal sealed record MessageDetails(
     long Size,
     MessageFlags Flags,
     string? Keywords,
-    IReadOnlyList<string>? Labels);
+    IReadOnlyList<string>? Labels,
+    string? Cc = null)
+{
+    /// <summary>Everybody it was sent to, as search finds them.</summary>
+    public string? Everybody => (Recipients, Cc) switch
+    {
+        (null, var cc) => cc,
+        (var to, null) => to,
+        var (to, cc) => $"{to}, {cc}",
+    };
+}
 
 /// <summary>A message waiting for its body, and where it can be fetched from.</summary>
 internal sealed record WaitingMessage(long Id, string File, string Folder, uint Uid, long Size);
@@ -223,6 +235,8 @@ internal sealed partial class MailIndex : IDisposable
             received INTEGER NOT NULL DEFAULT 0,
             -- The conversation it's part of: the id of one of its messages.
             conversation INTEGER,
+            -- Who else it was sent to; recipients is who it's to. (In an index of layout 1, recipients holds both.)
+            cc TEXT,
             UNIQUE (account, file)
         );
         CREATE INDEX IF NOT EXISTS ix_messages_message_id ON messages(account, message_id);
@@ -283,6 +297,7 @@ internal sealed partial class MailIndex : IDisposable
         {
             Execute("ALTER TABLE messages ADD COLUMN received INTEGER NOT NULL DEFAULT 0");
             Execute("ALTER TABLE messages ADD COLUMN conversation INTEGER");
+            Execute("ALTER TABLE messages ADD COLUMN cc TEXT");
             Execute("DROP INDEX IF EXISTS ix_messages_waiting");
         }
         Execute("""
@@ -431,23 +446,23 @@ internal sealed partial class MailIndex : IDisposable
     {
         using var transaction = Begin();
         var id = Scalar("""
-            INSERT INTO messages(account, file, downloaded, message_id, in_reply_to, gmail_id, subject, sender, recipients,
+            INSERT INTO messages(account, file, downloaded, message_id, in_reply_to, gmail_id, subject, sender, recipients, cc,
                 sent_at, received_at, received, size, flags)
-            VALUES ($account, $file, 1, $mid, $reply, $gmail, $subject, $sender, $recipients, $sent, $received_at, $received,
+            VALUES ($account, $file, 1, $mid, $reply, $gmail, $subject, $sender, $recipients, $cc, $sent, $received_at, $received,
                 $size, 0)
             ON CONFLICT(account, file) DO NOTHING
             RETURNING id
             """,
             ("$account", account), ("$file", file), ("$mid", details.MessageId), ("$reply", details.InReplyTo),
             ("$gmail", (long?)details.GmailId), ("$subject", details.Subject), ("$sender", details.Sender),
-            ("$recipients", details.Recipients), ("$sent", details.SentAt?.ToString("O")),
+            ("$recipients", details.Recipients), ("$cc", details.Cc), ("$sent", details.SentAt?.ToString("O")),
             ("$received_at", details.ReceivedAt.ToString("O")), ("$received", details.ReceivedAt.ToUnixTimeMilliseconds()),
             ("$size", details.Size));
         if (id is not { } restored) return false;
         AddRefs(restored, details.MessageId, [details.InReplyTo, .. references ?? []]);
         Thread(restored, account, details.MessageId, null);
         Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, $body, $attachments)",
-            ("$id", id), ("$sender", details.Sender), ("$recipients", details.Recipients), ("$subject", details.Subject),
+            ("$id", id), ("$sender", details.Sender), ("$recipients", details.Everybody), ("$subject", details.Subject),
             ("$body", body), ("$attachments", attachments));
         transaction.Commit();
         return true;
@@ -507,18 +522,19 @@ internal sealed partial class MailIndex : IDisposable
         {
             id = Scalar("""
                 INSERT INTO messages(account, file, message_id, in_reply_to, gmail_id, gmail_thread, subject, sender,
-                    recipients, sent_at, received_at, received, size, flags, keywords)
-                VALUES ($account, $file, $mid, $reply, $gmail, $thread, $subject, $sender, $recipients, $sent, $received_at,
+                    recipients, cc, sent_at, received_at, received, size, flags, keywords)
+                VALUES ($account, $file, $mid, $reply, $gmail, $thread, $subject, $sender, $recipients, $cc, $sent, $received_at,
                     $received, $size, $flags, $keywords)
                 RETURNING id
                 """,
                 ("$account", account), ("$file", file), ("$mid", details.MessageId), ("$reply", details.InReplyTo),
                 ("$gmail", (long?)details.GmailId), ("$thread", (long?)details.GmailThread), ("$subject", details.Subject),
-                ("$sender", details.Sender), ("$recipients", details.Recipients), ("$sent", details.SentAt?.ToString("O")),
+                ("$sender", details.Sender), ("$recipients", details.Recipients), ("$cc", details.Cc),
+                ("$sent", details.SentAt?.ToString("O")),
                 ("$received_at", details.ReceivedAt.ToString("O")), ("$received", details.ReceivedAt.ToUnixTimeMilliseconds()),
                 ("$size", details.Size), ("$flags", (long)details.Flags), ("$keywords", details.Keywords))!.Value;
             Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, '', '')",
-                ("$id", id), ("$sender", details.Sender), ("$recipients", details.Recipients), ("$subject", details.Subject));
+                ("$id", id), ("$sender", details.Sender), ("$recipients", details.Everybody), ("$subject", details.Subject));
             if (details.GmailThread is null) AddRefs(id, details.MessageId, [details.InReplyTo]);
             Thread(id, account, details.MessageId, details.GmailThread);
         }
@@ -584,7 +600,9 @@ internal sealed partial class MailIndex : IDisposable
             ("$id", id), ("$length", length));
         Execute("""
             INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments)
-            SELECT id, sender, recipients, subject, $body, $attachments FROM messages WHERE id = $id
+            SELECT id, sender, CASE WHEN cc IS NULL THEN recipients WHEN recipients IS NULL THEN cc ELSE recipients || ', ' || cc END,
+                subject, $body, $attachments
+            FROM messages WHERE id = $id
             """, ("$id", id), ("$body", body), ("$attachments", attachments));
         transaction.Commit();
     }

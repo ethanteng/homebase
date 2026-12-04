@@ -492,13 +492,14 @@ internal sealed class MailCopy : IAsyncDisposable
             summary.GMailThreadId,
             envelope?.Subject,
             Join(envelope?.From),
-            Join(envelope?.To, envelope?.Cc),
+            Join(envelope?.To),
             envelope?.Date,
             summary.InternalDate ?? envelope?.Date ?? Now,
             (long)(summary.Size ?? 0),
             summary.Flags ?? MessageFlags.None,
             summary.Keywords is { Count: > 0 } keywords ? string.Join(' ', keywords) : null,
-            summary.GMailLabels?.ToList());
+            summary.GMailLabels?.ToList(),
+            Join(envelope?.Cc));
     }
 
     private static string? Join(params MimeKit.InternetAddressList?[] lists)
