@@ -56,11 +56,25 @@ internal sealed class MailWatcher : IAsyncDisposable
             {
                 var password = _password() ?? throw new LibraryException("The account's password can't be read.", "host_key");
                 await MailSignIn.ConnectAsync(imap, _account.Imap, _options, stop);
-                await imap.AuthenticateAsync(_account.Username, password, stop);
-                var folder = _folder.Equals("INBOX", StringComparison.OrdinalIgnoreCase)
-                    ? imap.Inbox
-                    : await imap.GetFolderAsync(_folder, stop);
-                await folder.OpenAsync(FolderAccess.ReadOnly, stop);
+                IMailFolder folder;
+                // Signing in and opening the folder get the same limit as reaching the server: a server that stalls
+                // here would otherwise leave this watcher waiting for good instead of trying again.
+                using (var opening = CancellationTokenSource.CreateLinkedTokenSource(stop))
+                {
+                    opening.CancelAfter(_options.Timeout);
+                    try
+                    {
+                        await imap.AuthenticateAsync(_account.Username, password, opening.Token);
+                        folder = _folder.Equals("INBOX", StringComparison.OrdinalIgnoreCase)
+                            ? imap.Inbox
+                            : await imap.GetFolderAsync(_folder, opening.Token);
+                        await folder.OpenAsync(FolderAccess.ReadOnly, opening.Token);
+                    }
+                    catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+                    {
+                        throw new TimeoutException($"{_account.Imap.Host} didn't answer in time.");
+                    }
+                }
                 // Whatever arrived while this connection was being made is looked for at once, not after the next push.
                 _changed();
                 retry = _options.RetryAfter;
