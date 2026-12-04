@@ -256,9 +256,13 @@ provider has it.
 
 What's built of this: `POST /api/mail/messages/actions` takes an action, messages and whole
 conversations (of a conversation, what's in Uncloud's Trash for `restore` and `forget`, and what isn't
-for everything else), and a folder or label. It's done in the copy at once, all of it or none, so
-`/changes` tells both apps, and kept in the index with where each message was, for the account's copy
-to do at the provider at the start of its next look, which it's asked to make now. Until then, what the
+for everything else), and a folder or label. Every message is checked first; then it's done in the copy
+at once, all of it together (deleting forever goes a message at a time, file before row, since a file
+can't be put back), so `/changes` tells both apps, and kept in the index with where each message was,
+for the account's copy to do at the provider at the start of its next look, which it's asked to make
+now. Each is done where the message is by then: on Gmail, found by Gmail's own id; elsewhere, where the
+action before it left it (the UIDs the server gives for a move, or else found there by Message-ID), or
+where the copy has read it to be since. Until then, what the
 copy reads from the provider doesn't undo it: a message with something waiting keeps its flags,
 labels and deletion as they were left.
 

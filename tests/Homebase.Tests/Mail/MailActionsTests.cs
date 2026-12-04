@@ -218,6 +218,88 @@ public sealed class MailActionsTests : IAsyncDisposable
         Assert.Empty(await ConversationsAsync(client, "trash"));
     }
 
+    /// <summary>Stops the account's copy, so what's asked for waits; the returned account starts it again.</summary>
+    private static async Task<MailAccount> HoldAsync(TestHost app, string id)
+    {
+        var account = app.Services.GetRequiredService<MailAccountStore>().Active().Single(candidate => candidate.Id == id);
+        await app.Services.GetRequiredService<MailEngine>().StopAsync(id);
+        return account;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Actions_asked_for_one_after_another_act_on_the_message_where_the_last_left_it(bool serverSaysWhere)
+    {
+        _server.AddFolder("Archive", "\\Archive");
+        _server.AddFolder("Trash", "\\Trash");
+        _server.OmitCopyUid = !serverSaysWhere;
+        _server.Deliver("INBOX", TestMailServer.Message("Archived, then deleted", Monday, messageId: "first@elsewhere.test"));
+        _server.Deliver("INBOX", TestMailServer.Message("Deleted, then put back", Monday.AddHours(1), messageId: "second@elsewhere.test"));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversations = await ConversationsAsync(client, "inbox");
+        var (back, first) = (conversations[0], conversations[1]);
+
+        // Both asked for before the provider has done either.
+        var account = await HoldAsync(app, id);
+        (await ActAsync(client, MailActionKinds.Archive, first)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Delete, first)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Delete, back)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Restore, back)).EnsureSuccessStatusCode();
+        app.Services.GetRequiredService<MailEngine>().Start(account);
+
+        await Until(() => _server.Uids("Trash").Count == 1 && _server.Uids("Archive").Count == 0 && _server.Uids("INBOX").Count == 1,
+            $"Inbox {_server.Uids("INBOX").Count}, Archive {_server.Uids("Archive").Count}, Trash {_server.Uids("Trash").Count}.");
+        await LookAsync(app, id);
+        Assert.Equal([first], await ConversationsAsync(client, "trash"));
+        Assert.Single(await ConversationsAsync(client, "inbox"));
+    }
+
+    [Fact]
+    public async Task Gmail_actions_asked_for_one_after_another_find_the_message_by_Gmails_id()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Trash", "\\Trash");
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Gone", Monday), gmailId: 101, gmailThread: 101, labels: ["\\Inbox"]);
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        var account = await HoldAsync(app, id);
+        (await ActAsync(client, MailActionKinds.Archive, conversation)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        app.Services.GetRequiredService<MailEngine>().Start(account);
+
+        await Until(() => _server.Uids("[Gmail]/All Mail").Count == 0 && _server.Uids("[Gmail]/Trash").Count == 1, "It wasn't deleted at Gmail.");
+        await LookAsync(app, id);
+        Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
+    }
+
+    [Fact]
+    public async Task Deleting_forever_is_refused_whole_before_any_file_goes()
+    {
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("In Trash", Monday));
+        _server.Deliver("INBOX", TestMailServer.Message("Not in Trash", Monday.AddHours(1)));
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var conversations = await ConversationsAsync(client, "inbox");
+        (await ActAsync(client, MailActionKinds.Delete, conversations[1])).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("Trash").Count == 1, "It wasn't moved to the provider's Trash.");
+
+        var messages = new List<long>();
+        foreach (var conversation in conversations) messages.Add((await MessageAsync(client, conversation)).GetProperty("id").GetInt64());
+        var refused = await client.PostAsJsonAsync("/api/mail/messages/actions", new { action = "forget", messages });
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+
+        Assert.Equal(2, Directory.GetFiles(new MailStore(root).MessagesOf(id)).Length);
+        Assert.Equal([conversations[1]], await ConversationsAsync(client, "trash"));
+        Assert.True((await MessageAsync(client, conversations[1])).GetProperty("downloaded").GetBoolean());
+        Assert.Single(_server.Uids("Trash"));
+    }
+
     [Fact]
     public async Task What_the_provider_refuses_goes_back_to_how_it_is_there()
     {

@@ -73,6 +73,8 @@ public sealed class TestMailServer : IAsyncDisposable
     public string? SmtpRefusal { get; set; }
     /// <summary>Answers STORE, MOVE, COPY and EXPUNGE with NO, as a server that won't let a message be changed.</summary>
     public bool RefuseChanges { get; set; }
+    /// <summary>Moves without saying where the messages went (no COPYUID), as a server without UIDPLUS does.</summary>
+    public bool OmitCopyUid { get; set; }
     /// <summary>Once this many bytes of messages have been served, fetching more is answered as Gmail does.</summary>
     public long? BodyAllowance { get; set; }
 
@@ -713,8 +715,19 @@ public sealed class TestMailServer : IAsyncDisposable
                 ulong? gmailId = key is not null && key.Equals("X-GM-MSGID", StringComparison.OrdinalIgnoreCase)
                     ? ulong.Parse((string)arguments[1], CultureInfo.InvariantCulture)
                     : null;
+                // HEADER <field> <text>: the field contains the text.
+                var header = key is not null && key.Equals("HEADER", StringComparison.OrdinalIgnoreCase) && arguments.Count >= 3
+                    ? ((string)arguments[1], (string)arguments[2])
+                    : ((string, string)?)null;
+                bool HeaderHas(TestMessage message)
+                {
+                    using var stream = new MemoryStream(message.Raw);
+                    var value = MimeMessage.Load(stream).Headers[header!.Value.Item1];
+                    return value is not null && value.Contains(header.Value.Item2, StringComparison.OrdinalIgnoreCase);
+                }
                 found = present.Where(u => range is null || range.Contains(u))
-                    .Where(u => gmailId is null || _selected!.Messages.First(m => m.Uid == u).GmailId == gmailId).ToList();
+                    .Where(u => gmailId is null || _selected!.Messages.First(m => m.Uid == u).GmailId == gmailId)
+                    .Where(u => header is null || HeaderHas(_selected!.Messages.First(m => m.Uid == u))).ToList();
             }
             var numbers = uid ? found.Select(u => u.ToString(CultureInfo.InvariantCulture))
                 : found.Select(u => (_view.IndexOf(u) + 1).ToString(CultureInfo.InvariantCulture));
@@ -918,7 +931,8 @@ public sealed class TestMailServer : IAsyncDisposable
                         from.Add(message.Uid);
                         if (move) server.Remove(_selected!, message.Uid);
                     }
-                    said = from.Count == 0 ? "" : $"* OK [COPYUID {into.UidValidity} {string.Join(',', from)} {string.Join(',', to)}] Done\r\n";
+                    said = from.Count == 0 || server.OmitCopyUid ? ""
+                        : $"* OK [COPYUID {into.UidValidity} {string.Join(',', from)} {string.Join(',', to)}] Done\r\n";
                 }
             }
             server.Notify();

@@ -71,11 +71,10 @@ internal sealed partial class MailIndex
     }
 
     /// <summary>
-    /// Does what somebody asked to one message in the copy, and, with <paramref name="queue"/>, keeps it to be done at
-    /// the provider. Deleted forever, the message's file goes by <paramref name="delete"/> before its row does. For
-    /// the caller's transaction, so that many messages are done together or not at all.
+    /// Whether this can be done to a message, said in words if it can't: what it's of, and where it is. Asked of every
+    /// message of a request before anything is done to any, as deleting forever can't be taken back.
     /// </summary>
-    public void Act(long id, string kind, string? target, DateTimeOffset now, bool queue, Action<string, string> delete)
+    public (string Account, string File, ulong? GmailId, List<MailPlace> Places) Check(long id, string kind, string? target)
     {
         string account;
         string file;
@@ -114,6 +113,18 @@ internal sealed partial class MailIndex
             case MailActionKinds.NotSpam when places.All(place => place.Role != MailRoles.Junk):
                 throw new LibraryException("That isn’t in Junk.", "conflict");
         }
+
+        return (account, file, gmailId, places);
+    }
+
+    /// <summary>
+    /// Does what somebody asked to one message in the copy, and, with <paramref name="queue"/>, keeps it to be done at
+    /// the provider. Deleted forever, the message's file goes by <paramref name="delete"/> before its row does.
+    /// </summary>
+    public void Act(long id, string kind, string? target, DateTimeOffset now, bool queue, Action<string, string> delete)
+    {
+        var (account, file, gmailId, places) = Check(id, kind, target);
+        var gmail = gmailId is not null;
 
         // Done in the copy now. Places are taken away where it's leaving them; where it's going, it's found when the
         // copy reads there after the provider has done it.
@@ -168,6 +179,16 @@ internal sealed partial class MailIndex
             VALUES ($account, $id, $kind, $target, $gmail, $places, $now)
             """, ("$account", account), ("$id", id), ("$kind", kind), ("$target", target), ("$gmail", (long?)gmailId),
             ("$places", JsonSerializer.Serialize(places)), ("$now", now.ToString("O")));
+    }
+
+    /// <summary>Where the copy has read a message to be on the server.</summary>
+    public IReadOnlyList<MailPlace> PlacesOf(long id) => Places(id);
+
+    /// <summary>A message's Message-ID, to find it by in a folder whose server didn't say where it put it.</summary>
+    public string? MessageIdOf(long id)
+    {
+        using var command = Command("SELECT message_id FROM messages WHERE id = $id", ("$id", id));
+        return command.ExecuteScalar() as string;
     }
 
     /// <summary>Where a message is on the server now, with what each folder is for and how it's numbered.</summary>
