@@ -280,6 +280,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         CancellationToken cancellationToken)
     {
         var store = StoreFor(userId);
+        // A file uploaded and never sent is only meant to wait a day, so one older than that is already gone.
+        store.ForgetUploadsBefore(options.Clock.GetUtcNow().UtcDateTime.AddDays(-1));
         // What it answers or passes on, from the copy.
         MimeKit.MimeMessage? original = null;
         string? from = null;

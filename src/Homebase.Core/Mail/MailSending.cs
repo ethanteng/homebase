@@ -109,10 +109,13 @@ public sealed partial class MailStore
         File.Delete(path + ".json");
     }
 
-    /// <summary>Lets go of files uploaded and never sent.</summary>
+    /// <summary>Lets go of files uploaded and never sent. Does nothing when nobody has uploaded one.</summary>
     internal void ForgetUploadsBefore(DateTime before)
     {
-        foreach (var path in Directory.EnumerateFiles(Uploads()))
+        var directory = Path.Combine(_root, UploadsName);
+        if (!Directory.Exists(directory)) return;
+        PathPolicy.RejectLink(directory);
+        foreach (var path in Directory.EnumerateFiles(directory))
             if (File.GetLastWriteTimeUtc(path) < before) File.Delete(path);
     }
 

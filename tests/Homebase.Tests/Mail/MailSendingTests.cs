@@ -286,4 +286,25 @@ public sealed class MailSendingTests : IAsyncDisposable
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(await TestHost.UserRootAsync(client), ".mail", MailStore.UploadsName), "*",
             SearchOption.AllDirectories));
     }
+
+    [Fact]
+    public async Task An_upload_left_a_day_is_let_go_of()
+    {
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        using var notes = new ByteArrayContent("Some notes."u8.ToArray());
+        var uploaded = await (await client.PostAsync("/api/mail/uploads?name=notes.txt", notes)).Content.ReadFromJsonAsync<JsonElement>();
+        var upload = uploaded.GetProperty("id").GetString()!;
+        var directory = Path.Combine(root, ".mail", MailStore.UploadsName);
+        foreach (var path in new[] { Path.Combine(directory, upload), Path.Combine(directory, upload + ".json") })
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
+
+        await LookAsync(app, id);
+        Assert.False(File.Exists(Path.Combine(directory, upload)));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/mail/send", new
+        {
+            account = id, to = new[] { "ada@elsewhere.test" }, text = "Gone", attachments = new[] { upload },
+        })).StatusCode);
+        Assert.Empty(_server.Sent);
+    }
 }

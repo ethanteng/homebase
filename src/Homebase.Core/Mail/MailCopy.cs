@@ -212,6 +212,8 @@ internal sealed class MailCopy : IAsyncDisposable
     private async Task<bool> PassAsync(CancellationToken stop)
     {
         var store = _store();
+        // An attachment uploaded and never sent is only meant to wait a day, whether or not another is uploaded.
+        store.ForgetUploadsBefore(Now.UtcDateTime.AddDays(-1));
         // Before the first look: whatever is kept here and the index doesn't know of is put back from its file, so
         // it's matched to the server rather than downloaded again.
         if (!_rebuilt)
