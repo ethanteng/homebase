@@ -65,6 +65,12 @@ public sealed class MailOptions
     /// <summary>Whether servers on this computer may be used at all: only when the host has pinned a certificate.</summary>
     public bool AllowsLoopback => PinnedCertificates.Count > 0;
 
+    /// <summary>
+    /// Whether pictures in mail may be fetched from this computer and the networks it's on, not only the internet.
+    /// Only for tests, whose picture servers are here.
+    /// </summary>
+    internal bool PicturesFromThisNetwork { get; init; }
+
     public static string Fingerprint(string text) => string.Concat(text.Where(char.IsAsciiHexDigit)).ToUpperInvariant();
 
     public static MailOptions From(string? pinned) => new()

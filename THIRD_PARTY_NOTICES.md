@@ -84,10 +84,12 @@ reviewing for each release.
 
 ## .NET and desktop dependencies
 
-The restored package inventory is THIRD_PARTY_NUGET_INVENTORY.json (35 distinct
+The restored package inventory is THIRD_PARTY_NUGET_INVENTORY.json (38 distinct
 packages across the four application projects). Microsoft.Data.Sqlite, Avalonia,
-QRCoder, BouncyCastle.Cryptography (managed code only, for Ed25519), and MailKit and MimeKit.Core
-(the server's mail, © .NET Foundation and Contributors, license expression only) are MIT; SQLitePCLRaw is Apache-2.0; SkiaSharp and HarfBuzzSharp include native
+QRCoder, BouncyCastle.Cryptography (managed code only, for Ed25519), MailKit and MimeKit.Core
+(the server's mail, © .NET Foundation and Contributors, license expression only), and
+HtmlSanitizer (© Michael Ganss) with AngleSharp and AngleSharp.Css (© AngleSharp), which clean
+mail's HTML, license expressions only, are MIT; SQLitePCLRaw is Apache-2.0; SkiaSharp and HarfBuzzSharp include native
 third-party code. Upstream license/notice files present in the exact cached NuGet
 archives are reproduced in THIRD_PARTY_LICENSES.txt. Some archives supply only a
 license expression; retain their copyright statements and obtain the full

@@ -65,6 +65,40 @@ internal static class MailEndpoints
         app.MapGet("/api/mail/search", (string? q, string? mailbox, string? before, int? limit, CurrentUser user, MailEngine engine) =>
             Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox, Query(q) ?? "", before, limit ?? 50)));
 
+        // A message to show, for the web app's frame: its HTML cleaned, or its text. With pictures=true, the pictures it
+        // asks for from the internet are shown, as the host's own copies. The page gets a policy of its own in place of
+        // the app's: framed by the app alone, no scripts, its own inline styles, and nothing loaded from anywhere but
+        // the host. It's same-origin so its pictures are asked for with the person's session, which is safe only
+        // because nothing in it can run.
+        app.MapGet("/api/mail/messages/{id:long}/body", async (long id, bool? pictures, HttpContext context, CurrentUser user,
+            MailEngine engine, CancellationToken cancellationToken) =>
+        {
+            var html = await engine.ReaderFor(user.Id).BodyAsync(id, pictures == true, cancellationToken);
+            context.Response.Headers["Content-Security-Policy"] = MessagePolicy;
+            context.Response.Headers.CacheControl = "private, no-store";
+            return Results.Content(html, "text/html; charset=utf-8");
+        });
+
+        // One of a message's parts by its number: an attachment to download, or a picture the message was sent with.
+        app.MapGet("/api/mail/messages/{id:long}/attachments/{part:int}", async (long id, int part, HttpContext context,
+            CurrentUser user, MailEngine engine, CancellationToken cancellationToken) =>
+        {
+            var content = await engine.ReaderFor(user.Id).PartAsync(id, part, cancellationToken);
+            Seal(context, "private, max-age=3600");
+            return Results.File(content.Content, content.Type, content.Name);
+        });
+
+        // A picture from the internet the message asks for, fetched by the host now, so the sender sees the host's
+        // address at most. Only pictures the message itself names, by their number in it.
+        app.MapGet("/api/mail/messages/{id:long}/pictures/{number:int}", async (long id, int number, HttpContext context,
+            CurrentUser user, MailEngine engine, CancellationToken cancellationToken) =>
+        {
+            var picture = await engine.ReaderFor(user.Id).PictureAsync(id, number, cancellationToken);
+            Seal(context, "private, max-age=86400");
+            // Shown by the message's img all the same; opened on its own (an SVG, say), it's downloaded, not a page.
+            return Results.File(picture.Content, picture.Type, $"picture-{number + 1}");
+        });
+
         // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers
         // that nothing has, so the web app can stay current by asking again each time it's answered.
         app.MapGet("/api/mail/changes", async (long? since, int? wait, CurrentUser user, MailEngine engine,
@@ -84,6 +118,21 @@ internal static class MailEndpoints
                 catch (TimeoutException) { }
             }
         });
+    }
+
+    /// <summary>A message shown in the web app's frame.</summary>
+    private const string MessagePolicy =
+        "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src 'self' data:; " +
+        "style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+    /// <summary>
+    /// Something somebody sent, served as itself: if it's opened rather than downloaded or shown as a picture, it's a
+    /// page of its own where nothing runs and nothing loads.
+    /// </summary>
+    private static void Seal(HttpContext context, string cacheControl)
+    {
+        context.Response.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'";
+        context.Response.Headers.CacheControl = cacheControl;
     }
 
     private static string? Query(string? q) => string.IsNullOrWhiteSpace(q) ? null : q.Trim();

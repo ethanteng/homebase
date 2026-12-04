@@ -16,7 +16,8 @@ internal sealed record MailView(
     DateTimeOffset? Date,
     string Text,
     bool Html,
-    IReadOnlyList<MailAttachment> Attachments);
+    IReadOnlyList<MailAttachment> Attachments,
+    int Pictures);
 
 /// <summary>What a message says, as plain words for search: its text, or its HTML reduced to text, and its attachments' names.</summary>
 internal static partial class MailText
@@ -58,11 +59,17 @@ internal static partial class MailText
             await using var stream = File.OpenRead(path);
             using var message = await MimeMessage.LoadAsync(stream, cancellationToken);
             var text = message.TextBody ?? LinesFromHtml(message.HtmlBody) ?? "";
-            var attachments = message.Attachments.Select((entity, part) => new MailAttachment(part, NameOf(entity),
-                entity.ContentType.MimeType.ToLowerInvariant(), SizeOf(entity))).ToList();
+            // Numbered among all the message's parts, as /attachments/{part} serves them.
+            var attachments = message.BodyParts.Select((entity, part) => (Entity: entity, Part: part))
+                .Where(entry => entry.Entity.IsAttachment)
+                .Select(entry => new MailAttachment(entry.Part, NameOf(entry.Entity), entry.Entity.ContentType.MimeType.ToLowerInvariant(),
+                    SizeOf(entry.Entity)))
+                .ToList();
+            var html = message.HtmlBody;
+            var pictures = html is null ? 0 : MailHtml.Clean(0, html, new Dictionary<string, int>(), pictures: false).Pictures.Count;
             return new MailView(People(message.From), People(message.To), People(message.Cc), message.Subject,
                 message.Headers.Contains(HeaderId.Date) ? message.Date : null,
-                (text.Length > LongestShown ? text[..LongestShown] : text).TrimEnd(), message.HtmlBody is not null, attachments);
+                (text.Length > LongestShown ? text[..LongestShown] : text).TrimEnd(), html is not null, attachments, pictures);
         }
         catch (FormatException)
         {
