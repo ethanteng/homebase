@@ -46,6 +46,21 @@ public sealed class MailIndexTests : IDisposable
     }
 
     [Fact]
+    public void A_message_still_in_another_folder_is_not_taken_for_cleared_spam_later()
+    {
+        _index.Record(Account, "Junk", 1, Details(1, "both@elsewhere.test"));
+        _index.Record(Account, "INBOX", 1, Details(2, "both@elsewhere.test"));
+        _index.RemovePlaces(Account, "Junk", MailRoles.Junk, [1u]);
+        _index.Settle(Account, Now);
+
+        // The inbox is numbered afresh and this row isn't matched again: it left the inbox, not Junk.
+        _index.ForgetPlaces(Account, "INBOX");
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(2)));
+        Assert.Empty(_index.Settle(Account, Now.AddMinutes(4)));
+        Assert.Equal(Now.AddMinutes(2), DeletedAt("both@elsewhere.test"));
+    }
+
+    [Fact]
     public void Spam_moved_out_of_Junk_while_folders_were_being_read_isnt_lost()
     {
         // The inbox was read before the move, and Junk after it: for one look, the message is nowhere.

@@ -515,8 +515,13 @@ internal sealed class MailIndex : IDisposable
                                  WHERE l.message = messages.id AND f.role = 'trash')))
             """;
         using var transaction = Begin();
-        Execute($"UPDATE messages SET deleted_at = NULL, left_from = NULL WHERE account = $account AND deleted_at IS NOT NULL AND {Live}",
-            ("$account", account));
+        // Still somewhere followed, so it isn't "last seen leaving Junk": that only means the provider cleared it once
+        // it's nowhere. Clearing this for a message that was never marked deleted matters too, or a later renumbering
+        // of its remaining folder would take it for cleared spam.
+        Execute($"""
+            UPDATE messages SET deleted_at = NULL, left_from = NULL
+            WHERE account = $account AND {Live} AND (deleted_at IS NOT NULL OR left_from IS NOT NULL)
+            """, ("$account", account));
         var cleared = Remove("""
             account = $account AND deleted_at IS NOT NULL AND left_from = 'junk'
             AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id)
