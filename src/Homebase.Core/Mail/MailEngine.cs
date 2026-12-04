@@ -146,6 +146,10 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         StartAll();
     }
 
+    /// <summary>How much room is left where this person's mail is kept: the host's allotment, as the copy asks.</summary>
+    private StorageReport? Space(string path) =>
+        (options.Space ?? (allotment is null ? Storage.For : allotment.Space))(path);
+
     /// <summary>Asks an account's copy to look now.</summary>
     public void Poke(string accountId)
     {
@@ -263,7 +267,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     {
         var store = StoreFor(userId);
         store.ForgetUploadsBefore(options.Clock.GetUtcNow().UtcDateTime.AddDays(-1));
-        return store.UploadAsync(content, name, type, options.LargestSend, cancellationToken);
+        return store.UploadAsync(content, name, type, options.LargestSend, Space, cancellationToken);
     }
 
     /// <summary>
@@ -305,6 +309,11 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             var password = accounts.Password(account) ?? throw new LibraryException(
                 "Uncloud can no longer read the password it kept for this account. Disconnect it and connect it again.", "host_key");
             var uploads = (draft.Attachments ?? []).Distinct().Select(store.Upload).ToList();
+            // Before they're read in: several files can each be under the limit and together far over it.
+            var attached = uploads.Sum(item => new FileInfo(item.Path).Length);
+            if (attached > options.LargestSend)
+                throw new LibraryException(
+                    $"That message is more than the {Storage.Describe(options.LargestSend)} most mail services take.", "too_large");
             var now = options.Clock.GetUtcNow();
             using var message = MailComposer.Compose(account, name, draft, original, originalId, originalSubject, uploads, now);
             if (MailComposer.SizeOf(message) is var size && size > options.LargestSend)

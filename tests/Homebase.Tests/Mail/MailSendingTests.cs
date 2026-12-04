@@ -31,7 +31,7 @@ public sealed class MailSendingTests : IAsyncDisposable
         catch (IOException) { }
     }
 
-    private TestHost CreateApp(long? largest = null) => new(Path.Combine(_temporary, "Config"), mail: new MailOptions
+    private TestHost CreateApp(long? largest = null, Func<string, StorageReport?>? space = null) => new(Path.Combine(_temporary, "Config"), mail: new MailOptions
     {
         PinnedCertificates = [_server.Fingerprint],
         AskEvery = TimeSpan.FromSeconds(30),
@@ -39,6 +39,7 @@ public sealed class MailSendingTests : IAsyncDisposable
         Timeout = TimeSpan.FromSeconds(10),
         SentSettle = TimeSpan.FromMilliseconds(300),
         LargestSend = largest ?? 25L * 1024 * 1024,
+        Space = space,
     });
 
     private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
@@ -269,5 +270,20 @@ public sealed class MailSendingTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await bo.PostAsJsonAsync("/api/mail/send",
             new { account = id, to = new[] { "ada@elsewhere.test" }, text = "Not mine" })).StatusCode);
         Assert.Empty(_server.Sent);
+    }
+
+    [Fact]
+    public async Task An_upload_stops_short_of_filling_the_drive()
+    {
+        await using var app = CreateApp(space: _ => new StorageReport(100, 1L << 40));
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+
+        using var notes = new ByteArrayContent(new byte[4096]);
+        var response = await client.PostAsync("/api/mail/uploads?name=notes.txt", notes);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("isn’t room", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(await TestHost.UserRootAsync(client), ".mail", MailStore.UploadsName), "*",
+            SearchOption.AllDirectories));
     }
 }

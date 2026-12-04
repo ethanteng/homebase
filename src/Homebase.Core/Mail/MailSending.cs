@@ -39,23 +39,44 @@ public sealed partial class MailStore
 {
     public const string UploadsName = "uploads";
 
-    /// <summary>Keeps a file to attach to a message, up to <paramref name="most"/> bytes.</summary>
-    public async Task<MailUpload> UploadAsync(Stream content, string? name, string? type, long most, CancellationToken cancellationToken)
+    /// <summary>
+    /// Keeps a file to attach to a message, up to <paramref name="most"/> bytes, and within the room
+    /// <paramref name="space"/> says is left. The drive is asked again as the file grows, as other uploads are.
+    /// </summary>
+    public async Task<MailUpload> UploadAsync(Stream content, string? name, string? type, long most,
+        Func<string, StorageReport?> space, CancellationToken cancellationToken)
     {
         var directory = Uploads();
         var id = RandomNumberGenerator.GetHexString(32, lowercase: true);
         var path = Path.Combine(directory, id);
+        var called = NameOf(name);
         long size = 0;
         try
         {
             await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             var buffer = new byte[81920];
+            var sinceAsked = 0L;
+            var free = space(directory)?.FreeBytes;
+            var room = Storage.Room(free);
+            // What the drive's answer has to stay above: the room held back so the disk is never run down to nothing.
+            var keep = free - room;
             int read;
             while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
             {
                 size += read;
+                sinceAsked += read;
                 if (size > most)
                     throw new LibraryException($"That file is bigger than {Storage.Describe(most)}, the most a message can hold.", "too_large");
+                var full = room is { } left && size > left;
+                if (sinceAsked >= 1024 * 1024)
+                {
+                    sinceAsked = 0;
+                    var now = space(directory)?.FreeBytes;
+                    full |= keep is { } held && now - read < held;
+                }
+                if (full)
+                    throw new LibraryException(
+                        $"There isn’t room on your Uncloud drive for “{called}”. Make some room, or add less at once.", "unavailable");
                 await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             }
         }
@@ -64,7 +85,7 @@ public sealed partial class MailStore
             File.Delete(path);
             throw;
         }
-        var upload = new MailUpload(id, NameOf(name), TypeOf(type), size);
+        var upload = new MailUpload(id, called, TypeOf(type), size);
         await File.WriteAllTextAsync(path + ".json", JsonSerializer.Serialize(upload), cancellationToken);
         return upload;
     }
