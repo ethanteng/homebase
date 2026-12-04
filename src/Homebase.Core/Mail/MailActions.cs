@@ -1,0 +1,254 @@
+using System.Text.Json;
+using MailKit;
+
+namespace Homebase.Core.Mail;
+
+/// <summary>What somebody can do to a message in Uncloud, which is done at the provider too.</summary>
+public static class MailActionKinds
+{
+    public const string Read = "read";
+    public const string Unread = "unread";
+    public const string Flag = "flag";
+    public const string Unflag = "unflag";
+    /// <summary>Out of the inbox: on Gmail, its \Inbox label taken off; elsewhere, moved to the Archive folder.</summary>
+    public const string Archive = "archive";
+    /// <summary>Into the provider's Trash, and so Uncloud's.</summary>
+    public const string Delete = "delete";
+    /// <summary>Out of Trash, back to the inbox.</summary>
+    public const string Restore = "restore";
+    /// <summary>Deleted forever: out of Uncloud's Trash and the provider's.</summary>
+    public const string Forget = "forget";
+    public const string Spam = "spam";
+    public const string NotSpam = "notspam";
+    /// <summary>Into another folder, anywhere but Gmail, whose folders are labels.</summary>
+    public const string Move = "move";
+    public const string Label = "label";
+    public const string Unlabel = "unlabel";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Read, Unread, Flag, Unflag, Archive, Delete, Restore, Forget, Spam, NotSpam, Move, Label, Unlabel,
+    };
+
+    /// <summary>Those that act on what's in Uncloud's Trash; the rest act on what isn't.</summary>
+    public static bool OnTrash(string kind) => kind is Restore or Forget;
+}
+
+/// <summary>What was done: how many messages, and where to ask <c>/changes</c> from to see it.</summary>
+public sealed record MailActed(long Cursor, int Messages);
+
+/// <summary>A place a message was when somebody acted on it: which folder, numbered how, under which UID.</summary>
+internal sealed record MailPlace(string Folder, string? Role, uint Validity, uint Uid);
+
+/// <summary>Something somebody did in Uncloud, waiting to be done at the provider.</summary>
+internal sealed record PendingAction(long Id, long Message, string Kind, string? Target, ulong? GmailId, IReadOnlyList<MailPlace> Places);
+
+/// <summary>
+/// What people do to their mail in Uncloud: done in the copy at once, so both apps show it done, and kept, in order,
+/// for the account's copy to do at the provider at the start of its next look. While it waits, what the copy reads
+/// from the provider doesn't undo it.
+/// </summary>
+internal sealed partial class MailIndex
+{
+    private const string NoneWaiting = "NOT EXISTS (SELECT 1 FROM actions a WHERE a.message = messages.id)";
+
+    /// <summary>The account a message is of, or null when there's no such message.</summary>
+    public string? AccountOf(long message)
+    {
+        using var command = Command("SELECT account FROM messages WHERE id = $id", ("$id", message));
+        return command.ExecuteScalar() as string;
+    }
+
+    /// <summary>The messages of a conversation in Uncloud's Trash, or those that aren't.</summary>
+    public IReadOnlyList<long> Members(long conversation, bool inTrash)
+    {
+        using var command = Command($"SELECT id FROM messages WHERE conversation = $id AND deleted_at IS {(inTrash ? "NOT NULL" : "NULL")}",
+            ("$id", conversation));
+        using var reader = command.ExecuteReader();
+        var ids = new List<long>();
+        while (reader.Read()) ids.Add(reader.GetInt64(0));
+        return ids;
+    }
+
+    /// <summary>
+    /// Whether this can be done to a message, said in words if it can't: what it's of, and where it is. Asked of every
+    /// message of a request before anything is done to any, as deleting forever can't be taken back.
+    /// </summary>
+    public (string Account, string File, ulong? GmailId, List<MailPlace> Places) Check(long id, string kind, string? target)
+    {
+        string account;
+        string file;
+        ulong? gmailId;
+        bool deleted;
+        using (var command = Command("SELECT account, file, gmail_id, deleted_at IS NOT NULL FROM messages WHERE id = $id", ("$id", id)))
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read()) throw new LibraryException("There’s no such message.", "not_found");
+            (account, file, gmailId, deleted) = (reader.GetString(0), reader.GetString(1),
+                reader.IsDBNull(2) ? null : (ulong)reader.GetInt64(2), reader.GetInt64(3) != 0);
+        }
+        var gmail = gmailId is not null;
+        var places = Places(id);
+        var roles = Folders(account).ToDictionary(folder => folder.Name, folder => folder.Role, StringComparer.Ordinal);
+
+        if (MailActionKinds.OnTrash(kind) && !deleted)
+            throw new LibraryException(kind == MailActionKinds.Forget
+                ? "Only what’s in Trash can be deleted forever."
+                : "That isn’t in Trash.", "conflict");
+        if (deleted && kind is not (MailActionKinds.Read or MailActionKinds.Unread or MailActionKinds.Flag or MailActionKinds.Unflag)
+            && !MailActionKinds.OnTrash(kind))
+            throw new LibraryException("That’s in Trash. Put it back first.", "conflict");
+        switch (kind)
+        {
+            case MailActionKinds.Archive when !gmail && !roles.ContainsValue(MailRoles.Archive):
+                throw new LibraryException("This account has no Archive folder. Move the message to a folder instead.", "conflict");
+            case MailActionKinds.Move when gmail:
+                throw new LibraryException("Gmail has labels rather than folders. Label the message instead.", "conflict");
+            case MailActionKinds.Move when target is null || !roles.TryGetValue(target, out var role) || role is MailRoles.Trash or MailRoles.All:
+                throw new LibraryException("There’s no such folder to move it to.", "not_found");
+            case MailActionKinds.Label or MailActionKinds.Unlabel when !gmail:
+                throw new LibraryException("Only Gmail has labels. Move the message to a folder instead.", "conflict");
+            case MailActionKinds.Label or MailActionKinds.Unlabel when string.IsNullOrWhiteSpace(target) || target.StartsWith('\\'):
+                throw new LibraryException("Say which label.", "invalid");
+            case MailActionKinds.NotSpam when places.All(place => place.Role != MailRoles.Junk):
+                throw new LibraryException("That isn’t in Junk.", "conflict");
+        }
+
+        return (account, file, gmailId, places);
+    }
+
+    /// <summary>
+    /// Does what somebody asked to one message in the copy, and, with <paramref name="queue"/>, keeps it to be done at
+    /// the provider. Deleted forever, the message's file goes by <paramref name="delete"/> before its row does.
+    /// </summary>
+    public void Act(long id, string kind, string? target, DateTimeOffset now, bool queue, Action<string, string> delete)
+    {
+        var (account, file, gmailId, places) = Check(id, kind, target);
+        var gmail = gmailId is not null;
+
+        // Done in the copy now. Places are taken away where it's leaving them; where it's going, it's found when the
+        // copy reads there after the provider has done it.
+        const string Inbox = @"\Inbox";
+        switch (kind)
+        {
+            case MailActionKinds.Read or MailActionKinds.Unread or MailActionKinds.Flag or MailActionKinds.Unflag:
+                var flag = kind is MailActionKinds.Read or MailActionKinds.Unread ? MessageFlags.Seen : MessageFlags.Flagged;
+                Execute(kind is MailActionKinds.Read or MailActionKinds.Flag
+                    ? "UPDATE messages SET flags = flags | $flag WHERE id = $id"
+                    : "UPDATE messages SET flags = flags & ~$flag WHERE id = $id", ("$id", id), ("$flag", (long)flag));
+                break;
+            case MailActionKinds.Archive:
+                if (gmail) Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", Inbox));
+                else LeavePlaces(id, places.Where(place => place.Role == MailRoles.Inbox));
+                break;
+            case MailActionKinds.Delete:
+                Execute("UPDATE messages SET deleted_at = $now WHERE id = $id AND deleted_at IS NULL", ("$id", id), ("$now", now.ToString("O")));
+                break;
+            case MailActionKinds.Restore:
+                Execute("UPDATE messages SET deleted_at = NULL, left_from = NULL WHERE id = $id", ("$id", id));
+                break;
+            case MailActionKinds.Spam:
+                if (gmail) Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", Inbox));
+                LeavePlaces(id, places.Where(place => place.Role is not (MailRoles.Junk or MailRoles.All or MailRoles.Trash)));
+                break;
+            case MailActionKinds.NotSpam:
+                if (gmail) Execute("INSERT OR IGNORE INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", Inbox));
+                LeavePlaces(id, places.Where(place => place.Role == MailRoles.Junk));
+                break;
+            case MailActionKinds.Move:
+                LeavePlaces(id, places.Where(place => place.Folder != target && place.Role is not (MailRoles.All or MailRoles.Trash)));
+                break;
+            case MailActionKinds.Label:
+                Execute("INSERT OR IGNORE INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", target));
+                break;
+            case MailActionKinds.Unlabel:
+                Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", target));
+                break;
+            case MailActionKinds.Forget:
+                // Kept with the action, as the row it's read from goes now: the provider's Trash is searched for it, since
+                // a message deleted moments ago may be there before the copy has read where.
+                target = MessageIdOf(id);
+                delete(account, file);
+                Execute("DELETE FROM search WHERE rowid = $id", ("$id", id));
+                Execute("DELETE FROM messages WHERE id = $id", ("$id", id));
+                break;
+            default:
+                throw new LibraryException("Uncloud doesn’t know how to do that to mail.", "invalid");
+        }
+
+        if (!queue) return;
+        Execute("""
+            INSERT INTO actions(account, message, kind, target, gmail_id, places, created_at)
+            VALUES ($account, $id, $kind, $target, $gmail, $places, $now)
+            """, ("$account", account), ("$id", id), ("$kind", kind), ("$target", target), ("$gmail", (long?)gmailId),
+            ("$places", JsonSerializer.Serialize(places)), ("$now", now.ToString("O")));
+    }
+
+    /// <summary>Where the copy has read a message to be on the server.</summary>
+    public IReadOnlyList<MailPlace> PlacesOf(long id) => Places(id);
+
+    /// <summary>A message's Message-ID, to find it by in a folder whose server didn't say where it put it.</summary>
+    public string? MessageIdOf(long id)
+    {
+        using var command = Command("SELECT message_id FROM messages WHERE id = $id", ("$id", id));
+        return command.ExecuteScalar() as string;
+    }
+
+    /// <summary>Where a message is on the server now, with what each folder is for and how it's numbered.</summary>
+    private List<MailPlace> Places(long id)
+    {
+        using var command = Command("""
+            SELECT l.folder, f.role, f.uid_validity, l.uid FROM locations l
+            JOIN folders f ON f.account = l.account AND f.name = l.folder
+            WHERE l.message = $id ORDER BY l.folder
+            """, ("$id", id));
+        using var reader = command.ExecuteReader();
+        var places = new List<MailPlace>();
+        while (reader.Read())
+            places.Add(new MailPlace(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), (uint)reader.GetInt64(2),
+                (uint)reader.GetInt64(3)));
+        return places;
+    }
+
+    private void LeavePlaces(long id, IEnumerable<MailPlace> places)
+    {
+        foreach (var place in places)
+            Execute("DELETE FROM locations WHERE message = $id AND folder = $folder AND uid = $uid",
+                ("$id", id), ("$folder", place.Folder), ("$uid", (long)place.Uid));
+    }
+
+    /// <summary>What's waiting to be done at this account's provider, in the order it was asked for.</summary>
+    public IReadOnlyList<PendingAction> Pending(string account)
+    {
+        using var command = Command("SELECT id, message, kind, target, gmail_id, places FROM actions WHERE account = $account ORDER BY id",
+            ("$account", account));
+        using var reader = command.ExecuteReader();
+        var pending = new List<PendingAction>();
+        while (reader.Read())
+            pending.Add(new PendingAction(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : (ulong)reader.GetInt64(4),
+                JsonSerializer.Deserialize<List<MailPlace>>(reader.GetString(5)) ?? []));
+        return pending;
+    }
+
+    /// <summary>Done at the provider, or given up on: what the copy reads from there counts for the message again.</summary>
+    public void Finished(long action) => Execute("DELETE FROM actions WHERE id = $id", ("$id", action));
+
+    /// <summary>
+    /// Where a message is after an action, for whatever is still waiting on it. A look that stops before it gets there,
+    /// or one the provider refuses, would otherwise do the next where the message no longer is.
+    /// </summary>
+    public void Carry(long message, IReadOnlyList<MailPlace> places) =>
+        Execute("UPDATE actions SET places = $places WHERE message = $message",
+            ("$message", message), ("$places", JsonSerializer.Serialize(places)));
+
+    /// <summary>
+    /// Has these folders read through again at the next look, as after the provider refused something: anything taken
+    /// away from them in the copy ahead of the provider is found where it still is.
+    /// </summary>
+    public void ReadAgain(string account, IEnumerable<string> folders)
+    {
+        foreach (var folder in folders.Distinct())
+            Execute("UPDATE folders SET last_uid = 0 WHERE account = $account AND name = $name", ("$account", account), ("$name", folder));
+    }
+}

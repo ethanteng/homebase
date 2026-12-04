@@ -193,6 +193,71 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         next?.TrySetResult();
     }
 
+    /// <summary>The most messages one request may act on.</summary>
+    public const int MostActedOn = 1000;
+
+    /// <summary>
+    /// Does what this person asked to their messages, and to every message of the conversations named: in the copy
+    /// at once, all or none, and at each provider at the next look, which is asked for now. Of a conversation, what's in
+    /// Uncloud's Trash for putting back or deleting forever, and what isn't for everything else. A copy kept after its
+    /// account was disconnected can only have what's in its Trash deleted forever, which is only in the copy. Everything
+    /// is checked first; then it's all done together, except deleting forever, which goes a message at a time.
+    /// </summary>
+    public MailActed Act(string userId, IReadOnlyList<MailAccount> connected, string kind, IReadOnlyCollection<long> messages,
+        IReadOnlyCollection<long> conversations, string? target)
+    {
+        if (!MailActionKinds.All.Contains(kind)) throw new LibraryException("Uncloud doesn’t know how to do that to mail.", "invalid");
+        var store = StoreFor(userId);
+        using var index = store.OpenIndex();
+        var ids = new HashSet<long>(messages);
+        foreach (var conversation in conversations) ids.UnionWith(index.Members(conversation, MailActionKinds.OnTrash(kind)));
+        if (ids.Count > MostActedOn) throw new LibraryException($"That’s more than {MostActedOn} messages at once.", "too_large");
+
+        var live = connected.Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
+        var touched = new HashSet<string>(StringComparer.Ordinal);
+        var now = options.Clock.GetUtcNow();
+        // Every message checked before anything is done to any: a refusal partway would leave the rest half done, and
+        // a file deleted forever can't be put back.
+        var order = ids.Order().ToList();
+        foreach (var id in order)
+        {
+            var (account, _, _, _) = index.Check(id, kind, target);
+            if (!live.Contains(account) && kind != MailActionKinds.Forget)
+                throw new LibraryException("That account is disconnected, so its copy can only be read, or emptied from Trash.", "conflict");
+        }
+        void Delete(string owner, string file)
+        {
+            var path = store.FileOf(owner, file);
+            if (File.Exists(path)) File.Delete(path);
+        }
+        if (kind == MailActionKinds.Forget)
+        {
+            // One message at a time, its file before its row: a file that can't be deleted stops there, with every
+            // message before it gone, file and row, and every one after it still whole.
+            foreach (var id in order)
+            {
+                var account = index.AccountOf(id)!;
+                using var transaction = index.Begin();
+                index.Act(id, kind, target, now, queue: live.Contains(account), delete: Delete);
+                transaction.Commit();
+                if (live.Contains(account)) touched.Add(account);
+            }
+        }
+        else
+        {
+            using var transaction = index.Begin();
+            foreach (var id in order)
+            {
+                index.Act(id, kind, target, now, queue: true, delete: Delete);
+                touched.Add(index.AccountOf(id)!);
+            }
+            transaction.Commit();
+        }
+        foreach (var account in touched) Poke(account);
+        Changed(userId);
+        return new MailActed(index.Cursor(), ids.Count);
+    }
+
     /// <summary>Reading this person's copy: their mailboxes, conversations, search and changes.</summary>
     public MailReader ReaderFor(string userId) => new(StoreFor(userId), _pictures);
 
