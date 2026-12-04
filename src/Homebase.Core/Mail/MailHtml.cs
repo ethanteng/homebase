@@ -51,6 +51,10 @@ internal static partial class MailHtml
     public static CleanMail Clean(long message, string html, IReadOnlyDictionary<string, int> parts, bool pictures)
     {
         var found = new List<string>();
+        // The sanitizer doesn't say which attribute a URL belongs to. It cleans a link's href before that element's
+        // style, so the first time an address is the href, it's the link; a later one, the same address in a style,
+        // is something the message loads.
+        var linked = new Dictionary<object, string>();
         var sanitizer = new HtmlSanitizer();
         foreach (var tag in Dropped) sanitizer.AllowedTags.Remove(tag);
         // Newsletters are laid out with style sheets of their own; what's in them is cleaned as styles are.
@@ -62,7 +66,11 @@ internal static partial class MailHtml
         sanitizer.AllowedSchemes.Add("data");
         sanitizer.FilterUrl += (_, e) =>
         {
-            var link = e.Tag is IHtmlAnchorElement or IHtmlAreaElement && !IsStyleUrl(e);
+            var original = e.OriginalUrl.Trim();
+            var href = e.Tag.GetAttribute("href")?.Trim();
+            var link = e.Tag is IHtmlAnchorElement or IHtmlAreaElement && href is not null
+                && string.Equals(href, original, StringComparison.Ordinal)
+                && linked.TryAdd(e.Tag, original);
             e.SanitizedUrl = link ? Link(e.SanitizedUrl) : Resource(message, e.SanitizedUrl, e.Tag is IHtmlImageElement, parts, pictures, found);
         };
         sanitizer.PostProcessNode += (_, e) =>
@@ -75,13 +83,6 @@ internal static partial class MailHtml
         };
         return new CleanMail(sanitizer.Sanitize(html), found);
     }
-
-    /// <summary>
-    /// Whether the address is in a style rather than the anchor's own href. The sanitizer doesn't say which attribute
-    /// it's cleaning, so a link's address is known by being what its href says.
-    /// </summary>
-    private static bool IsStyleUrl(FilterUrlEventArgs e) =>
-        e.Tag.GetAttribute("href") is not { } href || !string.Equals(href.Trim(), e.OriginalUrl.Trim(), StringComparison.Ordinal);
 
     /// <summary>A link: to the web, or to write to somebody. Nothing relative, which would lead into the host.</summary>
     private static string? Link(string? url) =>

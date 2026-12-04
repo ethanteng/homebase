@@ -179,7 +179,9 @@ public sealed class MailShowingTests : IAsyncDisposable
         Assert.Equal("application/pdf", download.Content.Headers.ContentType!.MediaType);
         Assert.Equal("invoice.pdf", download.Content.Headers.ContentDisposition!.FileName);
         Assert.StartsWith("sandbox;", download.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Contains("Cookie", download.Headers.Vary);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/messages/{id}/attachments/99")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/messages/{id}/attachments/-1")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/mail/messages/999999/body")).StatusCode);
 
         // Asked to show its pictures, the page points them at the host, which won't fetch from this computer.
@@ -202,6 +204,7 @@ public sealed class MailShowingTests : IAsyncDisposable
         Assert.Equal(Gif, await response.Content.ReadAsByteArrayAsync());
         Assert.Equal("image/gif", response.Content.Headers.ContentType!.MediaType);
         Assert.Equal("attachment", response.Content.Headers.ContentDisposition!.DispositionType);
+        Assert.Contains("Cookie", response.Headers.Vary);
         string asked;
         lock (_asked) asked = Assert.Single(_asked);
         Assert.StartsWith("GET /open.gif?who=ada ", asked);

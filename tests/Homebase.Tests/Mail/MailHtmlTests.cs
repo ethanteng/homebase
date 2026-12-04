@@ -80,6 +80,29 @@ public sealed class MailHtmlTests
     }
 
     [Fact]
+    public void A_style_does_not_keep_an_address_just_because_the_link_does()
+    {
+        const string html = """
+            <a href="https://tracker.test/pixel.png" style="color: green; background-image: url(https://tracker.test/pixel.png)">Read</a>
+            <a href="https://tracker.test/set.png" style="background-image: image-set('https://tracker.test/set.png' 1x)">Also</a>
+            """;
+
+        var held = Clean(html);
+        Assert.Contains("""href="https://tracker.test/pixel.png" """, held.Html);
+        Assert.Contains("""href="https://tracker.test/set.png" """, held.Html);
+        Assert.DoesNotContain("background", held.Html);
+        Assert.DoesNotContain("image-set", held.Html);
+        Assert.Equal(["https://tracker.test/pixel.png", "https://tracker.test/set.png"], held.Pictures);
+
+        var shown = Clean(html, pictures: true);
+        Assert.Contains("""href="https://tracker.test/pixel.png" """, shown.Html);
+        Assert.Contains("/api/mail/messages/7/pictures/0", shown.Html);
+        Assert.Contains("/api/mail/messages/7/pictures/1", shown.Html);
+        Assert.DoesNotContain("url(https://tracker.test", shown.Html);
+        Assert.Equal(held.Pictures, shown.Pictures);
+    }
+
+    [Fact]
     public void Nothing_leads_back_into_the_host()
     {
         var html = Clean("""
