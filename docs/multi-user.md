@@ -314,9 +314,11 @@ then consults Syncthing for live state. So:
 - Anything naming a computer or folder another account owns gets the same `not_found` as one that
   doesn't exist.
 
-**Keeping `.homebase` out.** An account's whole folder can be synced, which means its live SQLite
-index is inside a synced folder. Uncloud writes `.stignore` excluding `.homebase` *before* adding
-the folder to Syncthing, so no first scan ever sees it; the file is added to, never replaced.
+**Keeping `.homebase` and `.mail` out.** An account's whole folder can be synced, which means its
+live SQLite indexes are inside a synced folder: the files cache, and the mail copy's index. Uncloud
+writes `.stignore` excluding `.homebase` and `.mail` *before* adding the folder to Syncthing, so no
+first scan ever sees them; the file is added to, never replaced. A folder that was already syncing
+gains `.mail` when the mail engine starts.
 
 **Deletions.** Every folder is `sendreceive` with staggered versioning (30 days) on the host, so a
 file a laptop deletes or replaces is kept under the folder's hidden `.stversions`. The browser

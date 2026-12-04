@@ -61,6 +61,8 @@ public sealed class TestMailServer : IAsyncDisposable
     public bool AdvertiseSpecialUse { get; set; } = true;
     public bool CondStore { get; set; } = true;
     public bool Idle { get; set; } = true;
+    /// <summary>Answers FETCH without RFC822.SIZE, as a server that doesn't say how big its messages are.</summary>
+    public bool OmitSizes { get; set; }
     /// <summary>When set, LOGIN is answered NO with this, whatever the password: how providers refuse for a reason.</summary>
     public string? ImapRefusal { get; set; }
     /// <summary>When set, AUTH is answered 535 with this, whatever the password.</summary>
@@ -758,7 +760,7 @@ public sealed class TestMailServer : IAsyncDisposable
                 case "INTERNALDATE":
                     return Text($"INTERNALDATE \"{message.Received.ToString("dd-MMM-yyyy HH:mm:ss", CultureInfo.InvariantCulture)} " +
                                 $"{(message.Received.Offset < TimeSpan.Zero ? "-" : "+")}{message.Received.Offset:hhmm}\"");
-                case "RFC822.SIZE":
+                case "RFC822.SIZE" when !server.OmitSizes:
                     return Text($"RFC822.SIZE {message.Raw.Length}");
                 case "ENVELOPE":
                     return Text($"ENVELOPE {Envelope.Of(message.Raw)}");
