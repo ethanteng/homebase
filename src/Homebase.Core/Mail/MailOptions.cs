@@ -26,16 +26,35 @@ public sealed class MailOptions
     /// <summary>How much may be downloaded from one Gmail account in a day.</summary>
     public long GmailAllowance { get; init; } = GmailBytesPerDay;
 
+    /// <summary>
+    /// The longest one look through an account may take before it's given up on and tried again. Downloading ends a
+    /// look after <see cref="AskEvery"/>, so only a first read of a very large folder, or a server that has stalled,
+    /// comes near it.
+    /// </summary>
+    public TimeSpan LookLimit { get; init; } = TimeSpan.FromMinutes(30);
+
     /// <summary>How often each account is asked what's changed, whether or not IDLE has said.</summary>
     public TimeSpan AskEvery { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>How long after something goes wrong an account is tried again, at first.</summary>
     public TimeSpan RetryAfter { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>How many messages' bodies are asked for in one request, at most.</summary>
+    public int BatchMessages { get; init; } = 25;
+
+    /// <summary>How many bytes of bodies are asked for in one request, at most (one message bigger than this goes alone).</summary>
+    public long BatchBytes { get; init; } = 16L * 1024 * 1024;
+
+    /// <summary>How many messages' details are asked for in one request.</summary>
+    public int DetailsChunk { get; init; } = 500;
+
     /// <summary>How long messages deleted at the provider stay in Uncloud's Trash.</summary>
     public TimeSpan KeepDeleted { get; init; } = TimeSpan.FromDays(30);
 
     public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>Where room on the drive is asked about, in place of the host's allotment: for tests.</summary>
+    public Func<string, StorageReport?>? Space { get; init; }
 
     /// <summary>Whether servers on this computer may be used at all: only when the host has pinned a certificate.</summary>
     public bool AllowsLoopback => PinnedCertificates.Count > 0;

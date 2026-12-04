@@ -1,0 +1,558 @@
+using System.Globalization;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Homebase.Core;
+using Homebase.Core.Mail;
+using Homebase.Core.Sync;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Homebase.Tests.Mail;
+
+/// <summary>
+/// The first copy of an account, made by the engine running inside the server: every followed folder's details
+/// first, then the messages whole, newest first, several to a request, into the person's own folder, within Gmail's
+/// daily allowance. Each test runs against its own small IMAP server on loopback.
+/// </summary>
+public sealed class MailCopyTests : IAsyncDisposable
+{
+    private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly string _temporary = Directory.CreateTempSubdirectory("homebase-mail-").FullName;
+    private readonly string _host;
+    private readonly TestMailServer _server = new();
+
+    public MailCopyTests() =>
+        _host = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Host")).FullName);
+
+    public async ValueTask DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        try { Directory.Delete(_temporary, recursive: true); }
+        catch (IOException) { }
+    }
+
+    private string Config => Path.Combine(_temporary, "Config");
+
+    private MailOptions Options(int batch = 25, long? gmailAllowance = null, long? batchBytes = null,
+        Func<string, StorageReport?>? space = null, TimeSpan? lookLimit = null) => new()
+    {
+        LookLimit = lookLimit ?? TimeSpan.FromMinutes(30),
+        BatchBytes = batchBytes ?? 16L * 1024 * 1024,
+        Space = space,
+        PinnedCertificates = [_server.Fingerprint],
+        AskEvery = TimeSpan.FromSeconds(30),
+        RetryAfter = TimeSpan.FromMilliseconds(200),
+        Timeout = TimeSpan.FromSeconds(10),
+        BatchMessages = batch,
+        GmailAllowance = gmailAllowance ?? MailOptions.GmailBytesPerDay,
+    };
+
+    private TestHost CreateApp(MailOptions? options = null) => new(Config, mail: options ?? Options());
+
+    private object Connection() => new
+    {
+        address = _server.Address,
+        password = _server.Password,
+        provider = "custom",
+        imap = new { host = "127.0.0.1", port = _server.ImapPort, security = "starttls" },
+        smtp = new { host = "127.0.0.1", port = _server.SmtpPort, security = "starttls" },
+    };
+
+    /// <summary>Signs up, gives the host its folder, connects the test server's account, and waits for a first copy.</summary>
+    private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
+    {
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
+        response.EnsureSuccessStatusCode();
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        await PassesAsync(app, id, 1);
+        return (client, id, root);
+    }
+
+    /// <summary>Waits until the account's copy has been through at least this many times, and is current or paused.</summary>
+    internal static async Task PassesAsync(TestHost app, string id, int passes)
+    {
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await Until(() => engine.Status(id) is { State: MailCopyState.Current or MailCopyState.Paused } status && status.Passes >= passes,
+            () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+    }
+
+    internal static async Task Until(Func<bool> condition, Func<string> otherwise)
+    {
+        var giveUp = DateTime.UtcNow.AddSeconds(30);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > giveUp) Assert.Fail(otherwise());
+            await Task.Delay(25);
+        }
+    }
+
+    private static MailStore Store(string root) => new(root);
+
+    /// <summary>The folder each body fetch was made in, and the UIDs it asked for, in the order they were asked.</summary>
+    private List<(string Folder, uint[] Uids)> BodyFetches()
+    {
+        var fetches = new List<(string, uint[])>();
+        var folder = "";
+        foreach (var command in _server.Commands)
+        {
+            var parts = command.Split(' ', 3);
+            if (parts[0] is "EXAMINE" or "SELECT") folder = parts[1].Trim('"');
+            if (command.StartsWith("UID FETCH ", StringComparison.Ordinal) && command.Contains("BODY.PEEK[]", StringComparison.Ordinal))
+                fetches.Add((folder, Uids(command.Split(' ')[2])));
+        }
+        return fetches;
+    }
+
+    private static uint[] Uids(string set) =>
+        set.Split(',').SelectMany(part =>
+        {
+            var ends = part.Split(':').Select(end => uint.Parse(end, CultureInfo.InvariantCulture)).ToArray();
+            var (low, high) = (Math.Min(ends[0], ends[^1]), Math.Max(ends[0], ends[^1]));
+            return Enumerable.Range((int)low, (int)(high - low + 1)).Select(uid => (uint)uid);
+        }).ToArray();
+
+    [Fact]
+    public async Task A_first_copy_reads_every_folders_details_then_downloads_newest_first_into_the_persons_folder()
+    {
+        var sent = _server.AddFolder("Sent", "\\Sent");
+        _server.AddFolder("Work");
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("Oldest in the inbox", Monday.AddHours(1)), ["\\Seen"]);
+        _server.Deliver("INBOX", TestMailServer.Message("Middle of the inbox", Monday.AddHours(2)));
+        _server.Deliver("INBOX", TestMailServer.Message("Newest in the inbox", Monday.AddHours(3)));
+        _server.Deliver("Sent", TestMailServer.Message("The newest of all", Monday.AddHours(4), from: _server.Address));
+        _server.Deliver("Work", TestMailServer.Message("The oldest of all", Monday, body: "pineapple upside-down cake"));
+        _server.Deliver("Trash", TestMailServer.Message("Thrown away", Monday.AddHours(5)));
+
+        await using var app = CreateApp(Options(batch: 2));
+        var (client, id, root) = await ConnectAsync(app);
+
+        // Exactly as the server had them, in the person's own folder.
+        var messages = Store(root).MessagesOf(id);
+        Assert.StartsWith(Path.Combine(root, MailStore.DirectoryName), messages);
+        Assert.Equal(5, Directory.GetFiles(messages, "*.eml").Length);
+        var held = Directory.GetFiles(messages, "*.eml").Select(File.ReadAllBytes).ToList();
+        foreach (var (folder, uid) in new[] { ("INBOX", 1u), ("INBOX", 2u), ("INBOX", 3u), ("Sent", 1u), ("Work", 1u) })
+            Assert.Contains(held, bytes => bytes.SequenceEqual(_server.Raw(folder, uid)));
+        Assert.Empty(Directory.GetFiles(messages, "*.part"));
+
+        // Every folder's details before any message whole; then several to a request, newest first across folders.
+        var commands = _server.Commands.ToList();
+        var lastDetails = commands.FindLastIndex(command => command.StartsWith("UID FETCH", StringComparison.Ordinal) && !command.Contains("BODY.PEEK[]"));
+        var firstBody = commands.FindIndex(command => command.Contains("BODY.PEEK[]", StringComparison.Ordinal));
+        Assert.True(lastDetails < firstBody);
+        Assert.Equal(
+            [("Sent", [1u]), ("INBOX", [3u]), ("INBOX", [1u, 2u]), ("Work", [1u])],
+            BodyFetches().Select(fetch => (fetch.Folder, fetch.Uids.Order().ToArray())).ToList(),
+            new FetchComparer());
+        // Trash is followed but not copied.
+        Assert.DoesNotContain(commands, command => command.StartsWith("EXAMINE Trash", StringComparison.Ordinal));
+        Assert.Equal(sent.UidValidity, Store(root).OpenIndex().Folder(id, "Sent")!.UidValidity);
+
+        using (var index = Store(root).OpenIndex())
+        {
+            var roles = index.Folders(id).ToDictionary(folder => folder.Name, folder => folder.Role);
+            Assert.Equal(MailRoles.Inbox, roles["INBOX"]);
+            Assert.Equal(MailRoles.Sent, roles["Sent"]);
+            Assert.Null(roles["Work"]);
+            Assert.Equal(MailRoles.Trash, roles["Trash"]);
+            // What a message says can be searched for, across the person's accounts.
+            Assert.Single(index.Search("pineapple"));
+            Assert.Single(index.Search("Newest inbox"));
+            Assert.Empty(index.Search("Thrown"));
+        }
+
+        var account = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray());
+        var copy = account.GetProperty("copy");
+        Assert.Equal("current", copy.GetProperty("state").GetString());
+        Assert.Equal(5, copy.GetProperty("messages").GetInt64());
+        Assert.Equal(5, copy.GetProperty("downloaded").GetInt64());
+    }
+
+    private sealed class FetchComparer : IEqualityComparer<(string Folder, uint[] Uids)>
+    {
+        public bool Equals((string Folder, uint[] Uids) x, (string Folder, uint[] Uids) y) => x.Folder == y.Folder && x.Uids.SequenceEqual(y.Uids);
+        public int GetHashCode((string Folder, uint[] Uids) obj) => obj.Folder.GetHashCode(StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task What_a_folder_is_for_comes_from_its_name_when_the_server_doesnt_mark_it()
+    {
+        _server.AdvertiseSpecialUse = false;
+        _server.AddFolder("Sent Items");
+        _server.AddFolder("Junk E-mail");
+        _server.AddFolder("Deleted Items");
+        _server.Deliver("Deleted Items", TestMailServer.Message("Thrown away", Monday));
+        _server.Deliver("Junk E-mail", TestMailServer.Message("Win a prize", Monday));
+
+        await using var app = CreateApp();
+        var (_, id, root) = await ConnectAsync(app);
+
+        using var index = Store(root).OpenIndex();
+        var roles = index.Folders(id).ToDictionary(folder => folder.Name, folder => folder.Role);
+        Assert.Equal(MailRoles.Sent, roles["Sent Items"]);
+        Assert.Equal(MailRoles.Junk, roles["Junk E-mail"]);
+        Assert.Equal(MailRoles.Trash, roles["Deleted Items"]);
+        Assert.Equal(1, index.Counts(id).Downloaded);
+        Assert.DoesNotContain(_server.Commands, command => command.StartsWith("EXAMINE \"Deleted Items\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Gmail_is_copied_from_All_Mail_and_Spam_each_message_once_with_its_labels()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Spam", "\\Junk");
+        _server.AddFolder("[Gmail]/Trash", "\\Trash");
+        _server.AddFolder("Family");
+        var dinner = TestMailServer.Message("Dinner on Sunday", Monday);
+        _server.Deliver("[Gmail]/All Mail", dinner, gmailId: 101, labels: ["\\Inbox", "Family"]);
+        _server.Deliver("INBOX", dinner, gmailId: 101, labels: ["\\Inbox", "Family"]);
+        _server.Deliver("Family", dinner, gmailId: 101, labels: ["\\Inbox", "Family"]);
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Sent by me", Monday.AddHours(1)), gmailId: 102, labels: ["\\Sent"]);
+        _server.Deliver("[Gmail]/Spam", TestMailServer.Message("Win a prize", Monday.AddHours(2)), gmailId: 103);
+        _server.Deliver("[Gmail]/Trash", TestMailServer.Message("Thrown away", Monday.AddHours(3)), gmailId: 104);
+
+        await using var app = CreateApp();
+        var (_, id, root) = await ConnectAsync(app);
+
+        var files = Directory.GetFiles(Store(root).MessagesOf(id), "*.eml").Select(path => Path.GetFileName(path)!).Order().ToArray();
+        Assert.Equal(["g65.eml", "g66.eml", "g67.eml"], files);
+        // Labels are read from Gmail's label data, not by reading the folders they appear as.
+        Assert.DoesNotContain(_server.Commands, command => command.Contains("EXAMINE Family", StringComparison.Ordinal));
+        Assert.DoesNotContain(_server.Commands, command => command.Contains("EXAMINE \"[Gmail]/Trash\"", StringComparison.Ordinal));
+        using var index = Store(root).OpenIndex();
+        var found = Assert.Single(index.Search("Sunday"));
+        Assert.Equal(["Family", "\\Inbox"], index.Labels(found));
+        Assert.Equal([MailRoles.All, MailRoles.Junk], index.Folders(id).Select(folder => folder.Role!).Order().ToArray());
+    }
+
+    private void FourGmailMessages()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        for (var hour = 0; hour < 4; hour++)
+            _server.Deliver("[Gmail]/All Mail", TestMailServer.Message($"Letter {hour}", Monday.AddHours(hour), body: new string('x', 4000),
+                messageId: $"letter-{hour}@elsewhere.test"), gmailId: (ulong)(200 + hour));
+    }
+
+    [Fact]
+    public async Task A_Gmail_account_is_copied_within_the_days_allowance_and_then_waits_for_tomorrow()
+    {
+        FourGmailMessages();
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: size * 5 / 2));
+        var (client, id, root) = await ConnectAsync(app);
+
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal((4, 2), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+        var status = app.Services.GetRequiredService<MailEngine>().Status(id)!;
+        Assert.Equal(MailCopyState.Paused, status.State);
+        Assert.Equal(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero), status.PausedUntil);
+        Assert.Contains("as much from this Gmail account today", status.Problem);
+        // The newest two, since the past fills in behind.
+        Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
+
+        // Looking again today downloads nothing that doesn't fit what's left, though new mail's details are still read.
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Arrived later", Monday.AddDays(1), body: new string('y', 4000)), gmailId: 300);
+        app.Services.GetRequiredService<MailEngine>().Poke(id);
+        await PassesAsync(app, id, 2);
+        Assert.Equal(2, BodyFetches().Count);
+        var copy = (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single().GetProperty("copy");
+        Assert.Equal("paused", copy.GetProperty("state").GetString());
+        Assert.Equal(5, copy.GetProperty("messages").GetInt64());
+        Assert.Equal(2, copy.GetProperty("downloaded").GetInt64());
+        Assert.NotEqual(JsonValueKind.Null, copy.GetProperty("pausedUntil").ValueKind);
+    }
+
+    [Fact]
+    public async Task Copying_stops_when_Gmail_says_the_allowance_is_used_up()
+    {
+        FourGmailMessages();
+        _server.BodyAllowance = _server.Raw("[Gmail]/All Mail", 1).Length * 3 / 2;
+
+        await using var app = CreateApp(Options(batch: 1));
+        var (_, id, root) = await ConnectAsync(app);
+
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal(1, index.Counts(id).Downloaded);
+        var status = app.Services.GetRequiredService<MailEngine>().Status(id)!;
+        Assert.Equal(MailCopyState.Paused, status.State);
+        Assert.Contains("Gmail said today's allowance for downloading is used up", status.Problem);
+        Assert.True(status.PausedUntil > DateTimeOffset.UtcNow.AddHours(23));
+
+        // Gmail isn't asked again until then.
+        var asked = BodyFetches().Count;
+        app.Services.GetRequiredService<MailEngine>().Poke(id);
+        await PassesAsync(app, id, 2);
+        Assert.Equal(asked, BodyFetches().Count);
+    }
+
+    [Fact]
+    public async Task A_message_the_server_doesnt_give_doesnt_hold_up_older_ones()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Oldest", Monday));
+        _server.Deliver("INBOX", TestMailServer.Message("Middle", Monday.AddHours(1)));
+        _server.Deliver("INBOX", TestMailServer.Message("Newest, and gone", Monday.AddHours(2)));
+        _server.WithheldBodies[3] = true;
+
+        await using var app = CreateApp(Options(batch: 1));
+        var (_, id, root) = await ConnectAsync(app);
+
+        using var index = Store(root).OpenIndex();
+        Assert.Equal((3, 2), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+        // Asked for once in that look, then passed over rather than asked for again and again.
+        Assert.Equal([3u, 2u, 1u], BodyFetches().SelectMany(fetch => fetch.Uids).Take(3).ToArray());
+    }
+
+    [Fact]
+    public async Task One_persons_accounts_are_copied_side_by_side_into_one_index()
+    {
+        await using var other = new TestMailServer { Address = "other@example.test" };
+        for (var hour = 0; hour < 120; hour++)
+        {
+            _server.Deliver("INBOX", TestMailServer.Message($"Mine {hour}", Monday.AddHours(hour), body: "marigold"));
+            other.Deliver("INBOX", TestMailServer.Message($"Theirs {hour}", Monday.AddHours(hour), to: other.Address, body: "marigold"));
+        }
+        // Small chunks and batches, so the two copies' many short writes to the one index overlap.
+        await using var app = new TestHost(Config, mail: new MailOptions
+        {
+            PinnedCertificates = [_server.Fingerprint, other.Fingerprint],
+            AskEvery = TimeSpan.FromSeconds(30),
+            RetryAfter = TimeSpan.FromMilliseconds(200),
+            Timeout = TimeSpan.FromSeconds(10),
+            BatchMessages = 3,
+            DetailsChunk = 7,
+        });
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var ids = new List<string>();
+        foreach (var server in new[] { _server, other })
+        {
+            var response = await client.PostAsJsonAsync("/api/mail/accounts", new
+            {
+                address = server.Address,
+                password = server.Password,
+                provider = "custom",
+                imap = new { host = "127.0.0.1", port = server.ImapPort, security = "starttls" },
+                smtp = new { host = "127.0.0.1", port = server.SmtpPort, security = "starttls" },
+            });
+            response.EnsureSuccessStatusCode();
+            ids.Add((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!);
+        }
+
+        foreach (var id in ids) await PassesAsync(app, id, 1);
+
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        using var index = Store(root).OpenIndex();
+        foreach (var id in ids)
+        {
+            Assert.Equal((120, 120), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+            // Neither ever had to start again for the other's writing.
+            Assert.Equal(0, engine.Status(id)!.Failures);
+        }
+        Assert.Equal(240, index.Search("marigold", limit: 1000).Count);
+    }
+
+    [Fact]
+    public async Task A_message_of_no_given_size_isnt_taken_past_the_days_allowance()
+    {
+        // A server that doesn't say how big its messages are: each is taken as the most a batch holds, alone.
+        FourGmailMessages();
+        _server.OmitSizes = true;
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+
+        await using var app = CreateApp(Options(gmailAllowance: size * 5 / 2, batchBytes: size * 2));
+        var (_, id, root) = await ConnectAsync(app);
+
+        using var index = Store(root).OpenIndex();
+        Assert.Equal(1, index.Counts(id).Downloaded);
+        Assert.Equal(size, index.Counts(id).Bytes);
+        Assert.Equal(MailCopyState.Paused, app.Services.GetRequiredService<MailEngine>().Status(id)!.State);
+    }
+
+    [Fact]
+    public async Task Copying_stops_short_of_filling_the_drive_and_carries_on_when_theres_room()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Waiting for room", Monday, body: "periwinkle"));
+        // The drive is all but full, as the host's allotment sees it.
+        long free = 100;
+        await using var app = CreateApp(Options(space: _ => new StorageReport(Interlocked.Read(ref free), 1L << 40)));
+        var (client, id, root) = await ConnectAsync(app);
+
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var status = engine.Status(id)!;
+        Assert.Equal(MailCopyState.Paused, status.State);
+        Assert.Contains("There isn't room on your Uncloud drive", status.Problem);
+        Assert.Null(status.PausedUntil);
+        Assert.Empty(BodyFetches());
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal((1, 0), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+
+        Interlocked.Exchange(ref free, 10L << 30);
+        var passes = status.Passes;
+        engine.Poke(id);
+        await PassesAsync(app, id, passes + 1);
+
+        Assert.Equal(MailCopyState.Current, engine.Status(id)!.State);
+        Assert.Null(engine.Status(id)!.Problem);
+        using (var index = Store(root).OpenIndex())
+            Assert.Single(index.Search("periwinkle"));
+        Assert.Equal("current", (await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single()
+            .GetProperty("copy").GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task A_server_that_stalls_partway_is_given_up_on_and_tried_again()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Stuck", Monday, body: "quicksand"));
+        _server.StallBodies = true;
+        await using var app = CreateApp(Options(lookLimit: TimeSpan.FromSeconds(1)));
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        var engine = app.Services.GetRequiredService<MailEngine>();
+
+        await Until(() => engine.Status(id) is { Failures: > 0 } status && status.Problem?.Contains("didn't answer in time") == true,
+            () => $"The stalled look wasn't given up on: {engine.Status(id)?.State} {engine.Status(id)?.Problem}");
+
+        _server.StallBodies = false;
+        await Until(() =>
+        {
+            using var index = Store(root).OpenIndex();
+            return index.Search("quicksand").Count == 1;
+        }, () => "The look tried again didn't copy the message.");
+    }
+
+    [Fact]
+    public async Task A_thrown_away_index_is_rebuilt_without_downloading_anything_twice()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("One", Monday));
+        _server.Deliver("INBOX", TestMailServer.Message("Two", Monday.AddHours(1), body: "marmalade"));
+        string id, root;
+        await using (var app = CreateApp())
+            (_, id, root) = await ConnectAsync(app);
+        var served = _server.BodyBytesServed;
+
+        foreach (var file in Directory.GetFiles(Path.Combine(root, MailStore.DirectoryName), MailStore.IndexName + "*"))
+            File.Delete(file);
+
+        // A host starting up copies every connected account, from where its copy has got.
+        await using (var app = CreateApp())
+        {
+            _ = app.Server;
+            await PassesAsync(app, id, 1);
+        }
+        Assert.Equal(served, _server.BodyBytesServed);
+        using var index = Store(root).OpenIndex();
+        Assert.Equal((2, 2), (index.Counts(id).Messages, index.Counts(id).Downloaded));
+        Assert.Single(index.Search("marmalade"));
+    }
+
+    [Fact]
+    public async Task A_kept_copy_is_searchable_again_after_its_index_is_lost()
+    {
+        // As after the host is put back from a backup, which leaves the index out: the account was disconnected and
+        // its copy kept, so there's no server to read details from again, only the files.
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Holiday plans", Monday, body: "lighthouse"), gmailId: 0xabc);
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Receipt", Monday.AddHours(1), body: "umbrella"), gmailId: 0xabd);
+        string id, root;
+        await using (var app = CreateApp())
+        {
+            HttpClient client;
+            (client, id, root) = await ConnectAsync(app);
+            (await client.DeleteAsync($"/api/mail/accounts/{id}")).EnsureSuccessStatusCode();
+        }
+        foreach (var file in Directory.GetFiles(Path.Combine(root, MailStore.DirectoryName), MailStore.IndexName + "*"))
+            File.Delete(file);
+
+        await using (var app = CreateApp())
+        {
+            _ = app.Server;
+            await Until(() =>
+            {
+                using var index = Store(root).OpenIndex();
+                return index.Counts(id).Messages == 2;
+            }, () => "The kept copy wasn't put back in the index.");
+        }
+
+        using var rebuilt = Store(root).OpenIndex();
+        Assert.Equal(2, rebuilt.Counts(id).Downloaded);
+        Assert.Single(rebuilt.Search("lighthouse"));
+        Assert.Single(rebuilt.Search("Receipt umbrella"));
+        Assert.Equal(["gabc", "gabd"], rebuilt.Files(id).Order().ToArray());
+    }
+
+    [Fact]
+    public async Task Disconnecting_keeps_the_copy_unless_asked_to_delete_it()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Keep me", Monday));
+        await using var app = CreateApp();
+        var (client, first, root) = await ConnectAsync(app);
+
+        (await client.DeleteAsync($"/api/mail/accounts/{first}")).EnsureSuccessStatusCode();
+        Assert.Single(Directory.GetFiles(Store(root).MessagesOf(first), "*.eml"));
+        Assert.Null(app.Services.GetRequiredService<MailEngine>().Status(first));
+
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
+        var second = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        await PassesAsync(app, second, 1);
+        (await client.DeleteAsync($"/api/mail/accounts/{second}?keep=false")).EnsureSuccessStatusCode();
+
+        Assert.False(Directory.Exists(Path.Combine(root, MailStore.DirectoryName, second)));
+        Assert.True(Directory.Exists(Path.Combine(root, MailStore.DirectoryName, first)));
+        using var index = Store(root).OpenIndex();
+        Assert.Equal(0, index.Counts(second).Messages);
+        Assert.Equal(1, index.Counts(first).Messages);
+    }
+
+    [Fact]
+    public async Task Turning_a_person_off_stops_their_mail_and_turning_them_on_starts_it()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Hello", Monday));
+        await using var app = CreateApp();
+        var admin = await app.SignUpAsync("ada");
+        await TestHost.SetHostRootAsync(admin, _host);
+        var bo = await app.AddUserAsync(admin, "bo");
+        var response = await bo.PostAsJsonAsync("/api/mail/accounts", Connection());
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        await PassesAsync(app, id, 1);
+        var boId = (await bo.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("user").GetProperty("id").GetString();
+        var engine = app.Services.GetRequiredService<MailEngine>();
+
+        (await admin.PatchAsJsonAsync($"/api/users/{boId}", new { disabled = true })).EnsureSuccessStatusCode();
+        Assert.Null(engine.Status(id));
+
+        (await admin.PatchAsJsonAsync($"/api/users/{boId}", new { disabled = false })).EnsureSuccessStatusCode();
+        await PassesAsync(app, id, 1);
+
+        // Their copy is in their folder, not the administrator's.
+        Assert.False(Directory.Exists(Path.Combine(await TestHost.UserRootAsync(admin), MailStore.DirectoryName, id)));
+    }
+
+    [Fact]
+    public async Task A_folder_already_syncing_keeps_the_copy_out()
+    {
+        await using var app = CreateApp();
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var ignore = Path.Combine(root, SyncService.IgnoreFile);
+        await File.WriteAllTextAsync(ignore, ".homebase\n(?d).DS_Store\n");
+
+        app.Services.GetRequiredService<MailEngine>().StartAll();
+
+        var lines = await File.ReadAllLinesAsync(ignore);
+        Assert.Contains(".mail", lines);
+        Assert.Contains(".homebase", lines);
+    }
+}

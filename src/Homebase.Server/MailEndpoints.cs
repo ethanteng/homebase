@@ -21,35 +21,57 @@ internal static class MailEndpoints
             hint = provider.SignInHint,
         })));
 
-        app.MapGet("/api/mail/accounts", (CurrentUser user, MailAccountStore accounts) =>
-            Results.Ok(accounts.For(user.Id).Select(Describe)));
+        // The person's accounts, each with how far its copy has got.
+        app.MapGet("/api/mail/accounts", (CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
+            Results.Ok(accounts.For(user.Id).Select(account => Describe(account, engine))));
 
-        // Signs in to both servers before anything is kept, and says what went wrong in words if it can't.
-        app.MapPost("/api/mail/accounts", async (ConnectMail request, CurrentUser user, MailConnector connector,
+        // Signs in to both servers before anything is kept, and says what went wrong in words if it can't. Copying
+        // starts at once.
+        app.MapPost("/api/mail/accounts", async (ConnectMail request, CurrentUser user, MailConnector connector, MailEngine engine,
             CancellationToken cancellationToken) =>
         {
             var (account, check) = await connector.ConnectAsync(user.Id, request.ToConnection(), cancellationToken);
-            return Results.Ok(new { account = Describe(account), gmail = check.IsGmail, folders = check.Folders });
+            engine.Start(account);
+            return Results.Ok(new { account = Describe(account, engine), gmail = check.IsGmail, folders = check.Folders });
         });
 
-        app.MapDelete("/api/mail/accounts/{id}", (string id, CurrentUser user, MailAccountStore accounts) =>
+        // Disconnecting stops the account and forgets its password. Its copy stays unless keep=false says to delete it.
+        app.MapDelete("/api/mail/accounts/{id}", async (string id, bool? keep, CurrentUser user, MailAccountStore accounts,
+            MailEngine engine) =>
         {
-            if (accounts.Find(user.Id, id) is null || !accounts.Remove(user.Id, id))
-                throw new LibraryException("There’s no such mail account.", "not_found");
-            return Results.Ok(new { disconnected = true });
+            if (accounts.Find(user.Id, id) is null) throw new LibraryException("There’s no such mail account.", "not_found");
+            await engine.StopAsync(id);
+            accounts.Remove(user.Id, id);
+            var deleted = keep == false;
+            if (deleted) engine.StoreFor(user.Id).Delete(id);
+            return Results.Ok(new { disconnected = true, copyDeleted = deleted });
         });
     }
 
-    private static object Describe(MailAccount account) => new
+    private static object Describe(MailAccount account, MailEngine engine)
     {
-        account.Id,
-        account.Address,
-        provider = account.ProviderId,
-        providerName = account.ProviderName,
-        imap = Describe(account.Imap),
-        smtp = Describe(account.Smtp),
-        account.AddedAt,
-    };
+        var progress = engine.Progress(account);
+        return new
+        {
+            account.Id,
+            account.Address,
+            provider = account.ProviderId,
+            providerName = account.ProviderName,
+            imap = Describe(account.Imap),
+            smtp = Describe(account.Smtp),
+            account.AddedAt,
+            copy = new
+            {
+                state = progress.State.ToString().ToLowerInvariant(),
+                progress.Messages,
+                progress.Downloaded,
+                progress.Bytes,
+                progress.Problem,
+                progress.PausedUntil,
+                progress.CheckedAt,
+            },
+        };
+    }
 
     private static object? Describe(MailServer? server) => server is null
         ? null

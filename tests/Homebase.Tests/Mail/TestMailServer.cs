@@ -61,14 +61,21 @@ public sealed class TestMailServer : IAsyncDisposable
     public bool AdvertiseSpecialUse { get; set; } = true;
     public bool CondStore { get; set; } = true;
     public bool Idle { get; set; } = true;
+    /// <summary>Answers FETCH without RFC822.SIZE, as a server that doesn't say how big its messages are.</summary>
+    public bool OmitSizes { get; set; }
     /// <summary>Advertises NAMESPACE and answers that there's no personal namespace, as some servers do.</summary>
     public bool NoPersonalNamespace { get; set; }
+    /// <summary>Never answers a request for whole messages, as a server that has stalled.</summary>
+    public bool StallBodies { get; set; }
     /// <summary>When set, LOGIN is answered NO with this, whatever the password: how providers refuse for a reason.</summary>
     public string? ImapRefusal { get; set; }
     /// <summary>When set, AUTH is answered 535 with this, whatever the password.</summary>
     public string? SmtpRefusal { get; set; }
     /// <summary>Once this many bytes of messages have been served, fetching more is answered as Gmail does.</summary>
     public long? BodyAllowance { get; set; }
+
+    /// <summary>UIDs whose bodies are left out of any answer, as for a message expunged since its details were read.</summary>
+    public ConcurrentDictionary<uint, bool> WithheldBodies { get; } = new();
 
     public int ImapSignIns { get; private set; }
     public int SmtpSignIns { get; private set; }
@@ -95,6 +102,12 @@ public sealed class TestMailServer : IAsyncDisposable
     public IReadOnlyList<uint> Uids(string folder)
     {
         lock (_lock) return Find(folder).Messages.Select(message => message.Uid).ToArray();
+    }
+
+    /// <summary>A message exactly as the server holds it, which is what a copy should hold too.</summary>
+    public byte[] Raw(string folder, uint uid)
+    {
+        lock (_lock) return Find(folder).Messages.Single(message => message.Uid == uid).Raw;
     }
 
     /// <summary>Puts a message in a folder, as if it had arrived, and tells whoever is watching.</summary>
@@ -410,7 +423,7 @@ public sealed class TestMailServer : IAsyncDisposable
                         command = sub.ToUpperInvariant();
                         arguments.RemoveAt(0);
                     }
-                    server.Commands.Enqueue((uid ? "UID " : "") + (command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..]));
+                    server.Commands.Enqueue(command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..]);
                     if (!await HandleAsync(tag, command, uid, arguments, stop)) return;
                 }
             }
@@ -672,6 +685,7 @@ public sealed class TestMailServer : IAsyncDisposable
             if (uid && !items.Contains("UID")) items.Insert(0, "UID");
             if (changedSince is not null && !items.Contains("MODSEQ")) items.Add("MODSEQ");
             var wantsBody = items.Any(item => item.StartsWith("BODY[", StringComparison.Ordinal) || item.StartsWith("BODY.PEEK[", StringComparison.Ordinal) || item == "RFC822");
+            if (wantsBody && server.StallBodies) await Task.Delay(Timeout.Infinite, stop);
 
             var reply = new MemoryStream();
             lock (server._lock)
@@ -682,7 +696,8 @@ public sealed class TestMailServer : IAsyncDisposable
                 var largest = uid ? (present.Count == 0 ? 0 : present.Max(entry => entry.Uid)) : (uint)_view.Count;
                 var range = Sequence.Parse(set, largest);
                 var chosen = present.Where(entry => range.Contains(uid ? entry.Uid : (uint)entry.Seq))
-                    .Where(entry => changedSince is null || entry.Message!.ModSeq > changedSince).ToList();
+                    .Where(entry => changedSince is null || entry.Message!.ModSeq > changedSince)
+                    .Where(entry => !wantsBody || !server.WithheldBodies.ContainsKey(entry.Uid)).ToList();
 
                 if (wantsBody && server.BodyAllowance is { } allowance
                     && server.BodyBytesServed + chosen.Sum(entry => (long)entry.Message!.Raw.Length) > allowance)
@@ -730,7 +745,7 @@ public sealed class TestMailServer : IAsyncDisposable
                 case "INTERNALDATE":
                     return Text($"INTERNALDATE \"{message.Received.ToString("dd-MMM-yyyy HH:mm:ss", CultureInfo.InvariantCulture)} " +
                                 $"{(message.Received.Offset < TimeSpan.Zero ? "-" : "+")}{message.Received.Offset:hhmm}\"");
-                case "RFC822.SIZE":
+                case "RFC822.SIZE" when !server.OmitSizes:
                     return Text($"RFC822.SIZE {message.Raw.Length}");
                 case "ENVELOPE":
                     return Text($"ENVELOPE {Envelope.Of(message.Raw)}");

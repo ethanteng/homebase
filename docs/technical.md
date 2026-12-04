@@ -1332,7 +1332,8 @@ exists. Folders synced by the older administrator-only version are given to the 
 folder they are in the next time Uncloud starts.
 
 Uncloud's index is kept out: before Syncthing first sees a folder, Uncloud writes a `.stignore`
-there that excludes `.homebase` (and `.DS_Store`), adding to any rules already in it. One synced
+there that excludes `.homebase`, `.mail` (the mail copy and its live index) and `.DS_Store`, adding
+to any rules already in it. One synced
 folder can't sit inside or around another. Moving the host's folder moves where every synced folder
 points; if the new one doesn't hold the files, Syncthing stops that folder with an error rather than
 treating the empty folder as everything having been deleted.

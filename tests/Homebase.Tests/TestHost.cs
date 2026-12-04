@@ -29,6 +29,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly IImageConverter _images;
     private readonly IPAddress _caller;
     private readonly Homebase.Server.IVault? _vault;
+    private readonly Homebase.Core.Mail.MailOptions? _mail;
 
     static TestHost() =>
         // A real host hashes once a month; this suite signs in hundreds of times a run.
@@ -39,6 +40,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     /// reaching Uncloud from another machine.
     /// </param>
     /// <param name="backupService">Answers in place of Uncloud Backup's service, at https://backup.test/.</param>
+    /// <param name="mail">The mail engine's options, in place of those read from configuration.</param>
     /// <param name="images">
     /// What makes JPEGs of photos browsers can't draw. None unless a test brings one, so the suite
     /// answers the same on a Mac, which has sips, as on Linux, which doesn't.
@@ -51,7 +53,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
         IPAddress? caller = null,
         HttpMessageHandler? backupService = null,
         IImageConverter? images = null,
-        Homebase.Server.IVault? vault = null)
+        Homebase.Server.IVault? vault = null,
+        Homebase.Core.Mail.MailOptions? mail = null)
     {
         _images = images ?? new NoImageConverter();
         _caller = caller ?? IPAddress.Loopback;
@@ -71,6 +74,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
         _syncthing = syncthing;
         _backupService = backupService;
         _vault = vault;
+        _mail = mail;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -92,6 +96,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
         // A password vault for People and the Passwords page to use, standing in for Vaultwarden.
         if (_vault is not null)
             builder.ConfigureTestServices(services => services.AddSingleton(_vault));
+        // How the mail engine behaves: which test server's certificate it trusts, and minutes made into moments.
+        if (_mail is not null)
+            builder.ConfigureTestServices(services => services.AddSingleton(_mail));
     }
 
     private sealed class NoImageConverter : IImageConverter

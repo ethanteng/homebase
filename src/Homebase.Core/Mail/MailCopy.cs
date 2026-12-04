@@ -1,0 +1,539 @@
+using MailKit;
+using MailKit.Net.Imap;
+using MailKit.Search;
+using MailKit.Security;
+using Microsoft.Extensions.Logging;
+
+namespace Homebase.Core.Mail;
+
+/// <summary>Where one account's copy has got to.</summary>
+public enum MailCopyState
+{
+    Starting,
+    /// <summary>Reading every followed folder's details: who, when, subject, flags, size.</summary>
+    Reading,
+    /// <summary>Downloading messages whole, newest first.</summary>
+    Downloading,
+    /// <summary>Caught up: everything known is copied, and it's waiting for more.</summary>
+    Current,
+    /// <summary>
+    /// Read through, but copying messages has stopped for now, said in <see cref="MailCopyStatus.Problem"/>: Gmail's
+    /// daily allowance is used up, or there isn't room on the drive. New mail's details are still read.
+    /// </summary>
+    Paused,
+    /// <summary>Something went wrong, said in <see cref="MailCopyStatus.Problem"/>; it will try again.</summary>
+    Failed,
+    Stopped,
+}
+
+/// <summary>What one account's copy is doing, for the person whose it is to see.</summary>
+public sealed class MailCopyStatus
+{
+    private volatile string? _problem;
+    private int _passes;
+    private int _failures;
+
+    public MailCopyState State { get; internal set; } = MailCopyState.Starting;
+    public string? Problem
+    {
+        get => _problem;
+        internal set => _problem = value;
+    }
+    /// <summary>When copying messages may carry on, if Gmail's daily allowance has stopped it.</summary>
+    public DateTimeOffset? PausedUntil { get; internal set; }
+    public DateTimeOffset? CheckedAt { get; internal set; }
+    /// <summary>How many times the account has been read through and found current.</summary>
+    public int Passes => Volatile.Read(ref _passes);
+    /// <summary>How many times a look went wrong and had to be started again.</summary>
+    public int Failures => Volatile.Read(ref _failures);
+
+    internal void Failed(string problem)
+    {
+        State = MailCopyState.Failed;
+        Problem = problem;
+        Interlocked.Increment(ref _failures);
+    }
+
+    internal void Passed(DateTimeOffset at, bool paused)
+    {
+        CheckedAt = at;
+        State = paused ? MailCopyState.Paused : MailCopyState.Current;
+        Interlocked.Increment(ref _passes);
+    }
+}
+
+/// <summary>
+/// Copies one mail account, and keeps the copy current. One connection does all of it, in turn, so everything this
+/// account writes to the index is written in order: first every followed folder's details, which are small, so lists
+/// and searching by sender work within minutes; then the messages themselves, newest first, several to a request.
+///
+/// For Gmail (it offers X-GM-EXT-1), All Mail and Spam are followed, each message once, with its labels from Gmail's
+/// own label data. For everybody else, every folder, each holding its own messages, with what each is for read from
+/// the marks in the folder list or else its name. Trash isn't copied.
+/// </summary>
+internal sealed class MailCopy : IAsyncDisposable
+{
+    private readonly MailAccount _account;
+    private readonly MailAccountStore _accounts;
+    private readonly Func<MailStore> _store;
+    private readonly MailOptions _options;
+    /// <summary>How much room is left where the copy is kept: the host's allotment, as uploads and imports ask.</summary>
+    private readonly Func<string, StorageReport?> _space;
+    private readonly ILogger _logger;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly List<string> _alerts = [];
+    private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private ImapClient? _imap;
+    private Task? _running;
+    /// <summary>Why this look stopped copying messages, if it did: Gmail's allowance, or no room on the drive.</summary>
+    private string? _note;
+    private bool _rebuilt;
+
+    public MailCopy(MailAccount account, MailAccountStore accounts, Func<MailStore> store, MailOptions options, ILogger logger,
+        Func<string, StorageReport?>? space = null)
+    {
+        _space = space ?? Storage.For;
+        _account = account;
+        _accounts = accounts;
+        _store = store;
+        _options = options;
+        _logger = logger;
+    }
+
+    public MailCopyStatus Status { get; } = new();
+
+    private DateTimeOffset Now => _options.Clock.GetUtcNow();
+    private MailProvider Provider => MailProviders.Find(_account.ProviderId) ?? MailProviders.Find(MailProviders.Custom)!;
+
+    public void Start() => _running ??= Task.Run(() => RunAsync(_stop.Token));
+
+    /// <summary>Asks the copy to look now rather than at its next turn.</summary>
+    public void Poke() => _poked.TrySetResult();
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_stop.IsCancellationRequested) await _stop.CancelAsync();
+        if (_running is not null)
+        {
+            try { await _running; }
+            catch (OperationCanceledException) { /* Stopped, as asked. */ }
+        }
+        Status.State = MailCopyState.Stopped;
+        _stop.Dispose();
+    }
+
+    private async Task RunAsync(CancellationToken stop)
+    {
+        var retry = _options.RetryAfter;
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                _note = null;
+                bool more;
+                // However a server stalls, partway through a request or between them, a look ends in the end, and is
+                // tried again as anything else that went wrong is.
+                using (var look = CancellationTokenSource.CreateLinkedTokenSource(stop))
+                {
+                    look.CancelAfter(_options.LookLimit);
+                    try { more = await PassAsync(look.Token); }
+                    catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+                    {
+                        throw new TimeoutException($"{_account.Imap.Host} didn't answer in time.");
+                    }
+                }
+                // What the look had to say: why copying is paused, if it is. Anything that was wrong before has passed.
+                Status.Problem = _note;
+                Status.Passed(Now, paused: _note is not null);
+                retry = _options.RetryAfter;
+                if (more)
+                {
+                    // The look already spent its interval downloading, or was asked to look now. Read details
+                    // again and carry on, rather than waiting the interval out while the past is still to copy.
+                    if (_poked.Task.IsCompleted)
+                        _poked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+                else
+                    await WaitAsync(_options.AskEvery, stop);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception error)
+            {
+                Status.Failed(Words(error));
+                _logger.LogWarning(error, "Couldn't copy mail account {Account}", _account.Id);
+                await DisconnectAsync();
+                try { await Task.Delay(retry, stop); }
+                catch (OperationCanceledException) { break; }
+                retry = TimeSpan.FromTicks(Math.Min(retry.Ticks * 2, TimeSpan.FromMinutes(30).Ticks));
+            }
+        }
+        await DisconnectAsync();
+    }
+
+    /// <summary>Waits until it's time to look again, or something says to look now.</summary>
+    private async Task WaitAsync(TimeSpan longest, CancellationToken stop)
+    {
+        var poked = _poked.Task;
+        if (!poked.IsCompleted)
+        {
+            // The timer is put away when a poke comes first, rather than left running for each one.
+            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            await Task.WhenAny(poked, Task.Delay(longest, waiting.Token));
+            await waiting.CancelAsync();
+        }
+        stop.ThrowIfCancellationRequested();
+        if (poked.IsCompleted) _poked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>
+    /// One look through the account: what's new in each followed folder, then bodies still to download.
+    /// True when bodies are still waiting and the look stopped so details can be read again.
+    /// </summary>
+    private async Task<bool> PassAsync(CancellationToken stop)
+    {
+        var store = _store();
+        // Before the first look: whatever is kept here and the index doesn't know of is put back from its file, so
+        // it's matched to the server rather than downloaded again.
+        if (!_rebuilt)
+        {
+            await store.RebuildAsync(_account.Id, stop);
+            _rebuilt = true;
+        }
+        var imap = await ConnectedAsync(stop);
+        var gmail = imap.Capabilities.Contains("X-GM-EXT-1");
+        using var index = store.OpenIndex();
+
+        var folders = await FoldersAsync(imap, gmail, stop);
+        index.SetFolders(_account.Id, folders.Select(folder => (folder.Folder.FullName, folder.Role)).ToList());
+
+        Status.State = MailCopyState.Reading;
+        foreach (var followed in folders.Where(folder => folder.Copied))
+            await ReadAsync(index, imap, followed.Folder, gmail, stop);
+
+        Status.State = MailCopyState.Downloading;
+        return await DownloadAsync(store, index, imap, folders.Where(folder => folder.Copied).Select(folder => folder.Folder).ToList(),
+            gmail, stop);
+    }
+
+    private async Task<ImapClient> ConnectedAsync(CancellationToken stop)
+    {
+        if (_imap is { IsConnected: true, IsAuthenticated: true }) return _imap;
+        await DisconnectAsync();
+        var password = _accounts.Password(_account)
+            ?? throw new LibraryException(
+                "Uncloud can no longer read the password it kept for this account. Disconnect it and connect it again.", "host_key");
+        var imap = new ImapClient();
+        try
+        {
+            imap.Alert += (_, e) =>
+            {
+                lock (_alerts) _alerts.Add(e.Message);
+            };
+            await MailSignIn.ConnectAsync(imap, _account.Imap, _options, stop);
+            await imap.AuthenticateAsync(_account.Username, password, stop);
+        }
+        catch
+        {
+            imap.Dispose();
+            throw;
+        }
+        _imap = imap;
+        return imap;
+    }
+
+    private async Task DisconnectAsync()
+    {
+        if (_imap is null) return;
+        var imap = _imap;
+        _imap = null;
+        if (imap.IsConnected) await MailSignIn.Quietly(() => imap.DisconnectAsync(quit: true, CancellationToken.None));
+        imap.Dispose();
+    }
+
+    /// <param name="Copied">Whether its messages are copied. Trash is followed but not copied.</param>
+    private sealed record Followed(IMailFolder Folder, string? Role, bool Copied);
+
+    private async Task<List<Followed>> FoldersAsync(ImapClient imap, bool gmail, CancellationToken stop)
+    {
+        var listed = await imap.GetFoldersAsync(MailSignIn.Personal(imap, _account.Imap), StatusItems.None, subscribedOnly: false, stop);
+        var selectable = listed
+            .Where(folder => !folder.Attributes.HasFlag(FolderAttributes.NoSelect) && !folder.Attributes.HasFlag(FolderAttributes.NonExistent))
+            .ToList();
+        if (!selectable.Any(folder => folder.FullName.Equals("INBOX", StringComparison.OrdinalIgnoreCase))) selectable.Insert(0, imap.Inbox);
+
+        if (gmail && selectable.FirstOrDefault(folder => folder.Attributes.HasFlag(FolderAttributes.All)) is { } allMail)
+        {
+            // Labels are folders in IMAP, so one message appears in several. All Mail holds each once, except Spam and
+            // Trash, which are folders of their own. Leaving All Mail is how a message is deleted, so Trash isn't read.
+            var followed = new List<Followed> { new(allMail, MailRoles.All, true) };
+            if (selectable.FirstOrDefault(folder => folder.Attributes.HasFlag(FolderAttributes.Junk)) is { } spam)
+                followed.Add(new Followed(spam, MailRoles.Junk, true));
+            return followed;
+        }
+
+        return selectable.Select(folder =>
+        {
+            var role = MailRoles.Of(folder);
+            return new Followed(folder, role, role != MailRoles.Trash);
+        }).ToList();
+    }
+
+    private static FetchRequest DetailsRequest(ImapClient imap, bool gmail)
+    {
+        var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.InternalDate |
+                    MessageSummaryItems.Size | MessageSummaryItems.Flags;
+        if (gmail) items |= MessageSummaryItems.GMailMessageId | MessageSummaryItems.GMailThreadId | MessageSummaryItems.GMailLabels;
+        if (imap.Capabilities.Contains(ImapCapability.CondStore)) items |= MessageSummaryItems.ModSeq;
+        return new FetchRequest(items);
+    }
+
+    /// <summary>Reads the details of every message in the folder the copy doesn't know yet, by UID.</summary>
+    private async Task ReadAsync(MailIndex index, ImapClient imap, IMailFolder folder, bool gmail, CancellationToken stop)
+    {
+        await folder.OpenAsync(FolderAccess.ReadOnly, stop);
+        var stored = index.Folder(_account.Id, folder.FullName)!;
+        var validity = folder.UidValidity;
+        var last = stored.LastUid;
+        if (stored.UidValidity != 0 && stored.UidValidity != validity)
+        {
+            // The server numbered this folder afresh: the UIDs known for it mean nothing now, so it's read again.
+            index.ForgetPlaces(_account.Id, folder.FullName);
+            last = 0;
+        }
+
+        var request = DetailsRequest(imap, gmail);
+        if (folder.Count > 0)
+        {
+            if (last == 0)
+            {
+                // The first read of a folder, newest first, a chunk at a time. Resumable: what's already known is skipped.
+                var all = await folder.SearchAsync(SearchQuery.All, stop);
+                var known = index.Uids(_account.Id, folder.FullName);
+                var missing = all.Where(uid => !known.Contains(uid.Id)).OrderByDescending(uid => uid.Id).ToList();
+                foreach (var chunk in missing.Chunk(_options.DetailsChunk))
+                    Record(index, folder, validity, await folder.FetchAsync(chunk, request, stop));
+                last = all.Count == 0 ? 0 : all.Max(uid => uid.Id);
+            }
+            else
+            {
+                // "n:*" always answers with the newest message, even one already known, so only UIDs above the last count.
+                var summaries = await folder.FetchAsync(new UniqueIdRange(new UniqueId(validity, last + 1), UniqueId.MaxValue), request, stop);
+                var fresh = summaries.Where(summary => summary.UniqueId.Id > last).ToList();
+                Record(index, folder, validity, fresh);
+                if (fresh.Count > 0) last = fresh.Max(summary => summary.UniqueId.Id);
+            }
+        }
+        index.SetFolderState(_account.Id, folder.FullName, validity, last, folder.HighestModSeq);
+    }
+
+    private void Record(MailIndex index, IMailFolder folder, uint validity, IEnumerable<IMessageSummary> summaries)
+    {
+        using var transaction = index.Begin();
+        foreach (var summary in summaries) index.Record(_account.Id, folder.FullName, validity, Details(summary));
+        transaction.Commit();
+    }
+
+    private MessageDetails Details(IMessageSummary summary)
+    {
+        var envelope = summary.Envelope;
+        return new MessageDetails(
+            summary.UniqueId.Id,
+            envelope?.MessageId,
+            envelope?.InReplyTo,
+            summary.GMailMessageId,
+            summary.GMailThreadId,
+            envelope?.Subject,
+            Join(envelope?.From),
+            Join(envelope?.To, envelope?.Cc),
+            envelope?.Date,
+            summary.InternalDate ?? envelope?.Date ?? Now,
+            (long)(summary.Size ?? 0),
+            summary.Flags ?? MessageFlags.None,
+            summary.Keywords is { Count: > 0 } keywords ? string.Join(' ', keywords) : null,
+            summary.GMailLabels?.ToList());
+    }
+
+    private static string? Join(params MimeKit.InternetAddressList?[] lists)
+    {
+        var joined = string.Join(", ", lists.OfType<MimeKit.InternetAddressList>().SelectMany(list => list).Select(address => address.ToString()));
+        return joined.Length > 0 ? joined : null;
+    }
+
+    /// <summary>
+    /// Downloads messages whole, newest first, several to a request, keeping within Gmail's daily allowance.
+    /// True when it stopped with bodies still waiting, so the next look can start at once.
+    /// </summary>
+    private async Task<bool> DownloadAsync(MailStore store, MailIndex index, ImapClient imap, IReadOnlyList<IMailFolder> folders,
+        bool gmail, CancellationToken stop)
+    {
+        var started = Now;
+        var names = folders.Select(folder => folder.FullName).ToList();
+        // Asked for in this look and not given: gone since its details were read, most likely. Passed over until the
+        // next look compares UIDs, so they don't stand in front of everything older.
+        var passedOver = new HashSet<long>();
+        Status.PausedUntil = null;
+        while (!stop.IsCancellationRequested)
+        {
+            var allowance = long.MaxValue;
+            if (gmail)
+            {
+                var (spent, paused) = index.Allowance(_account.Id, Today);
+                if (paused > Now)
+                {
+                    Pause(paused.Value, "Gmail said today's allowance for downloading is used up");
+                    return false;
+                }
+                allowance = _options.GmailAllowance - spent;
+            }
+
+            var waiting = index.Waiting(_account.Id, _options.BatchMessages, names, passedOver);
+            if (waiting.Count == 0) return false;
+
+            // Several to a request, but not more than a batch's bytes, nor past what's left of the day's allowance, nor
+            // past the room left on the drive. A size the server didn't give is taken as the most a batch holds, alone.
+            var free = _space(store.Root)?.FreeBytes;
+            var room = Storage.Room(free) ?? long.MaxValue;
+            var batch = new List<WaitingMessage>();
+            long bytes = 0;
+            var full = false;
+            foreach (var message in waiting)
+            {
+                var size = message.Size > 0 ? message.Size : _options.BatchBytes;
+                if (batch.Count > 0 && (message.Size <= 0 || bytes + size > _options.BatchBytes)) break;
+                if (bytes + size > allowance) break;
+                if (bytes + size > room)
+                {
+                    full = true;
+                    break;
+                }
+                batch.Add(message);
+                bytes += size;
+                if (message.Size <= 0) break;
+            }
+            if (batch.Count == 0)
+            {
+                if (full)
+                    NoRoom(waiting[0].Size > 0 ? waiting[0].Size : _options.BatchBytes, free);
+                else
+                    Pause(Tomorrow, "Uncloud has downloaded as much from this Gmail account today as it keeps to, so your phone and " +
+                                    "other mail apps aren't cut off");
+                return false;
+            }
+
+            foreach (var group in batch.GroupBy(message => message.Folder))
+            {
+                var folder = folders.First(candidate => candidate.FullName == group.Key);
+                var given = await FetchAsync(store, index, folder, group.ToList(), gmail, stop);
+                if (given is null) return false;
+                passedOver.UnionWith(group.Where(message => !given.Contains(message.Id)).Select(message => message.Id));
+            }
+
+            // New mail's details come before more of the past: after a while, or when told to look, the pass ends
+            // while bodies remain, so the next one starts at once instead of waiting the interval out.
+            if ((_poked.Task.IsCompleted || Now - started > _options.AskEvery)
+                && index.Waiting(_account.Id, 1, names, passedOver).Count > 0)
+                return true;
+        }
+        return false;
+    }
+
+    /// <returns>The ids of the messages now whole, or null when Gmail refused for its allowance and copying is paused.</returns>
+    private async Task<HashSet<long>?> FetchAsync(MailStore store, MailIndex index, IMailFolder folder, List<WaitingMessage> messages,
+        bool gmail, CancellationToken stop)
+    {
+        var given = new HashSet<long>();
+        // A message whose file is already here (the index was rebuilt) isn't downloaded again.
+        var wanted = new Dictionary<uint, WaitingMessage>();
+        foreach (var message in messages)
+        {
+            var path = store.FileOf(_account.Id, message.File);
+            if (File.Exists(path))
+            {
+                var (body, attachments) = await MailText.ReadAsync(path, stop);
+                index.Downloaded(message.Id, body, attachments, new FileInfo(path).Length);
+                given.Add(message.Id);
+            }
+            else
+            {
+                wanted[message.Uid] = message;
+            }
+        }
+        if (wanted.Count == 0) return given;
+
+        if (!folder.IsOpen) await folder.OpenAsync(FolderAccess.ReadOnly, stop);
+        // The UIDs were read under the folder's UIDVALIDITY of then. Numbered afresh since, they'd name other messages:
+        // the next look reads the folder again first.
+        if (index.Folder(_account.Id, folder.FullName)?.UidValidity != folder.UidValidity) return given;
+        lock (_alerts) _alerts.Clear();
+        try
+        {
+            await ((ImapFolder)folder).GetStreamsAsync(wanted.Keys.Select(uid => new UniqueId(folder.UidValidity, uid)).ToList(),
+                async (_, _, uid, stream, cancellation) =>
+                {
+                    if (!wanted.TryGetValue(uid.Id, out var message)) return;
+                    var path = store.FileOf(_account.Id, message.File);
+                    var partial = path + ".part";
+                    long length;
+                    await using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        await stream.CopyToAsync(file, cancellation);
+                        await file.FlushAsync(cancellation);
+                        length = file.Length;
+                    }
+                    File.Move(partial, path, overwrite: true);
+                    var (body, attachments) = await MailText.ReadAsync(path, cancellation);
+                    index.Downloaded(message.Id, body, attachments, length);
+                    given.Add(message.Id);
+                    if (gmail) index.Spent(_account.Id, Today, length);
+                }, stop);
+        }
+        catch (Exception error) when (gmail && error is ImapCommandException or ImapProtocolException && OverAllowance(error))
+        {
+            index.Pause(_account.Id, Today, Now.AddDays(1));
+            Pause(Now.AddDays(1), "Gmail said today's allowance for downloading is used up");
+            await DisconnectAsync();
+            return null;
+        }
+        return given;
+    }
+
+    private bool OverAllowance(Exception error)
+    {
+        string said;
+        lock (_alerts) said = string.Join(' ', _alerts.Append(error.Message).Append((error as ImapCommandException)?.ResponseText ?? ""));
+        return said.Contains("bandwidth", StringComparison.OrdinalIgnoreCase)
+               || said.Contains("OVERQUOTA", StringComparison.OrdinalIgnoreCase)
+               || said.Contains("exceeded", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void Pause(DateTimeOffset until, string why)
+    {
+        Status.PausedUntil = until;
+        Status.Problem = _note =
+            $"{why}. Copying messages carries on after {until:yyyy-MM-dd HH:mm} UTC; new mail's details are still read.";
+    }
+
+    /// <summary>Copying stops short of filling the drive, as uploads and imports do, and carries on when there's room.</summary>
+    private void NoRoom(long needed, long? free) =>
+        Status.Problem = _note =
+            $"There isn't room on your Uncloud drive for more of {_account.Address}'s mail: the next is {Storage.Describe(needed)}" +
+            (free is { } bytes ? $" and {Storage.Describe(bytes)} is free" : "") +
+            ". Make some room, and copying carries on by itself; new mail's details are still read.";
+
+    private string Today => Now.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private DateTimeOffset Tomorrow => new(Now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
+
+    private string Words(Exception error)
+    {
+        if (error is LibraryException library) return library.Message;
+        List<string> alerts;
+        lock (_alerts) alerts = [.. _alerts];
+        if (error is AuthenticationException)
+            return $"{_account.Imap.Host} no longer accepts the password Uncloud keeps for {_account.Address}, so copying has " +
+                   $"stopped. {Provider.SignInHint} Then disconnect the account and connect it again.";
+        return MailSignIn.Explain(error, Provider, _account.Imap, "reading", alerts).Message;
+    }
+}
