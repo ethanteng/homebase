@@ -32,6 +32,15 @@ public sealed class MailOptions
     /// <summary>How long after something goes wrong an account is tried again, at first.</summary>
     public TimeSpan RetryAfter { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>How many messages' bodies are asked for in one request, at most.</summary>
+    public int BatchMessages { get; init; } = 25;
+
+    /// <summary>How many bytes of bodies are asked for in one request, at most (one message bigger than this goes alone).</summary>
+    public long BatchBytes { get; init; } = 16L * 1024 * 1024;
+
+    /// <summary>How many messages' details are asked for in one request.</summary>
+    public int DetailsChunk { get; init; } = 500;
+
     /// <summary>How long messages deleted at the provider stay in Uncloud's Trash.</summary>
     public TimeSpan KeepDeleted { get; init; } = TimeSpan.FromDays(30);
 

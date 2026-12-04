@@ -95,6 +95,12 @@ public sealed class TestMailServer : IAsyncDisposable
         lock (_lock) return Find(folder).Messages.Select(message => message.Uid).ToArray();
     }
 
+    /// <summary>A message exactly as the server holds it, which is what a copy should hold too.</summary>
+    public byte[] Raw(string folder, uint uid)
+    {
+        lock (_lock) return Find(folder).Messages.Single(message => message.Uid == uid).Raw;
+    }
+
     /// <summary>Puts a message in a folder, as if it had arrived, and tells whoever is watching.</summary>
     public uint Deliver(string folder, MimeMessage message, IEnumerable<string>? flags = null, DateTimeOffset? received = null,
         ulong? gmailId = null, ulong? gmailThread = null, IEnumerable<string>? labels = null)
@@ -408,7 +414,7 @@ public sealed class TestMailServer : IAsyncDisposable
                         command = sub.ToUpperInvariant();
                         arguments.RemoveAt(0);
                     }
-                    server.Commands.Enqueue((uid ? "UID " : "") + (command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..]));
+                    server.Commands.Enqueue(command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..]);
                     if (!await HandleAsync(tag, command, uid, arguments, stop)) return;
                 }
             }

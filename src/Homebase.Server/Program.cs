@@ -108,6 +108,8 @@ builder.Services.AddSingleton(provider => Homebase.Core.Mail.MailOptions.From(
     provider.GetRequiredService<IConfiguration>()["Homebase:Mail:Certificates"]));
 builder.Services.AddSingleton<Homebase.Core.Mail.MailAccountStore>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailConnector>();
+builder.Services.AddSingleton<Homebase.Core.Mail.MailEngine>();
+builder.Services.AddHostedService<MailHost>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();
 builder.Services.AddSingleton<IImageConverter, SipsImageConverter>();
@@ -1492,7 +1494,7 @@ object Reachability(RemoteAccess access)
 app.MapGet("/api/host", (HostService host, IFolderPicker picker) =>
     Results.Ok(new { rootPath = host.RootPath, canPickFolder = picker.IsSupported }));
 
-app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService host, UsageService usage, ImportPlaces places, SyncService sync, CancellationToken cancellationToken) =>
+app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService host, UsageService usage, ImportPlaces places, SyncService sync, Homebase.Core.Mail.MailEngine mail, CancellationToken cancellationToken) =>
 {
     // Refused here rather than left to break later: a folder somebody on this host reads from
     // cannot also be where everybody's files live, or bringing files in would read across accounts.
@@ -1510,6 +1512,8 @@ app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService
     // if it refuses, the folder has still moved, and the next start tries again.
     try { await sync.ReconcileAsync(cancellationToken); }
     catch (LibraryException error) { app.Logger.LogWarning(error, "Couldn’t point synced folders at the new host folder"); }
+    // Everybody's mail is copied into their folder, wherever that is now.
+    await mail.RestartAllAsync();
     return Results.Ok(new { rootPath = root });
 });
 
@@ -1944,7 +1948,7 @@ void StopReadingFoldersOf(IEnumerable<ImportPlace> theirs, UserWorkspaces worksp
     foreach (var place in theirs) workspaces.CancelImportsFrom(place.Id);
 }
 
-app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, CancellationToken cancellationToken) =>
+app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     if (request.DisplayName is not null) users.SetDisplayName(id, request.DisplayName);
@@ -1965,6 +1969,12 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
             sessions.DeleteAllFor(id);
             workspaces.Forget(id);
             flow.Forget(id);
+            // Their mail stops copying too, and starts again when they're turned on. What's copied stays.
+            await mail.StopForAsync(id);
+        }
+        else
+        {
+            mail.StartFor(id);
         }
         // A disabled account's computers stop syncing too, and start again when it is enabled.
         // The account has changed either way; a Syncthing that refuses is caught up on next start.
@@ -1977,7 +1987,7 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
     return Results.Ok(Describe(users.Find(id)!));
 });
 
-app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, DropboxAppKey appKey, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, CancellationToken cancellationToken) =>
+app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, DropboxAppKey appKey, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     // The last administrator can't be deleted. Said before anything else, so a no doesn't start
@@ -1996,6 +2006,8 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     await sync.ForgetAsync(id, async () =>
     {
         await vaultPeople.LeavingAsync(id, deleteVault: vault == "delete", CancellationToken.None);
+        // Their mail stops copying before their accounts and passwords go with them. Their copy stays in their folder.
+        await mail.StopForAsync(id);
         users.Delete(id);
     }, cancellationToken);
     sessions.DeleteAllFor(id);

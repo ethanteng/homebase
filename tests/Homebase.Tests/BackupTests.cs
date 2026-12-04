@@ -75,6 +75,13 @@ public sealed class BackupTests : IDisposable
         File.WriteAllText(Path.Combine(alice, ".homebase", "uploads", "upload", "half.bin"), "arriving");
         Directory.CreateDirectory(Path.Combine(alice, ".homebase", ExportSource.UnpackedDirectory, "notion"));
         File.WriteAllText(Path.Combine(alice, ".homebase", ExportSource.UnpackedDirectory, "notion", "part.zip"), "unpacked");
+        // Her mail is kept, as it came; its index is rebuilt from it, and a message still arriving comes again.
+        var mail = Path.Combine(alice, ".mail", "0123456789abcdef0123456789abcdef", "messages");
+        Directory.CreateDirectory(mail);
+        File.WriteAllText(Path.Combine(mail, "g65.eml"), "Subject: dinner");
+        File.WriteAllText(Path.Combine(mail, "g66.eml.part"), "Subject: half");
+        File.WriteAllText(Path.Combine(alice, ".mail", "index.db"), "rebuilt from the messages");
+        File.WriteAllText(Path.Combine(alice, ".mail", "index.db-wal"), "and its journal");
 
         var status = await backups.RunAsync(CancellationToken.None);
 
@@ -96,6 +103,10 @@ public sealed class BackupTests : IDisposable
         Assert.False(File.Exists(Back(Path.Combine(alice, ".homebase", "index.db-wal"))));
         Assert.False(Directory.Exists(Back(Path.Combine(alice, ".homebase", "uploads"))));
         Assert.False(Directory.Exists(Back(Path.Combine(alice, ".homebase", ExportSource.UnpackedDirectory))));
+        Assert.Equal("Subject: dinner", File.ReadAllText(Back(Path.Combine(mail, "g65.eml"))));
+        Assert.False(File.Exists(Back(Path.Combine(mail, "g66.eml.part"))));
+        Assert.False(File.Exists(Back(Path.Combine(alice, ".mail", "index.db"))));
+        Assert.False(File.Exists(Back(Path.Combine(alice, ".mail", "index.db-wal"))));
         // What a new host needs to be this one again.
         var host = Back(Path.Combine(Config, "backup", "host"));
         Assert.Equal(File.ReadAllBytes(Path.Combine(Config, "host.key")), File.ReadAllBytes(Path.Combine(host, "host.key")));

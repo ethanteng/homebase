@@ -1,3 +1,4 @@
+using Homebase.Core.Mail;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Homebase.Core.Accounts;
@@ -299,7 +300,11 @@ public sealed partial class BackupService
             // A zip unpacked from inside an export, made again from the zip the person added.
             "--exclude", $"**/.homebase/{ExportSource.UnpackedDirectory}",
             // What's being restored from a backup into somebody's folder, on its way into place.
-            "--exclude", "**/.homebase/restoring"
+            "--exclude", "**/.homebase/restoring",
+            // The mail index is rebuilt from the messages beside it (docs/mail.md); a message still arriving is
+            // downloaded again.
+            "--exclude", $"**/{MailStore.DirectoryName}/{MailStore.IndexName}", "--exclude", $"**/{MailStore.DirectoryName}/{MailStore.IndexName}-*",
+            "--exclude", $"**/{MailStore.DirectoryName}/*/messages/*.part"
         ];
         var users = Path.Combine(root, UserPaths.UsersDirectory);
         if (Directory.Exists(users)) arguments.Add(users);

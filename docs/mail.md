@@ -10,8 +10,8 @@ It is not a mail server. Uncloud doesn't receive mail for a domain of its own, s
 and work through the tunnel the host already has. [Why not a mail server](#why-not-a-mail-server)
 says why.
 
-This document is the design. The engine is being built (phase 2 below): connecting an account is
-done, in `src/Homebase.Core/Mail`, with `/api/mail/accounts` to try it from. The spike in
+This document is the design. The engine is being built (phase 2 below): connecting an account and
+its first copy are done, in `src/Homebase.Core/Mail`, with `/api/mail/accounts` to try them from. The spike in
 [`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
 Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
 what other checks have to settle.
@@ -202,6 +202,21 @@ never cut off. If Gmail says the allowance is used up anyway, the engine stops f
 the next day and says so. A big mailbox can start from a Google Takeout download instead, matched to
 the copy by Message-ID, as a later choice.
 
+What's built of this: the engine runs inside the server, one copy per connected account of everybody
+whose Uncloud account is turned on, each with one connection that does its work in turn. A folder's
+first read asks for every UID and then their details, newest first, 500 to a request, and picks up
+where it left off; after that, `UID FETCH n:*` asks only for what's above the last UID it knows,
+remembering that `n:*` always answers with the newest message. Bodies come 25 to a request (or 16 MB,
+whichever is less), newest first across every folder, so this week's mail is readable before the past.
+Every 2 minutes, or when told to look, a pass goes back to reading details before downloading more.
+A Gmail account counts what it downloads each day and stops at 1.5 GB until the next day (UTC), and
+if Gmail answers that the allowance is used up it stops for 24 hours; either way, new mail's details
+are still read, and the account says why and until when. Gmail is recognised by its extensions, not
+by its address. Messages are matched across folders by Gmail's own id, or elsewhere by Message-ID,
+so a message in two folders is copied once. Disconnecting stops the copy and keeps it unless asked
+to delete it (`DELETE /api/mail/accounts/{id}?keep=false`); turning a person off stops their copies,
+and turning them on starts them again.
+
 **Staying current.** A connection waits on each followed folder with IDLE (for Gmail, All Mail and
 Spam: two of the fifteen Gmail allows at once), and asks outright every couple of minutes too, so a
 push that comes late or not at all is caught anyway. Flags that changed come from CONDSTORE. What
@@ -256,6 +271,11 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
 - **It counts towards the person's storage**, and is in the nightly backup with the rest of their
   folder. `index.db` is left out, as `.homebase/index.db` is, because it can be rebuilt.
 - **Nothing that unlocks an account is here**: passwords stay sealed in the control database.
+- **A message is named by the copy**, never by a server: `g<Gmail's id in hex>.eml` for Gmail, and
+  elsewhere a short hash of the folder's name with its UIDVALIDITY and the UID it was first seen at.
+  It's written as `.part` and moved into place once whole, and the backup leaves `.part` files out.
+  An index that's thrown away is rebuilt by reading every folder's details again, and a message whose
+  file is already there isn't downloaded twice.
 
 ## Reading a message safely
 
