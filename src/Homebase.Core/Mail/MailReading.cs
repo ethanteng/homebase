@@ -46,11 +46,12 @@ public sealed record MailConversationSummary(
 public sealed record MailConversationPage(long Cursor, IReadOnlyList<MailConversationSummary> Conversations, string? Next);
 
 /// <summary>One message of a conversation, as it's read.</summary>
-/// <param name="Text">Its words: its plain text, or its HTML reduced to text. Null until it's downloaded.</param>
+/// <param name="Text">Its words: its plain text, or its HTML reduced to text. Null until it's downloaded, or if its file can't be read.</param>
 /// <param name="Html">Whether it was written in HTML, which is shown cleaned rather than as this text.</param>
 /// <param name="Pictures">How many pictures from the internet it asks for, which are shown only when asked for.</param>
 /// <param name="Folders">Where it is on the server, by folder name.</param>
 /// <param name="DeletedAt">When it went into Uncloud's Trash, if it's there.</param>
+/// <param name="Downloaded">Whether its file is in the copy, readable or not.</param>
 public sealed record MailMessageView(
     long Id,
     string Account,
@@ -129,6 +130,7 @@ internal sealed record StoredMessage(
     string? Subject,
     string? Sender,
     string? Recipients,
+    string? Cc,
     DateTimeOffset? SentAt,
     long Received,
     MessageFlags Flags,
@@ -249,37 +251,43 @@ internal sealed partial class MailIndex
     public IReadOnlyList<MailConversationSummary> Summaries(IReadOnlyList<(long Conversation, long Latest)> page, bool trash)
     {
         if (page.Count == 0) return [];
-        var rows = new List<(long Id, long Conversation, string Account, string? Subject, string? Sender, MessageFlags Flags)>();
+        var rows = new List<(long Id, long Conversation, string Account, string? Subject, string? Sender, MessageFlags Flags,
+            long Received)>();
         using (var command = Command($"""
-                   SELECT id, conversation, account, subject, sender, flags FROM messages
+                   SELECT id, conversation, account, subject, sender, flags, received FROM messages
                    WHERE conversation IN (SELECT value FROM json_each($ids)) AND deleted_at IS {(trash ? "NOT NULL" : "NULL")}
                    ORDER BY received, id
                    """, ("$ids", JsonSerializer.Serialize(page.Select(entry => entry.Conversation)))))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
                 rows.Add((reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-                    reader.IsDBNull(4) ? null : reader.GetString(4), (MessageFlags)reader.GetInt64(5)));
+                    reader.IsDBNull(4) ? null : reader.GetString(4), (MessageFlags)reader.GetInt64(5), reader.GetInt64(6)));
 
+        // The words shown are those of the message the row is dated by: the newest in the mailbox asked for, which in
+        // the inbox isn't the reply in Sent that came after it.
+        var shown = page.Select(entry => rows.LastOrDefault(row => row.Conversation == entry.Conversation && row.Received == entry.Latest).Id)
+            .Where(id => id != 0).ToList();
         var ids = rows.Select(row => row.Id).ToList();
-        var words = Words(ids);
+        var snippets = Snippets(shown);
+        var attached = WithAttachments(ids);
         var labels = LabelsOf(ids);
         var summaries = new List<MailConversationSummary>();
         foreach (var (conversation, latest) in page)
         {
             var messages = rows.Where(row => row.Conversation == conversation).ToList();
             if (messages.Count == 0) continue;
-            var newest = messages[^1];
+            var dated = messages.LastOrDefault(message => message.Received == latest);
             summaries.Add(new MailConversationSummary(
                 conversation,
                 messages[0].Account,
                 messages.Select(message => message.Subject).FirstOrDefault(subject => !string.IsNullOrWhiteSpace(subject)),
                 messages.Select(message => MailText.People(message.Sender).FirstOrDefault())
                     .OfType<MailPerson>().Select(person => person.Name ?? person.Address).Distinct().ToList(),
-                words.TryGetValue(newest.Id, out var said) ? said.Snippet : null,
+                dated.Id != 0 && snippets.TryGetValue(dated.Id, out var said) ? said : null,
                 messages.Count,
                 messages.Any(message => !message.Flags.HasFlag(MessageFlags.Seen)),
                 messages.Any(message => message.Flags.HasFlag(MessageFlags.Flagged)),
-                messages.Any(message => words.TryGetValue(message.Id, out var found) && found.Attachments),
+                messages.Any(message => attached.Contains(message.Id)),
                 DateTimeOffset.FromUnixTimeMilliseconds(latest),
                 messages.SelectMany(message => labels.TryGetValue(message.Id, out var given) ? given : [])
                     .Where(label => !label.StartsWith('\\')).Distinct().Order(StringComparer.Ordinal).ToList()));
@@ -287,20 +295,32 @@ internal sealed partial class MailIndex
         return summaries;
     }
 
-    /// <summary>The start of each message's words, for a list to show, and whether it has attachments.</summary>
-    private Dictionary<long, (string? Snippet, bool Attachments)> Words(IReadOnlyList<long> ids)
+    /// <summary>The start of each of these messages' words, for a list to show, in one look through the search index.</summary>
+    private Dictionary<long, string> Snippets(IReadOnlyList<long> ids)
     {
-        var found = new Dictionary<long, (string?, bool)>();
-        // One at a time by rowid, which full-text search looks up directly; a list of them it would read through.
-        using var command = Command("SELECT substr(body, 1, 400), attachments != '' FROM search WHERE rowid = $id", ("$id", 0L));
-        foreach (var id in ids)
+        var found = new Dictionary<long, string>();
+        // Full-text search looks each rowid in a list up directly, as it would one alone.
+        using var command = Command("SELECT rowid, substr(body, 1, 400) FROM search WHERE rowid IN (SELECT value FROM json_each($ids))",
+            ("$ids", JsonSerializer.Serialize(ids)));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
         {
-            command.Parameters["$id"].Value = id;
-            using var reader = command.ExecuteReader();
-            if (!reader.Read()) continue;
-            var snippet = reader.IsDBNull(0) ? null : string.Join(' ', reader.GetString(0).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            found[id] = (snippet is { Length: > 0 } ? (snippet.Length > 200 ? snippet[..200] : snippet) : null, !reader.IsDBNull(1) && reader.GetInt64(1) != 0);
+            if (reader.IsDBNull(1)) continue;
+            var snippet = string.Join(' ', reader.GetString(1).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (snippet.Length > 0) found[reader.GetInt64(0)] = snippet.Length > 200 ? snippet[..200] : snippet;
         }
+        return found;
+    }
+
+    /// <summary>Which of these messages have attachments.</summary>
+    private HashSet<long> WithAttachments(IReadOnlyList<long> ids)
+    {
+        using var command = Command("""
+            SELECT rowid FROM search WHERE rowid IN (SELECT value FROM json_each($ids)) AND attachments != ''
+            """, ("$ids", JsonSerializer.Serialize(ids)));
+        using var reader = command.ExecuteReader();
+        var found = new HashSet<long>();
+        while (reader.Read()) found.Add(reader.GetInt64(0));
         return found;
     }
 
@@ -327,15 +347,15 @@ internal sealed partial class MailIndex
     }
 
     private const string MessageColumns = """
-        SELECT id, account, message_id, file, subject, sender, recipients, sent_at, received, flags, deleted_at, downloaded
+        SELECT id, account, message_id, file, subject, sender, recipients, cc, sent_at, received, flags, deleted_at, downloaded
         FROM messages
         """;
 
     private static StoredMessage Stored(Microsoft.Data.Sqlite.SqliteDataReader reader) =>
         new(reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
             reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
-            reader.IsDBNull(6) ? null : reader.GetString(6), Time(reader, 7), reader.GetInt64(8), (MessageFlags)reader.GetInt64(9),
-            Time(reader, 10), reader.GetInt64(11) == 1);
+            reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), Time(reader, 8),
+            reader.GetInt64(9), (MessageFlags)reader.GetInt64(10), Time(reader, 11), reader.GetInt64(12) == 1);
 
     /// <summary>Every message of a conversation, oldest first, with its labels and the folders it's in.</summary>
     public IReadOnlyList<(StoredMessage Message, IReadOnlyList<string> Labels, IReadOnlyList<string> Folders)> Conversation(long id)
@@ -572,10 +592,18 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
         foreach (var (message, labels, folders) in stored)
         {
             MailView? view = null;
+            var kept = false;
             if (message.Downloaded)
             {
                 var path = store.FileOf(message.Account, message.File);
-                if (File.Exists(path)) view = await MailText.ViewAsync(path, cancellationToken);
+                kept = File.Exists(path);
+                // A file that can't be read (MimeKit can't make sense of it, or it can't be opened just now) leaves its
+                // message with what the index knows, rather than failing the whole conversation.
+                try
+                {
+                    if (kept) view = await MailText.ViewAsync(path, cancellationToken);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             }
             messages.Add(new MailMessageView(
                 message.Id,
@@ -583,7 +611,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
                 message.MessageId,
                 view?.From is { Count: > 0 } from ? from : MailText.People(message.Sender),
                 view?.To ?? MailText.People(message.Recipients),
-                view?.Cc ?? [],
+                view?.Cc ?? MailText.People(message.Cc),
                 view?.Subject ?? message.Subject,
                 message.SentAt ?? view?.Date ?? DateTimeOffset.FromUnixTimeMilliseconds(message.Received),
                 !message.Flags.HasFlag(MessageFlags.Seen),
@@ -592,7 +620,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
                 labels,
                 folders,
                 message.DeletedAt,
-                view is not null,
+                kept,
                 view?.Text,
                 view?.Html ?? false,
                 view?.Attachments ?? [],

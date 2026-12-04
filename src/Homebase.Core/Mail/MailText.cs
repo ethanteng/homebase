@@ -40,8 +40,8 @@ internal static partial class MailText
             var attachments = string.Join(' ', message.Attachments.Select(NameOf).OfType<string>());
             var sent = message.Headers.Contains(HeaderId.Date) ? message.Date : (DateTimeOffset?)null;
             var details = new MessageDetails(0, message.MessageId, message.InReplyTo, null, null, message.Subject,
-                Join(message.From), Join(message.To, message.Cc), sent, sent ?? File.GetLastWriteTimeUtc(path), stream.Length,
-                MailKit.MessageFlags.None, null, null);
+                Join(message.From), Join(message.To), sent, sent ?? File.GetLastWriteTimeUtc(path), stream.Length,
+                MailKit.MessageFlags.None, null, null, Join(message.Cc));
             return new MailRead(details, body.Length > Longest ? body[..Longest] : body, attachments, [.. message.References]);
         }
         catch (FormatException)
