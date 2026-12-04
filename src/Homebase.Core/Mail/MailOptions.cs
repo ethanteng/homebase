@@ -71,6 +71,15 @@ public sealed class MailOptions
     /// </summary>
     internal bool PicturesFromThisNetwork { get; init; }
 
+    /// <summary>
+    /// How long after a send to look whether the provider filed its own copy in Sent, the first time an account sends:
+    /// long enough for one that does to have done it, so the copy doesn't file a second.
+    /// </summary>
+    public TimeSpan SentSettle { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The most one message may be, attachments and all, as most mail services take.</summary>
+    public long LargestSend { get; init; } = 25L * 1024 * 1024;
+
     /// <summary>How long fetching a picture from the internet may take, from asking to its last byte.</summary>
     public TimeSpan PictureDeadline { get; init; } = TimeSpan.FromSeconds(20);
 

@@ -107,6 +107,18 @@ internal static class MailEndpoints
             Results.Ok(engine.Act(user.Id, accounts.For(user.Id), (request.Action ?? "").Trim().ToLowerInvariant(),
                 request.Messages ?? [], request.Conversations ?? [], request.Folder ?? request.Label)));
 
+        // A file to attach to a message being written, as the request body; name says what it's called. Sending names it
+        // by the id this gives back. One not sent within a day is let go of.
+        app.MapPost("/api/mail/uploads", async (string? name, HttpContext context, CurrentUser user, MailEngine engine,
+            CancellationToken cancellationToken) =>
+            Results.Ok(await engine.UploadAsync(user.Id, context.Request.Body, name, context.Request.ContentType, cancellationToken)));
+
+        // A new message, a reply (inReplyTo) or a forward (forward), sent as one of the person's own accounts, with their
+        // name on it.
+        app.MapPost("/api/mail/send", async (MailDraft draft, CurrentUser user, MailAccountStore accounts, MailEngine engine,
+            CancellationToken cancellationToken) =>
+            Results.Ok(await engine.SendAsync(user.Id, accounts.For(user.Id), user.Account.DisplayName, draft, cancellationToken)));
+
         // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers
         // that nothing has, so the web app can stay current by asking again each time it's answered.
         app.MapGet("/api/mail/changes", async (long? since, int? wait, CurrentUser user, MailEngine engine,

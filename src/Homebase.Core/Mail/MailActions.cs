@@ -24,6 +24,8 @@ public static class MailActionKinds
     public const string Move = "move";
     public const string Label = "label";
     public const string Unlabel = "unlabel";
+    /// <summary>A sent message filed in Sent, where the provider doesn't file one itself. Queued by sending, not asked for.</summary>
+    internal const string File = "file";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -41,7 +43,8 @@ public sealed record MailActed(long Cursor, int Messages);
 internal sealed record MailPlace(string Folder, string? Role, uint Validity, uint Uid);
 
 /// <summary>Something somebody did in Uncloud, waiting to be done at the provider.</summary>
-internal sealed record PendingAction(long Id, long Message, string Kind, string? Target, ulong? GmailId, IReadOnlyList<MailPlace> Places);
+internal sealed record PendingAction(long Id, long Message, string Kind, string? Target, ulong? GmailId, IReadOnlyList<MailPlace> Places,
+    DateTimeOffset CreatedAt);
 
 /// <summary>
 /// What people do to their mail in Uncloud: done in the copy at once, so both apps show it done, and kept, in order,
@@ -217,16 +220,37 @@ internal sealed partial class MailIndex
     /// <summary>What's waiting to be done at this account's provider, in the order it was asked for.</summary>
     public IReadOnlyList<PendingAction> Pending(string account)
     {
-        using var command = Command("SELECT id, message, kind, target, gmail_id, places FROM actions WHERE account = $account ORDER BY id",
-            ("$account", account));
+        using var command = Command("""
+            SELECT id, message, kind, target, gmail_id, places, created_at FROM actions WHERE account = $account ORDER BY id
+            """, ("$account", account));
         using var reader = command.ExecuteReader();
         var pending = new List<PendingAction>();
         while (reader.Read())
             pending.Add(new PendingAction(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
                 reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : (ulong)reader.GetInt64(4),
-                JsonSerializer.Deserialize<List<MailPlace>>(reader.GetString(5)) ?? []));
+                JsonSerializer.Deserialize<List<MailPlace>>(reader.GetString(5)) ?? [],
+                DateTimeOffset.Parse(reader.GetString(6), System.Globalization.CultureInfo.InvariantCulture)));
         return pending;
     }
+
+    /// <summary>Has a sent message, waiting in the account's outgoing folder under this name, filed in Sent at the next look.</summary>
+    public void QueueFiling(string account, string file, DateTimeOffset now) =>
+        Execute("""
+            INSERT INTO actions(account, message, kind, target, places, created_at) VALUES ($account, 0, $kind, $file, '[]', $now)
+            """, ("$account", account), ("$kind", MailActionKinds.File), ("$file", file), ("$now", now.ToString("O")));
+
+    /// <summary>Whether the account's provider files a copy of what's sent itself; null until a send has found out.</summary>
+    public bool? KeepsSent(string account) =>
+        Scalar("SELECT keeps_sent FROM sending WHERE account = $account", ("$account", account)) is { } keeps ? keeps != 0 : null;
+
+    public void SetKeepsSent(string account, bool keeps) =>
+        Execute("""
+            INSERT INTO sending(account, keeps_sent) VALUES ($account, $keeps)
+            ON CONFLICT(account) DO UPDATE SET keeps_sent = excluded.keeps_sent
+            """, ("$account", account), ("$keeps", keeps ? 1 : 0));
+
+    /// <summary>Whether the account is Gmail, as its copy last found.</summary>
+    public bool IsGmail(string account) => Scalar("SELECT gmail FROM accounts WHERE account = $account", ("$account", account)) is 1;
 
     /// <summary>Done at the provider, or given up on: what the copy reads from there counts for the message again.</summary>
     public void Finished(long action) => Execute("DELETE FROM actions WHERE id = $id", ("$id", action));

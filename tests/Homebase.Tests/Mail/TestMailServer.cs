@@ -97,6 +97,13 @@ public sealed class TestMailServer : IAsyncDisposable
     private int _sessionCount;
     /// <summary>The messages accepted through SMTP.</summary>
     public ConcurrentQueue<byte[]> Sent { get; } = new();
+    /// <summary>Who each message sent was for, as SMTP was told (RCPT TO), Bcc included.</summary>
+    public ConcurrentQueue<string[]> SentTo { get; } = new();
+    /// <summary>When set, RCPT TO this address is refused, as for somebody who doesn't exist.</summary>
+    public string? RefuseRecipient { get; set; }
+    /// <summary>Files a copy of each message sent in Sent itself, as Gmail, Zoho and Proton do; on Gmail, in All Mail labelled \Sent.</summary>
+    public bool FilesSent { get; set; }
+    private ulong _nextGmailId = 9000;
     public int OpenSessions
     {
         get { lock (_lock) return _sessions.Count; }
@@ -264,6 +271,24 @@ public sealed class TestMailServer : IAsyncDisposable
         folder.Messages.Add(message);
         folder.HighestModSeq = message.ModSeq;
         return message.Uid;
+    }
+
+    /// <summary>What a provider that keeps its own copy of what's sent does with a message it sent.</summary>
+    private void FileSent(byte[] raw)
+    {
+        lock (_lock)
+        {
+            if (Gmail && _folders.FirstOrDefault(folder => folder.Use == "\\All") is { } all)
+            {
+                var id = _nextGmailId++;
+                Append(all, raw, ["\\Seen"], DateTimeOffset.UtcNow, id, id, ["\\Sent"]);
+            }
+            else if (_folders.FirstOrDefault(folder => folder.Use == "\\Sent") is { } sent)
+            {
+                Append(sent, raw, ["\\Seen"], DateTimeOffset.UtcNow, null, null, null);
+            }
+        }
+        Notify();
     }
 
     private void Remove(TestFolder folder, uint uid)
@@ -507,6 +532,9 @@ public sealed class TestMailServer : IAsyncDisposable
                     return true;
                 case "SELECT" or "EXAMINE":
                     await SelectAsync(tag, command, arguments, stop);
+                    return true;
+                case "APPEND":
+                    await AppendAsync(tag, arguments, stop);
                     return true;
                 case "CLOSE" or "UNSELECT":
                     _selected = null;
@@ -853,6 +881,28 @@ public sealed class TestMailServer : IAsyncDisposable
             await _wire.WriteAsync($"{tag} OK {text}\r\n", stop);
         }
 
+        /// <summary>APPEND mailbox [(flags)] [date] message, answering with APPENDUID.</summary>
+        private async Task AppendAsync(string tag, List<object> arguments, CancellationToken stop)
+        {
+            string reply;
+            lock (server._lock)
+            {
+                var folder = server.Lookup(arguments.FirstOrDefault() as string ?? "");
+                if (folder is null || arguments.Count < 2 || arguments[^1] is not string raw)
+                {
+                    reply = $"{tag} NO [TRYCREATE] No such folder\r\n";
+                }
+                else
+                {
+                    var flags = arguments.OfType<List<object>>().FirstOrDefault()?.OfType<string>() ?? [];
+                    var uid = server.Append(folder, Encoding.UTF8.GetBytes(raw), flags, DateTimeOffset.UtcNow, null, null, null);
+                    reply = $"{tag} OK [APPENDUID {folder.UidValidity} {uid}] APPEND completed\r\n";
+                }
+            }
+            server.Notify();
+            await _wire.WriteAsync(reply, stop);
+        }
+
         /// <summary>The selected folder's messages a sequence set names, by UID or by number. Called holding the lock.</summary>
         private List<TestMessage> Chosen(bool uid, string set)
         {
@@ -997,8 +1047,12 @@ public sealed class TestMailServer : IAsyncDisposable
     private sealed class SmtpSession(TestMailServer server, TcpClient client)
     {
         private readonly Wire _wire = new(client.GetStream());
+        private readonly List<string> _to = [];
         private bool _secure;
         private bool _signedIn;
+
+        private static string Address(string line) =>
+            line.IndexOf('<') is var open and >= 0 && line.IndexOf('>', open) is var close and > 0 ? line[(open + 1)..close] : "";
 
         public async Task RunAsync(CancellationToken stop)
         {
@@ -1028,8 +1082,19 @@ public sealed class TestMailServer : IAsyncDisposable
                     case "AUTH":
                         await AuthenticateAsync(line, stop);
                         break;
-                    case "MAIL" or "RCPT":
-                        await _wire.WriteAsync(_signedIn ? "250 OK\r\n" : "530 5.7.0 Sign in first\r\n", stop);
+                    case "MAIL" or "RCPT" when !_signedIn:
+                        await _wire.WriteAsync("530 5.7.0 Sign in first\r\n", stop);
+                        break;
+                    case "MAIL":
+                        _to.Clear();
+                        await _wire.WriteAsync("250 OK\r\n", stop);
+                        break;
+                    case "RCPT" when server.RefuseRecipient is { } refused && Address(line).Equals(refused, StringComparison.OrdinalIgnoreCase):
+                        await _wire.WriteAsync("550 5.1.1 Nobody by that name here\r\n", stop);
+                        break;
+                    case "RCPT":
+                        _to.Add(Address(line));
+                        await _wire.WriteAsync("250 OK\r\n", stop);
                         break;
                     case "DATA":
                         await _wire.WriteAsync("354 Go ahead\r\n", stop);
@@ -1037,6 +1102,8 @@ public sealed class TestMailServer : IAsyncDisposable
                         while (await _wire.ReadLineAsync(stop) is { } data && data != ".")
                             message.Write(Encoding.UTF8.GetBytes((data.StartsWith("..", StringComparison.Ordinal) ? data[1..] : data) + "\r\n"));
                         server.Sent.Enqueue(message.ToArray());
+                        server.SentTo.Enqueue([.. _to]);
+                        if (server.FilesSent) server.FileSent(message.ToArray());
                         await _wire.WriteAsync("250 2.0.0 Accepted\r\n", stop);
                         break;
                     case "QUIT":

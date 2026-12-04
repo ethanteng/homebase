@@ -1,0 +1,273 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Homebase.Core;
+using Homebase.Core.Mail;
+using Microsoft.Extensions.DependencyInjection;
+using MimeKit;
+using MailStore = Homebase.Core.Mail.MailStore;
+
+namespace Homebase.Tests.Mail;
+
+/// <summary>
+/// Sending: through the account's own server, as its own address; replies joining their conversation; forwards with
+/// what was attached; uploads attached; and a copy in Sent only where the provider doesn't keep one itself.
+/// </summary>
+public sealed class MailSendingTests : IAsyncDisposable
+{
+    private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly string _temporary = Directory.CreateTempSubdirectory("homebase-mail-").FullName;
+    private readonly string _host;
+    private readonly TestMailServer _server = new();
+
+    public MailSendingTests() =>
+        _host = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Host")).FullName);
+
+    public async ValueTask DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        try { Directory.Delete(_temporary, recursive: true); }
+        catch (IOException) { }
+    }
+
+    private TestHost CreateApp(long? largest = null) => new(Path.Combine(_temporary, "Config"), mail: new MailOptions
+    {
+        PinnedCertificates = [_server.Fingerprint],
+        AskEvery = TimeSpan.FromSeconds(30),
+        RetryAfter = TimeSpan.FromMilliseconds(200),
+        Timeout = TimeSpan.FromSeconds(10),
+        SentSettle = TimeSpan.FromMilliseconds(300),
+        LargestSend = largest ?? 25L * 1024 * 1024,
+    });
+
+    private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
+    {
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", new
+        {
+            address = _server.Address,
+            password = _server.Password,
+            provider = "custom",
+            imap = new { host = "127.0.0.1", port = _server.ImapPort, security = "starttls" },
+            smtp = new { host = "127.0.0.1", port = _server.SmtpPort, security = "starttls" },
+        });
+        response.EnsureSuccessStatusCode();
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        await MailCopyTests.PassesAsync(app, id, 1);
+        return (client, id, root);
+    }
+
+    private static async Task<string[]> SubjectsAsync(HttpClient client, string mailbox) =>
+        [.. (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations?mailbox={Uri.EscapeDataString(mailbox)}"))
+            .GetProperty("conversations").EnumerateArray().Select(conversation => conversation.GetProperty("subject").GetString()!)];
+
+    private static async Task Until(Func<Task<bool>> condition, string otherwise)
+    {
+        var giveUp = DateTime.UtcNow.AddSeconds(30);
+        while (!await condition())
+        {
+            if (DateTime.UtcNow > giveUp) Assert.Fail(otherwise);
+            await Task.Delay(50);
+        }
+    }
+
+    private static Task Until(Func<bool> condition, string otherwise) => Until(() => Task.FromResult(condition()), otherwise);
+
+    private static MimeMessage Parse(byte[] raw) => MimeMessage.Load(new MemoryStream(raw));
+
+    private static bool? KeepsSent(string root, string id)
+    {
+        using var index = new MailStore(root).OpenIndex();
+        return index.KeepsSent(id);
+    }
+
+    private static async Task LookAsync(TestHost app, string id)
+    {
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var passes = engine.Status(id)!.Passes;
+        engine.Poke(id);
+        await MailCopyTests.PassesAsync(app, id, passes + 1);
+        engine.Poke(id);
+        await MailCopyTests.PassesAsync(app, id, passes + 2);
+    }
+
+    [Fact]
+    public async Task A_message_goes_out_as_the_accounts_own_and_is_filed_in_Sent_where_the_provider_doesnt()
+    {
+        _server.AddFolder("Sent", "\\Sent");
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+
+        var response = await client.PostAsJsonAsync("/api/mail/send", new
+        {
+            account = id,
+            to = new[] { "Ada <ada@elsewhere.test>" },
+            cc = new[] { "bo@elsewhere.test" },
+            bcc = new[] { "quiet@elsewhere.test" },
+            subject = "Plans",
+            html = "<p>Hello <b>Ada</b></p><p>See you</p>",
+        });
+        response.EnsureSuccessStatusCode();
+        var sent = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.EndsWith("@example.test", sent.GetProperty("messageId").GetString());
+
+        var message = Parse(Assert.Single(_server.Sent));
+        Assert.Equal(_server.Address, message.From.Mailboxes.Single().Address);
+        Assert.False(string.IsNullOrWhiteSpace(message.From.Mailboxes.Single().Name));
+        Assert.Equal(["ada@elsewhere.test"], message.To.Mailboxes.Select(mailbox => mailbox.Address));
+        Assert.Equal(["bo@elsewhere.test"], message.Cc.Mailboxes.Select(mailbox => mailbox.Address));
+        Assert.Empty(message.Bcc);
+        Assert.Contains("quiet@elsewhere.test", Assert.Single(_server.SentTo));
+        Assert.Equal("Hello Ada\n\nSee you", message.TextBody!.Trim().ReplaceLineEndings("\n"));
+        Assert.Contains("<b>Ada</b>", message.HtmlBody);
+
+        // The provider doesn't keep a copy, so once it's had time to, the copy files one, read.
+        await Until(() => _server.Uids("Sent").Count == 1, "It wasn't filed in Sent.");
+        Assert.Contains("\\Seen", _server.FlagsOf("Sent", 1));
+        Assert.Equal(message.MessageId, Parse(_server.Raw("Sent", 1)).MessageId);
+        await Until(async () => (await SubjectsAsync(client, "sent")).SequenceEqual(["Plans"]), "It isn't in Sent here.");
+        Assert.False(KeepsSent(root, id));
+
+        // From now on it's filed without waiting to see.
+        (await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Again", text = "Hi" }))
+            .EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("Sent").Count == 2, "The second wasn't filed in Sent.");
+        Assert.Empty(Directory.GetFiles(Path.Combine(new MailStore(root).Root, id, "outgoing")));
+    }
+
+    [Fact]
+    public async Task A_provider_that_files_its_own_copy_is_left_to()
+    {
+        _server.AddFolder("Sent", "\\Sent");
+        _server.FilesSent = true;
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+
+        (await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Once", text = "Hi" }))
+            .EnsureSuccessStatusCode();
+        await Until(() => KeepsSent(root, id) == true, "It wasn't found that the provider keeps its own copy.");
+        await LookAsync(app, id);
+        Assert.Single(_server.Uids("Sent"));
+        Assert.Equal(["Once"], await SubjectsAsync(client, "sent"));
+    }
+
+    [Fact]
+    public async Task Gmail_keeps_its_own_copy_so_nothing_is_filed()
+    {
+        _server.Gmail = true;
+        _server.FilesSent = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Sent Mail", "\\Sent");
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+
+        (await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "From Gmail", text = "Hi" }))
+            .EnsureSuccessStatusCode();
+        await Until(async () => (await SubjectsAsync(client, "sent")).SequenceEqual(["From Gmail"]), "It isn't in Sent here.");
+        await LookAsync(app, id);
+        Assert.Single(_server.Uids("[Gmail]/All Mail"));
+        Assert.Empty(_server.Uids("[Gmail]/Sent Mail"));
+        Assert.False(Directory.Exists(Path.Combine(new MailStore(root).Root, id, "outgoing")));
+    }
+
+    [Fact]
+    public async Task A_reply_goes_from_the_account_it_came_to_and_joins_its_conversation()
+    {
+        _server.AddFolder("Sent", "\\Sent");
+        _server.FilesSent = true;
+        var plans = TestMailServer.Message("Plans", Monday, from: "Ada <ada@elsewhere.test>", messageId: "plans@elsewhere.test");
+        plans.References.Add("earlier@elsewhere.test");
+        _server.Deliver("INBOX", plans);
+        await using var app = CreateApp();
+        var (client, _, _) = await ConnectAsync(app);
+        var conversation = (await client.GetFromJsonAsync<JsonElement>("/api/mail/conversations")).GetProperty("conversations")[0];
+        var answered = (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation.GetProperty("id").GetInt64()}"))
+            .GetProperty("messages")[0].GetProperty("id").GetInt64();
+
+        (await client.PostAsJsonAsync("/api/mail/send", new { inReplyTo = answered, text = "Yes!" })).EnsureSuccessStatusCode();
+
+        var reply = Parse(Assert.Single(_server.Sent));
+        Assert.Equal("Re: Plans", reply.Subject);
+        Assert.Equal(["ada@elsewhere.test"], reply.To.Mailboxes.Select(mailbox => mailbox.Address));
+        Assert.Equal("plans@elsewhere.test", reply.InReplyTo);
+        Assert.Equal(["earlier@elsewhere.test", "plans@elsewhere.test"], reply.References);
+        await Until(async () => (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation.GetProperty("id").GetInt64()}"))
+                .GetProperty("messages").GetArrayLength() == 2, "The reply didn't join its conversation.");
+    }
+
+    [Fact]
+    public async Task A_forward_carries_what_was_attached_and_an_upload_is_attached_once()
+    {
+        var invoice = TestMailServer.Message("Your invoice", Monday, from: "Shop <shop@elsewhere.test>");
+        var body = new BodyBuilder { TextBody = "Attached." };
+        body.Attachments.Add("invoice.pdf", "%PDF-1.4 a pretend invoice"u8.ToArray(), new ContentType("application", "pdf"));
+        invoice.Body = body.ToMessageBody();
+        _server.Deliver("INBOX", invoice);
+        await using var app = CreateApp();
+        var (client, _, _) = await ConnectAsync(app);
+        var conversation = (await client.GetFromJsonAsync<JsonElement>("/api/mail/conversations")).GetProperty("conversations")[0];
+        var forwarded = (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation.GetProperty("id").GetInt64()}"))
+            .GetProperty("messages")[0].GetProperty("id").GetInt64();
+
+        using var notes = new ByteArrayContent("Some notes."u8.ToArray());
+        notes.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain");
+        var uploaded = await (await client.PostAsync("/api/mail/uploads?name=notes.txt", notes)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(("notes.txt", "text/plain", 11), (uploaded.GetProperty("name").GetString(), uploaded.GetProperty("type").GetString(),
+            uploaded.GetProperty("size").GetInt32()));
+        var upload = uploaded.GetProperty("id").GetString();
+
+        (await client.PostAsJsonAsync("/api/mail/send", new
+        {
+            forward = forwarded, to = new[] { "bo@elsewhere.test" }, text = "For you.", attachments = new[] { upload },
+        })).EnsureSuccessStatusCode();
+
+        var sent = Parse(Assert.Single(_server.Sent));
+        Assert.Equal("Fwd: Your invoice", sent.Subject);
+        Assert.Equal(["invoice.pdf", "notes.txt"], sent.Attachments.Select(attachment => ((MimePart)attachment).FileName));
+        Assert.Null(sent.InReplyTo);
+        // Sent, the upload is let go of.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/mail/send", new
+        {
+            forward = forwarded, to = new[] { "bo@elsewhere.test" }, attachments = new[] { upload },
+        })).StatusCode);
+    }
+
+    [Fact]
+    public async Task What_cant_be_sent_is_said_in_words()
+    {
+        _server.RefuseRecipient = "nobody@elsewhere.test";
+        await using var app = CreateApp(largest: 4000);
+        var (client, id, _) = await ConnectAsync(app);
+
+        async Task<(HttpStatusCode Status, string Detail)> Send(object draft)
+        {
+            var response = await client.PostAsJsonAsync("/api/mail/send", draft);
+            var detail = response.IsSuccessStatusCode ? "" : (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()!;
+            return (response.StatusCode, detail);
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(new { account = id, subject = "To nobody" })).Status);
+        var bad = await Send(new { account = id, to = new[] { "not an address" } });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
+        Assert.Contains("isn’t an address", bad.Detail);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(new { to = new[] { "ada@elsewhere.test" } })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(new { account = "0123456789abcdef0123456789abcdef", to = new[] { "ada@elsewhere.test" } })).Status);
+        var refused = await Send(new { account = id, to = new[] { "nobody@elsewhere.test" }, text = "Hello?" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.Status);
+        Assert.Contains("wouldn’t send to nobody@elsewhere.test", refused.Detail);
+        var large = await Send(new { account = id, to = new[] { "ada@elsewhere.test" }, text = new string('x', 5000) });
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, large.Status);
+        using var big = new ByteArrayContent(new byte[5000]);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await client.PostAsync("/api/mail/uploads?name=big.bin", big)).StatusCode);
+        Assert.Empty(_server.Sent);
+
+        // Nobody sends from anybody else's account.
+        var bo = await app.AddUserAsync(client, "bo");
+        Assert.Equal(HttpStatusCode.NotFound, (await bo.PostAsJsonAsync("/api/mail/send",
+            new { account = id, to = new[] { "ada@elsewhere.test" }, text = "Not mine" })).StatusCode);
+        Assert.Empty(_server.Sent);
+    }
+}

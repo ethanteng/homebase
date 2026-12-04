@@ -10,11 +10,11 @@ It is not a mail server. Uncloud doesn't receive mail for a domain of its own, s
 and work through the tunnel the host already has. [Why not a mail server](#why-not-a-mail-server)
 says why.
 
-This document is the design. The engine is being built (phase 2 below): connecting an account, its
-first copy, keeping it current, following deletions into Uncloud's Trash, reading it all back as
-mailboxes, conversations, search and changes, showing a message safely, and what people do to
-their mail written back to the provider are done, in `src/Homebase.Core/Mail`, with
-[`/api/mail`](#the-api) to try them from. The spike in
+This document is the design. The engine (phase 2 below) is built: connecting an account, its first
+copy, keeping it current, following deletions into Uncloud's Trash, reading it all back as mailboxes,
+conversations, search and changes, showing a message safely, what people do to their mail written
+back to the provider, and sending, in `src/Homebase.Core/Mail`, with [`/api/mail`](#the-api) to try
+them from. No screens use it yet. The spike in
 [`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
 Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
 what other checks have to settle.
@@ -433,11 +433,31 @@ only what says it's a picture.
   the provider's own app. An account sends only as its own address, or an alias the provider has
   verified.
 - **A copy in Sent** only where the provider doesn't keep one itself. Gmail, Zoho and Proton all do; the engine finds
-  out for each account when it is connected, as the spike does.
+  out for each account the first time it sends, by looking in Sent for what it sent.
 - **Replies come from the account the message came to**, unless the person picks another.
 - **Writing** uses ProseMirror in the web app, which it already uses for pages, with a small schema:
   paragraphs, bold, italics, links, lists, quotes. The iPhone app starts with plain text.
 - **Drafts** are kept on the host. Keeping them in the provider's Drafts too comes later.
+
+What's built: attachments are uploaded first (`POST /api/mail/uploads?name=`, the file as the
+body), kept beside the copy until they're sent or a day has gone by, and named by the id that gives
+back. `POST /api/mail/send` takes the account, `to`, `cc` and `bcc`, the subject, the text and HTML, the
+message it answers (`inReplyTo`) or passes on (`forward`), and the uploads. The host builds it with
+MimeKit, as described above. The From is the account's own address, with the person's name from
+Uncloud. A reply's References are its message's, then its Message-ID, and with nobody named it goes to
+whoever its message asked replies to go to, or else who it's from. A reply's subject is `Re:` and a
+forward's `Fwd:` unless one is given, and a forward carries what its message had attached. Bcc goes in
+the envelope, not the headers. Up to 100 people, and 25 MB, attachments and all. It's sent through the account's own SMTP
+server there and then, with the sign-in check's certificate rules, and a refusal (a recipient the
+server won't take, a message too big) is said in words. Aliases aren't offered yet: an account sends
+only as its own address. Drafts aren't built yet either.
+
+A copy in Sent is the account's copy's to file, as what people do is
+([What people do in Uncloud](#keeping-a-copy)). Gmail always keeps its own, so nothing is filed.
+Elsewhere, the first time an account sends, the copy waits 30 seconds and looks in Sent for the
+Message-ID: found, the provider keeps its own and is left to from then on; not found, the copy files
+it, read, and files every later one without looking. Either way it's found in Sent by the copy's next
+look.
 
 ## Search
 
@@ -483,7 +503,8 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /messages/{id}/attachments/{part}` | One of its parts by its number among them all: an attachment (`/conversations/{id}` gives each one's), or a picture it was sent with. Built. |
 | `GET /messages/{id}/pictures/{n}` | One of the pictures from the internet the message asks for, fetched by the host now. Built. |
 | `POST /messages/actions` | `{ action, messages, conversations, folder, label }`: read, unread, flag, unflag, archive, delete, restore, forget (delete forever), spam, notspam, move, label, unlabel, for up to 1,000 messages at once. Built. |
-| `POST /send` | A new message, a reply or a forward. |
+| `POST /uploads?name=` | A file to attach, as the request body. Built. |
+| `POST /send` | `{ account, to, cc, bcc, subject, text, html, inReplyTo, forward, attachments }`: a new message, a reply or a forward. Built. |
 
 **Mailboxes are named by Uncloud**, and the apps give back what they were given: `inbox` (and
 `starred`, `sent`, `drafts`, `junk`, `trash`) for every account together; `<account id>:inbox` and the
@@ -561,8 +582,9 @@ notices.
    order and within allowances, staying current, the index and search, actions written back. Tested
    against a small IMAP and SMTP server inside the tests (`tests/Homebase.Tests/Mail`). Built:
    connecting, the first copy, staying current, deleted mail, the index, conversations, and reading
-   through the API (mailboxes, conversations, search, changes), and messages shown safely (cleaned
-   HTML, attachments, pictures on request), and actions written back. Still to do: sending.
+   through the API (mailboxes, conversations, search, changes), messages shown safely (cleaned
+   HTML, attachments, pictures on request), actions written back, and sending. Drafts kept on the
+   host, and sending as an alias, come with the web app's writing (phase 4).
 3. **The web app, reading:** one inbox, conversations, pictures on request, search.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
 5. **Everybody's own:** mail per person, turned on under **People**, storage counted.
