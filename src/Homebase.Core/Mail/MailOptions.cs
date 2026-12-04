@@ -56,7 +56,8 @@ public sealed class MailOptions
 /// responder, and .NET on macOS calls their revocation status unknown. And on loopback only, a certificate nobody
 /// vouches for is accepted when the host has pinned its SHA-256; nothing else on loopback is.
 /// </summary>
-internal sealed class MailCertificateCheck(MailServer server, MailOptions options)
+/// <param name="local">Whether the server is reached on this computer, by its name or by where its name led.</param>
+internal sealed class MailCertificateCheck(MailServer server, MailOptions options, bool local)
 {
     private const X509ChainStatusFlags RevocationUnanswered =
         X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
@@ -73,7 +74,7 @@ internal sealed class MailCertificateCheck(MailServer server, MailOptions option
             return false;
         }
 
-        if (server.IsLoopback)
+        if (local)
         {
             using var loaded = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
             var fingerprint = Convert.ToHexString(SHA256.HashData(loaded.RawData));

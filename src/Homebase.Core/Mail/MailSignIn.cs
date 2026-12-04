@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using MailKit;
 using MailKit.Net.Imap;
@@ -64,9 +65,7 @@ public sealed class MailConnector(MailAccountStore accounts, MailOptions options
         if (host.Any(c => char.IsWhiteSpace(c) || c is '/' or '\\' or '@') || server.Port is < 1 or > 65535)
             throw new LibraryException($"{host}:{server.Port} isn't a server Uncloud can reach for {purpose} mail.", "mail_servers");
         var result = server with { Host = host };
-        if (result.IsLoopback && !options.AllowsLoopback)
-            throw new LibraryException(
-                $"The {kind} server can't be this computer itself. Give the server your mail service told you to use.", "mail_servers");
+        if (result.IsLoopback && !options.AllowsLoopback) throw MailSignIn.ThisComputer(kind);
         return result;
     }
 }
@@ -120,22 +119,47 @@ internal static class MailSignIn
         return check;
     }
 
-    /// <summary>Reaches a server, with Uncloud's own certificate check, refusing this computer unless the host allows it.</summary>
+    public static LibraryException ThisComputer(string kind) => new(
+        $"The {kind} server is this computer itself, which Uncloud doesn't use as a mail server. Give the server your mail " +
+        "service told you to use.", "mail_servers");
+
+    /// <summary>
+    /// Reaches a server, with Uncloud's own certificate check. Where its name leads is what counts: a name that resolves
+    /// to this computer is refused unless the host has pinned a certificate, and then only that certificate is taken.
+    /// The connection is made to the addresses checked, so the name can't be made to lead elsewhere in between.
+    /// </summary>
     public static async Task ConnectAsync(MailService service, MailServer server, MailOptions options, CancellationToken cancellationToken)
     {
-        if (server.IsLoopback && !options.AllowsLoopback)
-            throw new LibraryException("Mail servers on this computer aren't used unless this Uncloud has been told to trust one.",
-                "mail_servers");
-        var certificate = new MailCertificateCheck(server, options);
+        var addresses = IPAddress.TryParse(server.Host, out var literal)
+            ? [literal]
+            : await Dns.GetHostAddressesAsync(server.Host, cancellationToken);
+        if (addresses.Length == 0) throw new SocketException((int)SocketError.HostNotFound);
+        var local = server.IsLoopback || addresses.Any(MailServer.IsThisComputer);
+        if (local && !options.AllowsLoopback) throw ThisComputer(service is SmtpClient ? "SMTP" : "IMAP");
+
+        var certificate = new MailCertificateCheck(server, options, local);
         service.ServerCertificateValidationCallback = certificate.Validate;
         service.Timeout = (int)options.Timeout.TotalMilliseconds;
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
         try
         {
-            await service.ConnectAsync(server.Host, server.Port, server.Socket, cancellationToken);
+            using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                connecting.CancelAfter(options.Timeout);
+                await socket.ConnectAsync(local ? addresses.Where(MailServer.IsThisComputer).ToArray() : addresses, server.Port,
+                    connecting.Token);
+            }
+            await service.ConnectAsync(socket, server.Host, server.Port, server.Socket, cancellationToken);
         }
         catch (SslHandshakeException) when (certificate.Refusal is { } refusal)
         {
+            socket.Dispose();
             throw new LibraryException(refusal + " Uncloud didn't send it the password.", "mail_certificate");
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
         }
     }
 

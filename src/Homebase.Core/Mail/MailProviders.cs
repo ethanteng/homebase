@@ -13,10 +13,18 @@ public enum MailSecurity
 /// <summary>One server to reach for an account: where it is, and how its TLS starts.</summary>
 public sealed record MailServer(string Host, int Port, MailSecurity Security)
 {
-    /// <summary>This computer itself. Only something the host runs, such as Proton's Bridge, is ever here.</summary>
+    /// <summary>
+    /// This computer itself, by its name. Only something the host runs, such as Proton's Bridge, is ever here. Where a
+    /// name leads is checked again when it's reached, since any name can be made to resolve here.
+    /// </summary>
     public bool IsLoopback =>
         Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-        (IPAddress.TryParse(Host, out var address) && IPAddress.IsLoopback(address));
+        (IPAddress.TryParse(Host, out var address) && IsThisComputer(address));
+
+    /// <summary>An address that reaches this computer: loopback, or the unspecified address, which connects here too.</summary>
+    public static bool IsThisComputer(IPAddress address) =>
+        IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any)
+        || (address.IsIPv4MappedToIPv6 && IsThisComputer(address.MapToIPv4()));
 
     internal SecureSocketOptions Socket =>
         Security == MailSecurity.Tls ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;

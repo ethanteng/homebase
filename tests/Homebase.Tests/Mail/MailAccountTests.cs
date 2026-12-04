@@ -32,13 +32,13 @@ public sealed class MailAccountTests : IAsyncDisposable
         new(Config, settings: new Dictionary<string, string?> { ["Homebase:Mail:Certificates"] = pinned ?? _server.Fingerprint });
 
     /// <summary>The test server, as somebody would type it in for a service Uncloud doesn't know.</summary>
-    private object Connection(string? password = null, string provider = "custom") => new
+    private object Connection(string? password = null, string provider = "custom", string host = "127.0.0.1") => new
     {
         address = _server.Address,
         password = password ?? _server.Password,
         provider,
-        imap = new { host = "127.0.0.1", port = _server.ImapPort, security = "starttls" },
-        smtp = new { host = "127.0.0.1", port = _server.SmtpPort, security = "starttls" },
+        imap = new { host, port = _server.ImapPort, security = "starttls" },
+        smtp = new { host, port = _server.SmtpPort, security = "starttls" },
     };
 
     private static async Task<string> ProblemAsync(HttpResponseMessage response)
@@ -146,7 +146,10 @@ public sealed class MailAccountTests : IAsyncDisposable
         {
             var client = await unpinned.SignUpAsync();
             var refused = await client.PostAsJsonAsync("/api/mail/accounts", Connection());
-            Assert.Contains("can't be this computer itself", await ProblemAsync(refused));
+            Assert.Contains("is this computer itself", await ProblemAsync(refused));
+            // Nor by a name that only leads here: what counts is where it leads, not what it says.
+            refused = await client.PostAsJsonAsync("/api/mail/accounts", Connection(host: "localhost."));
+            Assert.Contains("is this computer itself", await ProblemAsync(refused));
         }
         Assert.Empty(_server.Commands);
 
@@ -161,6 +164,14 @@ public sealed class MailAccountTests : IAsyncDisposable
         }
         Assert.DoesNotContain("LOGIN", _server.Commands);
         Assert.Equal(0, _server.ImapSignIns);
+
+        // With its certificate pinned, a name leading here is held to the pin as the address is.
+        await using (var app = CreateApp())
+        {
+            var client = await app.SignInAsync("owner");
+            (await client.PostAsJsonAsync("/api/mail/accounts", Connection(host: "localhost."))).EnsureSuccessStatusCode();
+        }
+        Assert.Equal(1, _server.ImapSignIns);
     }
 
     [Fact]
