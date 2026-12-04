@@ -11,8 +11,8 @@ and work through the tunnel the host already has. [Why not a mail server](#why-n
 says why.
 
 This document is the design. Nothing of it is built yet. The spike in
-[`tools/mail-spike`](../tools/mail-spike) has been run against Gmail and Zoho; Proton and the host
-are still to run, and [Still open](#still-open) lists what they and other checks have to settle.
+[`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
+Mac); Bridge on the host is still to run, and [Still open](#still-open) lists what they and other checks have to settle.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
@@ -81,22 +81,22 @@ Proton ── Proton Mail Bridge ────────┘          on the hos
 
 ## What the spike found
 
-From a household's real accounts, December 2026: a Gmail account with 93,900 messages, and a Zoho
-account on its own domain with 124.
+From a household's real accounts, December 2026: a Gmail account with 93,900 messages, a Zoho
+account on its own domain with 124, and a Proton account with 960, through Bridge on a Mac.
 
-| | Gmail | Zoho, own domain |
-| --- | --- | --- |
-| Signing in | An app password works for reading and sending. Signing in took between 1 and 9 seconds, so connections are kept open, not made per request. | The account's password works for both. Signing in took a fifth of a second. |
-| Certificates | Sound, but macOS can't say whether they've been revoked: they name a CRL and no OCSP responder, and .NET on macOS calls that unknown. Uncloud has to accept a chain whose only fault is that, as browsers do, or Gmail is refused. | Check out in full. So do iCloud's. |
-| New mail | IDLE pushed every arrival, in the inbox, All Mail and Spam, without having to be asked. Mail from another provider arrived 20 to 66 seconds after it was sent; mail to itself in under a second. Three 10-minute watches lost no connections. | IDLE pushed every arrival. Mail from another provider arrived 18 and 45 seconds after it was sent; mail to itself in 5. A 10-minute watch lost no connection. |
-| Keeping current | CONDSTORE (only what changed is fetched again), UIDPLUS, MOVE, SPECIAL-USE, COMPRESS, and Gmail's own message, conversation and label IDs. No QRESYNC, so learning what was deleted means comparing lists of IDs now and then. | CONDSTORE, UIDPLUS, MOVE. No QRESYNC either. HIGHESTMODSEQ is around 10¹⁸, so it's kept as a full 64-bit number. |
-| Folders | 78, most of them labels. Labels are folders in IMAP, so one message appears in several. All Mail holds every message once, except Spam and Trash, which are folders of their own. | 15, each with messages of its own; no All Mail. Sent, Drafts, Junk and Trash are marked in the folder list though SPECIAL-USE isn't advertised. Zoho's tags don't come through IMAP. |
-| Size | About 86 KB a message (200 of the newest), so roughly 7.9 GB in all. | Small: 124 messages. The newest five averaged 1 MB, attachments mostly. |
-| A first copy | Gmail allows 2,500 MB a day over IMAP, for each account, so about 3 to 4 days. Fetching one message per request managed 2.4 a second, so the allowance, not the speed, is what limits it. | Minutes. |
-| Reading | MimeKit read 200 of 200 real messages. The newest was HTML asking for 3 pictures from the internet. | The newest was HTML with no plain text beside it, asking for a picture from the internet. Search has to take its text from the HTML. |
-| Sending | Accepted through `smtp.gmail.com:465` in about a second, up to 34 MB a message. Gmail filed its own copy in Sent, so Uncloud mustn't add another. | Accepted through `smtppro.zoho.com:465` in under a second, up to 51 MB. No 8BITMIME or SMTPUTF8, so a message has to go out in 7-bit (MailKit's `SmtpClient` prepares each message to an encoding limit before sending; a test with accented text and an attachment is to confirm it picks 7-bit here), and an address with letters outside ASCII before the @ can't be sent through Zoho. Zoho filed its own copy in Sent too. |
+| | Gmail | Zoho, own domain | Proton, through Bridge |
+| --- | --- | --- | --- |
+| Signing in | An app password works for reading and sending. Signing in took between 1 and 9 seconds, so connections are kept open, not made per request. | The account's password works for both. Signing in took a fifth of a second. | Bridge's own password for the account works for both, in a hundredth of a second (it's on the same Mac). A wrong password is answered *no such user*, which Uncloud has to put into words. |
+| Certificates | Sound, but macOS can't say whether they've been revoked: they name a CRL and no OCSP responder, and .NET on macOS calls that unknown. Uncloud has to accept a chain whose only fault is that, as browsers do, or Gmail is refused. | Check out in full. So do iCloud's. | Bridge's own, made for `127.0.0.1` and good for twenty years. Pinned by its SHA-256 after checking it was Bridge listening. |
+| New mail | IDLE pushed every arrival, in the inbox, All Mail and Spam, without having to be asked. Mail from another provider arrived 20 to 66 seconds after it was sent; mail to itself in under a second. Three 10-minute watches lost no connections. | IDLE pushed every arrival. Mail from another provider arrived 18 and 45 seconds after it was sent; mail to itself in 5. A 10-minute watch lost no connection. | IDLE pushed the arrival, 40 seconds after it was sent from another provider; mail to itself took 16. Proton tells Bridge, and Bridge tells the engine. A 10-minute watch lost no connection. |
+| Keeping current | CONDSTORE (only what changed is fetched again), UIDPLUS, MOVE, SPECIAL-USE, COMPRESS, and Gmail's own message, conversation and label IDs. No QRESYNC, so learning what was deleted means comparing lists of IDs now and then. | CONDSTORE, UIDPLUS, MOVE. No QRESYNC either. HIGHESTMODSEQ is around 10¹⁸, so it's kept as a full 64-bit number. | IDLE, UIDPLUS, MOVE. No CONDSTORE and no QRESYNC, so flags are read again for every message now and then. That's cheap on loopback. |
+| Folders | 78, most of them labels. Labels are folders in IMAP, so one message appears in several. All Mail holds every message once, except Spam and Trash, which are folders of their own. | 15, each with messages of its own; no All Mail. Sent, Drafts, Junk and Trash are marked in the folder list though SPECIAL-USE isn't advertised. Zoho's tags don't come through IMAP. | 10, marked as Zoho's are. Like Gmail's: All Mail holds every message, and the others (Inbox, Archive, labels) hold the same messages again, with no Gmail IDs to say so. Its All Mail includes Trash: 958 in Archive, 1 in the inbox and 1 in Trash made its 960. |
+| Size | About 86 KB a message (200 of the newest), so roughly 7.9 GB in all. | Small: 124 messages. The newest five averaged 1 MB, attachments mostly. | 960 messages. Bridge keeps its own decrypted copy too. |
+| A first copy | Gmail allows 2,500 MB a day over IMAP, for each account, so about 3 to 4 days. Fetching one message per request managed 2.4 a second, so the allowance, not the speed, is what limits it. | Minutes. | Minutes: Bridge is on the same machine. |
+| Reading | MimeKit read 200 of 200 real messages. The newest was HTML asking for 3 pictures from the internet. | The newest was HTML with no plain text beside it, asking for a picture from the internet. Search has to take its text from the HTML. | HTML with no plain text again. |
+| Sending | Accepted through `smtp.gmail.com:465` in about a second, up to 34 MB a message. Gmail filed its own copy in Sent, so Uncloud mustn't add another. | Accepted through `smtppro.zoho.com:465` in under a second, up to 51 MB. No 8BITMIME or SMTPUTF8, so a message has to go out in 7-bit (MailKit's `SmtpClient` prepares each message to an encoding limit before sending; a test with accented text and an attachment is to confirm it picks 7-bit here), and an address with letters outside ASCII before the @ can't be sent through Zoho. Zoho filed its own copy in Sent too. | Accepted in 4 seconds: Bridge encrypts the message and hands it to Proton before it answers. 8BITMIME, CHUNKING and PIPELINING, but no SMTPUTF8, and no size given. Bridge filed its own copy in Sent too. |
 
-Proton, and Bridge on the host, are still to run.
+Bridge on the host is still to run.
 
 ## Connecting accounts
 
@@ -132,7 +132,8 @@ plan.
   its own Bridge password, which Uncloud keeps sealed for that person alone. Who may use which is
   Uncloud's to enforce, as it is for everyone's files.
 - **Signing in** needs the person's Proton password and second factor, once. Bridge's own app does
-  this over a gRPC interface that Bridge offers its front end (`--grpc`); Uncloud would do the same,
+  this over a gRPC interface that Bridge offers its front end: on a Mac, Bridge's engine runs as
+  `bridge --grpc` under the app; Uncloud would do the same,
   from a page in the person's own browser, and never keep the Proton password. This is to be proved.
 - **Its certificate** is pinned the first time the engine connects, by its SHA-256, and only ever
   accepted on loopback.
@@ -145,7 +146,8 @@ plan.
 ## Keeping a copy
 
 **What's copied.** For Gmail, All Mail and Spam, each message once, with its labels read from
-Gmail's own label data, not by copying 78 folders of duplicates. Trash is followed but not copied
+Gmail's own label data, not by copying 78 folders of duplicates. For Proton, All Mail likewise,
+with the other folders' membership matched by Message-ID, since Bridge has no IDs that span folders. Trash is followed but not copied
 ([Still open](#still-open)). For everybody else, every folder, each holding its own messages, with
 Sent, Drafts, Junk, Trash and Archive known from the marks in the folder list (SPECIAL-USE, which
 Zoho gives without advertising it), or else from their names.
@@ -224,7 +226,7 @@ A message is somebody else's HTML, written to be shown, and to find out when and
 - **It goes out through the account's own server**, so it passes the same checks as mail sent from
   the provider's own app. An account sends only as its own address, or an alias the provider has
   verified.
-- **A copy in Sent** only where the provider doesn't keep one itself. Gmail and Zoho do; the engine finds
+- **A copy in Sent** only where the provider doesn't keep one itself. Gmail, Zoho and Proton all do; the engine finds
   out for each account when it is connected, as the spike does.
 - **Replies come from the account the message came to**, unless the person picks another.
 - **Writing** uses ProseMirror in the web app, which it already uses for pages, with a small schema:
@@ -314,9 +316,8 @@ notices.
    proposal: it follows the provider, into Uncloud's own Trash for 30 days, as files do. An archive
    that kept everything ever received would surprise people who delete things for a reason.
 2. **Trash folders.** Followed, so deletions show, but not copied, unless (1) decides otherwise.
-3. **Proton:** whether Uncloud can sign people in to Bridge over its gRPC interface; whether Bridge
-   runs as `_uncloud` from launchd and what its vault comes out as (`bridge-host-check.sh`); and what
-   Bridge does about Sent.
+3. **Proton:** whether Uncloud can sign people in to Bridge over its gRPC interface, and whether Bridge
+   runs as `_uncloud` from launchd and what its vault comes out as (`bridge-host-check.sh`).
 4. **Zoho's free plan**, which users report has no IMAP. A paid account on its own domain works
    ([above](#what-the-spike-found)).
 5. **Signing in through Google.** Reading Gmail is a restricted scope: a single Uncloud app would
@@ -330,8 +331,8 @@ notices.
 
 ## Phases
 
-1. **Spike** (in [`tools/mail-spike`](../tools/mail-spike)): Gmail and Zoho done. Proton through Bridge
-   on a Mac, Bridge as `_uncloud` on the host, iCloud.
+1. **Spike** (in [`tools/mail-spike`](../tools/mail-spike)): Gmail, Zoho, and Proton through Bridge on a Mac,
+   done. Bridge as `_uncloud` on the host, and iCloud, to go.
 2. **The engine**, for one person and accounts with app passwords: connecting, the first copy in
    order and within allowances, staying current, the index and search, actions written back. Tested
    against a small IMAP and SMTP server inside the tests, as the spike's was.
