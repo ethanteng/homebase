@@ -261,6 +261,28 @@ public sealed class MailCurrentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Mail_put_back_out_of_Trash_is_noticed_at_the_next_look()
+    {
+        // As on Proton, whose All Mail holds Trash too: a message in Trash is still in All Mail, and putting it back
+        // only takes it out of Trash. Trash also holds a message the copy never followed, so its count isn't the copy's.
+        _server.AddFolder("All Mail", "\\All");
+        _server.AddFolder("Trash", "\\Trash");
+        var regret = TestMailServer.Message("Regrettable", Monday, messageId: "regret@elsewhere.test");
+        _server.Deliver("All Mail", regret);
+        _server.Deliver("Trash", TestMailServer.Message("Long gone", Monday.AddDays(-9)));
+        await using var app = CreateApp();
+        var (id, root) = await ConnectAsync(app);
+
+        var trashed = _server.Deliver("Trash", regret);
+        await LookAsync(app, id);
+        Assert.NotNull(Find(root, id, "regret@elsewhere.test")!.Value.DeletedAt);
+
+        _server.Expunge("Trash", trashed);
+        await LookAsync(app, id);
+        Assert.Null(Find(root, id, "regret@elsewhere.test")!.Value.DeletedAt);
+    }
+
+    [Fact]
     public async Task Gmail_mail_deleted_leaves_All_Mail_and_comes_back_when_restored()
     {
         _server.Gmail = true;
@@ -342,7 +364,8 @@ public sealed class MailCurrentTests : IAsyncDisposable
         Assert.True(File.Exists(file));
 
         _server.Expunge("[Gmail]/Spam", 1);
-        await Until(() => Find(root, id, "prize@elsewhere.test") is { DeletedAt: not null }, "Cleared spam wasn't noticed.");
+        // Seen as gone, or already gone for good if two looks came quickly.
+        await Until(() => Find(root, id, "prize@elsewhere.test") is null or { DeletedAt: not null }, "Cleared spam wasn't noticed.");
 
         // At the next look, not at this one: it might only have been moved out of Junk while folders were being read.
         await LookAsync(app, id);

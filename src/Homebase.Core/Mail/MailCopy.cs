@@ -86,6 +86,8 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly Dictionary<string, MailWatcher> _watchers = new(StringComparer.Ordinal);
     /// <summary>When each folder's UIDs were last compared with the copy's.</summary>
     private readonly Dictionary<string, DateTimeOffset> _compared = new(StringComparer.Ordinal);
+    /// <summary>How many messages each folder held when last read, for Trash, whose count isn't the copy's.</summary>
+    private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
     /// <summary>When each folder's flags were last read in full, for a folder without mod-sequences.</summary>
     private readonly Dictionary<string, DateTimeOffset> _flagsRead = new(StringComparer.Ordinal);
     /// <summary>Gmail's Trash, which isn't read, only asked whether spam the copy lost track of went there.</summary>
@@ -231,8 +233,8 @@ internal sealed class MailCopy : IAsyncDisposable
         if (gmail && _gmailTrash is not null) await KeepTrashedSpamAsync(index, _gmailTrash, stop);
 
         // What's deleted at the provider goes into Uncloud's Trash; what's been there 30 days goes for good.
-        foreach (var file in index.Settle(_account.Id, Now).Concat(index.Expire(_account.Id, Now - _options.KeepDeleted)))
-            DeleteFile(store, file);
+        index.Settle(_account.Id, Now, file => DeleteFile(store, file));
+        index.Expire(_account.Id, Now - _options.KeepDeleted, file => DeleteFile(store, file));
 
         Status.State = MailCopyState.Downloading;
         var more = await DownloadAsync(store, index, imap, folders.Where(folder => folder.Copied).Select(folder => folder.Folder).ToList(),
@@ -425,9 +427,13 @@ internal sealed class MailCopy : IAsyncDisposable
                 UpdateFlags(index, folder, await folder.FetchAsync(UniqueIdRange.All, FlagsRequest(gmail, modSeq), stop));
 
             // Gone from the server, or something moved: a count unlike the copy's says so at once, even when an arrival
-            // and a removal came together; Trash, holding more than the copy follows there, is compared now and then.
+            // and a removal came together. Trash holds more than the copy follows there, so its count is held against
+            // what it was last time instead: a message put back from it is noticed at the next look, not in 30 minutes.
             var known = index.Uids(_account.Id, folder.FullName);
-            if ((!linkOnly && folder.Count != known.Count) || compareDue)
+            var countChanged = linkOnly
+                ? !_counts.TryGetValue(folder.FullName, out var before) || before != folder.Count
+                : folder.Count != known.Count;
+            if (countChanged || compareDue)
             {
                 var present = (await folder.SearchAsync(MailKit.Search.SearchQuery.All, stop)).Select(uid => uid.Id).ToHashSet();
                 index.RemovePlaces(_account.Id, folder.FullName, followed.Role, known.Where(uid => !present.Contains(uid)));
@@ -440,6 +446,7 @@ internal sealed class MailCopy : IAsyncDisposable
             }
         }
         index.SetFolderState(_account.Id, folder.FullName, validity, last, condStore ? seenModSeq : 0);
+        _counts[folder.FullName] = folder.Count;
     }
 
     private static FetchRequest FlagsRequest(bool gmail, ulong? changedSince)

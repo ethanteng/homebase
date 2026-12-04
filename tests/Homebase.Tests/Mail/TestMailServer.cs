@@ -88,6 +88,9 @@ public sealed class TestMailServer : IAsyncDisposable
     public long BodyBytesServed { get; private set; }
     /// <summary>Every IMAP command clients sent, without tags or passwords.</summary>
     public ConcurrentQueue<string> Commands { get; } = new();
+    /// <summary>The same, each with the connection it came on: a copy's IDLE watchers talk to the server beside it.</summary>
+    public ConcurrentQueue<(int Session, string Command)> SessionCommands { get; } = new();
+    private int _sessionCount;
     /// <summary>The messages accepted through SMTP.</summary>
     public ConcurrentQueue<byte[]> Sent { get; } = new();
     public int OpenSessions
@@ -394,6 +397,7 @@ public sealed class TestMailServer : IAsyncDisposable
 
     private sealed class ImapSession(TestMailServer server, TcpClient client)
     {
+        private readonly int _number = Interlocked.Increment(ref server._sessionCount);
         private readonly Wire _wire = new(client.GetStream());
         private TaskCompletionSource _changes = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _secure;
@@ -429,7 +433,9 @@ public sealed class TestMailServer : IAsyncDisposable
                         command = sub.ToUpperInvariant();
                         arguments.RemoveAt(0);
                     }
-                    server.Commands.Enqueue(command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..]);
+                    var logged = command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..];
+                    server.Commands.Enqueue(logged);
+                    server.SessionCommands.Enqueue((_number, logged));
                     if (!await HandleAsync(tag, command, uid, arguments, stop)) return;
                 }
             }

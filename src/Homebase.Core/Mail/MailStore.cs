@@ -501,9 +501,10 @@ internal sealed class MailIndex : IDisposable
     /// but Trash goes into Uncloud's Trash, from now; one back in a folder at the provider comes back out; and one the
     /// provider cleared from Junk by itself goes at the next look, without waiting out the 30 days. Not at this one:
     /// a message moved out of Junk while the folders were being read one after another would look cleared until its
-    /// new folder is read again. Returns the files to delete.
+    /// new folder is read again. Returns the files of the messages that went for good, which <paramref name="delete"/>
+    /// deletes before they leave the index: stopped in between, the next settling finds them again and finishes.
     /// </summary>
-    public IReadOnlyList<string> Settle(string account, DateTimeOffset now)
+    public IReadOnlyList<string> Settle(string account, DateTimeOffset now, Action<string>? delete = null)
     {
         // Somewhere other than Trash. A folder of all mail counts only while the message isn't also in Trash: on servers
         // whose All Mail holds Trash too (Proton's does), a message moved to Trash is still in All Mail.
@@ -523,7 +524,7 @@ internal sealed class MailIndex : IDisposable
             UPDATE messages SET deleted_at = NULL, left_from = NULL
             WHERE account = $account AND {Live} AND (deleted_at IS NOT NULL OR left_from IS NOT NULL)
             """, ("$account", account));
-        var cleared = Remove("""
+        var cleared = Remove(delete, """
             account = $account AND deleted_at IS NOT NULL AND left_from = 'junk'
             AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id)
             """, ("$account", account));
@@ -556,17 +557,21 @@ internal sealed class MailIndex : IDisposable
         foreach (var id in ids) Execute("UPDATE messages SET left_from = $role WHERE id = $id", ("$id", id), ("$role", role));
     }
 
-    /// <summary>Forgets the messages that have been in Uncloud's Trash since before then. Returns their files, to delete.</summary>
-    public IReadOnlyList<string> Expire(string account, DateTimeOffset before)
+    /// <summary>
+    /// Forgets the messages that have been in Uncloud's Trash since before then. Their files are deleted by
+    /// <paramref name="delete"/> before they leave the index, so a stop in between leaves nothing a rebuild would
+    /// bring back. Returns the files.
+    /// </summary>
+    public IReadOnlyList<string> Expire(string account, DateTimeOffset before, Action<string>? delete = null)
     {
         using var transaction = Begin();
-        var files = Remove("account = $account AND deleted_at IS NOT NULL AND deleted_at < $before",
+        var files = Remove(delete, "account = $account AND deleted_at IS NOT NULL AND deleted_at < $before",
             ("$account", account), ("$before", before.ToString("O")));
         transaction.Commit();
         return files;
     }
 
-    private List<string> Remove(string where, params (string Name, object? Value)[] parameters)
+    private List<string> Remove(Action<string>? delete, string where, params (string Name, object? Value)[] parameters)
     {
         var files = new List<string>();
         var ids = new List<long>();
@@ -579,6 +584,8 @@ internal sealed class MailIndex : IDisposable
                 files.Add(reader.GetString(1));
             }
         }
+        // The files first: a row whose file is gone is found again and finished; a file whose row is gone would come back.
+        foreach (var file in files) delete?.Invoke(file);
         foreach (var id in ids)
         {
             Execute("DELETE FROM search WHERE rowid = $id", ("$id", id));

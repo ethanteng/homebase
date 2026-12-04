@@ -117,6 +117,23 @@ public sealed class MailIndexTests : IDisposable
     }
 
     [Fact]
+    public void A_message_is_forgotten_only_once_its_file_is_gone()
+    {
+        _index.Record(Account, "INBOX", 1, Details(1, "old@elsewhere.test"));
+        _index.RemovePlaces(Account, "INBOX", MailRoles.Inbox, [1u]);
+        _index.Settle(Account, Now);
+
+        // Deleting the file fails (or the host stops) before the index lets go: the message is still there to finish.
+        Assert.Throws<IOException>(() => _index.Expire(Account, Now.AddDays(1), _ => throw new IOException("Disk went away.")));
+        Assert.NotNull(_index.Find(Account, "old@elsewhere.test"));
+
+        var deleted = new List<string>();
+        _index.Expire(Account, Now.AddDays(1), deleted.Add);
+        Assert.Single(deleted);
+        Assert.Null(_index.Find(Account, "old@elsewhere.test"));
+    }
+
+    [Fact]
     public void A_folder_that_vanishes_sends_its_messages_to_Trash_not_away()
     {
         _index.Record(Account, "Junk", 1, Details(1, "moved@elsewhere.test"));

@@ -95,13 +95,14 @@ public sealed class MailCopyTests : IAsyncDisposable
     private List<(string Folder, uint[] Uids)> BodyFetches()
     {
         var fetches = new List<(string, uint[])>();
-        var folder = "";
-        foreach (var command in _server.Commands)
+        // Which folder each connection has open: IDLE watchers open folders of their own beside the copy's.
+        var open = new Dictionary<int, string>();
+        foreach (var (session, command) in _server.SessionCommands)
         {
             var parts = command.Split(' ', 3);
-            if (parts[0] is "EXAMINE" or "SELECT") folder = parts[1].Trim('"');
+            if (parts[0] is "EXAMINE" or "SELECT") open[session] = parts[1].Trim('"');
             if (command.StartsWith("UID FETCH ", StringComparison.Ordinal) && command.Contains("BODY.PEEK[]", StringComparison.Ordinal))
-                fetches.Add((folder, Uids(command.Split(' ')[2])));
+                fetches.Add((open.GetValueOrDefault(session, ""), Uids(command.Split(' ')[2])));
         }
         return fetches;
     }
@@ -140,14 +141,14 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Empty(Directory.GetFiles(messages, "*.part"));
 
         // Every folder's details before any message whole; then several to a request, newest first across folders.
-        var commands = _server.Commands.ToList();
-        var firstBody = commands.FindIndex(command => command.Contains("BODY.PEEK[]", StringComparison.Ordinal));
+        var commands = _server.SessionCommands.ToList();
+        var firstBody = commands.FindIndex(entry => entry.Command.Contains("BODY.PEEK[]", StringComparison.Ordinal));
         var detailed = new HashSet<string>();
-        var examined = "";
-        foreach (var command in commands.Take(firstBody))
+        var examined = new Dictionary<int, string>();
+        foreach (var (session, command) in commands.Take(firstBody))
         {
-            if (command.StartsWith("EXAMINE ", StringComparison.Ordinal)) examined = command.Split(' ')[1];
-            else if (command.StartsWith("UID FETCH", StringComparison.Ordinal)) detailed.Add(examined);
+            if (command.StartsWith("EXAMINE ", StringComparison.Ordinal)) examined[session] = command.Split(' ')[1];
+            else if (command.StartsWith("UID FETCH", StringComparison.Ordinal)) detailed.Add(examined[session]);
         }
         Assert.Equal(["INBOX", "Sent", "Trash", "Work"], detailed.Order().ToArray());
         Assert.Equal(
