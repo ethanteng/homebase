@@ -370,7 +370,8 @@ own, `noopener noreferrer`. A picture sent with the message (`cid:`) points at
 `/messages/{id}/attachments/{part}`; one written into it (`data:image/…`) stays. Pictures from the
 internet are left out and counted (`pictures` on each message of a conversation); with `?pictures=true`
 they point at `/messages/{id}/pictures/{n}`, which the host fetches then, by its number among the
-message's own pictures, so nothing a request names is fetched. Pictures by `srcset` or a table's
+message's own pictures, so nothing a request names is fetched; at most 50 to a message, so a message
+that's little but a list of addresses can't keep the host fetching. Pictures by `srcset` or a table's
 `background` aren't kept at all. Plain text is shown as text, its web addresses as links.
 
 The page's own policy, in place of the app's: `sandbox` without scripts (and same-origin, so its
@@ -383,7 +384,9 @@ an `img` shows a picture all the same.
 The host fetches a picture only from the internet: every address a name leads to is checked as it's
 connected to, redirects included, so neither a name pointed at the home network nor a redirect there
 reaches it. This computer, private ranges, the tailnet's (100.64.0.0/10 and unique local IPv6),
-link-local (cloud metadata), multicast and the ranges kept for documentation and testing are refused.
+link-local (cloud metadata), multicast and the ranges kept for documentation and testing are refused;
+an IPv4 address inside NAT64's or 6to4's IPv6 prefix is judged as itself, so an IPv6-only host still
+reaches sites that have only IPv4.
 No proxy, no cookies, no referrer, a browser's generic name, up to 3 redirects, 20 seconds, 10 MB, and
 only what says it's a picture.
 

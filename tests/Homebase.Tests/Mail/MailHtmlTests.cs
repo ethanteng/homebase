@@ -53,6 +53,18 @@ public sealed class MailHtmlTests
     }
 
     [Fact]
+    public void A_message_is_shown_with_at_most_fifty_pictures_from_the_internet()
+    {
+        var html = string.Concat(Enumerable.Range(0, 80).Select(number => $"<img src=\"https://tracker.test/{number}.gif\">"));
+
+        var shown = Clean(html, pictures: true);
+        Assert.Equal(MailHtml.MostPictures, shown.Pictures.Count);
+        Assert.Contains($"/api/mail/messages/7/pictures/{MailHtml.MostPictures - 1}\"", shown.Html);
+        Assert.DoesNotContain($"/api/mail/messages/7/pictures/{MailHtml.MostPictures}\"", shown.Html);
+        Assert.DoesNotContain("tracker.test", shown.Html);
+    }
+
+    [Fact]
     public void Pictures_sent_in_the_message_come_from_the_copy()
     {
         var parts = new Dictionary<string, int> { ["logo@shop.test"] = 3 };

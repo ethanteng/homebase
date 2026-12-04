@@ -260,6 +260,9 @@ public sealed class MailShowingTests : IAsyncDisposable
     [InlineData("2002:c0a8:101::1", false)]
     [InlineData("2001:db8::1", false)]
     [InlineData("64:ff9b::a00:1", false)]
+    [InlineData("64:ff9b::808:808", true)]
+    [InlineData("64:ff9b::7f00:1", false)]
+    [InlineData("2002:808:808::1", true)]
     public void Only_addresses_on_the_internet_are_fetched_from(string address, bool internet) =>
         Assert.Equal(internet, MailPictures.IsOnTheInternet(IPAddress.Parse(address)));
 }

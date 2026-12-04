@@ -111,6 +111,8 @@ public sealed class MailPictures : IDisposable
     /// An address on the internet: not this computer, the home network, the tailnet (CGNAT, and unique local
     /// addresses), link-local, multicast, or the ranges kept for documentation, testing and the future.
     /// </summary>
+    private static readonly byte[] Nat64 = [0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0];
+
     public static bool IsOnTheInternet(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
@@ -132,8 +134,10 @@ public sealed class MailPictures : IDisposable
             || address.IsIPv6UniqueLocal || address.IsIPv6Multicast)
             return false;
         var bytes = address.GetAddressBytes();
-        // Global unicast only (2000::/3), and of that not documentation (2001:db8::/32). An IPv4 address carried
-        // inside (6to4, NAT64) is judged as itself.
+        // An IPv4 address carried inside an IPv6 one is judged as itself: NAT64's (64:ff9b::/96), which an IPv6-only
+        // network's DNS64 gives for every site that has only IPv4, and 6to4's (2002::/16).
+        if (bytes[..12].SequenceEqual(Nat64)) return IsOnTheInternet(new IPAddress(bytes[12..]));
+        // Otherwise global unicast only (2000::/3), and of that not documentation (2001:db8::/32).
         if ((bytes[0] & 0xE0) != 0x20) return false;
         if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0D && bytes[3] == 0xB8) return false;
         if (bytes[0] == 0x20 && bytes[1] == 0x02) return IsOnTheInternet(new IPAddress(bytes[2..6]));

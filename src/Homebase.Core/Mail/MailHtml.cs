@@ -21,6 +21,12 @@ internal sealed record CleanMail(string Html, IReadOnlyList<string> Pictures);
 /// </summary>
 internal static partial class MailHtml
 {
+    /// <summary>
+    /// The most pictures from the internet one message is shown with. A message that's little but a list of addresses
+    /// would otherwise keep the host fetching for as long as its reader has it open; the rest are left out.
+    /// </summary>
+    public const int MostPictures = 50;
+
     /// <summary>What a message is laid out in: the page's own few rules, before the message's.</summary>
     private const string Head = """
         <!DOCTYPE html>
@@ -107,6 +113,7 @@ internal static partial class MailHtml
                 var number = found.IndexOf(url);
                 if (number < 0)
                 {
+                    if (found.Count >= MostPictures) return null;
                     number = found.Count;
                     found.Add(url);
                 }
