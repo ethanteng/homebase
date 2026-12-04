@@ -224,10 +224,16 @@ export default function UsersPanel({ me }: Props) {
   async function turnOnMail(user: ManagedUser) {
     await change(user.id, async () => {
       await api(`/users/${user.id}/mail`, { method: "PUT", body: JSON.stringify({ on: true }) });
+      // A person who can't sign in isn't copied until they can: the engine only runs accounts of
+      // people whose Uncloud account is turned on.
       setNotice(
-        user.mail.accounts > 0
-          ? `Mail is on again for ${user.displayName}. Their accounts are copying again.`
-          : `Mail is on for ${user.displayName}.`,
+        user.disabledAt
+          ? user.mail.accounts > 0
+            ? `Mail is on for ${user.displayName}. Copying starts when they can sign in.`
+            : `Mail is on for ${user.displayName}.`
+          : user.mail.accounts > 0
+            ? `Mail is on again for ${user.displayName}. Their accounts are copying again.`
+            : `Mail is on for ${user.displayName}.`,
       );
     });
   }
@@ -567,7 +573,9 @@ function PersonMail({
   const { on, accounts: count } = user.mail;
   const stands = on
     ? user.disabledAt
-      ? "Can’t sign in"
+      ? count > 0
+        ? `Can’t sign in · ${accounts(count)}`
+        : "Can’t sign in"
       : count > 0
         ? `On · ${accounts(count)}`
         : "On"

@@ -180,4 +180,14 @@ describe("Mail under People", () => {
     expect(asked).not.toHaveBeenCalled();
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: false } }]);
   });
+
+  it("does not say a blocked person’s accounts are copying", async () => {
+    users[1].disabledAt = "2026-12-01T00:00:00Z";
+    users[1].mail = { on: false, accounts: 2 };
+    await show();
+    await click(screen.getByRole("button", { name: "Turn on Mail for Bo" }));
+    expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: true } }]);
+    expect(screen.getByRole("status")).toHaveTextContent("Copying starts when they can sign in.");
+    expect(screen.getByText("Can’t sign in · 2 accounts")).toBeInTheDocument();
+  });
 });
