@@ -8,6 +8,12 @@
     ]
   },
   {
+    "package": "MailKit/5.0.0",
+    "license": "MIT",
+    "copyright": ".NET Foundation and Contributors",
+    "notice_files": []
+  },
+  {
     "package": "Microsoft.Data.Sqlite/10.0.12",
     "license": "MIT",
     "copyright": "\u00a9 Microsoft Corporation. All rights reserved.",
@@ -34,6 +40,12 @@
     "notice_files": [
       "THIRD-PARTY-NOTICES.TXT"
     ]
+  },
+  {
+    "package": "MimeKit.Core/5.0.0",
+    "license": "MIT",
+    "copyright": ".NET Foundation and Contributors",
+    "notice_files": []
   },
   {
     "package": "SQLitePCLRaw.bundle_e_sqlite3/2.1.12",

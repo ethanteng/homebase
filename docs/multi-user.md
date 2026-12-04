@@ -82,6 +82,9 @@ sessions(token_hash, user_id → users.id, created_at, expires_at, seen_at)
 
 connectors(user_id → users.id, provider, account_name, secret, connected_at)
   PRIMARY KEY (user_id, provider)
+
+mail_accounts(id, user_id → users.id, address, provider, username, imap_*, smtp_*, secret, added_at)
+  UNIQUE (user_id, address)                     -- docs/mail.md
 ```
 
 Both child tables cascade on user delete, so removing an account cannot strand a live session
