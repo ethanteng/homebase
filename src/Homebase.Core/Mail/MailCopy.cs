@@ -285,8 +285,8 @@ internal sealed class MailCopy : IAsyncDisposable
             List<MailPlace> places;
             if (gmail && action.GmailId is { } gmailId)
                 places = await GmailPlacesAsync(gmailId, stop);
-            else if (now.TryGetValue(action.Message, out var moved))
-                places = moved;
+            else if (now.TryGetValue(action.Message, out var left))
+                places = left;
             else
                 // Where it was when asked for, which this action may have taken it out of in the copy already, and
                 // where the copy has read it to be since, as after an earlier action done at an earlier look.
@@ -294,27 +294,45 @@ internal sealed class MailCopy : IAsyncDisposable
                     .DistinctBy(place => (place.Folder, place.Uid)).ToList();
             try
             {
-                now[action.Message] = await DoAsync(index, imap, gmail, action, places, stop);
+                var at = await DoAsync(index, imap, gmail, action, places, stop);
+                // Kept before this one is forgotten, so a look that stops here still does the next where the message
+                // is. Forget leaves it nowhere. A move that couldn't say where it went doesn't wipe a place already known.
+                if (action.Kind == MailActionKinds.Forget)
+                {
+                    now[action.Message] = at;
+                    index.Carry(action.Message, at);
+                }
+                else if (at.Count > 0)
+                {
+                    now[action.Message] = at;
+                    index.Carry(action.Message, at);
+                }
                 index.Finished(action.Id);
             }
             catch (Exception error) when (error is ImapCommandException or Refused)
             {
                 _logger.LogWarning(error, "{Host} wouldn't {Kind} a message of mail account {Account}", _account.Imap.Host, action.Kind,
                     _account.Id);
+                // The provider left it where it was. What's still waiting has to look there: the copy may already have
+                // taken that place away, so the next action's own snapshot can be empty.
+                if (places.Count > 0)
+                {
+                    now[action.Message] = places;
+                    index.Carry(action.Message, places);
+                }
                 index.Finished(action.Id);
                 index.ReadAgain(_account.Id, action.Places.Concat(places).Select(place => place.Folder));
                 await RereadFlagsAsync(index, imap, gmail, places, stop);
-                now.Remove(action.Message);
             }
         }
         _changed();
     }
 
-    /// <summary>Where a Gmail message is now, found by Gmail's own id: in All Mail, or in Spam.</summary>
+    /// <summary>Where a Gmail message is now, found by Gmail's own id: in All Mail, in Spam, or in Trash.</summary>
     private async Task<List<MailPlace>> GmailPlacesAsync(ulong gmailId, CancellationToken stop)
     {
         var places = new List<MailPlace>();
-        foreach (var role in new[] { MailRoles.All, MailRoles.Junk })
+        foreach (var role in new[] { MailRoles.All, MailRoles.Junk, MailRoles.Trash })
         {
             if (_listed.FirstOrDefault(folder => MailRoles.Of(folder) == role) is not { } folder) continue;
             if (!folder.IsOpen) await folder.OpenAsync(FolderAccess.ReadOnly, stop);
