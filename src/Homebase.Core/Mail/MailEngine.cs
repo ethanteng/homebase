@@ -287,6 +287,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         string? from = null;
         string? originalId = null;
         string? originalSubject = null;
+        if (draft is { InReplyTo: not null, Forward: not null })
+            throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
         if ((draft.InReplyTo ?? draft.Forward) is { } answered)
         {
             StoredMessage? stored;
@@ -325,18 +327,28 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             await SendAsync(account, password, message, cancellationToken);
 
             // Sent. What's left is filing it, which can wait for the account's copy; and the files attached, which can go.
-            using (var index = store.OpenIndex())
+            // Neither is a reason to say it wasn't sent: asked again, it would be sent twice.
+            try
             {
-                if (!index.IsGmail(account.Id) && index.KeepsSent(account.Id) != true)
+                using (var index = store.OpenIndex())
                 {
-                    var file = System.Security.Cryptography.RandomNumberGenerator.GetHexString(32, lowercase: true);
-                    await message.WriteToAsync(Path.Combine(store.OutgoingOf(account.Id), file + ".eml"), cancellationToken);
-                    index.QueueFiling(account.Id, file, now);
-                    // The first time, the copy waits to see whether the provider filed it.
-                    if (index.KeepsSent(account.Id) is null) _ = PokeLaterAsync(account.Id, options.SentSettle);
+                    if (!index.IsGmail(account.Id) && index.KeepsSent(account.Id) != true)
+                    {
+                        var file = System.Security.Cryptography.RandomNumberGenerator.GetHexString(32, lowercase: true);
+                        await message.WriteToAsync(Path.Combine(store.OutgoingOf(account.Id), file + ".eml"), CancellationToken.None);
+                        index.QueueFiling(account.Id, file, now);
+                        // The first time, the copy waits to see whether the provider filed it.
+                        if (index.KeepsSent(account.Id) is null) _ = PokeLaterAsync(account.Id, options.SentSettle);
+                    }
                 }
+                foreach (var (_, upload) in uploads) store.Forget(upload);
             }
-            foreach (var (_, upload) in uploads) store.Forget(upload);
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException
+                                              or Microsoft.Data.Sqlite.SqliteException)
+            {
+                loggers.CreateLogger<MailEngine>().LogWarning(error,
+                    "Sent a message from mail account {Account} but couldn't keep it to file in Sent", account.Id);
+            }
             Poke(account.Id);
             return new MailSent(account.Id, message.MessageId!,
                 [.. message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes).Select(mailbox => mailbox.Address)]);

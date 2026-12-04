@@ -453,8 +453,9 @@ message it answers (`inReplyTo`) or passes on (`forward`), and the uploads. The 
 MimeKit, as described above. The From is the account's own address, with the person's name from
 Uncloud. A reply's References are its message's, then its Message-ID, and with nobody named it goes to
 whoever its message asked replies to go to, or else who it's from. A reply's subject is `Re:` and a
-forward's `Fwd:` unless one is given, and a forward carries what its message had attached. Bcc goes in
-the envelope, not the headers. Up to 100 people, and 25 MB, attachments and all. It's sent through the account's own SMTP
+forward's `Fwd:` unless one is given, and a forward carries what its message had attached; a message
+answers one or passes one on, not both. Bcc goes in the envelope, not the headers, so the copy a
+provider files in Sent itself (Gmail's, say) doesn't show who was Bcc'd, though one the copy files does. Up to 100 people, and 25 MB, attachments and all. It's sent through the account's own SMTP
 server there and then, with the sign-in check's certificate rules, and a refusal (a recipient the
 server won't take, a message too big) is said in words. Aliases aren't offered yet: an account sends
 only as its own address. Drafts aren't built yet either.
@@ -463,8 +464,10 @@ A copy in Sent is the account's copy's to file, as what people do is
 ([What people do in Uncloud](#keeping-a-copy)). Gmail always keeps its own, so nothing is filed.
 Elsewhere, the first time an account sends, the copy waits 30 seconds and looks in Sent for the
 Message-ID: found, the provider keeps its own and is left to from then on; not found, the copy files
-it, read, and files every later one without looking. Either way it's found in Sent by the copy's next
-look.
+it, read, and files every later one without looking; which it is is kept once a filing has worked, so
+one the provider refused is looked at again next time. Either way it's found in Sent by the copy's next
+look. Once the server has taken the message, the request says it was sent, whatever happens to the
+filing after: asked again, it would go twice.
 
 ## Search
 

@@ -255,6 +255,7 @@ public sealed class MailSendingTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
         Assert.Contains("isn’t an address", bad.Detail);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(new { to = new[] { "ada@elsewhere.test" } })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(new { account = id, to = new[] { "ada@elsewhere.test" }, inReplyTo = 1, forward = 1 })).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Send(new { account = "0123456789abcdef0123456789abcdef", to = new[] { "ada@elsewhere.test" } })).Status);
         var refused = await Send(new { account = id, to = new[] { "nobody@elsewhere.test" }, text = "Hello?" });
         Assert.Equal(HttpStatusCode.BadRequest, refused.Status);

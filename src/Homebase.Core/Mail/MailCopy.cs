@@ -372,14 +372,16 @@ internal sealed class MailCopy : IAsyncDisposable
             if (Now - action.CreatedAt < _options.SentSettle) throw new NotYet();
             await sent.OpenAsync(FolderAccess.ReadOnly, stop);
             var found = await WithMessageIdAsync(sent, message.MessageId ?? "", stop);
-            index.SetKeepsSent(_account.Id, found.Count > 0);
             if (found.Count > 0)
             {
+                index.SetKeepsSent(_account.Id, true);
                 File.Delete(path);
                 return;
             }
         }
         await sent.AppendAsync(new AppendRequest(message, MessageFlags.Seen, message.Date), stop);
+        // Only once the copy has filed one: a filing the provider refused leaves the next send to look again.
+        if (keeps is null) index.SetKeepsSent(_account.Id, false);
         File.Delete(path);
     }
 
