@@ -1,0 +1,390 @@
+# Uncloud's mail
+
+Everybody in the household connects the mail accounts they already have, such as Gmail, Proton,
+iCloud and Zoho, and reads them in one place, in the browser and in the iPhone app, and sends as any
+of them. Uncloud keeps a copy of all of it on the host, searchable, in the nightly backup, and still
+there if an account goes away.
+
+It is not a mail server. Uncloud doesn't receive mail for a domain of its own, so it needs no port
+25, no relay on the internet and no domain. Its connections to Gmail and the others all go outward,
+and work through the tunnel the host already has. [Why not a mail server](#why-not-a-mail-server)
+says why.
+
+This document is the design. Nothing of it is built yet. The spike in
+[`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
+Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
+what other checks have to settle.
+
+- [Decisions](#decisions)
+- [The shape of it](#the-shape-of-it)
+- [What the spike found](#what-the-spike-found)
+- [Connecting accounts](#connecting-accounts), and [Proton](#proton)
+- [Keeping a copy](#keeping-a-copy), [deleted mail](#deleted-mail) and [where it's kept](#where-its-kept)
+- [Reading a message safely](#reading-a-message-safely), [writing and sending](#writing-and-sending),
+  and [search](#search)
+- [Everybody's own](#everybodys-own)
+- [The API](#the-api), [the web app](#the-web-app) and [the iPhone app](#the-iphone-app)
+- [Licences](#licences), [Still open](#still-open) and [Phases](#phases)
+
+## Decisions
+
+| | Decided |
+| --- | --- |
+| What it is | A client for accounts people already have, which keeps a copy at home. Not a mail server. |
+| Whose accounts | Each person's own. Every Uncloud account connects its own mail accounts, and nobody else can see them or their mail. |
+| Screens | Uncloud's own, in the web app and the iPhone app. No bundled webmail ([why](#why-not-a-bundled-webmail)). |
+| Where the work is done | On the host: copying mail, keeping it current, threading, search, cleaning HTML, building and sending messages. Both apps draw screens from one API, so mail is written once and drawn twice. |
+| Libraries | MailKit and MimeKit for mail, HtmlSanitizer for HTML, SQLite's full-text search. All MIT or public domain. |
+| Signing in | An app password to start with, for every provider that has them. Sign-in through Google and Microsoft later ([Still open](#still-open)). |
+| Proton | Proton Mail Bridge, run by the host as a helper, one for the household. |
+| Sending | Through each account's own server, as that account, never as anybody else. |
+| Pictures in mail | Not loaded until somebody asks, and then fetched by the host, not the phone or browser. |
+| Deleted mail | Follows the provider. What's deleted there, or moved to its Trash, goes into Uncloud's own Trash for 30 days and is then gone, as files are. Decided December 2026. |
+| Off by default | An administrator turns mail on for each person under **People**, as with Passwords. |
+
+### Why not a mail server
+
+Receiving mail for a domain needs port 25 open to the internet at an address the domain's MX record
+names. Funnel opens only 443, 8443 and 10000, and opening 25 at the router is what Uncloud is
+designed not to ask. Sending from a home connection doesn't arrive: providers block port 25 going
+out, home addresses are on blocklists, and nobody can set reverse DNS for them. Doing it properly
+needs a relay on the internet, and somebody running it, which is a service, not a feature. And it
+isn't what people asked for, which is their existing addresses, in one place.
+
+### Why not a bundled webmail
+
+Roundcube, SnappyMail, Cypht and Bulwark are the candidates. Each is GPL or AGPL, which Uncloud,
+being proprietary, can run beside itself unmodified but can't take code from. Each is a client for a
+mail server, so using one would mean running a mail server for it to read and keeping that in step
+with every provider, which is more to build, not less. Each would bring its own runtime (PHP or
+Node), its own sign-in and its own idea of the household, and would need Funnel's last port. And
+none would be in the iPhone app. The hard part, copying several providers' mail and keeping it
+current, is Uncloud's to build either way; the screens on top are the smaller part.
+
+## The shape of it
+
+```text
+Gmail, iCloud, Zoho …  ──IMAP, SMTP──┐
+                                     ├──▶  the mail engine (Homebase.Core)  ──▶  each person's copy and index
+Proton ── Proton Mail Bridge ────────┘          on the host                              │
+          (on the host, loopback)                                                        ▼
+                                                                         /api/mail, through the tunnel
+                                                                            ├──▶ the web app (React)
+                                                                            └──▶ the iPhone app (SwiftUI)
+```
+
+- **The engine** is part of the server, beside the importers. For every connected account it keeps
+  a connection open, copies new mail as it arrives, writes back what people do (read, archive,
+  delete), and sends.
+- **Each person's copy** is the messages exactly as they came, as files, with an index beside them
+  for lists, conversations and search.
+- **The apps** ask the host for lists, conversations and messages, and tell it what to do. Neither
+  talks to Gmail or Proton itself, and neither needs any mail code.
+
+## What the spike found
+
+From a household's real accounts, December 2026: a Gmail account with 93,900 messages, a Zoho
+account on its own domain with 124, and a Proton account with 3,203, through Bridge on a Mac.
+
+| | Gmail | Zoho, own domain | Proton, through Bridge |
+| --- | --- | --- | --- |
+| Signing in | An app password works for reading and sending. Signing in took between 1 and 9 seconds, so connections are kept open, not made per request. | The account's password works for both. Signing in took a fifth of a second. | Bridge's own password for the account works for both, in a hundredth of a second (it's on the same Mac). A wrong password is answered *no such user*, which Uncloud has to put into words. |
+| Certificates | Sound, but macOS can't say whether they've been revoked: they name a CRL and no OCSP responder, and .NET on macOS calls that unknown. Uncloud has to accept a chain whose only fault is that, as browsers do, or Gmail is refused. | Check out in full. So do iCloud's. | Bridge's own, made for `127.0.0.1` and good for twenty years. Pinned by its SHA-256 after checking it was Bridge listening. |
+| New mail | IDLE pushed every arrival, in the inbox, All Mail and Spam, without having to be asked. Mail from another provider arrived 20 to 66 seconds after it was sent; mail to itself in under a second. Three 10-minute watches lost no connections. | IDLE pushed every arrival. Mail from another provider arrived 18 and 45 seconds after it was sent; mail to itself in 5. A 10-minute watch lost no connection. | IDLE pushed the arrival, 40 seconds after it was sent from another provider; mail to itself took 16. Proton tells Bridge, and Bridge tells the engine. A 10-minute watch lost no connection. A second test message went unreported at the time though Bridge had it: most likely it came in the same batch as a removal, which a count can't see. The spike now follows UIDs, as Uncloud will. |
+| Keeping current | CONDSTORE (only what changed is fetched again), UIDPLUS, MOVE, SPECIAL-USE, COMPRESS, and Gmail's own message, conversation and label IDs. No QRESYNC, so learning what was deleted means comparing lists of IDs now and then. | CONDSTORE, UIDPLUS, MOVE. No QRESYNC either. HIGHESTMODSEQ is around 10¹⁸, so it's kept as a full 64-bit number. | IDLE, UIDPLUS, MOVE. No CONDSTORE and no QRESYNC, so flags are read again for every message now and then. That's cheap on loopback. |
+| Folders | 78, most of them labels. Labels are folders in IMAP, so one message appears in several. All Mail holds every message once, except Spam and Trash, which are folders of their own. | 15, each with messages of its own; no All Mail. Sent, Drafts, Junk and Trash are marked in the folder list though SPECIAL-USE isn't advertised. Zoho's tags don't come through IMAP. | 10, marked as Zoho's are. Like Gmail's: All Mail holds every message, and the others (Inbox, Archive, labels) hold the same messages again, with no Gmail IDs to say so. Its All Mail includes Sent, Drafts and Trash: 3,191 in Archive, 3 in the inbox, 6 in Sent, 2 in Drafts and 1 in Trash make its 3,203. |
+| Size | About 86 KB a message (200 of the newest), so roughly 7.9 GB in all. | Small: 124 messages. The newest five averaged 1 MB, attachments mostly. | 3,203 messages. Bridge keeps its own decrypted copy too, and was still making it during the first check: All Mail went from 960 to 3,203 between runs, so a new Bridge account isn't complete at once. |
+| A first copy | Gmail allows 2,500 MB a day over IMAP, for each account, so about 3 to 4 days. Fetching one message per request managed 2.4 a second, so the allowance, not the speed, is what limits it. | Minutes. | Bridge's own first copy from Proton took about 25 minutes for 3,203 messages on a Mac mini, about 2 a second. Uncloud's copy from Bridge, on the same machine, is quick after that. |
+| Reading | MimeKit read 200 of 200 real messages. The newest was HTML asking for 3 pictures from the internet. | The newest was HTML with no plain text beside it, asking for a picture from the internet. Search has to take its text from the HTML. | HTML with no plain text again. |
+| Sending | Accepted through `smtp.gmail.com:465` in about a second, up to 34 MB a message. Gmail filed its own copy in Sent, so Uncloud mustn't add another. | Accepted through `smtppro.zoho.com:465` in under a second, up to 51 MB. No 8BITMIME or SMTPUTF8, so a message has to go out in 7-bit (MailKit's `SmtpClient` prepares each message to an encoding limit before sending; a test with accented text and an attachment is to confirm it picks 7-bit here), and an address with letters outside ASCII before the @ can't be sent through Zoho. Zoho filed its own copy in Sent too. | Accepted in 4 seconds: Bridge encrypts the message and hands it to Proton before it answers. 8BITMIME, CHUNKING and PIPELINING, but no SMTPUTF8, and no size given. Bridge filed its own copy in Sent too. |
+
+**Bridge on a host**, run by `bridge-host-check.sh` on a Mac mini set up with Uncloud in its own
+account, December 2026:
+
+- **Started by launchd as `_uncloud`, with nobody signed in, it works.** It was listening on 1143 and
+  1025 within 4 seconds, and IMAP with the account's Bridge password opened the inbox while Bridge
+  was still making its first copy.
+- **Its vault is unencrypted.** It found no keychain item, couldn't make one (`Keychain Error. (-61)`,
+  no keychain it may write to), said *the vault will not be encrypted*, and carried on, as its source
+  says. Only `_uncloud` and root can read it.
+- **Signing in from a Terminal is the wrong way.** Bridge's command line, started with `sudo` from
+  somebody's desktop session, made macOS ask that person to *Reset to Defaults* a keychain that can't
+  be found. Cancelling is right; resetting could have touched their own. Run from launchd there's no
+  session and no question. Uncloud has to sign people in through the Bridge launchd started.
+- **The sign-in carried over** from the command line to the Bridge launchd started, through the same
+  vault.
+- **Each Bridge numbers its own messages**: this one's UIDVALIDITY differed from the Mac's. A Bridge
+  set up again is a new mailbox to the engine.
+- **It reports errors to Proton** (*Captured message … reportID*): the vault-key error, which it will
+  meet every time it starts. **It updates itself** (`autoUpdate="true"`). And it listens on a third loopback port of its
+  own besides IMAP and SMTP.
+
+## Connecting accounts
+
+| Provider | Servers | Signing in | Notes |
+| --- | --- | --- | --- |
+| Gmail | `imap.gmail.com:993`, `smtp.gmail.com:465` | App password (needs 2-Step Verification) | Google can lock IMAP for a while if the daily allowance is exceeded. |
+| iCloud | `imap.mail.me.com:993`, `smtp.mail.me.com:587` | App-specific password | |
+| Zoho, `@zoho.com` | `imap.zoho.com:993`, `smtp.zoho.com:465` | Password, or application-specific with two-factor | IMAP has to be turned on in Zoho Mail's settings. The free plan reportedly has none. |
+| Zoho, own domain | `imappro.zoho.com:993`, `smtppro.zoho.com:465` | The same | Other regions are on other domains (`zoho.eu`, `zoho.in`…). |
+| Yahoo, Fastmail | Their own | App password | |
+| Outlook.com | `outlook.office365.com:993`, `smtp-mail.outlook.com:587` | Sign-in through Microsoft only | Later: passwords, app passwords included, are refused. |
+| Proton | Bridge on the host, loopback | Bridge's own password for the account | Paid plans only. [Below](#proton). |
+| Anything else | Typed in | Password | |
+
+Connecting asks for the address and the password, guesses the servers from the address (and from the
+domain's MX records, which say Zoho or Google for an address on somebody's own domain), signs in to
+both servers before keeping anything, and says in words what went wrong if it can't: an app password
+wanted, IMAP turned off, a free plan without IMAP.
+
+The password is kept sealed with `host.key`, as Dropbox's refresh tokens are, with the person's id
+and the account's id as additional data, so it can't be read as anybody else's.
+
+## Proton
+
+Proton's servers speak only Proton's own API. Proton Mail Bridge, Proton's open-source program, turns
+that into IMAP and SMTP on `127.0.0.1`, with a certificate it makes itself. It needs a paid Proton
+plan.
+
+- **One Bridge for the household**, run by the host like Vaultwarden: the same account (`_uncloud`),
+  started with the host, started again if it stops, `--noninteractive`, with its own folder beside
+  `vault/`. It only listens on loopback, and only the engine talks to it.
+- **Each person's Proton account is signed in to it separately.** Bridge holds several, each with
+  its own Bridge password, which Uncloud keeps sealed for that person alone. Who may use which is
+  Uncloud's to enforce, as it is for everyone's files.
+- **Signing in** needs the person's Proton password and second factor, once. Bridge's own app does
+  this over a gRPC interface that Bridge offers its front end: on a Mac, Bridge's engine runs as
+  `bridge --grpc` under the app; Uncloud would do the same, with the Bridge launchd started, from a
+  page in the person's own browser, and never keep the Proton password. Signing in through Bridge's
+  command line works but isn't for this: started from somebody's desktop it brings up a keychain
+  question meant for them ([above](#what-the-spike-found)). Signing in over gRPC is to be proved.
+- **Its certificate** is pinned the first time the engine connects, by its SHA-256, and only ever
+  accepted on loopback.
+- **Its vault.** Bridge keeps its sign-ins, and the key to its own copy of the mail, in a vault
+  encrypted with a key from the macOS Keychain. `_uncloud` has no Keychain, so Bridge keeps the vault
+  unencrypted rather than not starting, as the host run showed. That leaves it protected as
+  everybody's files are, by belonging to `_uncloud`. A keychain of `_uncloud`'s own, unlocked by
+  Uncloud with a password sealed by `host.key`, would encrypt it, if that's thought worth the
+  machinery.
+- **Updates and error reports.** Bridge updates itself and reports errors to Proton unless told not
+  to. Whether Uncloud lets it, or carries Bridge and updates it as it does Vaultwarden, is
+  [still open](#still-open).
+- **Bridge keeps a copy of its own**, decrypted, so a Proton mailbox takes room on the host twice.
+
+## Keeping a copy
+
+**What's copied.** For Gmail, All Mail and Spam, each message once, with its labels read from
+Gmail's own label data, not by copying 78 folders of duplicates. For Proton, All Mail likewise,
+with the other folders' membership matched by Message-ID, since Bridge has no IDs that span folders. Trash is followed but not copied
+([Deleted mail](#deleted-mail)). For everybody else, every folder, each holding its own messages, with
+Sent, Drafts, Junk, Trash and Archive known from the marks in the folder list (SPECIAL-USE, which
+Zoho gives without advertising it), or else from their names.
+
+**In what order.** First every message's details (who, when, subject, flags, size), which are small,
+so lists and searching by sender work within minutes. Then the messages themselves, newest first, so
+this week's mail is readable at once and the past fills in behind it. Several messages to a request,
+not one: the spike's one at a time was limited by waiting for each reply.
+
+**Within Gmail's allowance.** The engine counts what it downloads from each Gmail account and keeps
+to about 1.5 GB a day, so the person's phone and other mail apps, which share the same 2,500 MB, are
+never cut off. If Gmail says the allowance is used up anyway, the engine stops for that account until
+the next day and says so. A big mailbox can start from a Google Takeout download instead, matched to
+the copy by Message-ID, as a later choice.
+
+**Staying current.** A connection waits on each followed folder with IDLE (for Gmail, All Mail and
+Spam: two of the fifteen Gmail allows at once), and asks outright every couple of minutes too, so a
+push that comes late or not at all is caught anyway. Flags that changed come from CONDSTORE. What
+was deleted comes from comparing UIDs now and then, since Gmail has no QRESYNC. Every message is
+tracked by its UID within its folder, never by counting: a count that went up by one and down by one
+looks like no change. If a folder's UIDVALIDITY changes, it is read again from scratch.
+
+**What people do in Uncloud** (read, flag, archive, delete, move, mark as spam) is done at the
+provider first and in the copy once the provider has agreed. While the provider can't be reached it
+waits in a queue, in order, and the apps show it as done.
+
+**When the host is asleep or down**, the providers keep the mail, and the engine catches up when it's
+back.
+
+## Deleted mail
+
+Uncloud's copy follows the provider. Something deleted there goes into Uncloud's own Trash, where it
+can be seen and put back for 30 days, and is then deleted from the host, as files are.
+
+- **What counts as deleted:** a message gone from every folder the engine follows, or moved to the
+  provider's Trash. On Gmail that means leaving All Mail, which Trash isn't part of. On Proton, whose
+  All Mail includes Trash, it means joining Trash.
+- **Put back at the provider within the 30 days**, it comes back in Uncloud, where it was.
+- **Deleted in Uncloud**, it goes to the provider's Trash first, then into Uncloud's. *Delete forever*
+  in Uncloud's Trash empties it from the provider's Trash too.
+- **The 30 days start when it was deleted**, wherever that was. A provider that empties its own Trash
+  sooner, or later, doesn't change them. Spam a provider clears by itself goes without passing
+  through Trash.
+- **After the 30 days** its `.eml` file and its place in the index are deleted, and the room is free
+  again. Nightly backups made while it was there still hold it, for as long as the backup keeps them.
+- **Disconnecting an account isn't deleting**: it asks whether to keep the copy
+  ([Everybody's own](#everybodys-own)).
+
+## Where it's kept
+
+Each person's mail is in their own folder on the host, beside `.homebase`:
+
+```text
+<host root>/users/<id>/
+  .homebase/                   the files cache, as now
+  .mail/
+    <account id>/
+      messages/                every message exactly as it came, one .eml file each
+    index.db                   lists, conversations, flags, labels and search; rebuilt from messages/
+```
+
+- **The messages are the source of truth**, kept exactly as downloaded, so nothing a parser misread
+  is lost, and they can be exported or read by any mail program. The index can be thrown away and
+  rebuilt from them, like `.homebase/index.db`.
+- **The file browser doesn't show `.mail`**, as it doesn't show `.homebase`: listings leave out
+  names that start with a dot, and `PathPolicy` refuses any path through one.
+- **It counts towards the person's storage**, and is in the nightly backup with the rest of their
+  folder. `index.db` is left out, as `.homebase/index.db` is, because it can be rebuilt.
+- **Nothing that unlocks an account is here**: passwords stay sealed in the control database.
+
+## Reading a message safely
+
+A message is somebody else's HTML, written to be shown, and to find out when and where it was.
+
+- **The host cleans it** with HtmlSanitizer: no scripts, forms, frames, objects, event handlers or
+  styles from elsewhere. Pictures sent in the message (`cid:`) are served from the copy. Pictures
+  from the internet are replaced with an address on the host that loads nothing until the person
+  asks, and then the host fetches them, so a tracking pixel learns the host's address at most, never
+  the phone's or where it is. Plain-text messages are shown as text.
+- **The web app** shows it in a frame from its own endpoint, sent with a `Content-Security-Policy`
+  of its own: `sandbox`, no scripts, inline styles allowed (newsletters are laid out with them),
+  pictures from the host only, and `frame-ancestors 'self'`. The app's own policy, which forbids
+  inline styles and being framed, stays as it is for everything else. Imported pages are cleaned
+  into the editor's schema instead (`pages/clean.ts`), which would wreck a newsletter's layout.
+- **The iPhone app** shows it in a `WKWebView` with JavaScript off and a content rule list that
+  blocks every load except the host's own.
+- **Links** say where they go before they're followed. **Attachments** are downloaded through the
+  host, and open as files do: Quick Look on the iPhone.
+
+## Writing and sending
+
+- **The apps send the host what was written**: which account, to whom, the subject, the text, which
+  message it answers, and attachments uploaded first. The host builds the message with MimeKit: text
+  and HTML, attachments, `In-Reply-To` and `References`, a Message-ID in the account's own domain.
+- **It goes out through the account's own server**, so it passes the same checks as mail sent from
+  the provider's own app. An account sends only as its own address, or an alias the provider has
+  verified.
+- **A copy in Sent** only where the provider doesn't keep one itself. Gmail, Zoho and Proton all do; the engine finds
+  out for each account when it is connected, as the spike does.
+- **Replies come from the account the message came to**, unless the person picks another.
+- **Writing** uses ProseMirror in the web app, which it already uses for pages, with a small schema:
+  paragraphs, bold, italics, links, lists, quotes. The iPhone app starts with plain text.
+- **Drafts** are kept on the host. Keeping them in the provider's Drafts too comes later.
+
+## Search
+
+SQLite's full-text search (FTS5, which the SQLite Uncloud ships includes) over sender, recipients,
+subject, the text of each message (HTML reduced to text) and attachment names, in each person's own
+index, across all their accounts at once. Searching inside attachments comes later.
+
+## Everybody's own
+
+- **Each mail account belongs to one Uncloud account.** Its password, its copy and its index are
+  that person's alone. Asking for anybody else's answers *not found*, not *forbidden*, so its
+  existence isn't confirmed.
+- **Administrators don't read anybody's mail.** They see how much room it takes, as they do for
+  files.
+- **Mail is off until an administrator turns it on for a person**, under **People**, as Passwords
+  is. Turning it off stops that person's accounts from copying and sending, and keeps what's copied.
+- **Disconnecting an account** stops it and asks whether to keep the copy. **Deleting a person**
+  leaves their folder, mail included, as it leaves their files, and the administrator is told where.
+- **Two people's Gmail accounts** each have their own daily allowance and copy at the same time. The
+  host's own connection is shared, and the engine gives each account a turn.
+
+## The API
+
+One API for both apps, under `/api/mail`, with the same rules as the rest: `X-Homebase-Request` on
+every request, problems in words in `detail`, and nothing that isn't the caller's own. Names are
+still to settle:
+
+| | |
+| --- | --- |
+| `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. |
+| `GET /mailboxes` | All inboxes together, each account's folders and labels, Sent, Spam, Trash. |
+| `GET /conversations?mailbox=&before=` | A page of conversations, newest first. |
+| `GET /conversations/{id}` | Its messages: who, when, cleaned HTML or text, attachments. |
+| `GET /messages/{id}/body` | The cleaned HTML, with its own policy, for the web app's frame. |
+| `GET /messages/{id}/attachments/{part}` | One attachment. |
+| `GET /pictures/{id}` | A picture from the internet, fetched by the host when asked. |
+| `POST /messages/actions` | Read, unread, flag, archive, delete, spam, move, label, for many at once. |
+| `POST /send` | A new message, a reply or a forward. |
+| `GET /search?q=` | Across all the person's accounts. |
+| `GET /changes?since=` | What changed since the app last asked, so both apps stay current without reading everything again. The web app waits on it; the iPhone app asks when it opens. |
+
+## The web app
+
+A **Mail** item in the sidebar, beside My files and Passwords, shown to whoever has mail turned on.
+One inbox for every account, or one account at a
+time; a list on the left and the conversation on the right, the way Files shows a file beside the
+list. Each account's folders and labels below. A long list is drawn as it scrolls (TanStack Virtual,
+MIT): 94,000 messages can't all be on the page. Search at the top. A colour or mark for each account,
+so it's clear where a message came and which address a reply will go from.
+
+## The iPhone app
+
+A **Mail** tab in the same app, in SwiftUI, through `UncloudKit` like everything else, with no
+third-party packages ([`ios.md`](ios.md)):
+
+- `UncloudClient` gains a method for each mail endpoint, and `Models.swift` the types.
+- Lists and the conversations last opened are kept on the phone, as downloaded files are, so they
+  open at once and can be read without a connection.
+- Messages are shown as [above](#reading-a-message-safely), attachments in Quick Look, and replies
+  written in plain text to start with.
+- **Notifications of new mail need Apple's push service**, and a host can't hold the app's push key.
+  They come later, through a small relay at uncloud.life like the Dropbox one, sending nothing but
+  *new mail* to the phone.
+
+## Licences
+
+| | Licence | Used |
+| --- | --- | --- |
+| MailKit, MimeKit | MIT | In the server |
+| HtmlSanitizer, and AngleSharp under it | MIT | In the server |
+| SQLite, with FTS5 | Public domain | Already shipped |
+| ProseMirror | MIT | Already in the web app |
+| TanStack Virtual | MIT | In the web app |
+| Proton Mail Bridge | GPL-3.0 | Run beside Uncloud, unmodified, as Vaultwarden is: carried with the app, with its source named and its licence in `THIRD_PARTY_*`. This wants the same lawyer's read as Vaultwarden. |
+
+Everything new goes into `THIRD_PARTY_NUGET_INVENTORY.json`, `THIRD_PARTY_INVENTORY.json` and the
+notices.
+
+## Still open
+
+1. **Proton:** whether Uncloud can sign people in to the Bridge launchd started over its gRPC
+   interface; whether to let Bridge update itself and report errors to Proton, or to carry it and
+   update it as Vaultwarden is; and whether its unencrypted vault is enough, or worth a keychain of
+   `_uncloud`'s own.
+2. **Zoho's free plan**, which users report has no IMAP. A paid account on its own domain works
+   ([above](#what-the-spike-found)).
+3. **Signing in through Google.** Reading Gmail is a restricted scope: a single Uncloud app would
+   need Google's verification and a yearly security assessment. Each household could instead register
+   its own, as it can its own Dropbox key, or stay with app passwords, which Google keeps narrowing.
+4. **Outlook.com**, which refuses passwords: a Microsoft app registration and sign-in through
+   Microsoft.
+5. **Push to the iPhone**, through a relay.
+6. **Addresses to write to**, offered as people type, from the copy's own senders and recipients.
+7. **A first copy of a very large mailbox**: whether to suggest a Takeout download up front.
+
+## Phases
+
+1. **Spike** (in [`tools/mail-spike`](../tools/mail-spike)): done for Gmail, Zoho, and Proton through
+   Bridge on a Mac, and for Bridge as `_uncloud` on a host. iCloud to go.
+2. **The engine**, for one person and accounts with app passwords: connecting, the first copy in
+   order and within allowances, staying current, the index and search, actions written back. Tested
+   against a small IMAP and SMTP server inside the tests, as the spike's was.
+3. **The web app, reading:** one inbox, conversations, pictures on request, search.
+4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
+5. **Everybody's own:** mail per person, turned on under **People**, storage counted.
+6. **The iPhone app:** the same, then notifications through the relay.
+7. **Proton**, through Bridge on the host.
+8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,
+   searching attachments.
