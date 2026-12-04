@@ -94,6 +94,8 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly Dictionary<string, DateTimeOffset> _flagsRead = new(StringComparer.Ordinal);
     /// <summary>Gmail's Trash, which isn't read, only asked whether spam the copy lost track of went there.</summary>
     private IMailFolder? _gmailTrash;
+    /// <summary>Every folder the server listed at this look, followed or not, for what somebody does to move mail.</summary>
+    private List<IMailFolder> _listed = [];
     private ImapClient? _imap;
     private Task? _running;
     /// <summary>Why this look stopped copying messages, if it did: Gmail's allowance, or no room on the drive.</summary>
@@ -225,6 +227,9 @@ internal sealed class MailCopy : IAsyncDisposable
         var folders = await FoldersAsync(imap, gmail, stop);
         index.SetFolders(_account.Id, folders.Select(folder => (folder.Folder.FullName, folder.Role)).ToList());
 
+        // What people did in Uncloud first, so what's read next is the provider having done it.
+        await ActAsync(index, imap, gmail, stop);
+
         Status.State = MailCopyState.Reading;
         foreach (var followed in folders.Where(folder => folder.Copied))
         {
@@ -251,6 +256,153 @@ internal sealed class MailCopy : IAsyncDisposable
         if (imap.Capabilities.Contains(ImapCapability.Idle))
             await WatchAsync(folders.Where(folder => folder.Watched).Select(folder => folder.Folder.FullName).ToHashSet());
         return more;
+    }
+
+    /// <summary>The folder of this name the server listed, or null.</summary>
+    private IMailFolder? Listed(ImapClient imap, string name) =>
+        name.Equals("INBOX", StringComparison.OrdinalIgnoreCase) ? imap.Inbox : _listed.FirstOrDefault(folder => folder.FullName == name);
+
+    /// <summary>The provider wouldn't do what was asked, or can't: there's nowhere to do it.</summary>
+    private sealed class Refused(string message) : Exception(message);
+
+    /// <summary>
+    /// Does at the provider, in the order they were done, what people did in Uncloud, which the copy shows done
+    /// already. One the provider refuses is given up on, and the folders it touched are read again, so the copy goes
+    /// back to how the provider has it. A connection that fails leaves the rest waiting for the next look.
+    /// </summary>
+    private async Task ActAsync(MailIndex index, ImapClient imap, bool gmail, CancellationToken stop)
+    {
+        var pending = index.Pending(_account.Id);
+        if (pending.Count == 0) return;
+        var known = index.Folders(_account.Id).ToDictionary(folder => folder.Name, StringComparer.Ordinal);
+        foreach (var action in pending)
+        {
+            // Only places that still mean what they did: the folder is there, numbered as it was.
+            var places = action.Places
+                .Where(place => known.TryGetValue(place.Folder, out var folder) && folder.UidValidity == place.Validity
+                                && Listed(imap, place.Folder) is not null)
+                .ToList();
+            try
+            {
+                await DoAsync(imap, gmail, action, places, stop);
+                index.Finished(action.Id);
+            }
+            catch (Exception error) when (error is ImapCommandException or Refused)
+            {
+                _logger.LogWarning(error, "{Host} wouldn't {Kind} a message of mail account {Account}", _account.Imap.Host, action.Kind,
+                    _account.Id);
+                index.Finished(action.Id);
+                index.ReadAgain(_account.Id, action.Places.Select(place => place.Folder));
+                await RereadFlagsAsync(index, imap, gmail, places, stop);
+            }
+        }
+        _changed();
+    }
+
+    private async Task DoAsync(ImapClient imap, bool gmail, PendingAction action, List<MailPlace> places, CancellationToken stop)
+    {
+        IMailFolder Need(string role) =>
+            (role == MailRoles.Inbox ? imap.Inbox : _listed.FirstOrDefault(folder => MailRoles.Of(folder) == role))
+            ?? throw new Refused($"{_account.Imap.Host} has no {role} folder.");
+        async Task<IMailFolder> OpenAsync(IMailFolder folder)
+        {
+            if (!folder.IsOpen || folder.Access != FolderAccess.ReadWrite) await folder.OpenAsync(FolderAccess.ReadWrite, stop);
+            return folder;
+        }
+        static List<UniqueId> Uids(IEnumerable<MailPlace> at) => at.Select(place => new UniqueId(place.Validity, place.Uid)).ToList();
+        IEnumerable<IGrouping<string, MailPlace>> In(Func<MailPlace, bool> where) => places.Where(where).GroupBy(place => place.Folder);
+
+        async Task StoreAsync(Func<MailPlace, bool> where, IStoreFlagsRequest request)
+        {
+            foreach (var group in In(where)) await (await OpenAsync(Listed(imap, group.Key)!)).StoreAsync(Uids(group), request, stop);
+        }
+        async Task LabelAsync(StoreAction how, string label)
+        {
+            // Gmail's labels are on the message, whichever of its places they're asked of; All Mail holds it once.
+            foreach (var group in In(place => place.Role == MailRoles.All))
+                await (await OpenAsync(Listed(imap, group.Key)!)).StoreAsync(Uids(group), new StoreLabelsRequest(how, [label]) { Silent = true }, stop);
+        }
+        async Task MoveAsync(Func<MailPlace, bool> where, IMailFolder destination)
+        {
+            foreach (var group in In(where).Where(group => group.Key != destination.FullName))
+                await (await OpenAsync(Listed(imap, group.Key)!)).MoveToAsync(Uids(group), new MoveRequest(destination), stop);
+        }
+        async Task<(IMailFolder Trash, IList<UniqueId> Found)> InGmailTrashAsync()
+        {
+            var trash = await OpenAsync(Need(MailRoles.Trash));
+            return (trash, action.GmailId is { } id ? await trash.SearchAsync(SearchQuery.GMailMessageId(id), stop) : []);
+        }
+        async Task ExpungeAsync(IMailFolder folder, IList<UniqueId> uids)
+        {
+            if (uids.Count == 0) return;
+            await folder.StoreAsync(uids, new StoreFlagsRequest(StoreAction.Add, MessageFlags.Deleted) { Silent = true }, stop);
+            await folder.ExpungeAsync(uids, new ExpungeRequest(), stop);
+        }
+
+        switch (action.Kind)
+        {
+            case MailActionKinds.Read or MailActionKinds.Unread or MailActionKinds.Flag or MailActionKinds.Unflag:
+                var flag = action.Kind is MailActionKinds.Read or MailActionKinds.Unread ? MessageFlags.Seen : MessageFlags.Flagged;
+                var how = action.Kind is MailActionKinds.Read or MailActionKinds.Flag ? StoreAction.Add : StoreAction.Remove;
+                await StoreAsync(_ => true, new StoreFlagsRequest(how, flag) { Silent = true });
+                break;
+            case MailActionKinds.Archive when gmail:
+                await LabelAsync(StoreAction.Remove, @"\Inbox");
+                break;
+            case MailActionKinds.Archive:
+                await MoveAsync(place => place.Role == MailRoles.Inbox, Need(MailRoles.Archive));
+                break;
+            case MailActionKinds.Delete:
+                // On Gmail, out of All Mail (or Spam); elsewhere, out of every folder but All Mail, which follows them.
+                var trash = Need(MailRoles.Trash);
+                if (gmail) await MoveAsync(place => place.Role is MailRoles.All or MailRoles.Junk, trash);
+                else if (places.Any(place => place.Role is not (MailRoles.All or MailRoles.Trash)))
+                    await MoveAsync(place => place.Role is not (MailRoles.All or MailRoles.Trash), trash);
+                else await MoveAsync(place => place.Role == MailRoles.All, trash);
+                break;
+            case MailActionKinds.Restore when gmail:
+                var (bin, found) = await InGmailTrashAsync();
+                if (found.Count == 0) throw new Refused("Gmail no longer has it in its Trash.");
+                await bin.MoveToAsync(found, new MoveRequest(imap.Inbox), stop);
+                break;
+            case MailActionKinds.Restore:
+                await MoveAsync(place => place.Role == MailRoles.Trash, imap.Inbox);
+                break;
+            case MailActionKinds.Forget when gmail:
+                var (emptied, gone) = await InGmailTrashAsync();
+                await ExpungeAsync(emptied, gone);
+                break;
+            case MailActionKinds.Forget:
+                foreach (var group in In(place => place.Role == MailRoles.Trash))
+                    await ExpungeAsync(await OpenAsync(Listed(imap, group.Key)!), Uids(group));
+                break;
+            case MailActionKinds.Spam:
+                await MoveAsync(place => gmail ? place.Role == MailRoles.All : place.Role is not (MailRoles.Junk or MailRoles.All or MailRoles.Trash),
+                    Need(MailRoles.Junk));
+                break;
+            case MailActionKinds.NotSpam:
+                await MoveAsync(place => place.Role == MailRoles.Junk, imap.Inbox);
+                break;
+            case MailActionKinds.Move:
+                var into = Listed(imap, action.Target ?? "") ?? throw new Refused($"{_account.Imap.Host} has no folder {action.Target}.");
+                await MoveAsync(place => place.Role is not (MailRoles.All or MailRoles.Trash), into);
+                break;
+            case MailActionKinds.Label or MailActionKinds.Unlabel:
+                await LabelAsync(action.Kind == MailActionKinds.Label ? StoreAction.Add : StoreAction.Remove, action.Target ?? "");
+                break;
+        }
+    }
+
+    /// <summary>A message's flags and labels read again where it is, after the provider refused to change them.</summary>
+    private async Task RereadFlagsAsync(MailIndex index, ImapClient imap, bool gmail, List<MailPlace> places, CancellationToken stop)
+    {
+        foreach (var group in places.GroupBy(place => place.Folder))
+        {
+            if (Listed(imap, group.Key) is not { } folder) continue;
+            await folder.OpenAsync(FolderAccess.ReadOnly, stop);
+            UpdateFlags(index, folder, await folder.FetchAsync(group.Select(place => new UniqueId(place.Validity, place.Uid)).ToList(),
+                FlagsRequest(gmail, null), stop));
+        }
     }
 
     private async Task KeepTrashedSpamAsync(MailIndex index, IMailFolder trash, CancellationToken stop)
@@ -332,6 +484,7 @@ internal sealed class MailCopy : IAsyncDisposable
             .Where(folder => !folder.Attributes.HasFlag(FolderAttributes.NoSelect) && !folder.Attributes.HasFlag(FolderAttributes.NonExistent))
             .ToList();
         if (!selectable.Any(folder => folder.FullName.Equals("INBOX", StringComparison.OrdinalIgnoreCase))) selectable.Insert(0, imap.Inbox);
+        _listed = selectable;
 
         if (gmail && selectable.FirstOrDefault(folder => folder.Attributes.HasFlag(FolderAttributes.All)) is { } allMail)
         {

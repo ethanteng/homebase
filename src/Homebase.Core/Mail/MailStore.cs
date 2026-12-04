@@ -272,6 +272,15 @@ internal sealed partial class MailIndex : IDisposable
         CREATE INDEX IF NOT EXISTS ix_changes_seq ON changes(seq);
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
         INSERT OR IGNORE INTO meta(key, value) VALUES ('changes', 0);
+        -- What somebody did in Uncloud, waiting to be done at the provider, in order: done in the copy already. Its
+        -- message isn't a reference, as a message deleted forever is gone from here before the provider hears.
+        CREATE TABLE IF NOT EXISTS actions (
+            id INTEGER PRIMARY KEY,
+            account TEXT NOT NULL, message INTEGER NOT NULL, kind TEXT NOT NULL, target TEXT, gmail_id INTEGER,
+            places TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ix_actions_account ON actions(account, id);
+        CREATE INDEX IF NOT EXISTS ix_actions_message ON actions(message);
         -- What has been downloaded from each Gmail account today, and when copying may carry on.
         CREATE TABLE IF NOT EXISTS allowance (
             account TEXT PRIMARY KEY, day TEXT NOT NULL, bytes INTEGER NOT NULL, paused_until TEXT
@@ -505,7 +514,9 @@ internal sealed partial class MailIndex : IDisposable
         {
             // Wherever it was before, it's somewhere now, so where it last left from no longer says how it went.
             id = found;
-            Execute("UPDATE messages SET flags = $flags, keywords = $keywords, left_from = NULL WHERE id = $id",
+            Execute("UPDATE messages SET left_from = NULL WHERE id = $id", ("$id", id));
+            // Not while something somebody did is still to be done there, which would undo it in the copy meanwhile.
+            Execute($"UPDATE messages SET flags = $flags, keywords = $keywords WHERE id = $id AND {NoneWaiting}",
                 ("$id", id), ("$flags", (long)details.Flags), ("$keywords", details.Keywords));
             // Read back from its file after the index was thrown away, it didn't know its Gmail conversation until now,
             // and was put with what it answers. Gmail's own says otherwise where Gmail split them, as when a reply's
@@ -544,7 +555,7 @@ internal sealed partial class MailIndex : IDisposable
             INSERT INTO locations(account, folder, uid, message) VALUES ($account, $folder, $uid, $id)
             ON CONFLICT(account, folder, uid) DO UPDATE SET message = excluded.message WHERE locations.message IS NOT excluded.message
             """, ("$account", account), ("$folder", folder), ("$uid", (long)details.Uid), ("$id", id));
-        if (details.Labels is { } labels) SetLabels(id, labels);
+        if (details.Labels is { } labels && !Waiting(id)) SetLabels(id, labels);
         return id;
     }
 
@@ -640,10 +651,15 @@ internal sealed partial class MailIndex : IDisposable
         var id = Scalar("SELECT message FROM locations WHERE account = $account AND folder = $folder AND uid = $uid",
             ("$account", account), ("$folder", folder), ("$uid", (long)uid));
         if (id is null) return;
+        // Not while something somebody did is still to be done there, which would undo it in the copy meanwhile.
+        if (Waiting(id.Value)) return;
         Execute("UPDATE messages SET flags = $flags, keywords = $keywords WHERE id = $id",
             ("$id", id), ("$flags", (long)flags), ("$keywords", keywords));
         if (labels is not null) SetLabels(id.Value, labels);
     }
+
+    /// <summary>Whether something somebody did to the message is still to be done at the provider.</summary>
+    private bool Waiting(long id) => Scalar("SELECT 1 FROM actions WHERE message = $id LIMIT 1", ("$id", id)) is not null;
 
     /// <summary>A message's labels as Gmail says they are now, written only if they're different.</summary>
     private void SetLabels(long id, IReadOnlyList<string> labels)
@@ -780,13 +796,14 @@ internal sealed partial class MailIndex : IDisposable
         // of its remaining folder would take it for cleared spam.
         Execute($"""
             UPDATE messages SET deleted_at = NULL, left_from = NULL
-            WHERE account = $account AND {Live} AND (deleted_at IS NOT NULL OR left_from IS NOT NULL)
+            WHERE account = $account AND {Live} AND (deleted_at IS NOT NULL OR left_from IS NOT NULL) AND {NoneWaiting}
             """, ("$account", account));
-        var cleared = Remove(delete, """
+        // A message somebody acted on that the provider hasn't done yet is left as they left it.
+        var cleared = Remove(delete, $"""
             account = $account AND deleted_at IS NOT NULL AND left_from = 'junk'
-            AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id)
+            AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id) AND {NoneWaiting}
             """, ("$account", account));
-        Execute($"UPDATE messages SET deleted_at = $now WHERE account = $account AND deleted_at IS NULL AND NOT {Live}",
+        Execute($"UPDATE messages SET deleted_at = $now WHERE account = $account AND deleted_at IS NULL AND NOT {Live} AND {NoneWaiting}",
             ("$account", account), ("$now", now.ToString("O")));
         transaction.Commit();
         return cleared;
@@ -823,7 +840,7 @@ internal sealed partial class MailIndex : IDisposable
     public IReadOnlyList<string> Expire(string account, DateTimeOffset before, Action<string>? delete = null)
     {
         using var transaction = Begin();
-        var files = Remove(delete, "account = $account AND deleted_at IS NOT NULL AND deleted_at < $before",
+        var files = Remove(delete, $"account = $account AND deleted_at IS NOT NULL AND deleted_at < $before AND {NoneWaiting}",
             ("$account", account), ("$before", before.ToString("O")));
         transaction.Commit();
         return files;
@@ -915,6 +932,7 @@ internal sealed partial class MailIndex : IDisposable
         Execute("DELETE FROM folders WHERE account = $account", ("$account", account));
         Execute("DELETE FROM allowance WHERE account = $account", ("$account", account));
         Execute("DELETE FROM accounts WHERE account = $account", ("$account", account));
+        Execute("DELETE FROM actions WHERE account = $account", ("$account", account));
         transaction.Commit();
     }
 

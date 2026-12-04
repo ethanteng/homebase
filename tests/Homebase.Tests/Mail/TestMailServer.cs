@@ -71,6 +71,8 @@ public sealed class TestMailServer : IAsyncDisposable
     public string? ImapRefusal { get; set; }
     /// <summary>When set, AUTH is answered 535 with this, whatever the password.</summary>
     public string? SmtpRefusal { get; set; }
+    /// <summary>Answers STORE, MOVE, COPY and EXPUNGE with NO, as a server that won't let a message be changed.</summary>
+    public bool RefuseChanges { get; set; }
     /// <summary>Once this many bytes of messages have been served, fetching more is answered as Gmail does.</summary>
     public long? BodyAllowance { get; set; }
 
@@ -111,6 +113,16 @@ public sealed class TestMailServer : IAsyncDisposable
     public IReadOnlyList<uint> Uids(string folder)
     {
         lock (_lock) return Find(folder).Messages.Select(message => message.Uid).ToArray();
+    }
+
+    public IReadOnlyCollection<string> FlagsOf(string folder, uint uid)
+    {
+        lock (_lock) return [.. Find(folder).Messages.Single(message => message.Uid == uid).Flags];
+    }
+
+    public IReadOnlyList<string> LabelsOf(string folder, uint uid)
+    {
+        lock (_lock) return [.. Find(folder).Messages.Single(message => message.Uid == uid).Labels];
     }
 
     /// <summary>A message exactly as the server holds it, which is what a copy should hold too.</summary>
@@ -517,6 +529,18 @@ public sealed class TestMailServer : IAsyncDisposable
                 case "IDLE" when server.Idle:
                     await IdleAsync(tag, stop);
                     return true;
+                case "STORE" or "MOVE" or "COPY" or "EXPUNGE" when server.RefuseChanges:
+                    await _wire.WriteAsync($"{tag} NO This server doesn't let messages be changed\r\n", stop);
+                    return true;
+                case "STORE":
+                    await StoreAsync(tag, uid, arguments, stop);
+                    return true;
+                case "MOVE" or "COPY":
+                    await MoveAsync(tag, uid, command == "MOVE", arguments, stop);
+                    return true;
+                case "EXPUNGE":
+                    await ExpungeAsync(tag, uid, arguments, stop);
+                    return true;
                 default:
                     await _wire.WriteAsync($"{tag} BAD The test server doesn't know {command}\r\n", stop);
                     return true;
@@ -651,7 +675,9 @@ public sealed class TestMailServer : IAsyncDisposable
                     _view = folder.Messages.Select(m => m.Uid).ToList();
                     _viewModSeq = folder.HighestModSeq;
                     reply = "* FLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)\r\n" +
-                            "* OK [PERMANENTFLAGS ()] Nothing can be changed here\r\n" +
+                            (command == "EXAMINE"
+                                ? "* OK [PERMANENTFLAGS ()] Nothing can be changed here\r\n"
+                                : "* OK [PERMANENTFLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)] Flags can be changed\r\n") +
                             $"* {folder.Messages.Count} EXISTS\r\n* 0 RECENT\r\n" +
                             $"* OK [UIDVALIDITY {folder.UidValidity}] UIDs valid\r\n" +
                             $"* OK [UIDNEXT {folder.UidNext}] Predicted next UID\r\n" +
@@ -812,6 +838,111 @@ public sealed class TestMailServer : IAsyncDisposable
         {
             await FlushAsync(stop);
             await _wire.WriteAsync($"{tag} OK {text}\r\n", stop);
+        }
+
+        /// <summary>The selected folder's messages a sequence set names, by UID or by number. Called holding the lock.</summary>
+        private List<TestMessage> Chosen(bool uid, string set)
+        {
+            var present = _view.Select((u, index) => (Uid: u, Seq: (uint)index + 1, Message: _selected!.Messages.FirstOrDefault(m => m.Uid == u)))
+                .Where(entry => entry.Message is not null).ToList();
+            var largest = uid ? (present.Count == 0 ? 0 : present.Max(entry => entry.Uid)) : (uint)_view.Count;
+            var range = Sequence.Parse(set, largest);
+            return present.Where(entry => range.Contains(uid ? entry.Uid : entry.Seq)).Select(entry => entry.Message!).ToList();
+        }
+
+        /// <summary>STORE of flags, or of Gmail's labels: added, taken away, or set.</summary>
+        private async Task StoreAsync(string tag, bool uid, List<object> arguments, CancellationToken stop)
+        {
+            await FlushAsync(stop);
+            // A CONDSTORE modifier, (UNCHANGEDSINCE n), may come before the item.
+            var at = arguments.Count > 1 && arguments[1] is List<object> ? 2 : 1;
+            var item = ((string)arguments[at]).ToUpperInvariant().Replace(".SILENT", "", StringComparison.Ordinal);
+            var values = arguments.Count > at + 1
+                ? arguments[at + 1] is List<object> list ? list.OfType<string>().ToList() : [(string)arguments[at + 1]]
+                : [];
+            var name = item.TrimStart('+', '-');
+            lock (server._lock)
+            {
+                foreach (var message in Chosen(uid, (string)arguments[0]))
+                {
+                    if (name == "FLAGS")
+                    {
+                        if (item[0] == '+') message.Flags.UnionWith(values);
+                        else if (item[0] == '-') message.Flags.ExceptWith(values);
+                        else
+                        {
+                            message.Flags.Clear();
+                            message.Flags.UnionWith(values);
+                        }
+                    }
+                    else if (name == "X-GM-LABELS")
+                    {
+                        if (item[0] != '+') message.Labels.RemoveAll(label => item[0] != '-' || values.Contains(label));
+                        if (item[0] != '-') message.Labels.AddRange(values.Where(label => !message.Labels.Contains(label)));
+                    }
+                    message.ModSeq = _selected!.HighestModSeq = ++server._modSeq;
+                }
+            }
+            server.Notify();
+            await FinishAsync(tag, "STORE completed", stop);
+        }
+
+        /// <summary>
+        /// MOVE or COPY, telling the new UIDs (UIDPLUS's COPYUID). On Gmail, a message moved to the inbox goes back to
+        /// All Mail with the \Inbox label, as Gmail's own inbox is a label there.
+        /// </summary>
+        private async Task MoveAsync(string tag, bool uid, bool move, List<object> arguments, CancellationToken stop)
+        {
+            await FlushAsync(stop);
+            string said;
+            lock (server._lock)
+            {
+                var destination = server.Lookup(arguments.Count > 1 ? arguments[1] as string ?? "" : "");
+                if (destination is null)
+                {
+                    said = $"{tag} NO [TRYCREATE] No such folder\r\n";
+                }
+                else
+                {
+                    var into = destination;
+                    var inbox = server.Gmail && Same(destination.Name, "INBOX")
+                        && server._folders.FirstOrDefault(folder => folder.Use == "\\All") is { } all;
+                    if (inbox) into = server._folders.First(folder => folder.Use == "\\All");
+                    var from = new List<uint>();
+                    var to = new List<uint>();
+                    foreach (var message in Chosen(uid, (string)arguments[0]))
+                    {
+                        var labels = message.Labels.ToList();
+                        if (inbox && !labels.Contains("\\Inbox")) labels.Add("\\Inbox");
+                        to.Add(server.Append(into, message.Raw, message.Flags, message.Received, message.GmailId, message.GmailThread, labels));
+                        from.Add(message.Uid);
+                        if (move) server.Remove(_selected!, message.Uid);
+                    }
+                    said = from.Count == 0 ? "" : $"* OK [COPYUID {into.UidValidity} {string.Join(',', from)} {string.Join(',', to)}] Done\r\n";
+                }
+            }
+            server.Notify();
+            if (said.StartsWith(tag + " ", StringComparison.Ordinal))
+            {
+                await _wire.WriteAsync(said, stop);
+                return;
+            }
+            if (said.Length > 0) await _wire.WriteAsync(said, stop);
+            await FinishAsync(tag, $"{(move ? "MOVE" : "COPY")} completed", stop);
+        }
+
+        /// <summary>EXPUNGE, or UID EXPUNGE of a set: what's marked \Deleted goes.</summary>
+        private async Task ExpungeAsync(string tag, bool uid, List<object> arguments, CancellationToken stop)
+        {
+            await FlushAsync(stop);
+            lock (server._lock)
+            {
+                var chosen = uid ? Chosen(true, (string)arguments[0]) : [.. _selected!.Messages];
+                foreach (var message in chosen.Where(message => message.Flags.Contains("\\Deleted")))
+                    server.Remove(_selected!, message.Uid);
+            }
+            server.Notify();
+            await FinishAsync(tag, "EXPUNGE completed", stop);
         }
 
         /// <summary>Tells this client what changed in its folder since it last heard: expunges, flags, then arrivals.</summary>

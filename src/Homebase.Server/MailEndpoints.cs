@@ -99,6 +99,14 @@ internal static class MailEndpoints
             return Results.File(picture.Content, picture.Type, $"picture-{number + 1}");
         });
 
+        // Read, unread, flag, unflag, archive, delete, restore, forget (delete forever, from Trash), spam, notspam, move (to
+        // folder) or label/unlabel (with label), for messages and whole conversations at once. Done in the copy at once,
+        // and at the provider at its next look.
+        app.MapPost("/api/mail/messages/actions", (MailActionRequest request, CurrentUser user, MailAccountStore accounts,
+            MailEngine engine) =>
+            Results.Ok(engine.Act(user.Id, accounts.For(user.Id), (request.Action ?? "").Trim().ToLowerInvariant(),
+                request.Messages ?? [], request.Conversations ?? [], request.Folder ?? request.Label)));
+
         // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers
         // that nothing has, so the web app can stay current by asking again each time it's answered.
         app.MapGet("/api/mail/changes", async (long? since, int? wait, CurrentUser user, MailEngine engine,
@@ -174,6 +182,11 @@ internal static class MailEndpoints
         ? null
         : new { server.Host, server.Port, security = server.Security == MailSecurity.Tls ? "tls" : "starttls" };
 }
+
+/// <summary>Something to do to messages, and to every message of the conversations named.</summary>
+/// <param name="Folder">Where to move them, for move.</param>
+/// <param name="Label">Which Gmail label, for label and unlabel.</param>
+public sealed record MailActionRequest(string? Action, long[]? Messages, long[]? Conversations, string? Folder = null, string? Label = null);
 
 /// <summary>A server as a request gives it. Security is "tls" (from the start) or "starttls".</summary>
 public sealed record MailServerRequest(string? Host, int? Port, string? Security);

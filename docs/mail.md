@@ -12,7 +12,8 @@ says why.
 
 This document is the design. The engine is being built (phase 2 below): connecting an account, its
 first copy, keeping it current, following deletions into Uncloud's Trash, reading it all back as
-mailboxes, conversations, search and changes, and showing a message safely are done, in `src/Homebase.Core/Mail`, with
+mailboxes, conversations, search and changes, showing a message safely, and what people do to
+their mail written back to the provider are done, in `src/Homebase.Core/Mail`, with
 [`/api/mail`](#the-api) to try them from. The spike in
 [`tools/mail-spike`](../tools/mail-spike) has been run against Gmail, Zoho and Proton (through Bridge on a
 Mac), and Bridge has been run on a host the way Uncloud would run it. [Still open](#still-open) lists
@@ -248,9 +249,35 @@ again from the start, its messages matched again by Gmail's id or Message-ID, so
 downloaded twice and only what isn't found again counts as deleted; a message with no Message-ID on a
 server other than Gmail is the exception, and is downloaded again.
 
-**What people do in Uncloud** (read, flag, archive, delete, move, mark as spam) is done at the
-provider first and in the copy once the provider has agreed. While the provider can't be reached it
-waits in a queue, in order, and the apps show it as done.
+**What people do in Uncloud** (read, flag, archive, delete, move, mark as spam) is done in the copy at
+once, so the apps show it done, and at the provider at the copy's next look. While the provider can't
+be reached it waits in a queue, in order; if the provider refuses, the copy goes back to how the
+provider has it.
+
+What's built of this: `POST /api/mail/messages/actions` takes an action, messages and whole
+conversations (of a conversation, what's in Uncloud's Trash for `restore` and `forget`, and what isn't
+for everything else), and a folder or label. It's done in the copy at once, all of it or none, so
+`/changes` tells both apps, and kept in the index with where each message was, for the account's copy
+to do at the provider at the start of its next look, which it's asked to make now. Until then, what the
+copy reads from the provider doesn't undo it: a message with something waiting keeps its flags,
+labels and deletion as they were left.
+
+| Action | Gmail | Everybody else |
+| --- | --- | --- |
+| `read`, `unread`, `flag`, `unflag` | `\Seen` or `\Flagged`, on All Mail | The same, in every folder it's in |
+| `archive` | `\Inbox` label taken off | Moved from the inbox to the Archive folder; refused in words where there's none |
+| `delete` | Moved to Trash, out of All Mail | Moved to Trash from every folder but a folder of all mail |
+| `restore` | Found in Trash by Gmail's id, moved to the inbox | Moved from Trash to the inbox |
+| `forget` | Found in Trash by Gmail's id, and expunged; the copy's file and row go at once | Expunged from Trash; likewise |
+| `spam`, `notspam` | Moved to Spam, or from it to the inbox | Moved to Junk, or from it to the inbox |
+| `move` | Refused: Gmail's folders are labels | Moved to the folder |
+| `label`, `unlabel` | The label put on or taken off | Refused: only Gmail has labels |
+
+A refusal from the provider (or a folder it hasn't got) gives the action up, and the copy goes back to
+how the provider has it: the folders the message was in are read through again, and its flags read
+again where it is. A connection that fails leaves the action, and everything after it, waiting for the
+next look. A copy kept after its account was disconnected can only have its Trash emptied, which is
+only in the copy.
 
 **When the host is asleep or down**, the providers keep the mail, and the engine catches up when it's
 back.
@@ -285,7 +312,10 @@ which known messages are in it: a message that was only ever in Trash isn't copi
 Trash is deleted even where a folder of all mail still holds it, as Proton's does. Gmail's Trash isn't
 read, but when spam leaves Gmail's Spam it's asked for there by Gmail's own id: found, somebody
 deleted it, and it keeps its 30 days; not found, Gmail cleared it. Deleting in
-Uncloud, and *Delete forever*, come with the actions written back.
+Uncloud moves it to the provider's Trash and Uncloud's at once, and *Delete forever* expunges it from the
+provider's Trash and deletes its file and its place in the index ([What people do in
+Uncloud](#keeping-a-copy)). Put back from Gmail's Trash after Gmail has emptied it, it can't be: the
+action is refused and the message stays in Uncloud's Trash.
 
 ## Where it's kept
 
@@ -448,7 +478,7 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /messages/{id}/body?pictures=` | The page to show a message in, cleaned, with its own policy, for the web app's frame. Built. |
 | `GET /messages/{id}/attachments/{part}` | One of its parts by its number among them all: an attachment (`/conversations/{id}` gives each one's), or a picture it was sent with. Built. |
 | `GET /messages/{id}/pictures/{n}` | One of the pictures from the internet the message asks for, fetched by the host now. Built. |
-| `POST /messages/actions` | Read, unread, flag, archive, delete, spam, move, label, for many at once. |
+| `POST /messages/actions` | `{ action, messages, conversations, folder, label }`: read, unread, flag, unflag, archive, delete, restore, forget (delete forever), spam, notspam, move, label, unlabel, for up to 1,000 messages at once. Built. |
 | `POST /send` | A new message, a reply or a forward. |
 
 **Mailboxes are named by Uncloud**, and the apps give back what they were given: `inbox` (and
@@ -528,7 +558,7 @@ notices.
    against a small IMAP and SMTP server inside the tests (`tests/Homebase.Tests/Mail`). Built:
    connecting, the first copy, staying current, deleted mail, the index, conversations, and reading
    through the API (mailboxes, conversations, search, changes), and messages shown safely (cleaned
-   HTML, attachments, pictures on request). Still to do: actions written back, and sending.
+   HTML, attachments, pictures on request), and actions written back. Still to do: sending.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
 5. **Everybody's own:** mail per person, turned on under **People**, storage counted.

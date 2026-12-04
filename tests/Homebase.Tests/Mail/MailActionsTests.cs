@@ -1,0 +1,288 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Homebase.Core;
+using Homebase.Core.Mail;
+using Microsoft.Extensions.DependencyInjection;
+using MailStore = Homebase.Core.Mail.MailStore;
+
+namespace Homebase.Tests.Mail;
+
+/// <summary>
+/// What people do in Uncloud: shown done at once, done at the provider at the copy's next look, and undone in the copy
+/// when the provider refuses.
+/// </summary>
+public sealed class MailActionsTests : IAsyncDisposable
+{
+    private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly string _temporary = Directory.CreateTempSubdirectory("homebase-mail-").FullName;
+    private readonly string _host;
+    private readonly TestMailServer _server = new();
+
+    public MailActionsTests() =>
+        _host = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Host")).FullName);
+
+    public async ValueTask DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        try { Directory.Delete(_temporary, recursive: true); }
+        catch (IOException) { }
+    }
+
+    private TestHost CreateApp() => new(Path.Combine(_temporary, "Config"), mail: new MailOptions
+    {
+        PinnedCertificates = [_server.Fingerprint],
+        AskEvery = TimeSpan.FromSeconds(30),
+        RetryAfter = TimeSpan.FromMilliseconds(200),
+        Timeout = TimeSpan.FromSeconds(10),
+    });
+
+    private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
+    {
+        var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", new
+        {
+            address = _server.Address,
+            password = _server.Password,
+            provider = "custom",
+            imap = new { host = "127.0.0.1", port = _server.ImapPort, security = "starttls" },
+            smtp = new { host = "127.0.0.1", port = _server.SmtpPort, security = "starttls" },
+        });
+        response.EnsureSuccessStatusCode();
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        await MailCopyTests.PassesAsync(app, id, 1);
+        return (client, id, root);
+    }
+
+    private static async Task<long[]> ConversationsAsync(HttpClient client, string mailbox) =>
+        [.. (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations?mailbox={Uri.EscapeDataString(mailbox)}"))
+            .GetProperty("conversations").EnumerateArray().Select(conversation => conversation.GetProperty("id").GetInt64())];
+
+    private static Task<HttpResponseMessage> ActAsync(HttpClient client, string action, long conversation, string? folder = null,
+        string? label = null) =>
+        client.PostAsJsonAsync("/api/mail/messages/actions", new { action, conversations = new[] { conversation }, folder, label });
+
+    private static async Task<JsonElement> MessageAsync(HttpClient client, long conversation) =>
+        (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation}")).GetProperty("messages")[0];
+
+    /// <summary>Waits until something is so, checking the API each time.</summary>
+    private static async Task Until(Func<Task<bool>> condition, string otherwise)
+    {
+        var giveUp = DateTime.UtcNow.AddSeconds(30);
+        while (!await condition())
+        {
+            if (DateTime.UtcNow > giveUp) Assert.Fail(otherwise);
+            await Task.Delay(50);
+        }
+    }
+
+    private static Task Until(Func<bool> condition, string otherwise) => Until(() => Task.FromResult(condition()), otherwise);
+
+    /// <summary>Makes sure a whole look has started and finished since now, whatever was already under way.</summary>
+    private static async Task LookAsync(TestHost app, string id)
+    {
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var passes = engine.Status(id)!.Passes;
+        engine.Poke(id);
+        await MailCopyTests.PassesAsync(app, id, passes + 1);
+        engine.Poke(id);
+        await MailCopyTests.PassesAsync(app, id, passes + 2);
+    }
+
+    [Fact]
+    public async Task Read_and_flagged_are_shown_at_once_and_done_at_the_provider()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Hello", Monday));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        (await ActAsync(client, MailActionKinds.Read, conversation)).EnsureSuccessStatusCode();
+        Assert.False((await MessageAsync(client, conversation)).GetProperty("unread").GetBoolean());
+        await Until(() => _server.FlagsOf("INBOX", 1).Contains("\\Seen"), "The provider wasn't told it was read.");
+
+        (await ActAsync(client, MailActionKinds.Flag, conversation)).EnsureSuccessStatusCode();
+        Assert.True((await MessageAsync(client, conversation)).GetProperty("flagged").GetBoolean());
+        await Until(() => _server.FlagsOf("INBOX", 1).Contains("\\Flagged"), "The provider wasn't told it was flagged.");
+        Assert.Equal([conversation], await ConversationsAsync(client, "starred"));
+
+        (await ActAsync(client, MailActionKinds.Unread, conversation)).EnsureSuccessStatusCode();
+        await Until(() => !_server.FlagsOf("INBOX", 1).Contains("\\Seen"), "The provider wasn't told it was unread.");
+        // And it stays as the provider now has it, look after look.
+        await LookAsync(app, id);
+        Assert.True((await MessageAsync(client, conversation)).GetProperty("unread").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Archived_mail_leaves_the_inbox_for_the_Archive_folder()
+    {
+        _server.AddFolder("Archive", "\\Archive");
+        _server.Deliver("INBOX", TestMailServer.Message("Done with", Monday));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        (await ActAsync(client, MailActionKinds.Archive, conversation)).EnsureSuccessStatusCode();
+        Assert.Empty(await ConversationsAsync(client, "inbox"));
+        await Until(() => _server.Uids("INBOX").Count == 0 && _server.Uids("Archive").Count == 1, "It wasn't moved to Archive.");
+        await Until(async () => (await ConversationsAsync(client, $"{id}:archive")).Length == 1, "It wasn't found in Archive.");
+        Assert.Empty(await ConversationsAsync(client, "trash"));
+    }
+
+    [Fact]
+    public async Task Without_an_Archive_folder_archiving_says_so()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Nowhere to go", Monday));
+        await using var app = CreateApp();
+        var (client, _, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        var response = await ActAsync(client, MailActionKinds.Archive, conversation);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("no Archive folder", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        Assert.Equal([conversation], await ConversationsAsync(client, "inbox"));
+    }
+
+    [Fact]
+    public async Task Deleted_mail_goes_to_the_providers_Trash_comes_back_and_is_deleted_forever()
+    {
+        _server.AddFolder("Trash", "\\Trash");
+        _server.AddFolder("Receipts");
+        _server.Deliver("INBOX", TestMailServer.Message("Unwanted", Monday, body: "marmalade"));
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        Assert.Empty(await ConversationsAsync(client, "inbox"));
+        Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
+        await Until(() => _server.Uids("INBOX").Count == 0 && _server.Uids("Trash").Count == 1, "It wasn't moved to the provider's Trash.");
+        await LookAsync(app, id);
+        Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
+
+        (await ActAsync(client, MailActionKinds.Restore, conversation)).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("INBOX").Count == 1 && _server.Uids("Trash").Count == 0, "It wasn't put back in the inbox.");
+        await Until(async () => (await ConversationsAsync(client, "inbox")).Length == 1, "It isn't back in the inbox here.");
+        Assert.Empty(await ConversationsAsync(client, "trash"));
+
+        // Moved to a folder, then deleted again and deleted forever.
+        conversation = (await ConversationsAsync(client, "inbox")).Single();
+        (await ActAsync(client, MailActionKinds.Move, conversation, folder: "Receipts")).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("Receipts").Count == 1, "It wasn't moved to the folder.");
+        await Until(async () => (await ConversationsAsync(client, $"{id}:folder:Receipts")).Length == 1, "It isn't in the folder here.");
+        conversation = (await ConversationsAsync(client, $"{id}:folder:Receipts")).Single();
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("Trash").Count == 1, "It wasn't moved to the provider's Trash again.");
+        using (var index = new MailStore(root).OpenIndex())
+            Assert.Single(Directory.GetFiles(new MailStore(root).MessagesOf(id)));
+
+        (await ActAsync(client, MailActionKinds.Forget, conversation)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/conversations/{conversation}")).StatusCode);
+        Assert.Empty(Directory.GetFiles(new MailStore(root).MessagesOf(id)));
+        await Until(() => _server.Uids("Trash").Count == 0, "It wasn't deleted from the provider's Trash.");
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/mail/search?q=marmalade")).GetProperty("conversations").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Gmails_labels_inbox_and_Trash_are_changed_at_Gmail()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Spam", "\\Junk");
+        _server.AddFolder("[Gmail]/Trash", "\\Trash");
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Dinner", Monday), gmailId: 101, gmailThread: 101, labels: ["\\Inbox"]);
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        (await ActAsync(client, MailActionKinds.Label, conversation, label: "Family")).EnsureSuccessStatusCode();
+        Assert.Equal([conversation], await ConversationsAsync(client, $"{id}:label:Family"));
+        await Until(() => _server.LabelsOf("[Gmail]/All Mail", 1).Contains("Family"), "Gmail wasn't told the label.");
+
+        (await ActAsync(client, MailActionKinds.Archive, conversation)).EnsureSuccessStatusCode();
+        Assert.Empty(await ConversationsAsync(client, "inbox"));
+        await Until(() => !_server.LabelsOf("[Gmail]/All Mail", 1).Contains("\\Inbox"), "Gmail's inbox label wasn't taken off.");
+        Assert.Equal([conversation], await ConversationsAsync(client, $"{id}:all"));
+
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("[Gmail]/All Mail").Count == 0 && _server.Uids("[Gmail]/Trash").Count == 1, "It wasn't moved to Gmail's Trash.");
+        Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
+
+        // Put back from Gmail's Trash, which the copy finds by Gmail's own id.
+        (await ActAsync(client, MailActionKinds.Restore, conversation)).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("[Gmail]/All Mail").Count == 1 && _server.Uids("[Gmail]/Trash").Count == 0, "It wasn't put back.");
+        await Until(async () => (await ConversationsAsync(client, "inbox")).Length == 1, "It isn't back in the inbox here.");
+        Assert.Empty(await ConversationsAsync(client, "trash"));
+    }
+
+    [Fact]
+    public async Task What_the_provider_refuses_goes_back_to_how_it_is_there()
+    {
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("Stubborn", Monday));
+        await using var app = CreateApp();
+        var (client, _, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+        _server.RefuseChanges = true;
+
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
+        await Until(async () => (await ConversationsAsync(client, "inbox")).Length == 1 && (await ConversationsAsync(client, "trash")).Length == 0,
+            "The refused delete wasn't undone.");
+
+        (await ActAsync(client, MailActionKinds.Read, conversation)).EnsureSuccessStatusCode();
+        Assert.False((await MessageAsync(client, conversation)).GetProperty("unread").GetBoolean());
+        await Until(async () => (await MessageAsync(client, conversation)).GetProperty("unread").GetBoolean(), "The refused read wasn't undone.");
+        Assert.Single(_server.Uids("INBOX"));
+    }
+
+    [Fact]
+    public async Task A_kept_copy_can_only_have_its_Trash_emptied_and_nobody_acts_on_anybody_elses_mail()
+    {
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("Kept", Monday));
+        _server.Deliver("INBOX", TestMailServer.Message("Also kept", Monday.AddHours(1)));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversations = await ConversationsAsync(client, "inbox");
+        (await ActAsync(client, MailActionKinds.Delete, conversations[0])).EnsureSuccessStatusCode();
+        await Until(() => _server.Uids("Trash").Count == 1, "It wasn't moved to the provider's Trash.");
+
+        // Somebody else's conversation is nothing to them, and somebody else's message isn't there.
+        var bo = await app.AddUserAsync(client, "bo");
+        var acted = await (await ActAsync(bo, MailActionKinds.Read, conversations[1])).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, acted.GetProperty("messages").GetInt32());
+        var theirs = (await MessageAsync(client, conversations[1])).GetProperty("id").GetInt64();
+        Assert.Equal(HttpStatusCode.NotFound, (await bo.PostAsJsonAsync("/api/mail/messages/actions",
+            new { action = "read", messages = new[] { theirs } })).StatusCode);
+        Assert.True((await MessageAsync(client, conversations[1])).GetProperty("unread").GetBoolean());
+
+        (await client.DeleteAsync($"/api/mail/accounts/{id}?keep=true")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await ActAsync(client, MailActionKinds.Read, conversations[1])).StatusCode);
+        (await ActAsync(client, MailActionKinds.Forget, conversations[0])).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/conversations/{conversations[0]}")).StatusCode);
+        Assert.Equal([conversations[1]], await ConversationsAsync(client, "inbox"));
+    }
+
+    [Fact]
+    public async Task What_isnt_possible_is_said_in_words()
+    {
+        _server.Deliver("INBOX", TestMailServer.Message("Plain", Monday));
+        await using var app = CreateApp();
+        var (client, _, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ActAsync(client, "shred", conversation)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ActAsync(client, MailActionKinds.Move, conversation, folder: "Nowhere")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await ActAsync(client, MailActionKinds.Label, conversation, label: "Family")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/mail/messages/actions",
+            new { action = "forget", messages = new[] { (await MessageAsync(client, conversation)).GetProperty("id").GetInt64() } })).StatusCode);
+        // Of a conversation, forget means what's in its Trash: here nothing.
+        var nothing = await (await ActAsync(client, MailActionKinds.Forget, conversation)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, nothing.GetProperty("messages").GetInt32());
+        Assert.Equal([conversation], await ConversationsAsync(client, "inbox"));
+    }
+}
