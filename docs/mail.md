@@ -260,15 +260,16 @@ for everything else), and a folder or label. Every message is checked first; the
 at once, all of it together (deleting forever goes a message at a time, file before row, since a file
 can't be put back), so `/changes` tells both apps, and kept in the index with where each message was,
 for the account's copy to do at the provider at the start of its next look, which it's asked to make
-now. Each is done where the message is by then: on Gmail, found by Gmail's own id; elsewhere, where the
-action before it left it (the UIDs the server gives for a move, or else found there by Message-ID), or
-where the copy has read it to be since. Until then, what the
-copy reads from the provider doesn't undo it: a message with something waiting keeps its flags,
-labels and deletion as they were left.
+now. Each is done where the message is by then: on Gmail, found by Gmail's own id, in All Mail, Spam or
+Trash; elsewhere, where the action before it left it (the UIDs the server gives for a move, or else found
+there by Message-ID), or where the copy has read it to be since. That place is kept with whatever is still
+waiting, so a look that stops between two actions, or one the provider refuses, doesn't lose the message.
+Until then, what the copy reads from the provider doesn't undo it: a message with something waiting keeps
+its flags, labels and deletion as they were left.
 
 | Action | Gmail | Everybody else |
 | --- | --- | --- |
-| `read`, `unread`, `flag`, `unflag` | `\Seen` or `\Flagged`, on All Mail, or on Trash or Spam once the message is only there | The same, in every folder it's in |
+| `read`, `unread`, `flag`, `unflag` | `\Seen` or `\Flagged`, wherever the message is, Trash included | The same, in every folder it's in |
 | `archive` | `\Inbox` label taken off | Moved from the inbox to the Archive folder; refused in words where there's none |
 | `delete` | Moved to Trash, out of All Mail | Moved to Trash from every folder but a folder of all mail |
 | `restore` | Found in Trash by Gmail's id, moved to the inbox | Moved from Trash to the inbox |
@@ -276,6 +277,12 @@ labels and deletion as they were left.
 | `spam`, `notspam` | Moved to Spam, or from it to the inbox | Moved to Junk, or from it to the inbox |
 | `move` | Refused: Gmail's folders are labels | Moved to the folder |
 | `label`, `unlabel` | The label put on or taken off | Refused: only Gmail has labels |
+
+Of a conversation, `read`, `unread`, `flag` and `unflag` take only what isn't in Uncloud's Trash, as
+everything but `restore` and `forget` does; to mark a message in Trash, name it among `messages`.
+Where the provider is searched for a message by its Message-ID (a server that doesn't say where it
+moved one, or Trash for `forget`), only an exact match counts: IMAP's search finds any header that
+contains it.
 
 A refusal from the provider (or a folder it hasn't got) gives the action up, and the copy goes back to
 how the provider has it: the folders the message was in are read through again, and its flags read

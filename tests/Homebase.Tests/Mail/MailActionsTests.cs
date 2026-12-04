@@ -305,6 +305,76 @@ public sealed class MailActionsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_action_after_a_move_still_happens_when_the_connection_drops_between_them()
+    {
+        _server.AddFolder("Archive", "\\Archive");
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("Archived, then the line dropped", Monday, messageId: "dropped@elsewhere.test"));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        var account = await HoldAsync(app, id);
+        (await ActAsync(client, MailActionKinds.Archive, conversation)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        // The archive is done, then the connection dies before the delete. The next look has to delete it from Archive.
+        _server.DropAfterChanges = 1;
+        app.Services.GetRequiredService<MailEngine>().Start(account);
+
+        await Until(() => _server.Uids("Trash").Count == 1 && _server.Uids("Archive").Count == 0 && _server.Uids("INBOX").Count == 0,
+            $"Inbox {_server.Uids("INBOX").Count}, Archive {_server.Uids("Archive").Count}, Trash {_server.Uids("Trash").Count}.");
+        await LookAsync(app, id);
+        Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
+    }
+
+    [Fact]
+    public async Task An_action_after_one_the_provider_refuses_still_happens_where_the_message_is()
+    {
+        _server.AddFolder("Archive", "\\Archive");
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("Archive refused, delete stands", Monday));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        var account = await HoldAsync(app, id);
+        (await ActAsync(client, MailActionKinds.Archive, conversation)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        _server.RefuseNextChanges = 1;
+        app.Services.GetRequiredService<MailEngine>().Start(account);
+
+        await Until(() => _server.Uids("Trash").Count == 1 && _server.Uids("INBOX").Count == 0 && _server.Uids("Archive").Count == 0,
+            $"Inbox {_server.Uids("INBOX").Count}, Archive {_server.Uids("Archive").Count}, Trash {_server.Uids("Trash").Count}.");
+        await LookAsync(app, id);
+        Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
+    }
+
+    [Fact]
+    public async Task Gmail_marks_a_deleted_message_read_in_Trash()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Trash", "\\Trash");
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Read after deleting", Monday), gmailId: 101, gmailThread: 101, labels: ["\\Inbox"]);
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        // By message, not by conversation: a conversation's read is what's outside Trash, and this one is already in it.
+        var message = (await MessageAsync(client, conversation)).GetProperty("id").GetInt64();
+        var account = await HoldAsync(app, id);
+        (await client.PostAsJsonAsync("/api/mail/messages/actions", new { action = "delete", messages = new[] { message } })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/mail/messages/actions", new { action = "read", messages = new[] { message } })).EnsureSuccessStatusCode();
+        app.Services.GetRequiredService<MailEngine>().Start(account);
+
+        await Until(() => _server.Uids("[Gmail]/Trash") is [var uid] && _server.FlagsOf("[Gmail]/Trash", uid).Contains("\\Seen"),
+            "Gmail's Trash wasn't told it was read.");
+        await LookAsync(app, id);
+        Assert.False((await MessageAsync(client, conversation)).GetProperty("unread").GetBoolean());
+        Assert.Equal([conversation], await ConversationsAsync(client, "trash"));
+    }
+
+    [Fact]
     public async Task Deleting_forever_straight_after_deleting_finds_it_in_the_providers_Trash()
     {
         // The server doesn't say where it moved it, and the copy hasn't read Trash since: only its Message-ID finds it.
@@ -322,6 +392,28 @@ public sealed class MailActionsTests : IAsyncDisposable
 
         await Until(() => _server.Uids("INBOX").Count == 0 && _server.Uids("Trash").Count == 0,
             "It wasn't deleted forever at the provider.");
+    }
+
+    [Fact]
+    public async Task Deleting_forever_by_Message_ID_leaves_a_message_whose_Message_ID_only_contains_it()
+    {
+        // The server's search finds "ba@…" for "a@…": only the one that is exactly a@… goes.
+        _server.AddFolder("Trash", "\\Trash");
+        _server.OmitCopyUid = true;
+        _server.Deliver("Trash", TestMailServer.Message("Somebody else's", Monday, messageId: "ba@elsewhere.test"));
+        _server.Deliver("INBOX", TestMailServer.Message("Regretted", Monday.AddHours(1), messageId: "a@elsewhere.test"));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        var account = await HoldAsync(app, id);
+        (await ActAsync(client, MailActionKinds.Delete, conversation)).EnsureSuccessStatusCode();
+        (await ActAsync(client, MailActionKinds.Forget, conversation)).EnsureSuccessStatusCode();
+        app.Services.GetRequiredService<MailEngine>().Start(account);
+
+        await Until(() => _server.Uids("INBOX").Count == 0 && _server.Uids("Trash").Count == 1, "It wasn't deleted forever, alone.");
+        await LookAsync(app, id);
+        Assert.Equal("ba@elsewhere.test", MimeKit.MimeMessage.Load(new MemoryStream(_server.Raw("Trash", _server.Uids("Trash").Single()))).MessageId);
     }
 
     [Fact]
