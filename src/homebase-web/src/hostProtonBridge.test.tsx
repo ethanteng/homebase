@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import HostProtonBridge from "./HostProtonBridge";
 import type { BridgeLook, BridgeState } from "./HostProtonBridge";
@@ -37,11 +38,11 @@ function state(trusted: boolean, look: BridgeLook | null = null, ports = [1143, 
 let bridge: BridgeState;
 let looks: BridgeLook[];
 let sent: { method: string; path: string; body?: unknown }[];
-let scrolled: ReturnType<typeof vi.fn>;
+let scrolled: Mock<(options?: boolean | ScrollIntoViewOptions) => void>;
 
 beforeEach(() => {
   // jsdom lays nothing out, so it has no way to bring something into view.
-  scrolled = vi.fn();
+  scrolled = vi.fn<(options?: boolean | ScrollIntoViewOptions) => void>();
   Element.prototype.scrollIntoView = scrolled;
   bridge = state(false);
   looks = [];
