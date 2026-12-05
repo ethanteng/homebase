@@ -60,6 +60,10 @@ app against their own key and relay.
 
 - **Vercel's request logs hold push addresses**, with the time and the asking host's address. Worth
   knowing rather than worth fixing: see above for what one is good for.
+- **Anybody can ask the relay**, with made-up push addresses: Apple turns those down, but every one
+  counts against what Apple allows the key. A secret shared with hosts wouldn't stop it, since every
+  host's source is public. If it's ever seen, rate-limit `/api/mail-push` by address in the Vercel
+  project's firewall: a host asks at most once every 30 seconds for each person.
 - **Losing the key** stops notifications and nothing else. Revoke it at Apple, make another, and set
   it again. Phones are reached at the same addresses.
 - **An outage of the relay** loses the notifications sent during it. Mail itself isn't touched, and the

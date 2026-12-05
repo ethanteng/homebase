@@ -182,6 +182,27 @@ public sealed class MailPushTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Mail_held_in_all_mail_as_well_as_the_inbox_is_still_told_of()
+    {
+        // Listed ahead of the inbox, so the copy records it there first and finds it again in the inbox.
+        _server.AddFolder("All Mail", "\\All", first: true);
+        var already = Letter("Already here");
+        _server.Deliver(already, "All Mail", "INBOX");
+        await using var app = CreateApp();
+        var (_, id) = await ConnectAsync(app, Phone);
+        await LookAsync(app, id);
+        Assert.Empty(_relay.Told);
+
+        var letter = Letter("Hello from both");
+        _server.Deliver(letter, "All Mail", "INBOX");
+
+        await Until(() => _relay.Told.Count == 1, "Mail held in All Mail as well as the inbox wasn't told of.");
+        await LookAsync(app, id);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        Assert.Single(_relay.Told);
+    }
+
+    [Fact]
     public async Task Mail_coming_close_together_is_one_notification()
     {
         _server.Deliver("INBOX", Letter("Already here"));
