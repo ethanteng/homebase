@@ -93,6 +93,33 @@ public sealed class MailActionsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Not_junk_takes_a_conversation_out_of_junk_though_some_of_it_was_never_there()
+    {
+        _server.AddFolder("Junk", "\\Junk");
+        _server.Deliver("INBOX", TestMailServer.Message("Plans", Monday, messageId: "plans@elsewhere.test"));
+        var answer = TestMailServer.Message("Re: Plans", Monday.AddHours(1), messageId: "answer@elsewhere.test");
+        answer.InReplyTo = "plans@elsewhere.test";
+        // A spam filter's guess about one message of the conversation.
+        _server.Deliver("Junk", answer);
+        _server.Deliver("INBOX", TestMailServer.Message("Elsewhere", Monday.AddHours(2)));
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = Assert.Single(await ConversationsAsync(client, "junk"));
+        Assert.Contains(conversation, await ConversationsAsync(client, "inbox"));
+
+        (await ActAsync(client, MailActionKinds.NotSpam, conversation)).EnsureSuccessStatusCode();
+        Assert.Empty(await ConversationsAsync(client, "junk"));
+        await Until(() => _server.Uids("Junk").Count == 0 && _server.Uids("INBOX").Count == 3,
+            "The message in Junk wasn't moved to the inbox at the provider.");
+
+        // Nothing of it in Junk: said, rather than nothing done.
+        var elsewhere = (await ConversationsAsync(client, "inbox")).Single(each => each != conversation);
+        var refused = await ActAsync(client, MailActionKinds.NotSpam, elsewhere);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("isn’t in Junk", await refused.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Read_and_flagged_are_shown_at_once_and_done_at_the_provider()
     {
         _server.Deliver("INBOX", TestMailServer.Message("Hello", Monday));

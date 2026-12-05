@@ -280,6 +280,8 @@ its flags, labels and deletion as they were left.
 
 Of a conversation, `read`, `unread`, `flag` and `unflag` take only what isn't in Uncloud's Trash, as
 everything but `restore` and `forget` does; to mark a message in Trash, name it among `messages`.
+`notspam` takes only what's in Junk: a conversation is often half there, a spam filter's guess about
+one of its messages, and is refused in words only when none of it is.
 Where the provider is searched for a message by its Message-ID (a server that doesn't say where it
 moved one, or Trash for `forget`), only an exact match counts: IMAP's search finds any header that
 contains it.
@@ -582,10 +584,21 @@ only when Mail is opened):
   moves the window down with it, so what's being read stays put (the rows are placed by the page, so
   the browser can't). When the list is started afresh (the copy's index was rebuilt, or an account
   connected or disconnected), it goes back to the top.
-- **One column at a time on a phone**: the list, or the conversation with a way back to where the
-  list was.
+- **One column at a time on a phone**: the list, or the conversation with a way back to the row
+  that was at the top of the window, however much mail came in above it meanwhile. The list is out of
+  sight while the conversation is open, but still laid out, so its rows keep their sizes.
+- **Acting on a conversation** (`MailTools.tsx`, phase 4), from a row of buttons above it:
+  **Archive** (offered for what's in the inbox: Gmail's inbox label, or the inbox folder),
+  **Delete**, **Junk** (or **Not junk** in Junk), **Mark unread**, **Flag** or **Unflag**, **Move
+  to…** one of the account's folders (not Gmail), and on Gmail **Label…**, with each of its own
+  labels shown and taken off with ×. In Trash: **Put back** and **Delete forever**, which asks
+  first. Each is done at once and said in a line; what takes the conversation out of what's shown
+  takes it out of the list and closes it, as marking it unread does, since reading it again would
+  mark it read. What the provider can't do (no Archive folder, say) is said in words, and nothing
+  shown changes. A copy kept after its account was disconnected says it can be read but not
+  changed, and offers only emptying its Trash.
 
-Not yet: writing, replying and the actions (phase 4).
+Not yet: writing and replying, and drafts (phase 4).
 
 ## The iPhone app
 

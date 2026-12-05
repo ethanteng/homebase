@@ -526,6 +526,88 @@ describe("Mail", () => {
     }
   });
 
+  it("puts a phone back at the row it was at, though mail came in above it while reading", async () => {
+    inbox = Array.from({ length: 30 }, (_, at) =>
+      summary(30 - at, `Number ${30 - at}`, { latest: new Date(Date.UTC(2026, 10, 30 - at)).toISOString() }),
+    );
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query.includes("max-width: 820px"),
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    );
+    let scrollY = 1500;
+    const descriptor = Object.getOwnPropertyDescriptor(window, "scrollY");
+    Object.defineProperty(window, "scrollY", { configurable: true, get: () => scrollY });
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.matches("ul.mail-rows")) return new DOMRect(0, 200 - window.scrollY, 400, 3000);
+      return rect.call(this);
+    };
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.matches("ul.mail-rows > li") ? 100 : 0;
+      },
+    });
+    const scrolledTo: number[] = [];
+    vi.spyOn(window, "scrollTo").mockImplementation(((options?: ScrollToOptions) => {
+      scrolledTo.push(options?.top ?? 0);
+    }) as typeof window.scrollTo);
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      await show();
+      const list = screen.getByRole("region", { name: "Conversations" });
+      await within(list).findByText("Number 20");
+      // The row at the top of the window, under the header: rows start at 200, each 100 tall.
+      const top = within(list).getAllByRole("button").find((row) => row.textContent?.includes("Number 17"))!;
+      await act(async () => {
+        top.click();
+      });
+      // The conversation is read from the top of the page.
+      scrollY = 0;
+      await act(async () => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      await waitFor(() => expect(answerChanges).not.toBeNull());
+      inbox = [summary(31, "Just arrived", { latest: "2026-12-04T09:00:00.000Z" }), ...inbox];
+      await act(async () => {
+        answerChanges!({ cursor: 9, conversations: [31], many: false, reset: false });
+      });
+      await within(list).findByText("Just arrived");
+      // A moment for it to be measured, as there would be before anybody tapped Back.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      scrolledTo.length = 0;
+      await act(async () => {
+        screen.getAllByRole("button", { name: "Back" })[0].click();
+      });
+      // A row further down than it was, by about the row that came in above it (part estimated, as
+      // rows not drawn yet are); where the window was, 1500, would be a row short.
+      expect(scrolledTo.at(-1)).toBeGreaterThanOrEqual(1590);
+      expect(scrolledTo.at(-1)).toBeLessThanOrEqual(1610);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", height);
+      if (descriptor) Object.defineProperty(window, "scrollY", descriptor);
+      else delete (window as { scrollY?: number }).scrollY;
+    }
+  });
+
   it("asks again for a page that didn't come only when told to", async () => {
     const base = globalThis.fetch;
     let broken = true;
@@ -799,6 +881,329 @@ describe("Mail", () => {
       olderAnswer!();
     });
     expect(within(reader).getByRole("heading", { name: "Lunch, moved to Saturday" })).toBeInTheDocument();
+  });
+});
+
+describe("Acting on a conversation", () => {
+  async function open(subject = "Lunch") {
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText(subject)).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    await within(reader).findByRole("heading", { name: CONVERSATION.subject! });
+    return { list, reader, tools: within(reader).getByRole("toolbar", { name: "Conversation" }) };
+  }
+
+  it("archives it: gone from the list, closed, and said so", async () => {
+    const { list, reader, tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "archive", conversations: [1] } });
+    expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Archived.");
+  });
+
+  it("marks it unread and closes it, so reading it again doesn't undo that", async () => {
+    const { list, reader, tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Mark unread" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "unread", conversations: [1] } });
+    expect(within(list).getByText("Lunch").closest("button")).toHaveClass("unread");
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+  });
+
+  it("flags it, moves it to junk, and offers Archive only for what's in the inbox", async () => {
+    const { tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Flag" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "flag", conversations: [1] } });
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Junk" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "spam", conversations: [1] } });
+  });
+
+  it("puts Gmail's labels on and takes them off", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({ ...CONVERSATION, messages: [{ ...CONVERSATION.messages[0], unread: false, labels: ["\\Inbox", "Work"] }] }),
+        );
+      return base(input, init);
+    });
+    const { tools } = await open();
+    // Gmail's own labels aren't shown; the person's are, each with a way to take it off.
+    expect(within(tools).queryByText("\\Inbox")).not.toBeInTheDocument();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Remove the label Work" }).click();
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "unlabel", conversations: [1], label: "Work" },
+    });
+    await act(async () => {
+      fireEvent.change(within(tools).getByRole("combobox", { name: "Add a label" }), { target: { value: "Travel" } });
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "label", conversations: [1], label: "Travel" },
+    });
+    expect(within(tools).queryByRole("combobox", { name: "Move to folder" })).not.toBeInTheDocument();
+  });
+
+  it("moves it to a folder elsewhere than Gmail", async () => {
+    boxes = structuredClone(BOXES);
+    boxes.accounts[0].gmail = false;
+    boxes.accounts[0].mailboxes = [
+      { id: "a1:inbox", name: "Inbox", role: "inbox", unread: 1 },
+      { id: "a1:folder:Receipts", name: "Receipts", role: null, unread: null },
+    ];
+    const { tools } = await open();
+    expect(within(tools).queryByRole("combobox", { name: "Add a label" })).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.change(within(tools).getByRole("combobox", { name: "Move to folder" }), { target: { value: "Receipts" } });
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "move", conversations: [1], folder: "Receipts" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Moved to Receipts.");
+  });
+
+  it("puts back or deletes forever what's in Trash, asking before deleting forever", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({ ...CONVERSATION, messages: [{ ...CONVERSATION.messages[0], unread: false, deletedAt: "2026-12-04T00:00:00Z" }] }),
+        );
+      return base(input, init);
+    });
+    const { tools } = await open();
+    expect(within(tools).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Delete forever" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(sent.filter((request) => request.path === "/mail/messages/actions")).toEqual([]);
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Put back" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "restore", conversations: [1] } });
+  });
+
+  it("offers Trash's own actions for a conversation opened from Trash, though some of it is elsewhere", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations?mailbox=trash")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(1, "Lunch")], next: null }));
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({
+            ...CONVERSATION,
+            messages: [
+              { ...CONVERSATION.messages[0], id: 10, unread: false, deletedAt: "2026-12-04T00:00:00Z" },
+              { ...CONVERSATION.messages[0], unread: false },
+            ],
+          }),
+        );
+      return base(input, init);
+    });
+    boxes = structuredClone(BOXES);
+    boxes.together.push({ id: "trash", name: "Trash", role: "trash", unread: null });
+    await show();
+    await act(async () => {
+      within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Trash/ }).click();
+    });
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    const tools = await within(reader).findByRole("toolbar", { name: "Conversation" });
+    expect(within(tools).getByRole("button", { name: "Put back" })).toBeInTheDocument();
+    expect(within(tools).getByRole("button", { name: "Delete forever" })).toBeInTheDocument();
+    expect(within(tools).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  });
+
+  it("doesn't read a conversation again, and mark it read, while marking it unread", async () => {
+    const base = globalThis.fetch;
+    let answerUnread: (() => void) | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/messages/actions" && String(init?.body).includes('"unread"')) {
+        void base(input, init);
+        return new Promise<Response>((resolve) => {
+          answerUnread = () => resolve(json({ messages: 1 }));
+        });
+      }
+      return base(input, init);
+    });
+    const { tools } = await open();
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    const reads = () => sent.filter((request) => (request.body as { action?: string } | undefined)?.action === "read").length;
+    const before = reads();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Mark unread" }).click();
+    });
+    // The copy says it changed before the action has answered.
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [1], many: false, reset: false });
+    });
+    await act(async () => {
+      answerUnread!();
+    });
+    expect(reads()).toBe(before);
+    expect(screen.getByRole("status")).toHaveTextContent("Marked unread.");
+  });
+
+  it("offers nothing to change in a copy kept after its account was disconnected", async () => {
+    boxes = structuredClone(BOXES);
+    boxes.accounts[0].connected = false;
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await within(reader).findByText(/This account is disconnected/)).toBeInTheDocument();
+    expect(within(reader).queryByRole("toolbar")).not.toBeInTheDocument();
+  });
+
+  it("says in words what the provider couldn't do", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/messages/actions")
+        return Promise.resolve(json({ detail: "This account has no Archive folder to archive to." }, 400));
+      return base(input, init);
+    });
+    const { list, tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("This account has no Archive folder to archive to.");
+    expect(within(list).getByText("Lunch")).toBeInTheDocument();
+  });
+
+  it("marks unread only once the read that opening started has answered, so it can't undo that", async () => {
+    const base = globalThis.fetch;
+    let releaseRead: (() => void) | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      const body = init?.body ? String(init.body) : "";
+      if (path === "/mail/messages/actions" && body.includes('"action":"read"')) {
+        void base(input, init);
+        return new Promise<Response>((resolve, reject) => {
+          const onAbort = () => reject(new DOMException("The operation was aborted.", "AbortError"));
+          if (init?.signal?.aborted) {
+            onAbort();
+            return;
+          }
+          init?.signal?.addEventListener("abort", onAbort, { once: true });
+          releaseRead = () => {
+            init?.signal?.removeEventListener("abort", onAbort);
+            resolve(json({ messages: 1 }));
+          };
+        });
+      }
+      return base(input, init);
+    });
+    const { list, tools } = await open();
+    await waitFor(() => expect(releaseRead).not.toBeNull());
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Mark unread" }).click();
+    });
+    const actions = () =>
+      sent
+        .filter((request) => request.path === "/mail/messages/actions")
+        .map((request) => (request.body as { action: string }).action);
+    // Waiting for the read: the host may be doing it now, whatever the browser does about it.
+    expect(actions()).toEqual(["read"]);
+    await act(async () => {
+      releaseRead!();
+    });
+    await waitFor(() => expect(actions()).toEqual(["read", "unread"]));
+    // The read answering must not paint the row read again.
+    expect(within(list).getByText("Lunch").closest("button")).toHaveClass("unread");
+  });
+
+  it("opens the conversation again when marking it unread is refused", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/messages/actions" && String(init?.body).includes('"unread"'))
+        return Promise.resolve(json({ detail: "That isn’t yours." }, 400));
+      return base(input, init);
+    });
+    const { reader, tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Mark unread" }).click();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("That isn’t yours.");
+    expect(await within(reader).findByRole("heading", { name: "Lunch" })).toBeInTheDocument();
+  });
+
+  it("asks once when Archive is clicked twice together", async () => {
+    const { tools } = await open();
+    const button = within(tools).getByRole("button", { name: "Archive" });
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(sent.filter((request) => (request.body as { action?: string } | undefined)?.action === "archive")).toHaveLength(1);
+  });
+
+  it("keeps a conversation opened while another is still being archived", async () => {
+    const base = globalThis.fetch;
+    let releaseArchive: (() => void) | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/2")
+        return Promise.resolve(
+          json({
+            ...CONVERSATION,
+            id: 2,
+            subject: "Tickets",
+            messages: [{ ...CONVERSATION.messages[0], id: 22, subject: "Tickets", unread: false }],
+          }),
+        );
+      if (path === "/mail/messages/actions" && String(init?.body).includes('"archive"')) {
+        void base(input, init);
+        return new Promise<Response>((resolve) => {
+          releaseArchive = () => resolve(json({ messages: 1 }));
+        });
+      }
+      return base(input, init);
+    });
+    const { list, tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    await act(async () => {
+      within(list).getByText("Tickets").closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await within(reader).findByRole("heading", { name: "Tickets" })).toBeInTheDocument();
+    await act(async () => {
+      releaseArchive!();
+    });
+    expect(within(reader).getByRole("heading", { name: "Tickets" })).toBeInTheDocument();
+    expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
   });
 });
 

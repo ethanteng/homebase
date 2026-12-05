@@ -62,10 +62,21 @@ internal sealed partial class MailIndex
         return command.ExecuteScalar() as string;
     }
 
-    /// <summary>The messages of a conversation in Uncloud's Trash, or those that aren't.</summary>
-    public IReadOnlyList<long> Members(long conversation, bool inTrash)
+    /// <summary>
+    /// The messages of a conversation an action takes: those in Uncloud's Trash for putting back or deleting forever,
+    /// those in Junk for taking out of it, and those that aren't in Trash for everything else. A conversation is
+    /// often half in Junk, a spam filter's guess about one of its messages, and what isn't in Junk can't leave it.
+    /// </summary>
+    public IReadOnlyList<long> Members(long conversation, string kind)
     {
-        using var command = Command($"SELECT id FROM messages WHERE conversation = $id AND deleted_at IS {(inTrash ? "NOT NULL" : "NULL")}",
+        var junk = kind == MailActionKinds.NotSpam
+            ? $"""
+               AND id IN (SELECT l.message FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                          WHERE f.role = '{MailRoles.Junk}')
+               """
+            : "";
+        using var command = Command(
+            $"SELECT id FROM messages WHERE conversation = $id AND deleted_at IS {(MailActionKinds.OnTrash(kind) ? "NOT NULL" : "NULL")} {junk}",
             ("$id", conversation));
         using var reader = command.ExecuteReader();
         var ids = new List<long>();

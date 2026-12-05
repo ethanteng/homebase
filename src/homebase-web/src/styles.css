@@ -4501,6 +4501,52 @@ dialog.side-sheet::backdrop {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+/* What can be done to the open conversation, above it: smaller than the page's own buttons, and
+   wrapping onto a second line rather than off the side. */
+.mail-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.mail-tools .button {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+.mail-tools-select {
+  width: auto;
+  min-height: 38px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+.mail-tools-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mail-tools-labels .mail-chip {
+  padding-right: 2px;
+}
+.mail-chip-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.mail-chip-remove:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.mail-tools-note {
+  margin-bottom: 14px;
+  font-size: 14px;
+}
 /* What somebody sent is laid out for a white page, whatever the app's own theme. */
 .mail-frame {
   display: block;
@@ -4661,10 +4707,16 @@ dialog.side-sheet::backdrop {
   .mail-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .mail-layout.reading .mail-list,
   .mail-layout.reading .mail-box-picker,
   .mail-layout:not(.reading) .mail-reader {
     display: none;
+  }
+  /* Out of sight while a conversation takes its place, but still laid out, so its rows keep their
+     sizes and somebody can be put back at the row they were at. */
+  .mail-layout.reading .mail-list {
+    visibility: hidden;
+    height: 0;
+    border: 0;
   }
   .mail-box-picker {
     max-width: none;
