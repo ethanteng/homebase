@@ -11,6 +11,8 @@ import {
   LogOut,
   Mail as MailIcon,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Settings2,
   Sun,
@@ -61,12 +63,41 @@ function readPath() {
   }
 }
 
+const SIDEBAR = "uncloud.sidebar";
+
+/**
+ * Whether the sidebar is down to its icons, as this browser was last left, giving the page the room;
+ * and a way to change it. Its names are back on a hover, and to whoever can't see it.
+ */
+function useCompactSidebar() {
+  const [compact, setCompact] = useState(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR) === "icons";
+    } catch {
+      return false;
+    }
+  });
+  const toggle = useCallback(() => {
+    setCompact((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(SIDEBAR, next ? "icons" : "names");
+      } catch {
+        // Not remembered, but still changed for as long as the page is open.
+      }
+      return next;
+    });
+  }, []);
+  return { compact, toggle };
+}
+
 /** The logo with the version under it, and the theme switch: on every screen, signed in or not. */
-function Header({ children }: { children?: ReactNode }) {
+function Header({ lead, children }: { lead?: ReactNode; children?: ReactNode }) {
   const { theme, toggle } = useTheme();
   const label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
   return (
     <header className="app-header">
+      {lead}
       <a href="#" className="brand" aria-label="Uncloud home">
         <img className="brand-mark" src="/uncloud.png" width="36" height="36" alt="" />
         <span className="brand-text">
@@ -216,6 +247,7 @@ export default function App() {
   // show, so an "open" decided before that — arriving back from Dropbox, say — would otherwise be
   // made against an element that does not exist yet, and nothing would reopen it when it appeared.
   const [dialogElement, setDialogElement] = useState<HTMLDialogElement | null>(null);
+  const sidebar = useCompactSidebar();
 
   const me = session?.user ?? null;
   // Passwords is in the sidebar for whoever has a vault, turned off or not (the page says how to
@@ -605,15 +637,31 @@ export default function App() {
       aria-current={view === target ? "page" : undefined}
       onClick={() => show(target)}
       disabled={disabled}
+      title={sidebar.compact ? label : undefined}
     >
       {icon}
       {label}
     </button>
   );
 
+  const sidebarLabel = sidebar.compact ? "Expand the sidebar" : "Collapse the sidebar";
+
   return (
     <div className="app-shell">
-      <Header>
+      <Header
+        lead={
+          <button
+            className="sidebar-toggle"
+            onClick={sidebar.toggle}
+            aria-label={sidebarLabel}
+            title={sidebarLabel}
+            aria-expanded={!sidebar.compact}
+            aria-controls="sidebar"
+          >
+            {sidebar.compact ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+          </button>
+        }
+      >
         {hasFolder && (
           <button
             className="button primary header-add"
@@ -631,7 +679,7 @@ export default function App() {
         <AccountMenu me={me} onAccount={() => show("account")} onSignOut={() => void signOut()} />
       </Header>
       <div className="app-body">
-        <aside className="sidebar">
+        <aside className={`sidebar${sidebar.compact ? " compact" : ""}`} id="sidebar">
           <nav className="sidebar-section" aria-label="Main">
             {navItem("files", <Files size={20} />, "My files")}
             {navItem("shares", <Link2 size={20} />, "Shared links", !hasFolder)}

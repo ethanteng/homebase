@@ -750,7 +750,9 @@ only when Mail is opened):
   keeping its copy or not.
 - **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, Junk and Trash, then
   each account's own; with one account, only what's its own is under it. A copy kept after its
-  account was disconnected is there too. A narrower window has them in a menu above the list.
+  account was disconnected is there too. Clicking an account's address folds its folders and labels
+  away under it, which this browser remembers; folded, it still shows how many conversations in its
+  inbox are unread. A narrower window has them in a menu above the list.
 - **The list**, newest first: who, the subject, a few words, the date, unread, flagged and
   attachments, Gmail's labels, and the account's colour when there's more than one account. It's
   drawn as it scrolls (TanStack Virtual, `useWindowVirtualizer`): only the rows in sight and a few
@@ -761,6 +763,12 @@ only when Mail is opened):
 - **A conversation** beside the list, its messages oldest first; the newest and any unread open,
   the rest folded to a line. Each is shown in a frame of its own from `/messages/{id}/body`
   (sandboxed again by the frame itself, sized to what it shows), with its attachments to download.
+  One laid out wider than the column, as most newsletters and receipts are at 600 pixels, is given
+  that width and shrunk to fit, as far as half its size, and past that scrolls sideways in its frame;
+  it's fitted again as the column changes. The page a message is shown in breaks a word too long
+  for its line, but only where it would run off the side (`overflow-wrap: break-word`): breaking
+  anywhere let a table squeeze a column to a letter a line, which stacked a receipt's amount one
+  figure under another.
   Pictures from the internet are shown only after **Show pictures**, which says that the sender
   learns the message was opened, from this Uncloud's address. Opening a conversation marks it
   read, here and at the provider; a kept copy has nobody to tell.

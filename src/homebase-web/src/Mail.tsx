@@ -4,6 +4,7 @@ import {
   Archive,
   ArrowLeft,
   AtSign,
+  ChevronDown,
   FileText,
   Folder,
   Inbox,
@@ -79,6 +80,19 @@ interface List {
   next: string | null;
 }
 
+const FOLDED = "uncloud.mail.folded";
+
+/** The accounts whose folders this browser was last left with folded away. */
+function savedFolded(): Set<string> {
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(FOLDED) ?? "[]");
+    return new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []);
+  } catch {
+    // Storage off, or something else written there: every account open.
+    return new Set();
+  }
+}
+
 /**
  * Mail (docs/mail.md, The web app): every account's mail in one inbox, or one account's at a time,
  * its folders and labels beside the list, and the conversation open beside that. Everything is read
@@ -106,6 +120,8 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sheet, setSheet] = useState(false);
+  // Accounts whose folders and labels are folded away under their address.
+  const [folded, setFolded] = useState<Set<string>>(savedFolded);
   // What's being written, if anything.
   const [compose, setCompose] = useState<ComposeStart | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -503,6 +519,19 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     window.scrollTo({ top: 0 });
   }
 
+  function fold(id: string) {
+    setFolded((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      try {
+        window.localStorage.setItem(FOLDED, JSON.stringify([...next]));
+      } catch {
+        // Not remembered, but still folded for as long as the page is open.
+      }
+      return next;
+    });
+  }
+
   function search(event: FormEvent) {
     event.preventDefault();
     scrollJob.current += 1;
@@ -730,18 +759,38 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
       <div className={`mail-layout${openId !== null ? " reading" : ""}`}>
         <nav className="mail-boxes" aria-label="Mailboxes">
           {togetherBoxes.map(mailboxButton)}
-          {boxes.accounts.map((account) => {
+          {boxes.accounts.map((account, index) => {
             const own = single
               ? account.mailboxes.filter((box) => !together.has(box.role))
               : account.mailboxes;
+            const open = !folded.has(account.id);
+            // Folded away, an account still says what's new in its inbox, unless that's the inbox above.
+            const unread = open || single ? null : account.mailboxes.find((box) => box.role === "inbox")?.unread;
             return (
               <section key={account.id} className="mail-boxes-account">
                 <h2>
-                  <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
-                  <span className="mail-boxes-address">{account.address ?? "A kept copy"}</span>
+                  <button
+                    type="button"
+                    className="mail-boxes-fold"
+                    aria-expanded={open}
+                    aria-controls={`mail-boxes-${index}`}
+                    title={open ? "Fold away its folders" : "Show its folders"}
+                    onClick={() => fold(account.id)}
+                  >
+                    <ChevronDown size={15} className="mail-boxes-chevron" aria-hidden="true" />
+                    <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
+                    <span className="mail-boxes-address">{account.address ?? "A kept copy"}</span>
+                    {unread ? (
+                      <span className="mail-box-count" aria-label={`${unread.toLocaleString()} unread`}>
+                        {unread.toLocaleString()}
+                      </span>
+                    ) : null}
+                  </button>
                 </h2>
-                {!account.connected && <p className="muted mail-boxes-kept">Disconnected. Its copy is kept here.</p>}
-                {own.map(mailboxButton)}
+                <div className="mail-boxes-own" id={`mail-boxes-${index}`} hidden={!open}>
+                  {!account.connected && <p className="muted mail-boxes-kept">Disconnected. Its copy is kept here.</p>}
+                  {own.map(mailboxButton)}
+                </div>
               </section>
             );
           })}

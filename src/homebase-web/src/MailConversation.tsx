@@ -5,31 +5,61 @@ import { answerRecipients, attachmentUrl, bodyUrl, longDate, personName, shortDa
 import type { MailConversation, MailMessage, MailPerson } from "./mailApi";
 
 /**
+ * The most a message laid out wider than the column is shrunk to fit it: enough for one laid out
+ * 600 pixels wide, as most newsletters and receipts are, to fit a phone. Any smaller and it's hard
+ * to read, so past that it scrolls sideways instead.
+ */
+const SMALLEST = 0.5;
+
+/**
  * A message as the host cleaned it, in a frame of its own (docs/mail.md, Reading a message safely).
  * The page it shows has its own policy: sandboxed, no scripts, pictures from the host only. It's
- * same-origin, so the app can read how tall it is and size the frame to it, which is all the app
- * does with it.
+ * same-origin, so the app can read how big it is and size the frame to it, which is all the app
+ * does with it. A message laid out for a page wider than the column, as a newsletter or a receipt
+ * often is, is given that width and shrunk to fit, as a phone's mail app does, rather than squeezed.
  */
 function MessageFrame({ src, title }: { src: string; title: string }) {
+  const ruler = useRef<HTMLDivElement>(null);
+  const holder = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(160);
 
   useEffect(() => {
     const element = frame.current;
-    if (!element) return;
+    const box = holder.current;
+    const across = ruler.current;
+    if (!element || !box || !across) return;
     let watching: ResizeObserver | null = null;
+    // Sizes are set here, all at once, rather than drawn: the message is never shown at a width it
+    // was only measured at, so measuring it again finds the same, and it settles.
     const fit = () => {
-      const body = element.contentDocument?.body;
-      if (body) setHeight(Math.max(48, Math.ceil(body.scrollHeight)));
+      const page = element.contentDocument;
+      if (!page?.body) return;
+      element.style.width = "";
+      element.style.transform = "";
+      const room = box.clientWidth;
+      if (room === 0) return;
+      // What it takes, laid out at the width there is: more only if it's laid out wider, and no more
+      // than shrinking it as far as SMALLEST fits. What's wider still scrolls sideways in the frame.
+      const width = Math.min(Math.max(room, page.documentElement.scrollWidth), room / SMALLEST);
+      if (width > room) element.style.width = `${width}px`;
+      const scale = room / width;
+      // That scroll bar, where it takes room of its own, goes under the message rather than over it.
+      const bar = Math.max(0, (element.contentWindow?.innerHeight ?? 0) - page.documentElement.clientHeight);
+      const height = Math.max(48, Math.ceil(page.body.scrollHeight) + bar);
+      element.style.height = `${height}px`;
+      if (scale < 1) element.style.transform = `scale(${scale})`;
+      box.style.height = `${Math.ceil(height * scale)}px`;
     };
     const loaded = () => {
       fit();
       watching?.disconnect();
-      // Pictures arriving, and the frame's own width changing, change how tall it is.
+      // Pictures arriving change how big it is; the column narrowing or widening, how much room
+      // there is. That's read from a line across the column, which nothing here makes taller.
       const body = element.contentDocument?.body;
       if (body && typeof ResizeObserver !== "undefined") {
         watching = new ResizeObserver(fit);
         watching.observe(body);
+        watching.observe(across);
       }
     };
     element.addEventListener("load", loaded);
@@ -40,15 +70,19 @@ function MessageFrame({ src, title }: { src: string; title: string }) {
   }, [src]);
 
   return (
-    <iframe
-      ref={frame}
-      className="mail-frame"
-      src={src}
-      title={title}
-      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-      referrerPolicy="no-referrer"
-      style={{ height }}
-    />
+    <>
+      <div className="mail-frame-ruler" ref={ruler} aria-hidden="true" />
+      <div className="mail-frame-box" ref={holder}>
+        <iframe
+          ref={frame}
+          className="mail-frame"
+          src={src}
+          title={title}
+          sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+          referrerPolicy="no-referrer"
+        />
+      </div>
+    </>
   );
 }
 

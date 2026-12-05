@@ -211,6 +211,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  window.localStorage.clear();
 });
 
 async function show() {
@@ -264,6 +265,42 @@ describe("Mail", () => {
     });
     expect(asked).toContain("/mail/conversations?mailbox=a1%3Alabel%3ATravel");
     expect(await within(list).findByText("Nothing here.")).toBeInTheDocument();
+  });
+
+  it("folds an account's folders away under its address, says what's new in its inbox, and remembers it", async () => {
+    boxes.accounts.push({
+      id: "a2",
+      address: "bo@icloud.com",
+      connected: true,
+      gmail: false,
+      mailboxes: [
+        { id: "a2:inbox", name: "Inbox", role: "inbox", unread: 4 },
+        { id: "a2:Receipts", name: "Receipts", role: null, unread: null },
+      ],
+    });
+    await show();
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    const fold = within(nav).getByRole("button", { name: /bo@icloud\.com/ });
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav).getByRole("button", { name: /Receipts/ })).toBeInTheDocument();
+
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).queryByRole("button", { name: /Receipts/ })).not.toBeInTheDocument();
+    expect(within(fold).getByLabelText("4 unread")).toBeInTheDocument();
+    // The other account's are where they were.
+    expect(within(nav).getByRole("button", { name: /Travel/ })).toBeInTheDocument();
+
+    // Folded still, the next time Mail is opened in this browser.
+    cleanup();
+    await show();
+    const again = within(screen.getByRole("navigation", { name: "Mailboxes" }));
+    expect(again.getByRole("button", { name: /bo@icloud\.com/ })).toHaveAttribute("aria-expanded", "false");
+    expect(again.queryByRole("button", { name: /Receipts/ })).not.toBeInTheDocument();
+
+    fireEvent.click(again.getByRole("button", { name: /bo@icloud\.com/ }));
+    expect(again.getByRole("button", { name: /Receipts/ })).toBeInTheDocument();
+    expect(again.getByRole("button", { name: /bo@icloud\.com/ })).not.toHaveTextContent("4");
   });
 
   it("reads a conversation in a frame of its own, marks it read, and shows pictures only when asked", async () => {
