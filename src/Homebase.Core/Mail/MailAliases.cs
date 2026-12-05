@@ -103,17 +103,21 @@ public sealed partial class MailAccountStore
     }
 
     /// <summary>
-    /// What a check found. Nothing, for an alias removed meanwhile, or, given <paramref name="was"/>, for one that isn't
-    /// in that state any more: checked again meanwhile, say.
+    /// What a check found. Nothing, for an alias removed meanwhile; given <paramref name="added"/>, for one removed and
+    /// added again since, which is a new alias with a check of its own; and given <paramref name="was"/>, for one that
+    /// isn't in that state any more: checked again meanwhile, say.
     /// </summary>
-    public void SetAlias(string accountId, string address, string state, string? detail, DateTimeOffset at, string? was = null)
+    public void SetAlias(string accountId, string address, string state, string? detail, DateTimeOffset at,
+        DateTimeOffset? added = null, string? was = null)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE mail_aliases SET state = $state, detail = $detail, checked_at = $at
-            WHERE account_id = $account AND address = $address AND ($was IS NULL OR state = $was)
+            WHERE account_id = $account AND address = $address AND ($added IS NULL OR added_at = $added)
+              AND ($was IS NULL OR state = $was)
             """;
+        command.Parameters.AddWithValue("$added", (object?)added?.ToString("O") ?? DBNull.Value);
         command.Parameters.AddWithValue("$was", (object?)was ?? DBNull.Value);
         command.Parameters.AddWithValue("$account", accountId);
         command.Parameters.AddWithValue("$address", address);
@@ -226,10 +230,14 @@ internal sealed class MailAliasCheck(MailAccount account, string password, MailA
             if (folder is null)
                 return (MailAliasStates.Unchecked,
                     "It was sent, but it hadn’t arrived by the time Uncloud stopped looking, so whether it goes from this address isn’t known yet. Check again in a while.");
-            if (from is null || !from.Equals(alias.Address, StringComparison.OrdinalIgnoreCase))
+            // Arrived, but who it's from couldn't be read: nothing says the provider changed it.
+            if (from is null)
+                return (MailAliasStates.Unchecked,
+                    "It arrived, but who it was from couldn’t be read, so whether it goes from this address isn’t known. Check again in a while.");
+            if (!from.Equals(alias.Address, StringComparison.OrdinalIgnoreCase))
                 return (MailAliasStates.Rewritten, gmail
-                    ? $"Gmail sent it from {from ?? account.Address} instead. Add {alias.Address} in Gmail’s settings, under Accounts, “Send mail as”, then check again."
-                    : $"{provider.Name} sent it from {from ?? "no address"} instead.");
+                    ? $"Gmail sent it from {from} instead. Add {alias.Address} in Gmail’s settings, under Accounts, “Send mail as”, then check again."
+                    : $"{provider.Name} sent it from {from} instead.");
             return (MailAliasStates.Works, MailRoles.Of(folder) == MailRoles.Junk
                 ? "It arrived in Junk, so other services may take mail from this address for spam too."
                 : null);

@@ -450,21 +450,22 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private MailAlias Current(MailAlias alias)
     {
         if (alias.State != MailAliasStates.Checking) return alias;
-        lock (_lock) return _checks.ContainsKey(CheckKey(alias.Account, alias.Address)) ? alias : alias with { State = MailAliasStates.Unchecked };
+        lock (_lock) return _checks.ContainsKey(CheckKey(alias)) ? alias : alias with { State = MailAliasStates.Unchecked };
     }
 
     /// <summary>
     /// Checks in the background whether the account can send as one of its aliases, by sending itself a message from it
     /// (<see cref="MailAliasCheck"/>). Nothing more, while that alias is being checked already. The message is signed
     /// with <paramref name="name"/>, or the alias's own name. Gives back the alias as the check starts: a quick one may
-    /// have finished by the time it's read again.
+    /// have finished by the time it's read again. An alias removed and added again is a new one, checked afresh while
+    /// the old one's check finishes, and that check's news is left out.
     /// </summary>
     public MailAlias CheckAlias(MailAccount account, string address, string? name)
     {
-        var key = CheckKey(account.Id, address);
         lock (_lock)
         {
             if (accounts.Alias(account.Id, address) is not { } alias) throw new LibraryException("That account doesn’t send as that address.", "not_found");
+            var key = CheckKey(alias);
             if (_disposed || _checks.ContainsKey(key)) return Current(alias);
             var now = options.Clock.GetUtcNow();
             accounts.SetAlias(account.Id, alias.Address, MailAliasStates.Checking, null, now);
@@ -495,7 +496,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
         finally
         {
-            try { accounts.SetAlias(account.Id, alias.Address, state, detail, options.Clock.GetUtcNow()); }
+            try { accounts.SetAlias(account.Id, alias.Address, state, detail, options.Clock.GetUtcNow(), added: alias.AddedAt); }
             catch (Microsoft.Data.Sqlite.SqliteException error)
             {
                 loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't keep what checking an alias of mail account {Account} found", account.Id);
@@ -504,7 +505,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
     }
 
-    private static string CheckKey(string accountId, string address) => $"{accountId}/{address.Trim()}";
+    /// <summary>One alias as it was added: removed and added again, it's another.</summary>
+    private static string CheckKey(MailAlias alias) => $"{alias.Account}/{alias.Address}/{alias.AddedAt.UtcTicks}";
 
     private async Task PokeLaterAsync(string accountId, TimeSpan after)
     {

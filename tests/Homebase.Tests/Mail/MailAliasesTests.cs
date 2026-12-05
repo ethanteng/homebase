@@ -317,6 +317,42 @@ public sealed class MailAliasesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_message_whose_sender_cant_be_read_says_nothing_about_the_alias()
+    {
+        _server.DeliversToSelf = true;
+        _server.StripsFrom = true;
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+
+        (await AddAsync(client, id, Alias)).EnsureSuccessStatusCode();
+        var alias = await CheckedAsync(client, id);
+        Assert.Equal(MailAliasStates.Unchecked, alias.GetProperty("state").GetString());
+        Assert.Contains("couldn’t be read", alias.GetProperty("detail").GetString());
+        Assert.Empty(_server.Uids("INBOX"));
+    }
+
+    [Fact]
+    public async Task An_alias_removed_and_added_again_mid_check_is_checked_afresh_and_keeps_its_own_news()
+    {
+        await using var app = CreateApp(wait: TimeSpan.FromSeconds(1));
+        var (client, id, _) = await ConnectAsync(app);
+
+        // The first check's message never arrives, so it's still looking when the alias goes and comes back.
+        (await AddAsync(client, id, Alias)).EnsureSuccessStatusCode();
+        (await client.DeleteAsync($"/api/mail/accounts/{id}/aliases/{Uri.EscapeDataString(Alias)}")).EnsureSuccessStatusCode();
+        _server.DeliversToSelf = true;
+        var again = await AddAsync(client, id, Alias);
+        again.EnsureSuccessStatusCode();
+        Assert.Equal(MailAliasStates.Checking, (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+        Assert.Equal(MailAliasStates.Works, (await CheckedAsync(client, id)).GetProperty("state").GetString());
+
+        // Once the first check has given up, what it found isn't written over the new alias's.
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        Assert.Equal(MailAliasStates.Works, (await AliasesAsync(client, id)).Single().GetProperty("state").GetString());
+        Assert.Equal(2, _server.Sent.Count);
+    }
+
+    [Fact]
     public async Task Aliases_are_plain_addresses_of_ones_own_accounts_and_go_with_the_account()
     {
         await using var app = CreateApp(wait: TimeSpan.FromMilliseconds(200));
