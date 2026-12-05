@@ -456,6 +456,76 @@ describe("Mail", () => {
     expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
   });
 
+  it("keeps somebody's place in the list when Refresh reads it again, and goes to the top when it's started afresh", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(5, "Five")], next: "p2" }));
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(3, "Three")], next: null }));
+      return base(input, init);
+    });
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    expect(await within(list).findByText("Three")).toBeInTheDocument();
+    scrolled.mockClear();
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    expect(within(list).getByText("Three")).toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+
+    // The copy's record started again: what's shown means nothing now, and the list is its first page.
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 0 }));
+  });
+
+  it("keeps what's being read in place when mail comes in above it", async () => {
+    inbox = Array.from({ length: 30 }, (_, at) =>
+      summary(30 - at, `Number ${30 - at}`, { latest: new Date(Date.UTC(2026, 10, 30 - at)).toISOString() }),
+    );
+    // A window scrolled down the list, and rows a hundred pixels tall: what a browser would lay out.
+    const scrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 1500 });
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.matches("ul.mail-rows")) return new DOMRect(0, 200 - window.scrollY, 400, 3000);
+      return rect.call(this);
+    };
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.matches("ul.mail-rows > li") ? 100 : 0;
+      },
+    });
+    const moved = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    try {
+      await show();
+      const list = screen.getByRole("region", { name: "Conversations" });
+      await within(list).findByText("Number 20");
+      await waitFor(() => expect(answerChanges).not.toBeNull());
+      inbox = [summary(31, "Just arrived", { latest: "2026-12-04T09:00:00.000Z" }), ...inbox];
+      await act(async () => {
+        answerChanges!({ cursor: 9, conversations: [31], many: false, reset: false });
+      });
+      // The new row, as tall as a row is thought to be until it's drawn, is above what's being read.
+      await waitFor(() => expect(moved).toHaveBeenCalledWith(0, 96));
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", height);
+      if (scrollY) Object.defineProperty(window, "scrollY", scrollY);
+      else delete (window as { scrollY?: number }).scrollY;
+    }
+  });
+
   it("asks again for a page that didn't come only when told to", async () => {
     const base = globalThis.fetch;
     let broken = true;

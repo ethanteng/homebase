@@ -7,6 +7,9 @@ import type { MailConversationSummary } from "./mailApi";
 /** How near the end of what's loaded the next page is asked for, in rows. */
 const AHEAD = 10;
 
+/** The app's header, which stays over the top of the window. */
+const HEADER = 68;
+
 /**
  * A mailbox's conversations, drawn only where the window is (docs/mail.md, The web app): a mailbox
  * can hold tens of thousands, and only those in sight, and a few either side, are on the page. The
@@ -56,6 +59,38 @@ export default function MailRows({
   });
   const shown = rows.getVirtualItems();
   const last = shown.at(-1)?.index ?? -1;
+
+  // The row at the top of the window, and where it was in the list. Rows are placed by the page, not
+  // the browser, so the browser can't keep somebody's place when mail comes in above it: when it
+  // does, the window moves down with the row, so what's being read stays put.
+  const anchor = useRef<{ id: number; start: number } | null>(null);
+  const remember = () => {
+    const below = window.scrollY + HEADER;
+    const row = rows.getVirtualItems().find((each) => each.end > below);
+    anchor.current = row && items[row.index] ? { id: items[row.index].id, start: row.start } : null;
+  };
+  const rememberRef = useRef(remember);
+  rememberRef.current = remember;
+
+  useEffect(() => {
+    const scrolled = () => rememberRef.current();
+    window.addEventListener("scroll", scrolled, { passive: true });
+    return () => window.removeEventListener("scroll", scrolled);
+  }, []);
+
+  // Kept after every drawing, as rows are measured and the list's own place settles; compared with
+  // only when the list itself has changed.
+  const drawn = useRef(items);
+  useLayoutEffect(() => {
+    const before = anchor.current;
+    if (drawn.current !== items && before && window.scrollY > top) {
+      const index = items.findIndex((item) => item.id === before.id);
+      const now = index >= 0 ? rows.measurementsCache[index]?.start : undefined;
+      if (now !== undefined && now !== before.start) window.scrollBy(0, now - before.start);
+    }
+    drawn.current = items;
+    remember();
+  });
 
   useEffect(() => {
     if (more && last >= items.length - AHEAD) onMore();
