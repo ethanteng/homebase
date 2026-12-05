@@ -181,7 +181,7 @@ public sealed class BackupFilesTests : IDisposable
         // Each person's own mail, and nobody else's. The vault is the household's to an administrator
         // without an account in it, and nothing to somebody else without one.
         var members = await AlsoKeptAsync(member);
-        Assert.Equal(["member@example.test"], members.GetProperty("mail").EnumerateArray().Select(address => address.GetString()).ToArray());
+        Assert.Equal(["member@example.test"], members.GetProperty("mail").EnumerateArray().Select(address => address.GetString()!).ToArray());
         Assert.Equal(JsonValueKind.Null, members.GetProperty("passwords").ValueKind);
         var admins = await AlsoKeptAsync(admin);
         Assert.Equal(0, admins.GetProperty("mail").GetArrayLength());
