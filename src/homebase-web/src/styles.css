@@ -3437,8 +3437,9 @@ tbody tr.drop-target,
 .person-delete .button {
   flex: 1;
 }
-/* On or off, for one thing somebody has: a track and a knob, blue when it's on. */
-.switch {
+/* On or off, for one thing somebody has: a track and a knob, blue when it's on.
+   Only here: the switches in Settings and setup keep the size they already had. */
+.person-sheet .switch {
   position: relative;
   flex-shrink: 0;
   width: 44px;
@@ -3447,7 +3448,7 @@ tbody tr.drop-target,
   background: var(--line-strong);
   transition: background 0.15s;
 }
-.switch::after {
+.person-sheet .switch::after {
   content: "";
   position: absolute;
   top: 3px;
@@ -3459,10 +3460,10 @@ tbody tr.drop-target,
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
   transition: transform 0.15s;
 }
-.switch[aria-checked="true"] {
+.person-sheet .switch[aria-checked="true"] {
   background: var(--accent);
 }
-.switch[aria-checked="true"]::after {
+.person-sheet .switch[aria-checked="true"]::after {
   transform: translateX(18px);
 }
 
