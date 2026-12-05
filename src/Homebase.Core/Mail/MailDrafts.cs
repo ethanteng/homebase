@@ -87,14 +87,16 @@ public sealed partial class MailStore
     public MailKeptDraft Draft(string id)
     {
         var draft = ReadDraft(id) ?? throw new LibraryException("That draft isn’t here any more.", "not_found");
-        if ((draft.InReplyTo ?? draft.Forward) is not { } answered || draft.Answers is null) return draft;
+        if (draft.Answers is null) return draft;
         using var index = OpenIndex();
-        if (index.MessageIdOf(answered) == draft.Answers) return draft;
+        if ((draft.InReplyTo ?? draft.Forward) is { } answered && index.MessageIdOf(answered) == draft.Answers) return draft;
         var found = index.ByMessageId(draft.Answers, draft.Account);
+        // Kept while its message couldn't be found, it has only the Message-ID: what it was started as says which.
+        var forwarding = draft.Forward is not null || (draft.InReplyTo is null && draft.Kind == "forward");
         // Corrected in the answer only. Writing it back here could put this copy over a newer save.
         return found is null
-            ? draft with { Lost = true }
-            : draft with { InReplyTo = draft.InReplyTo is null ? null : found, Forward = draft.Forward is null ? null : found, Lost = false };
+            ? draft with { InReplyTo = null, Forward = null, Lost = true }
+            : draft with { InReplyTo = forwarding ? null : found, Forward = forwarding ? found : null, Lost = false };
     }
 
     /// <summary>Keeps a message being written, a new one when <paramref name="id"/> is null, or in place of the draft it names.</summary>
@@ -136,9 +138,10 @@ public sealed partial class MailStore
                 var forwarding = write.Forward is not null || (write.InReplyTo is null && existing?.Forward is not null);
                 return forwarding ? (null, found, known) : (found, null, known);
             }
-            // Still the one it was kept for, once the copy has that message again.
+            // Still the one it was kept for, once the copy has that message again. Not here now, the words are kept all
+            // the same, with the Message-ID alone: opened again, the draft is said to be lost until it's found.
             if (existing?.Answers == known) return (existing.InReplyTo, existing.Forward, known);
-            throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+            return (null, null, known);
         }
         if ((write.InReplyTo ?? write.Forward) is { } answered)
         {

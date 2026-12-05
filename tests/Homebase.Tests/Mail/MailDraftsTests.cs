@@ -188,6 +188,28 @@ public sealed class MailDraftsTests : IAsyncDisposable
         var still = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Kind: "reply", Text: "Still here."), Monday);
         Assert.Equal("Still here.", still.Text);
         Assert.Equal("plans@elsewhere.test", still.Answers);
+
         Assert.True(store.Draft(draft.Id).Lost);
+
+        // A new draft passing on a message that isn't here now keeps its words and the Message-ID, is said to be lost
+        // when it's opened, so it can't go without what it passes on, and is found again once the message is back.
+        var passing = store.SaveDraft(null,
+            new MailDraftWrite(Account: account, Kind: "forward", Text: "See below.", Answers: "plans@elsewhere.test"), Monday);
+        Assert.Null(passing.Forward);
+        var opened = store.Draft(passing.Id);
+        Assert.True(opened.Lost);
+        Assert.Null(opened.Forward);
+        long back;
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            back = index.Record(account, "INBOX", 1, details(1, "plans@elsewhere.test", "Plans"));
+        }
+        var returned = store.Draft(passing.Id);
+        Assert.False(returned.Lost);
+        Assert.Equal(back, returned.Forward);
+        Assert.Null(returned.InReplyTo);
+        // And the reply kept earlier is found again with it.
+        Assert.False(store.Draft(draft.Id).Lost);
     }
 }
