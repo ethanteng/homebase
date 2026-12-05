@@ -155,6 +155,35 @@ public sealed class TestMailServer : IAsyncDisposable
     /// </summary>
     public HashSet<string>? SendsAs { get; set; }
     public bool RewritesFrom { get; set; }
+    private readonly Queue<HeldSend> _holds = new();
+
+    /// <summary>
+    /// The next message sent not already held waits, once it has been read and before it's answered, until
+    /// <see cref="HeldSend.LetGo"/>: a send still on its way. What it's answered with is decided then, so a test can
+    /// change its mind meanwhile. Holds are taken in the order they were asked for.
+    /// </summary>
+    public HeldSend HoldNextSend()
+    {
+        var held = new HeldSend();
+        lock (_lock) _holds.Enqueue(held);
+        return held;
+    }
+
+    internal HeldSend? TakeHold()
+    {
+        lock (_lock) return _holds.TryDequeue(out var held) ? held : null;
+    }
+
+    public sealed class HeldSend
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Finishes once a message is being held here.</summary>
+        public Task Holding => Started.Task;
+
+        public void LetGo() => Released.TrySetResult();
+    }
     /// <summary>A message whose text holds this is refused for what it says, as a spam filter refuses it.</summary>
     public string? RefuseMessagesWith { get; set; }
     /// <summary>A message whose text holds this is turned away for now, to be tried again later.</summary>
@@ -1202,6 +1231,11 @@ public sealed class TestMailServer : IAsyncDisposable
                         var message = new MemoryStream();
                         while (await _wire.ReadLineAsync(stop) is { } data && data != ".")
                             message.Write(Encoding.UTF8.GetBytes((data.StartsWith("..", StringComparison.Ordinal) ? data[1..] : data) + "\r\n"));
+                        if (server.TakeHold() is { } held)
+                        {
+                            held.Started.TrySetResult();
+                            await held.Released.Task.WaitAsync(stop);
+                        }
                         if (server.Allowed(message.ToArray()) is not { } sending)
                         {
                             await _wire.WriteAsync("550 5.7.1 Not authorised to send from this header address\r\n", stop);
