@@ -518,8 +518,14 @@ internal sealed partial class MailIndex : IDisposable
     /// a new UID, is the row already there: by Gmail's own id on Gmail, by its Message-ID elsewhere. Returns its id.
     /// With <paramref name="linkOnly"/> (Trash), only a message already known is recorded, and 0 is returned otherwise.
     /// </summary>
-    public long Record(string account, string folder, uint uidValidity, MessageDetails details, bool linkOnly = false)
+    public long Record(string account, string folder, uint uidValidity, MessageDetails details, bool linkOnly = false) =>
+        Record(account, folder, uidValidity, details, out _, linkOnly);
+
+    /// <inheritdoc cref="Record(string, string, uint, MessageDetails, bool)"/>
+    /// <param name="added">Whether the message is new to the copy, rather than one found again.</param>
+    public long Record(string account, string folder, uint uidValidity, MessageDetails details, out bool added, bool linkOnly = false)
     {
+        added = false;
         // A message Uncloud sent itself to check an address, deleted at the provider once it's been read there.
         if (details.MessageId is { Length: > 0 } sent
             && Scalar("SELECT 1 FROM discarded WHERE account = $account AND message_id = $mid", ("$account", account), ("$mid", sent)) is not null)
@@ -573,6 +579,7 @@ internal sealed partial class MailIndex : IDisposable
                 ("$sent", details.SentAt?.ToString("O")),
                 ("$received_at", details.ReceivedAt.ToString("O")), ("$received", details.ReceivedAt.ToUnixTimeMilliseconds()),
                 ("$size", details.Size), ("$flags", (long)details.Flags), ("$keywords", details.Keywords))!.Value;
+            added = true;
             Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, '', '')",
                 ("$id", id), ("$sender", details.Sender), ("$recipients", details.Everybody), ("$subject", details.Subject));
             if (details.GmailThread is null) AddRefs(id, details.MessageId, [details.InReplyTo]);

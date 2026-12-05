@@ -120,7 +120,8 @@ public sealed class SessionStore(ControlDatabase database)
         command.ExecuteNonQuery();
     }
 
-    private static string Fingerprint(string token) =>
+    /// <summary>What a session is stored as, which is also how anything that goes with it names it.</summary>
+    internal static string Fingerprint(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     private static string Base64Url(byte[] bytes) =>

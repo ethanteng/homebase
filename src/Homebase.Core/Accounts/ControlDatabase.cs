@@ -155,7 +155,16 @@ public sealed class ControlDatabase(string directory)
                     state TEXT NOT NULL, detail TEXT, checked_at TEXT, added_at TEXT NOT NULL,
                     PRIMARY KEY (account_id, address)
                 );
-                PRAGMA user_version = 9;
+                -- The phones each person's new-mail notifications go to (docs/mail.md, Notifications): the push address
+                -- Apple gave the app on each, and whether it's a build from Xcode, which Apple's sandbox reaches. One
+                -- for each sign-in, and gone with it.
+                CREATE TABLE IF NOT EXISTS mail_devices (
+                    session TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_mail_devices_user ON mail_devices(user_id);
+                PRAGMA user_version = 10;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
