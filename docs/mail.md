@@ -561,9 +561,9 @@ is too long to hold the request, and the account shows how the alias stands the 
    That's the provider's copy, not one Uncloud appended to Sent. The same address means it works;
    another means the provider rewrote it; a refusal is said as it came. *Works* means the provider
    sends from that address, which is all this can tell: whether other services take mail from it
-   (its domain's SPF and DMARC) only they can say, though a check that lands in Spam or Junk says so. Then the message is deleted
-   forever, at the provider and in the copy: from the inbox, from Sent, and from Spam or Junk, and not
-   kept in Trash for 30 days, so nothing is left to find. The check isn't the message that decides
+   (its domain's SPF and DMARC) only they can say, though a check that lands in Spam or Junk says so.
+   Then the message is deleted forever, at the provider and in the copy: from the inbox, from Sent,
+   and from Spam or Junk, and not kept in Trash for 30 days, so nothing is left to find. The check isn't the message that decides
    whether the provider keeps its own Sent copy ([Writing and sending](#writing-and-sending)): deleting
    it must not make that look miss, and Uncloud doesn't file a Sent copy of the check. This catches
    Gmail's rewrite before anything real goes out, at the cost of one message the person may glimpse
