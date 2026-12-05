@@ -742,7 +742,12 @@ What's built (`Mail.tsx`, `MailRows.tsx`, `MailAccounts.tsx`, `MailConversation.
 only when Mail is opened):
 
 - **Mail in the sidebar** for whoever has it turned on (`mail` in `/api/session`, read again on each
-  page, so it appears once an administrator turns it on under People).
+  page, so it appears once an administrator turns it on under People). Beside it, how many
+  conversations in every inbox together have something unread, the count beside Inbox in Mail: a
+  badge on the icon when the sidebar is down to icons, 99+ past 99, and the whole number for a
+  screen reader and on a hover (`mailUnread.ts`). It's read from `/mailboxes` and again when
+  `/changes` says the copy changed: at most every 15 seconds while it keeps changing, and not while
+  the page is out of sight. While Mail is open, Mail hands over the count it reads itself.
 - **Connecting the first account** is the whole page until there is one: the address, the
   password, and the service, worked out from the address unless one is chosen (or typed in, for
   anything else). The chosen service's own words say which password it wants. **Accounts** opens a

@@ -46,6 +46,7 @@ import PairApproval from "./PairApproval";
 import UsersPanel from "./UsersPanel";
 import Passwords from "./Passwords";
 import AccountPanel from "./AccountPanel";
+import { useMailUnread } from "./mailUnread";
 import { useTheme } from "./theme";
 import { versionLabel } from "./version";
 
@@ -373,6 +374,10 @@ export default function App() {
     if (!keepAsking) setApproving(null);
   }, []);
 
+  // Unread in the inboxes, beside Mail in the sidebar. Mail says it itself while it's open.
+  const mailOpen = view === "mail" && library?.rootPath != null;
+  const [mailUnread, setMailUnread] = useMailUnread(signedIn ?? null, mailOn && !mailOpen, signedOut);
+
   useEffect(() => {
     const controller = new AbortController();
     api<Session>("/session", { signal: controller.signal })
@@ -631,18 +636,31 @@ export default function App() {
       </div>
     );
 
-  const navItem = (target: View, icon: ReactNode, label: string, disabled = false) => (
-    <button
-      className={`nav-item${view === target ? " active" : ""}`}
-      aria-current={view === target ? "page" : undefined}
-      onClick={() => show(target)}
-      disabled={disabled}
-      title={sidebar.compact ? label : undefined}
-    >
-      {icon}
-      {label}
-    </button>
-  );
+  const navItem = (target: View, icon: ReactNode, label: string, disabled = false, unread: number | null = null) => {
+    const counted = unread !== null && unread > 0;
+    const said = counted ? `${unread.toLocaleString()} unread` : "";
+    return (
+      <button
+        className={`nav-item${view === target ? " active" : ""}`}
+        aria-current={view === target ? "page" : undefined}
+        onClick={() => show(target)}
+        disabled={disabled}
+        title={sidebar.compact ? (counted ? `${label} · ${said}` : label) : undefined}
+      >
+        {icon}
+        {label}
+        {counted && (
+          <>
+            {/* Down to an icon, a badge on it; with its name, after the name. Kept short either way. */}
+            <span className="nav-count" aria-hidden="true">
+              {unread > 99 ? "99+" : unread}
+            </span>
+            <span className="sr-only">, {said}</span>
+          </>
+        )}
+      </button>
+    );
+  };
 
   const sidebarLabel = sidebar.compact ? "Expand the sidebar" : "Collapse the sidebar";
 
@@ -684,7 +702,7 @@ export default function App() {
             {navItem("files", <Files size={20} />, "My files")}
             {navItem("shares", <Link2 size={20} />, "Shared links", !hasFolder)}
             {navItem("sync", <Laptop size={20} />, "Computers", !hasFolder)}
-            {(mailOn || view === "mail") && navItem("mail", <MailIcon size={20} />, "Mail", !hasFolder)}
+            {(mailOn || view === "mail") && navItem("mail", <MailIcon size={20} />, "Mail", !hasFolder, mailUnread)}
             {(passwords || view === "passwords") && navItem("passwords", <KeyRound size={20} />, "Passwords")}
             {backupsAvailable && navItem("backups", <History size={20} />, "Backups", !hasFolder)}
             {navItem("bin", <Trash2 size={20} />, "Trash", !hasFolder)}
@@ -766,7 +784,7 @@ export default function App() {
                   </div>
                 }
               >
-                <Mail onSignedOut={signedOut} />
+                <Mail onSignedOut={signedOut} onUnread={setMailUnread} />
               </Suspense>
             ) : view === "passwords" ? (
               <Passwords me={me} onOpenPeople={me.isAdmin ? () => show("users") : undefined} />

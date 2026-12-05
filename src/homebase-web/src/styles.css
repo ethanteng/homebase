@@ -314,6 +314,25 @@ p {
   color: var(--nav-active-text);
   font-weight: 700;
 }
+/* How many are unread, after the name; on the icon itself where there's only the icon. */
+.nav-item {
+  position: relative;
+}
+.nav-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
 .sidebar-bottom {
   margin-top: auto;
 }
@@ -353,6 +372,22 @@ p {
   .sidebar.compact .nav-label,
   .sidebar.compact .sidebar-bottom {
     display: none;
+  }
+  .sidebar.compact .nav-count {
+    position: absolute;
+    top: 5px;
+    left: calc(50% + 3px);
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 11px;
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .sidebar.compact .nav-item:hover:not(:disabled) .nav-count {
+    box-shadow: 0 0 0 2px var(--surface-2);
+  }
+  .sidebar.compact .nav-item.active .nav-count {
+    box-shadow: 0 0 0 2px var(--nav-active-bg);
   }
   .sidebar.compact .sidebar-pill {
     display: flex;
@@ -1363,6 +1398,19 @@ tbody tr.selected {
   .nav-item svg {
     width: 22px;
     height: 22px;
+  }
+  .nav-count {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 3px);
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 11px;
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .nav-item.active .nav-count {
+    box-shadow: 0 0 0 2px var(--nav-active-bg);
   }
   .app-header {
     gap: 10px;

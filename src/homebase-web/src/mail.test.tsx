@@ -2714,4 +2714,70 @@ describe("Mail in the sidebar", () => {
     });
     expect(await screen.findByRole("button", { name: "Mail" })).toBeInTheDocument();
   });
+
+  it("counts what's unread in the inboxes, and keeps counting as the copy changes", async () => {
+    const user = {
+      id: "u1",
+      username: "ada",
+      displayName: "Ada",
+      isAdmin: false,
+      createdAt: "2026-01-01T00:00:00Z",
+      disabledAt: null,
+    };
+    let unread = 0;
+    let answer: ((body: unknown) => void) | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/session"))
+        return Promise.resolve(json({ setupNeeded: false, hostConfigured: true, user, mail: true }));
+      if (path.startsWith("/library"))
+        return Promise.resolve(json({ rootPath: "/Uncloud", name: "Uncloud", hostRoot: null, canPickFolder: false }));
+      if (path.startsWith("/imports/job")) return Promise.resolve(json({ job: null }));
+      if (path === "/uploads") return Promise.resolve(json([]));
+      if (path.startsWith("/files")) return Promise.resolve(json({ path: "", entries: [], parent: null }));
+      if (path === "/mail/mailboxes") {
+        const counted = structuredClone(BOXES);
+        counted.together[0].unread = unread;
+        return Promise.resolve(json(counted));
+      }
+      if (path.startsWith("/mail/changes"))
+        return new Promise<Response>((resolve) => {
+          answer = (body) => resolve(json(body));
+        });
+      return Promise.resolve(json({ detail: "Not here." }, 404));
+    });
+    render(<App />);
+    await waitForElementToBeRemoved(() => screen.queryByText(/Opening Uncloud/i), { timeout: 4000 });
+
+    // Read, and nothing unread: no badge.
+    await waitFor(() => expect(answer).not.toBeNull());
+    const mail = screen.getByRole("button", { name: "Mail" });
+    expect(mail.querySelector(".nav-count")).toBeNull();
+
+    // Mail arrives: counted again, kept short on the badge and said in full.
+    unread = 120;
+    await act(async () => {
+      answer!({ cursor: 9, conversations: [3], many: false, reset: false });
+    });
+    expect(await screen.findByRole("button", { name: "Mail, 120 unread" })).toBeInTheDocument();
+    expect(mail.querySelector(".nav-count")).toHaveTextContent("99+");
+  });
+});
+
+describe("Mail's count for the sidebar", () => {
+  it("is handed over each time the mailboxes are read", async () => {
+    const counts: number[] = [];
+    await act(async () => {
+      render(<Mail onSignedOut={() => {}} onUnread={(count) => counts.push(count)} />);
+    });
+    await screen.findByRole("navigation", { name: "Mailboxes" });
+    expect(counts.at(-1)).toBe(1);
+
+    boxes.together[0].unread = 0;
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [1], many: false, reset: false });
+    });
+    await waitFor(() => expect(counts.at(-1)).toBe(0));
+  });
 });
