@@ -576,6 +576,21 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     void Promise.all([loadAccounts(), loadBoxes(), refreshList(true)]).catch(fail);
   }
 
+  function changedAliases(message: string) {
+    setNotice(message);
+    setError("");
+    void loadAccounts().catch(fail);
+  }
+
+  // While an address an account sends as is being checked, which takes a minute or two at most,
+  // the accounts are asked again every few seconds to show what it found.
+  const checking = accounts?.some((each) => each.aliases.some((alias) => alias.state === "checking")) ?? false;
+  useEffect(() => {
+    if (!checking) return;
+    const timer = window.setInterval(() => void loadAccounts().catch(() => {}), 3000);
+    return () => window.clearInterval(timer);
+  }, [checking, loadAccounts]);
+
   const heading = (actions?: ReactNode) => (
     <div className="page-heading">
       <h1>Mail</h1>
@@ -881,6 +896,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
         marks={marks}
         onClose={() => setSheet(false)}
         onChanged={changedAccounts}
+        onAliasesChanged={changedAliases}
       />
     </>
   );

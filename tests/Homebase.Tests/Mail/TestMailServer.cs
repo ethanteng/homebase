@@ -147,6 +147,18 @@ public sealed class TestMailServer : IAsyncDisposable
     public string? RefuseRecipient { get; set; }
     /// <summary>Files a copy of each message sent in Sent itself, as Gmail, Zoho and Proton do; on Gmail, in All Mail labelled \Sent.</summary>
     public bool FilesSent { get; set; }
+    /// <summary>Who each message sent was from, as SMTP was told (MAIL FROM), whatever its From says.</summary>
+    public ConcurrentQueue<string> SentFrom { get; } = new();
+    /// <summary>
+    /// When set, the addresses besides <see cref="Address"/> a message's From may be. Any other is refused, as Fastmail
+    /// and Zoho do, or with <see cref="RewritesFrom"/> sent from <see cref="Address"/> instead, as Gmail does.
+    /// </summary>
+    public HashSet<string>? SendsAs { get; set; }
+    public bool RewritesFrom { get; set; }
+    /// <summary>Takes the From off every message sent, as a broken server might, so nobody can say who it's from.</summary>
+    public bool StripsFrom { get; set; }
+    /// <summary>A message sent to <see cref="Address"/> arrives in the inbox; on Gmail, in All Mail labelled \Inbox.</summary>
+    public bool DeliversToSelf { get; set; }
     private ulong _nextGmailId = 9000;
     public int OpenSessions
     {
@@ -317,22 +329,53 @@ public sealed class TestMailServer : IAsyncDisposable
         return message.Uid;
     }
 
-    /// <summary>What a provider that keeps its own copy of what's sent does with a message it sent.</summary>
-    private void FileSent(byte[] raw)
+    /// <summary>
+    /// What a provider that keeps its own copy of what's sent does with a message it sent (<paramref name="filed"/>), and
+    /// where one sent to the account itself arrives (<paramref name="arrives"/>): on Gmail, the two are one message.
+    /// </summary>
+    private void FileSent(byte[] raw, bool filed, bool arrives)
     {
         lock (_lock)
         {
             if (Gmail && _folders.FirstOrDefault(folder => folder.Use == "\\All") is { } all)
             {
                 var id = _nextGmailId++;
-                Append(all, raw, ["\\Seen"], DateTimeOffset.UtcNow, id, id, ["\\Sent"]);
+                string[] labels = [.. filed ? ["\\Sent"] : Array.Empty<string>(), .. arrives ? ["\\Inbox"] : Array.Empty<string>()];
+                Append(all, raw, filed ? ["\\Seen"] : [], DateTimeOffset.UtcNow, id, id, labels);
             }
-            else if (_folders.FirstOrDefault(folder => folder.Use == "\\Sent") is { } sent)
+            else
             {
-                Append(sent, raw, ["\\Seen"], DateTimeOffset.UtcNow, null, null, null);
+                if (filed && _folders.FirstOrDefault(folder => folder.Use == "\\Sent") is { } sent)
+                    Append(sent, raw, ["\\Seen"], DateTimeOffset.UtcNow, null, null, null);
+                if (arrives) Append(Find("INBOX"), raw, null, DateTimeOffset.UtcNow, null, null, null);
             }
         }
         Notify();
+    }
+
+    /// <summary>A message's From, as <see cref="SendsAs"/> has it: allowed, refused, or rewritten to the account's own.</summary>
+    internal byte[]? Allowed(byte[] raw)
+    {
+        if (StripsFrom)
+        {
+            var stripped = MimeMessage.Load(new MemoryStream(raw));
+            stripped.From.Clear();
+            using var written = new MemoryStream();
+            stripped.WriteTo(written);
+            return written.ToArray();
+        }
+        if (SendsAs is not { } allowed) return raw;
+        var message = MimeMessage.Load(new MemoryStream(raw));
+        var from = message.From.Mailboxes.FirstOrDefault();
+        if (from is null || from.Address.Equals(Address, StringComparison.OrdinalIgnoreCase)
+            || allowed.Contains(from.Address, StringComparer.OrdinalIgnoreCase))
+            return raw;
+        if (!RewritesFrom) return null;
+        message.From.Clear();
+        message.From.Add(new MailboxAddress(from.Name, Address));
+        using var rewritten = new MemoryStream();
+        message.WriteTo(rewritten);
+        return rewritten.ToArray();
     }
 
     private void Remove(TestFolder folder, uint uid)
@@ -1100,6 +1143,7 @@ public sealed class TestMailServer : IAsyncDisposable
     {
         private readonly Wire _wire = new(client.GetStream());
         private readonly List<string> _to = [];
+        private string _from = "";
         private bool _secure;
         private bool _signedIn;
 
@@ -1139,6 +1183,7 @@ public sealed class TestMailServer : IAsyncDisposable
                         break;
                     case "MAIL":
                         _to.Clear();
+                        _from = Address(line);
                         await _wire.WriteAsync("250 OK\r\n", stop);
                         break;
                     case "RCPT" when server.RefuseRecipient is { } refused && Address(line).Equals(refused, StringComparison.OrdinalIgnoreCase):
@@ -1153,9 +1198,16 @@ public sealed class TestMailServer : IAsyncDisposable
                         var message = new MemoryStream();
                         while (await _wire.ReadLineAsync(stop) is { } data && data != ".")
                             message.Write(Encoding.UTF8.GetBytes((data.StartsWith("..", StringComparison.Ordinal) ? data[1..] : data) + "\r\n"));
-                        server.Sent.Enqueue(message.ToArray());
+                        if (server.Allowed(message.ToArray()) is not { } sending)
+                        {
+                            await _wire.WriteAsync("550 5.7.1 Not authorised to send from this header address\r\n", stop);
+                            break;
+                        }
+                        server.Sent.Enqueue(sending);
                         server.SentTo.Enqueue([.. _to]);
-                        if (server.FilesSent) server.FileSent(message.ToArray());
+                        server.SentFrom.Enqueue(_from);
+                        var toSelf = server.DeliversToSelf && _to.Contains(server.Address, StringComparer.OrdinalIgnoreCase);
+                        if (server.FilesSent || toSelf) server.FileSent(sending, server.FilesSent, toSelf);
                         await _wire.WriteAsync("250 2.0.0 Accepted\r\n", stop);
                         break;
                     case "QUIT":

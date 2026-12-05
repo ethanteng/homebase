@@ -34,6 +34,20 @@ export interface MailCopy {
   checkedAt: string | null;
 }
 
+/**
+ * Another address an account may send as (docs/mail.md, Sending as an alias), and what checking it
+ * found: Uncloud sends the account a message from it and reads who it arrived from.
+ */
+export interface MailAlias {
+  address: string;
+  /** The name to send it under, or null for the person's own. */
+  name: string | null;
+  /** Works; refused by the provider; rewritten to the account's own address; unchecked; or checking now. */
+  state: "unchecked" | "checking" | "works" | "refused" | "rewritten";
+  detail: string | null;
+  checkedAt: string | null;
+}
+
 export interface MailAccount {
   id: string;
   address: string;
@@ -43,6 +57,7 @@ export interface MailAccount {
   smtp: MailServer | null;
   addedAt: string;
   copy: MailCopy;
+  aliases: MailAlias[];
 }
 
 export interface MailMailbox {
@@ -242,6 +257,22 @@ export function copyState(copy: MailCopy) {
       return copy.problem ?? "Something went wrong. Uncloud will try again.";
     case "stopped":
       return "Stopped";
+  }
+}
+
+/** What checking an alias found, in a few words. */
+export function aliasState(alias: MailAlias, account: MailAccount) {
+  switch (alias.state) {
+    case "works":
+      return "Sends as this";
+    case "checking":
+      return "Checking…";
+    case "refused":
+      return `${account.providerName} won’t send as this`;
+    case "rewritten":
+      return `${account.providerName} sends as ${account.address} instead`;
+    case "unchecked":
+      return alias.checkedAt ? "Couldn’t tell yet" : "Not checked yet";
   }
 }
 

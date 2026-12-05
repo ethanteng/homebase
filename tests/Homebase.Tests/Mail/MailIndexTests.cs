@@ -33,6 +33,29 @@ public sealed class MailIndexTests : IDisposable
     private DateTimeOffset? DeletedAt(string messageId) => _index.Find(Account, messageId)?.DeletedAt;
 
     [Fact]
+    public void A_message_sent_to_check_an_alias_is_never_kept_and_is_taken_out_if_it_was()
+    {
+        // Named before it's sent: arriving afterwards, wherever it's read, it isn't recorded.
+        _index.Discard(Account, "check@example.test", Now, TimeSpan.FromDays(30));
+        Assert.Equal(0, _index.Record(Account, "INBOX", 1, Details(1, "check@example.test")));
+        Assert.Null(_index.Find(Account, "check@example.test"));
+
+        // Already in, it goes, its file first.
+        _index.Record(Account, "INBOX", 1, Details(2, "early@example.test"));
+        var deleted = new List<string>();
+        _index.Discard(Account, "early@example.test", Now, TimeSpan.FromDays(30), deleted.Add);
+        Assert.Null(_index.Find(Account, "early@example.test"));
+        Assert.Single(deleted);
+
+        // Named for as long as it's asked, then forgotten.
+        _index.Discard(Account, "later@example.test", Now.AddDays(31), TimeSpan.FromDays(30));
+        Assert.NotEqual(0, _index.Record(Account, "INBOX", 1, Details(3, "check@example.test")));
+        Assert.Equal(0, _index.Record(Account, "INBOX", 1, Details(4, "later@example.test")));
+        // Another account's message with the same Message-ID is its own.
+        Assert.NotEqual(0, _index.Record("fedcba9876543210fedcba9876543210", "INBOX", 1, Details(1, "later@example.test")));
+    }
+
+    [Fact]
     public void Spam_gone_from_Junk_waits_one_look_before_it_goes_for_good()
     {
         _index.Record(Account, "Junk", 1, Details(1, "spam@elsewhere.test"));
