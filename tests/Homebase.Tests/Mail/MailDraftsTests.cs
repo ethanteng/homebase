@@ -142,6 +142,20 @@ public sealed class MailDraftsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Saving_one_draft_from_two_places_at_once_keeps_one_save_whole()
+    {
+        var store = new MailStore(Directory.CreateDirectory(Path.Combine(_temporary, "Person")).FullName);
+        var id = store.SaveDraft(null, new MailDraftWrite(Subject: "First"), Monday).Id;
+        var subjects = Enumerable.Range(1, 40).Select(number => $"Save {number} " + new string('x', 20_000)).ToList();
+
+        await Task.WhenAll(subjects.Select(subject => Task.Run(() => store.SaveDraft(id, new MailDraftWrite(Subject: subject), Monday))));
+
+        // Every save went through, the draft is one of them whole, and nothing is left half written beside it.
+        Assert.Contains(store.Draft(id).Subject, subjects);
+        Assert.Equal([$"{id}.json"], Directory.GetFiles(Path.Combine(store.Root, MailStore.DraftsName)).Select(Path.GetFileName));
+    }
+
+    [Fact]
     public async Task A_draft_keeps_everybody_named_though_sending_takes_100_at_most()
     {
         await using var app = CreateApp();
