@@ -233,7 +233,7 @@ public enum MailWriting {
                 bracketed = true
             } else if character == ">" && !quoted {
                 bracketed = false
-            } else if (character == "," || character == ";" || character == "\n" || character == "\r") && !quoted && !bracketed {
+            } else if (character == "," || character == ";" || character.isNewline) && !quoted && !bracketed {
                 found.append(at)
             }
             at = next
@@ -254,23 +254,34 @@ public enum MailWriting {
         return found.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
-    /// What's typed, split into the addresses finished and the one being typed at the end.
-    public static func typing(_ typed: String) -> (finished: String, typing: String) {
-        guard let last = separators(typed).last else { return ("", typed.trimmingCharacters(in: .whitespaces)) }
-        return (String(typed[...last]), typed[typed.index(after: last)...].trimmingCharacters(in: .whitespaces))
+    /// The address being typed at a place in what's typed (the end, unless one is given): between the separators
+    /// either side of it, as the web's field reads it (MailAddressField.tsx), so editing an earlier address offers
+    /// people for that one.
+    public static func typing(_ typed: String, at caret: String.Index? = nil) -> (range: Range<String.Index>, text: String) {
+        let caret = caret ?? typed.endIndex
+        let at = separators(typed)
+        let start = at.last(where: { $0 < caret }).map { typed.index(after: $0) } ?? typed.startIndex
+        let end = at.first(where: { $0 >= caret }) ?? typed.endIndex
+        return (start..<end, typed[start..<end].trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Somebody put in place of the address being typed, with a comma after them for the next.
-    public static func taking(_ person: MailPerson, into typed: String) -> String {
-        var finished = typing(typed).finished
-        // A line break is a separator, and it's whitespace: trimming it off would glue this person onto the
-        // address before them. A comma stands in for it, as between every other address.
-        if finished.last == "\n" || finished.last == "\r" {
-            while finished.last == "\n" || finished.last == "\r" { finished.removeLast() }
-            if let last = finished.last, last != "," && last != ";" { finished.append(",") }
+    /// Somebody put in place of the address being typed at a place (the end, unless one is given), with a comma
+    /// after them for the next; and where the caret goes, after that comma.
+    public static func taking(_ person: MailPerson, into typed: String, at caret: String.Index? = nil)
+        -> (text: String, caret: String.Index) {
+        let range = typing(typed, at: caret).range
+        let head = String(typed[..<range.lowerBound])
+        var before = head.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
+        // A line break is a separator, and it's whitespace: trimmed off with the rest, it would glue this person
+        // onto the address before them. A comma stands in for it, as between every other address.
+        if head.dropFirst(before.count).contains(where: \.isNewline), let last = before.last, last != ",", last != ";" {
+            before.append(",")
         }
-        let before = finished.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
-        return (before.isEmpty ? "" : "\(before) ") + written(person) + ", "
+        let after = String(typed[range.upperBound...])
+            .replacingOccurrences(of: #"^[,;\r\n]?\s*"#, with: "", options: .regularExpression)
+        let chosen = (before.isEmpty ? "" : "\(before) ") + written(person) + ", "
+        let text = chosen + after
+        return (text, text.index(text.startIndex, offsetBy: chosen.count))
     }
 
     /// Somebody as they're written to: "Name <address>", or just the address. A name with a comma or the like in

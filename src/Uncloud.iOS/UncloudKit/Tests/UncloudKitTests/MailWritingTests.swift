@@ -38,10 +38,27 @@ struct MailWritingTests {
     }
 
     @Test func takesASuggestionInPlaceOfWhatsBeingTyped() {
-        #expect(MailWriting.typing("bo@example.test, cy").typing == "cy")
-        #expect(MailWriting.taking(Self.cy, into: "Bo <bo@example.test>, c") == "Bo <bo@example.test>, cy@example.test, ")
-        #expect(MailWriting.taking(Self.bo, into: "b") == "Bo <bo@example.test>, ")
-        #expect(MailWriting.taking(Self.bo, into: "ada@example.test\nb") == "ada@example.test, Bo <bo@example.test>, ")
+        #expect(MailWriting.typing("bo@example.test, cy").text == "cy")
+        #expect(MailWriting.taking(Self.cy, into: "Bo <bo@example.test>, c").text == "Bo <bo@example.test>, cy@example.test, ")
+        #expect(MailWriting.taking(Self.bo, into: "b").text == "Bo <bo@example.test>, ")
+        #expect(MailWriting.taking(Self.bo, into: "ada@example.test\nb").text == "ada@example.test, Bo <bo@example.test>, ")
+    }
+
+    @Test func offersAndTakesForTheAddressWhereTheCaretIs() throws {
+        let typed = "b, cy@example.test"
+        let caret = typed.index(after: typed.startIndex)
+        #expect(MailWriting.typing(typed, at: caret).text == "b")
+        let taken = MailWriting.taking(Self.bo, into: typed, at: caret)
+        #expect(taken.text == "Bo <bo@example.test>, cy@example.test")
+        // The caret goes after the comma that follows the person taken.
+        #expect(taken.text[..<taken.caret] == "Bo <bo@example.test>, ")
+        // Between two addresses, the one before the caret.
+        let middle = "ada@example.test, d, cy@example.test"
+        let inD = try #require(middle.range(of: ", d,")).lowerBound
+        let afterD = middle.index(inD, offsetBy: 3)
+        #expect(MailWriting.typing(middle, at: afterD).text == "d")
+        #expect(MailWriting.taking(MailPerson(name: "Dee", address: "dee@example.test"), into: middle, at: afterD).text
+            == "ada@example.test, Dee <dee@example.test>, cy@example.test")
     }
 
     @Test func quotesANameThatWouldOtherwiseReadAsTwoPeople() {
@@ -102,6 +119,13 @@ struct MailWritingTests {
         #expect(start == "\n\nOn Thu 1 Jan, Bo wrote:\n\n> Shall we?\n>\n> Bo")
         #expect(MailWriting.start(.new, answering: message) { _ in "" } == "")
         #expect(MailWriting.start(.reply, answering: Self.message(from: [Self.bo], to: [Self.ada], text: nil)) { _ in "" } == "")
+    }
+
+    @Test func saysWhoWroteByTheirNameTrimmedOrElseTheirAddress() {
+        let spaced = Self.message(from: [MailPerson(name: "  Bo  ", address: "bo@example.test")], to: [Self.ada])
+        #expect(MailWriting.start(.reply, answering: spaced) { _ in "Thu" }.contains("On Thu, Bo wrote:"))
+        let blank = Self.message(from: [MailPerson(name: "   ", address: "bo@example.test")], to: [Self.ada])
+        #expect(MailWriting.start(.reply, answering: blank) { _ in "Thu" }.contains("On Thu, bo@example.test wrote:"))
     }
 
     @Test func passesAMessageOnWithWhoItWasFromAndTo() {

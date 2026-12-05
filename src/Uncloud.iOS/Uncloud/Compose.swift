@@ -296,7 +296,7 @@ final class Compose: Identifiable {
     func letGo() {
         finished = true
         timer?.cancel()
-        asking?.cancel()
+        stopSuggesting()
     }
 
     /// Keeps it as a draft, to close: false, saying why, when it couldn't be kept.
@@ -413,17 +413,20 @@ final class Compose: Identifiable {
     // MARK: People to offer
 
     /// Offers people for the address being typed in a field, a moment after typing stops.
-    func suggest(for field: Field?) {
+    /// The address people were last offered for.
+    @ObservationIgnored private var askedAbout: String?
+
+    /// Offers people for the address being typed in a field where the caret is (the end, if it isn't known), a
+    /// moment after typing stops.
+    func suggest(for field: Field?, at caret: String.Index? = nil) {
         asking?.cancel()
         guard let field, field == .to || field == .cc || field == .bcc, !finished else {
-            suggestions = []
-            suggestingFor = nil
+            stopSuggesting()
             return
         }
-        let word = MailWriting.typing(value(of: field)).typing
+        let word = MailWriting.typing(value(of: field), at: Self.place(caret, in: value(of: field))).text
         guard !word.isEmpty else {
-            suggestions = []
-            suggestingFor = nil
+            stopSuggesting()
             return
         }
         let already = Set(MailWriting.addresses([to, cc, bcc].joined(separator: ", ")).map(Self.bare))
@@ -431,24 +434,42 @@ final class Compose: Identifiable {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, let self else { return }
             let people = (try? await mail.ask { try await $0.mailPeople(matching: word) }) ?? []
-            guard !Task.isCancelled, MailWriting.typing(value(of: field)).typing == word else { return }
+            guard !Task.isCancelled else { return }
+            askedAbout = word
             suggestions = people.filter { !already.contains($0.address.lowercased()) }
             suggestingFor = suggestions.isEmpty ? nil : field
         }
     }
 
-    /// Puts somebody in place of the address being typed, with a comma after them for the next.
-    func take(_ person: MailPerson, for field: Field) {
-        let taken = MailWriting.taking(person, into: value(of: field))
+    /// Puts somebody in place of the address being typed where the caret is, with a comma after them for the next,
+    /// and gives back where the caret goes. Nothing, when the caret has since moved to another address: the people
+    /// offered were for the one it was in, and taking somebody then would replace the other.
+    func take(_ person: MailPerson, for field: Field, at caret: String.Index? = nil) -> String.Index? {
+        let typed = value(of: field)
+        let place = Self.place(caret, in: typed)
+        defer { stopSuggesting() }
+        guard MailWriting.typing(typed, at: place).text == askedAbout else { return nil }
+        let taken = MailWriting.taking(person, into: typed, at: place)
         switch field {
-        case .to: to = taken
-        case .cc: cc = taken
-        case .bcc: bcc = taken
-        default: return
+        case .to: to = taken.text
+        case .cc: cc = taken.text
+        case .bcc: bcc = taken.text
+        default: return nil
         }
+        return taken.caret
+    }
+
+    private func stopSuggesting() {
         asking?.cancel()
+        askedAbout = nil
         suggestions = []
         suggestingFor = nil
+    }
+
+    /// A caret from the field, as a place in what's typed now; the end, if it isn't one any more.
+    private static func place(_ caret: String.Index?, in text: String) -> String.Index {
+        guard let caret, caret <= text.endIndex, let place = String.Index(caret, within: text) else { return text.endIndex }
+        return place
     }
 
     private func value(of field: Field) -> String {
