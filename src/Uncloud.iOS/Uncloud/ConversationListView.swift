@@ -12,16 +12,54 @@ struct ConversationListView: View {
     @State private var acting: MailConversationSummary?
     @State private var moving: MailConversationSummary?
     @State private var forgetting: MailConversationSummary?
+    @State private var throwingAway: MailDraftSummary?
 
     private var key: MailModel.ListKey {
         // A search looks through all the person's mail, as the web's does.
         searched.map { MailModel.ListKey(mailbox: nil, query: $0) } ?? .mailbox(mailbox.id)
     }
 
+    /// This mailbox's account, when it's one account's.
+    private var account: String? {
+        mailbox.id.contains(":") ? String(mailbox.id.prefix { $0 != ":" }) : nil
+    }
+
+    /// Drafts kept here that belong in what's shown: all of them in every account's Drafts together, an
+    /// account's own in its Drafts.
+    private var keptHere: [MailDraftSummary] {
+        guard searched == nil, mail.role(of: mailbox.id) == "drafts" || mailbox.id == "drafts" else { return [] }
+        return (mail.drafts ?? []).filter { mailbox.id == "drafts" || $0.account == account }
+    }
+
     var body: some View {
         let list = mail.list(key)
+        let kept = keptHere
         List {
-            if let failure = list.failure, !list.conversations.isEmpty {
+            if !kept.isEmpty {
+                Section {
+                    ForEach(kept) { draft in
+                        Button {
+                            Task { await mail.openDraft(draft.id) }
+                        } label: {
+                            DraftRow(draft: draft)
+                        }
+                        .tint(.primary)
+                        // Carried on with, or thrown away, at the host.
+                        .disabled(mail.unreachable)
+                        .swipeActions(edge: .trailing) {
+                            if !mail.unreachable {
+                                Button(role: .destructive) {
+                                    throwingAway = draft
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Said along the bottom instead when it's that the host can't be reached.
+            if let failure = list.failure, !list.conversations.isEmpty, !mail.unreachable {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -59,11 +97,27 @@ struct ConversationListView: View {
                 self.searched = nil
             }
         }
-        .refreshable { await mail.load(key) }
-        .task(id: key) {
-            if !mail.list(key).loaded { await mail.load(key) }
+        .refreshable {
+            await mail.load(key)
+            if !kept.isEmpty || mail.role(of: mailbox.id) == "drafts" { await mail.loadDrafts() }
         }
-        .overlay { placeholder(list) }
+        .task(id: key) {
+            if mail.needsLoading(key) { await mail.load(key) }
+        }
+        .overlay { if kept.isEmpty { placeholder(list) } }
+        .toolbar {
+            if !(mail.mailboxes?.accounts ?? []).isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    WriteButton(account: account)
+                }
+            }
+        }
+        .confirmationDialog("Throw this draft away?", isPresented: present($throwingAway), titleVisibility: .visible,
+                            presenting: throwingAway) { draft in
+            Button("Delete Draft", role: .destructive) { Task { await mail.deleteDraft(draft.id) } }
+        } message: { _ in
+            Text("It won’t be kept, here or in the web app.")
+        }
         .confirmationDialog(acting?.subject ?? "Conversation", isPresented: present($acting), titleVisibility: .visible,
                             presenting: acting) { summary in
             more(summary)
@@ -156,7 +210,7 @@ struct ConversationListView: View {
         Task { await mail.act(action, on: summary.id, folder: folder) }
     }
 
-    private func present(_ item: Binding<MailConversationSummary?>) -> Binding<Bool> {
+    private func present<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
         Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 
@@ -274,5 +328,44 @@ struct MoveSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// A draft kept on the host, as Drafts shows it: who it's to, when it was kept, and its subject.
+struct DraftRow: View {
+    let draft: MailDraftSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(draft.to.isEmpty ? "Nobody yet" : "To \(draft.to.joined(separator: ", "))")
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if draft.attachments > 0 {
+                    Image(systemName: "paperclip")
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Has attachments")
+                }
+                Text(ConversationRow.when(draft.saved))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                Text("Draft")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+                Text(draft.subject.isEmpty ? "(No subject)" : draft.subject)
+                    .lineLimit(1)
+            }
+            .font(.subheadline)
+            if !draft.snippet.isEmpty {
+                Text(draft.snippet)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.leading, 17)
+        .accessibilityElement(children: .combine)
     }
 }

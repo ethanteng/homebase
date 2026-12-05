@@ -20,6 +20,7 @@ struct ConversationView: View {
     var body: some View {
         Group {
             if let conversation = mail.conversation(route.id) {
+                let readOnly = mail.choices(for: conversation, in: route.mailbox).readOnly
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         Text(conversation.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "(No subject)")
@@ -28,8 +29,9 @@ struct ConversationView: View {
                             .padding(.vertical, 12)
                         ForEach(conversation.messages) { message in
                             Divider()
-                            MessageView(message: message, client: mail.client, isOpen: expanded.contains(message.id),
-                                        showsPictures: pictures.contains(message.id)) {
+                            MessageView(conversation: conversation.id, message: message, client: mail.client, isOpen: expanded.contains(message.id),
+                                        showsPictures: pictures.contains(message.id),
+                                        subject: readOnly || !message.downloaded ? nil : .some(conversation.subject)) {
                                 toggle(message)
                             } showPictures: {
                                 pictures.insert(message.id)
@@ -63,7 +65,11 @@ struct ConversationView: View {
             guard !seen.isEmpty, let conversation = mail.conversation(route.id) else { return }
             arrived(conversation)
         }
-        .onDisappear { mail.close(route.id) }
+        .onAppear { mail.conversationShown = true }
+        .onDisappear {
+            mail.conversationShown = false
+            mail.close(route.id)
+        }
         .confirmationDialog("Delete this conversation forever?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Delete Forever", role: .destructive) { act(.forget) }
         } message: {
@@ -86,6 +92,8 @@ struct ConversationView: View {
     }
 
     private func load() async {
+        // As this phone kept it, at once, while the host is asked.
+        if seen.isEmpty, let kept = await mail.restore(route.id) { arrived(kept) }
         do {
             // As it was read, before opening it marked it read: what was unread starts open.
             arrived(try await mail.open(route.id))
@@ -170,6 +178,10 @@ struct ConversationView: View {
                 }
                 Spacer()
             }
+            if !choices.readOnly, let newest = Self.answerable(conversation) {
+                AnswerMenu(message: newest, subject: conversation.subject)
+                Spacer()
+            }
             if choices.readOrUnread || choices.junk || choices.notJunk {
                 Menu {
                     if choices.readOrUnread {
@@ -201,6 +213,12 @@ struct ConversationView: View {
         }
     }
 
+    /// The message the bottom bar answers: the newest that's copied, out of Trash if any is.
+    static func answerable(_ conversation: MailConversation) -> MailMessage? {
+        let copied = conversation.messages.filter(\.downloaded)
+        return copied.last { $0.deletedAt == nil } ?? copied.last
+    }
+
     /// Does something to the conversation; one that takes it out of where it's looked at goes back to the list.
     private func act(_ action: MailAction, folder: String? = nil, leaves: Bool = true) {
         Task { await mail.act(action, on: route.id, folder: folder) }
@@ -210,10 +228,13 @@ struct ConversationView: View {
 
 /// One message: folded to who, when and its first words, or open with its page and attachments.
 struct MessageView: View {
+    let conversation: Int64
     let message: MailMessage
     let client: UncloudClient
     let isOpen: Bool
     let showsPictures: Bool
+    /// The conversation's subject, when this message can be answered from here: nil when it can't.
+    let subject: String??
     let toggle: () -> Void
     let showPictures: () -> Void
     @Environment(MailModel.self) private var mail
@@ -221,11 +242,19 @@ struct MessageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: toggle) {
-                header
+            HStack(alignment: .top, spacing: 0) {
+                Button(action: toggle) {
+                    header
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(isOpen ? "Folds this message" : "Opens this message")
+                if isOpen, let subject {
+                    AnswerMenu(message: message, subject: subject)
+                        .labelStyle(.iconOnly)
+                        .padding(.trailing)
+                        .padding(.top, 4)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(isOpen ? "Folds this message" : "Opens this message")
             if isOpen {
                 content
             }
@@ -278,8 +307,14 @@ struct MessageView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Show", action: showPictures)
-                        .font(.footnote)
+                    Button("Show") {
+                        // A different page from the one kept. Offline it was never fetched, and loading it
+                        // would replace the page that can still be read.
+                        guard !mail.unreachable else { return }
+                        showPictures()
+                    }
+                    .disabled(mail.unreachable)
+                    .font(.footnote)
                 }
                 .padding(10)
                 .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
@@ -287,7 +322,7 @@ struct MessageView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Shows the pictures this message asks for from the internet, fetched by Uncloud.")
             }
-            MessagePage(client: client, message: message.id, pictures: showsPictures, height: $height)
+            MessagePage(client: client, cache: mail.cache, conversation: conversation, message: message.id, pictures: showsPictures, height: $height)
                 .frame(height: max(height, 40))
                 .clipShape(.rect(cornerRadius: 8))
                 .padding(.horizontal, 8)
@@ -385,5 +420,40 @@ struct LabelSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// Reply, Reply All (when it reaches somebody a reply doesn't) and Forward, for one message.
+struct AnswerMenu: View {
+    let message: MailMessage
+    let subject: String?
+    @Environment(MailModel.self) private var mail
+
+    var body: some View {
+        Menu {
+            Button {
+                answer(.reply)
+            } label: {
+                Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+            if MailWriting.repliesToMore(message, ours: mail.ours) {
+                Button {
+                    answer(.replyAll)
+                } label: {
+                    Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
+                }
+            }
+            Button {
+                answer(.forward)
+            } label: {
+                Label("Forward", systemImage: "arrowshape.turn.up.right")
+            }
+        } label: {
+            Label("Reply", systemImage: "arrowshape.turn.up.left")
+        }
+    }
+
+    private func answer(_ kind: MailDraftKind) {
+        Task { await mail.write(.answer(kind, message, subject: subject)) }
     }
 }

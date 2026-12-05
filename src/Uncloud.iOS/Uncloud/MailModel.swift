@@ -46,6 +46,20 @@ final class MailModel {
     var preview: URL?
     /// Why the last thing done to a conversation, or the last attachment opened, didn't work.
     var failure: String?
+    /// Drafts kept on the host, newest first: shown at the top of Drafts.
+    private(set) var drafts: [MailDraftSummary]?
+    /// The message being written, in the sheet over the tab.
+    var composing: Compose?
+    /// A line said for a moment over the tab: what was sent, or kept.
+    var notice: String?
+    /// A conversation is on screen, with its own bar along the bottom in place of the tab bar.
+    var conversationShown = false
+    /// The host couldn't be reached the last time it was asked: what's shown is what this phone kept, and
+    /// nothing can be changed until it answers again.
+    private(set) var unreachable = false
+    /// How many times the copy's index has been rebuilt while the tab was open, which numbers messages
+    /// afresh: a reply being written can't trust the number of the message it answers after that.
+    @ObservationIgnored private(set) var rebuilds = 0
 
     var showingFailure: Bool {
         get { failure != nil }
@@ -53,7 +67,16 @@ final class MailModel {
     }
 
     @ObservationIgnored let client: UncloudClient
+    /// What this phone keeps of the person's mail, to show at once and to read when the host can't be reached.
+    @ObservationIgnored let cache: MailCache
     @ObservationIgnored private let attachments: URL
+    /// Whether the host has given the mailboxes since the tab opened, rather than the phone's own copy.
+    @ObservationIgnored private var mailboxesRead = false
+    /// Lists and conversations shown as the phone kept them, not yet read again from the host.
+    @ObservationIgnored private var staleLists: Set<ListKey> = []
+    @ObservationIgnored private var staleConversations: Set<Int64> = []
+    /// Conversations opened while the host couldn't be reached, and not yet marked read.
+    @ObservationIgnored private var openedAway: Set<Int64> = []
     @ObservationIgnored private let signedOut: (String) -> Void
     @ObservationIgnored private let transfers = Transfers()
     @ObservationIgnored private var cursor: Int64?
@@ -68,12 +91,17 @@ final class MailModel {
 
     /// - Parameters:
     ///   - attachments: where attachments opened are kept until the person signs out.
+    ///   - cache: what's kept of the person's mail, there until they sign out.
     ///   - signedOut: told when the host has ended the session, with what it said.
-    init(client: UncloudClient, attachments: URL, signedOut: @escaping (String) -> Void) {
+    init(client: UncloudClient, attachments: URL, cache: MailCache, signedOut: @escaping (String) -> Void) {
         self.client = client
         self.attachments = attachments
+        self.cache = cache
         self.signedOut = signedOut
     }
+
+    /// Whether the mailboxes shown are the host's, read since the tab opened, or only the phone's own copy.
+    var needsMailboxes: Bool { !mailboxesRead }
 
     // MARK: Mailboxes
 
@@ -81,12 +109,16 @@ final class MailModel {
     /// again later can mend.
     @discardableResult
     func loadMailboxes() async -> Bool {
+        await restoreKept()
         do {
             let boxes = try await ask { try await $0.mailboxes() }
             mailboxes = boxes
             mailboxesFailure = nil
-            if cursor == nil { cursor = boxes.cursor }
+            mailboxesRead = true
+            await begin(at: boxes.cursor)
             updatedAt = .now
+            await cache.keep(boxes, as: Kept.mailboxes)
+            await loadDrafts()
             return true
         } catch is CancellationError {
             // Leaving the screen, or the host ending the session, isn't the mailboxes failing.
@@ -98,7 +130,74 @@ final class MailModel {
     }
 
     func loadAccounts() async {
-        accounts = try? await ask { try await $0.mailAccounts() }
+        guard let fresh = try? await ask({ try await $0.mailAccounts() }) else { return }
+        accounts = fresh
+        await cache.keep(fresh, as: Kept.accounts)
+    }
+
+    func loadDrafts() async {
+        guard let fresh = try? await ask({ try await $0.mailDrafts() }) else { return }
+        drafts = fresh
+        await cache.keep(fresh, as: Kept.drafts)
+    }
+
+    /// What this phone kept, shown until the host answers: the mailboxes, as they were when last read, the
+    /// accounts and the drafts. Never where changes were read up to: that comes from the host.
+    private func restoreKept() async {
+        if mailboxes == nil, let kept = await cache.kept(MailMailboxes.self, named: Kept.mailboxes), mailboxes == nil {
+            mailboxes = kept.value
+            if updatedAt == nil { updatedAt = kept.saved }
+        }
+        if accounts == nil, let kept = await cache.kept([MailAccount].self, named: Kept.accounts), accounts == nil {
+            accounts = kept.value
+        }
+        if drafts == nil, let kept = await cache.kept([MailDraftSummary].self, named: Kept.drafts), drafts == nil {
+            drafts = kept.value
+        }
+    }
+
+    /// The names things are kept under.
+    private enum Kept {
+        static let mailboxes = "mailboxes"
+        static let accounts = "accounts"
+        static let drafts = "drafts"
+        static func list(_ mailbox: String) -> String { "lists/\(mailbox)" }
+        static func conversation(_ id: Int64) -> String { "conversations/\(id)" }
+    }
+
+    /// A mailbox's list as it's kept: the rows shown, up to `keptMost`, and where it carries on after them.
+    private struct KeptList: Codable, Sendable {
+        let conversations: [MailConversationSummary]
+        let next: String?
+    }
+
+    private static let keptMost = 200
+
+    /// Keeps a mailbox's list as it's shown. A search isn't kept.
+    private func keep(_ key: ListKey) async {
+        guard key.query == nil, let mailbox = key.mailbox, let list = lists[key], list.loaded else { return }
+        let rows = Array(list.conversations.prefix(Self.keptMost))
+        let kept = KeptList(conversations: rows, next: rows.count == list.conversations.count ? list.next : nil)
+        await cache.keep(kept, as: Kept.list(mailbox))
+    }
+
+    private func keepConversation(_ id: Int64) async {
+        guard let conversation = conversations[id] else { return }
+        await cache.keep(conversation, as: Kept.conversation(id))
+    }
+
+    /// Lets go of a conversation this phone kept, and of each of its messages' pages. Deleted for good, or
+    /// gone from the copy, it shouldn't still be readable here.
+    private func forgetKept(_ id: Int64) async {
+        await cache.forgetParts(of: id)
+        await cache.forget(Kept.conversation(id))
+    }
+
+    /// The person's own addresses, their aliases among them, which a reply never goes back to: from the
+    /// accounts once they're read, from the mailboxes until then.
+    var ours: Set<String> {
+        if let accounts { return MailWriting.ownAddresses(accounts) }
+        return Set((mailboxes?.accounts ?? []).compactMap { $0.address?.lowercased() })
     }
 
     /// The account a mailbox or conversation belongs to, as the mailboxes have it.
@@ -119,6 +218,16 @@ final class MailModel {
     /// The first page, asked for again: false only when the host couldn't be reached or couldn't cope.
     @discardableResult
     func load(_ key: ListKey) async -> Bool {
+        // Shown at once as this phone kept it, until the host answers.
+        if lists[key]?.loaded != true, key.query == nil, let mailbox = key.mailbox,
+           let kept = await cache.kept(KeptList.self, named: Kept.list(mailbox)), lists[key]?.loaded != true {
+            var list = lists[key] ?? List()
+            list.conversations = kept.value.conversations
+            list.next = kept.value.next
+            list.loaded = true
+            lists[key] = list
+            staleLists.insert(key)
+        }
         do {
             let page = try await page(key, before: nil)
             var list = lists[key] ?? List()
@@ -129,7 +238,9 @@ final class MailModel {
             // A page that was on its way belongs to the list this replaced.
             list.loadingMore = false
             lists[key] = list
-            if cursor == nil { cursor = page.cursor }
+            staleLists.remove(key)
+            await begin(at: page.cursor)
+            await keep(key)
             return true
         } catch is CancellationError {
             // The screen went away, or the host ended the session. Not a failure of this list: the next
@@ -138,6 +249,9 @@ final class MailModel {
         } catch {
             lists[key, default: List()].failure = Self.words(error)
             lists[key, default: List()].loaded = true
+            // A refusal won't be different next time. Not getting through might, so a kept list stays to be
+            // read again once the host answers.
+            if !Self.passing(error) { staleLists.remove(key) }
             return !Self.passing(error)
         }
     }
@@ -163,6 +277,7 @@ final class MailModel {
             now.failure = nil
             now.loadingMore = false
             lists[key] = now
+            await keep(key)
             return true
         } catch is CancellationError {
             lists[key]?.loadingMore = false
@@ -196,29 +311,89 @@ final class MailModel {
     /// was read, before that, which says what was unread.
     @discardableResult
     func open(_ id: Int64) async throws -> MailConversation {
-        let conversation = try await ask { try await $0.conversation(id) }
-        conversations[id] = conversation
-        if conversation.messages.contains(where: \.unread) {
-            setRead(id, true)
-            // Not waited for: the conversation shows at once, and goes back to unread if the host refuses,
-            // unless read or unread has been asked for since. That's what it is now.
-            let token = UUID()
-            let task = Task {
-                do {
-                    _ = try await ask { try await $0.act(.read, conversations: [id]) }
-                } catch {
-                    if markingRead[id]?.token == token { setRead(id, false) }
-                }
-                if markingRead[id]?.token == token { markingRead[id] = nil }
+        let conversation: MailConversation
+        do {
+            conversation = try await ask { try await $0.conversation(id) }
+        } catch UncloudError.refused(status: 404, let message) {
+            // Gone: deleted forever, or the index was rebuilt. Not shown as the phone kept it, and not kept.
+            await forgetKept(id)
+            conversations[id] = nil
+            staleConversations.remove(id)
+            throw UncloudError.refused(status: 404, message: message)
+        } catch {
+            // The host can't be reached: as this phone kept it, if it did. Marked read once the host answers, if
+            // it's still open then.
+            if case UncloudError.unreachable = error, let kept = await restore(id) {
+                openedAway.insert(id)
+                return kept
             }
-            markingRead[id] = MarkingRead(token: token, task: task)
+            throw error
         }
+        conversations[id] = conversation
+        staleConversations.remove(id)
+        openedAway.remove(id)
+        await keepConversation(id)
+        markRead(id, conversation)
         return conversation
+    }
+
+    /// Marks a conversation read as it's opened, if anything in it is unread. Not waited for: it shows read at
+    /// once, and goes back to unread if the host refuses, unless read or unread has been asked for since.
+    /// That's what it is now.
+    private func markRead(_ id: Int64, _ conversation: MailConversation) {
+        guard conversation.messages.contains(where: \.unread) else { return }
+        setRead(id, true)
+        let token = UUID()
+        let task = Task {
+            do {
+                _ = try await ask { try await $0.act(.read, conversations: [id]) }
+                await keepConversation(id)
+            } catch {
+                if markingRead[id]?.token == token { setRead(id, false) }
+            }
+            if markingRead[id]?.token == token { markingRead[id] = nil }
+        }
+        markingRead[id] = MarkingRead(token: token, task: task)
+    }
+
+    /// The conversation as this phone kept it, to show at once while the host is asked.
+    func restore(_ id: Int64) async -> MailConversation? {
+        if let shown = conversations[id] { return shown }
+        guard let kept = await cache.kept(MailConversation.self, named: Kept.conversation(id)) else { return nil }
+        if conversations[id] == nil {
+            conversations[id] = kept.value
+            staleConversations.insert(id)
+        }
+        return conversations[id]
+    }
+
+    /// Whether a list needs asking for: never read, or shown only as the phone kept it.
+    func needsLoading(_ key: ListKey) -> Bool {
+        lists[key]?.loaded != true || staleLists.contains(key)
+    }
+
+    /// Takes the host's cursor the first time it answers. Changes from before it are never told, so anything shown
+    /// from the phone's copy until now is read again from the host.
+    private func begin(at cursor: Int64) async {
+        guard self.cursor == nil else { return }
+        self.cursor = cursor
+        await catchUpKept()
+    }
+
+    /// Lists and conversations shown from what this phone kept, read from the host. Asked when the first cursor
+    /// arrives, and again after that: a look that didn't get through isn't in the changes feed, which only says
+    /// what changed since that cursor.
+    private func catchUpKept() async {
+        for key in Array(staleLists) { await load(key) }
+        for id in Array(staleConversations) where conversations[id] != nil { _ = await refreshed(id) }
     }
 
     /// Lets go of a conversation once nothing shows it.
     func close(_ id: Int64) {
         conversations[id] = nil
+        staleConversations.remove(id)
+        // Left before the host answered: it stays as it is there, as nothing done without the host is kept to do.
+        openedAway.remove(id)
     }
 
     // MARK: Acting
@@ -242,10 +417,18 @@ final class MailModel {
         var labelled: [String] = []
         /// Its account was disconnected and its copy kept: it can be read, and its Trash emptied.
         var readOnly = false
+
+        /// While the host can't be reached: it can be read, as this phone kept it, and nothing else.
+        static var nothing: Choices {
+            var choices = Choices()
+            choices.readOnly = true
+            return choices
+        }
     }
 
     /// What can be done to a conversation from a list, before it's opened: what the list says of it.
     func choices(for summary: MailConversationSummary, in mailbox: String?) -> Choices {
+        guard !unreachable else { return .nothing }
         let role = role(of: mailbox)
         let account = account(summary.account)
         var choices = Choices()
@@ -272,6 +455,7 @@ final class MailModel {
 
     /// What can be done to an open conversation: from its messages, which say exactly where each is.
     func choices(for conversation: MailConversation, in mailbox: String?) -> Choices {
+        guard !unreachable else { return .nothing }
         let role = role(of: mailbox)
         let account = account(conversation.account)
         let messages = conversation.messages
@@ -318,6 +502,10 @@ final class MailModel {
     /// which does it in the copy at once and at the provider at its next look. Refused, the conversation is
     /// put back as it was and the host's words are shown.
     func act(_ action: MailAction, on id: Int64, folder: String? = nil, label: String? = nil) async {
+        guard !unreachable else {
+            failure = Self.unreachableWords
+            return
+        }
         let rowsBefore = lists.compactMapValues { $0.conversations.first { $0.id == id } }
         let conversationBefore = conversations[id]
         apply(action, to: id, label: label)
@@ -330,6 +518,9 @@ final class MailModel {
         }
         do {
             _ = try await ask { try await $0.act(action, conversations: [id], folder: folder, label: label) }
+            // Kept as it is now, so what's read without the host shows it done.
+            for key in lists.keys { await keep(key) }
+            if action == .forget { await forgetKept(id) } else { await keepConversation(id) }
         } catch is CancellationError {
         } catch {
             putBack(id, rows: rowsBefore, shown: rowsShown, conversation: conversationBefore, shown: conversationShown)
@@ -500,6 +691,7 @@ final class MailModel {
                 let changes = try await ask { try await $0.mailChanges(since: since) }
                 waitBeforeAsking = .zero
                 updatedAt = .now
+                if changes.reset { rebuilds += 1 }
                 let complete = if changes.reset || changes.many {
                     await readEverythingAgain()
                 } else if !changes.conversations.isEmpty {
@@ -507,6 +699,8 @@ final class MailModel {
                 } else {
                     true
                 }
+                // What the phone kept and hasn't yet read back. The feed above doesn't mention it.
+                await catchUpKept()
                 // On from here only once what changed has been read again. Otherwise the same changes are asked for
                 // again in a little while, and what couldn't be read is tried again.
                 if complete {
@@ -590,6 +784,7 @@ final class MailModel {
             }
             now.next = list.next
             lists[key] = now
+            await keep(key)
         }
         for id in conversations.keys where changed.contains(id) {
             if !(await refreshed(id)) { complete = false }
@@ -609,24 +804,91 @@ final class MailModel {
 
     private func refresh(_ id: Int64) async throws {
         do {
-            conversations[id] = try await ask { try await $0.conversation(id) }
+            let conversation = try await ask { try await $0.conversation(id) }
+            conversations[id] = conversation
+            staleConversations.remove(id)
+            await keepConversation(id)
+            // Opened while the host couldn't be reached, and still open: read now, as opening it is.
+            if openedAway.remove(id) != nil { markRead(id, conversation) }
         } catch UncloudError.refused(status: 404, _) {
             // Gone: deleted forever, or the index was rebuilt. The screen showing it says so.
+            await forgetKept(id)
             conversations[id] = nil
+            staleConversations.remove(id)
+            openedAway.remove(id)
         }
+    }
+
+    // MARK: Writing
+
+    /// Opens the sheet to write a message, with the accounts as they are now, aliases and all.
+    func write(_ start: Compose.Start) async {
+        // Already writing one: a second tap doesn't put another in its place.
+        guard composing == nil else { return }
+        guard !unreachable else {
+            failure = Self.unreachableWords
+            return
+        }
+        await loadAccounts()
+        guard composing == nil else { return }
+        guard let accounts else {
+            failure = "Uncloud couldn’t read your mail accounts just now. Try again."
+            return
+        }
+        guard !accounts.isEmpty else {
+            failure = "Connect a mail account in Uncloud in your browser first, then write from here."
+            return
+        }
+        composing = Compose(start: start, accounts: accounts, mail: self)
+    }
+
+    /// A kept draft, opened again where it was written. The host finds what it answers again if need be.
+    func openDraft(_ id: String) async {
+        do {
+            let draft = try await ask { try await $0.mailDraft(id) }
+            await write(.draft(draft))
+        } catch UncloudError.refused(status: 404, _) {
+            await loadDrafts()
+            failure = "That draft isn’t here any more."
+        } catch is CancellationError {
+        } catch {
+            failure = Self.words(error)
+        }
+    }
+
+    /// Throws a kept draft away, from the list.
+    func deleteDraft(_ id: String) async {
+        drafts?.removeAll { $0.id == id }
+        do {
+            try await ask { try await $0.deleteMailDraft(id) }
+        } catch UncloudError.refused(status: 404, _) {
+        } catch is CancellationError {
+        } catch {
+            failure = Self.words(error)
+        }
+        await loadDrafts()
     }
 
     // MARK: Asking the host
 
-    /// Asks the host something, and ends the session here if the host has ended it.
-    private func ask<Value: Sendable>(_ question: @Sendable (UncloudClient) async throws -> Value) async throws -> Value {
+    /// Asks the host something, and ends the session here if the host has ended it. Notes whether the host could be
+    /// reached, which decides whether anything can be changed.
+    func ask<Value: Sendable>(_ question: @Sendable (UncloudClient) async throws -> Value) async throws -> Value {
         do {
-            return try await question(client)
+            let answer = try await question(client)
+            if unreachable { unreachable = false }
+            return answer
         } catch UncloudError.signedOut(let message) {
             signedOut(message)
             throw CancellationError()
+        } catch {
+            if case UncloudError.unreachable = error, !unreachable { unreachable = true }
+            throw error
         }
     }
+
+    /// Why nothing can be changed just now.
+    static let unreachableWords = "Uncloud can’t be reached just now, so nothing can be changed. Try again once it can."
 
     /// Whether a failure was the host not being reached, or not coping, which asking again later can mend: not an
     /// answer, as a refusal is.

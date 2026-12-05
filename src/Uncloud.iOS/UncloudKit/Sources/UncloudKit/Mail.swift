@@ -8,7 +8,7 @@ import FoundationNetworking
 
 /// A mailbox to list: every account's inbox together, or one account's folder or Gmail label. Its id is
 /// given back as it came, to ask for its conversations.
-public struct MailMailbox: Decodable, Sendable, Hashable, Identifiable {
+public struct MailMailbox: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
     /// What it's for: inbox, starred, sent, drafts, junk, trash, all or archive; nil for a folder or label.
@@ -35,7 +35,7 @@ public struct MailMailbox: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// One account's own mailboxes.
-public struct MailAccountMailboxes: Decodable, Sendable, Hashable, Identifiable {
+public struct MailAccountMailboxes: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let address: String?
     /// False for a copy kept after its account was disconnected: it can be read, and its Trash emptied.
@@ -45,7 +45,7 @@ public struct MailAccountMailboxes: Decodable, Sendable, Hashable, Identifiable 
 }
 
 /// `GET /api/mail/mailboxes`.
-public struct MailMailboxes: Decodable, Sendable, Equatable {
+public struct MailMailboxes: Codable, Sendable, Equatable {
     /// Where to ask what's changed from.
     public let cursor: Int64
     public let together: [MailMailbox]
@@ -53,7 +53,7 @@ public struct MailMailboxes: Decodable, Sendable, Equatable {
 }
 
 /// A conversation as a list shows it.
-public struct MailConversationSummary: Decodable, Sendable, Hashable, Identifiable {
+public struct MailConversationSummary: Codable, Sendable, Hashable, Identifiable {
     public let id: Int64
     public let account: String
     public let subject: String?
@@ -85,7 +85,7 @@ public struct MailConversationSummary: Decodable, Sendable, Hashable, Identifiab
 }
 
 /// A page of a mailbox's conversations, newest first.
-public struct MailConversationPage: Decodable, Sendable {
+public struct MailConversationPage: Codable, Sendable {
     public let cursor: Int64
     public let conversations: [MailConversationSummary]
     /// What to give as `before` for the page after this one, or nil at the end.
@@ -93,7 +93,7 @@ public struct MailConversationPage: Decodable, Sendable {
 }
 
 /// Somebody a message is from or to.
-public struct MailPerson: Decodable, Sendable, Hashable {
+public struct MailPerson: Codable, Sendable, Hashable {
     public let name: String?
     public let address: String
 
@@ -102,12 +102,15 @@ public struct MailPerson: Decodable, Sendable, Hashable {
         self.address = address
     }
 
-    /// Their name, or else their address.
-    public var shown: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? address }
+    /// Their name, or else their address: a name of nothing but spaces is no name, as on the web (`personName`).
+    public var shown: String {
+        let trimmed = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? address : trimmed
+    }
 }
 
 /// Something attached to a message, by its number among all the message's parts.
-public struct MailAttachment: Decodable, Sendable, Hashable, Identifiable {
+public struct MailAttachment: Codable, Sendable, Hashable, Identifiable {
     public let part: Int
     public let name: String?
     public let type: String
@@ -117,13 +120,17 @@ public struct MailAttachment: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// One message of a conversation, as it's read.
-public struct MailMessage: Decodable, Sendable, Hashable, Identifiable {
+public struct MailMessage: Codable, Sendable, Hashable, Identifiable {
     public let id: Int64
     public let account: String
     public let messageId: String?
     public let from: [MailPerson]
     public let to: [MailPerson]
     public let cc: [MailPerson]
+    /// Who it asks replies to go to, where that isn't who it's from.
+    public let replyTo: [MailPerson]
+    /// The addresses the provider delivered it to (Delivered-To), which say which alias it came to.
+    public let deliveredTo: [String]
     public let subject: String?
     public let date: Date
     public let unread: Bool
@@ -150,17 +157,48 @@ public struct MailMessage: Decodable, Sendable, Hashable, Identifiable {
 }
 
 extension MailMessage {
+    enum CodingKeys: String, CodingKey {
+        case id, account, messageId, from, to, cc, replyTo, deliveredTo, subject, date, unread, flagged, labels, folders,
+             deletedAt, downloaded, text, html, attachments, pictures
+    }
+
+    /// Reply-To and Delivered-To are newer than the rest: a host from before them leaves them out.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(Int64.self, forKey: .id),
+            account: try container.decode(String.self, forKey: .account),
+            messageId: try container.decodeIfPresent(String.self, forKey: .messageId),
+            from: try container.decode([MailPerson].self, forKey: .from),
+            to: try container.decode([MailPerson].self, forKey: .to),
+            cc: try container.decode([MailPerson].self, forKey: .cc),
+            replyTo: try container.decodeIfPresent([MailPerson].self, forKey: .replyTo) ?? [],
+            deliveredTo: try container.decodeIfPresent([String].self, forKey: .deliveredTo) ?? [],
+            subject: try container.decodeIfPresent(String.self, forKey: .subject),
+            date: try container.decode(Date.self, forKey: .date),
+            unread: try container.decode(Bool.self, forKey: .unread),
+            flagged: try container.decode(Bool.self, forKey: .flagged),
+            labels: try container.decode([String].self, forKey: .labels),
+            folders: try container.decode([String].self, forKey: .folders),
+            deletedAt: try container.decodeIfPresent(Date.self, forKey: .deletedAt),
+            downloaded: try container.decode(Bool.self, forKey: .downloaded),
+            text: try container.decodeIfPresent(String.self, forKey: .text),
+            html: try container.decode(Bool.self, forKey: .html),
+            attachments: try container.decode([MailAttachment].self, forKey: .attachments),
+            pictures: try container.decode(Int.self, forKey: .pictures))
+    }
+
     /// The same message, marked read or unread, starred or not, as an action changes it before the host says.
     public func with(unread: Bool? = nil, flagged: Bool? = nil) -> MailMessage {
-        MailMessage(id: id, account: account, messageId: messageId, from: from, to: to, cc: cc, subject: subject, date: date,
-                    unread: unread ?? self.unread, flagged: flagged ?? self.flagged, labels: labels, folders: folders,
-                    deletedAt: deletedAt, downloaded: downloaded, text: text, html: html, attachments: attachments,
-                    pictures: pictures)
+        MailMessage(id: id, account: account, messageId: messageId, from: from, to: to, cc: cc, replyTo: replyTo,
+                    deliveredTo: deliveredTo, subject: subject, date: date, unread: unread ?? self.unread,
+                    flagged: flagged ?? self.flagged, labels: labels, folders: folders, deletedAt: deletedAt,
+                    downloaded: downloaded, text: text, html: html, attachments: attachments, pictures: pictures)
     }
 }
 
 /// `GET /api/mail/conversations/{id}`: its messages, oldest first.
-public struct MailConversation: Decodable, Sendable, Hashable, Identifiable {
+public struct MailConversation: Codable, Sendable, Hashable, Identifiable {
     public let id: Int64
     public let account: String
     public let subject: String?
@@ -186,18 +224,43 @@ public struct MailChanges: Decodable, Sendable, Equatable {
 }
 
 /// One of the person's mail accounts, and how far its copy has got.
-public struct MailAccount: Decodable, Sendable, Hashable, Identifiable {
+public struct MailAccount: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let address: String
     public let providerName: String
     public let copy: Copy
+    /// Other addresses it sends as (docs/mail.md, Sending as an alias).
+    public let aliases: [Alias]
 
-    public struct Copy: Decodable, Sendable, Hashable {
+    public struct Copy: Codable, Sendable, Hashable {
         /// starting, reading, downloading, current, paused, failed or stopped.
         public let state: String
         public let messages: Int64
         public let downloaded: Int64
         public let problem: String?
+    }
+
+    public struct Alias: Codable, Sendable, Hashable {
+        public let address: String
+        /// unchecked, checking, works, refused or rewritten: only one that works is sent from.
+        public let state: String
+
+        public init(address: String, state: String) {
+            self.address = address
+            self.state = state
+        }
+    }
+
+    enum CodingKeys: String, CodingKey { case id, address, providerName, copy, aliases }
+
+    /// Aliases are newer than the rest: a host from before them leaves them out.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        address = try container.decode(String.self, forKey: .address)
+        providerName = try container.decode(String.self, forKey: .providerName)
+        copy = try container.decode(Copy.self, forKey: .copy)
+        aliases = try container.decodeIfPresent([Alias].self, forKey: .aliases) ?? []
     }
 }
 

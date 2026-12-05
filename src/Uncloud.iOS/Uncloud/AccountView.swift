@@ -32,7 +32,9 @@ struct AccountView: View {
                                 Task { await model.signOut() }
                             }
                         } message: {
-                            Text("Files this device downloaded are deleted from it. Nothing changes in Uncloud.")
+                            Text(model.mail == nil
+                                ? "Files this device downloaded are deleted from it. Nothing changes in Uncloud."
+                                : "Files and mail this device kept are deleted from it. Nothing changes in Uncloud.")
                         }
                 } footer: {
                     Text("Uncloud for iPhone and iPad \(Self.version)")
