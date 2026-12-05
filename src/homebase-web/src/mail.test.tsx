@@ -1090,6 +1090,55 @@ describe("Writing", () => {
     expect(sends()[0]).toEqual(expect.objectContaining({ attachments: ["up1"] }));
   });
 
+  it("keeps a name with a comma in it whole, as it replies and as it's typed", async () => {
+    const sheet = await answer("Reply", { ...CONVERSATION.messages[0], from: [{ name: "Doe, Jane", address: "jane@example.test" }] });
+    expect(within(sheet).getByLabelText("To")).toHaveValue('"Doe, Jane" <jane@example.test>');
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cc, Bcc" }));
+    fireEvent.change(within(sheet).getByLabelText("Cc"), {
+      target: { value: '"Roe; Rick" <rick@example.test>, Bo <bo@example.test>;; cy@example.test' },
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(sends()[0]).toEqual(
+      expect.objectContaining({
+        to: ['"Doe, Jane" <jane@example.test>'],
+        cc: ['"Roe; Rick" <rick@example.test>', "Bo <bo@example.test>", "cy@example.test"],
+      }),
+    );
+  });
+
+  it("asks before throwing away a subject alone, but not a reply nothing's been written in", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Plans" } });
+    const asked = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+
+    const reply = await (async () => {
+      const reader = screen.getByRole("region", { name: "Conversation" });
+      const list = screen.getByRole("region", { name: "Conversations" });
+      await act(async () => {
+        (await within(list).findByText("Lunch")).closest("button")!.click();
+      });
+      await act(async () => {
+        (await within(reader).findByRole("button", { name: "Reply" })).click();
+      });
+      return screen.getByRole("dialog", { name: "Reply" });
+    })();
+    await act(async () => {
+      within(reply).getByRole("button", { name: "Close" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("asks before throwing away what's written", async () => {
     await show();
     await act(async () => {

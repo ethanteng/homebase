@@ -117,14 +117,25 @@ export default function MailCompose({
   const [error, setError] = useState("");
   const counter = useRef(0);
 
+  // How it started, so closing asks first only when something's been written since: a reply starts
+  // with its recipients, subject and quote, which aren't anything of the person's own yet.
+  const started = useRef<{ fields: string; text: string } | null>(null);
+  const fields = JSON.stringify([to, cc, bcc, subject]);
+
   useEffect(() => {
     if (!sheet.current?.open) sheet.current?.showModal();
+    started.current = { fields, text: editor.current?.value().text ?? "" };
     // A reply starts where it's written, above what it quotes.
     editor.current?.focus();
+    // Taken once, as it opens.
   }, []);
 
   function anythingWritten() {
-    return to.trim() !== "" || cc.trim() !== "" || bcc.trim() !== "" || attached.length > 0 || !editor.current?.value().empty;
+    return (
+      fields !== started.current?.fields ||
+      attached.length > 0 ||
+      (editor.current?.value().text ?? "") !== started.current?.text
+    );
   }
 
   function close() {

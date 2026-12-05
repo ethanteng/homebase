@@ -283,12 +283,33 @@ export async function uploadAttachment(file: File, signal?: AbortSignal): Promis
   return (await response.json()) as MailUpload;
 }
 
-/** Addresses as somebody types them, a comma or a semicolon between. */
+/**
+ * Addresses as somebody types them, a comma or a semicolon between: but not one inside a quoted
+ * name ("Doe, Jane" <jane@example.test>) or inside the angle brackets around an address.
+ */
 export function addresses(typed: string) {
-  return typed
-    .split(/[,;]/)
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
+  const found: string[] = [];
+  let current = "";
+  let quoted = false;
+  let bracketed = false;
+  for (let at = 0; at < typed.length; at++) {
+    const character = typed[at];
+    if (quoted && character === "\\" && at + 1 < typed.length) {
+      current += character + typed[++at];
+      continue;
+    }
+    if (character === '"' && !bracketed) quoted = !quoted;
+    else if (character === "<" && !quoted) bracketed = true;
+    else if (character === ">" && !quoted) bracketed = false;
+    else if ((character === "," || character === ";") && !quoted && !bracketed) {
+      found.push(current);
+      current = "";
+      continue;
+    }
+    current += character;
+  }
+  found.push(current);
+  return found.map((part) => part.trim()).filter((part) => part.length > 0);
 }
 
 /** Somebody as they're written to: "Name <address>", or just the address. */
