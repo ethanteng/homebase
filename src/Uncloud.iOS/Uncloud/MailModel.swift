@@ -119,6 +119,8 @@ final class MailModel {
             list.next = page.next
             list.loaded = true
             list.failure = nil
+            // A page that was on its way belongs to the list this replaced.
+            list.loadingMore = false
             lists[key] = list
             if cursor == nil { cursor = page.cursor }
             return true
@@ -511,6 +513,9 @@ final class MailModel {
                 }
             }
             if !further.isEmpty { now.next = list.next }
+            // Taken after the ids were asked for. A page that finished loading meanwhile has cleared this,
+            // and writing the copy from before that ask would leave the spinner up and never ask again.
+            now.loadingMore = lists[key]?.loadingMore ?? false
             lists[key] = now
         }
         for id in conversations.keys where changed.contains(id) {
