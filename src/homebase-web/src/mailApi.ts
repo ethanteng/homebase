@@ -1,0 +1,219 @@
+import { api } from "./api";
+
+/**
+ * Mail (docs/mail.md, The API): what /api/mail answers, and the few things the Mail page works out
+ * from it. Everything here is read from the person's own copy on the host.
+ */
+
+/** A service Uncloud knows the servers of, for the form that connects an account. */
+export interface MailProvider {
+  id: string;
+  name: string;
+  imap: MailServer | null;
+  smtp: MailServer | null;
+  /** Which password the service wants, and where it's made. */
+  hint: string;
+}
+
+export interface MailServer {
+  host: string;
+  port: number;
+  security: "tls" | "starttls";
+}
+
+/** How far an account's copy has got, and what it's doing now. */
+export interface MailCopy {
+  state: "starting" | "reading" | "downloading" | "current" | "paused" | "failed" | "stopped";
+  messages: number;
+  downloaded: number;
+  bytes: number;
+  /** In Uncloud's own Trash: deleted at the provider, kept here for 30 days. */
+  inTrash: number;
+  problem: string | null;
+  pausedUntil: string | null;
+  checkedAt: string | null;
+}
+
+export interface MailAccount {
+  id: string;
+  address: string;
+  provider: string;
+  providerName: string;
+  imap: MailServer | null;
+  smtp: MailServer | null;
+  addedAt: string;
+  copy: MailCopy;
+}
+
+export interface MailMailbox {
+  /** What to ask for its conversations by: given back as it was given. */
+  id: string;
+  name: string;
+  role: string | null;
+  /** Conversations in it with something unread, where that's worth showing. */
+  unread: number | null;
+}
+
+export interface MailAccountMailboxes {
+  id: string;
+  address: string | null;
+  /** False for a copy kept after its account was disconnected. */
+  connected: boolean;
+  gmail: boolean;
+  mailboxes: MailMailbox[];
+}
+
+export interface MailMailboxes {
+  cursor: number;
+  together: MailMailbox[];
+  accounts: MailAccountMailboxes[];
+}
+
+export interface MailConversationSummary {
+  id: number;
+  account: string;
+  subject: string | null;
+  from: string[];
+  snippet: string | null;
+  messages: number;
+  unread: boolean;
+  flagged: boolean;
+  attachments: boolean;
+  latest: string;
+  labels: string[];
+}
+
+export interface MailConversationPage {
+  cursor: number;
+  conversations: MailConversationSummary[];
+  /** What to give as `before` for the next page, or null at the end. */
+  next: string | null;
+}
+
+export interface MailPerson {
+  name: string | null;
+  address: string;
+}
+
+export interface MailAttachment {
+  part: number;
+  name: string | null;
+  type: string;
+  size: number | null;
+}
+
+export interface MailMessage {
+  id: number;
+  account: string;
+  messageId: string | null;
+  from: MailPerson[];
+  to: MailPerson[];
+  cc: MailPerson[];
+  subject: string | null;
+  date: string;
+  unread: boolean;
+  flagged: boolean;
+  answered: boolean;
+  labels: string[];
+  folders: string[];
+  /** When it went into Uncloud's Trash, if it's there. */
+  deletedAt: string | null;
+  /** Whether the copy has it whole yet: its details come first, the message itself after. */
+  downloaded: boolean;
+  text: string | null;
+  html: boolean;
+  attachments: MailAttachment[];
+  /** How many pictures from the internet it asks for, shown only when asked. */
+  pictures: number;
+}
+
+export interface MailConversation {
+  id: number;
+  account: string;
+  subject: string | null;
+  messages: MailMessage[];
+}
+
+export interface MailChanges {
+  cursor: number;
+  /** Conversations to read again; one that can't be found has gone. */
+  conversations: number[];
+  /** More changed than are listed: read everything shown again. */
+  many: boolean;
+  /** The copy's record of changes started again: read everything again. */
+  reset: boolean;
+}
+
+/** A page of a mailbox's conversations, or, given a search, of every conversation that matches it. */
+export function conversations(
+  mailbox: string,
+  query: string,
+  before: string | null,
+  signal?: AbortSignal,
+): Promise<MailConversationPage> {
+  const params = query ? new URLSearchParams({ q: query }) : new URLSearchParams({ mailbox });
+  if (before) params.set("before", before);
+  return api<MailConversationPage>(`/mail/${query ? "search" : "conversations"}?${params}`, { signal });
+}
+
+/** The page a message is shown in, cleaned on the host, with the pictures it asks for or without. */
+export function bodyUrl(message: number, pictures: boolean) {
+  return `/api/mail/messages/${message}/body${pictures ? "?pictures=true" : ""}`;
+}
+
+export function attachmentUrl(message: number, part: number) {
+  return `/api/mail/messages/${message}/attachments/${part}`;
+}
+
+/** Somebody as a message names them: their name where it gives one, or else their address. */
+export function personName(person: MailPerson) {
+  return person.name?.trim() || person.address;
+}
+
+/**
+ * When a message came, as short as is still clear: the time today, the day this year, and the
+ * whole date before that.
+ */
+export function shortDate(value: string, now = new Date()) {
+  const date = new Date(value);
+  if (date.toDateString() === now.toDateString())
+    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (date.getFullYear() === now.getFullYear())
+    return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+export function longDate(value: string) {
+  return new Date(value).toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** How many marks there are to tell accounts apart by: after that they come round again. */
+export const ACCOUNT_MARKS = 6;
+
+/** What an account's copy is doing, in a few words. */
+export function copyState(copy: MailCopy) {
+  const count = (value: number) => value.toLocaleString();
+  switch (copy.state) {
+    case "starting":
+      return "Starting…";
+    case "reading":
+      return copy.messages > 0 ? `Reading folders: ${count(copy.messages)} messages so far` : "Reading folders…";
+    case "downloading":
+      return `Copying: ${count(copy.downloaded)} of ${count(copy.messages)} messages`;
+    case "current":
+      return `Up to date: ${count(copy.messages)} messages`;
+    case "paused":
+      return copy.problem ?? "Paused for now";
+    case "failed":
+      return copy.problem ?? "Something went wrong. Uncloud will try again.";
+    case "stopped":
+      return "Stopped";
+  }
+}

@@ -666,6 +666,17 @@ export class SignedOutError extends Error {
   }
 }
 
+/// What Uncloud said went wrong, with the status it answered with, for the few places that act on
+/// which it was: something that isn't there any more, say.
+export class ProblemError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ProblemError";
+    this.status = status;
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
@@ -685,7 +696,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       problem?.detail ??
       `Uncloud couldn’t complete this request (${response.status}).`;
     if (response.status === 401) throw new SignedOutError(detail);
-    throw new Error(detail);
+    throw new ProblemError(detail, response.status);
   }
   return response.json() as Promise<T>;
 }
@@ -820,7 +831,7 @@ export async function loadPage(url: string): Promise<PageData> {
   if (!response.ok) {
     const detail = await problem(response);
     if (response.status === 401) throw new SignedOutError(detail);
-    throw new Error(detail);
+    throw new ProblemError(detail, response.status);
   }
   const page = (await response.json()) as Omit<PageData, "etag">;
   return { ...page, etag: response.headers.get("ETag") ?? "" };
@@ -838,7 +849,7 @@ export async function savePage(path: string, content: string, etag: string): Pro
   if (!response.ok) {
     const detail = await problem(response);
     if (response.status === 401) throw new SignedOutError(detail);
-    throw new Error(detail);
+    throw new ProblemError(detail, response.status);
   }
   return response.headers.get("ETag") ?? ((await response.json()) as { etag: string }).etag;
 }

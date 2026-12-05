@@ -9,6 +9,7 @@ import {
   Link2,
   LoaderCircle,
   LogOut,
+  Mail as MailIcon,
   Moon,
   Plus,
   Settings2,
@@ -42,11 +43,12 @@ import SignIn from "./SignIn";
 import PairApproval from "./PairApproval";
 import UsersPanel from "./UsersPanel";
 import Passwords from "./Passwords";
+import Mail from "./Mail";
 import AccountPanel from "./AccountPanel";
 import { useTheme } from "./theme";
 import { versionLabel } from "./version";
 
-type View = "files" | "shares" | "bin" | "backups" | "sync" | "passwords" | "users" | "settings" | "account";
+type View = "files" | "shares" | "bin" | "backups" | "sync" | "passwords" | "mail" | "users" | "settings" | "account";
 type Dialog = "add" | null;
 
 function readPath() {
@@ -232,6 +234,19 @@ export default function App() {
       });
     return () => controller.abort();
   }, [signedIn, isAdmin, view]);
+  // Mail is in the sidebar for whoever has it turned on, which an administrator does under People
+  // (docs/mail.md). Read again on each page, so it appears once somebody's given it.
+  const [mailOn, setMailOn] = useState(false);
+  useEffect(() => {
+    if (!signedIn) return;
+    const controller = new AbortController();
+    api<Session>("/session", { signal: controller.signal })
+      .then((answer) => setMailOn(answer.mail === true))
+      .catch(() => {
+        // An older host, or one that couldn't answer: no Mail, and nothing else changes.
+      });
+    return () => controller.abort();
+  }, [signedIn, view]);
   const onImported = useCallback(() => setRevision((value) => value + 1), []);
   const imports = useImportJob(me != null && library?.rootPath != null, onImported);
   const uploads = useUpload(me != null, onImported);
@@ -619,6 +634,7 @@ export default function App() {
             {navItem("files", <Files size={20} />, "My files")}
             {navItem("shares", <Link2 size={20} />, "Shared links", !hasFolder)}
             {navItem("sync", <Laptop size={20} />, "Computers", !hasFolder)}
+            {(mailOn || view === "mail") && navItem("mail", <MailIcon size={20} />, "Mail", !hasFolder)}
             {(passwords || view === "passwords") && navItem("passwords", <KeyRound size={20} />, "Passwords")}
             {backupsAvailable && navItem("backups", <History size={20} />, "Backups", !hasFolder)}
             {navItem("bin", <Trash2 size={20} />, "Trash", !hasFolder)}
@@ -655,7 +671,7 @@ export default function App() {
           </div>
         </aside>
         <main>
-          <div className="main-content">
+          <div className={`main-content${view === "mail" ? " mail-content" : ""}`}>
             {view === "account" ? (
               <>
                 <div className="page-heading">
@@ -691,6 +707,8 @@ export default function App() {
                   <HostBackup onChanged={() => setRevision((value) => value + 1)} />
                 </div>
               </>
+            ) : hasFolder && view === "mail" ? (
+              <Mail onSignedOut={signedOut} />
             ) : view === "passwords" ? (
               <Passwords me={me} onOpenPeople={me.isAdmin ? () => show("users") : undefined} />
             ) : view === "users" && me.isAdmin ? (
