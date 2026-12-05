@@ -142,6 +142,41 @@ public sealed class MailDraftsTests : IAsyncDisposable
     }
 
     [Fact]
+    public void A_draft_answering_a_message_with_no_Message_ID_finds_it_by_where_its_kept()
+    {
+        const string account = "0123456789abcdef0123456789abcdef";
+        var store = new MailStore(Directory.CreateDirectory(Path.Combine(_temporary, "Person")).FullName);
+        MessageDetails details(uint uid, string? messageId, string subject) => new(uid, messageId, null, null, null, subject,
+            "Ada <ada@elsewhere.test>", "someone@example.test", Monday, Monday, 100, MessageFlags.None, null, null);
+        long first;
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            first = index.Record(account, "INBOX", 1, details(1, null, "No Message-ID"));
+        }
+        var draft = store.SaveDraft(null, new MailDraftWrite(Account: account, Text: "Yes!", InReplyTo: first), Monday);
+        Assert.Null(draft.Answers);
+        Assert.NotNull(draft.Source);
+
+        // Rebuilt, and its old number given to another message.
+        long again;
+        using (var index = store.OpenIndex())
+        {
+            index.Forget(account);
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            Assert.Equal(first, index.Record(account, "INBOX", 1, details(2, "other@elsewhere.test", "Other")));
+            again = index.Record(account, "INBOX", 1, details(1, null, "No Message-ID"));
+        }
+        Assert.Equal(again, store.Draft(draft.Id).InReplyTo);
+        Assert.False(store.Draft(draft.Id).Lost);
+        // Saved with the number it had, which now names the other message: still the one it's for.
+        Assert.Equal(again, store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Text: "Yes, noon.", InReplyTo: first), Monday).InReplyTo);
+
+        using (var index = store.OpenIndex()) index.Forget(account);
+        Assert.True(store.Draft(draft.Id).Lost);
+    }
+
+    [Fact]
     public void A_draft_finds_what_it_answers_again_once_the_index_numbers_it_afresh()
     {
         const string account = "0123456789abcdef0123456789abcdef";
@@ -173,8 +208,43 @@ public sealed class MailDraftsTests : IAsyncDisposable
         Assert.Equal(again, found.InReplyTo);
         Assert.False(found.Lost);
 
-        // Gone altogether: said, not guessed.
+        // Saved again with the number it had, which the rebuild may have given to the other message.
+        var saved = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Text: "Yes, noon.", InReplyTo: first), Monday);
+        Assert.Equal(again, saved.InReplyTo);
+        Assert.Equal("plans@elsewhere.test", saved.Answers);
+        // And when the sheet was told not to trust the number, and leaves it out.
+        var kept = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Kind: "reply", Text: "Yes, noon."), Monday);
+        Assert.Equal(again, kept.InReplyTo);
+        Assert.Equal("plans@elsewhere.test", kept.Answers);
+
+        // Gone altogether: said, not guessed, and a later save still keeps the words and which message it was.
         using (var index = store.OpenIndex()) index.Forget(account);
         Assert.True(store.Draft(draft.Id).Lost);
+        var still = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Kind: "reply", Text: "Still here."), Monday);
+        Assert.Equal("Still here.", still.Text);
+        Assert.Equal("plans@elsewhere.test", still.Answers);
+
+        Assert.True(store.Draft(draft.Id).Lost);
+
+        // A new draft passing on a message that isn't here now keeps its words and the Message-ID, is said to be lost
+        // when it's opened, so it can't go without what it passes on, and is found again once the message is back.
+        var passing = store.SaveDraft(null,
+            new MailDraftWrite(Account: account, Kind: "forward", Text: "See below.", Answers: "plans@elsewhere.test"), Monday);
+        Assert.Null(passing.Forward);
+        var opened = store.Draft(passing.Id);
+        Assert.True(opened.Lost);
+        Assert.Null(opened.Forward);
+        long back;
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            back = index.Record(account, "INBOX", 1, details(1, "plans@elsewhere.test", "Plans"));
+        }
+        var returned = store.Draft(passing.Id);
+        Assert.False(returned.Lost);
+        Assert.Equal(back, returned.Forward);
+        Assert.Null(returned.InReplyTo);
+        // And the reply kept earlier is found again with it.
+        Assert.False(store.Draft(draft.Id).Lost);
     }
 }

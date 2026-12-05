@@ -214,6 +214,14 @@ internal sealed partial class MailIndex
         return command.ExecuteScalar() is long id ? id : null;
     }
 
+    /// <summary>The message kept in this file of this account's copy, or null: what names a message with no Message-ID.</summary>
+    public long? ByFile(string account, string file)
+    {
+        using var command = Command("SELECT id FROM messages WHERE account = $account AND file = $file LIMIT 1",
+            ("$account", account), ("$file", file));
+        return command.ExecuteScalar() is long id ? id : null;
+    }
+
     /// <summary>A message's Message-ID, to find it by in a folder whose server didn't say where it put it.</summary>
     public string? MessageIdOf(long id)
     {

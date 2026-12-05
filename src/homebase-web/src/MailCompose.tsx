@@ -107,6 +107,8 @@ export default function MailCompose({
   const lost = start.kind !== "new" && (start.lost === true || kept?.lost === true);
   const inReplyTo = lost ? undefined : (kept?.inReplyTo ?? (answered && kind !== "forward" ? answered.id : undefined));
   const forward = lost ? undefined : (kept?.forward ?? (answered && kind === "forward" ? answered.id : undefined));
+  // The Message-ID, which still names that message after the copy's index numbers it afresh. The number above may not.
+  const answers = kept?.answers ?? answered?.messageId ?? null;
   const ours = new Set(accounts.map((account) => account.address.toLowerCase()));
 
   const [account, setAccount] = useState(() => {
@@ -162,6 +164,7 @@ export default function MailCompose({
       text: body.text,
       ...(inReplyTo !== undefined && inReplyTo !== null ? { inReplyTo } : {}),
       ...(forward !== undefined && forward !== null ? { forward } : {}),
+      ...(answers ? { answers } : {}),
       attachments: attached.flatMap((each) => (each.upload ? [each.upload.id] : [])),
     };
   }
@@ -236,7 +239,16 @@ export default function MailCompose({
 
   async function close() {
     if (busy) return;
-    for (const each of attached) each.stop?.abort();
+    // Close keeps the draft, so an upload still on its way has to finish: stopping it would keep the words
+    // without the file. A file that failed isn't part of the draft either, until it's taken off or added again.
+    if (attached.some((each) => !each.upload && !each.problem)) {
+      setError("Wait for the attachments to finish uploading.");
+      return;
+    }
+    if (attached.some((each) => each.problem)) {
+      setError("Take off the attachments that didn’t upload, or add them again.");
+      return;
+    }
     if (!draftId.current && !anythingWritten()) {
       finished.current = true;
       onClose();
@@ -255,7 +267,8 @@ export default function MailCompose({
 
   async function discard() {
     if (busy) return;
-    if (anythingWritten() && !window.confirm("Throw this message away? It won’t be kept as a draft.")) return;
+    // A draft already kept is thrown away too, so that asks even when this opening hasn't changed it.
+    if ((draftId.current || anythingWritten()) && !window.confirm("Throw this message away? It won’t be kept as a draft.")) return;
     finished.current = true;
     window.clearTimeout(timer.current);
     for (const each of attached) each.stop?.abort();

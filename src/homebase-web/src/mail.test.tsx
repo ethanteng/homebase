@@ -1634,6 +1634,39 @@ describe("Writing", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/drafts/d1", body: undefined });
   });
+
+  it("names the message a reply answers, so a rebuilt index can find it again", async () => {
+    const sheet = await answer("Reply");
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch tomorrow" } });
+    await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
+    expect(sent.find((request) => request.path === "/mail/drafts")?.body).toEqual(
+      expect.objectContaining({ kind: "reply", inReplyTo: 11, answers: "<11@example.test>" }),
+    );
+  });
+
+  it("doesn’t close while an attachment is still uploading", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/uploads")) return new Promise(() => {});
+      return base(input, init);
+    });
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await act(async () => {
+      fireEvent.change(within(sheet).getByLabelText("Files to attach"), { target: { files: [file] } });
+    });
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+    expect(screen.getByRole("dialog", { name: "New message" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("Wait for the attachments to finish uploading.");
+    expect(sent.filter((request) => request.path.startsWith("/mail/drafts"))).toEqual([]);
+  });
 });
 
 describe("Drafts kept here", () => {
@@ -1682,6 +1715,14 @@ describe("Drafts kept here", () => {
     expect(within(sheet).getByRole("textbox", { name: "Message" })).toHaveTextContent("Friday works.");
     expect(within(sheet).getByRole("button", { name: "Take off map.png" })).toBeInTheDocument();
     expect(within(sheet).getByText("Kept in Drafts")).toBeInTheDocument();
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Discard" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Reply" })).toBeInTheDocument();
+    expect(sent.some((request) => request.method === "DELETE")).toBe(false);
+    asked.mockRestore();
 
     await act(async () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);

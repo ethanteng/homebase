@@ -370,6 +370,8 @@ export interface MailKeptDraft {
   saved: string;
   /** What it answers or passes on can't be found any more. */
   lost: boolean;
+  /** Where that message is kept in the copy, which names it when it has no Message-ID. */
+  source?: string | null;
 }
 
 /** A kept draft as the list shows it. */
@@ -396,5 +398,7 @@ export interface MailDraftWrite {
   text: string;
   inReplyTo?: number;
   forward?: number;
+  /** The Message-ID of the message it answers or passes on, as the copy stores it. */
+  answers?: string;
   attachments: string[];
 }
