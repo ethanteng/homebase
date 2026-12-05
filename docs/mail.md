@@ -827,9 +827,9 @@ notices.
    connecting, the first copy, staying current, deleted mail, the index, conversations, and reading
    through the API (mailboxes, conversations, search, changes), messages shown safely (cleaned
    HTML, attachments, pictures on request), actions written back, and sending. Drafts kept on the
-   host are built with the web app's writing (phase 4); sending as an alias comes with it, and is still
-   to come. Phase 5's switch under **People** is built too, so the apps' Mail is shown only to whoever
-   has it.
+   host are built with the web app's writing (phase 4); sending as an alias comes with it, and is
+   half built: aliases are kept and checked, and sending as one is next. Phase 5's switch under
+   **People** is built too, so the apps' Mail is shown only to whoever has it.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions. Built,
    with drafts kept on the host. Sending as an alias: its aliases are kept and checked; From and
