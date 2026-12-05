@@ -512,9 +512,9 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /providers` | The services Uncloud knows the servers of. Built. |
 | `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Built. |
 | `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, Junk and Trash likewise, then each account's own: its inbox, Sent, Drafts, Archive, All Mail and Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing. Built. |
-| `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. Built. |
+| `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
 | `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
-| `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches. Built. |
+| `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches, `ids=` included. Built. |
 | `GET /changes?since=&wait=` | The conversations changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. `wait` (up to 30 seconds) holds the answer until something changes. Built. |
 | `GET /messages/{id}/body?pictures=` | The page to show a message in, cleaned, with its own policy, for the web app's frame. Built. |
 | `GET /messages/{id}/attachments/{part}` | One of its parts by its number among them all: an attachment (`/conversations/{id}` gives each one's), or a picture it was sent with. Built. |
@@ -546,7 +546,8 @@ list. Each account's folders and labels below. A long list is drawn as it scroll
 MIT): 94,000 messages can't all be on the page. Search at the top. A colour or mark for each account,
 so it's clear where a message came and which address a reply will go from.
 
-What's built (`Mail.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.ts`):
+What's built (`Mail.tsx`, `MailRows.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.ts`, loaded
+only when Mail is opened):
 
 - **Mail in the sidebar** for whoever has it turned on (`mail` in `/api/session`, read again on each
   page, so it appears once an administrator turns it on under People).
@@ -558,9 +559,13 @@ What's built (`Mail.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.t
 - **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, Junk and Trash, then
   each account's own; with one account, only what's its own is under it. A copy kept after its
   account was disconnected is there too. A narrower window has them in a menu above the list.
-- **The list**, newest first, 50 at a time with **Show more**: who, the subject, a few words, the
-  date, unread, flagged and attachments, Gmail's labels, and the account's colour when there's more
-  than one account.
+- **The list**, newest first: who, the subject, a few words, the date, unread, flagged and
+  attachments, Gmail's labels, and the account's colour when there's more than one account. It's
+  drawn as it scrolls (TanStack Virtual, `useWindowVirtualizer`): only the rows in sight and a few
+  either side are on the page, however many there are, and the next 50 are asked for as the last
+  ten loaded come near. A page that doesn't come is asked for again only on **Try again**. The page
+  scrolls as it does elsewhere in Uncloud; the mailboxes and the open conversation stay in sight
+  beside it.
 - **A conversation** beside the list, its messages oldest first; the newest and any unread open,
   the rest folded to a line. Each is shown in a frame of its own from `/messages/{id}/body`
   (sandboxed again by the frame itself, sized to what it shows), with its attachments to download.
@@ -570,11 +575,17 @@ What's built (`Mail.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.t
 - **Search** across every mailbox, at the top.
 - **Staying current**: one `/changes?wait=25` request waits at a time; when it answers, the
   mailboxes, the accounts, the top of the list and the open conversation are read again, at most
-  every two seconds while a copy is filling.
-- **One column at a time on a phone**: the list, or the conversation with a way back.
+  every two seconds while a copy is filling. The conversations that changed are asked about by id
+  too, so what's loaded further down is caught up: gone from the mailbox, read or labelled, or
+  come into it within what's loaded. When more changed than are named, what's shown is read again
+  from the top, for as far as it was, as **Refresh** does. Mail arriving above what's being read
+  moves the window down with it, so what's being read stays put (the rows are placed by the page, so
+  the browser can't). When the list is started afresh (the copy's index was rebuilt, or an account
+  connected or disconnected), it goes back to the top.
+- **One column at a time on a phone**: the list, or the conversation with a way back to where the
+  list was.
 
-Not yet: the list drawn as it scrolls (TanStack Virtual), and writing, replying and the actions
-(phase 4).
+Not yet: writing, replying and the actions (phase 4).
 
 ## The iPhone app
 
@@ -598,7 +609,7 @@ third-party packages ([`ios.md`](ios.md)):
 | HtmlSanitizer, and AngleSharp under it | MIT | In the server |
 | SQLite, with FTS5 | Public domain | Already shipped |
 | ProseMirror | MIT | Already in the web app |
-| TanStack Virtual | MIT | In the web app |
+| TanStack Virtual (`@tanstack/react-virtual` 3.14.32, `@tanstack/virtual-core` 3.19.17) | MIT | In the web app |
 | Proton Mail Bridge | GPL-3.0 | Run beside Uncloud, unmodified, as Vaultwarden is: carried with the app, with its source named and its licence in `THIRD_PARTY_*`. This wants the same lawyer's read as Vaultwarden. |
 
 Everything new goes into `THIRD_PARTY_NUGET_INVENTORY.json`, `THIRD_PARTY_INVENTORY.json` and the
@@ -633,8 +644,7 @@ notices.
    HTML, attachments, pictures on request), actions written back, and sending. Drafts kept on the
    host, and sending as an alias, come with the web app's writing (phase 4). Phase 5's switch under
    **People** is built too, so the apps' Mail is shown only to whoever has it.
-3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built, but for
-   the list drawn as it scrolls.
+3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).

@@ -202,9 +202,10 @@ internal sealed partial class MailIndex
     /// A page of the conversations with a message in the mailbox (or, with no mailbox, anywhere but Trash) and, with
     /// <paramref name="match"/>, matching it: newest first by their newest such message, starting after
     /// <paramref name="before"/>. Trash holds the messages in Uncloud's Trash; every other mailbox, those that aren't.
+    /// With <paramref name="only"/>, of those conversations alone.
     /// </summary>
     public IReadOnlyList<(long Conversation, long Latest)> Page(MailboxKey? mailbox, string? match, (long Latest, long Conversation)? before,
-        int limit)
+        int limit, IReadOnlyCollection<long>? only = null)
     {
         var parameters = new List<(string, object?)> { ("$limit", limit) };
         var where = new List<string>
@@ -212,6 +213,12 @@ internal sealed partial class MailIndex
             "m.conversation IS NOT NULL",
             mailbox?.IsTrash == true ? "m.deleted_at IS NOT NULL" : "m.deleted_at IS NULL",
         };
+        if (only is not null)
+        {
+            var names = only.Select((id, number) => $"$only{number}").ToList();
+            where.Add(names.Count == 0 ? "0" : $"m.conversation IN ({string.Join(", ", names)})");
+            parameters.AddRange(only.Select((id, number) => ($"$only{number}", (object?)id)));
+        }
         if (mailbox is not null)
         {
             var (source, sourceParameters) = Source(mailbox);
@@ -568,16 +575,29 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
     /// matching it. Without a mailbox, the search is of everything but Trash.
     /// </summary>
     /// <param name="before">The <see cref="MailConversationPage.Next"/> of the page before, or null for the first.</param>
-    public MailConversationPage Conversations(string? mailbox, string? query, string? before, int limit)
+    /// <param name="only">
+    /// Conversations to ask about alone, at most <see cref="LongestPage"/>: those of them still in the mailbox (and
+    /// matching), as they are now, all on one page. How the apps catch up on conversations shown further down a list
+    /// than the page they read again.
+    /// </param>
+    public MailConversationPage Conversations(string? mailbox, string? query, string? before, int limit,
+        IReadOnlyCollection<long>? only = null)
     {
         var key = mailbox is null ? null : MailboxKey.Parse(mailbox);
         var match = query is null ? null : Match(query);
+        if (only is not null)
+        {
+            if (only.Count > LongestPage)
+                throw new LibraryException($"Ask about at most {LongestPage} conversations at once.", "invalid");
+            before = null;
+            limit = Math.Max(only.Count, 1);
+        }
         limit = Math.Clamp(limit, 1, LongestPage);
         using var index = store.OpenIndex();
         // Read before the page, so anything that changes while it's read is told of by /changes afterwards.
         var cursor = index.Cursor();
         if (query is not null && match is null) return new MailConversationPage(cursor, [], null);
-        var page = index.Page(key, match, After(before), limit + 1);
+        var page = index.Page(key, match, After(before), limit + 1, only);
         var shown = page.Take(limit).ToList();
         var next = page.Count > limit ? $"{shown[^1].Latest}.{shown[^1].Conversation}" : null;
         return new MailConversationPage(cursor, index.Summaries(shown, key?.IsTrash == true), next);

@@ -2,14 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   Archive,
+  ArrowLeft,
   AtSign,
   FileText,
-  Flag,
   Folder,
   Inbox,
   LoaderCircle,
   Mail as MailIcon,
-  Paperclip,
   RefreshCw,
   Search,
   Send,
@@ -20,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { ACCOUNT_MARKS, conversations, shortDate } from "./mailApi";
+import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong } from "./mailApi";
 import type {
   MailAccount,
   MailChanges,
@@ -31,6 +30,7 @@ import type {
 } from "./mailApi";
 import { ConnectForm, MailAccountsSheet } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
+import MailRows from "./MailRows";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -68,7 +68,15 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const [query, setQuery] = useState("");
   const [typed, setTyped] = useState("");
   const [list, setList] = useState<List | null>(null);
+  // The list as it is now, for a refresh that has to ask about what's already shown.
+  const listRef = useRef<List | null>(null);
+  listRef.current = list;
+  // A refresh asked for earlier can answer after a later one. The later one stands.
+  const refreshEpoch = useRef(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  // A page that didn't come is asked for again only when somebody says to, not over and over.
+  const [moreFailed, setMoreFailed] = useState(false);
+  const loading = useRef(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const [conversation, setConversation] = useState<MailConversation | null>(null);
   const [error, setError] = useState("");
@@ -110,6 +118,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   useEffect(() => {
     const controller = new AbortController();
     setList(null);
+    setMoreFailed(false);
     conversations(mailbox, query, null, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
@@ -128,37 +137,88 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
    * a message arrived.
    */
   const refreshList = useCallback(
-    async (everything: boolean) => {
+    async (everything: boolean, changed: readonly number[] = []) => {
+      const epoch = ++refreshEpoch.current;
       const asked = where.current;
-      const page = await conversations(asked.mailbox, asked.query, null);
+      // What changed is asked about on its own, so what's shown further down is caught up too: gone
+      // from the mailbox, read, labelled, or come into it within what's loaded.
+      const [page, among] = await Promise.all([
+        conversations(asked.mailbox, asked.query, null),
+        everything || changed.length === 0 ? [] : conversationsAmong(asked.mailbox, asked.query, [...changed]),
+      ]);
+      if (epoch !== refreshEpoch.current) return;
       if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
+      // Read again from the start, the list is only its first page now: somebody further down it
+      // would be left looking at nothing, so they go back to the top.
+      if (everything && (listRef.current?.items.length ?? 0) > page.conversations.length) window.scrollTo({ top: 0 });
       setList((current) => {
         const last = page.conversations.at(-1);
         if (!current || everything || !last || page.next === null)
           return { items: page.conversations, next: page.next };
         const first = new Set(page.conversations.map((item) => item.id));
-        // In the host's own order, newest first and then by id, so a tie that runs across pages stays.
-        const after = Date.parse(last.latest);
-        const later = (item: MailConversationSummary) => {
-          const latest = Date.parse(item.latest);
-          return latest < after || (latest === after && item.id < last.id);
-        };
-        const rest = current.items.filter((item) => !first.has(item.id) && later(item));
+        const asked = new Set(changed);
+        const shownLast = current.items.at(-1);
+        // One that came into the mailbox further down than what's loaded comes with its page.
+        const within = (item: MailConversationSummary) =>
+          current.next === null || !shownLast || !comesBefore(shownLast, item);
+        const rest = [
+          ...current.items.filter((item) => !asked.has(item.id)),
+          ...among.filter(within),
+        ]
+          // In the host's own order, newest first and then by id, so a tie that runs across pages stays.
+          .filter((item) => !first.has(item.id) && comesBefore(last, item))
+          .sort((one, other) => (comesBefore(one, other) ? -1 : 1));
         return { items: [...page.conversations, ...rest], next: rest.length > 0 ? current.next : page.next };
       });
     },
     [],
   );
 
-  async function showMore() {
-    if (!list?.next) return;
+  /**
+   * What's shown, read again from the top and for as far as it went. More changed than were named, so
+   * there isn't a list of them to ask about: reading the first page alone would drop the rest.
+   */
+  const reloadShown = useCallback(async () => {
+    const epoch = ++refreshEpoch.current;
     const asked = where.current;
+    const wanted = listRef.current?.items.length ?? 0;
+    const items: MailConversationSummary[] = [];
+    let before: string | null = null;
+    let next: string | null = null;
+    do {
+      const page = await conversations(asked.mailbox, asked.query, before);
+      if (epoch !== refreshEpoch.current) return;
+      if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
+      const seen = new Set(items.map((item) => item.id));
+      const added = page.conversations.filter((item) => !seen.has(item.id));
+      // Nothing new, so this page doesn't move the list on. Asking again wouldn't either.
+      if (added.length === 0) {
+        next = null;
+        break;
+      }
+      items.push(...added);
+      next = page.next;
+      before = page.next;
+    } while (before && items.length < wanted);
+    if (epoch !== refreshEpoch.current) return;
+    if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
+    setMoreFailed(false);
+    setList({ items, next });
+  }, []);
+
+  const showMore = useCallback(async () => {
+    if (!list?.next || loading.current) return;
+    const asked = where.current;
+    const before = list.next;
+    loading.current = true;
     setLoadingMore(true);
+    setMoreFailed(false);
     try {
-      const page = await conversations(asked.mailbox, asked.query, list.next);
+      const page = await conversations(asked.mailbox, asked.query, before);
       if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
       setList((current) => {
-        if (!current) return current;
+        // The list was read again from somewhere else: this page isn't the one after it any more.
+        if (!current || current.next !== before) return current;
         const shown = new Set(current.items.map((item) => item.id));
         return {
           items: [...current.items, ...page.conversations.filter((item) => !shown.has(item.id))],
@@ -166,11 +226,13 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
         };
       });
     } catch (failure) {
+      setMoreFailed(true);
       fail(failure);
     } finally {
+      loading.current = false;
       setLoadingMore(false);
     }
-  }
+  }, [list, fail]);
 
   const connected = useMemo(
     () => new Set(boxes?.accounts.filter((account) => account.connected).map((account) => account.id) ?? []),
@@ -239,11 +301,15 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   // What to do with changes, as things stand when they arrive.
   const onChanges = useRef<(changes: MailChanges) => void>(() => {});
   onChanges.current = (changes) => {
-    const everything = changes.many || changes.reset;
     void loadBoxes().catch(() => {});
     void loadAccounts().catch(() => {});
-    void refreshList(everything).catch(() => {});
-    if (openId !== null && (everything || changes.conversations.includes(openId))) void readConversation(openId);
+    // A rebuilt index numbers conversations afresh, so what's loaded means nothing and the first page
+    // replaces it. More changed than are named: read again what's shown, as far as it went.
+    if (changes.reset) void refreshList(true).catch(() => {});
+    else if (changes.many) void reloadShown().catch(() => {});
+    else void refreshList(false, changes.conversations).catch(() => {});
+    if (openId !== null && (changes.reset || changes.many || changes.conversations.includes(openId)))
+      void readConversation(openId);
   };
 
   // One request waiting at a time, answered when anything in the copy changes.
@@ -292,22 +358,62 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     return map;
   }, [accounts, boxes]);
 
+  // A return to the list that hasn't scrolled yet, so a newer move can cancel it.
+  const scrollJob = useRef(0);
+
   function choose(id: string) {
+    scrollJob.current += 1;
     setMailbox(id);
     setQuery("");
     setTyped("");
     setOpenId(null);
+    window.scrollTo({ top: 0 });
   }
 
   function search(event: FormEvent) {
     event.preventDefault();
+    scrollJob.current += 1;
     setQuery(typed.trim());
     setOpenId(null);
+    window.scrollTo({ top: 0 });
+  }
+
+  // On a phone the conversation takes the list's place, so it opens at the top, and going back
+  // returns to where the list was.
+  const listScroll = useRef(0);
+  const oneColumn = () => window.matchMedia?.("(max-width: 820px)").matches === true;
+
+  function openConversation(id: number) {
+    setOpenId(id);
+    if (oneColumn()) {
+      listScroll.current = window.scrollY;
+      scrollJob.current += 1;
+      window.scrollTo({ top: 0 });
+    }
+  }
+
+  function back() {
+    setOpenId(null);
+    if (!oneColumn()) return;
+    const top = listScroll.current;
+    const job = ++scrollJob.current;
+    // The list was hidden, so the rows on screen were measured as nothing and the page is too short
+    // to scroll back. They're measured again once it's shown; wait for that, but not forever.
+    const go = (tries: number) => {
+      window.requestAnimationFrame(() => {
+        if (scrollJob.current !== job) return;
+        const room = document.documentElement.scrollHeight - window.innerHeight;
+        if (room < top && tries > 0) go(tries - 1);
+        else window.scrollTo({ top });
+      });
+    };
+    go(4);
   }
 
   function refresh() {
     setError("");
-    void Promise.all([loadAccounts(), loadBoxes(), refreshList(true)]).catch(fail);
+    // What's shown, read again for as far as it went, so somebody further down stays where they are.
+    void Promise.all([loadAccounts(), loadBoxes(), reloadShown()]).catch(fail);
     if (openId !== null) void readConversation(openId);
   }
 
@@ -489,53 +595,38 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
                   : "Nothing here."}
             </p>
           ) : (
-            <ul className="mail-rows">
-              {list.items.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className={`mail-row${item.unread ? " unread" : ""}${item.id === openId ? " active" : ""}`}
-                    aria-current={item.id === openId ? "true" : undefined}
-                    onClick={() => setOpenId(item.id)}
-                  >
-                    <span className="mail-row-top">
-                      {showMarks && (
-                        <span className={`account-mark m${marks.get(item.account) ?? 0}`} aria-hidden="true" />
-                      )}
-                      <span className="mail-row-from">{item.from.join(", ") || "Unknown sender"}</span>
-                      {item.messages > 1 && <span className="mail-row-count">{item.messages}</span>}
-                      <time dateTime={item.latest}>{shortDate(item.latest)}</time>
-                    </span>
-                    <span className="mail-row-subject">
-                      {item.flagged && <Flag size={14} aria-label="Flagged" />}
-                      {item.attachments && <Paperclip size={14} aria-label="Has attachments" />}
-                      <span>{item.subject || "(no subject)"}</span>
-                    </span>
-                    {item.snippet && <span className="mail-row-snippet">{item.snippet}</span>}
-                    {item.labels.length > 0 && (
-                      <span className="mail-row-labels">
-                        {item.labels.map((label) => (
-                          <span key={label} className="mail-chip">
-                            {label}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <MailRows
+              items={list.items}
+              more={list.next !== null && !loadingMore && !moreFailed}
+              complete={list.next === null}
+              onMore={showMore}
+              openId={openId}
+              onOpen={openConversation}
+              marks={showMarks ? marks : null}
+            />
           )}
-          {list?.next && (
+          {loadingMore && (
+            <div className="mail-more" role="status">
+              <LoaderCircle className="spin" size={16} />
+              Loading more…
+            </div>
+          )}
+          {list?.next && moreFailed && (
             <div className="mail-more">
-              <button className="button secondary" onClick={() => void showMore()} disabled={loadingMore}>
-                {loadingMore && <LoaderCircle className="spin" size={16} />}
-                Show more
+              <button className="button secondary" onClick={() => void showMore()}>
+                Try again
               </button>
             </div>
           )}
         </section>
         <section className="mail-reader" aria-label="Conversation">
+          {/* On a phone the conversation takes the list's place: the way back is there whatever becomes of it. */}
+          {openId !== null && (
+            <button type="button" className="button secondary mail-back" onClick={back}>
+              <ArrowLeft size={16} />
+              Back
+            </button>
+          )}
           {openId === null ? (
             <p className="mail-empty muted">Choose a conversation to read it.</p>
           ) : conversation === null || conversation.id !== openId ? (
@@ -544,7 +635,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               Loading…
             </div>
           ) : (
-            <MailConversationView key={conversation.id} conversation={conversation} onBack={() => setOpenId(null)} />
+            <MailConversationView key={conversation.id} conversation={conversation} />
           )}
         </section>
       </div>

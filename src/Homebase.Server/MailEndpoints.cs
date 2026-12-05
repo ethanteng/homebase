@@ -54,17 +54,19 @@ internal static class MailEndpoints
             Results.Ok(engine.ReaderFor(user.Id).Mailboxes(accounts.For(user.Id))));
 
         // A page of a mailbox's conversations, newest first. q narrows it to those that match.
-        app.MapGet("/api/mail/conversations", (string? mailbox, string? q, string? before, int? limit, CurrentUser user,
+        // ids= asks about those conversations alone, for a list catching up on what it shows further down.
+        app.MapGet("/api/mail/conversations", (string? mailbox, string? q, string? before, int? limit, string? ids, CurrentUser user,
             MailEngine engine) =>
-            Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox ?? MailRoles.Inbox, Query(q), before, limit ?? 50)));
+            Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox ?? MailRoles.Inbox, Query(q), before, limit ?? 50, Ids(ids))));
 
         app.MapGet("/api/mail/conversations/{id:long}", async (long id, CurrentUser user, MailEngine engine,
             CancellationToken cancellationToken) =>
             Results.Ok(await engine.ReaderFor(user.Id).ConversationAsync(id, cancellationToken)));
 
         // Across all the person's accounts, or within one mailbox.
-        app.MapGet("/api/mail/search", (string? q, string? mailbox, string? before, int? limit, CurrentUser user, MailEngine engine) =>
-            Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox, Query(q) ?? "", before, limit ?? 50)));
+        app.MapGet("/api/mail/search", (string? q, string? mailbox, string? before, int? limit, string? ids, CurrentUser user,
+            MailEngine engine) =>
+            Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox, Query(q) ?? "", before, limit ?? 50, Ids(ids))));
 
         // A message to show, for the web app's frame: its HTML cleaned, or its text. With pictures=true, the pictures it
         // asks for from the internet are shown, as the host's own copies. The page gets a policy of its own in place of
@@ -161,6 +163,18 @@ internal static class MailEndpoints
     }
 
     private static string? Query(string? q) => string.IsNullOrWhiteSpace(q) ? null : q.Trim();
+
+    /// <summary>Conversations named by their ids, comma between, or null when none are named.</summary>
+    private static IReadOnlyCollection<long>? Ids(string? ids)
+    {
+        if (ids is null) return null;
+        var parsed = new HashSet<long>();
+        foreach (var part in ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (long.TryParse(part, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
+                parsed.Add(id);
+            else throw new LibraryException("Conversations are named by their numbers, a comma between.", "invalid");
+        return parsed;
+    }
 
     private static TimeSpan Shortest(TimeSpan one, TimeSpan other) => one < other ? one : other;
 

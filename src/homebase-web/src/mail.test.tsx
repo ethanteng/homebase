@@ -352,36 +352,210 @@ describe("Mail", () => {
     expect(within(reader).queryByRole("heading", { name: "Lunch" })).not.toBeInTheDocument();
   });
 
-  it("keeps what was shown further down when the top is read again, ties at the edge included", async () => {
+  it("asks for the next page as the end comes near, and keeps it when the top is read again, ties included", async () => {
     const base = globalThis.fetch;
     const same = "2026-12-03T09:00:00+00:00";
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input).replace(/^.*\/api/, "");
-      // The host's order: newest first, then by id. The second page starts with the same time the first ends with.
       if (path.startsWith("/mail/conversations?")) asked.push(path);
+      // The host's order: newest first, then by id. The second page starts with the same time the first ends with.
       if (path === "/mail/conversations?mailbox=inbox")
         return Promise.resolve(
           json({ cursor: 5, conversations: [summary(5, "Five", { latest: same }), summary(4, "Four", { latest: same })], next: "p2" }),
         );
       if (path === "/mail/conversations?mailbox=inbox&before=p2")
         return Promise.resolve(json({ cursor: 5, conversations: [summary(3, "Three", { latest: same })], next: "p3" }));
+      if (path === "/mail/conversations?mailbox=inbox&before=p3")
+        return Promise.resolve(json({ cursor: 5, conversations: [], next: null }));
       return base(input, init);
     });
     await show();
     const list = screen.getByRole("region", { name: "Conversations" });
-    await within(list).findByText("Five");
-    await act(async () => {
-      within(list).getByRole("button", { name: "Show more" }).click();
-    });
+    // Nobody has to ask: the end of what's loaded is in sight.
     expect(await within(list).findByText("Three")).toBeInTheDocument();
+    await waitFor(() => expect(asked).toContain("/mail/conversations?mailbox=inbox&before=p3"));
 
     await waitFor(() => expect(answerChanges).not.toBeNull());
     await act(async () => {
       answerChanges!({ cursor: 9, conversations: [5], many: false, reset: false });
     });
     await waitFor(() => expect(asked.filter((path) => path === "/mail/conversations?mailbox=inbox")).toHaveLength(2));
+    // The second page is still there after the first is read again, so it isn't asked for twice.
     expect(within(list).getByText("Three")).toBeInTheDocument();
-    expect(within(list).getByRole("button", { name: "Show more" })).toBeInTheDocument();
+    expect(asked.filter((path) => path.endsWith("before=p2"))).toHaveLength(1);
+  });
+
+  it("catches up on what changed further down than the first page", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?")) asked.push(path);
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(
+          json({ cursor: 5, conversations: [summary(5, "Five", { latest: "2026-12-05T09:00:00+00:00" })], next: "p2" }),
+        );
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(
+          json({
+            cursor: 5,
+            conversations: [
+              summary(3, "Three", { unread: true, latest: "2026-12-03T09:00:00+00:00" }),
+              summary(2, "Two", { latest: "2026-12-02T09:00:00+00:00" }),
+            ],
+            next: null,
+          }),
+        );
+      // Of what changed: Three is read now, Two was archived elsewhere, and Four came into the inbox.
+      if (path.startsWith("/mail/conversations?mailbox=inbox&ids="))
+        return Promise.resolve(
+          json({
+            cursor: 9,
+            conversations: [
+              summary(4, "Four", { latest: "2026-12-04T09:00:00+00:00" }),
+              summary(3, "Three", { unread: false, latest: "2026-12-03T09:00:00+00:00" }),
+            ],
+            next: null,
+          }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    expect(await within(list).findByText("Two")).toBeInTheDocument();
+    expect(within(list).getByText("Three").closest("button")).toHaveClass("unread");
+
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [4, 3, 2], many: false, reset: false });
+    });
+    await waitFor(() => expect(within(list).queryByText("Two")).not.toBeInTheDocument());
+    expect(asked).toContain("/mail/conversations?mailbox=inbox&ids=4%2C3%2C2");
+    expect(within(list).getByText("Three").closest("button")).not.toHaveClass("unread");
+    const order = within(list).getAllByRole("button").map((row) => row.querySelector(".mail-row-subject")?.textContent);
+    expect(order).toEqual(["Five", "Four", "Three"]);
+  });
+
+  it("has a way back from a conversation that didn't open", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/2")
+        return Promise.resolve(json({ detail: "Uncloud couldn’t read that conversation just now." }, 500));
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Tickets")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uncloud couldn’t read that conversation just now.");
+    await act(async () => {
+      within(reader).getByRole("button", { name: "Back" }).click();
+    });
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+  });
+
+  it("keeps somebody's place in the list when Refresh reads it again, and goes to the top when it's started afresh", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(5, "Five")], next: "p2" }));
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(3, "Three")], next: null }));
+      return base(input, init);
+    });
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    expect(await within(list).findByText("Three")).toBeInTheDocument();
+    scrolled.mockClear();
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    expect(within(list).getByText("Three")).toBeInTheDocument();
+    expect(scrolled).not.toHaveBeenCalled();
+
+    // The copy's record started again: what's shown means nothing now, and the list is its first page.
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 0 }));
+  });
+
+  it("keeps what's being read in place when mail comes in above it", async () => {
+    inbox = Array.from({ length: 30 }, (_, at) =>
+      summary(30 - at, `Number ${30 - at}`, { latest: new Date(Date.UTC(2026, 10, 30 - at)).toISOString() }),
+    );
+    // A window scrolled down the list, and rows a hundred pixels tall: what a browser would lay out.
+    const scrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 1500 });
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.matches("ul.mail-rows")) return new DOMRect(0, 200 - window.scrollY, 400, 3000);
+      return rect.call(this);
+    };
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.matches("ul.mail-rows > li") ? 100 : 0;
+      },
+    });
+    const moved = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    try {
+      await show();
+      const list = screen.getByRole("region", { name: "Conversations" });
+      await within(list).findByText("Number 20");
+      await waitFor(() => expect(answerChanges).not.toBeNull());
+      inbox = [summary(31, "Just arrived", { latest: "2026-12-04T09:00:00.000Z" }), ...inbox];
+      await act(async () => {
+        answerChanges!({ cursor: 9, conversations: [31], many: false, reset: false });
+      });
+      // The new row, as tall as a row is thought to be until it's drawn, is above what's being read.
+      await waitFor(() => expect(moved).toHaveBeenCalledWith(0, 96));
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", height);
+      if (scrollY) Object.defineProperty(window, "scrollY", scrollY);
+      else delete (window as { scrollY?: number }).scrollY;
+    }
+  });
+
+  it("asks again for a page that didn't come only when told to", async () => {
+    const base = globalThis.fetch;
+    let broken = true;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?")) asked.push(path);
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(5, "Five")], next: "p2" }));
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(
+          broken
+            ? json({ detail: "Uncloud couldn’t read your mail just now." }, 500)
+            : json({ cursor: 5, conversations: [summary(4, "Four")], next: null }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    const again = await within(list).findByRole("button", { name: "Try again" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Uncloud couldn’t read your mail just now.");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(asked.filter((path) => path.endsWith("before=p2"))).toHaveLength(1);
+
+    broken = false;
+    await act(async () => {
+      again.click();
+    });
+    expect(await within(list).findByText("Four")).toBeInTheDocument();
   });
 
   it("disconnects an account and keeps its copy unless told to delete it", async () => {
@@ -409,6 +583,183 @@ describe("Mail", () => {
     });
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=false", body: undefined });
     expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected, and its copy deleted from here.");
+  });
+
+  it("keeps a newer refresh when an older one answers afterwards", async () => {
+    const base = globalThis.fetch;
+    let releaseOlder: (() => void) | null = null;
+    let lists = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations?mailbox=inbox") {
+        lists += 1;
+        // The refresh a change asked for, answered only after Refresh has replaced the list.
+        if (lists === 2)
+          return new Promise<Response>((resolve) => {
+            releaseOlder = () =>
+              resolve(
+                json({
+                  cursor: 8,
+                  conversations: [summary(1, "Lunch", { unread: true }), summary(2, "Tickets")],
+                  next: null,
+                }),
+              );
+          });
+        if (lists >= 3) return Promise.resolve(json({ cursor: 9, conversations: [summary(2, "Tickets")], next: null }));
+      }
+      return base(input, init);
+    });
+    await show();
+    await screen.findByText("Lunch");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 8, conversations: [1], many: false, reset: false });
+    });
+    await waitFor(() => expect(releaseOlder).not.toBeNull());
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    await waitFor(() => expect(screen.queryByText("Lunch")).not.toBeInTheDocument());
+    await act(async () => {
+      releaseOlder!();
+    });
+    expect(screen.queryByText("Lunch")).not.toBeInTheDocument();
+    expect(screen.getByText("Tickets")).toBeInTheDocument();
+  });
+
+  it("doesn't append a page that was asked for before the list was read again", async () => {
+    const base = globalThis.fetch;
+    let releasePage: (() => void) | null = null;
+    let lists = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?")) asked.push(path);
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return new Promise<Response>((resolve) => {
+          releasePage = () => resolve(json({ cursor: 5, conversations: [summary(4, "Old")], next: null }));
+        });
+      if (path === "/mail/conversations?mailbox=inbox") {
+        lists += 1;
+        if (lists === 1)
+          return Promise.resolve(json({ cursor: 5, conversations: [summary(5, "Five")], next: "p2" }));
+        return Promise.resolve(json({ cursor: 9, conversations: [summary(9, "Six")], next: null }));
+      }
+      return base(input, init);
+    });
+    await show();
+    await screen.findByText("Five");
+    await waitFor(() => expect(releasePage).not.toBeNull());
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    expect(await screen.findByText("Six")).toBeInTheDocument();
+    await act(async () => {
+      releasePage!();
+    });
+    expect(screen.queryByText("Old")).not.toBeInTheDocument();
+    expect(screen.queryByText("Five")).not.toBeInTheDocument();
+  });
+
+  it("reads again what's already shown when more changed than are named", async () => {
+    const base = globalThis.fetch;
+    let caughtUp = false;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(
+          json({ cursor: 5, conversations: [summary(5, "Five", { latest: "2026-12-05T09:00:00+00:00" })], next: "p2" }),
+        );
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(
+          json({
+            cursor: 5,
+            conversations: caughtUp
+              ? [summary(3, "Three", { unread: false, latest: "2026-12-03T09:00:00+00:00" })]
+              : [
+                  summary(3, "Three", { unread: true, latest: "2026-12-03T09:00:00+00:00" }),
+                  summary(2, "Two", { latest: "2026-12-02T09:00:00+00:00" }),
+                ],
+            next: null,
+          }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    expect(await within(list).findByText("Two")).toBeInTheDocument();
+    expect(within(list).getByText("Three").closest("button")).toHaveClass("unread");
+
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    caughtUp = true;
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [], many: true, reset: false });
+    });
+    // As far as was shown, read again in order: Two has gone, and Three is caught up where it was.
+    await waitFor(() => expect(within(list).queryByText("Two")).not.toBeInTheDocument());
+    expect(within(list).getByText("Five")).toBeInTheDocument();
+    expect(within(list).getByText("Three").closest("button")).not.toHaveClass("unread");
+  });
+
+  it("puts a phone back where the list was, once the page is tall enough", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query.includes("max-width: 820px"),
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    );
+    const scrolled: number[] = [];
+    vi.spyOn(window, "scrollTo").mockImplementation(((options?: ScrollToOptions) => {
+      if (options && typeof options.top === "number") scrolled.push(options.top);
+    }) as typeof window.scrollTo);
+    const scrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    const scrollHeight = Object.getOwnPropertyDescriptor(document.documentElement, "scrollHeight");
+    const innerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    Object.defineProperty(window, "scrollY", { configurable: true, get: () => 640 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, get: () => 800 });
+    let height = 100;
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, get: () => height });
+    const frames: FrameRequestCallback[] = [];
+    try {
+      await show();
+      const list = screen.getByRole("region", { name: "Conversations" });
+      await act(async () => {
+        (await within(list).findByText("Lunch")).closest("button")!.click();
+      });
+      expect(scrolled).toContain(0);
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+        frames.push(callback);
+        return frames.length;
+      });
+      scrolled.length = 0;
+      const reader = screen.getByRole("region", { name: "Conversation" });
+      await act(async () => {
+        within(reader).getByRole("button", { name: "Back" }).click();
+      });
+      // Still too short to be where the list was: scrolling waits for the rows to be measured.
+      expect(scrolled).not.toContain(640);
+      await act(async () => {
+        frames.shift()?.(0);
+      });
+      expect(scrolled).not.toContain(640);
+      height = 4000;
+      await act(async () => {
+        frames.shift()?.(0);
+      });
+      expect(scrolled).toContain(640);
+    } finally {
+      if (scrollY) Object.defineProperty(window, "scrollY", scrollY);
+      else delete (window as { scrollY?: number }).scrollY;
+      if (scrollHeight) Object.defineProperty(document.documentElement, "scrollHeight", scrollHeight);
+      if (innerHeight) Object.defineProperty(window, "innerHeight", innerHeight);
+    }
   });
 
   it("shows the latest reading of a conversation, whatever order the readings answer in", async () => {

@@ -356,6 +356,28 @@
   },
   {
     "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/@tanstack/react-virtual",
+    "version": "3.14.32",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
+    "path": "node_modules/@tanstack/virtual-core",
+    "version": "3.19.17",
+    "license": "MIT",
+    "development": false,
+    "optional": false,
+    "notice_files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "manifest": "src/homebase-web/package-lock.json",
     "path": "node_modules/@testing-library/dom",
     "version": "10.4.2",
     "license": "MIT",

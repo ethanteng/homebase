@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Files,
@@ -43,10 +43,12 @@ import SignIn from "./SignIn";
 import PairApproval from "./PairApproval";
 import UsersPanel from "./UsersPanel";
 import Passwords from "./Passwords";
-import Mail from "./Mail";
 import AccountPanel from "./AccountPanel";
 import { useTheme } from "./theme";
 import { versionLabel } from "./version";
+
+// Mail and what it draws its list with are loaded when it's opened: most people never do.
+const Mail = lazy(() => import("./Mail"));
 
 type View = "files" | "shares" | "bin" | "backups" | "sync" | "passwords" | "mail" | "users" | "settings" | "account";
 type Dialog = "add" | null;
@@ -708,7 +710,16 @@ export default function App() {
                 </div>
               </>
             ) : hasFolder && view === "mail" ? (
-              <Mail onSignedOut={signedOut} />
+              <Suspense
+                fallback={
+                  <div className="file-loading" role="status">
+                    <LoaderCircle className="spin" size={24} />
+                    Opening Mail…
+                  </div>
+                }
+              >
+                <Mail onSignedOut={signedOut} />
+              </Suspense>
             ) : view === "passwords" ? (
               <Passwords me={me} onOpenPeople={me.isAdmin ? () => show("users") : undefined} />
             ) : view === "users" && me.isAdmin ? (
