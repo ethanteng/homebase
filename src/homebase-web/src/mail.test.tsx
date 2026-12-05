@@ -1620,6 +1620,37 @@ describe("Writing", () => {
     expect(sends()[0]).toEqual(expect.objectContaining({ inReplyTo: 11, draft: "d1" }));
   });
 
+  it("says the message is lost again once a later save can't find it", async () => {
+    const sheet = await answer("Reply");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
+    await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
+    await waitFor(() => expect(within(sheet).queryByText(/read your mail again from the start/)).not.toBeInTheDocument());
+
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      const method = init?.method ?? "GET";
+      if (method !== "GET" && (path === "/mail/drafts" || path.startsWith("/mail/drafts/"))) {
+        sent.push({ method, path, body: readBody(init?.body) });
+        return Promise.resolve(json({ ...KEPT, id: "d1", inReplyTo: null, forward: null, lost: true }));
+      }
+      return base(input, init);
+    });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Monday" } });
+    await waitFor(() => expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument(), { timeout: 3000 });
+
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(sends()).toEqual([]);
+  });
+
   it("attaches files dropped on what's being written", async () => {
     await show();
     await act(async () => {

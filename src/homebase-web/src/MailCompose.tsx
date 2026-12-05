@@ -243,8 +243,10 @@ export default function MailCompose({
         draftId.current = kept.id;
         lastKept.current = body;
         // Lost to the sheet, found by the host: it's named by its number again, and joins its conversation.
+        // Lost again after that: the number from before can't be trusted, or the sheet would keep sending it.
         const again = kind === "forward" ? kept.forward : kind === "new" ? null : kept.inReplyTo;
-        if (lostNow.current && !kept.lost && again !== null && again !== undefined) setFound(again);
+        if (kept.lost) setFound(null);
+        else if (lostNow.current && again !== null && again !== undefined) setFound(again);
         setKeptState("saved");
         onKept?.();
         return true;
