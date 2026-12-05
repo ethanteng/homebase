@@ -83,6 +83,8 @@ final class Compose: Identifiable {
     /// Sent or thrown away: nothing more is kept after that.
     @ObservationIgnored private var finished = false
     @ObservationIgnored private var started: (fields: [String], sender: String, body: String)
+    /// Why the last attempt to keep it failed, in the host's words.
+    @ObservationIgnored private var notKept: String?
 
     init(start: Start, accounts: [MailAccount], mail: MailModel) {
         let kind: MailDraftKind
@@ -252,10 +254,17 @@ final class Compose: Identifiable {
         return await run.value
     }
 
+    /// It has a Message-ID, which is how the host finds the message again after the copy's index is rebuilt.
+    private var namedByMessageID: Bool {
+        if let answers { return !answers.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return false
+    }
+
     private func keep() async -> Bool {
         if finished { return true }
-        // Nothing of the person's own yet, and nothing kept before: no draft for it.
-        if draftID == nil && !anythingWritten() { return true }
+        // Nothing of the person's own yet, and nothing kept before: no draft for it. Kept all the same when the
+        // message it answers was renumbered, so the host can find that message by its Message-ID.
+        if draftID == nil && !anythingWritten() && !(lost && namedByMessageID) { return true }
         let write = snapshot()
         if write == lastKept { return true }
         kept = .saving
@@ -278,6 +287,7 @@ final class Compose: Identifiable {
             return true
         } catch {
             kept = .failed
+            notKept = MailModel.words(error)
             return false
         }
     }
@@ -286,7 +296,7 @@ final class Compose: Identifiable {
     func letGo() {
         finished = true
         timer?.cancel()
-        asking?.cancel()
+        stopSuggesting()
     }
 
     /// Keeps it as a draft, to close: false, saying why, when it couldn't be kept.
@@ -320,7 +330,10 @@ final class Compose: Identifiable {
         } catch UncloudError.refused(status: 404, _) {
             // Already gone is what was wanted.
         } catch is CancellationError {
-            return true
+            // Not thrown away. It's still being written, and what's written is kept.
+            finished = false
+            changed()
+            return false
         } catch {
             finished = false
             failure = MailModel.words(error)
@@ -347,6 +360,15 @@ final class Compose: Identifiable {
         failure = nil
         // A save on its way may find the message this answers again: waited for before deciding it's lost.
         _ = await saving?.value
+        // Nothing in flight, and the number still can't be trusted. Keeping it now asks the host to find the
+        // message by its Message-ID (or, for a draft, by where it's kept). Only once it can't is a reply asked
+        // about, or a forward refused.
+        if lost && (namedByMessageID || draftID != nil) {
+            guard await save() else {
+                failure = notKept ?? "Couldn’t check which message this is for. Try again."
+                return .stayed
+            }
+        }
         if kind == .forward && lost {
             failure = "Uncloud read your mail again from the start while this was open, and can’t find the message being passed on by it now. Copy what you’ve written, close this, and forward the message again."
             return .stayed
@@ -375,6 +397,9 @@ final class Compose: Identifiable {
             await mail.loadDrafts()
             return .sent
         } catch is CancellationError {
+            // Not sent, and not a reason to stop: Send stays usable, and what's written is kept.
+            finished = false
+            changed()
             return .stayed
         } catch {
             // Not sent: it's still being written, and kept as it was.
@@ -388,17 +413,20 @@ final class Compose: Identifiable {
     // MARK: People to offer
 
     /// Offers people for the address being typed in a field, a moment after typing stops.
-    func suggest(for field: Field?) {
+    /// The address people were last offered for.
+    @ObservationIgnored private var askedAbout: String?
+
+    /// Offers people for the address being typed in a field where the caret is (the end, if it isn't known), a
+    /// moment after typing stops.
+    func suggest(for field: Field?, at caret: String.Index? = nil) {
         asking?.cancel()
         guard let field, field == .to || field == .cc || field == .bcc, !finished else {
-            suggestions = []
-            suggestingFor = nil
+            stopSuggesting()
             return
         }
-        let word = MailWriting.typing(value(of: field)).typing
+        let word = MailWriting.typing(value(of: field), at: Self.place(caret, in: value(of: field))).text
         guard !word.isEmpty else {
-            suggestions = []
-            suggestingFor = nil
+            stopSuggesting()
             return
         }
         let already = Set(MailWriting.addresses([to, cc, bcc].joined(separator: ", ")).map(Self.bare))
@@ -406,24 +434,42 @@ final class Compose: Identifiable {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, let self else { return }
             let people = (try? await mail.ask { try await $0.mailPeople(matching: word) }) ?? []
-            guard !Task.isCancelled, MailWriting.typing(value(of: field)).typing == word else { return }
+            guard !Task.isCancelled else { return }
+            askedAbout = word
             suggestions = people.filter { !already.contains($0.address.lowercased()) }
             suggestingFor = suggestions.isEmpty ? nil : field
         }
     }
 
-    /// Puts somebody in place of the address being typed, with a comma after them for the next.
-    func take(_ person: MailPerson, for field: Field) {
-        let taken = MailWriting.taking(person, into: value(of: field))
+    /// Puts somebody in place of the address being typed where the caret is, with a comma after them for the next,
+    /// and gives back where the caret goes. Nothing, when the caret has since moved to another address: the people
+    /// offered were for the one it was in, and taking somebody then would replace the other.
+    func take(_ person: MailPerson, for field: Field, at caret: String.Index? = nil) -> String.Index? {
+        let typed = value(of: field)
+        let place = Self.place(caret, in: typed)
+        defer { stopSuggesting() }
+        guard MailWriting.typing(typed, at: place).text == askedAbout else { return nil }
+        let taken = MailWriting.taking(person, into: typed, at: place)
         switch field {
-        case .to: to = taken
-        case .cc: cc = taken
-        case .bcc: bcc = taken
-        default: return
+        case .to: to = taken.text
+        case .cc: cc = taken.text
+        case .bcc: bcc = taken.text
+        default: return nil
         }
+        return taken.caret
+    }
+
+    private func stopSuggesting() {
         asking?.cancel()
+        askedAbout = nil
         suggestions = []
         suggestingFor = nil
+    }
+
+    /// A caret from the field, as a place in what's typed now; the end, if it isn't one any more.
+    private static func place(_ caret: String.Index?, in text: String) -> String.Index {
+        guard let caret, caret <= text.endIndex, let place = String.Index(caret, within: text) else { return text.endIndex }
+        return place
     }
 
     private func value(of field: Field) -> String {

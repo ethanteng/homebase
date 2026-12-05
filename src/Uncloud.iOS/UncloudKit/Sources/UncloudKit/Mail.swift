@@ -102,8 +102,11 @@ public struct MailPerson: Codable, Sendable, Hashable {
         self.address = address
     }
 
-    /// Their name, or else their address.
-    public var shown: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? address }
+    /// Their name, or else their address: a name of nothing but spaces is no name, as on the web (`personName`).
+    public var shown: String {
+        let trimmed = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? address : trimmed
+    }
 }
 
 /// Something attached to a message, by its number among all the message's parts.

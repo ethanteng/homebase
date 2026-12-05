@@ -10,6 +10,8 @@ struct ComposeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var focus: Compose.Field?
     @State private var selection: TextSelection?
+    /// Where the caret is in To, Cc and Bcc, so people are offered for the address it's in.
+    @State private var carets: [Compose.Field: TextSelection] = [:]
     @State private var closing = false
     @State private var question: Compose.Question?
     @State private var answered: Set<Compose.Question> = []
@@ -107,7 +109,10 @@ struct ComposeView: View {
         .onChange(of: compose.bcc) { written(.bcc) }
         .onChange(of: compose.subject) { compose.changed() }
         .onChange(of: compose.body) { compose.changed() }
-        .onChange(of: focus) { compose.suggest(for: focus) }
+        .onChange(of: focus) { compose.suggest(for: focus, at: focus.flatMap(place)) }
+        .onChange(of: carets) {
+            if let focus, focus != .subject, focus != .body { compose.suggest(for: focus, at: place(focus)) }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { Task { await compose.save() } }
         }
@@ -115,7 +120,17 @@ struct ComposeView: View {
 
     private func written(_ field: Compose.Field) {
         compose.changed()
-        if focus == field { compose.suggest(for: field) }
+        if focus == field { compose.suggest(for: field, at: place(field)) }
+    }
+
+    private func caret(_ field: Compose.Field) -> Binding<TextSelection?> {
+        Binding(get: { carets[field] }, set: { carets[field] = $0 })
+    }
+
+    /// Where the caret is in an address field, if the field has said.
+    private func place(_ field: Compose.Field) -> String.Index? {
+        guard case .selection(let range) = carets[field]?.indices else { return nil }
+        return range.upperBound
     }
 
     // MARK: Rows
@@ -138,7 +153,7 @@ struct ComposeView: View {
     private func addresses(_ label: String, text: Binding<String>, field: Compose.Field) -> some View {
         VStack(spacing: 0) {
             row(label) {
-                TextField("", text: text, axis: .vertical)
+                TextField("", text: text, selection: caret(field), axis: .vertical)
                     .lineLimit(1...4)
                     .focused($focus, equals: field)
                     .keyboardType(.emailAddress)
@@ -150,7 +165,9 @@ struct ComposeView: View {
             if compose.suggestingFor == field && focus == field {
                 ForEach(compose.suggestions, id: \.address) { person in
                     Button {
-                        compose.take(person, for: field)
+                        if let next = compose.take(person, for: field, at: place(field)) {
+                            carets[field] = TextSelection(insertionPoint: next)
+                        }
                     } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(person.shown)
