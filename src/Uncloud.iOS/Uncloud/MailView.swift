@@ -38,9 +38,19 @@ struct MailView: View {
             await mail.stayCurrent()
         }
         .safeAreaInset(edge: .bottom) {
-            if let opening = mail.opening {
-                AttachmentBanner(opening: opening) { mail.cancelOpening() }
+            VStack(spacing: 8) {
+                if let notice = mail.notice {
+                    Notice(words: notice) { mail.notice = nil }
+                }
+                if let opening = mail.opening {
+                    AttachmentBanner(opening: opening) { mail.cancelOpening() }
+                }
             }
+            // Above a conversation's own bar, which the tab's safe area doesn't know about.
+            .padding(.bottom, mail.conversationShown ? 64 : 0)
+        }
+        .sheet(item: $mail.composing) { compose in
+            ComposeView(compose: compose)
         }
         .quickLookPreview($mail.preview)
         .alert("Can’t Do That", isPresented: $mail.showingFailure, presenting: mail.failure) { _ in
@@ -60,10 +70,11 @@ struct MailboxesView: View {
     var body: some View {
         List {
             if let boxes = mail.mailboxes {
-                if !boxes.together.isEmpty {
+                let together = Self.together(boxes, keepsDrafts: !(mail.drafts ?? []).isEmpty)
+                if !together.isEmpty {
                     Section {
-                        ForEach(boxes.together) { box in
-                            MailboxRow(mailbox: box)
+                        ForEach(together) { box in
+                            MailboxRow(mailbox: box, kept: box.id == "drafts" ? mail.drafts?.count : nil)
                         }
                     } header: {
                         if boxes.accounts.count > 1 { Text("All Accounts") }
@@ -101,7 +112,11 @@ struct MailboxesView: View {
         }
         .navigationTitle("Mailboxes")
         .refreshable { await mail.loadMailboxes() }
-        .task { if mail.mailboxes == nil { await mail.loadMailboxes() } }
+        .task {
+            if mail.mailboxes == nil { await mail.loadMailboxes() }
+            // For who a reply goes to and from, ready before anything's written.
+            if mail.accounts == nil { await mail.loadAccounts() }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
@@ -110,11 +125,27 @@ struct MailboxesView: View {
                     Label("Mail Accounts", systemImage: "person.crop.circle")
                 }
             }
+            if !(mail.mailboxes?.accounts ?? []).isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    WriteButton(account: nil)
+                }
+            }
         }
         .overlay { placeholder }
         .sheet(isPresented: $showingAccounts) {
             MailAccountsSheet(account: account)
         }
+    }
+
+    /// Every inbox together, with Starred, Sent and the rest; and Drafts, for drafts kept here, though no
+    /// account has a Drafts folder.
+    static func together(_ boxes: MailMailboxes, keepsDrafts: Bool) -> [MailMailbox] {
+        guard keepsDrafts, !boxes.together.contains(where: { $0.role == "drafts" }) else { return boxes.together }
+        var together = boxes.together
+        let drafts = MailMailbox(id: "drafts", name: "Drafts", role: "drafts", unread: nil)
+        let after = together.firstIndex { $0.role == "sent" }.map { $0 + 1 } ?? together.endIndex
+        together.insert(drafts, at: after)
+        return together
     }
 
     @ViewBuilder
@@ -145,13 +176,20 @@ struct MailboxesView: View {
 
 struct MailboxRow: View {
     let mailbox: MailMailbox
+    /// For Drafts, how many are kept here, in place of what's unread.
+    var kept: Int?
 
     var body: some View {
         NavigationLink(value: MailboxRoute(id: mailbox.id, name: mailbox.name)) {
             HStack {
                 Label(mailbox.name, systemImage: Self.symbol(for: mailbox))
                 Spacer()
-                if let unread = mailbox.unread, unread > 0 {
+                if let kept, kept > 0 {
+                    Text(kept.formatted())
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .accessibilityLabel("\(kept) kept here")
+                } else if let unread = mailbox.unread, unread > 0 {
                     Text(unread.formatted())
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -264,5 +302,39 @@ struct AttachmentBanner: View {
     private var fraction: Double? {
         guard let expected = opening.expected, expected > 0 else { return nil }
         return min(1, Double(opening.received) / Double(expected))
+    }
+}
+
+/// The button that starts a new message, from the account a mailbox belongs to when it's one account's.
+struct WriteButton: View {
+    let account: String?
+    @Environment(MailModel.self) private var mail
+
+    var body: some View {
+        Button {
+            Task { await mail.write(.new(account: account)) }
+        } label: {
+            Label("New Message", systemImage: "square.and.pencil")
+        }
+    }
+}
+
+/// A line said for a moment over the tab: what was sent, or kept.
+struct Notice: View {
+    let words: String
+    let done: () -> Void
+
+    var body: some View {
+        Text(words)
+            .font(.subheadline)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: .capsule)
+            .accessibilityAddTraits(.updatesFrequently)
+            .task(id: words) {
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { done() }
+            }
+            .onAppear { AccessibilityNotification.Announcement(words).post() }
     }
 }
