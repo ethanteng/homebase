@@ -637,6 +637,9 @@ describe("Mail", () => {
         ({
           matches: query.includes("max-width: 820px"),
           media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
           addEventListener: () => {},
           removeEventListener: () => {},
           dispatchEvent: () => false,
