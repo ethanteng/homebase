@@ -287,6 +287,8 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     setActing(true);
     setError("");
     setNotice("");
+    // Closed before it's asked for, so nothing reads it again (and marks it read) while it's on its way.
+    if (change.action === "unread") setOpenId(null);
     try {
       await api("/mail/messages/actions", {
         method: "POST",

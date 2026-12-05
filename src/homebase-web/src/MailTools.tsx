@@ -48,7 +48,12 @@ export default function MailTools({
   onAct: (action: MailAction) => void;
 }) {
   const messages = conversation.messages;
-  const inTrash = messages.length > 0 && messages.every((message) => message.deletedAt !== null);
+  // Open from Trash, what can be done is to what's in it: put back or deleted forever, even where the
+  // conversation has messages outside it too. Elsewhere, Trash is all there is only when all of it is there.
+  const inTrash =
+    role === "trash"
+      ? messages.some((message) => message.deletedAt !== null)
+      : messages.length > 0 && messages.every((message) => message.deletedAt !== null);
   const outside = messages.filter((message) => message.deletedAt === null);
 
   // A copy kept after its account was disconnected: nobody to tell, so only its Trash can be emptied.
