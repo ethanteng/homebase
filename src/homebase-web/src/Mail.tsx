@@ -769,7 +769,10 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   useEffect(() => {
     if (!choosing) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) clearSelection();
+      // A dialog or the account menu takes Escape for itself. The menu is still in the page when
+      // this runs, because it closes from its own listener and the page hasn't drawn that yet.
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open], [role=menu]"))
+        clearSelection();
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);

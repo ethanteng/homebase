@@ -1547,6 +1547,26 @@ describe("Choosing several conversations", () => {
     expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
   });
 
+  it("leaves a selection when Escape is closing the account menu", async () => {
+    const { list, reader } = await shown();
+    await act(async () => {
+      fireEvent.click(row(list, "Lunch"), { metaKey: true });
+    });
+    expect(within(reader).getByRole("heading", { name: "1 conversation selected" })).toBeInTheDocument();
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    document.body.append(menu);
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(row(list, "Lunch")).toHaveClass("selected");
+    menu.remove();
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(row(list, "Lunch")).not.toHaveClass("selected");
+  });
+
   it("offers one account's folders when they're all its own, and opens one with a plain click", async () => {
     const { list, reader } = await shown();
     await act(async () => {
