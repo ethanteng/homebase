@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRem
 import App from "./App";
 import Mail from "./Mail";
 import { noticeFor } from "./Notice";
+import MailTools, { MailManyTools } from "./MailTools";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
 import type {
@@ -1601,6 +1602,66 @@ describe("Choosing several conversations", () => {
     });
     expect(await within(reader).findByTitle("Message from Bo")).toBeInTheDocument();
     expect(within(reader).queryByRole("toolbar", { name: "Selected conversations" })).not.toBeInTheDocument();
+  });
+
+  it("says when they hold more messages than can be changed at once", async () => {
+    const { list, reader } = await shown();
+    inbox = [summary(1, "Lunch", { messages: 600 }), summary(2, "Tickets", { messages: 500 }), ...inbox.slice(2)];
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Lunch"), { metaKey: true });
+    });
+    expect(within(reader).queryByText(/more than the 1,000/)).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(row(list, "Tickets"), { metaKey: true });
+    });
+    expect(within(reader).getByText(/These hold 1,100 messages, more than the 1,000/)).toBeInTheDocument();
+    // The host still decides: what can be done is offered as ever.
+    expect(within(reader).getByRole("toolbar", { name: "Selected conversations" })).toBeInTheDocument();
+  });
+
+  it("doesn't offer to move them into the folder they're in", () => {
+    const fastmail = {
+      id: "a2",
+      address: "ada@fastmail.com",
+      connected: true,
+      gmail: false,
+      mailboxes: [
+        { id: "a2:inbox", name: "Inbox", role: "inbox", unread: null },
+        { id: "a2:folder:Bills", name: "Bills", role: null, unread: null },
+        { id: "a2:folder:Receipts", name: "Receipts", role: null, unread: null },
+      ],
+    };
+    const options = () =>
+      within(screen.getByRole("combobox", { name: "Move to folder" }))
+        .getAllByRole("option")
+        .map((option) => option.textContent);
+    render(
+      <MailManyTools
+        chosen={[summary(3, "Rent", { account: "a2" }), summary(5, "Water", { account: "a2" })]}
+        accounts={[fastmail]}
+        mailbox="a2:folder:Bills"
+        role={null}
+        busy={false}
+        onAct={() => {}}
+      />,
+    );
+    expect(options()).toEqual(["Move to…", "Receipts"]);
+    cleanup();
+
+    render(
+      <MailTools
+        conversation={{ ...CONVERSATION, account: "a2", messages: CONVERSATION.messages.map((message) => ({ ...message, account: "a2", folders: ["Bills"] })) }}
+        account={fastmail}
+        mailbox="a2:folder:Bills"
+        role={null}
+        busy={false}
+        onAct={() => {}}
+      />,
+    );
+    expect(options()).toEqual(["Move to…", "Receipts"]);
   });
 
   it("asks before deleting them forever from Trash", async () => {

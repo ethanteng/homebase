@@ -1092,6 +1092,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               <MailTools
                 conversation={conversation}
                 account={boxes.accounts.find((account) => account.id === conversation.account)}
+                mailbox={query ? null : mailbox}
                 role={query ? null : (current?.role ?? null)}
                 busy={acting}
                 onAct={(change) => void act(change)}

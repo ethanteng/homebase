@@ -650,7 +650,14 @@ function accounts(count: number) {
 
 /** How something stands for somebody, in the list: on with a tick, or in a word, or a dash for never. */
 function State({ on, words }: { on: boolean; words: string | null }) {
-  if (words === null) return <span className="muted" aria-label="Off">—</span>;
+  // Never turned on is said apart from turned off: a dash to see, words to hear.
+  if (words === null)
+    return (
+      <span className="muted">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">Not set up</span>
+      </span>
+    );
   return (
     <span className={`person-state${on ? " on" : ""}`}>
       {on && <Check size={15} aria-hidden="true" />}

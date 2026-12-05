@@ -94,6 +94,9 @@ describe("The list of people", () => {
     expect(within(row).getByText("Member")).toBeInTheDocument();
     expect(within(row).getByText("Invited")).toBeInTheDocument();
     expect(within(row).getByText("On")).toBeInTheDocument();
+    // Never turned on is a dash, said apart from Off.
+    const ethan = screen.getByRole("button", { name: /^Ethan/ }).closest("tr")!;
+    expect(within(ethan).getAllByText("Not set up")).toHaveLength(2);
     // Nothing to change in the list itself.
     expect(within(row).queryByRole("combobox")).not.toBeInTheDocument();
     expect(within(row).queryByRole("switch")).not.toBeInTheDocument();
