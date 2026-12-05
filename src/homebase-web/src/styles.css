@@ -320,6 +320,56 @@ p {
 .sidebar-pill {
   display: none;
 }
+/* Beside the logo, over the sidebar: its icon lines up with the sidebar's own, wide or not. */
+.sidebar-toggle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  margin-left: -8px;
+  margin-right: -6px;
+  border-radius: 10px;
+  color: var(--muted);
+}
+.sidebar-toggle:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+/* Down to its icons, the sidebar gives the page its room. Their names show on a hover, and are still
+   there for whoever can't see them. How much space is left is the pill's icon and bar at the foot,
+   amber or red as it runs low, and in words on a hover. */
+@media (min-width: 821px) {
+  .sidebar.compact {
+    width: 72px;
+    padding: 20px 14px;
+  }
+  .sidebar.compact .nav-item {
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+    font-size: 0;
+  }
+  .sidebar.compact .nav-label,
+  .sidebar.compact .sidebar-bottom {
+    display: none;
+  }
+  .sidebar.compact .sidebar-pill {
+    display: flex;
+    justify-content: center;
+    margin-top: auto;
+  }
+  .sidebar.compact .storage-pill {
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 7px;
+    border-radius: 12px;
+    font-size: 0;
+  }
+  .sidebar.compact .storage-bar.mini {
+    width: 28px;
+  }
+}
 .settings-page {
   display: flex;
   flex-direction: column;
@@ -1207,7 +1257,8 @@ tbody tr.selected {
     gap: 4px;
   }
   .nav-label,
-  .sidebar-bottom {
+  .sidebar-bottom,
+  .sidebar-toggle {
     display: none;
   }
   .nav-item {
@@ -1621,19 +1672,65 @@ tbody tr.selected {
   line-height: 1.55;
 }
 
-/* The accounts table carries buttons where the file browser carries metadata, so it needs its
-   own proportions: the shared last column is 48px, which is room for one icon and no more. */
+/* People is a short list: who, how much they keep, their role, and whether Passwords and Mail are
+   on. Choosing somebody opens their details beside it (UsersPanel.tsx), where things are changed. */
 .people-table th:first-child {
-  width: 34%;
+  width: 38%;
 }
 .people-table th:nth-child(2) {
-  width: 12%;
+  width: 14%;
 }
 .people-table th:nth-child(3) {
-  width: 17%;
+  width: 14%;
 }
 .people-table th:last-child {
-  width: auto;
+  width: 44px;
+}
+.people-table tbody tr {
+  cursor: pointer;
+}
+.people-table tbody tr.chosen {
+  background: var(--selected);
+}
+.person-open {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.person-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+.person-state.on {
+  color: var(--text);
+}
+.person-state.on svg {
+  color: var(--ok);
+}
+.people-table .person-chevron {
+  color: var(--muted);
+  text-align: right;
+}
+.person-chevron svg {
+  vertical-align: middle;
+}
+/* On a phone the list is who, and whether Passwords and Mail are on: the rest is in their details. */
+@media (max-width: 580px) {
+  .people-table .role-cell {
+    display: none;
+  }
+  .people-table th:first-child {
+    width: 48%;
+  }
+  .people-table th:last-child {
+    width: 28px;
+  }
 }
 .people-table td {
   height: auto;
@@ -3063,6 +3160,51 @@ tbody tr.drop-target,
 .backup-chooser select {
   min-width: 220px;
 }
+/* What else of one's own the backups keep, under the files and in rows like theirs, with nothing to
+   restore: it comes back only with the whole Uncloud. */
+.backup-also {
+  margin-top: 20px;
+}
+.backup-also h2 {
+  margin: 0;
+  padding: 12px 21px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+}
+.backup-also ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.backup-also li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.backup-also li:last-child {
+  border-bottom: 0;
+}
+.backup-also li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.backup-also strong {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--text);
+}
+.backup-also .muted {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 
 /* --- settings ------------------------------------------------------------- */
 
@@ -3239,29 +3381,90 @@ tbody tr.drop-target,
   font-size: 15px;
   color: var(--muted);
 }
-/* A person's Passwords and Mail under People: the address, how it stands, and what to do about it. */
-.person-passwords,
-.person-mail {
+/* Somebody's details under People, in a sheet beside the list: each thing they have on a line of
+   its own, what it is and how it stands on the left, and its switch or buttons on the right. */
+.person-sheet .dialog-header .person-cell {
+  align-items: flex-start;
+}
+.person-sheet .dialog-header .person-cell .muted {
+  display: block;
+  margin-top: 2px;
+}
+.person-blocked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 15px;
+}
+.person-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.person-setting-text {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
+  min-width: 0;
 }
-.person-passwords .mono-small {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+.person-setting-text .muted {
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
-.person-passwords .row-actions,
-.person-mail .row-actions {
+.person-address {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+.person-setting-text .person-inline-action {
+  margin: 4px 0 0 -10px;
+}
+.person-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.person-buttons .button {
   justify-content: flex-start;
-  /* The buttons' own padding would set their words in from the address and how it stands above
-     them. Pulled back by it, the words line up with the rest of the column, and a hover still has
-     room around them. */
-  margin-left: -10px;
 }
-.person-passwords span + .row-actions,
-.person-mail span + .row-actions {
-  margin-top: 4px;
+.person-delete .button {
+  flex: 1;
+}
+/* On or off, for one thing somebody has: a track and a knob, blue when it's on.
+   Only here: the switches in Settings and setup keep the size they already had. */
+.person-sheet .switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--line-strong);
+  transition: background 0.15s;
+}
+.person-sheet .switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s;
+}
+.person-sheet .switch[aria-checked="true"] {
+  background: var(--accent);
+}
+.person-sheet .switch[aria-checked="true"]::after {
+  transform: translateX(18px);
 }
 
 /* Setting up the household's organization in the vault, in the order it's done. */
@@ -4145,8 +4348,47 @@ dialog.side-sheet::backdrop {
   font-size: 15px;
   outline: none;
 }
-.mail-notice {
-  margin: -8px 0 16px;
+/* What's just been done, said for a few seconds at the foot of the window (Notice.tsx): over the
+   page rather than in it, so nothing moves as it comes and goes. */
+.notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 25;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 8px 8px 18px;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 15px;
+  line-height: 1.4;
+  box-shadow: 0 8px 28px var(--shadow-strong);
+  animation: notice-in 0.18s ease-out;
+}
+.notice-close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: inherit;
+  opacity: 0.75;
+}
+.notice-close:hover {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.25);
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
 }
 .mail-content .page-heading ~ .error-message {
   margin: -8px 0 16px;
@@ -4220,18 +4462,47 @@ dialog.side-sheet::backdrop {
   margin-top: 14px;
 }
 .mail-boxes-account h2 {
+  font-size: 13px;
+  font-weight: 600;
+}
+/* An account's address folds its folders and labels away under it, and opens them again. */
+.mail-boxes-fold {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 4px;
-  font-size: 13px;
-  font-weight: 600;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
   color: var(--muted);
+  font: inherit;
+  text-align: left;
+}
+.mail-boxes-fold:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.mail-boxes-chevron {
+  margin: 0 -2px 0 -3px;
+  transition: transform 0.15s ease;
+}
+.mail-boxes-fold[aria-expanded="false"] .mail-boxes-chevron {
+  transform: rotate(-90deg);
 }
 .mail-boxes-address {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.mail-boxes-own {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mail-boxes-own[hidden] {
+  display: none;
 }
 .mail-boxes-kept {
   padding: 0 10px 4px;
@@ -4332,6 +4603,11 @@ dialog.side-sheet::backdrop {
 .mail-row.active {
   background: var(--nav-active-bg);
 }
+/* Chosen with others, with a bar down its edge besides, so a run of them reads as one choice. */
+.mail-row.selected {
+  background: var(--nav-active-bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .mail-row-top {
   display: flex;
   align-items: center;
@@ -4366,6 +4642,11 @@ dialog.side-sheet::backdrop {
 .mail-row-subject svg {
   flex-shrink: 0;
   color: var(--muted);
+}
+/* Starred: gold, filled, in the list and on the message, as Gmail shows it. */
+.mail-row-subject .mail-star,
+.mail-chip .mail-star {
+  color: #e8a800;
 }
 .mail-row-snippet {
   display: -webkit-box;
@@ -4431,6 +4712,56 @@ dialog.side-sheet::backdrop {
   font-size: 22px;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+.mail-hint {
+  font-size: 14px;
+}
+.mail-empty-hint {
+  margin-top: -16px;
+  padding: 0 16px;
+  text-align: center;
+}
+/* Conversations chosen together: what can be done to them all, how many, and the first few by name. */
+.mail-chosen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.mail-chosen .mail-tools {
+  margin-bottom: 2px;
+}
+.mail-chosen h2 {
+  font-size: 22px;
+  font-weight: 700;
+}
+.mail-chosen-list {
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mail-chosen-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.mail-chosen-list li + li {
+  border-top: 1px solid var(--line);
+}
+.mail-chosen-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mail-chosen-from {
+  font-weight: 600;
 }
 .mail-back {
   display: none;
@@ -4724,14 +5055,27 @@ dialog.side-sheet.mail-compose {
     grid-column: 1;
   }
 }
-/* What somebody sent is laid out for a white page, whatever the app's own theme. */
+/* What somebody sent is laid out for a white page, whatever the app's own theme. One laid out wider
+   than the column is shrunk to fit from its top left corner (MailConversation.tsx sizes it), and
+   scrolls sideways in its frame once it would be too small to read. */
+.mail-frame-ruler {
+  height: 0;
+}
+/* Clipped, not scrolled: the frame's unshrunk width is all still there to scroll into. */
+.mail-frame-box {
+  overflow: hidden;
+  overflow: clip;
+  border-radius: 8px;
+  background: #ffffff;
+}
 .mail-frame {
   display: block;
   width: 100%;
+  height: 160px;
   border: 0;
-  border-radius: 8px;
   background: #ffffff;
   color-scheme: light;
+  transform-origin: 0 0;
 }
 .mail-note {
   padding: 14px;
@@ -4967,5 +5311,20 @@ dialog.side-sheet.mail-compose {
   }
   .mail-search input {
     width: 100%;
+  }
+  /* Chosen with a keyboard on a narrow window, what can be done to them stays above the list, in sight,
+     while more are chosen below it. */
+  .mail-layout.choosing .mail-reader {
+    display: block;
+    order: -1;
+    top: 68px;
+    z-index: 4;
+    position: sticky;
+    padding: 12px 0;
+    background: var(--bg);
+  }
+  .mail-layout.choosing .mail-hint,
+  .mail-layout.choosing .mail-chosen-list {
+    display: none;
   }
 }

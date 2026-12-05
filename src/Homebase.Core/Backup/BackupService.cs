@@ -399,6 +399,9 @@ public sealed partial class BackupService
     /// <summary>The password vault's folder in the preference directory (docs/vault.md).</summary>
     public const string VaultFolder = "vault";
 
+    /// <summary>Whether this host has a password vault for its backups to take, as <see cref="StageVault"/> decides.</summary>
+    public bool KeepsVault => File.Exists(Path.Combine(_configDirectory, VaultFolder, "db.sqlite3"));
+
     /// <summary>
     /// The password vault, if this host has one: its database, copied by SQLite as the control
     /// database is, so it's whole however busy the vault is; the key it signs sessions with; and the

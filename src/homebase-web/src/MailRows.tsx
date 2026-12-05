@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { Ref } from "react";
-import { Flag, Paperclip } from "lucide-react";
+import { Paperclip, Star } from "lucide-react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { shortDate } from "./mailApi";
 import type { MailConversationSummary } from "./mailApi";
@@ -16,6 +16,12 @@ export interface ListPlace {
   id: number;
   within: number;
 }
+
+/**
+ * What a click on a row asks for: to open it, or, with Shift, to choose the rows from the last one
+ * clicked to it, or, with ⌘ (Ctrl elsewhere), to add it to the rows chosen or take it away.
+ */
+export type RowPick = "open" | "range" | "toggle";
 
 export interface MailRowsHandle {
   /** Where somebody is in the list now, or null when it isn't showing. */
@@ -37,6 +43,7 @@ export default function MailRows({
   onMore,
   openId,
   onOpen,
+  selected,
   marks,
   ref,
 }: {
@@ -47,7 +54,9 @@ export default function MailRows({
   complete: boolean;
   onMore: () => void;
   openId: number | null;
-  onOpen: (id: number) => void;
+  onOpen: (id: number, pick: RowPick) => void;
+  /** The conversations chosen together, to do something to all at once. */
+  selected: ReadonlySet<number>;
   /** Each account's colour, when there's more than one account to tell apart. */
   marks: Map<string, number> | null;
   ref?: Ref<MailRowsHandle>;
@@ -150,10 +159,17 @@ export default function MailRows({
           >
             <button
               type="button"
-              className={`mail-row${item.unread ? " unread" : ""}${item.id === openId ? " active" : ""}`}
+              className={`mail-row${item.unread ? " unread" : ""}${item.id === openId ? " active" : ""}${selected.has(item.id) ? " selected" : ""}`}
               aria-current={item.id === openId ? "true" : undefined}
-              onClick={() => onOpen(item.id)}
+              // Shift and ⌘ choose rows rather than the text across them.
+              onMouseDown={(event) => {
+                if (event.shiftKey || event.metaKey || event.ctrlKey) event.preventDefault();
+              }}
+              onClick={(event) =>
+                onOpen(item.id, event.shiftKey ? "range" : event.metaKey || event.ctrlKey ? "toggle" : "open")
+              }
             >
+              {selected.has(item.id) && <span className="sr-only">Selected: </span>}
               <span className="mail-row-top">
                 {marks && <span className={`account-mark m${marks.get(item.account) ?? 0}`} aria-hidden="true" />}
                 <span className="mail-row-from">{item.from.join(", ") || "Unknown sender"}</span>
@@ -161,7 +177,7 @@ export default function MailRows({
                 <time dateTime={item.latest}>{shortDate(item.latest)}</time>
               </span>
               <span className="mail-row-subject">
-                {item.flagged && <Flag size={14} aria-label="Flagged" />}
+                {item.flagged && <Star size={14} className="mail-star" fill="currentColor" aria-label="Starred" />}
                 {item.attachments && <Paperclip size={14} aria-label="Has attachments" />}
                 <span>{item.subject || "(no subject)"}</span>
               </span>

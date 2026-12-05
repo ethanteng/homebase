@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import App from "./App";
 import Mail from "./Mail";
+import { noticeFor } from "./Notice";
+import MailTools, { MailManyTools } from "./MailTools";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
 import type {
@@ -211,6 +213,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  window.localStorage.clear();
 });
 
 async function show() {
@@ -264,6 +267,42 @@ describe("Mail", () => {
     });
     expect(asked).toContain("/mail/conversations?mailbox=a1%3Alabel%3ATravel");
     expect(await within(list).findByText("Nothing here.")).toBeInTheDocument();
+  });
+
+  it("folds an account's folders away under its address, says what's new in its inbox, and remembers it", async () => {
+    boxes.accounts.push({
+      id: "a2",
+      address: "bo@icloud.com",
+      connected: true,
+      gmail: false,
+      mailboxes: [
+        { id: "a2:inbox", name: "Inbox", role: "inbox", unread: 4 },
+        { id: "a2:Receipts", name: "Receipts", role: null, unread: null },
+      ],
+    });
+    await show();
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    const fold = within(nav).getByRole("button", { name: /bo@icloud\.com/ });
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav).getByRole("button", { name: /Receipts/ })).toBeInTheDocument();
+
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).queryByRole("button", { name: /Receipts/ })).not.toBeInTheDocument();
+    expect(within(fold).getByLabelText("4 unread")).toBeInTheDocument();
+    // The other account's are where they were.
+    expect(within(nav).getByRole("button", { name: /Travel/ })).toBeInTheDocument();
+
+    // Folded still, the next time Mail is opened in this browser.
+    cleanup();
+    await show();
+    const again = within(screen.getByRole("navigation", { name: "Mailboxes" }));
+    expect(again.getByRole("button", { name: /bo@icloud\.com/ })).toHaveAttribute("aria-expanded", "false");
+    expect(again.queryByRole("button", { name: /Receipts/ })).not.toBeInTheDocument();
+
+    fireEvent.click(again.getByRole("button", { name: /bo@icloud\.com/ }));
+    expect(again.getByRole("button", { name: /Receipts/ })).toBeInTheDocument();
+    expect(again.getByRole("button", { name: /bo@icloud\.com/ })).not.toHaveTextContent("4");
   });
 
   it("reads a conversation in a frame of its own, marks it read, and shows pictures only when asked", async () => {
@@ -1074,6 +1113,39 @@ describe("Acting on a conversation", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Archived.");
   });
 
+  it("says what was done for a few seconds, longer while it's pointed at, and goes on its own", async () => {
+    const { tools } = await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        within(tools).getByRole("button", { name: "Archive" }).click();
+      });
+      const notice = screen.getByRole("status");
+      expect(notice).toHaveTextContent("Archived.");
+      fireEvent.mouseEnter(notice);
+      act(() => {
+        vi.advanceTimersByTime(noticeFor("Archived.") * 2);
+      });
+      expect(screen.getByRole("status")).toHaveTextContent("Archived.");
+      fireEvent.mouseLeave(notice);
+      act(() => {
+        vi.advanceTimersByTime(noticeFor("Archived."));
+      });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets what was done go sooner on ×", async () => {
+    const { tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("marks it unread and closes it, so reading it again doesn't undo that", async () => {
     const { list, reader, tools } = await open();
     await act(async () => {
@@ -1084,10 +1156,10 @@ describe("Acting on a conversation", () => {
     expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
   });
 
-  it("flags it, moves it to junk, and offers Archive only for what's in the inbox", async () => {
+  it("stars it, moves it to junk, and offers Archive only for what's in the inbox", async () => {
     const { tools } = await open();
     await act(async () => {
-      within(tools).getByRole("button", { name: "Flag" }).click();
+      within(tools).getByRole("button", { name: "Star" }).click();
     });
     expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "flag", conversations: [1] } });
     await act(async () => {
@@ -1371,6 +1443,257 @@ describe("Acting on a conversation", () => {
     });
     expect(within(reader).getByRole("heading", { name: "Tickets" })).toBeInTheDocument();
     expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
+  });
+});
+
+describe("Choosing several conversations", () => {
+  const row = (list: HTMLElement, subject: string) => within(list).getByText(subject).closest("button")!;
+
+  async function shown() {
+    inbox = [
+      summary(1, "Lunch", { unread: true }),
+      summary(2, "Tickets"),
+      summary(3, "Rent", { account: "a2", flagged: true }),
+      summary(4, "Plans"),
+    ];
+    accounts = [account("a1", "ada@gmail.com"), account("a2", "ada@fastmail.com", { provider: "fastmail" })];
+    boxes.accounts.push({
+      id: "a2",
+      address: "ada@fastmail.com",
+      connected: true,
+      gmail: false,
+      mailboxes: [
+        { id: "a2:inbox", name: "Inbox", role: "inbox", unread: null },
+        { id: "a2:folder:Bills", name: "Bills", role: null, unread: null },
+      ],
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await within(list).findByText("Plans");
+    return { list, reader: screen.getByRole("region", { name: "Conversation" }) };
+  }
+
+  it("chooses a run with Shift from the one open, and archives them all in one go", async () => {
+    const { list, reader } = await shown();
+    await act(async () => {
+      row(list, "Lunch").click();
+    });
+    await within(reader).findByTitle("Message from Bo");
+    await act(async () => {
+      fireEvent.click(row(list, "Rent"), { shiftKey: true });
+    });
+
+    // Chosen, none is open: what's shown is what can be done to them all.
+    expect(within(reader).getByRole("heading", { name: "3 conversations selected" })).toBeInTheDocument();
+    expect(within(reader).queryByTitle(/Message from/)).not.toBeInTheDocument();
+    for (const subject of ["Lunch", "Tickets", "Rent"]) expect(row(list, subject)).toHaveClass("selected");
+    expect(row(list, "Plans")).not.toHaveClass("selected");
+    const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
+    // Of two accounts, there's no one account's folders to move them to.
+    expect(within(tools).queryByRole("combobox", { name: "Move to folder" })).not.toBeInTheDocument();
+    // Rent is starred, the others aren't: Star stars them all.
+    expect(within(tools).getByRole("button", { name: "Star" })).toHaveAttribute("aria-pressed", "false");
+
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "archive", conversations: [1, 2, 3] },
+    });
+    expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
+    expect(within(list).getByText("Plans")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Archived 3 conversations.");
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+  });
+
+  it("adds one and takes one away with ⌘, keeps them chosen when they stay, and lets go with Esc", async () => {
+    const { list, reader } = await shown();
+    await act(async () => {
+      fireEvent.click(row(list, "Lunch"), { metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Tickets"), { ctrlKey: true });
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Plans"), { metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Tickets"), { metaKey: true });
+    });
+    expect(within(reader).getByRole("heading", { name: "2 conversations selected" })).toBeInTheDocument();
+    expect(row(list, "Tickets")).not.toHaveClass("selected");
+    const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
+
+    // Lunch is unread and Plans isn't: either can be asked for.
+    expect(within(tools).getByRole("button", { name: "Mark unread" })).toBeInTheDocument();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Mark read" }).click();
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "read", conversations: [1, 4] },
+    });
+    expect(row(list, "Lunch")).not.toHaveClass("unread");
+    expect(screen.getByRole("status")).toHaveTextContent("Marked 2 conversations read.");
+    expect(within(tools).queryByRole("button", { name: "Mark read" })).not.toBeInTheDocument();
+    expect(row(list, "Plans")).toHaveClass("selected");
+
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(row(list, "Plans")).not.toHaveClass("selected");
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+  });
+
+  it("leaves a selection when Escape is closing the account menu", async () => {
+    const { list, reader } = await shown();
+    await act(async () => {
+      fireEvent.click(row(list, "Lunch"), { metaKey: true });
+    });
+    expect(within(reader).getByRole("heading", { name: "1 conversation selected" })).toBeInTheDocument();
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    document.body.append(menu);
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(row(list, "Lunch")).toHaveClass("selected");
+    menu.remove();
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(row(list, "Lunch")).not.toHaveClass("selected");
+  });
+
+  it("offers one account's folders when they're all its own, and opens one with a plain click", async () => {
+    const { list, reader } = await shown();
+    await act(async () => {
+      fireEvent.click(row(list, "Rent"), { metaKey: true });
+    });
+    inbox = [...inbox, summary(5, "Water", { account: "a2" })];
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    await within(list).findByText("Water");
+    await act(async () => {
+      fireEvent.click(row(list, "Water"), { shiftKey: true });
+    });
+    // From Rent to Water is Rent, Plans and Water: Plans is the other account's.
+    expect(within(reader).getByRole("heading", { name: "3 conversations selected" })).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(row(list, "Plans"), { metaKey: true });
+    });
+    const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
+    await act(async () => {
+      fireEvent.change(within(tools).getByRole("combobox", { name: "Move to folder" }), { target: { value: "Bills" } });
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "move", conversations: [3, 5], folder: "Bills" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Moved 2 conversations to Bills.");
+
+    await act(async () => {
+      row(list, "Lunch").click();
+    });
+    expect(await within(reader).findByTitle("Message from Bo")).toBeInTheDocument();
+    expect(within(reader).queryByRole("toolbar", { name: "Selected conversations" })).not.toBeInTheDocument();
+  });
+
+  it("says when they hold more messages than can be changed at once", async () => {
+    const { list, reader } = await shown();
+    inbox = [summary(1, "Lunch", { messages: 600 }), summary(2, "Tickets", { messages: 500 }), ...inbox.slice(2)];
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Lunch"), { metaKey: true });
+    });
+    expect(within(reader).queryByText(/more than the 1,000/)).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(row(list, "Tickets"), { metaKey: true });
+    });
+    expect(within(reader).getByText(/These hold 1,100 messages, more than the 1,000/)).toBeInTheDocument();
+    // The host still decides: what can be done is offered as ever.
+    expect(within(reader).getByRole("toolbar", { name: "Selected conversations" })).toBeInTheDocument();
+  });
+
+  it("doesn't offer to move them into the folder they're in", () => {
+    const fastmail = {
+      id: "a2",
+      address: "ada@fastmail.com",
+      connected: true,
+      gmail: false,
+      mailboxes: [
+        { id: "a2:inbox", name: "Inbox", role: "inbox", unread: null },
+        { id: "a2:folder:Bills", name: "Bills", role: null, unread: null },
+        { id: "a2:folder:Receipts", name: "Receipts", role: null, unread: null },
+      ],
+    };
+    const options = () =>
+      within(screen.getByRole("combobox", { name: "Move to folder" }))
+        .getAllByRole("option")
+        .map((option) => option.textContent);
+    render(
+      <MailManyTools
+        chosen={[summary(3, "Rent", { account: "a2" }), summary(5, "Water", { account: "a2" })]}
+        accounts={[fastmail]}
+        mailbox="a2:folder:Bills"
+        role={null}
+        busy={false}
+        onAct={() => {}}
+      />,
+    );
+    expect(options()).toEqual(["Move to…", "Receipts"]);
+    cleanup();
+
+    render(
+      <MailTools
+        conversation={{ ...CONVERSATION, account: "a2", messages: CONVERSATION.messages.map((message) => ({ ...message, account: "a2", folders: ["Bills"] })) }}
+        account={fastmail}
+        mailbox="a2:folder:Bills"
+        role={null}
+        busy={false}
+        onAct={() => {}}
+      />,
+    );
+    expect(options()).toEqual(["Move to…", "Receipts"]);
+  });
+
+  it("asks before deleting them forever from Trash", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    boxes.together.push({ id: "trash", name: "Trash", role: "trash", unread: null });
+    const { list, reader } = await shown();
+    inbox = inbox.slice(0, 2);
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    // Trash is read from the same list here.
+    vi.stubGlobal("fetch", ((original) => (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?mailbox=trash"))
+        return Promise.resolve(json({ cursor: 5, conversations: inbox, next: null }));
+      return original(input, init);
+    })(globalThis.fetch));
+    await act(async () => {
+      within(nav).getByRole("button", { name: /Trash/ }).click();
+    });
+    await within(list).findByText("Tickets");
+    await act(async () => {
+      fireEvent.click(row(list, "Lunch"), { metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Tickets"), { shiftKey: true });
+    });
+    const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
+    expect(within(tools).getByRole("button", { name: "Put back" })).toBeInTheDocument();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Delete forever" }).click();
+    });
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Delete 2 conversations forever?"));
+    expect(sent.some((each) => (each.body as { action?: string } | undefined)?.action === "forget")).toBe(false);
   });
 });
 

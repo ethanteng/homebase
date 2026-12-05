@@ -750,8 +750,10 @@ only when Mail is opened):
   keeping its copy or not.
 - **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, Junk and Trash, then
   each account's own; with one account, only what's its own is under it. A copy kept after its
-  account was disconnected is there too. A narrower window has them in a menu above the list.
-- **The list**, newest first: who, the subject, a few words, the date, unread, flagged and
+  account was disconnected is there too. Clicking an account's address folds its folders and labels
+  away under it, which this browser remembers; folded, it still shows how many conversations in its
+  inbox are unread. A narrower window has them in a menu above the list.
+- **The list**, newest first: who, the subject, a few words, the date, unread, starred and
   attachments, Gmail's labels, and the account's colour when there's more than one account. It's
   drawn as it scrolls (TanStack Virtual, `useWindowVirtualizer`): only the rows in sight and a few
   either side are on the page, however many there are, and the next 50 are asked for as the last
@@ -761,9 +763,23 @@ only when Mail is opened):
 - **A conversation** beside the list, its messages oldest first; the newest and any unread open,
   the rest folded to a line. Each is shown in a frame of its own from `/messages/{id}/body`
   (sandboxed again by the frame itself, sized to what it shows), with its attachments to download.
+  One laid out wider than the column, as most newsletters and receipts are at 600 pixels, is given
+  that width and shrunk to fit, as far as half its size, and past that scrolls sideways in its frame;
+  it's fitted again as the column changes. The page a message is shown in breaks a word too long
+  for its line, but only where it would run off the side (`overflow-wrap: break-word`): breaking
+  anywhere let a table squeeze a column to a letter a line, which stacked a receipt's amount one
+  figure under another.
   Pictures from the internet are shown only after **Show pictures**, which says that the sender
   learns the message was opened, from this Uncloud's address. Opening a conversation marks it
   read, here and at the provider; a kept copy has nobody to tell.
+- **Choosing several** in the list: Shift-click chooses every conversation from the last one clicked
+  (the one open counts), and ⌘-click (Ctrl elsewhere) adds one or takes it away; Esc lets go. While
+  some are chosen none is open, and the conversation's place shows how many, the first few by name,
+  and what can be done to them all, sent as one request with every conversation in it, so it's done
+  to all of them or to none: Archive in an inbox, Delete, Junk or Not junk, Mark read or unread,
+  Star or Unstar, and, when they're all one account's, a folder to move them to or a Gmail label to
+  put on, or the label being looked at to take off. In Trash, Put back and Delete forever, which asks
+  first. What takes them out of the mailbox lets go of them; anything else leaves them chosen.
 - **Search** across every mailbox, at the top.
 - **Staying current**: one `/changes?wait=25` request waits at a time; when it answers, the
   mailboxes, the accounts, the top of the list and the open conversation are read again, at most
@@ -779,10 +795,14 @@ only when Mail is opened):
   sight while the conversation is open, but still laid out, so its rows keep their sizes.
 - **Acting on a conversation** (`MailTools.tsx`, phase 4), from a row of buttons above it:
   **Archive** (offered for what's in the inbox: Gmail's inbox label, or the inbox folder),
-  **Delete**, **Junk** (or **Not junk** in Junk), **Mark unread**, **Flag** or **Unflag**, **Move
+  **Delete**, **Junk** (or **Not junk** in Junk), **Mark unread**, **Star** or **Unstar**, **Move
   to…** one of the account's folders (not Gmail), and on Gmail **Label…**, with each of its own
   labels shown and taken off with ×. In Trash: **Put back** and **Delete forever**, which asks
-  first. Each is done at once and said in a line; what takes the conversation out of what's shown
+  first. **Star** is the `flag` action: it sets IMAP's `\Flagged`, which Gmail shows as a star and
+  iCloud, Outlook and Apple Mail as a flag, and which the Starred mailbox lists; Uncloud calls it a
+  star everywhere, to match. Each is done at once and said at the foot of the window for a few
+  seconds (longer while it's pointed at, or gone sooner with ×), over the page rather than pushing
+  it down; what went wrong stays in the page instead. What takes the conversation out of what's shown
   takes it out of the list and closes it, as marking it unread does, since reading it again would
   mark it read. What the provider can't do (no Archive folder, say) is said in words, and nothing
   shown changes. A copy kept after its account was disconnected says it can be read but not

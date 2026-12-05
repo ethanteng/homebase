@@ -392,10 +392,11 @@ Inc., and help with Uncloud's vault comes from Uncloud, not from them.
   off, reminds about the backup, shows the vault's address and whether it's running, and lists
   every account in it and whose it is. Accounts that are nobody's here can be taken back or turned
   off, turned on again, or, once off, deleted.
-- **People**: a **Passwords** column while the vault is on, with each person's vault address and
-  whether they've made their account yet. **Turn on** asks for the address; **Turn off** keeps their
-  vault; **Delete vault** is offered once it's off, and asks twice. Deleting a person asks
-  separately whether their vault goes too.
+- **People**: a **Passwords** column while the vault is on, saying whether each person's is on, or
+  invited and not made yet. Choosing somebody opens their details, with their vault address and a
+  **Passwords** switch: turning it on asks for the address; off keeps their vault; **Delete vault**
+  is offered once it's off, and asks twice. Deleting a person asks separately whether their vault
+  goes too.
 - **Passwords**, in the sidebar, for everybody it's on for, and for administrators while the vault
   is on:
   - the server address, to type into Bitwarden's apps as a **self-hosted** server

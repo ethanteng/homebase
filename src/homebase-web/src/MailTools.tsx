@@ -1,5 +1,17 @@
-import { Archive, ArchiveRestore, Flag, FlagOff, Mail, ShieldAlert, ShieldCheck, Tag, Trash2, X } from "lucide-react";
-import type { MailAccountMailboxes, MailConversation } from "./mailApi";
+import {
+  Archive,
+  ArchiveRestore,
+  Mail,
+  MailOpen,
+  ShieldAlert,
+  ShieldCheck,
+  Star,
+  StarOff,
+  Tag,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { MailAccountMailboxes, MailConversation, MailConversationSummary } from "./mailApi";
 
 /** Something done to a whole conversation (docs/mail.md, What people do in Uncloud). */
 export interface MailAction {
@@ -10,6 +22,7 @@ export interface MailAction {
     | "forget"
     | "spam"
     | "notspam"
+    | "read"
     | "unread"
     | "flag"
     | "unflag"
@@ -20,6 +33,9 @@ export interface MailAction {
   label?: string;
 }
 
+/** The most messages the host changes in one request (MailEngine.MostActedOn); it refuses more, whole. */
+export const MOST_ACTED_ON = 1000;
+
 /** What follows a mailbox id's kind: a folder's name or a label's, as the provider has it. */
 function named(id: string, kind: "folder" | "label") {
   const marker = `:${kind}:`;
@@ -27,14 +43,23 @@ function named(id: string, kind: "folder" | "label") {
   return at < 0 ? null : id.slice(at + marker.length);
 }
 
+/** An account's folders to move something to: every one but the folder it's being looked at in. */
+function movableFolders(account: MailAccountMailboxes, mailbox: string | null) {
+  return account.mailboxes
+    .filter((box) => box.id !== mailbox)
+    .map((box) => named(box.id, "folder"))
+    .filter((name): name is string => name !== null);
+}
+
 /**
- * What can be done to the open conversation: archive, delete, spam, unread, flag, and its folder or
+ * What can be done to the open conversation: archive, delete, spam, unread, star, and its folder or
  * Gmail's labels; or, in Uncloud's Trash, put it back or delete it forever. Done here at once and at
  * the provider at the copy's next look.
  */
 export default function MailTools({
   conversation,
   account,
+  mailbox = null,
   role,
   busy,
   onAct,
@@ -42,6 +67,8 @@ export default function MailTools({
   conversation: MailConversation;
   /** The conversation's account, as the mailboxes have it: whether it's connected, Gmail, and its folders. */
   account: MailAccountMailboxes | undefined;
+  /** The mailbox it's open from, or null in search results: not offered as somewhere to move it. */
+  mailbox?: string | null;
   /** What the mailbox it's open from is for (inbox, junk, trash…), or null for a folder, label or search. */
   role: string | null;
   busy: boolean;
@@ -83,13 +110,12 @@ export default function MailTools({
       </div>
     );
 
-  const flagged = outside.some((message) => message.flagged);
+  // Starring sets the \Flagged mark: Gmail shows it as a star, most other mail apps as a flag.
+  const starred = outside.some((message) => message.flagged);
   const labels = [...new Set(outside.flatMap((message) => message.labels))]
     .filter((label) => !label.startsWith("\\"))
     .sort();
-  const folders = account.gmail
-    ? []
-    : account.mailboxes.map((box) => named(box.id, "folder")).filter((name): name is string => name !== null);
+  const folders = account.gmail ? [] : movableFolders(account, mailbox);
   const offered = account.gmail
     ? account.mailboxes
         .map((box) => named(box.id, "label"))
@@ -133,11 +159,11 @@ export default function MailTools({
         type="button"
         className="button secondary"
         disabled={busy}
-        aria-pressed={flagged}
-        onClick={() => onAct({ action: flagged ? "unflag" : "flag" })}
+        aria-pressed={starred}
+        onClick={() => onAct({ action: starred ? "unflag" : "flag" })}
       >
-        {flagged ? <FlagOff size={16} /> : <Flag size={16} />}
-        {flagged ? "Unflag" : "Flag"}
+        {starred ? <StarOff size={16} /> : <Star size={16} />}
+        {starred ? "Unstar" : "Star"}
       </button>
       {folders.length > 0 && (
         <select
@@ -191,5 +217,171 @@ export default function MailTools({
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * What can be done to conversations chosen together, all at once: as much as can be done to one, where
+ * it can be done to every one of them. What's said of a mailbox (Archive in the inbox, Not junk in
+ * Junk, Put back in Trash) goes by the mailbox they're chosen in; a folder or label to move them to or
+ * put on them, by their one account, when they're all of one.
+ */
+export function MailManyTools({
+  chosen,
+  accounts,
+  mailbox,
+  role,
+  busy,
+  onAct,
+}: {
+  chosen: MailConversationSummary[];
+  /** Every account's mailboxes: whether it's connected, Gmail, and its folders or labels. */
+  accounts: MailAccountMailboxes[];
+  /** The mailbox they're chosen in, or null in search results. */
+  mailbox: string | null;
+  /** What that mailbox is for (inbox, junk, trash…), or null for a folder, label or search. */
+  role: string | null;
+  busy: boolean;
+  onAct: (action: MailAction) => void;
+}) {
+  const ids = new Set(chosen.map((item) => item.account));
+  const theirs = accounts.filter((account) => ids.has(account.id));
+  // Of a copy kept after its account was disconnected, only what's in Trash can be emptied; a request
+  // with any of it in is refused whole, so nothing else is offered.
+  const kept = theirs.length < ids.size || theirs.some((account) => !account.connected);
+
+  if (role === "trash")
+    return (
+      <div className="mail-tools" role="toolbar" aria-label="Selected conversations">
+        {!kept && (
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "restore" })}>
+            <ArchiveRestore size={16} />
+            Put back
+          </button>
+        )}
+        <button type="button" className="button secondary danger" disabled={busy} onClick={() => onAct({ action: "forget" })}>
+          <X size={16} />
+          Delete forever
+        </button>
+      </div>
+    );
+
+  if (kept)
+    return (
+      <p className="mail-tools-note muted">
+        Some of these are from an account that’s disconnected. Its copy can be read here, but not changed, so
+        choose only conversations from connected accounts to change them together.
+      </p>
+    );
+
+  const starred = chosen.every((item) => item.flagged);
+  const only = theirs.length === 1 ? theirs[0] : null;
+  const folders = only && !only.gmail ? movableFolders(only, mailbox) : [];
+  // The host counts messages, not conversations, and refuses a request with too many of them whole.
+  const messages = chosen.reduce((sum, item) => sum + item.messages, 0);
+  const labels =
+    only?.gmail
+      ? only.mailboxes.map((box) => named(box.id, "label")).filter((name): name is string => name !== null)
+      : [];
+  // Looking at one of the account's labels, it can be taken off them all.
+  const shown = only?.gmail && mailbox?.startsWith(`${only.id}:`) ? named(mailbox, "label") : null;
+
+  return (
+    <>
+      {messages > MOST_ACTED_ON && (
+        <p className="mail-tools-note muted">
+          These hold {messages.toLocaleString()} messages, more than the {MOST_ACTED_ON.toLocaleString()} that can be
+          changed at once. Choose fewer to change them together.
+        </p>
+      )}
+      <div className="mail-tools" role="toolbar" aria-label="Selected conversations">
+        {role === "inbox" && (
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "archive" })}>
+            <Archive size={16} />
+            Archive
+          </button>
+        )}
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "delete" })}>
+          <Trash2 size={16} />
+          Delete
+        </button>
+        {role === "junk" ? (
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "notspam" })}>
+            <ShieldCheck size={16} />
+            Not junk
+          </button>
+        ) : (
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "spam" })}>
+            <ShieldAlert size={16} />
+            Junk
+          </button>
+        )}
+        {chosen.some((item) => item.unread) && (
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "read" })}>
+            <MailOpen size={16} />
+            Mark read
+          </button>
+        )}
+        {chosen.some((item) => !item.unread) && (
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "unread" })}>
+            <Mail size={16} />
+            Mark unread
+          </button>
+        )}
+        <button
+          type="button"
+          className="button secondary"
+          disabled={busy}
+          aria-pressed={starred}
+          onClick={() => onAct({ action: starred ? "unflag" : "flag" })}
+        >
+          {starred ? <StarOff size={16} /> : <Star size={16} />}
+          {starred ? "Unstar" : "Star"}
+        </button>
+        {folders.length > 0 && (
+          <select
+            className="path-input mail-tools-select"
+            aria-label="Move to folder"
+            value=""
+            disabled={busy}
+            onChange={(event) => event.target.value && onAct({ action: "move", folder: event.target.value })}
+          >
+            <option value="">Move to…</option>
+            {folders.map((folder) => (
+              <option key={folder} value={folder}>
+                {folder}
+              </option>
+            ))}
+          </select>
+        )}
+        {labels.length > 0 && (
+          <select
+            className="path-input mail-tools-select"
+            aria-label="Add a label"
+            value=""
+            disabled={busy}
+            onChange={(event) => event.target.value && onAct({ action: "label", label: event.target.value })}
+          >
+            <option value="">Label…</option>
+            {labels.map((label) => (
+              <option key={label} value={label}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
+        {shown && (
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy}
+            onClick={() => onAct({ action: "unlabel", label: shown })}
+          >
+            <X size={16} />
+            Remove {shown}
+          </button>
+        )}
+      </div>
+    </>
   );
 }

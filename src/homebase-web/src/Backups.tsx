@@ -5,6 +5,8 @@ import {
   File,
   Folder,
   History,
+  KeyRound,
+  Mail as MailIcon,
   RefreshCw,
   RotateCcw,
   X,
@@ -28,6 +30,7 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle
 const dateFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
 const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const nameOf = (path: string) => path.split("/").at(-1) || "My files";
+const listOf = new Intl.ListFormat(undefined, { style: "long", type: "conjunction" });
 
 /**
  * Your own files as they were in one of this Uncloud's nightly backups. Anything can be put back
@@ -116,6 +119,10 @@ export default function Backups({ onChanged, open }: Props) {
 
   const backups = list?.backups ?? [];
   const crumbs = path ? path.split("/") : [];
+  // What else of one's own is in the backups. Only the files above can be put back from here.
+  const mail = list?.configured ? (list.alsoKept?.mail ?? []) : [];
+  const passwords = list?.configured ? (list.alsoKept?.passwords ?? null) : null;
+  const alsoKept = (mail.length > 0 ? 1 : 0) + (passwords ? 1 : 0);
 
   return (
     <>
@@ -313,6 +320,49 @@ export default function Backups({ onChanged, open }: Props) {
           </div>
         </section>
       </div>
+      {alsoKept > 0 && (
+        <section className="file-panel backup-also" aria-labelledby="backup-also-heading">
+          <h2 id="backup-also-heading">Also backed up</h2>
+          <ul>
+            {mail.length > 0 && (
+              <li>
+                <span className="file-icon">
+                  <MailIcon size={20} strokeWidth={1.6} />
+                </span>
+                <span>
+                  <strong>Mail</strong>
+                  <span className="muted">
+                    {mail.length === 1
+                      ? `Your account ${mail[0]}, every message Uncloud has copied from it, and your drafts.`
+                      : `Your accounts ${listOf.format(mail)}, every message Uncloud has copied from them, and your drafts.`}
+                  </span>
+                </span>
+              </li>
+            )}
+            {passwords && (
+              <li>
+                <span className="file-icon">
+                  <KeyRound size={20} strokeWidth={1.6} />
+                </span>
+                <span>
+                  <strong>Passwords</strong>
+                  <span className="muted">
+                    {passwords === "yours"
+                      ? "Your vault, still locked with your master password."
+                      : "The household’s vault, still locked with each person’s master password."}
+                  </span>
+                </span>
+              </li>
+            )}
+          </ul>
+          <div className="file-footer">
+            <span>
+              {alsoKept === 1 ? "It comes" : "They come"} back with everything else if Uncloud is ever rebuilt from
+              its recovery kit, rather than one at a time here.
+            </span>
+          </div>
+        </section>
+      )}
     </>
   );
 }

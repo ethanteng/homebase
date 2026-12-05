@@ -1106,7 +1106,8 @@ cancel anything: the import carries on and My files picks it back up, then says 
 
 The space left on the host's drive is on every page: large in the sidebar, with a bar of what is
 yours, what everything else takes and what is free, and as a pill in the top bar that stays on a
-phone. It turns amber under 10% (or 5 GB) free and red under 3% (or 1 GB), and refreshes every minute,
+phone. The button beside the logo folds the sidebar down to its icons, which this browser remembers,
+and the pill's icon and bar sit at its foot then, its words on a hover. It turns amber under 10% (or 5 GB) free and red under 3% (or 1 GB), and refreshes every minute,
 every few seconds while files are arriving. **Add files** repeats it. Every import measures what it
 would bring before downloading anything, and refuses outright when the files wouldn't fit — running
 the drive out of room halfway through a folder is worse than not starting. Some room is always left

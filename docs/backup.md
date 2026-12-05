@@ -298,6 +298,9 @@ pinned binary comes from `scripts/fetch-restic.sh`.
   out of sight in the account's own `.homebase` folder first, on the same drive, so putting it in
   place is a rename, and refused before anything is fetched if there isn't room. The account's
   folder is found from the session, never the request, so nobody can name anybody else's.
+  Under the files, the page says what else of theirs the backups keep, which comes back only with
+  the whole host: their mail (the accounts' addresses; the copy is in their folder, but hidden) and
+  the password vault, their own or, to an administrator without an account in it, the household's.
 - **Rebuilding a host from its backup** (`POST /api/host/backup/rebuild`, "Rebuild from the
   backup" in Settings). Offered on a host that has taken a lost one's place with its kit and hasn't
   backed up since: whoever is setting the new computer up has made an account on it to reach

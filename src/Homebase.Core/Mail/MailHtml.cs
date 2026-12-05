@@ -27,11 +27,16 @@ internal static partial class MailHtml
     /// </summary>
     public const int MostPictures = 50;
 
-    /// <summary>What a message is laid out in: the page's own few rules, before the message's.</summary>
+    /// <summary>
+    /// What a message is laid out in: the page's own few rules, before the message's. A word too long for its line
+    /// breaks, but only where it would otherwise run off the side: breaking anywhere would also let a table squeeze a
+    /// column down to a letter a line, which stacks a receipt's amount one figure under another. A message laid out
+    /// wider than the frame is shrunk to fit by the app instead.
+    /// </summary>
     private const string Head = """
         <!DOCTYPE html>
         <html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><style>
-        body { margin: 0; padding: 12px; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow-wrap: anywhere; }
+        body { margin: 0; padding: 12px; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow-wrap: break-word; }
         img { max-width: 100%; height: auto; }
         pre.text { margin: 0; white-space: pre-wrap; font: inherit; }
         </style></head><body>

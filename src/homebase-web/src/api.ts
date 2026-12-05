@@ -370,6 +370,12 @@ export interface BackupSnapshots {
 export interface BackupList {
   configured: boolean;
   backups: { id: string; time: string }[];
+  /**
+   * What else of one's own the backups keep, which comes back only with the whole Uncloud: the
+   * addresses of one's mail accounts, and the password vault, one's own or, for an administrator
+   * without an account in it, the household's. Absent from a host from before it was said.
+   */
+  alsoKept?: { mail: string[]; passwords: "yours" | "household" | null };
 }
 
 /// One folder of one's own files, as a backup holds it.

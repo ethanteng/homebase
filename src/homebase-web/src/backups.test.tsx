@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import Backups from "./Backups";
 import type { BackupFolderListing, BackupList } from "./api";
 
@@ -155,6 +155,44 @@ describe("backups in My files", () => {
     });
 
     expect(screen.getByRole("alert").textContent).toMatch(/restore less at once/);
+  });
+
+  it("says what else of yours the backups keep, and that it comes back only with the whole Uncloud", async () => {
+    host({
+      "GET /api/backups": () =>
+        json({ ...two, alsoKept: { mail: ["me@home.test", "me@work.test"], passwords: "yours" } }),
+      "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
+    });
+    await show();
+
+    const also = screen.getByRole("region", { name: "Also backed up" });
+    expect(also.textContent).toMatch(/Your accounts me@home\.test and me@work\.test, every message Uncloud has copied from them/);
+    expect(also.textContent).toMatch(/Your vault, still locked with your master password\./);
+    expect(also.textContent).toMatch(/They come back with everything else if Uncloud is ever rebuilt from its recovery kit/);
+    // Nothing in it is put back from here.
+    expect(within(also).queryByRole("button")).toBeNull();
+  });
+
+  it("shows the household's vault alone to an administrator without mail or a vault of their own", async () => {
+    host({
+      "GET /api/backups": () => json({ ...two, alsoKept: { mail: [], passwords: "household" } }),
+      "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
+    });
+    await show();
+
+    const also = screen.getByRole("region", { name: "Also backed up" });
+    expect(also.textContent).not.toMatch(/Mail/);
+    expect(also.textContent).toMatch(/The household’s vault, still locked with each person’s master password\./);
+    expect(also.textContent).toMatch(/It comes back with everything else/);
+  });
+
+  it("says nothing else is kept when there's nothing else, or the host doesn't say", async () => {
+    host({
+      "GET /api/backups": () => json(two),
+      "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
+    });
+    await show();
+    expect(screen.queryByRole("region", { name: "Also backed up" })).toBeNull();
   });
 
   it("says when there are no backups to look in, and why", async () => {
