@@ -7,6 +7,11 @@ import type { MailPerson } from "./mailApi";
 /** How long typing has to pause before people are asked for. */
 const ASK_AFTER = 150;
 
+/** Where the caret is. A collapsed selection's start is the caret; a range uses its start too. */
+function caretAt(field: HTMLInputElement) {
+  return field.selectionStart ?? field.value.length;
+}
+
 /**
  * Where the address being typed starts and ends: between the separators either side of the caret,
  * found as the addresses are read, so a comma in a quoted name ("Doe, Jane") is part of the name.
@@ -59,8 +64,11 @@ export default function MailAddressField({
   const listId = useId();
   const [people, setPeople] = useState<MailPerson[]>([]);
   const [active, setActive] = useState(0);
-  // What's being typed, as last asked about: answers that arrive for something else are left.
+  // What's being typed, and where that address starts, as last asked about: answers that arrive for
+  // something else are left. The place distinguishes the address under the caret from another one
+  // that merely begins with the same letters.
   const [asked, setAsked] = useState("");
+  const [askedAt, setAskedAt] = useState(0);
   const asking = useRef<{ timer?: number; controller?: AbortController }>({});
   const open = people.length > 0;
 
@@ -77,27 +85,33 @@ export default function MailAddressField({
     asking.current.controller?.abort();
     setPeople([]);
     setAsked("");
+    setAskedAt(0);
   }
 
   /**
    * Asks who matches what's being typed where the caret is, a moment after typing pauses. Meanwhile
    * only those offered already who still match stay offered, so Enter or Tab can't take somebody
    * for an address that's been typed over: going on typing narrows the list, and anything else empties it.
+   * Moving the caret into another address is that too, and starts again for the one it's in now.
    */
   function ask(next: string, caret: number) {
-    window.clearTimeout(asking.current.timer);
-    asking.current.controller?.abort();
-    const { text } = typing(next, caret);
+    const { start, text } = typing(next, caret);
     if (!text) {
       close();
       return;
     }
-    if (text !== asked) {
-      const still = asked && text.toLowerCase().startsWith(asked.toLowerCase()) ? people.filter((person) => matches(person, text)) : [];
-      setPeople(still);
-      setActive(0);
-      setAsked(still.length > 0 ? text : "");
-    }
+    // Already showing this address: a click or an arrow that stays inside it changes nothing.
+    if (text === asked && start === askedAt) return;
+    window.clearTimeout(asking.current.timer);
+    asking.current.controller?.abort();
+    // Narrowing only counts while the caret stays in the same address. Another address that happens
+    // to begin with the same letters is a different one, and the old people must not stay offered for it.
+    const extending = asked.length > 0 && start === askedAt && text.toLowerCase().startsWith(asked.toLowerCase());
+    const still = extending ? people.filter((person) => matches(person, text)) : [];
+    setPeople(still);
+    setActive(0);
+    setAsked(still.length > 0 ? text : "");
+    setAskedAt(start);
     asking.current.timer = window.setTimeout(() => {
       const controller = new AbortController();
       asking.current.controller = controller;
@@ -110,19 +124,28 @@ export default function MailAddressField({
           setPeople(offered);
           setActive(0);
           setAsked(text);
+          setAskedAt(start);
         })
         .catch((failure) => {
           if (failure instanceof SignedOutError) onSignedOut();
-          // Otherwise nothing's offered, and the address is typed out in full, as it always could be.
+          // A failure leaves whoever still matched. The address can be typed out in full, as it always could be.
         });
     }, ASK_AFTER);
   }
 
-  /** Puts somebody in place of what's being typed, and a comma after them for the next. */
+  /**
+   * Puts somebody in place of what's being typed, and a comma after them for the next.
+   * Nothing, when the caret has since moved into a different address: the list was for the one
+   * it was in, and taking somebody then would replace the other.
+   */
   function take(person: MailPerson) {
     const field = input.current;
-    const caret = field?.selectionStart ?? value.length;
-    const { start, end } = typing(value, caret);
+    const caret = field ? caretAt(field) : value.length;
+    const { start, end, text } = typing(value, caret);
+    if (text !== asked || start !== askedAt) {
+      close();
+      return;
+    }
     const before = value.slice(0, start).replace(/\s*$/, "");
     const after = value.slice(end).replace(/^[,;]?\s*/, "");
     const lead = before ? `${before} ` : "";
@@ -161,9 +184,16 @@ export default function MailAddressField({
           value={value}
           onChange={(event) => {
             onChange(event.target.value);
-            ask(event.target.value, event.target.selectionStart ?? event.target.value.length);
+            ask(event.target.value, caretAt(event.target));
           }}
           onKeyDown={keys}
+          onKeyUp={(event) => {
+            // Arrows move the caret without changing what's typed. The list follows it.
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End")
+              ask(event.currentTarget.value, caretAt(event.currentTarget));
+          }}
+          onClick={(event) => ask(event.currentTarget.value, caretAt(event.currentTarget))}
+          onSelect={(event) => ask(event.currentTarget.value, caretAt(event.currentTarget))}
           onBlur={close}
           autoCapitalize="none"
           spellCheck={false}

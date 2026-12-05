@@ -1478,6 +1478,29 @@ describe("Writing", () => {
       expect(to).toHaveValue("bo");
     });
 
+    it("doesn't replace a different address when the caret has moved", async () => {
+      const sheet = await write();
+      const to = within(sheet).getByRole("combobox", { name: "To" }) as HTMLInputElement;
+      const typed = "ada@lovelace.test, ad";
+      fireEvent.change(to, { target: { value: typed, selectionStart: typed.length } });
+      await within(sheet).findByRole("listbox");
+
+      // The caret is back in the first address, which begins with the same letters. Enter must not
+      // rewrite it as Ada, whom those letters were finding.
+      to.setSelectionRange(0, 0);
+      fireEvent.keyDown(to, { key: "Enter" });
+      expect(to).toHaveValue(typed);
+
+      const more = `${typed}a`;
+      fireEvent.change(to, { target: { value: more, selectionStart: more.length } });
+      await within(sheet).findByRole("listbox");
+      to.setSelectionRange(0, 0);
+      fireEvent.keyUp(to, { key: "ArrowLeft" });
+      expect(within(sheet).queryByRole("listbox")).not.toBeInTheDocument();
+      fireEvent.keyDown(to, { key: "Enter" });
+      expect(to).toHaveValue(more);
+    });
+
     it("takes a person whose name has a comma in it whole", async () => {
       const sheet = await write();
       const to = within(sheet).getByRole("combobox", { name: "To" });
