@@ -212,8 +212,9 @@ public enum MailWriting {
     /// As much of a message as a reply quotes: more than anybody reads below a reply, and said where it stops.
     public static let quotedMost = 20_000
 
-    /// Where the addresses in what's typed are separated: each comma or semicolon outside a quoted name and
-    /// outside angle brackets.
+    /// Where the addresses in what's typed are separated: each comma, semicolon or line break outside a quoted
+    /// name and outside angle brackets. A line break counts because the field takes more than one line, and a
+    /// list pasted from elsewhere is one address to a line.
     public static func separators(_ typed: String) -> [String.Index] {
         var found: [String.Index] = []
         var quoted = false
@@ -232,7 +233,7 @@ public enum MailWriting {
                 bracketed = true
             } else if character == ">" && !quoted {
                 bracketed = false
-            } else if (character == "," || character == ";") && !quoted && !bracketed {
+            } else if (character == "," || character == ";" || character == "\n" || character == "\r") && !quoted && !bracketed {
                 found.append(at)
             }
             at = next
@@ -240,7 +241,7 @@ public enum MailWriting {
         return found
     }
 
-    /// The addresses typed, a comma or a semicolon between: but not one inside a quoted name
+    /// The addresses typed, a comma, a semicolon or a line break between: but not one inside a quoted name
     /// (`"Doe, Jane" <jane@example.test>`) or inside the angle brackets around an address.
     public static func addresses(_ typed: String) -> [String] {
         var found: [String] = []
@@ -261,7 +262,13 @@ public enum MailWriting {
 
     /// Somebody put in place of the address being typed, with a comma after them for the next.
     public static func taking(_ person: MailPerson, into typed: String) -> String {
-        let finished = typing(typed).finished
+        var finished = typing(typed).finished
+        // A line break is a separator, and it's whitespace: trimming it off would glue this person onto the
+        // address before them. A comma stands in for it, as between every other address.
+        if finished.last == "\n" || finished.last == "\r" {
+            while finished.last == "\n" || finished.last == "\r" { finished.removeLast() }
+            if let last = finished.last, last != "," && last != ";" { finished.append(",") }
+        }
         let before = finished.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
         return (before.isEmpty ? "" : "\(before) ") + written(person) + ", "
     }

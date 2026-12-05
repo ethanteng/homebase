@@ -32,12 +32,16 @@ struct MailWritingTests {
         let typed = #""Doe, Jane" <jane@example.test>; bo@example.test,  , <odd,one@example.test>"#
         #expect(MailWriting.addresses(typed) == [#""Doe, Jane" <jane@example.test>"#, "bo@example.test", "<odd,one@example.test>"])
         #expect(MailWriting.addresses("") == [])
+        // One to a line, as a list pasted in, or return pressed in the field: each is their own address.
+        #expect(MailWriting.addresses("ada@example.test\nbo@example.test") == ["ada@example.test", "bo@example.test"])
+        #expect(MailWriting.addresses("ada@example.test\r\nbo@example.test") == ["ada@example.test", "bo@example.test"])
     }
 
     @Test func takesASuggestionInPlaceOfWhatsBeingTyped() {
         #expect(MailWriting.typing("bo@example.test, cy").typing == "cy")
         #expect(MailWriting.taking(Self.cy, into: "Bo <bo@example.test>, c") == "Bo <bo@example.test>, cy@example.test, ")
         #expect(MailWriting.taking(Self.bo, into: "b") == "Bo <bo@example.test>, ")
+        #expect(MailWriting.taking(Self.bo, into: "ada@example.test\nb") == "ada@example.test, Bo <bo@example.test>, ")
     }
 
     @Test func quotesANameThatWouldOtherwiseReadAsTwoPeople() {
