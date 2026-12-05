@@ -74,14 +74,18 @@ export function useMailUnread(who: string | null, listen: boolean, onSignedOut: 
           }
           const asked = Date.now();
           const changes: MailChanges = await api<MailChanges>(`/mail/changes?since=${since}&wait=25`, { signal });
-          since = changes.cursor;
           if (changes.conversations.length > 0 || changes.many || changes.reset) {
             await inSight(signal);
             if (signal.aborted) return;
-            // Changes from here on, since the count now takes in everything up to here.
+            // The count is what was asked for. Until that read lands, the cursor stays behind these
+            // changes, so a read that fails is asked again instead of being dropped until something
+            // else in the copy changes.
             since = await read();
             await pause(15000, signal);
-          } else if (Date.now() - asked < 1000) await pause(1000, signal);
+          } else {
+            since = changes.cursor;
+            if (Date.now() - asked < 1000) await pause(1000, signal);
+          }
         } catch (failure) {
           if (signal.aborted) return;
           if (failure instanceof SignedOutError) return signedOut.current();
