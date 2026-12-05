@@ -1,5 +1,17 @@
-import { Archive, ArchiveRestore, Flag, FlagOff, Mail, ShieldAlert, ShieldCheck, Tag, Trash2, X } from "lucide-react";
-import type { MailAccountMailboxes, MailConversation } from "./mailApi";
+import {
+  Archive,
+  ArchiveRestore,
+  Flag,
+  FlagOff,
+  Mail,
+  MailOpen,
+  ShieldAlert,
+  ShieldCheck,
+  Tag,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { MailAccountMailboxes, MailConversation, MailConversationSummary } from "./mailApi";
 
 /** Something done to a whole conversation (docs/mail.md, What people do in Uncloud). */
 export interface MailAction {
@@ -10,6 +22,7 @@ export interface MailAction {
     | "forget"
     | "spam"
     | "notspam"
+    | "read"
     | "unread"
     | "flag"
     | "unflag"
@@ -189,6 +202,165 @@ export default function MailTools({
             </span>
           ))}
         </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What can be done to conversations chosen together, all at once: as much as can be done to one, where
+ * it can be done to every one of them. What's said of a mailbox (Archive in the inbox, Not junk in
+ * Junk, Put back in Trash) goes by the mailbox they're chosen in; a folder or label to move them to or
+ * put on them, by their one account, when they're all of one.
+ */
+export function MailManyTools({
+  chosen,
+  accounts,
+  mailbox,
+  role,
+  busy,
+  onAct,
+}: {
+  chosen: MailConversationSummary[];
+  /** Every account's mailboxes: whether it's connected, Gmail, and its folders or labels. */
+  accounts: MailAccountMailboxes[];
+  /** The mailbox they're chosen in, or null in search results. */
+  mailbox: string | null;
+  /** What that mailbox is for (inbox, junk, trash…), or null for a folder, label or search. */
+  role: string | null;
+  busy: boolean;
+  onAct: (action: MailAction) => void;
+}) {
+  const ids = new Set(chosen.map((item) => item.account));
+  const theirs = accounts.filter((account) => ids.has(account.id));
+  // Of a copy kept after its account was disconnected, only what's in Trash can be emptied; a request
+  // with any of it in is refused whole, so nothing else is offered.
+  const kept = theirs.length < ids.size || theirs.some((account) => !account.connected);
+
+  if (role === "trash")
+    return (
+      <div className="mail-tools" role="toolbar" aria-label="Selected conversations">
+        {!kept && (
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "restore" })}>
+            <ArchiveRestore size={16} />
+            Put back
+          </button>
+        )}
+        <button type="button" className="button secondary danger" disabled={busy} onClick={() => onAct({ action: "forget" })}>
+          <X size={16} />
+          Delete forever
+        </button>
+      </div>
+    );
+
+  if (kept)
+    return (
+      <p className="mail-tools-note muted">
+        Some of these are from an account that’s disconnected. Its copy can be read here, but not changed, so
+        choose only conversations from connected accounts to change them together.
+      </p>
+    );
+
+  const flagged = chosen.every((item) => item.flagged);
+  const only = theirs.length === 1 ? theirs[0] : null;
+  const folders =
+    only && !only.gmail
+      ? only.mailboxes.map((box) => named(box.id, "folder")).filter((name): name is string => name !== null)
+      : [];
+  const labels =
+    only?.gmail
+      ? only.mailboxes.map((box) => named(box.id, "label")).filter((name): name is string => name !== null)
+      : [];
+  // Looking at one of the account's labels, it can be taken off them all.
+  const shown = only?.gmail && mailbox?.startsWith(`${only.id}:`) ? named(mailbox, "label") : null;
+
+  return (
+    <div className="mail-tools" role="toolbar" aria-label="Selected conversations">
+      {role === "inbox" && (
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "archive" })}>
+          <Archive size={16} />
+          Archive
+        </button>
+      )}
+      <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "delete" })}>
+        <Trash2 size={16} />
+        Delete
+      </button>
+      {role === "junk" ? (
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "notspam" })}>
+          <ShieldCheck size={16} />
+          Not junk
+        </button>
+      ) : (
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "spam" })}>
+          <ShieldAlert size={16} />
+          Junk
+        </button>
+      )}
+      {chosen.some((item) => item.unread) && (
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "read" })}>
+          <MailOpen size={16} />
+          Mark read
+        </button>
+      )}
+      {chosen.some((item) => !item.unread) && (
+        <button type="button" className="button secondary" disabled={busy} onClick={() => onAct({ action: "unread" })}>
+          <Mail size={16} />
+          Mark unread
+        </button>
+      )}
+      <button
+        type="button"
+        className="button secondary"
+        disabled={busy}
+        aria-pressed={flagged}
+        onClick={() => onAct({ action: flagged ? "unflag" : "flag" })}
+      >
+        {flagged ? <FlagOff size={16} /> : <Flag size={16} />}
+        {flagged ? "Unflag" : "Flag"}
+      </button>
+      {folders.length > 0 && (
+        <select
+          className="path-input mail-tools-select"
+          aria-label="Move to folder"
+          value=""
+          disabled={busy}
+          onChange={(event) => event.target.value && onAct({ action: "move", folder: event.target.value })}
+        >
+          <option value="">Move to…</option>
+          {folders.map((folder) => (
+            <option key={folder} value={folder}>
+              {folder}
+            </option>
+          ))}
+        </select>
+      )}
+      {labels.length > 0 && (
+        <select
+          className="path-input mail-tools-select"
+          aria-label="Add a label"
+          value=""
+          disabled={busy}
+          onChange={(event) => event.target.value && onAct({ action: "label", label: event.target.value })}
+        >
+          <option value="">Label…</option>
+          {labels.map((label) => (
+            <option key={label} value={label}>
+              {label}
+            </option>
+          ))}
+        </select>
+      )}
+      {shown && (
+        <button
+          type="button"
+          className="button secondary"
+          disabled={busy}
+          onClick={() => onAct({ action: "unlabel", label: shown })}
+        >
+          <X size={16} />
+          Remove {shown}
+        </button>
       )}
     </div>
   );

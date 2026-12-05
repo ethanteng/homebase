@@ -4412,6 +4412,11 @@ dialog.side-sheet::backdrop {
 .mail-row.active {
   background: var(--nav-active-bg);
 }
+/* Chosen with others, with a bar down its edge besides, so a run of them reads as one choice. */
+.mail-row.selected {
+  background: var(--nav-active-bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .mail-row-top {
   display: flex;
   align-items: center;
@@ -4511,6 +4516,56 @@ dialog.side-sheet::backdrop {
   font-size: 22px;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+.mail-hint {
+  font-size: 14px;
+}
+.mail-empty-hint {
+  margin-top: -16px;
+  padding: 0 16px;
+  text-align: center;
+}
+/* Conversations chosen together: what can be done to them all, how many, and the first few by name. */
+.mail-chosen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.mail-chosen .mail-tools {
+  margin-bottom: 2px;
+}
+.mail-chosen h2 {
+  font-size: 22px;
+  font-weight: 700;
+}
+.mail-chosen-list {
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mail-chosen-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.mail-chosen-list li + li {
+  border-top: 1px solid var(--line);
+}
+.mail-chosen-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mail-chosen-from {
+  font-weight: 600;
 }
 .mail-back {
   display: none;
@@ -5060,5 +5115,20 @@ dialog.side-sheet.mail-compose {
   }
   .mail-search input {
     width: 100%;
+  }
+  /* Chosen with a keyboard on a narrow window, what can be done to them stays above the list, in sight,
+     while more are chosen below it. */
+  .mail-layout.choosing .mail-reader {
+    display: block;
+    order: -1;
+    top: 68px;
+    z-index: 4;
+    position: sticky;
+    padding: 12px 0;
+    background: var(--bg);
+  }
+  .mail-layout.choosing .mail-hint,
+  .mail-layout.choosing .mail-chosen-list {
+    display: none;
   }
 }

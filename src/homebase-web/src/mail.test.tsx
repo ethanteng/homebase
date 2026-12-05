@@ -1411,6 +1411,177 @@ describe("Acting on a conversation", () => {
   });
 });
 
+describe("Choosing several conversations", () => {
+  const row = (list: HTMLElement, subject: string) => within(list).getByText(subject).closest("button")!;
+
+  async function shown() {
+    inbox = [
+      summary(1, "Lunch", { unread: true }),
+      summary(2, "Tickets"),
+      summary(3, "Rent", { account: "a2", flagged: true }),
+      summary(4, "Plans"),
+    ];
+    accounts = [account("a1", "ada@gmail.com"), account("a2", "ada@fastmail.com", { provider: "fastmail" })];
+    boxes.accounts.push({
+      id: "a2",
+      address: "ada@fastmail.com",
+      connected: true,
+      gmail: false,
+      mailboxes: [
+        { id: "a2:inbox", name: "Inbox", role: "inbox", unread: null },
+        { id: "a2:folder:Bills", name: "Bills", role: null, unread: null },
+      ],
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await within(list).findByText("Plans");
+    return { list, reader: screen.getByRole("region", { name: "Conversation" }) };
+  }
+
+  it("chooses a run with Shift from the one open, and archives them all in one go", async () => {
+    const { list, reader } = await shown();
+    await act(async () => {
+      row(list, "Lunch").click();
+    });
+    await within(reader).findByTitle("Message from Bo");
+    await act(async () => {
+      fireEvent.click(row(list, "Rent"), { shiftKey: true });
+    });
+
+    // Chosen, none is open: what's shown is what can be done to them all.
+    expect(within(reader).getByRole("heading", { name: "3 conversations selected" })).toBeInTheDocument();
+    expect(within(reader).queryByTitle(/Message from/)).not.toBeInTheDocument();
+    for (const subject of ["Lunch", "Tickets", "Rent"]) expect(row(list, subject)).toHaveClass("selected");
+    expect(row(list, "Plans")).not.toHaveClass("selected");
+    const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
+    // Of two accounts, there's no one account's folders to move them to.
+    expect(within(tools).queryByRole("combobox", { name: "Move to folder" })).not.toBeInTheDocument();
+    // Rent is flagged, the others aren't: Flag flags them all.
+    expect(within(tools).getByRole("button", { name: "Flag" })).toHaveAttribute("aria-pressed", "false");
+
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "archive", conversations: [1, 2, 3] },
+    });
+    expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
+    expect(within(list).getByText("Plans")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Archived 3 conversations.");
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+  });
+
+  it("adds one and takes one away with ⌘, keeps them chosen when they stay, and lets go with Esc", async () => {
+    const { list, reader } = await shown();
+    await act(async () => {
+      fireEvent.click(row(list, "Lunch"), { metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Tickets"), { ctrlKey: true });
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Plans"), { metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Tickets"), { metaKey: true });
+    });
+    expect(within(reader).getByRole("heading", { name: "2 conversations selected" })).toBeInTheDocument();
+    expect(row(list, "Tickets")).not.toHaveClass("selected");
+    const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
+
+    // Lunch is unread and Plans isn't: either can be asked for.
+    expect(within(tools).getByRole("button", { name: "Mark unread" })).toBeInTheDocument();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Mark read" }).click();
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "read", conversations: [1, 4] },
+    });
+    expect(row(list, "Lunch")).not.toHaveClass("unread");
+    expect(screen.getByRole("status")).toHaveTextContent("Marked 2 conversations read.");
+    expect(within(tools).queryByRole("button", { name: "Mark read" })).not.toBeInTheDocument();
+    expect(row(list, "Plans")).toHaveClass("selected");
+
+    act(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(row(list, "Plans")).not.toHaveClass("selected");
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+  });
+
+  it("offers one account's folders when they're all its own, and opens one with a plain click", async () => {
+    const { list, reader } = await shown();
+    await act(async () => {
+      fireEvent.click(row(list, "Rent"), { metaKey: true });
+    });
+    inbox = [...inbox, summary(5, "Water", { account: "a2" })];
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    await within(list).findByText("Water");
+    await act(async () => {
+      fireEvent.click(row(list, "Water"), { shiftKey: true });
+    });
+    // From Rent to Water is Rent, Plans and Water: Plans is the other account's.
+    expect(within(reader).getByRole("heading", { name: "3 conversations selected" })).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(row(list, "Plans"), { metaKey: true });
+    });
+    const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
+    await act(async () => {
+      fireEvent.change(within(tools).getByRole("combobox", { name: "Move to folder" }), { target: { value: "Bills" } });
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "move", conversations: [3, 5], folder: "Bills" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Moved 2 conversations to Bills.");
+
+    await act(async () => {
+      row(list, "Lunch").click();
+    });
+    expect(await within(reader).findByTitle("Message from Bo")).toBeInTheDocument();
+    expect(within(reader).queryByRole("toolbar", { name: "Selected conversations" })).not.toBeInTheDocument();
+  });
+
+  it("asks before deleting them forever from Trash", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    boxes.together.push({ id: "trash", name: "Trash", role: "trash", unread: null });
+    const { list, reader } = await shown();
+    inbox = inbox.slice(0, 2);
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    // Trash is read from the same list here.
+    vi.stubGlobal("fetch", ((original) => (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?mailbox=trash"))
+        return Promise.resolve(json({ cursor: 5, conversations: inbox, next: null }));
+      return original(input, init);
+    })(globalThis.fetch));
+    await act(async () => {
+      within(nav).getByRole("button", { name: /Trash/ }).click();
+    });
+    await within(list).findByText("Tickets");
+    await act(async () => {
+      fireEvent.click(row(list, "Lunch"), { metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.click(row(list, "Tickets"), { shiftKey: true });
+    });
+    const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
+    expect(within(tools).getByRole("button", { name: "Put back" })).toBeInTheDocument();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Delete forever" }).click();
+    });
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Delete 2 conversations forever?"));
+    expect(sent.some((each) => (each.body as { action?: string } | undefined)?.action === "forget")).toBe(false);
+  });
+});
+
 describe("Writing", () => {
   const sends = () => sent.filter((request) => request.path === "/mail/send").map((request) => request.body as Record<string, unknown>);
 

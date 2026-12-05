@@ -37,8 +37,8 @@ import MailConversationView from "./MailConversation";
 import MailCompose from "./MailCompose";
 import type { ComposeStart } from "./MailCompose";
 import MailRows from "./MailRows";
-import type { ListPlace, MailRowsHandle } from "./MailRows";
-import MailTools from "./MailTools";
+import type { ListPlace, MailRowsHandle, RowPick } from "./MailRows";
+import MailTools, { MailManyTools } from "./MailTools";
 import type { MailAction } from "./MailTools";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -51,6 +51,7 @@ const DONE: Record<MailAction["action"], (change: MailAction) => string> = {
   forget: () => "Deleted forever.",
   spam: () => "Moved to Junk.",
   notspam: () => "Moved to the inbox.",
+  read: () => "Marked read.",
   unread: () => "Marked unread.",
   flag: () => "Flagged.",
   unflag: () => "Flag taken off.",
@@ -58,6 +59,36 @@ const DONE: Record<MailAction["action"], (change: MailAction) => string> = {
   label: (change) => `Labelled ${change.label}.`,
   unlabel: (change) => `${change.label} taken off.`,
 };
+
+const counted = (count: number) => `${count.toLocaleString()} conversation${count === 1 ? "" : "s"}`;
+
+/** What's said once something is done to conversations chosen together. */
+const DONE_MANY: Record<MailAction["action"], (count: number, change: MailAction) => string> = {
+  archive: (count) => `Archived ${counted(count)}.`,
+  delete: (count) => `Moved ${counted(count)} to Trash. ${count === 1 ? "It’s" : "They’re"} kept there for 30 days.`,
+  restore: (count) => `Put ${counted(count)} back in the inbox.`,
+  forget: (count) => `Deleted ${counted(count)} forever.`,
+  spam: (count) => `Moved ${counted(count)} to Junk.`,
+  notspam: (count) => `Moved ${counted(count)} to the inbox.`,
+  read: (count) => `Marked ${counted(count)} read.`,
+  unread: (count) => `Marked ${counted(count)} unread.`,
+  flag: (count) => `Flagged ${counted(count)}.`,
+  unflag: (count) => `Took the flag off ${counted(count)}.`,
+  move: (count, change) => `Moved ${counted(count)} to ${change.folder}.`,
+  label: (count, change) => `Labelled ${counted(count)} ${change.label}.`,
+  unlabel: (count, change) => `Took ${change.label} off ${counted(count)}.`,
+};
+
+/** What takes a conversation out of the mailbox it's in. */
+const LEAVES: ReadonlySet<MailAction["action"]> = new Set(["archive", "delete", "restore", "forget", "spam", "notspam", "move"]);
+
+const NONE: ReadonlySet<number> = new Set();
+
+/** How many of those chosen are named beside what can be done to them, before the rest are counted. */
+const SHOWN_CHOSEN = 6;
+
+/** The key that adds a row to those chosen, or takes it away: ⌘ on a Mac, Ctrl elsewhere. */
+const TOGGLE_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl";
 
 const ICONS: Record<string, ReactNode> = {
   inbox: <Inbox size={18} />,
@@ -116,6 +147,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const [moreFailed, setMoreFailed] = useState(false);
   const loading = useRef(false);
   const [openId, setOpenId] = useState<number | null>(null);
+  // Conversations chosen together with Shift or ⌘, to do something to all at once. While there are,
+  // none is open.
+  const [selected, setSelected] = useState<ReadonlySet<number>>(NONE);
+  // Where a range chosen with Shift runs from, and what was chosen before it, which it adds to.
+  const anchor = useRef<{ id: number | null; before: ReadonlySet<number> }>({ id: null, before: NONE });
   const [conversation, setConversation] = useState<MailConversation | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -163,11 +199,13 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     return () => window.clearInterval(timer);
   }, [loadAccounts, loadBoxes, loadDrafts, fail]);
 
-  // The first page of the mailbox, or of what matches the search.
+  // The first page of the mailbox, or of what matches the search, with nothing in it chosen yet.
   useEffect(() => {
     const controller = new AbortController();
     setList(null);
     setMoreFailed(false);
+    setSelected(NONE);
+    anchor.current = { id: null, before: NONE };
     conversations(mailbox, query, null, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
@@ -290,6 +328,10 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const connectedRef = useRef(connected);
   connectedRef.current = connected;
 
+  // Those chosen that are still in the list, in its order: any that have left it aren't chosen any more.
+  const chosen = list?.items.filter((item) => selected.has(item.id)) ?? [];
+  const choosing = chosen.length > 0;
+
   // A conversation just asked to be marked unread. A read that opening it started must not land after that.
   const leaveUnread = useRef<number | null>(null);
   // Reads still on their way, so marking unread can stop them and go after them.
@@ -395,7 +437,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
         method: "POST",
         body: JSON.stringify({ action: change.action, conversations: [id], folder: change.folder, label: change.label }),
       });
-      const leaves = ["archive", "delete", "restore", "forget", "spam", "notspam", "move"].includes(change.action);
+      const leaves = LEAVES.has(change.action);
       setList((current) => {
         if (!current) return current;
         if (leaves) return { ...current, items: current.items.filter((item) => item.id !== id) };
@@ -432,6 +474,67 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     }
   }
 
+  /**
+   * Does something to the conversations chosen together, all at once: here at once, and at the
+   * provider at each copy's next look. Every message is checked before any is changed, so it's done to
+   * all of them or to none. What takes them out of what's shown takes them out of the list, and lets
+   * go of them; anything else leaves them chosen, to do something else to.
+   */
+  async function actOnChosen(change: MailAction) {
+    const ids = chosen.map((item) => item.id);
+    if (ids.length === 0 || actingRef.current) return;
+    if (
+      change.action === "forget" &&
+      !window.confirm(
+        `Delete ${counted(ids.length)} forever? They go from here and from your provider’s Trash, and can’t be put back.`,
+      )
+    )
+      return;
+    actingRef.current = true;
+    setActing(true);
+    setError("");
+    setNotice("");
+    // A read that opening one of them started is answered first: it can't land afterwards and undo this.
+    if (change.action === "unread") {
+      const asked = new Set(ids);
+      await Promise.allSettled(readFlights.current.filter((flight) => asked.has(flight.id)).map((flight) => flight.done));
+    }
+    try {
+      await api("/mail/messages/actions", {
+        method: "POST",
+        body: JSON.stringify({ action: change.action, conversations: ids, folder: change.folder, label: change.label }),
+      });
+      // A label taken off them takes them out of that label's mailbox, too.
+      const leaves =
+        LEAVES.has(change.action) ||
+        (change.action === "unlabel" && !query && mailbox.endsWith(`:label:${change.label}`));
+      const done = new Set(ids);
+      setList((current) => {
+        if (!current) return current;
+        if (leaves) return { ...current, items: current.items.filter((item) => !done.has(item.id)) };
+        return {
+          ...current,
+          items: current.items.map((item) =>
+            !done.has(item.id)
+              ? item
+              : change.action === "read" || change.action === "unread"
+                ? { ...item, unread: change.action === "unread" }
+                : change.action === "flag" || change.action === "unflag"
+                  ? { ...item, flagged: change.action === "flag" }
+                  : item,
+          ),
+        };
+      });
+      if (leaves) clearSelection();
+      setNotice(DONE_MANY[change.action](ids.length, change));
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      actingRef.current = false;
+      setActing(false);
+    }
+  }
+
   useEffect(() => {
     setConversation(null);
     if (openId === null) return;
@@ -449,6 +552,9 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     // replaces it. More changed than are named: read again what's shown, as far as it went.
     if (changes.reset) {
       void refreshList(true).catch(() => {});
+      // What was chosen was chosen by numbers that now name other conversations, if any.
+      setSelected(NONE);
+      anchor.current = { id: null, before: NONE };
       // A message being answered or passed on is named by its number, which a rebuilt index changes.
       // Counted, so a sheet that found its message again after one rebuild forgets it after the next.
       setCompose((current) =>
@@ -562,6 +668,43 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     setOpenId(id);
   }
 
+  function clearSelection() {
+    setSelected(NONE);
+    anchor.current = { id: null, before: NONE };
+  }
+
+  /**
+   * A row clicked: opened, or, with Shift or ⌘, chosen with others to do something to them all. Shift
+   * chooses every row from the last one clicked to this one, besides any chosen before; ⌘ adds one or
+   * takes it away. The conversation open when choosing starts counts as chosen, as in any mail app.
+   */
+  function pick(id: number, how: RowPick) {
+    if (how === "open") {
+      clearSelection();
+      anchor.current = { id, before: NONE };
+      openConversation(id);
+      return;
+    }
+    const items = list?.items ?? [];
+    let next: Set<number>;
+    if (how === "toggle") {
+      next = new Set(choosing ? chosen.map((item) => item.id) : openId !== null ? [openId] : []);
+      if (!next.delete(id)) next.add(id);
+      anchor.current = { id, before: next };
+    } else {
+      const from = items.findIndex((item) => item.id === (anchor.current.id ?? openId));
+      const to = items.findIndex((item) => item.id === id);
+      next = new Set(anchor.current.before);
+      if (from < 0 || to < 0) {
+        next.add(id);
+        anchor.current = { id, before: anchor.current.before };
+      } else for (const item of items.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(item.id);
+    }
+    setSelected(next);
+    // While some are chosen, none is open: reading one would mark it read under whatever's done to them all.
+    setOpenId(null);
+  }
+
   function back() {
     setOpenId(null);
     if (!oneColumn()) return;
@@ -619,6 +762,16 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     const timer = window.setInterval(() => void loadAccounts().catch(() => {}), 3000);
     return () => window.clearInterval(timer);
   }, [checking, loadAccounts]);
+
+  // Esc lets go of what's chosen, unless it's closing something over the page.
+  useEffect(() => {
+    if (!choosing) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) clearSelection();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [choosing]);
 
   const heading = (actions?: ReactNode) => (
     <div className="page-heading">
@@ -756,7 +909,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
           {error}
         </p>
       )}
-      <div className={`mail-layout${openId !== null ? " reading" : ""}`}>
+      <div className={`mail-layout${openId !== null ? " reading" : ""}${choosing ? " choosing" : ""}`}>
         <nav className="mail-boxes" aria-label="Mailboxes">
           {togetherBoxes.map(mailboxButton)}
           {boxes.accounts.map((account, index) => {
@@ -863,7 +1016,8 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               complete={list.next === null}
               onMore={showMore}
               openId={openId}
-              onOpen={openConversation}
+              onOpen={pick}
+              selected={selected}
               marks={showMarks ? marks : null}
             />
           )}
@@ -889,8 +1043,44 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               Back
             </button>
           )}
-          {openId === null ? (
-            <p className="mail-empty muted">Choose a conversation to read it.</p>
+          {choosing ? (
+            <div className="mail-chosen">
+              <MailManyTools
+                chosen={chosen}
+                accounts={boxes.accounts}
+                mailbox={query ? null : mailbox}
+                role={query ? null : (current?.role ?? null)}
+                busy={acting}
+                onAct={(change) => void actOnChosen(change)}
+              />
+              <h2 aria-live="polite">{counted(chosen.length)} selected</h2>
+              <p className="muted mail-hint">
+                Shift-click another to choose every conversation from the last one clicked, or {TOGGLE_KEY}-click
+                to add one or take it away. Esc lets go of them.
+              </p>
+              <ul className="mail-chosen-list" aria-label="Selected">
+                {chosen.slice(0, SHOWN_CHOSEN).map((item) => (
+                  <li key={item.id}>
+                    <span className="mail-chosen-from">{item.from.join(", ") || "Unknown sender"}</span>
+                    <span>{item.subject || "(no subject)"}</span>
+                  </li>
+                ))}
+              </ul>
+              {chosen.length > SHOWN_CHOSEN && (
+                <p className="muted mail-hint">and {counted(chosen.length - SHOWN_CHOSEN)} more</p>
+              )}
+              <button type="button" className="button secondary" onClick={clearSelection}>
+                <X size={16} />
+                Clear selection
+              </button>
+            </div>
+          ) : openId === null ? (
+            <>
+              <p className="mail-empty muted">Choose a conversation to read it.</p>
+              <p className="mail-hint muted mail-empty-hint">
+                Shift-click or {TOGGLE_KEY}-click to choose several, and do something to them all at once.
+              </p>
+            </>
           ) : conversation === null || conversation.id !== openId ? (
             <div className="file-loading" role="status">
               <LoaderCircle className="spin" size={22} />

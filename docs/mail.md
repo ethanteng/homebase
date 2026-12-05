@@ -772,6 +772,14 @@ only when Mail is opened):
   Pictures from the internet are shown only after **Show pictures**, which says that the sender
   learns the message was opened, from this Uncloud's address. Opening a conversation marks it
   read, here and at the provider; a kept copy has nobody to tell.
+- **Choosing several** in the list: Shift-click chooses every conversation from the last one clicked
+  (the one open counts), and ⌘-click (Ctrl elsewhere) adds one or takes it away; Esc lets go. While
+  some are chosen none is open, and the conversation's place shows how many, the first few by name,
+  and what can be done to them all, sent as one request with every conversation in it, so it's done
+  to all of them or to none: Archive in an inbox, Delete, Junk or Not junk, Mark read or unread,
+  Flag or Unflag, and, when they're all one account's, a folder to move them to or a Gmail label to
+  put on, or the label being looked at to take off. In Trash, Put back and Delete forever, which asks
+  first. What takes them out of the mailbox lets go of them; anything else leaves them chosen.
 - **Search** across every mailbox, at the top.
 - **Staying current**: one `/changes?wait=25` request waits at a time; when it answers, the
   mailboxes, the accounts, the top of the list and the open conversation are read again, at most
