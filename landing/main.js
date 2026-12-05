@@ -56,3 +56,72 @@ if (teaser && window.IntersectionObserver && !reducedMotion.matches && !window.n
   }, { threshold: 0.5 });
   watcher.observe(teaser);
 }
+
+// The homepage headline turns through files, passwords and emails. The fourth line repeats the
+// first, so the turn never runs backwards: once it's showing, the track jumps back to the first
+// without moving. The word under it and the matching column of the hero's picture light up with it.
+// It stays on files for anyone who asks for reduced motion, and the heading itself always says all three.
+const words = document.querySelector(".hero-words-track");
+
+if (words && !reducedMotion.matches) {
+  const labels = [...document.querySelectorAll(".hero-words-list span")];
+  const columns = [...document.querySelectorAll(".household [data-col]")];
+  let turn = 0;
+  const light = (index) => {
+    labels.forEach((label, n) => label.classList.toggle("is-on", n === index));
+    columns.forEach((column) => column.classList.toggle("is-lit", Number(column.dataset.col) === index));
+  };
+  light(0);
+  window.setInterval(() => {
+    if (document.hidden) return;
+    turn += 1;
+    words.style.transition = "";
+    words.style.transform = `translateY(${-1.12 * turn}em)`;
+    light(turn % 3);
+    if (turn === 3) {
+      window.setTimeout(() => {
+        words.style.transition = "none";
+        words.style.transform = "translateY(0)";
+        turn = 0;
+      }, 700);
+    }
+  }, 2400);
+}
+
+// The homepage tour: three tabs, one laptop-and-phone picture each. Without this script all three
+// pictures show, one after another, and the tabs stay hidden. With it, the tabs take turns every six
+// seconds until someone picks one, or for anyone who asks for reduced motion, not at all.
+const tour = document.querySelector(".tour");
+
+if (tour) {
+  const tabs = [...tour.querySelectorAll('[role="tab"]')];
+  const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
+  let picked = false;
+  const show = (index, focus = false) => {
+    tabs.forEach((tab, n) => {
+      const on = n === index;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      panels[n].hidden = !on;
+    });
+    if (focus) tabs[index].focus();
+  };
+  tabs.forEach((tab, n) => {
+    tab.addEventListener("click", () => { picked = true; show(n); });
+    tab.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      picked = true;
+      show((n + step + tabs.length) % tabs.length, true);
+    });
+  });
+  tour.classList.add("is-ready");
+  show(0);
+  if (!reducedMotion.matches) {
+    window.setInterval(() => {
+      if (picked || document.hidden) return;
+      show((tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true") + 1) % tabs.length);
+    }, 6000);
+  }
+}
