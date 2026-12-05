@@ -207,11 +207,18 @@ export default function MailCompose({
   }
 
   function keys(event: KeyboardEvent) {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     // ⌘↩ or Ctrl+↩ sends, from anywhere in the message.
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    if (event.metaKey || event.ctrlKey) {
       event.preventDefault();
       void send();
+      return;
     }
+    // Enter in To, Cc, Bcc or the subject would send the form. A reply already has those filled in,
+    // so that one key would send it. A new line belongs to the message; sending is the button, or ⌘↩.
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)
+      event.preventDefault();
   }
 
   const field = (id: string, label: string, value: string, set: (value: string) => void, extra?: ReactNode) => (

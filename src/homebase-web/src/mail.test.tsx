@@ -1209,6 +1209,21 @@ describe("Writing", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("does not send when Enter is pressed in a field, and does on ⌘↩", async () => {
+    const sheet = await answer("Reply");
+    const to = within(sheet).getByLabelText("To");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    to.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(sends()).toEqual([]);
+    expect(screen.getByRole("dialog", { name: "Reply" })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.keyDown(to, { key: "Enter", metaKey: true });
+    });
+    expect(sends()).toHaveLength(1);
+  });
+
   it("asks before throwing away what's written", async () => {
     await show();
     await act(async () => {
