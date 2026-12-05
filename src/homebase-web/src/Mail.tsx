@@ -114,7 +114,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     setList(null);
     setMoreFailed(false);
     conversations(mailbox, query, null, controller.signal)
-      .then((page) => setList({ items: page.conversations, next: page.next }))
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        // A refresh that arrived while this was waiting is newer: don't put this page back over it.
+        setList((current) => current ?? { items: page.conversations, next: page.next });
+      })
       .catch((failure: unknown) => {
         if (!controller.signal.aborted) fail(failure);
       });
@@ -204,19 +208,23 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     }
   }, [onSignedOut]);
 
-  // Which conversation is open now, for answers about one that's been moved on from.
+  // Which conversation is open now, for answers about one that's been moved on from; and which
+  // reading of it is the latest, for one that answers after a later one has.
   const openRef = useRef(openId);
   openRef.current = openId;
+  const reads = useRef(0);
 
   const readConversation = useCallback(
     async (id: number, signal?: AbortSignal) => {
+      const read = ++reads.current;
+      const latest = () => openRef.current === id && reads.current === read;
       try {
         const view = await api<MailConversation>(`/mail/conversations/${id}`, { signal });
-        if (openRef.current !== id) return;
+        if (!latest()) return;
         setConversation(view);
         void markRead(view);
       } catch (failure) {
-        if (signal?.aborted || openRef.current !== id) return;
+        if (signal?.aborted || !latest()) return;
         // Deleted forever, or never there: nothing to show.
         if (failure instanceof ProblemError && failure.status === 404) {
           setOpenId(null);

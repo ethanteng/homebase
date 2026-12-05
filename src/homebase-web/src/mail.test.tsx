@@ -273,6 +273,38 @@ describe("Mail", () => {
     expect(await screen.findByText("Just arrived")).toBeInTheDocument();
   });
 
+  it("keeps mail that arrived while the first page was still loading", async () => {
+    const base = globalThis.fetch;
+    let releaseFirst: (() => void) | null = null;
+    let lists = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?")) {
+        lists += 1;
+        // The page asked for on opening, answered only once a later refresh has landed.
+        if (lists === 1) {
+          const stale = base(input, init);
+          return new Promise<Response>((resolve) => {
+            releaseFirst = () => resolve(stale);
+          });
+        }
+      }
+      return base(input, init);
+    });
+    await show();
+    await waitFor(() => expect(releaseFirst).not.toBeNull());
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    inbox = [summary(3, "Just arrived", { unread: true, latest: "2026-12-04T09:00:00+00:00" }), ...inbox];
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [3], many: false, reset: false });
+    });
+    expect(await screen.findByText("Just arrived")).toBeInTheDocument();
+    await act(async () => {
+      releaseFirst!();
+    });
+    expect(screen.getByText("Just arrived")).toBeInTheDocument();
+  });
+
   it("shows the conversation opened last, whatever answers late about the one before", async () => {
     const base = globalThis.fetch;
     let lateAnswer: (() => void) | null = null;
@@ -385,7 +417,21 @@ describe("Mail", () => {
     expect(await within(list).findByText("Four")).toBeInTheDocument();
   });
 
-  it("disconnects an account, keeping its copy when asked to", async () => {
+  it("disconnects an account and keeps its copy unless told to delete it", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: /Accounts/ }).click();
+    });
+    // Yes to disconnecting; anything but yes to deleting the copy keeps it.
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
+    await act(async () => {
+      screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
+    });
+    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its copy is kept here.");
+  });
+
+  it("deletes an account's copy only when told to", async () => {
     await show();
     await act(async () => {
       screen.getByRole("button", { name: /Accounts/ }).click();
@@ -394,8 +440,47 @@ describe("Mail", () => {
     await act(async () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
     });
-    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
-    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its copy is kept here.");
+    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=false", body: undefined });
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected, and its copy deleted from here.");
+  });
+
+  it("shows the latest reading of a conversation, whatever order the readings answer in", async () => {
+    const base = globalThis.fetch;
+    let readsOfFirst = 0;
+    let olderAnswer: (() => void) | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1") {
+        readsOfFirst += 1;
+        // Opening answers at once; the next reading answers late, after the one asked for after it.
+        if (readsOfFirst === 2)
+          return new Promise<Response>((resolve) => {
+            olderAnswer = () => resolve(json(CONVERSATION));
+          });
+        if (readsOfFirst >= 3) return Promise.resolve(json({ ...CONVERSATION, subject: "Lunch, moved to Saturday" }));
+      }
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    await within(reader).findByTitle("Message from Bo");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [1], many: false, reset: false });
+    });
+    await waitFor(() => expect(olderAnswer).not.toBeNull());
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    expect(await within(reader).findByRole("heading", { name: "Lunch, moved to Saturday" })).toBeInTheDocument();
+    await act(async () => {
+      olderAnswer!();
+    });
+    expect(within(reader).getByRole("heading", { name: "Lunch, moved to Saturday" })).toBeInTheDocument();
   });
 });
 
