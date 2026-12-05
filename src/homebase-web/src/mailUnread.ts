@@ -7,34 +7,38 @@ export function inboxUnread(boxes: MailMailboxes): number {
   return boxes.together.find((box) => box.role === "inbox")?.unread ?? 0;
 }
 
-/** Waits, or stops waiting as soon as what it's for is stopped. */
+/**
+ * Waits, or stops waiting as soon as what it's for is stopped. One already stopped doesn't wait at
+ * all: its signal won't say so again. The listener is taken off when the wait ends, so a page left
+ * open doesn't keep one for every wait.
+ */
 function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
-    const timer = window.setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        window.clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
+    const done = () => {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = window.setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+    if (signal.aborted) done();
   });
 }
 
-/** Waits until the page is in sight again, if it isn't. */
+/** Waits until the page is in sight again, if it isn't. One already stopped doesn't wait at all. */
 function inSight(signal: AbortSignal) {
-  if (!document.hidden) return Promise.resolve();
+  if (!document.hidden || signal.aborted) return Promise.resolve();
   return new Promise<void>((resolve) => {
     const done = () => {
       document.removeEventListener("visibilitychange", seen);
+      signal.removeEventListener("abort", done);
       resolve();
     };
     const seen = () => {
       if (!document.hidden) done();
     };
     document.addEventListener("visibilitychange", seen);
-    signal.addEventListener("abort", done, { once: true });
+    signal.addEventListener("abort", done);
   });
 }
 
