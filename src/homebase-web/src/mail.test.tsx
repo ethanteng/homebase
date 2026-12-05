@@ -676,6 +676,72 @@ describe("Acting on a conversation", () => {
     expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "restore", conversations: [1] } });
   });
 
+  it("offers Trash's own actions for a conversation opened from Trash, though some of it is elsewhere", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations?mailbox=trash")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(1, "Lunch")], next: null }));
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({
+            ...CONVERSATION,
+            messages: [
+              { ...CONVERSATION.messages[0], id: 10, unread: false, deletedAt: "2026-12-04T00:00:00Z" },
+              { ...CONVERSATION.messages[0], unread: false },
+            ],
+          }),
+        );
+      return base(input, init);
+    });
+    boxes = structuredClone(BOXES);
+    boxes.together.push({ id: "trash", name: "Trash", role: "trash", unread: null });
+    await show();
+    await act(async () => {
+      within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Trash/ }).click();
+    });
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    const tools = await within(reader).findByRole("toolbar", { name: "Conversation" });
+    expect(within(tools).getByRole("button", { name: "Put back" })).toBeInTheDocument();
+    expect(within(tools).getByRole("button", { name: "Delete forever" })).toBeInTheDocument();
+    expect(within(tools).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  });
+
+  it("doesn't read a conversation again, and mark it read, while marking it unread", async () => {
+    const base = globalThis.fetch;
+    let answerUnread: (() => void) | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/messages/actions" && String(init?.body).includes('"unread"')) {
+        void base(input, init);
+        return new Promise<Response>((resolve) => {
+          answerUnread = () => resolve(json({ messages: 1 }));
+        });
+      }
+      return base(input, init);
+    });
+    const { tools } = await open();
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    const reads = () => sent.filter((request) => (request.body as { action?: string } | undefined)?.action === "read").length;
+    const before = reads();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Mark unread" }).click();
+    });
+    // The copy says it changed before the action has answered.
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [1], many: false, reset: false });
+    });
+    await act(async () => {
+      answerUnread!();
+    });
+    expect(reads()).toBe(before);
+    expect(screen.getByRole("status")).toHaveTextContent("Marked unread.");
+  });
+
   it("offers nothing to change in a copy kept after its account was disconnected", async () => {
     boxes = structuredClone(BOXES);
     boxes.accounts[0].connected = false;
