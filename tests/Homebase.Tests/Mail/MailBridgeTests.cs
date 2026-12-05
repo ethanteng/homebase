@@ -264,6 +264,60 @@ public sealed class MailBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Stopping_using_Bridge_stops_Proton_accounts_though_the_hosts_configuration_pins_its_certificate()
+    {
+        // As a host set up before Settings could trust Bridge: its certificate pinned in the configuration too.
+        await using var app = new TestHost(Config,
+            settings: new Dictionary<string, string?> { ["Homebase:Mail:Certificates"] = _bridge.Fingerprint });
+        var admin = await CopyingAsync(app);
+        await TrustAsync(admin, _bridge);
+        (await admin.PostAsJsonAsync("/api/mail/accounts", Proton())).EnsureSuccessStatusCode();
+        await Eventually(() => _bridge.ImapSignIns > 1);
+
+        (await admin.DeleteAsync("/api/host/mail/bridge")).EnsureSuccessStatusCode();
+
+        string? problem = null;
+        await Eventually(async () =>
+        {
+            var account = (await admin.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single();
+            problem = account.GetProperty("copy").GetProperty("problem").GetString();
+            return problem is not null;
+        });
+        Assert.Contains("isn't set up there", problem);
+        var signIns = _bridge.ImapSignIns;
+        await Task.Delay(500);
+        Assert.Equal(signIns, _bridge.ImapSignIns);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Looking_for_Bridge_gives_up_on_a_goodbye_that_never_comes()
+    {
+        // Takes TLS and greets, then says nothing more, not even to LOGOUT.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var stop = new CancellationTokenSource();
+        var silent = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync(stop.Token);
+            await using var tls = new System.Net.Security.SslStream(client.GetStream());
+            await tls.AuthenticateAsServerAsync(_bridge.Certificate);
+            await tls.WriteAsync("* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n"u8.ToArray(), stop.Token);
+            var buffer = new byte[1024];
+            while (await tls.ReadAsync(buffer, stop.Token) > 0) { }
+        });
+
+        var look = await MailBridge.LookAsync(port, _bridge.SmtpPort, CancellationToken.None, TimeSpan.FromSeconds(1))
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(_bridge.Fingerprint, look.Imap.Certificate);
+        Assert.Equal(MailSecurity.Tls, look.Imap.Security);
+        await stop.CancelAsync();
+        try { await silent; }
+        catch (Exception error) when (error is OperationCanceledException or IOException) { }
+    }
+
+    [Fact]
     public async Task A_new_certificate_from_Bridge_is_refused_before_the_password_is_sent()
     {
         var database = new ControlDatabase(Config);

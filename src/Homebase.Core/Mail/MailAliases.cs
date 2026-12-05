@@ -199,7 +199,7 @@ internal sealed class MailAliasCheck(MailAccount account, string password, MailA
         using var imap = new ImapClient();
         try
         {
-            await MailSignIn.ConnectAsync(imap, account.Imap, options, stop);
+            await MailSignIn.ConnectAsync(imap, provider, account.Imap, options, stop);
             await imap.AuthenticateAsync(account.Username, password, stop);
         }
         catch (Exception error) when (error is not LibraryException && !stop.IsCancellationRequested)

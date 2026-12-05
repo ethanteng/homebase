@@ -640,7 +640,7 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 lock (_alerts) _alerts.Add(e.Message);
             };
-            await MailSignIn.ConnectAsync(imap, _account.Imap, _options, stop);
+            await MailSignIn.ConnectAsync(imap, Provider, _account.Imap, _options, stop);
             await imap.AuthenticateAsync(_account.Username, password, stop);
         }
         catch

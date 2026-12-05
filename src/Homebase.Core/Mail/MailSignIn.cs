@@ -94,7 +94,7 @@ internal static class MailSignIn
         {
             try
             {
-                await ConnectAsync(imap, imapServer, options, token);
+                await ConnectAsync(imap, provider, imapServer, options, token);
                 imap.Alert += (_, e) => alerts.Add(e.Message);
                 await imap.AuthenticateAsync(username, password, token);
                 var folders = await imap.GetFoldersAsync(Personal(imap, imapServer), StatusItems.None, subscribedOnly: false, token);
@@ -115,7 +115,7 @@ internal static class MailSignIn
         using var smtp = new SmtpClient();
         try
         {
-            await ConnectAsync(smtp, smtpServer, options, token);
+            await ConnectAsync(smtp, provider, smtpServer, options, token);
             if (!smtp.Capabilities.Contains(SmtpCapability.Authentication))
                 throw new LibraryException(
                     $"{smtpServer.Host} doesn't let mail programs sign in to send, so Uncloud couldn't send as this account. " +
@@ -155,9 +155,13 @@ internal static class MailSignIn
     /// to this computer is refused unless the host has pinned a certificate or it's Bridge, trusted, and then only those
     /// certificates are taken.
     /// The connection is made to the addresses checked, so the name can't be made to lead elsewhere in between.
+    /// Proton's accounts are reached only while an administrator trusts Bridge, whatever the host's configuration pins:
+    /// stopping Bridge in Settings stops them.
     /// </summary>
-    public static async Task ConnectAsync(MailService service, MailServer server, MailOptions options, CancellationToken cancellationToken)
+    public static async Task ConnectAsync(MailService service, MailProvider provider, MailServer server, MailOptions options,
+        CancellationToken cancellationToken)
     {
+        if (provider.Id == MailProviders.Proton && options.Bridge is not { IsTrusted: true }) throw BridgeNotSetUp();
         var addresses = IPAddress.TryParse(server.Host, out var literal)
             ? [literal]
             : await Dns.GetHostAddressesAsync(server.Host, cancellationToken);

@@ -460,7 +460,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         using var smtp = new MailKit.Net.Smtp.SmtpClient();
         try
         {
-            await MailSignIn.ConnectAsync(smtp, account.Smtp, options, cancellationToken);
+            await MailSignIn.ConnectAsync(smtp, provider, account.Smtp, options, cancellationToken);
             await smtp.AuthenticateAsync(account.Username, password, cancellationToken);
             var recipients = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes)
                 .DistinctBy(mailbox => mailbox.Address, StringComparer.OrdinalIgnoreCase).ToList();

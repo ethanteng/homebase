@@ -55,7 +55,8 @@ internal sealed class MailWatcher : IAsyncDisposable
             try
             {
                 var password = _password() ?? throw new LibraryException("The account's password can't be read.", "host_key");
-                await MailSignIn.ConnectAsync(imap, _account.Imap, _options, stop);
+                await MailSignIn.ConnectAsync(imap,
+                    MailProviders.Find(_account.ProviderId) ?? MailProviders.Find(MailProviders.Custom)!, _account.Imap, _options, stop);
                 IMailFolder folder;
                 // Signing in and opening the folder get the same limit as reaching the server: a server that stalls
                 // here would otherwise leave this watcher waiting for good instead of trying again.

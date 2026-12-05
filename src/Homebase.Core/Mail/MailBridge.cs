@@ -156,7 +156,8 @@ public sealed class MailBridge(ControlDatabase database)
             {
                 await service.ConnectAsync(Host, port,
                     security == MailSecurity.Tls ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls, budget.Token);
-                await MailSignIn.Quietly(() => service.DisconnectAsync(quit: true, CancellationToken.None));
+                // Within the same limit: a server that took the handshake may still never answer the goodbye.
+                await MailSignIn.Quietly(() => service.DisconnectAsync(quit: true, budget.Token));
                 if (certificate is not null) return new MailBridgeFound(port, security, certificate, null);
             }
             catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionRefused)
