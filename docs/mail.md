@@ -534,29 +534,26 @@ nobody would have said.
 (`{ address, name }`) and checks it; `POST /accounts/{id}/aliases/{address}/check` checks it again;
 `DELETE /accounts/{id}/aliases/{address}` takes it away; `POST /send` and the drafts take `from`.
 
-**To decide:**
+**Decided** (5 Dec 2026):
 
-1. **How an alias is checked.** Either:
-   - **With a message to itself** (recommended): adding an alias sends a short message from it to the
-     account's own address, through the account's server, and the copy finds it by its Message-ID
-     (in the inbox, or Gmail's All Mail, which holds what was sent) and reads its From. The same address
-     means it works; another means the provider rewrote it; a refusal is said as it came. Then the
-     message is deleted forever at the provider, so nothing is left in the person's inbox. It catches
-     Gmail's rewrite before anything real goes out, at the cost of one message the person may glimpse
-     for a moment. Delivery is usually quick; after two minutes it's *not checked yet*, with Check again.
-   - **By its first real message:** nothing is sent until the person sends. A refusal is said then, as
-     now. Gmail's rewrite is found afterwards, from the copy of what was sent, and the alias marked and
-     the person told, but that message has already gone from the wrong address.
-2. **Offering addresses to add.** The copy knows the addresses an account's mail arrives for (To,
-   Cc and `Delivered-To` of what it receives, that aren't the account's own). Accounts could offer
-   the ones that come up often: *Mail arrives here for ada@family.example. Send as it too?* Cheap, from
-   the index; it could come with the rest or after it.
-3. **Replying from the address a message was sent to,** automatically, as above, or only offered
-   in From. Recommended: automatically, since that's what someone writing back expects, with From
-   showing it before it goes.
+1. **An alias is checked with a message to itself.** Adding an alias sends a short message from it
+   to the account's own address, through the account's server, and the copy finds it by its
+   Message-ID (in the inbox, or Gmail's All Mail, which holds what was sent) and reads its From. The
+   same address means it works; another means the provider rewrote it; a refusal is said as it came.
+   Then the message is deleted forever at the provider, so nothing is left in the person's inbox. This
+   catches Gmail's rewrite before anything real goes out, at the cost of one message the person may
+   glimpse for a moment. Delivery is usually quick; after two minutes it's *not checked yet*, with
+   Check again. (Not chosen: finding out from the first real message, which would find Gmail's
+   rewrite only once that message had gone from the wrong address.)
+2. **Addresses are offered, but later.** The copy knows the addresses an account's mail arrives for
+   (To, Cc and `Delivered-To` of what it receives, that aren't the account's own), and Accounts will
+   offer the ones that come up often: *Mail arrives here for ada@family.example. Send as it too?* It
+   comes after adding, checking and using aliases.
+3. **Replies go from the address a message was sent to by themselves**, when that's one of the
+   account's aliases that works, with From showing it before it goes, where it can be changed.
 
-**Built in:** nothing yet. In the order it would be built: the aliases kept and checked, with
-Accounts showing them; then From and replies; then, if wanted, addresses offered.
+**Built in:** nothing yet. In the order it will be built: the aliases kept and checked, with
+Accounts showing them; then From and replies; then addresses offered.
 
 ## Search
 
@@ -762,8 +759,8 @@ notices.
 5. **Push to the iPhone**, through a relay.
 6. **Addresses to write to**, offered as people type, from the copy's own senders and recipients.
 7. **A first copy of a very large mailbox**: whether to suggest a Takeout download up front.
-8. **Sending as an alias:** how an alias is checked, whether addresses are offered, and whether replies go
-   from the address a message was sent to by themselves ([above](#sending-as-an-alias)).
+8. **Sending as an alias:** whether iCloud and Proton (through Bridge) send as an alias over SMTP, which only
+   trying will tell ([above](#sending-as-an-alias)).
 
 ## Phases
 
