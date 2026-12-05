@@ -11,8 +11,8 @@ one, the cache's size limit and its line on the account screen, how much room is
 the host over Bonjour. This document describes all of it; where something is still to come, the
 milestones say so.
 
-**Mail** is a tab beside **Files** for whoever has mail turned on: reading, acting and writing are
-built, lists kept on the phone are next. What it does, and why, is in [`mail.md`](mail.md#the-iphone-app).
+**Mail** is a tab beside **Files** for whoever has mail turned on: reading, acting, writing and mail
+kept on the phone are built, notifications are next. What it does, and why, is in [`mail.md`](mail.md#the-iphone-app).
 
 - [Why an app](#why-an-app)
 - [What the first version does](#what-the-first-version-does)
@@ -232,6 +232,7 @@ src/Uncloud.iOS/
       UncloudClient.swift    one method per endpoint, async
       Mail.swift             the mail endpoints and their types
       MailWriting.swift      drafts, sending, people to offer, and the web's rules for replies
+      MailCache.swift        mail kept on the phone, to read without the host
       UncloudError.swift     every refusal, worded for the person holding the device
       Models.swift           User, SessionState, DirectoryListing, LibraryEntry
       Timestamp.swift        the host's dates
@@ -623,5 +624,5 @@ The first decides whether this section is built as written or as the fallback.
    the README.
 6. **The Files app.** The File Provider extension, with the change feed it needs.
 
-Mail has its own phases, in [`mail.md`](mail.md#phases): reading and acting (built), writing
-(built), lists kept on the phone, then notifications.
+Mail has its own phases, in [`mail.md`](mail.md#phases): reading and acting, writing, and mail kept
+on the phone (all built), then notifications.

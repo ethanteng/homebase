@@ -134,7 +134,9 @@ final class AppModel {
     }
 
     private func makeMail(for account: Account, client: UncloudClient) -> MailModel {
-        MailModel(client: client, attachments: mailAttachments(for: account)) { [weak self] message in
+        let folder = mailAttachments(for: account)
+        let cache = MailCache(root: folder.appendingPathComponent("Kept", isDirectory: true))
+        return MailModel(client: client, attachments: folder, cache: cache) { [weak self] message in
             self?.sessionEnded(message)
         }
     }
@@ -178,6 +180,8 @@ final class AppModel {
         try? tokens.setToken(nil, for: account.address)
         try? cache(for: account).removeAll()
         mail?.cancelOpening()
+        // Closed as well as emptied, so nothing still on its way is kept after this.
+        if let cache = mail?.cache { Task { await cache.removeAll() } }
         mail = nil
         try? FileManager.default.removeItem(at: mailAttachments(for: account))
         defaults.removeObject(forKey: Key.user)

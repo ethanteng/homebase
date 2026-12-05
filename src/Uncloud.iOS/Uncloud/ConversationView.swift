@@ -29,7 +29,7 @@ struct ConversationView: View {
                             .padding(.vertical, 12)
                         ForEach(conversation.messages) { message in
                             Divider()
-                            MessageView(message: message, client: mail.client, isOpen: expanded.contains(message.id),
+                            MessageView(conversation: conversation.id, message: message, client: mail.client, isOpen: expanded.contains(message.id),
                                         showsPictures: pictures.contains(message.id),
                                         subject: readOnly || !message.downloaded ? nil : .some(conversation.subject)) {
                                 toggle(message)
@@ -92,6 +92,8 @@ struct ConversationView: View {
     }
 
     private func load() async {
+        // As this phone kept it, at once, while the host is asked.
+        if seen.isEmpty, let kept = await mail.restore(route.id) { arrived(kept) }
         do {
             // As it was read, before opening it marked it read: what was unread starts open.
             arrived(try await mail.open(route.id))
@@ -226,6 +228,7 @@ struct ConversationView: View {
 
 /// One message: folded to who, when and its first words, or open with its page and attachments.
 struct MessageView: View {
+    let conversation: Int64
     let message: MailMessage
     let client: UncloudClient
     let isOpen: Bool
@@ -304,8 +307,14 @@ struct MessageView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Show", action: showPictures)
-                        .font(.footnote)
+                    Button("Show") {
+                        // A different page from the one kept. Offline it was never fetched, and loading it
+                        // would replace the page that can still be read.
+                        guard !mail.unreachable else { return }
+                        showPictures()
+                    }
+                    .disabled(mail.unreachable)
+                    .font(.footnote)
                 }
                 .padding(10)
                 .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
@@ -313,7 +322,7 @@ struct MessageView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Shows the pictures this message asks for from the internet, fetched by Uncloud.")
             }
-            MessagePage(client: client, message: message.id, pictures: showsPictures, height: $height)
+            MessagePage(client: client, cache: mail.cache, conversation: conversation, message: message.id, pictures: showsPictures, height: $height)
                 .frame(height: max(height, 40))
                 .clipShape(.rect(cornerRadius: 8))
                 .padding(.horizontal, 8)

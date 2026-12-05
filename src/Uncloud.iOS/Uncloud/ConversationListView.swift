@@ -44,17 +44,22 @@ struct ConversationListView: View {
                             DraftRow(draft: draft)
                         }
                         .tint(.primary)
+                        // Carried on with, or thrown away, at the host.
+                        .disabled(mail.unreachable)
                         .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                throwingAway = draft
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                            if !mail.unreachable {
+                                Button(role: .destructive) {
+                                    throwingAway = draft
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
                             }
                         }
                     }
                 }
             }
-            if let failure = list.failure, !list.conversations.isEmpty {
+            // Said along the bottom instead when it's that the host can't be reached.
+            if let failure = list.failure, !list.conversations.isEmpty, !mail.unreachable {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -97,7 +102,7 @@ struct ConversationListView: View {
             if !kept.isEmpty || mail.role(of: mailbox.id) == "drafts" { await mail.loadDrafts() }
         }
         .task(id: key) {
-            if !mail.list(key).loaded { await mail.load(key) }
+            if mail.needsLoading(key) { await mail.load(key) }
         }
         .overlay { if kept.isEmpty { placeholder(list) } }
         .toolbar {
