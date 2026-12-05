@@ -63,6 +63,7 @@
 .bill-chrome { --mark: url('./icons/googlechrome.svg'); }
 .bill-safari { --mark: url('./icons/safari.svg'); }
 .bill-firefox { --mark: url('./icons/firefoxbrowser.svg'); }
+.bill-gmail { --mark: url('./icons/gmail.svg'); }
 .bill-service { font-size: .9rem; font-weight: 700; line-height: 1.3; }
 .bill-service small { display: block; margin-top: 3px; color: #667189; font-size: .7rem; font-weight: 400; }
 .bill-cost { white-space: nowrap; }

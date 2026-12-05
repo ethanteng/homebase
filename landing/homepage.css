@@ -1,21 +1,54 @@
-/* The homepage. It answers three questions in its first screen: what Uncloud is (files and
-   passwords on your own Mac), why switch (no monthly fees, nobody else holds your data) and what it
-   costs ($99 once). Then what a household stops paying, what's kept where, setup with the video, and
-   the price. Detail lives on /switch, /help and /faq. The hero, setup, price and close are shared
-   with the comparison pages, in styles.css. */
+/* The homepage. Its first screen says what Uncloud keeps (files, passwords and emails, the word
+   turning in the headline), where (your own hardware) and what it costs ($99 once). Then: what a
+   household stops paying, what Uncloud looks like, where it's kept, the tech you skip, setup, and
+   the price. Every section sits on one grid, under one heading style, on bands that alternate
+   between white and a soft blue. The hero's layout, setup steps, price card and close are shared
+   with the comparison pages, in styles.css; what's here is the homepage's own. */
+.homepage {
+  --tint: #f5f8fc;
+  background: #ffffff;
+}
+.homepage .page { max-width: 1280px; }
 
-/* The headline names the two things on lines of their own, both in blue, then where they're kept
-   and the price. */
+/* A band runs the width of the window, whatever the page's own width. */
+.homepage .site-header,
+.homepage .hero,
+.homepage .tour,
+.homepage .skip,
+.homepage .pricing {
+  background: var(--tint);
+  box-shadow: 0 0 0 100vmax var(--tint);
+  clip-path: inset(0 -100vmax);
+}
+
+/* One heading style for every section. */
+.band-head { display: grid; gap: 14px; max-width: 620px; }
+.band-head--wide { max-width: 700px; }
+.band-head h2 { font-size: clamp(2rem, 3.4vw, 2.75rem); line-height: 1.1; letter-spacing: -.03em; font-weight: 700; color: var(--ink); text-wrap: balance; }
+.band-head > p { color: var(--body); font-size: 1.125rem; line-height: 1.6; }
+.band-head .platforms { margin-top: 4px; }
+
+/* Hero: one word turns (files, passwords, emails), then where and what it costs. */
+.homepage .hero { padding-bottom: clamp(56px, 7vw, 96px); }
 .homepage h1 { display: flex; flex-direction: column; gap: 6px; }
-.homepage h1 .hero-line { display: block; color: var(--ink); font-size: clamp(2.5rem, 5vw, 4rem); line-height: 1; }
-.homepage h1 em { font-style: normal; color: var(--accent); }
+.homepage h1 .hero-rotator { display: flex; gap: .24em; color: var(--ink); font-size: clamp(2.5rem, 5vw, 4rem); line-height: 1.12; }
+.homepage h1 .hero-words { display: block; height: 1.12em; overflow: hidden; color: var(--accent); }
+/* More specific than the shared "h1 span" rule, which makes every span in a headline inline. */
+.homepage h1 .hero-words-track { display: flex; flex-direction: column; color: var(--accent); transition: transform .6s cubic-bezier(.2, .7, .2, 1); }
+.homepage h1 .hero-words-track > span { display: block; height: 1.12em; color: inherit; }
 .homepage h1 :is(.hero-where, .hero-cost) { display: block; font-size: clamp(1.5rem, 2.6vw, 2.1rem); line-height: 1.15; letter-spacing: -.03em; }
-.homepage h1 .hero-where { margin-top: 6px; color: var(--ink); }
+.homepage h1 .hero-where { margin-top: 8px; color: var(--ink); }
 .homepage h1 .hero-cost { color: var(--accent); }
+.hero-words-list { display: flex; gap: 22px; margin-top: -6px; }
+.hero-words-list span { padding: 6px 0; border-bottom: 3px solid transparent; color: #6b7689; font-size: .94rem; font-weight: 700; transition: color .3s, border-color .3s; }
+.hero-words-list .is-on { color: var(--accent); border-bottom-color: var(--accent); }
+.hero-note { display: flex; align-items: flex-start; gap: 12px; max-width: 34em; padding: 14px 16px; border: 1px solid rgba(31, 111, 229, .18); border-radius: 14px; background: rgba(31, 111, 229, .06); color: #2a3448; font-size: .94rem; line-height: 1.45; }
+.hero-note svg { flex: none; margin-top: 1px; fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.hero-note strong { color: var(--ink); }
 
-/* The hero's picture, read from the bottom up: what a household brings in, the Mac that keeps it,
-   and everyone's devices that open it. */
-.household { flex: 1 1 420px; min-width: 0; margin: 0; padding: 26px; border: 1px solid var(--line); border-radius: 28px; background: #fff; box-shadow: var(--shadow); }
+/* The hero's picture, read from the bottom up: what comes in, the Mac that keeps it, and the
+   devices that open it. The column the headline is on lights up. */
+.household { flex: 1 1 520px; min-width: 0; margin: 0; padding: 24px; border: 1px solid var(--line); border-radius: 28px; background: #fff; box-shadow: var(--shadow); }
 .household svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .household-label { color: var(--quiet); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
 .household-label--bottom { margin-top: 12px; }
@@ -25,42 +58,57 @@
 .household-devices strong { font-size: .875rem; }
 .household-devices small { color: var(--quiet); font-size: .75rem; }
 .device-icon { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: #fff; color: var(--accent); }
-.flow-arrows { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; place-items: center; height: 40px; color: #9aabbf; }
+.flow-arrows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; place-items: center; height: 38px; color: #9aabbf; }
 .flow-arrows svg { stroke-width: 2; }
-/* Under the Files and Passwords tiles: the Mac's 18px padding and the tiles' 12px gap. */
-.flow-arrows--sources { gap: 12px; padding-inline: 18px; color: var(--accent); }
-.household-mac { display: grid; gap: 16px; padding: 18px; border-radius: 20px; background: var(--ink); color: #fff; }
+/* Under the three tiles: the Mac's 16px padding and the tiles' 10px gap. */
+.flow-arrows--sources { padding-inline: 16px; }
+.flow-arrows--sources span { color: #b9c6d6; transition: color .4s; }
+.household-mac { display: grid; gap: 14px; padding: 16px; border-radius: 20px; background: var(--ink); color: #fff; }
 .household-mac-title { display: flex; align-items: center; gap: 12px; }
 .household-mac-title img { border-radius: 9px; }
 .household-mac-title p { display: grid; gap: 2px; }
-.household-mac-title strong { font-size: 1rem; }
-.household-mac-title span { color: #b8c3d6; font-size: .82rem; }
-.household-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.household-tiles p { display: grid; gap: 6px; padding: 14px; border-radius: 14px; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(143, 184, 255, .35); }
+.household-mac-title strong { font-size: .94rem; }
+.household-mac-title span { color: #b8c3d6; font-size: .78rem; }
+.household-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.household-tiles p { display: grid; gap: 5px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(143, 184, 255, .25); transition: background .4s, box-shadow .4s; }
 .household-tiles svg { color: #8fb8ff; }
-.household-tiles strong { font-size: 1rem; }
-.household-tiles span { color: #b8c3d6; font-size: .82rem; }
-.household-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-inline: 18px; }
-.household-sources > div { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; padding: 14px 10px; border: 1px solid var(--soft-line); border-radius: 16px; background: var(--wash); }
-.source-logos { gap: 14px 18px; }
-.source-logos .bill-mark { display: block; width: 22px; height: 22px; background: #475a76; }
+.household-tiles strong { font-size: .94rem; }
+.household-tiles span { color: #b8c3d6; font-size: .75rem; line-height: 1.35; }
+.household-sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-inline: 16px; }
+.source-logos { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 10px 12px; padding: 12px 8px; border: 1px solid var(--soft-line); border-radius: 16px; background: var(--wash); transition: background .4s, border-color .4s; }
+.source-logos .bill-mark { display: block; width: 20px; height: 20px; background: #475a76; }
+.source-logos span { flex-basis: 100%; color: var(--quiet); font-size: .7rem; font-weight: 600; text-align: center; }
+.household-tiles p.is-lit { background: rgba(143, 184, 255, .2); box-shadow: inset 0 0 0 1px rgba(143, 184, 255, .95); }
+.flow-arrows--sources span.is-lit { color: var(--accent); }
+.source-logos.is-lit { border-color: var(--accent); background: #eef4fe; }
 
-/* What a household stops paying: two bars, the plans behind them a click away. */
-.savings-band { display: flex; flex-wrap: wrap; align-items: center; gap: 32px 64px; padding: clamp(24px, 4vw, 44px); border: 1px solid var(--line); border-radius: 28px; background: #fff; scroll-margin-top: 24px; }
-.savings-intro { flex: 1 1 280px; min-width: 0; display: grid; gap: 12px; }
-.savings-intro h2, .kept-heading h2 { font-size: clamp(1.9rem, 3.4vw, 2.8rem); line-height: 1.08; letter-spacing: -.04em; font-weight: 800; }
-.savings-intro p, .kept-heading p { color: var(--body); font-size: 1.06rem; line-height: 1.55; }
-.savings-bars { flex: 2 1 520px; min-width: 0; display: grid; gap: 22px; }
-.bar-row { display: grid; gap: 10px; }
-.bar-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: .94rem; font-weight: 600; }
-.bar-label strong { font-weight: 750; font-variant-numeric: tabular-nums; }
-.bar-ours-price { color: var(--accent-ink); }
-.bar { display: block; height: 22px; border-radius: 6px; }
-.bar-theirs { background: #c5cfdb; }
-/* $99 against $695.28: 14.2% of the bar. */
-.bar-ours { width: 14.2%; min-width: 32px; background: var(--accent); }
-.bar-logos { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin: 0; padding: 0; list-style: none; }
-.bar-logos .bill-mark, .feature-imports .bill-mark { display: block; width: 20px; height: 20px; background: #475a76; }
+/* Stop paying every month: the same $695 again each year, against $99 once. */
+.money { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 40px 72px; align-items: center; padding-block: clamp(64px, 8vw, 104px); scroll-margin-top: 24px; }
+.money-rows { display: grid; gap: 34px; min-width: 0; }
+.money-row { display: grid; gap: 12px; }
+.money-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.money-label { display: inline-flex; align-items: center; gap: 14px; }
+.money-label > span:first-child { display: grid; gap: 1px; }
+.money-label strong { color: var(--ink); font-size: 1rem; }
+.money-label small { color: var(--quiet); font-size: .82rem; }
+.money-label img { border-radius: 9px; }
+.logo-stack { display: inline-flex; align-items: center; }
+.logo-stack > span { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-left: -9px; border: 1px solid #e3e8ee; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #fff; }
+.logo-stack > span:first-child { margin-left: 0; }
+.logo-stack .bill-mark { display: block; width: 16px; height: 16px; background: #475a76; }
+.money-amount { display: inline-flex; align-items: center; gap: 12px; }
+.money-amount strong { color: var(--ink); font-size: 2.25rem; line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.money-amount--ours strong { color: var(--accent); }
+.money-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: .875rem; font-weight: 800; }
+.money-badge svg { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.money-badge--yearly { background: #fff4e5; color: #b45309; }
+.money-badge--once { background: rgba(31, 111, 229, .1); color: #164ea0; }
+.money-years { display: flex; align-items: center; gap: 6px; }
+.money-years span { flex: 1; display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 12px; border-radius: 9px; background: #c9d2dd; color: #2a3448; font-size: .82rem; font-weight: 700; }
+.money-years span:nth-child(2) { opacity: .75; }
+.money-years span:nth-child(3) { opacity: .5; }
+.money-years i { flex: none; padding-left: 6px; color: #b7c0cc; font-size: 1.4rem; font-style: normal; font-weight: 800; letter-spacing: .1em; }
+.money .savings-details { margin-top: -10px; }
 .savings-details summary { width: fit-content; color: var(--accent-ink); font-size: .875rem; font-weight: 650; cursor: pointer; }
 .savings-details summary:hover { text-decoration: underline; text-underline-offset: 3px; }
 .savings-details .subscription-prices { margin-top: 12px; }
@@ -69,33 +117,92 @@
 .savings-details .subscription-prices small { display: inline; margin: 0 0 0 4px; }
 .savings-details .cost-ours th, .savings-details .cost-ours td { color: var(--accent-ink); }
 
-/* Everything stays on your Mac: files, passwords and the backup add-on. */
-.kept { display: grid; gap: 40px; padding-top: clamp(64px, 9vw, 112px); scroll-margin-top: 24px; }
-.kept-heading { display: grid; gap: 14px; max-width: 720px; }
-.feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
-.feature-card { display: flex; flex-direction: column; gap: 14px; padding: 28px; border: 1px solid var(--line); border-radius: 24px; background: #fff; scroll-margin-top: 24px; }
-.feature-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.feature-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--accent-soft); color: var(--accent-ink); }
-.feature-icon svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.feature-badge { padding: 5px 10px; border: 1px solid #e3e8ee; border-radius: 999px; background: var(--wash); color: var(--body); font-size: .75rem; font-weight: 650; }
-.feature-card h3 { font-size: 1.375rem; letter-spacing: -.015em; }
-.feature-card > p { color: var(--body); line-height: 1.55; }
-.feature-more { display: grid; gap: 12px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--soft-line); color: var(--quiet); font-size: .82rem; line-height: 1.5; }
-.feature-more strong { font-weight: 650; }
-.feature-more a { width: fit-content; color: var(--accent-ink); font-size: .94rem; font-weight: 650; }
-.feature-more a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.feature-imports { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-.feature-imports span { font-weight: 650; }
-.feature-imports .bill-mark { width: 18px; height: 18px; }
+/* What Uncloud looks like: three tabs, each a laptop and a phone. Without scripts, all three show. */
+.tour { padding-block: clamp(64px, 8vw, 104px) clamp(64px, 8vw, 112px); scroll-margin-top: 24px; }
+.tour-tabs { display: none; width: fit-content; gap: 4px; margin-top: 40px; padding: 5px; border: 1px solid var(--line); border-radius: 999px; background: #fff; }
+.tour.is-ready .tour-tabs { display: inline-flex; }
+.tour-tabs button { min-height: 44px; padding: 0 24px; border: 0; border-radius: 999px; background: transparent; color: #3c475c; font-size: .94rem; font-weight: 700; cursor: pointer; transition: background .3s, color .3s; }
+.tour-tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
+.tour-tabs button:focus-visible { outline: 3px solid rgba(42, 127, 240, .5); outline-offset: 2px; }
+.tour-stage { position: relative; display: grid; gap: 56px; margin-top: 28px; }
+.tour.is-ready .tour-stage { gap: 0; }
+.tour-panel { display: grid; gap: 18px; }
+.tour-panel[hidden] { display: none; }
+.tour-text { max-width: 560px; color: var(--body); font-size: 1rem; line-height: 1.5; }
+.tour.is-ready .tour-text { position: absolute; top: -64px; right: 0; max-width: 520px; text-align: right; }
+.tour-panel img { display: block; width: 100%; max-width: 1060px; height: auto; }
+.tour-captions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; color: var(--quiet); font-size: .84rem; font-weight: 600; }
+.tour-captions > span { display: inline-flex; align-items: center; gap: 6px; }
+.tour-captions svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.tour-captions .tour-fine { margin-left: auto; font-weight: 500; }
+
+/* Everything stays on your Mac: three points, each under a rule. */
+.kept { padding-block: clamp(64px, 8vw, 104px); scroll-margin-top: 24px; }
+.kept-points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; margin-top: 48px; }
+.kept-point { display: grid; align-content: start; gap: 12px; padding-top: 26px; border-top: 2px solid #e6ebf1; }
+.kept-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-ink); }
+.kept-icon svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.kept-point h3 { font-size: 1.25rem; letter-spacing: -.015em; }
+.kept-point p { color: var(--body); line-height: 1.6; }
+.kept-badge { margin-left: 8px; padding: 3px 9px; border-radius: 999px; background: #eef3f8; color: var(--body); font-size: .75rem; font-weight: 600; vertical-align: 3px; }
+.kept-more { margin-top: 32px; }
+.kept-more a { color: var(--accent-ink); font-weight: 650; }
+.kept-more a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Skip the tech stuff: what a home server makes you set up, on a ring around the app. */
+.skip { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 40px 64px; align-items: center; padding-block: clamp(64px, 8vw, 104px); }
+.skip-orbit { position: relative; height: 440px; }
+.skip-ring { position: absolute; inset: 10% 14%; border: 1.5px dashed #cfd8e3; border-radius: 50%; }
+.skip-core { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 14px; width: 210px; padding: 28px 18px; border: 1px solid var(--line); border-radius: 28px; background: #fff; box-shadow: 0 24px 60px rgba(31, 111, 229, .14); text-align: center; }
+.skip-core img { border-radius: 20px; }
+.skip-core strong { font-size: 1.125rem; font-weight: 800; }
+.skip-pills { margin: 0; padding: 0; list-style: none; }
+.skip-pills li { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); display: flex; align-items: center; gap: 9px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; box-shadow: 0 6px 16px rgba(23, 32, 51, .05); color: var(--body); font-size: .875rem; font-weight: 600; white-space: nowrap; }
+.skip-pills svg { fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Set up in about 5 minutes: three steps on a line, beside the video. */
+.homepage .how { display: block; padding-block: clamp(64px, 8vw, 104px); }
+.how-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 48px 72px; align-items: center; margin-top: 48px; }
+.homepage .how-steps { gap: 0; margin: 0; }
+.homepage .how-steps li { position: relative; gap: 18px; padding-bottom: 26px; }
+.homepage .how-steps li:not(:last-child)::before { content: ""; position: absolute; left: 17px; top: 40px; bottom: 4px; width: 2px; background: #e6ebf1; }
+.homepage .how-steps .step-number { background: var(--accent); color: #fff; font-weight: 800; }
+.homepage .how-steps h3 { font-size: 1.125rem; }
+.homepage .how-steps p { font-size: 1rem; line-height: 1.55; }
+.homepage .how .video-card { border-radius: 20px; box-shadow: 0 24px 60px rgba(23, 32, 51, .14); }
+
+/* The price, on the soft band. */
+.homepage .pricing { padding-block: clamp(64px, 8vw, 104px); }
 
 .peerlist-badge { display: flex; justify-content: center; padding-bottom: 40px; }
 .peerlist-badge img { display: block; width: auto; height: 72px; }
 
-/* Phones: the picture of the household goes, since the section after next says the same. */
+@media (max-width: 1024px) {
+  .money, .skip { grid-template-columns: 1fr; }
+  .how-grid { grid-template-columns: 1fr; }
+  .tour.is-ready .tour-text { position: static; text-align: left; }
+  .tour.is-ready .tour-stage { margin-top: 20px; }
+}
+
+@media (max-width: 860px) {
+  .kept-points { grid-template-columns: 1fr; gap: 28px; }
+  /* The ring needs room: below this, the app and then its pills, as a list. */
+  .skip-orbit { height: auto; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+  .skip-ring { display: none; }
+  .skip-core { position: static; transform: none; }
+  .skip-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .skip-pills li { position: static; transform: none; }
+}
+
+/* Phones: the household picture goes, since the tour and the sections after it show the same. */
 @media (max-width: 620px) {
-  .homepage h1 .hero-line { font-size: clamp(2.2rem, 10.4vw, 2.7rem); }
-  .homepage h1 :is(.hero-where, .hero-cost) { font-size: 1.45rem; }
   .household { display: none; }
-  .savings-band { padding: 22px 20px; border-radius: 22px; gap: 20px; }
-  .feature-card { padding: 24px 20px; }
+  .homepage h1 .hero-rotator { font-size: clamp(2.2rem, 10.4vw, 2.7rem); }
+  .homepage h1 :is(.hero-where, .hero-cost) { font-size: 1.45rem; }
+  .hero-words-list { justify-content: flex-start; }
+  .money-top { align-items: flex-start; }
+  .money-years span { padding: 0 8px; font-size: .72rem; }
+  .tour-tabs button { padding: 0 16px; }
+  .tour-captions .tour-fine { margin-left: 0; flex-basis: 100%; }
+  .homepage .how .video-card { margin-inline: -16px; border-radius: 0; }
 }
