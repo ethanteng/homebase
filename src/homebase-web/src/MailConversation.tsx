@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Flag, ImageOff, Paperclip } from "lucide-react";
+import { Download, Flag, Forward, ImageOff, Paperclip, Reply, ReplyAll } from "lucide-react";
 import { formatSize } from "./api";
-import { attachmentUrl, bodyUrl, longDate, personName, shortDate } from "./mailApi";
+import { answerRecipients, attachmentUrl, bodyUrl, longDate, personName, shortDate } from "./mailApi";
 import type { MailConversation, MailMessage, MailPerson } from "./mailApi";
 
 /**
@@ -57,14 +57,21 @@ function people(list: MailPerson[]) {
 }
 
 /** One message: who and when, then what it says, its pictures if asked for, and its attachments. */
+/** What can be written from a message. */
+export type Answer = "reply" | "replyAll" | "forward";
+
 function Message({
   message,
   expanded,
   onToggle,
+  onWrite,
+  ours,
 }: {
   message: MailMessage;
   expanded: boolean;
   onToggle: () => void;
+  onWrite?: (answer: Answer, message: MailMessage) => void;
+  ours: ReadonlySet<string>;
 }) {
   const [pictures, setPictures] = useState(false);
   const from = message.from[0];
@@ -102,7 +109,8 @@ function Message({
       </div>
       {!message.downloaded ? (
         <p className="mail-note">
-          This message isn’t copied yet. Uncloud copies the newest first, so it will be here soon.
+          This message isn’t copied yet. Uncloud copies the newest first, so it will be here soon. Reply and
+          forward wait until then, so it goes to whoever it asks replies to go to.
         </p>
       ) : (
         <>
@@ -137,6 +145,28 @@ function Message({
           ))}
         </ul>
       )}
+      {onWrite && message.downloaded && (
+        <div className="mail-answer">
+          <button type="button" className="button secondary" onClick={() => onWrite("reply", message)}>
+            <Reply size={16} />
+            Reply
+          </button>
+          {/* Offered when it would reach somebody a reply doesn't, other than the person themselves. */}
+          {(() => {
+            const all = answerRecipients(message, ours, true);
+            return all.to.length + all.cc.length > answerRecipients(message, ours, false).to.length;
+          })() && (
+            <button type="button" className="button secondary" onClick={() => onWrite("replyAll", message)}>
+              <ReplyAll size={16} />
+              Reply all
+            </button>
+          )}
+          <button type="button" className="button secondary" onClick={() => onWrite("forward", message)}>
+            <Forward size={16} />
+            Forward
+          </button>
+        </div>
+      )}
     </li>
   );
 }
@@ -145,7 +175,17 @@ function Message({
  * A conversation, its messages oldest first. The newest is open, and so is any that hadn't been
  * read; the rest fold to a line each, to open when wanted.
  */
-export default function MailConversationView({ conversation }: { conversation: MailConversation }) {
+export default function MailConversationView({
+  conversation,
+  onWrite,
+  ours = NOBODY,
+}: {
+  conversation: MailConversation;
+  /** Writing a reply to a message, or passing it on; left out where nothing can be sent from. */
+  onWrite?: (answer: Answer, message: MailMessage) => void;
+  /** The person's own addresses, lower-cased, which a reply never goes to. */
+  ours?: ReadonlySet<string>;
+}) {
   const [open, setOpen] = useState<Set<number>>(() => opened(conversation));
 
   // Another conversation, or new messages in this one, open as they would have to start with.
@@ -166,6 +206,8 @@ export default function MailConversationView({ conversation }: { conversation: M
             key={message.id}
             message={message}
             expanded={open.has(message.id)}
+            onWrite={onWrite}
+            ours={ours}
             onToggle={() =>
               setOpen((current) => {
                 const next = new Set(current);
@@ -179,6 +221,8 @@ export default function MailConversationView({ conversation }: { conversation: M
     </article>
   );
 }
+
+const NOBODY: ReadonlySet<string> = new Set();
 
 /** The messages to show open: the newest, and any not read yet. */
 function opened(conversation: MailConversation) {

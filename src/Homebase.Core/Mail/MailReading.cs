@@ -52,6 +52,7 @@ public sealed record MailConversationPage(long Cursor, IReadOnlyList<MailConvers
 /// <param name="Folders">Where it is on the server, by folder name.</param>
 /// <param name="DeletedAt">When it went into Uncloud's Trash, if it's there.</param>
 /// <param name="Downloaded">Whether its file is in the copy, readable or not.</param>
+/// <param name="ReplyTo">Who it asks replies to go to, where that isn't who it's from; empty until it's downloaded.</param>
 public sealed record MailMessageView(
     long Id,
     string Account,
@@ -59,6 +60,7 @@ public sealed record MailMessageView(
     IReadOnlyList<MailPerson> From,
     IReadOnlyList<MailPerson> To,
     IReadOnlyList<MailPerson> Cc,
+    IReadOnlyList<MailPerson> ReplyTo,
     string? Subject,
     DateTimeOffset Date,
     bool Unread,
@@ -634,6 +636,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
                 view?.From is { Count: > 0 } from ? from : MailText.People(message.Sender),
                 view?.To ?? MailText.People(message.Recipients),
                 view?.Cc ?? MailText.People(message.Cc),
+                view?.ReplyTo ?? [],
                 view?.Subject ?? message.Subject,
                 message.SentAt ?? view?.Date ?? DateTimeOffset.FromUnixTimeMilliseconds(message.Received),
                 !message.Flags.HasFlag(MessageFlags.Seen),

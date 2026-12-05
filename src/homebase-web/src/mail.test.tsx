@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import App from "./App";
 import Mail from "./Mail";
+import { EditorState, TextSelection } from "prosemirror-state";
+import { mailSchema, toggleQuote } from "./MailEditor";
 import type { MailAccount, MailConversation, MailConversationSummary, MailMailboxes } from "./mailApi";
 
 /**
@@ -10,6 +12,13 @@ import type { MailAccount, MailConversation, MailConversationSummary, MailMailbo
  * keeping up with the copy through /changes, and disconnecting. What the server answers is stood in
  * for; what the page does with the answer is not.
  */
+
+/** What a request sent: its JSON, read back; or the file itself, for an upload. */
+function readBody(body: BodyInit | null | undefined): unknown {
+  if (body === undefined || body === null) return undefined;
+  if (typeof body !== "string") return body;
+  return JSON.parse(body);
+}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -86,6 +95,7 @@ const CONVERSATION: MailConversation = {
       from: [{ name: "Bo", address: "bo@example.test" }],
       to: [{ name: null, address: "ada@gmail.com" }],
       cc: [],
+      replyTo: [],
       subject: "Lunch",
       date: "2026-12-03T09:00:00+00:00",
       unread: true,
@@ -122,7 +132,7 @@ beforeEach(() => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
     asked.push(path);
-    if (method !== "GET") sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (method !== "GET") sent.push({ method, path, body: readBody(init?.body) });
     if (path.startsWith("/mail/changes"))
       return new Promise<Response>((resolve) => {
         answerChanges = (body) => resolve(json(body));
@@ -148,6 +158,10 @@ beforeEach(() => {
     if (path.startsWith("/mail/search"))
       return Promise.resolve(json({ cursor: 5, conversations: [summary(2, "Tickets")], next: null }));
     if (path === "/mail/messages/actions") return Promise.resolve(json({ messages: 1 }));
+    if (path === "/mail/send")
+      return Promise.resolve(json({ account: "a1", messageId: "<sent@gmail.com>", recipients: ["bo@example.test"] }));
+    if (path.startsWith("/mail/uploads"))
+      return Promise.resolve(json({ id: "up1", name: "notes.txt", type: "text/plain", size: 5 }));
     return Promise.resolve(json({ detail: "Not here." }, 404));
   });
 });
@@ -1204,6 +1218,396 @@ describe("Acting on a conversation", () => {
     });
     expect(within(reader).getByRole("heading", { name: "Tickets" })).toBeInTheDocument();
     expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
+  });
+});
+
+describe("Writing", () => {
+  const sends = () => sent.filter((request) => request.path === "/mail/send").map((request) => request.body as Record<string, unknown>);
+
+  async function answer(button: "Reply" | "Reply all" | "Forward", message = CONVERSATION.messages[0]) {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1") return Promise.resolve(json({ ...CONVERSATION, messages: [message] }));
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    await act(async () => {
+      (await within(reader).findByRole("button", { name: button })).click();
+    });
+    return screen.getByRole("dialog");
+  }
+
+  it("writes a new message from the account, to whom it says", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    expect(within(sheet).getByLabelText("From")).toHaveValue("a1");
+
+    // Nobody to send it to: said, and nothing sent.
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("Say who it’s to.");
+    expect(sends()).toEqual([]);
+
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test; Cy <cy@example.test>" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Plans" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(sends()).toEqual([
+      expect.objectContaining({
+        account: "a1",
+        to: ["bo@example.test", "Cy <cy@example.test>"],
+        cc: [],
+        bcc: [],
+        subject: "Plans",
+        attachments: [],
+      }),
+    ]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Sent to bo@example.test.");
+  });
+
+  it("replies to who wrote it, quoting it, and joins its conversation", async () => {
+    const sheet = await answer("Reply");
+    expect(within(sheet).getByRole("heading", { name: "Reply" })).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Bo <bo@example.test>");
+    expect(within(sheet).getByLabelText("Subject")).toHaveValue("Re: Lunch");
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const reply = sends()[0];
+    expect(reply).toEqual(expect.objectContaining({ inReplyTo: 11, to: ["Bo <bo@example.test>"], subject: "Re: Lunch" }));
+    expect(reply.text).toMatch(/wrote:\n\n> Shall we\?$/);
+    expect(reply.html).toContain("<blockquote><p>Shall we?</p></blockquote>");
+    expect(reply.forward).toBeUndefined();
+  });
+
+  it("replies where the message asks replies to go", async () => {
+    const sheet = await answer("Reply", { ...CONVERSATION.messages[0], replyTo: [{ name: "Lunch club", address: "club@example.test" }] });
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Lunch club <club@example.test>");
+  });
+
+  it("replies to all but the person themselves", async () => {
+    const sheet = await answer("Reply all", {
+      ...CONVERSATION.messages[0],
+      to: [
+        { name: null, address: "ADA@gmail.com" },
+        { name: "Cy", address: "cy@example.test" },
+      ],
+      cc: [
+        { name: "Di", address: "di@example.test" },
+        { name: "Bo again", address: "bo@example.test" },
+      ],
+    });
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Bo <bo@example.test>");
+    expect(within(sheet).getByLabelText("Cc")).toHaveValue("Cy <cy@example.test>, Di <di@example.test>");
+  });
+
+  it("passes a message on with its attachments, once it's said who to", async () => {
+    const sheet = await answer("Forward");
+    expect(within(sheet).getByLabelText("To")).toHaveValue("");
+    expect(within(sheet).getByLabelText("Subject")).toHaveValue("Fwd: Lunch");
+    expect(within(sheet).getByText(/Its attachments go with it: menu\.pdf/)).toBeInTheDocument();
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "cy@example.test" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const forward = sends()[0];
+    expect(forward).toEqual(expect.objectContaining({ forward: 11, to: ["cy@example.test"] }));
+    expect(forward.text).toContain("---------- Forwarded message ----------");
+    expect(forward.inReplyTo).toBeUndefined();
+  });
+
+  it("uploads attachments as they're added, and sends them by their ids", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await act(async () => {
+      fireEvent.change(within(sheet).getByLabelText("Files to attach"), { target: { files: [file] } });
+    });
+    const upload = sent.find((request) => request.path.startsWith("/mail/uploads"));
+    expect(upload?.path).toBe("/mail/uploads?name=notes.txt");
+    expect(upload?.body).toBe(file);
+    await waitFor(() => expect(within(sheet).getByRole("button", { name: "Take off notes.txt" })).toBeInTheDocument());
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Notes" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(sends()[0]).toEqual(expect.objectContaining({ attachments: ["up1"] }));
+  });
+
+  it("keeps a name with a comma in it whole, as it replies and as it's typed", async () => {
+    const sheet = await answer("Reply", { ...CONVERSATION.messages[0], from: [{ name: "Doe, Jane", address: "jane@example.test" }] });
+    expect(within(sheet).getByLabelText("To")).toHaveValue('"Doe, Jane" <jane@example.test>');
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cc, Bcc" }));
+    fireEvent.change(within(sheet).getByLabelText("Cc"), {
+      target: { value: '"Roe; Rick" <rick@example.test>, Bo <bo@example.test>;; cy@example.test' },
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(sends()[0]).toEqual(
+      expect.objectContaining({
+        to: ['"Doe, Jane" <jane@example.test>'],
+        cc: ['"Roe; Rick" <rick@example.test>', "Bo <bo@example.test>", "cy@example.test"],
+      }),
+    );
+  });
+
+  it("asks before throwing away a subject alone, but not a reply nothing's been written in", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Plans" } });
+    const asked = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+
+    const reply = await (async () => {
+      const reader = screen.getByRole("region", { name: "Conversation" });
+      const list = screen.getByRole("region", { name: "Conversations" });
+      await act(async () => {
+        (await within(list).findByText("Lunch")).closest("button")!.click();
+      });
+      await act(async () => {
+        (await within(reader).findByRole("button", { name: "Reply" })).click();
+      });
+      return screen.getByRole("dialog", { name: "Reply" });
+    })();
+    await act(async () => {
+      within(reply).getByRole("button", { name: "Close" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not send when Enter is pressed in a field, and does on ⌘↩", async () => {
+    const sheet = await answer("Reply");
+    const to = within(sheet).getByLabelText("To");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    to.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(sends()).toEqual([]);
+    expect(screen.getByRole("dialog", { name: "Reply" })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.keyDown(to, { key: "Enter", metaKey: true });
+    });
+    expect(sends()).toHaveLength(1);
+  });
+
+  it("doesn't offer a reply or a forward until the message is copied", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({
+            ...CONVERSATION,
+            messages: [
+              {
+                ...CONVERSATION.messages[0],
+                downloaded: false,
+                text: null,
+                replyTo: [],
+                to: [
+                  { name: null, address: "ada@gmail.com" },
+                  { name: "Cy", address: "cy@example.test" },
+                ],
+              },
+            ],
+          }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await within(reader).findByText(/Reply and forward wait until then/)).toBeInTheDocument();
+    expect(within(reader).queryByRole("button", { name: "Reply" })).not.toBeInTheDocument();
+    expect(within(reader).queryByRole("button", { name: "Reply all" })).not.toBeInTheDocument();
+    expect(within(reader).queryByRole("button", { name: "Forward" })).not.toBeInTheDocument();
+  });
+
+  it("signs out when sending is refused because the session has ended", async () => {
+    const onSignedOut = vi.fn();
+    await act(async () => {
+      render(<Mail onSignedOut={onSignedOut} />);
+    });
+    await screen.findByRole("navigation", { name: "Mailboxes" });
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Plans" } });
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/send") return Promise.resolve(json({ detail: "Sign in again to continue." }, 401));
+      return base(input, init);
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("replies to a message the person sent themselves by writing to whoever they sent it to", async () => {
+    const own = {
+      ...CONVERSATION.messages[0],
+      from: [{ name: "Ada", address: "ada@gmail.com" }],
+      to: [{ name: "Cy", address: "cy@example.test" }],
+      cc: [{ name: "Di", address: "di@example.test" }],
+    };
+    let sheet = await answer("Reply", own);
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Cy <cy@example.test>");
+    cleanup();
+    sent = [];
+    sheet = await answer("Reply all", own);
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Cy <cy@example.test>");
+    expect(within(sheet).getByLabelText("Cc")).toHaveValue("Di <di@example.test>");
+  });
+
+  it("doesn't offer reply all when it would only reach the person themselves", async () => {
+    const base = globalThis.fetch;
+    const message = {
+      ...CONVERSATION.messages[0],
+      to: [{ name: null, address: "ada@gmail.com" }],
+      cc: [{ name: null, address: "ADA@gmail.com" }],
+    };
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1") return Promise.resolve(json({ ...CONVERSATION, messages: [message] }));
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await within(reader).findByRole("button", { name: "Reply" })).toBeInTheDocument();
+    expect(within(reader).queryByRole("button", { name: "Reply all" })).not.toBeInTheDocument();
+  });
+
+  it("quotes as much of a long message as anybody reads, and says where it stops", async () => {
+    const sheet = await answer("Reply", { ...CONVERSATION.messages[0], text: "word ".repeat(10_000) });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const reply = sends()[0];
+    expect(reply.text).toContain("[The rest of this message isn’t quoted.]");
+    expect((reply.text as string).length).toBeLessThan(25_000);
+  });
+
+  it("can't name what it answers once the copy's index is rebuilt, and says so", async () => {
+    let sheet = await answer("Reply");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument();
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(sends()[0].inReplyTo).toBeUndefined();
+    expect(sends()[0].to).toEqual(["Bo <bo@example.test>"]);
+
+    cleanup();
+    sent = [];
+    answerChanges = null;
+    sheet = await answer("Forward");
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "cy@example.test" } });
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("can’t find the message being passed on");
+    expect(sends()).toEqual([]);
+  });
+
+  it("attaches files dropped on what's being written", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    const text = within(sheet).getByRole("textbox", { name: "Message" });
+    document.elementFromPoint ??= () => null;
+    await act(async () => {
+      fireEvent.drop(text, { dataTransfer: { files: [file], types: ["Files"], getData: () => "" } });
+    });
+    expect(sent.find((request) => request.path.startsWith("/mail/uploads"))?.body).toBe(file);
+  });
+
+  it("asks before throwing away what's written", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "New message" })).toBeInTheDocument();
+    asked.mockReturnValueOnce(true);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("The editor's Quote", () => {
+  it("quotes a list without taking its item out of it, and takes only the quote off again", () => {
+    const { nodes } = mailSchema;
+    const doc = nodes.doc.create(null, [
+      nodes.bullet_list.create(null, [nodes.list_item.create(null, [nodes.paragraph.create(null, [mailSchema.text("one")])])]),
+    ]);
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, 4) });
+    const apply = () => toggleQuote(state, (tr) => (state = state.apply(tr)));
+    expect(apply()).toBe(true);
+    expect(state.doc.toString()).toBe('doc(blockquote(bullet_list(list_item(paragraph("one")))))');
+    expect(apply()).toBe(true);
+    expect(state.doc.toString()).toBe('doc(bullet_list(list_item(paragraph("one"))))');
+
+    const plain = nodes.doc.create(null, [nodes.paragraph.create(null, [mailSchema.text("two")])]);
+    state = EditorState.create({ doc: plain, selection: TextSelection.create(plain, 2) });
+    apply();
+    expect(state.doc.toString()).toBe('doc(blockquote(paragraph("two")))');
+    apply();
+    expect(state.doc.toString()).toBe('doc(paragraph("two"))');
   });
 });
 

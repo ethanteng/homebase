@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, SignedOutError } from "./api";
 
 /**
  * Mail (docs/mail.md, The API): what /api/mail answers, and the few things the Mail page works out
@@ -109,6 +109,8 @@ export interface MailMessage {
   from: MailPerson[];
   to: MailPerson[];
   cc: MailPerson[];
+  /** Who it asks replies to go to, where that isn't who it's from. */
+  replyTo: MailPerson[];
   subject: string | null;
   date: string;
   unread: boolean;
@@ -241,4 +243,106 @@ export function copyState(copy: MailCopy) {
     case "stopped":
       return "Stopped";
   }
+}
+
+/** A message to send, as the host takes it (docs/mail.md, Writing and sending). */
+export interface MailDraft {
+  account: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  text: string;
+  html: string;
+  inReplyTo?: number;
+  forward?: number;
+  attachments: string[];
+}
+
+/** A file uploaded to go with a message, named by its id when it's sent. */
+export interface MailUpload {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
+/** Sends a file to the host to attach, as it is: the request's body is the file. */
+export async function uploadAttachment(file: File, signal?: AbortSignal): Promise<MailUpload> {
+  const response = await fetch(`/api/mail/uploads?${new URLSearchParams({ name: file.name })}`, {
+    method: "POST",
+    body: file,
+    signal,
+    credentials: "same-origin",
+    headers: { "Content-Type": file.type || "application/octet-stream", "X-Homebase-Request": "1" },
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    const detail = problem?.detail ?? `Uncloud couldn’t take ${file.name} (${response.status}).`;
+    if (response.status === 401) throw new SignedOutError(detail);
+    throw new Error(detail);
+  }
+  return (await response.json()) as MailUpload;
+}
+
+/**
+ * Addresses as somebody types them, a comma or a semicolon between: but not one inside a quoted
+ * name ("Doe, Jane" <jane@example.test>) or inside the angle brackets around an address.
+ */
+export function addresses(typed: string) {
+  const found: string[] = [];
+  let current = "";
+  let quoted = false;
+  let bracketed = false;
+  for (let at = 0; at < typed.length; at++) {
+    const character = typed[at];
+    if (quoted && character === "\\" && at + 1 < typed.length) {
+      current += character + typed[++at];
+      continue;
+    }
+    if (character === '"' && !bracketed) quoted = !quoted;
+    else if (character === "<" && !quoted) bracketed = true;
+    else if (character === ">" && !quoted) bracketed = false;
+    else if ((character === "," || character === ";") && !quoted && !bracketed) {
+      found.push(current);
+      current = "";
+      continue;
+    }
+    current += character;
+  }
+  found.push(current);
+  return found.map((part) => part.trim()).filter((part) => part.length > 0);
+}
+
+/**
+ * Who a reply goes to: whoever the message asks replies to go to, or else who it's from; and for
+ * reply all, everybody else it went to as well. Never the person's own addresses: a reply to what
+ * they sent themselves goes on to whoever they sent it to.
+ */
+export function answerRecipients(message: MailMessage, ours: ReadonlySet<string>, everybody: boolean) {
+  const seen = new Set<string>();
+  const others = (people: MailPerson[]) =>
+    people.filter((person) => {
+      const address = person.address.toLowerCase();
+      if (ours.has(address) || seen.has(address)) return false;
+      seen.add(address);
+      return true;
+    });
+  let to = others(message.replyTo.length > 0 ? message.replyTo : message.from);
+  const theirOwn = to.length === 0;
+  if (theirOwn) to = others(message.to);
+  const cc = everybody ? others([...message.to, ...message.cc]) : [];
+  return { to, cc };
+}
+
+/** Somebody as they're written to: "Name <address>", or just the address. */
+export function written(person: MailPerson) {
+  const name = person.name?.trim();
+  return name ? `${/[",;<>@]/.test(name) ? JSON.stringify(name) : name} <${person.address}>` : person.address;
+}
+
+/** A subject with Re: or Fwd: in front, unless it already starts with one. */
+export function prefixed(prefix: "Re:" | "Fwd:", subject: string | null) {
+  const plain = (subject ?? "").trim();
+  return new RegExp(`^${prefix}`, "i").test(plain) ? plain : `${prefix} ${plain}`.trim();
 }

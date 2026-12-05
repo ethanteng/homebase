@@ -11,6 +11,7 @@ import {
   Mail as MailIcon,
   RefreshCw,
   Search,
+  SquarePen,
   Send,
   ShieldAlert,
   Star,
@@ -30,6 +31,8 @@ import type {
 } from "./mailApi";
 import { ConnectForm, MailAccountsSheet } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
+import MailCompose from "./MailCompose";
+import type { ComposeStart } from "./MailCompose";
 import MailRows from "./MailRows";
 import type { ListPlace, MailRowsHandle } from "./MailRows";
 import MailTools from "./MailTools";
@@ -101,6 +104,8 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sheet, setSheet] = useState(false);
+  // What's being written, if anything.
+  const [compose, setCompose] = useState<ComposeStart | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
 
   // What the list shows now, for answers that arrive after somebody has moved on.
@@ -417,7 +422,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     void loadAccounts().catch(() => {});
     // A rebuilt index numbers conversations afresh, so what's loaded means nothing and the first page
     // replaces it. More changed than are named: read again what's shown, as far as it went.
-    if (changes.reset) void refreshList(true).catch(() => {});
+    if (changes.reset) {
+      void refreshList(true).catch(() => {});
+      // A message being answered or passed on is named by its number, which a rebuilt index changes.
+      setCompose((current) => (current && current.kind !== "new" ? { ...current, lost: true } : current));
+    }
     else if (changes.many) void reloadShown().catch(() => {});
     else void refreshList(false, changes.conversations).catch(() => {});
     if (openId !== null && (changes.reset || changes.many || changes.conversations.includes(openId)))
@@ -645,6 +654,12 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
             <AtSign size={16} />
             <span>Accounts</span>
           </button>
+          {accounts.length > 0 && (
+            <button className="button primary" onClick={() => setCompose({ kind: "new" })}>
+              <SquarePen size={16} />
+              <span>Write</span>
+            </button>
+          )}
         </>,
       )}
       {notice && (
@@ -765,11 +780,34 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
                 busy={acting}
                 onAct={(change) => void act(change)}
               />
-              <MailConversationView key={conversation.id} conversation={conversation} />
+              <MailConversationView
+                key={conversation.id}
+                conversation={conversation}
+                ours={new Set(accounts.map((account) => account.address.toLowerCase()))}
+                onWrite={
+                  accounts.length > 0
+                    ? (answer, message) => setCompose({ kind: answer, message, subject: conversation.subject })
+                    : undefined
+                }
+              />
             </>
           )}
         </section>
       </div>
+      {compose && (
+        <MailCompose
+          start={compose}
+          accounts={accounts}
+          // A new message goes from the account being looked at, when it's one account's mailbox.
+          preferred={accounts.find((account) => mailbox.startsWith(`${account.id}:`))?.id ?? null}
+          onClose={() => setCompose(null)}
+          onSent={(sent) => {
+            setCompose(null);
+            setNotice(sent);
+          }}
+          onSignedOut={onSignedOut}
+        />
+      )}
       <MailAccountsSheet
         open={sheet}
         accounts={accounts}

@@ -4547,6 +4547,125 @@ dialog.side-sheet::backdrop {
   margin-bottom: 14px;
   font-size: 14px;
 }
+/* Answering a message, under it. */
+.mail-answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.mail-answer .button {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+/* Writing a message: a wider sheet than adding a person, since what's written needs the room. */
+dialog.side-sheet.mail-compose {
+  width: min(760px, 100%);
+}
+.mail-compose .side-sheet-body {
+  gap: 12px;
+}
+.mail-compose-field {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.mail-compose-field label {
+  font-weight: 700;
+  color: var(--muted);
+  font-size: 15px;
+}
+.mail-compose-field .path-input {
+  grid-column: 2;
+}
+.mail-compose-actions .button.secondary {
+  flex: 0 1 auto;
+}
+.mail-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 280px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.mail-editor:focus-within {
+  border-color: var(--accent-text);
+}
+.mail-editor-tools {
+  display: flex;
+  gap: 2px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.mail-editor-text {
+  flex: 1;
+  min-height: 240px;
+  padding: 12px 14px;
+  outline: none;
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.mail-editor-text p {
+  margin: 0;
+  min-height: 1.55em;
+}
+.mail-editor-text p + p,
+.mail-editor-text blockquote,
+.mail-editor-text ul,
+.mail-editor-text ol {
+  margin-top: 0.7em;
+}
+.mail-editor-text blockquote {
+  margin-left: 0;
+  margin-right: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+.mail-editor-text ul,
+.mail-editor-text ol {
+  padding-left: 1.5em;
+}
+.mail-editor-text a {
+  color: var(--accent-text);
+}
+.mail-compose-attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mail-compose-attached li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.mail-compose-attached li.failed {
+  border-color: var(--danger-line);
+  color: var(--danger-text);
+}
+@media (max-width: 580px) {
+  .mail-compose-field {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .mail-compose-field label {
+    grid-column: 1 / -1;
+  }
+  .mail-compose-field .path-input {
+    grid-column: 1;
+  }
+}
 /* What somebody sent is laid out for a white page, whatever the app's own theme. */
 .mail-frame {
   display: block;
