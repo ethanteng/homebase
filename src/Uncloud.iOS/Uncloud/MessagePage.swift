@@ -138,13 +138,22 @@ struct MessagePage: UIViewRepresentable {
 @MainActor
 enum MessageRules {
     private static var list: WKContentRuleList?
+    /// One compile at a time. A conversation opens the newest message and any unread one together, and compiling
+    /// this identifier twice at once fails the second, which would leave that message blank.
+    private static var compiling: Task<WKContentRuleList?, Never>?
 
     static func compiled() async -> WKContentRuleList? {
         if let list { return list }
-        let compiled = try? await WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "uncloud-mail-message", encodedContentRuleList: MessagePage.rules)
-        if list == nil { list = compiled }
-        return list
+        if let compiling { return await compiling.value }
+        let task = Task<WKContentRuleList?, Never> { @MainActor in
+            let compiled = try? await WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: "uncloud-mail-message", encodedContentRuleList: MessagePage.rules)
+            if list == nil { list = compiled }
+            compiling = nil
+            return list
+        }
+        compiling = task
+        return await task.value
     }
 }
 
