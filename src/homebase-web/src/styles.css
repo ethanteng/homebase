@@ -5219,6 +5219,21 @@ dialog.side-sheet.mail-compose {
   font-size: 14px;
   color: var(--muted);
 }
+/* Proton Mail Bridge's ports in Settings, side by side, each as narrow as a port. */
+.bridge-ports {
+  display: grid;
+  grid-template-columns: repeat(2, 110px);
+  gap: 10px;
+}
+/* A certificate's fingerprint, compared by eye: in pairs, wrapping rather than widening the row. */
+.bridge-certificate {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 14px;
+  line-height: 1.6;
+  max-width: 48ch;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
 .mail-server-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 80px 120px;

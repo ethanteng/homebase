@@ -102,10 +102,13 @@ builder.Services.AddSingleton<UserStore>();
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<ShareLinks>();
 builder.Services.AddSingleton<ConnectorStore>();
-// Mail (docs/mail.md): each person's own mail accounts. Homebase:Mail:Certificates pins the certificates of mail
-// servers this computer runs itself, which are refused without one.
+// Mail (docs/mail.md): each person's own mail accounts. Mail servers this computer runs itself are refused unless
+// their certificates are trusted: Proton Mail Bridge's from Settings (MailBridge), or any pinned in
+// Homebase:Mail:Certificates.
+builder.Services.AddSingleton<Homebase.Core.Mail.MailBridge>();
 builder.Services.AddSingleton(provider => Homebase.Core.Mail.MailOptions.From(
-    provider.GetRequiredService<IConfiguration>()["Homebase:Mail:Certificates"]));
+    provider.GetRequiredService<IConfiguration>()["Homebase:Mail:Certificates"],
+    provider.GetRequiredService<Homebase.Core.Mail.MailBridge>()));
 builder.Services.AddSingleton<Homebase.Core.Mail.MailAccountStore>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailPeople>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailConnector>();

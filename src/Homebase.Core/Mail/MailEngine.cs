@@ -155,6 +155,23 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         StartAll();
     }
 
+    /// <summary>
+    /// Starts again the copy of every account at this provider, everybody's, so each reaches its servers as they are
+    /// now: after Proton's Bridge is trusted, moves to other ports, or stops being used.
+    /// </summary>
+    public async Task RestartAtAsync(string providerId)
+    {
+        var theirs = accounts.At(providerId).Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
+        List<MailCopy> stopping;
+        lock (_lock)
+        {
+            stopping = _copies.Where(entry => theirs.Contains(entry.Key)).Select(entry => entry.Value).ToList();
+            foreach (var id in theirs) _copies.Remove(id);
+        }
+        foreach (var copy in stopping) await copy.DisposeAsync();
+        foreach (var account in accounts.Active().Where(account => account.ProviderId == providerId)) Start(account);
+    }
+
     /// <summary>How much room is left where this person's mail is kept: the host's allotment, as the copy asks.</summary>
     private StorageReport? Space(string path) =>
         (options.Space ?? (allotment is null ? Storage.For : allotment.Space))(path);
@@ -453,15 +470,15 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
         catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode == MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted)
         {
-            throw new LibraryException($"{account.Smtp.Host} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_recipient");
+            throw new LibraryException($"{provider.Named(account.Smtp)} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_recipient");
         }
         catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode is MailKit.Net.Smtp.SmtpErrorCode.MessageNotAccepted
                                                                       or MailKit.Net.Smtp.SmtpErrorCode.SenderNotAccepted)
         {
             // A 4xx answer only asks for it again later; a 5xx refuses it.
             if ((int)error.StatusCode is >= 400 and < 500)
-                throw new LibraryException($"{account.Smtp.Host} couldn’t send it just now: {error.Message} Try again in a while.", "mail_deferred");
-            throw new LibraryException($"{account.Smtp.Host} wouldn’t send it: {error.Message}", "mail_refused");
+                throw new LibraryException($"{provider.Named(account.Smtp)} couldn’t send it just now: {error.Message} Try again in a while.", "mail_deferred");
+            throw new LibraryException($"{provider.Named(account.Smtp)} wouldn’t send it: {error.Message}", "mail_refused");
         }
         catch (Exception error) when (error is not LibraryException && !cancellationToken.IsCancellationRequested)
         {

@@ -152,6 +152,8 @@ let sent: { method: string; path: string; body?: unknown }[];
 let asked: string[];
 // The one /changes request waiting, answered when a test says so.
 let answerChanges: ((body: unknown) => void) | null;
+// Whether Proton Mail Bridge is set up on the host.
+let protonReady: boolean;
 
 beforeEach(() => {
   accounts = [account("a1", "ada@gmail.com")];
@@ -160,6 +162,7 @@ beforeEach(() => {
   sent = [];
   asked = [];
   answerChanges = null;
+  protonReady = true;
   kept = [];
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
@@ -172,7 +175,10 @@ beforeEach(() => {
       });
     if (path === "/mail/providers")
       return Promise.resolve(
-        json([{ id: "gmail", name: "Gmail", imap: null, smtp: null, hint: "Gmail wants an app password." }]),
+        json([
+          { id: "gmail", name: "Gmail", imap: null, smtp: null, hint: "Gmail wants an app password.", ready: true },
+          { id: "proton", name: "Proton Mail", imap: null, smtp: null, hint: "Use Bridge's password.", ready: protonReady },
+        ]),
       );
     if (path === "/mail/accounts" && method === "POST") {
       const added = account("a1", "ada@gmail.com");
@@ -248,6 +254,50 @@ describe("Mail", () => {
     });
     expect(await screen.findByRole("navigation", { name: "Mailboxes" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is connected.");
+  });
+
+  it("asks for Bridge's own password for Proton Mail, worked out from the address or chosen", async () => {
+    accounts = [];
+    boxes = { cursor: 1, together: [], accounts: [] };
+    await act(async () => {
+      render(<Mail onSignedOut={() => {}} />);
+    });
+    await screen.findByRole("heading", { name: "Bring your mail home" });
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "ada@pm.me" } });
+    expect(screen.getByLabelText("Bridge password")).toHaveAccessibleDescription(
+      "The password Proton Mail Bridge shows for this account, not your Proton password. Ask whoever set Bridge up.",
+    );
+
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "ada@example.test" } });
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Service"), { target: { value: "proton" } });
+    expect(screen.getByLabelText("Bridge password")).toBeInTheDocument();
+  });
+
+  it("says Proton Mail needs Bridge set up first, with the way to it for an administrator", async () => {
+    protonReady = false;
+    accounts = [];
+    boxes = { cursor: 1, together: [], accounts: [] };
+    const setUp = vi.fn();
+    const { unmount } = render(<Mail onSignedOut={() => {}} onSetUpBridge={setUp} />);
+    await screen.findByRole("heading", { name: "Bring your mail home" });
+
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "ada@proton.me" } });
+    await screen.findByText(/isn’t set up there yet/);
+    expect(screen.queryByLabelText("Bridge password")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Set up Proton Mail Bridge" }));
+    expect(setUp).toHaveBeenCalledOnce();
+    unmount();
+
+    // Somebody else is told who sets it up, and has nothing to press.
+    render(<Mail onSignedOut={() => {}} />);
+    await screen.findByRole("heading", { name: "Bring your mail home" });
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "ada@proton.me" } });
+    await screen.findByText(/An admin sets it up in Settings/);
+    expect(screen.queryByRole("button", { name: "Set up Proton Mail Bridge" })).not.toBeInTheDocument();
   });
 
   it("lists a mailbox's conversations, and one account's folders and labels under every inbox", async () => {

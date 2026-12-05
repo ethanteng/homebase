@@ -134,10 +134,13 @@ function savedFolded(): Set<string> {
 export default function Mail({
   onSignedOut,
   onUnread,
+  onSetUpBridge,
 }: {
   onSignedOut: () => void;
   /** How many conversations in the inboxes have something unread, each time it's read, for the sidebar. */
   onUnread?: (count: number) => void;
+  /** For an administrator: opens Settings where Proton Mail Bridge is set up. */
+  onSetUpBridge?: () => void;
 }) {
   const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
   const [boxes, setBoxes] = useState<MailMailboxes | null>(null);
@@ -825,7 +828,10 @@ export default function Mail({
             Connect the mail you already have, from Gmail, iCloud, Yahoo, Fastmail, Zoho or anywhere with
             IMAP. Uncloud keeps a copy of it here, where you read and search it.
           </p>
-          <ConnectForm onConnected={(account) => changedAccounts(`${account.address} is connected. Uncloud is copying its mail now, newest first.`)} />
+          <ConnectForm
+            onConnected={(account) => changedAccounts(`${account.address} is connected. Uncloud is copying its mail now, newest first.`)}
+            onSetUpBridge={onSetUpBridge}
+          />
         </section>
       </>
     );
@@ -1149,6 +1155,7 @@ export default function Mail({
         onClose={() => setSheet(false)}
         onChanged={changedAccounts}
         onAliasesChanged={changedAliases}
+        onSetUpBridge={onSetUpBridge}
       />
     </>
   );

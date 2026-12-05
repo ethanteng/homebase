@@ -11,15 +11,77 @@ internal static class MailEndpoints
 {
     public static void MapMail(this WebApplication app)
     {
-        // The services Uncloud knows the servers of, for a form to offer.
-        app.MapGet("/api/mail/providers", () => Results.Ok(MailProviders.All.Select(provider => new
+        // The services Uncloud knows the servers of, for a form to offer. Proton's are wherever Bridge is, and it isn't
+        // ready until an administrator has trusted Bridge.
+        app.MapGet("/api/mail/providers", (MailBridge bridge) => Results.Ok(MailProviders.All.Select(provider =>
         {
-            provider.Id,
-            provider.Name,
-            imap = Describe(provider.Imap),
-            smtp = Describe(provider.Smtp),
-            hint = provider.SignInHint,
+            var proton = provider.Id == MailProviders.Proton;
+            return new
+            {
+                provider.Id,
+                provider.Name,
+                imap = Describe(proton ? bridge.Current.Imap : provider.Imap),
+                smtp = Describe(proton ? bridge.Current.Smtp : provider.Smtp),
+                hint = provider.SignInHint,
+                ready = !proton || bridge.IsTrusted,
+            };
         })));
+
+        // Proton Mail Bridge on this computer (docs/mail.md, Proton), which an administrator installs and signs in to
+        // there, then trusts from Settings. Under /api/host, so only an administrator reaches any of it, and whether
+        // mail is on for them doesn't matter. Looking for Bridge only connects to its ports for their certificate:
+        // nobody's password is sent.
+        app.MapGet("/api/host/mail/bridge", async (MailBridge bridge, MailAccountStore accounts, CancellationToken cancellationToken) =>
+        {
+            var current = bridge.Current;
+            var look = current.IsTrusted
+                ? await MailBridge.LookAsync(current.Imap.Port, current.Smtp.Port, cancellationToken)
+                : null;
+            return Results.Ok(Describe(current, accounts, look));
+        });
+
+        app.MapPost("/api/host/mail/bridge/look", async (LookForMailBridge request, MailBridge bridge,
+            CancellationToken cancellationToken) =>
+        {
+            var current = bridge.Current;
+            var look = await MailBridge.LookAsync(request.ImapPort ?? current.Imap.Port, request.SmtpPort ?? current.Smtp.Port,
+                cancellationToken);
+            return Results.Ok(Describe(look, current));
+        });
+
+        // Trusts Bridge as found on these ports now, with the certificate the administrator was shown: looked for again,
+        // so what's trusted is what's there. Proton accounts move to these ports and start again.
+        app.MapPut("/api/host/mail/bridge", async (TrustMailBridge request, MailBridge bridge, MailAccountStore accounts,
+            MailEngine engine, MailOptions options, CancellationToken cancellationToken) =>
+        {
+            var current = bridge.Current;
+            var look = await MailBridge.LookAsync(request.ImapPort ?? current.Imap.Port, request.SmtpPort ?? current.Smtp.Port,
+                cancellationToken);
+            if (!look.Answered)
+                throw new LibraryException(
+                    $"Proton Mail Bridge isn't answering there now. {look.Imap.Problem ?? look.Smtp.Problem}", "mail_bridge");
+            var shown = (request.Certificates ?? []).Select(MailOptions.Fingerprint).ToHashSet(StringComparer.Ordinal);
+            if (!shown.SetEquals(look.Certificates))
+                throw new LibraryException(
+                    "Bridge offered a different certificate from the one shown, so nothing was trusted. Look for it again.",
+                    "conflict");
+            var trusted = bridge.Trust(
+                new MailServer(MailBridge.Host, look.Imap.Port, look.Imap.Security!.Value),
+                new MailServer(MailBridge.Host, look.Smtp.Port, look.Smtp.Security!.Value),
+                look.Certificates, options.Clock.GetUtcNow());
+            accounts.MoveTo(MailProviders.Proton, trusted.Imap, trusted.Smtp);
+            await engine.RestartAtAsync(MailProviders.Proton);
+            return Results.Ok(Describe(trusted, accounts, look));
+        });
+
+        // Stops trusting Bridge. Proton accounts stop copying and sending, and say why; what's copied stays, and they
+        // carry on once Bridge is trusted again.
+        app.MapDelete("/api/host/mail/bridge", async (MailBridge bridge, MailAccountStore accounts, MailEngine engine) =>
+        {
+            var stopped = bridge.StopUsing();
+            await engine.RestartAtAsync(MailProviders.Proton);
+            return Results.Ok(Describe(stopped, accounts, null));
+        });
 
         // The person's accounts, each with how far its copy has got.
         // With the other addresses each may send as, and what checking them found.
@@ -281,10 +343,55 @@ internal static class MailEndpoints
         };
     }
 
+    private static object Describe(MailBridgeSettings bridge, MailAccountStore accounts, MailBridgeLook? look) => new
+    {
+        trusted = bridge.IsTrusted,
+        imap = Describe(bridge.Imap),
+        smtp = Describe(bridge.Smtp),
+        bridge.Certificates,
+        bridge.TrustedAt,
+        // Everybody's Proton accounts, which all go through Bridge.
+        accounts = accounts.At(MailProviders.Proton).Count,
+        look = look is null ? null : Describe(look, bridge),
+    };
+
+    private static object Describe(MailBridgeLook look, MailBridgeSettings bridge) => new
+    {
+        look.Answered,
+        imap = Describe(look.Imap),
+        smtp = Describe(look.Smtp),
+        look.Certificates,
+        // What's there now is what's trusted: the same certificates, on the same ports, starting TLS the same way.
+        trusted = look.Answered && bridge.IsTrusted
+            && look.Certificates.All(certificate => bridge.Certificates.Contains(certificate, StringComparer.Ordinal))
+            && Same(look.Imap, bridge.Imap) && Same(look.Smtp, bridge.Smtp),
+    };
+
+    private static bool Same(MailBridgeFound found, MailServer server) => found.Port == server.Port && found.Security == server.Security;
+
+    private static object Describe(MailBridgeFound found) => new
+    {
+        found.Port,
+        security = found.Security switch
+        {
+            MailSecurity.Tls => "tls",
+            MailSecurity.StartTls => "starttls",
+            _ => null,
+        },
+        found.Certificate,
+        found.Problem,
+    };
+
     private static object? Describe(MailServer? server) => server is null
         ? null
         : new { server.Host, server.Port, security = server.Security == MailSecurity.Tls ? "tls" : "starttls" };
 }
+
+/// <summary>Where to look for Proton Mail Bridge on this computer: the ports it's set to, if not those Uncloud knows.</summary>
+public sealed record LookForMailBridge(int? ImapPort = null, int? SmtpPort = null);
+
+/// <summary>Trusting Bridge on these ports with the certificates the administrator was shown there.</summary>
+public sealed record TrustMailBridge(int? ImapPort = null, int? SmtpPort = null, string[]? Certificates = null);
 
 /// <summary>The phone a session is signed in on: its push address from Apple, and whether Apple's sandbox reaches it.</summary>
 public sealed record MailDeviceRequest(string? Token, bool? Sandbox = null);

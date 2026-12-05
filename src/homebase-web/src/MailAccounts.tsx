@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { LoaderCircle, X } from "lucide-react";
 import { api } from "./api";
-import { aliasState, copyState } from "./mailApi";
+import { StatusLine } from "./Settings";
+import { aliasState, copyState, isProtonAddress } from "./mailApi";
 import type { MailAccount, MailAlias, MailProvider } from "./mailApi";
 
 /**
@@ -13,10 +14,13 @@ import type { MailAccount, MailAlias, MailProvider } from "./mailApi";
 export function ConnectForm({
   onConnected,
   idPrefix = "connect",
+  onSetUpBridge,
 }: {
   onConnected: (account: MailAccount) => void;
   /** Keeps the form's ids apart when it's on the page and in the sheet at once. */
   idPrefix?: string;
+  /** For an administrator: opens Settings where Proton Mail Bridge is set up. */
+  onSetUpBridge?: () => void;
 }) {
   const [providers, setProviders] = useState<MailProvider[]>([]);
   const [address, setAddress] = useState("");
@@ -45,6 +49,9 @@ export function ConnectForm({
 
   const custom = provider === "custom";
   const chosen = providers.find((each) => each.id === provider);
+  // Proton Mail goes through Bridge, whose own password is wanted: chosen, or plainly the address's.
+  const proton = provider === "proton" || (provider === "" && isProtonAddress(address));
+  const noBridge = proton && providers.find((each) => each.id === "proton")?.ready === false;
   const id = (name: string) => `${idPrefix}-${name}`;
 
   async function connect(event: FormEvent) {
@@ -161,24 +168,42 @@ export function ConnectForm({
           ))}
         </select>
       </div>
-      <div className="field">
-        <label htmlFor={id("password")}>Password</label>
-        <input
-          id={id("password")}
-          className="path-input"
-          type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete="off"
-          required
-          aria-describedby={id("password-help")}
-        />
-        <p id={id("password-help")} className="field-help">
-          {chosen && !custom
-            ? chosen.hint
-            : "Most services want an app password here, made in their settings, rather than the password you sign in with."}
-        </p>
-      </div>
+      {noBridge ? (
+        <StatusLine
+          tone="info"
+          action={
+            onSetUpBridge && (
+              <button type="button" className="button secondary" onClick={onSetUpBridge}>
+                Set up Proton Mail Bridge
+              </button>
+            )
+          }
+        >
+          Proton Mail works through Proton Mail Bridge on the Mac Uncloud runs on, and it isn’t set up
+          there yet. An admin sets it up in Settings.
+        </StatusLine>
+      ) : (
+        <div className="field">
+          <label htmlFor={id("password")}>{proton ? "Bridge password" : "Password"}</label>
+          <input
+            id={id("password")}
+            className="path-input"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="off"
+            required
+            aria-describedby={id("password-help")}
+          />
+          <p id={id("password-help")} className="field-help">
+            {proton
+              ? "The password Proton Mail Bridge shows for this account, not your Proton password. Ask whoever set Bridge up."
+              : chosen && !custom
+                ? chosen.hint
+                : "Most services want an app password here, made in their settings, rather than the password you sign in with."}
+          </p>
+        </div>
+      )}
       {custom && (
         <>
           {serverFields("imap", imapHost, setImapHost, imapPort, setImapPort, imapSecurity, setImapSecurity)}
@@ -207,7 +232,7 @@ export function ConnectForm({
         </p>
       )}
       <div className="mail-connect-actions">
-        <button className="button primary" disabled={busy}>
+        <button className="button primary" disabled={busy || noBridge}>
           {busy && <LoaderCircle className="spin" size={16} />}
           {busy ? "Signing in…" : "Connect"}
         </button>
@@ -379,6 +404,7 @@ export function MailAccountsSheet({
   onClose,
   onChanged,
   onAliasesChanged,
+  onSetUpBridge,
 }: {
   open: boolean;
   accounts: MailAccount[];
@@ -387,6 +413,8 @@ export function MailAccountsSheet({
   onChanged: (notice: string) => void;
   /** An alias added, checked again or removed: only the accounts need reading again. */
   onAliasesChanged: (notice: string) => void;
+  /** For an administrator: opens Settings where Proton Mail Bridge is set up. */
+  onSetUpBridge?: () => void;
 }) {
   const sheet = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -467,6 +495,7 @@ export function MailAccountsSheet({
         <h3 className="mail-sheet-heading">Connect an account</h3>
         <ConnectForm
           idPrefix="sheet-connect"
+          onSetUpBridge={onSetUpBridge}
           onConnected={(account) =>
             onChanged(`${account.address} is connected. Uncloud is copying its mail now, newest first.`)
           }

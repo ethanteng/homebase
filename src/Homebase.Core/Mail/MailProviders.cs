@@ -35,13 +35,22 @@ public sealed record MailServer(string Host, int Port, MailSecurity Security)
 /// <summary>A mail service people already have, with the servers its own apps use and what it wants to sign in.</summary>
 /// <param name="SignInHint">What to say when the service refuses the password: which password it wants, and where it's made.</param>
 /// <param name="ImapHint">Where IMAP is turned on, for a service that lets it be turned off.</param>
+/// <param name="ServerName">
+/// What to call its servers in what's said about them, where their address would mean nothing to anybody: Proton's
+/// are Bridge, on this computer.
+/// </param>
 public sealed record MailProvider(
     string Id,
     string Name,
     MailServer? Imap,
     MailServer? Smtp,
     string SignInHint,
-    string? ImapHint = null);
+    string? ImapHint = null,
+    string? ServerName = null)
+{
+    /// <summary>What to call this server of the provider's in words.</summary>
+    public string Named(MailServer server) => ServerName ?? server.Host;
+}
 
 public static partial class MailProviders
 {
@@ -59,6 +68,7 @@ public static partial class MailProviders
         "its paid plans do.";
 
     public const string Gmail = "gmail";
+    public const string Proton = "proton";
     public const string Custom = "custom";
 
     /// <summary>The services Uncloud knows the servers of. Outlook.com isn't here: it takes no passwords from other apps.</summary>
@@ -79,6 +89,12 @@ public static partial class MailProviders
         // (zoho.eu, zoho.in…), which are typed in as servers of their own.
         new("zoho-domain", "Zoho Mail on your own domain", Tls("imappro.zoho.com", 993), Tls("smtppro.zoho.com", 465),
             ZohoSignIn, ZohoImap),
+        // Proton has no IMAP of its own: Proton Mail Bridge, Proton's app, serves it on the host once an administrator
+        // has installed it there and trusted it in Settings (MailBridge), which says where it is now.
+        new(Proton, "Proton Mail", MailBridge.DefaultImap, MailBridge.DefaultSmtp,
+            "Use the password Proton Mail Bridge shows for this account, not your Proton password, and check the account " +
+            "is signed in to Bridge.",
+            ServerName: "Proton Mail Bridge"),
         new(Custom, "Other", null, null, "Check the address, the password and the servers."),
     ];
 
@@ -99,6 +115,7 @@ public static partial class MailProviders
             _ when YahooDomain().IsMatch(domain) => "yahoo",
             "fastmail.com" or "fastmail.fm" => "fastmail",
             "zoho.com" or "zohomail.com" => "zoho",
+            "proton.me" or "protonmail.com" or "protonmail.ch" or "pm.me" => Proton,
             _ => null,
         };
         return Find(id);

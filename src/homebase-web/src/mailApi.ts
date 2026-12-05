@@ -13,6 +13,17 @@ export interface MailProvider {
   smtp: MailServer | null;
   /** Which password the service wants, and where it's made. */
   hint: string;
+  /** False for Proton Mail until an administrator has set Proton Mail Bridge up. An older host doesn't say. */
+  ready?: boolean;
+}
+
+/** Addresses at Proton, which Uncloud reaches through Proton Mail Bridge, as the host works them out too. */
+const protonDomains = new Set(["proton.me", "protonmail.com", "protonmail.ch", "pm.me"]);
+
+/** Whether an address as typed is plainly at Proton. */
+export function isProtonAddress(address: string): boolean {
+  const at = address.trim().lastIndexOf("@");
+  return at > 0 && protonDomains.has(address.trim().slice(at + 1).toLowerCase());
 }
 
 export interface MailServer {
