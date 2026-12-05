@@ -1448,6 +1448,38 @@ describe("Writing", () => {
     const options = (sheet: HTMLElement) =>
       [...(within(sheet).getByLabelText("From") as HTMLSelectElement).options].map((option) => option.textContent);
 
+    it("doesn't offer reply all when the only other recipient is the person's own alias", async () => {
+      const base = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).replace(/^.*\/api/, "");
+        if (path === "/mail/conversations/1")
+          return Promise.resolve(
+            json({
+              ...CONVERSATION,
+              messages: [
+                {
+                  ...CONVERSATION.messages[0],
+                  to: [
+                    { name: null, address: "ada@gmail.com" },
+                    { name: "Shop", address: "SHOP@ada.example" },
+                  ],
+                  cc: [],
+                },
+              ],
+            }),
+          );
+        return base(input, init);
+      });
+      await show();
+      const list = screen.getByRole("region", { name: "Conversations" });
+      await act(async () => {
+        (await within(list).findByText("Lunch")).closest("button")!.click();
+      });
+      const reader = screen.getByRole("region", { name: "Conversation" });
+      expect(await within(reader).findByRole("button", { name: "Reply" })).toBeInTheDocument();
+      expect(within(reader).queryByRole("button", { name: "Reply all" })).not.toBeInTheDocument();
+    });
+
     it("replies from the alias it was sent to, and leaves it out of a reply all", async () => {
       const sheet = await answer("Reply all", {
         ...CONVERSATION.messages[0],

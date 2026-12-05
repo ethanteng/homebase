@@ -6,6 +6,7 @@ import {
   addresses,
   answerRecipients,
   longDate,
+  ownAddresses,
   personName,
   prefixed,
   replyFrom,
@@ -155,11 +156,7 @@ export default function MailCompose({
   // The Message-ID, which still names that message after the copy's index numbers it afresh. The number above may not.
   const answers = kept?.answers ?? answered?.messageId ?? null;
   // The person's own addresses, their aliases among them, which a reply all leaves out.
-  const ours = new Set(
-    accounts.flatMap((account) => [account.address, ...account.aliases.map((alias) => alias.address)]).map((address) =>
-      address.toLowerCase(),
-    ),
-  );
+  const ours = ownAddresses(accounts);
 
   // Which account it goes through, and the address it goes from: the account's own, or one of its
   // aliases that works. A reply goes from the alias its message was sent to; a draft from where it

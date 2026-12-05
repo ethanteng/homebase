@@ -375,6 +375,15 @@ export function sendsFrom(account: MailAccount) {
   return [account.address, ...account.aliases.filter((alias) => alias.state === "works").map((alias) => alias.address)];
 }
 
+/** The person's own addresses, their aliases among them, which a reply never goes back to. */
+export function ownAddresses(accounts: readonly { address: string; aliases: { address: string }[] }[]) {
+  return new Set(
+    accounts.flatMap((account) => [account.address, ...account.aliases.map((alias) => alias.address)]).map((address) =>
+      address.toLowerCase(),
+    ),
+  );
+}
+
 /**
  * The address a reply goes from (docs/mail.md, Sending as an alias): the one the message was sent to,
  * when that's one of the account's aliases that works, To before Cc before Delivered-To, the first
