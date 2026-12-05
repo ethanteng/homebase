@@ -1836,6 +1836,97 @@ describe("Writing", () => {
     expect(sends()[0]).toEqual(expect.objectContaining({ inReplyTo: 11, draft: "d1" }));
   });
 
+  it("waits for a save on its way before deciding what it answers is lost", async () => {
+    const sheet = await answer("Reply");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    // The save that will find the message is still on its way when Send is pressed.
+    let answerSave: (() => void) | null = null;
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/drafts" && init?.method === "POST") {
+        sent.push({ method: "POST", path, body: readBody(init?.body) });
+        return new Promise<Response>((resolve) => {
+          answerSave = () => resolve(json({ ...KEPT, id: "d1", inReplyTo: 11, forward: null, lost: false }));
+        });
+      }
+      return base(input, init);
+    });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
+    await waitFor(() => expect(answerSave).not.toBeNull(), { timeout: 3000 });
+    const asked = vi.spyOn(window, "confirm");
+    act(() => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    await act(async () => {
+      answerSave!();
+    });
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    expect(asked).not.toHaveBeenCalled();
+    expect(sends()[0]).toEqual(expect.objectContaining({ inReplyTo: 11, draft: "d1" }));
+  });
+
+  it("forgets the message it found again once the index is rebuilt again", async () => {
+    const sheet = await answer("Reply");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    // Answered: the next change comes on the next request.
+    answerChanges = null;
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
+    await waitFor(() => expect(within(sheet).queryByText(/read your mail again from the start/)).not.toBeInTheDocument(), {
+      timeout: 3000,
+    });
+
+    // Rebuilt again: the number found before may be another message's now.
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument();
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(sends()[0].inReplyTo).toBeUndefined();
+  });
+
+  it("says the message is lost again once a later save can't find it", async () => {
+    const sheet = await answer("Reply");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
+    await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
+    await waitFor(() => expect(within(sheet).queryByText(/read your mail again from the start/)).not.toBeInTheDocument());
+
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      const method = init?.method ?? "GET";
+      if (method !== "GET" && (path === "/mail/drafts" || path.startsWith("/mail/drafts/"))) {
+        sent.push({ method, path, body: readBody(init?.body) });
+        return Promise.resolve(json({ ...KEPT, id: "d1", inReplyTo: null, forward: null, lost: true }));
+      }
+      return base(input, init);
+    });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Monday" } });
+    await waitFor(() => expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument(), { timeout: 3000 });
+
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(sends()).toEqual([]);
+  });
+
   it("attaches files dropped on what's being written", async () => {
     await show();
     await act(async () => {
@@ -2036,8 +2127,8 @@ describe("Drafts kept here", () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
     });
     const sending = sent.find((request) => request.path === "/mail/send")?.body as Record<string, unknown>;
-    expect(sending.text).toContain("Plain words.");
-    expect(sending.text).toContain("> Shall we?");
+    // The blank line stays the one between the paragraph and the quote, not a second one.
+    expect(sending.text).toBe("Plain words.\n\n> Shall we?");
   });
 });
 

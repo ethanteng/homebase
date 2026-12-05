@@ -434,7 +434,10 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     if (changes.reset) {
       void refreshList(true).catch(() => {});
       // A message being answered or passed on is named by its number, which a rebuilt index changes.
-      setCompose((current) => (current && current.kind !== "new" ? { ...current, lost: true } : current));
+      // Counted, so a sheet that found its message again after one rebuild forgets it after the next.
+      setCompose((current) =>
+        current && current.kind !== "new" ? { ...current, lost: true, rebuilt: (current.rebuilt ?? 0) + 1 } : current,
+      );
     }
     else if (changes.many) void reloadShown().catch(() => {});
     else void refreshList(false, changes.conversations).catch(() => {});
