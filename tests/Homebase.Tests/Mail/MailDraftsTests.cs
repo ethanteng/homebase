@@ -174,6 +174,11 @@ public sealed class MailDraftsTests : IAsyncDisposable
 
         using (var index = store.OpenIndex()) index.Forget(account);
         Assert.True(store.Draft(draft.Id).Lost);
+        // Saving while it can't be found says so, the same as opening it, and keeps where it was.
+        var keptWhileGone = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Text: "Yes, still."), Monday);
+        Assert.True(keptWhileGone.Lost);
+        Assert.Null(keptWhileGone.InReplyTo);
+        Assert.NotNull(keptWhileGone.Source);
     }
 
     [Fact]
@@ -223,6 +228,7 @@ public sealed class MailDraftsTests : IAsyncDisposable
         var still = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Kind: "reply", Text: "Still here."), Monday);
         Assert.Equal("Still here.", still.Text);
         Assert.Equal("plans@elsewhere.test", still.Answers);
+        Assert.True(still.Lost);
 
         Assert.True(store.Draft(draft.Id).Lost);
 
@@ -231,6 +237,7 @@ public sealed class MailDraftsTests : IAsyncDisposable
         var passing = store.SaveDraft(null,
             new MailDraftWrite(Account: account, Kind: "forward", Text: "See below.", Answers: "plans@elsewhere.test"), Monday);
         Assert.Null(passing.Forward);
+        Assert.True(passing.Lost);
         var opened = store.Draft(passing.Id);
         Assert.True(opened.Lost);
         Assert.Null(opened.Forward);
@@ -246,5 +253,45 @@ public sealed class MailDraftsTests : IAsyncDisposable
         Assert.Null(returned.InReplyTo);
         // And the reply kept earlier is found again with it.
         Assert.False(store.Draft(draft.Id).Lost);
+    }
+
+    [Fact]
+    public void Sending_follows_the_draft_when_its_number_was_given_to_another_message()
+    {
+        const string account = "0123456789abcdef0123456789abcdef";
+        var store = new MailStore(Directory.CreateDirectory(Path.Combine(_temporary, "Sending")).FullName);
+        MessageDetails details(uint uid, string? messageId, string subject) => new(uid, messageId, null, null, null, subject,
+            "Ada <ada@elsewhere.test>", "someone@example.test", Monday, Monday, 100, MessageFlags.None, null, null);
+        long first;
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            first = index.Record(account, "INBOX", 1, details(1, null, "No Message-ID"));
+        }
+        var draft = store.SaveDraft(null, new MailDraftWrite(Account: account, Kind: "forward", Text: "See below.", Forward: first), Monday);
+
+        long again;
+        using (var index = store.OpenIndex())
+        {
+            index.Forget(account);
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            Assert.Equal(first, index.Record(account, "INBOX", 1, details(2, "other@elsewhere.test", "Other")));
+            again = index.Record(account, "INBOX", 1, details(1, null, "No Message-ID"));
+        }
+
+        var sending = new MailDraft(Account: account, To: ["bo@elsewhere.test"], Text: "See below.", Forward: first, Draft: draft.Id);
+        var corrected = store.ForSend(sending);
+        Assert.Equal(again, corrected.Forward);
+        Assert.Null(corrected.InReplyTo);
+        // The number still names it, so what was asked stands.
+        Assert.Equal(again, store.ForSend(sending with { Forward = again }).Forward);
+        // Left without a number, it goes as a message of its own.
+        var own = store.ForSend(sending with { Forward = null });
+        Assert.Null(own.Forward);
+        Assert.Null(own.InReplyTo);
+
+        using (var index = store.OpenIndex()) index.Forget(account);
+        var gone = Assert.Throws<LibraryException>(() => store.ForSend(sending));
+        Assert.Equal("not_found", gone.Code);
     }
 }
