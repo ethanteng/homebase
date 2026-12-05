@@ -800,7 +800,9 @@ only when Mail is opened):
   labels shown and taken off with ×. In Trash: **Put back** and **Delete forever**, which asks
   first. **Star** is the `flag` action: it sets IMAP's `\Flagged`, which Gmail shows as a star and
   iCloud, Outlook and Apple Mail as a flag, and which the Starred mailbox lists; Uncloud calls it a
-  star everywhere, to match. Each is done at once and said in a line; what takes the conversation out of what's shown
+  star everywhere, to match. Each is done at once and said at the foot of the window for a few
+  seconds (longer while it's pointed at, or gone sooner with ×), over the page rather than pushing
+  it down; what went wrong stays in the page instead. What takes the conversation out of what's shown
   takes it out of the list and closes it, as marking it unread does, since reading it again would
   mark it read. What the provider can't do (no Archive folder, say) is said in words, and nothing
   shown changes. A copy kept after its account was disconnected says it can be read but not

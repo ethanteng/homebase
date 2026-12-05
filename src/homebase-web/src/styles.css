@@ -4196,8 +4196,47 @@ dialog.side-sheet::backdrop {
   font-size: 15px;
   outline: none;
 }
+/* What's just been done, said for a few seconds at the foot of the window (Mail.tsx, MailNotice):
+   over the page rather than in it, so nothing moves as it comes and goes. */
 .mail-notice {
-  margin: -8px 0 16px;
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 25;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 8px 8px 18px;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 15px;
+  line-height: 1.4;
+  box-shadow: 0 8px 28px var(--shadow-strong);
+  animation: notice-in 0.18s ease-out;
+}
+.mail-notice-close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: inherit;
+  opacity: 0.75;
+}
+.mail-notice-close:hover {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.25);
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
 }
 .mail-content .page-heading ~ .error-message {
   margin: -8px 0 16px;

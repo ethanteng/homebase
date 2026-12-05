@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import App from "./App";
-import Mail from "./Mail";
+import Mail, { noticeFor } from "./Mail";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
 import type {
@@ -1109,6 +1109,39 @@ describe("Acting on a conversation", () => {
     expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
     expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Archived.");
+  });
+
+  it("says what was done for a few seconds, longer while it's pointed at, and goes on its own", async () => {
+    const { tools } = await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        within(tools).getByRole("button", { name: "Archive" }).click();
+      });
+      const notice = screen.getByRole("status");
+      expect(notice).toHaveTextContent("Archived.");
+      fireEvent.mouseEnter(notice);
+      act(() => {
+        vi.advanceTimersByTime(noticeFor("Archived.") * 2);
+      });
+      expect(screen.getByRole("status")).toHaveTextContent("Archived.");
+      fireEvent.mouseLeave(notice);
+      act(() => {
+        vi.advanceTimersByTime(noticeFor("Archived."));
+      });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets what was done go sooner on ×", async () => {
+    const { tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("marks it unread and closes it, so reading it again doesn't undo that", async () => {
