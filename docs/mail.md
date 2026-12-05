@@ -577,7 +577,8 @@ only when Mail is opened):
   mailboxes, the accounts, the top of the list and the open conversation are read again, at most
   every two seconds while a copy is filling. The conversations that changed are asked about by id
   too, so what's loaded further down is caught up: gone from the mailbox, read or labelled, or
-  come into it within what's loaded.
+  come into it within what's loaded. When more changed than are named, what's shown is read again
+  from the top, for as far as it was.
 - **One column at a time on a phone**: the list, or the conversation with a way back to where the
   list was.
 - **Acting on a conversation** (`MailTools.tsx`, phase 4), from a row of buttons above it:
