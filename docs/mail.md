@@ -889,7 +889,9 @@ there takes the tab away. It has:
   request, and attachments downloaded and opened in Quick Look. Opening it marks it read. Along the
   bottom are the web toolbar's actions, by the same rules (`MailTools.tsx`).
 - **Staying current** through `/changes`, asked while the tab is on screen and the app in front:
-  lists and an open conversation are read again when something in them changed.
+  lists and an open conversation are read again when something in them changed, as far down as
+  they were shown. Something the host refuses is undone for that conversation alone, so whatever
+  else was read meanwhile stays.
 
 Next is writing: replies, forwards and new messages in plain text, From with the aliases, addresses
 offered as they're typed, and drafts. Then lists kept on the phone, then notifications. The code is
