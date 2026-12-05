@@ -156,7 +156,7 @@ internal static class MailSignIn
     /// certificates are taken.
     /// The connection is made to the addresses checked, so the name can't be made to lead elsewhere in between.
     /// Proton's accounts are reached only while an administrator trusts Bridge, whatever the host's configuration pins:
-    /// stopping Bridge in Settings stops them.
+    /// stopping Bridge in Settings stops them, and a pin is not accepted in place of the certificate Bridge was trusted with.
     /// </summary>
     public static async Task ConnectAsync(MailService service, MailProvider provider, MailServer server, MailOptions options,
         CancellationToken cancellationToken)
@@ -169,7 +169,7 @@ internal static class MailSignIn
         var local = server.IsLoopback || addresses.Any(MailServer.IsThisComputer);
         if (local && !options.AllowsHere(server)) throw NotHere(server, service is SmtpClient ? "SMTP" : "IMAP", options);
 
-        var certificate = new MailCertificateCheck(server, options, local);
+        var certificate = new MailCertificateCheck(server, options, local, provider.Id == MailProviders.Proton);
         service.ServerCertificateValidationCallback = certificate.Validate;
         service.Timeout = (int)options.Timeout.TotalMilliseconds;
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);

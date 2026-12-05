@@ -339,6 +339,29 @@ public sealed class MailBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_pinned_certificate_does_not_stand_in_for_the_one_Bridge_was_trusted_with()
+    {
+        // The host's configuration pins the certificate this stand-in offers. Bridge was trusted with another.
+        // The pin must not be enough: the Bridge password would otherwise be sent to whoever is on Bridge's ports.
+        var database = new ControlDatabase(Config);
+        var user = new UserStore(database).CreateFirstAdmin("ada", "Ada", TestHost.Password);
+        var bridge = new MailBridge(database);
+        bridge.Trust(new MailServer(MailBridge.Host, _bridge.ImapPort, MailSecurity.StartTls),
+            new MailServer(MailBridge.Host, _bridge.SmtpPort, MailSecurity.StartTls), [new string('B', 64)], DateTimeOffset.UtcNow);
+        var connector = new MailConnector(new MailAccountStore(database, new SecretProtector(Config)),
+            MailOptions.From(_bridge.Fingerprint, bridge));
+
+        var refused = await Assert.ThrowsAsync<LibraryException>(() =>
+            connector.ConnectAsync(user.Id, new MailConnection(_bridge.Address, _bridge.Password, MailProviders.Proton), CancellationToken.None));
+
+        Assert.Equal("mail_certificate", refused.Code);
+        Assert.Contains("different certificate", refused.Message);
+        Assert.DoesNotContain("127.0.0.1", refused.Message);
+        Assert.Equal(0, _bridge.ImapSignIns);
+        Assert.Equal(0, _bridge.SmtpSignIns);
+    }
+
+    [Fact]
     public async Task Bridge_not_running_is_said_as_Bridge()
     {
         var closed = new TcpListener(IPAddress.Loopback, 0);

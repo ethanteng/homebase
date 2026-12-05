@@ -130,7 +130,11 @@ public sealed class MailOptions
 /// nothing else on loopback is.
 /// </summary>
 /// <param name="local">Whether the server is reached on this computer, by its name or by where its name led.</param>
-internal sealed class MailCertificateCheck(MailServer server, MailOptions options, bool local)
+/// <param name="proton">
+/// A Proton account. It takes only the certificate an administrator trusted for Bridge: a pin in the host's
+/// configuration is for some other server on this computer, and must not be enough to receive a Bridge password.
+/// </param>
+internal sealed class MailCertificateCheck(MailServer server, MailOptions options, bool local, bool proton = false)
 {
     private const X509ChainStatusFlags RevocationUnanswered =
         X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
@@ -151,7 +155,9 @@ internal sealed class MailCertificateCheck(MailServer server, MailOptions option
         {
             using var loaded = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
             var fingerprint = Convert.ToHexString(SHA256.HashData(loaded.RawData));
-            if (options.Trusts(fingerprint)) return true;
+            // Proton ignores pins. Trusts() accepts either, which is right for any other server on this computer.
+            var accepted = proton ? options.Bridge?.Trusts(fingerprint) == true : options.Trusts(fingerprint);
+            if (accepted) return true;
             Refusal = options.Bridge is { IsTrusted: true } bridge && bridge.IsBridge(server)
                 ? $"Proton Mail Bridge offered a different certificate from the one this Uncloud trusts (SHA-256 {fingerprint}). " +
                   "Bridge makes a new one when it's reinstalled or reset; an administrator can trust it in Settings, under Proton Mail."
