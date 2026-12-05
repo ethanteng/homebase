@@ -14,6 +14,8 @@ namespace Homebase.Core.Mail;
 /// <param name="Answers">The Message-ID of what it answers or passes on, which finds it again when the copy's index
 /// has been rebuilt and numbered everything afresh.</param>
 /// <param name="Lost">It answers or passes on a message that can't be found any more.</param>
+/// <param name="Source">Where that message is kept in the copy, its account and file, which names it when it has no
+/// Message-ID: a rebuilt index reads the files back under the same names.</param>
 public sealed record MailKeptDraft(
     string Id,
     string Kind,
@@ -29,7 +31,8 @@ public sealed record MailKeptDraft(
     string? Answers,
     IReadOnlyList<MailUpload> Attachments,
     DateTimeOffset Saved,
-    bool Lost = false);
+    bool Lost = false,
+    string? Source = null);
 
 /// <summary>A kept draft as a list shows it.</summary>
 public sealed record MailDraftSummary(
@@ -87,11 +90,11 @@ public sealed partial class MailStore
     public MailKeptDraft Draft(string id)
     {
         var draft = ReadDraft(id) ?? throw new LibraryException("That draft isn’t here any more.", "not_found");
-        if (draft.Answers is null) return draft;
+        if (draft.Answers is null && draft.Source is null) return draft;
         using var index = OpenIndex();
-        if ((draft.InReplyTo ?? draft.Forward) is { } answered && index.MessageIdOf(answered) == draft.Answers) return draft;
-        var found = index.ByMessageId(draft.Answers, draft.Account);
-        // Kept while its message couldn't be found, it has only the Message-ID: what it was started as says which.
+        if ((draft.InReplyTo ?? draft.Forward) is { } answered && Names(index, answered, draft.Answers, draft.Source)) return draft;
+        var found = Find(index, draft.Answers, draft.Source, draft.Account);
+        // Kept while its message couldn't be found, it has no number: what it was started as says which it is.
         var forwarding = draft.Forward is not null || (draft.InReplyTo is null && draft.Kind == "forward");
         // Corrected in the answer only. Writing it back here could put this copy over a newer save.
         return found is null
@@ -111,46 +114,60 @@ public sealed partial class MailStore
             throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
         var kind = Kinds.Contains(write.Kind) ? write.Kind! : write.InReplyTo is not null ? "reply" : write.Forward is not null ? "forward" : "new";
         var attachments = (write.Attachments ?? []).Distinct().Select(upload => Upload(upload).Upload).ToList();
-        var (inReplyTo, forward, answers) = AnswerOf(existing, write);
+        var (inReplyTo, forward, answers, source) = AnswerOf(existing, write, kind);
         var draft = new MailKeptDraft(id ?? RandomNumberGenerator.GetHexString(32, lowercase: true), kind, Plain(write.Account),
             Listed(write.To), Listed(write.Cc), Listed(write.Bcc), (write.Subject ?? "").Trim(), write.Html ?? "", write.Text ?? "",
-            inReplyTo, forward, answers, attachments, now);
+            inReplyTo, forward, answers, attachments, now, Source: source);
         WriteDraft(draft);
         return draft;
     }
 
     /// <summary>
-    /// Which message a draft answers or passes on. The Message-ID wins over the number: a rebuilt index gives that number
-    /// to another message, and a sheet that was told not to trust the number leaves it out. A draft already kept for a
-    /// message keeps it, including while the copy doesn't have that message, so the words are still saved.
+    /// Which message a draft answers or passes on, by its number now, its Message-ID, and where it's kept in the copy.
+    /// What doesn't change wins over the number: a rebuilt index gives that number to another message, and a sheet
+    /// that was told not to trust the number leaves it out. The Message-ID names it where it has one, and where it's
+    /// kept where it hasn't. A draft whose message can't be found now keeps what names it, and its words, all the same:
+    /// opened again, it's said to be lost until the message is found.
     /// </summary>
-    private (long? InReplyTo, long? Forward, string? Answers) AnswerOf(MailKeptDraft? existing, MailDraftWrite write)
+    private (long? InReplyTo, long? Forward, string? Answers, string? Source) AnswerOf(MailKeptDraft? existing,
+        MailDraftWrite write, string kind)
     {
         var known = string.IsNullOrWhiteSpace(write.Answers) ? existing?.Answers : write.Answers.Trim();
-        if (known is not null)
+        var source = existing?.Source;
+        var named = write.InReplyTo ?? write.Forward;
+        var forwarding = write.Forward is not null || (write.InReplyTo is null && kind == "forward");
+        using var index = OpenIndex();
+        // The number, when it's what the draft is for: the first time it's kept, or still the same message.
+        if (named is { } id && index.Message(id) is { } stored && (known is null && source is null || Names(index, id, known, source)))
+            return (write.InReplyTo, write.Forward, known ?? index.MessageIdOf(id), SourceOf(stored));
+        if (known is null && source is null)
         {
-            using var index = OpenIndex();
-            var named = write.InReplyTo ?? write.Forward;
-            if (named is { } id && index.MessageIdOf(id) == known)
-                return (write.InReplyTo, write.Forward, known);
-            if (index.ByMessageId(known, Plain(write.Account) ?? existing?.Account) is { } found)
-            {
-                var forwarding = write.Forward is not null || (write.InReplyTo is null && existing?.Forward is not null);
-                return forwarding ? (null, found, known) : (found, null, known);
-            }
-            // Still the one it was kept for, once the copy has that message again. Not here now, the words are kept all
-            // the same, with the Message-ID alone: opened again, the draft is said to be lost until it's found.
-            if (existing?.Answers == known) return (existing.InReplyTo, existing.Forward, known);
-            return (null, null, known);
+            if (named is not null) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+            return (null, null, null, null);
         }
-        if ((write.InReplyTo ?? write.Forward) is { } answered)
+        if (Find(index, known, source, Plain(write.Account) ?? existing?.Account) is { } found)
         {
-            using var index = OpenIndex();
-            if (index.Message(answered) is null) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
-            return (write.InReplyTo, write.Forward, index.MessageIdOf(answered));
+            var where = index.Message(found) is { } again ? SourceOf(again) : source;
+            return forwarding ? (null, found, known, where) : (found, null, known, where);
         }
-        return (null, null, null);
+        return (null, null, known, source);
     }
+
+    /// <summary>Whether a number still names the message a draft is for: by its Message-ID, or else where it's kept.</summary>
+    private static bool Names(MailIndex index, long id, string? answers, string? source) =>
+        answers is not null
+            ? index.MessageIdOf(id) == answers
+            : source is not null && index.Message(id) is { } stored && SourceOf(stored) == source;
+
+    /// <summary>The message a draft is for, found again by its Message-ID, or else by where it's kept.</summary>
+    private static long? Find(MailIndex index, string? answers, string? source, string? account)
+    {
+        if (answers is not null) return index.ByMessageId(answers, account);
+        if (source is null || source.Split('/', 2) is not [var owner, var file]) return null;
+        return index.ByFile(owner, file);
+    }
+
+    private static string SourceOf(StoredMessage stored) => $"{stored.Account}/{stored.File}";
 
     /// <summary>Throws a draft away. Its attachments go with the next day's clearing of uploads nobody kept.</summary>
     public bool DeleteDraft(string id)

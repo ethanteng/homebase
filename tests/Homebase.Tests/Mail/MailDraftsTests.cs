@@ -142,6 +142,41 @@ public sealed class MailDraftsTests : IAsyncDisposable
     }
 
     [Fact]
+    public void A_draft_answering_a_message_with_no_Message_ID_finds_it_by_where_its_kept()
+    {
+        const string account = "0123456789abcdef0123456789abcdef";
+        var store = new MailStore(Directory.CreateDirectory(Path.Combine(_temporary, "Person")).FullName);
+        MessageDetails details(uint uid, string? messageId, string subject) => new(uid, messageId, null, null, null, subject,
+            "Ada <ada@elsewhere.test>", "someone@example.test", Monday, Monday, 100, MessageFlags.None, null, null);
+        long first;
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            first = index.Record(account, "INBOX", 1, details(1, null, "No Message-ID"));
+        }
+        var draft = store.SaveDraft(null, new MailDraftWrite(Account: account, Text: "Yes!", InReplyTo: first), Monday);
+        Assert.Null(draft.Answers);
+        Assert.NotNull(draft.Source);
+
+        // Rebuilt, and its old number given to another message.
+        long again;
+        using (var index = store.OpenIndex())
+        {
+            index.Forget(account);
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            Assert.Equal(first, index.Record(account, "INBOX", 1, details(2, "other@elsewhere.test", "Other")));
+            again = index.Record(account, "INBOX", 1, details(1, null, "No Message-ID"));
+        }
+        Assert.Equal(again, store.Draft(draft.Id).InReplyTo);
+        Assert.False(store.Draft(draft.Id).Lost);
+        // Saved with the number it had, which now names the other message: still the one it's for.
+        Assert.Equal(again, store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Text: "Yes, noon.", InReplyTo: first), Monday).InReplyTo);
+
+        using (var index = store.OpenIndex()) index.Forget(account);
+        Assert.True(store.Draft(draft.Id).Lost);
+    }
+
+    [Fact]
     public void A_draft_finds_what_it_answers_again_once_the_index_numbers_it_afresh()
     {
         const string account = "0123456789abcdef0123456789abcdef";

@@ -370,6 +370,8 @@ export interface MailKeptDraft {
   saved: string;
   /** What it answers or passes on can't be found any more. */
   lost: boolean;
+  /** Where that message is kept in the copy, which names it when it has no Message-ID. */
+  source?: string | null;
 }
 
 /** A kept draft as the list shows it. */
