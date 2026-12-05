@@ -578,7 +578,10 @@ only when Mail is opened):
   every two seconds while a copy is filling. The conversations that changed are asked about by id
   too, so what's loaded further down is caught up: gone from the mailbox, read or labelled, or
   come into it within what's loaded. When more changed than are named, what's shown is read again
-  from the top, for as far as it was.
+  from the top, for as far as it was, as **Refresh** does. Mail arriving above what's being read
+  moves the window down with it, so what's being read stays put (the rows are placed by the page, so
+  the browser can't). When the list is started afresh (the copy's index was rebuilt, or an account
+  connected or disconnected), it goes back to the top.
 - **One column at a time on a phone**: the list, or the conversation with a way back to where the
   list was.
 - **Acting on a conversation** (`MailTools.tsx`, phase 4), from a row of buttons above it:

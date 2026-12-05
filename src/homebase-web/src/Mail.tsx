@@ -171,6 +171,9 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
       ]);
       if (epoch !== refreshEpoch.current) return;
       if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
+      // Read again from the start, the list is only its first page now: somebody further down it
+      // would be left looking at nothing, so they go back to the top.
+      if (everything && (listRef.current?.items.length ?? 0) > page.conversations.length) window.scrollTo({ top: 0 });
       setList((current) => {
         const last = page.conversations.at(-1);
         if (!current || everything || !last || page.next === null)
@@ -484,7 +487,8 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
 
   function refresh() {
     setError("");
-    void Promise.all([loadAccounts(), loadBoxes(), refreshList(true)]).catch(fail);
+    // What's shown, read again for as far as it went, so somebody further down stays where they are.
+    void Promise.all([loadAccounts(), loadBoxes(), reloadShown()]).catch(fail);
     if (openId !== null) void readConversation(openId);
   }
 
