@@ -453,8 +453,10 @@ beside itself and moved into place, so it's never half written. They aren't in t
 rebuilt from messages and left out of backups, so a draft outlives both. A draft keeps who it's from
 and to, the subject, what it says as HTML and as text, its attachments (the uploads it names, which
 are kept as long as it is, when uploads nobody kept go after a day), and what it answers or passes
-on, by its number in the copy and by its Message-ID: opened again after the index has numbered
-everything afresh, it's found again by the Message-ID, or said to be lost. At most 500 drafts, of 4 MB
+on, by its number in the copy, by its Message-ID, and by the file it's kept in when it has no
+Message-ID. Opened again after the index has numbered everything afresh, it's found again by those,
+or said to be lost. A send that names the draft follows that message, rather than a number the index
+has since given to another. At most 500 drafts, of 4 MB
 each. `POST /send` with `draft` deletes it once the message is sent.
 
 What's built: attachments are uploaded first (`POST /api/mail/uploads?name=`, the file as the
