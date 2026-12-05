@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import UsersPanel from "./UsersPanel";
 import type { ManagedUser, PersonVault, User } from "./api";
 
 /**
- * Passwords under People: turning it on for somebody with the address they'll use, off again with
- * their vault kept, deleting a vault only once it's off and only when asked twice, and deleting a
- * person asking about their vault on its own. Mail under People: on and off, asking first only when
- * there are accounts to stop. What the server answers is stood in for.
+ * People: a short list of who's here and how things stand, and each person's details beside it,
+ * opened from their row, where things are changed. Passwords: turning it on for somebody with the
+ * address they'll use, off again with their vault kept, deleting a vault only once it's off and only
+ * when asked twice, and deleting a person asking about their vault on its own. Mail: on and off,
+ * asking first only when there are accounts to stop. What the server answers is stood in for.
  */
 
 let users: ManagedUser[];
@@ -78,68 +79,122 @@ async function click(element: HTMLElement) {
   });
 }
 
+/** Somebody's details, opened from their row in the list. */
+async function details(name: string) {
+  await click(screen.getByRole("button", { name: new RegExp(`^${name} @`) }));
+  return within(screen.getByRole("dialog", { name: new RegExp(`^${name}`) }));
+}
+
+describe("The list of people", () => {
+  it("says how things stand for each, and opens somebody's details from their row", async () => {
+    users[1].vault = { email: "bo@example.com", off: false, registered: false, enabled: true };
+    users[1].mail = { on: true, accounts: 2 };
+    await show();
+    const row = screen.getByRole("button", { name: /^Bo @bo/ }).closest("tr")!;
+    expect(within(row).getByText("Member")).toBeInTheDocument();
+    expect(within(row).getByText("Invited")).toBeInTheDocument();
+    expect(within(row).getByText("On")).toBeInTheDocument();
+    // Nothing to change in the list itself.
+    expect(within(row).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(row).queryByRole("switch")).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(within(row).getByText("Invited"));
+    });
+    const sheet = within(screen.getByRole("dialog", { name: /^Bo/ }));
+    expect(sheet.getByRole("combobox", { name: "Role for Bo" })).toHaveValue("member");
+    expect(sheet.getByRole("switch", { name: "Mail for Bo" })).toHaveAttribute("aria-checked", "true");
+    expect(sheet.getByRole("button", { name: "Block sign-in" })).toBeInTheDocument();
+
+    await click(sheet.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: /^Bo/ })).not.toBeInTheDocument();
+  });
+
+  it("changes somebody's role from their details", async () => {
+    await show();
+    const sheet = await details("Bo");
+    await act(async () => {
+      fireEvent.change(sheet.getByRole("combobox", { name: "Role for Bo" }), { target: { value: "admin" } });
+    });
+    expect(sent).toEqual([{ method: "PATCH", path: "/users/bo", body: { isAdmin: true } }]);
+  });
+});
+
 describe("Passwords under People", () => {
   it("isn't there while the vault is off", async () => {
     vaultOn = false;
     await show();
     expect(screen.queryByRole("columnheader", { name: "Passwords" })).not.toBeInTheDocument();
+    const sheet = await details("Bo");
+    expect(sheet.queryByRole("switch", { name: "Passwords for Bo" })).not.toBeInTheDocument();
   });
 
   it("turns Passwords on for somebody with the address they'll use", async () => {
     await show();
     expect(screen.getByRole("columnheader", { name: "Passwords" })).toBeInTheDocument();
+    const sheet = await details("Bo");
     vi.spyOn(window, "prompt").mockReturnValue(" Bo@Example.com ");
-    await click(screen.getByRole("button", { name: "Turn on Passwords for Bo" }));
+    await click(sheet.getByRole("switch", { name: "Passwords for Bo" }));
 
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/vault", body: { on: true, email: "Bo@Example.com" } }]);
-    expect(screen.getByText("bo@example.com")).toBeInTheDocument();
-    expect(screen.getByText("Invited")).toBeInTheDocument();
+    expect(sheet.getByText("bo@example.com")).toBeInTheDocument();
+    expect(sheet.getByText("Invited")).toBeInTheDocument();
+    expect(sheet.getByRole("switch", { name: "Passwords for Bo" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("status")).toHaveTextContent("Bo can make their vault now, with bo@example.com.");
   });
 
   it("turns it off keeping their vault, which is deleted only when asked twice", async () => {
     users[1].vault = { email: "bo@example.com", off: false, registered: true, enabled: true };
     await show();
-    expect(screen.queryByRole("button", { name: "Delete Bo’s vault" })).not.toBeInTheDocument();
+    const sheet = await details("Bo");
+    expect(sheet.queryByRole("button", { name: "Delete Bo’s vault" })).not.toBeInTheDocument();
 
     const asked = vi.spyOn(window, "confirm").mockReturnValue(true);
-    await click(screen.getByRole("button", { name: "Turn off Passwords for Bo" }));
+    await click(sheet.getByRole("switch", { name: "Passwords for Bo" }));
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/vault", body: { on: false } }]);
-    expect(screen.getByText("Off · vault kept")).toBeInTheDocument();
+    expect(sheet.getByText("Off · vault kept")).toBeInTheDocument();
+    expect(sheet.getByRole("switch", { name: "Passwords for Bo" })).toHaveAttribute("aria-checked", "false");
 
     asked.mockReset();
     asked.mockReturnValueOnce(true).mockReturnValueOnce(false);
-    await click(screen.getByRole("button", { name: "Delete Bo’s vault" }));
+    await click(sheet.getByRole("button", { name: "Delete Bo’s vault" }));
     expect(asked).toHaveBeenCalledTimes(2);
     expect(sent).toHaveLength(1);
 
     asked.mockReturnValue(true);
-    await click(screen.getByRole("button", { name: "Delete Bo’s vault" }));
+    await click(sheet.getByRole("button", { name: "Delete Bo’s vault" }));
     expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/users/bo/vault", body: undefined });
-    expect(screen.getByRole("button", { name: "Turn on Passwords for Bo" })).toBeInTheDocument();
+    expect(sheet.queryByText("bo@example.com")).not.toBeInTheDocument();
+    expect(sheet.getByRole("switch", { name: "Passwords for Bo" })).toHaveAttribute("aria-checked", "false");
   });
 
   it("turns it on again with their vault as it was", async () => {
     users[1].vault = { email: "bo@example.com", off: true, registered: true, enabled: false };
     await show();
-    await click(screen.getByRole("button", { name: "Turn on" }));
+    const sheet = await details("Bo");
+    await click(sheet.getByRole("switch", { name: "Passwords for Bo" }));
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/vault", body: { on: true } }]);
   });
 
   it("asks separately whether a person's vault goes with them", async () => {
     users[1].vault = { email: "bo@example.com", off: false, registered: true, enabled: true };
     await show();
+    const sheet = await details("Bo");
     // Yes to deleting Bo, no to their vault: it stays, turned off.
     vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
-    await click(screen.getByRole("button", { name: "Delete Bo" }));
+    await click(sheet.getByRole("button", { name: "Delete Bo" }));
     expect(sent).toEqual([{ method: "DELETE", path: "/users/bo", body: undefined }]);
+    // Gone, and their details with them.
+    expect(screen.queryByRole("dialog", { name: /^Bo/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Account deleted.");
   });
 
   it("deletes a person's vault with them when told to", async () => {
     users[1].vault = { email: "bo@example.com", off: false, registered: true, enabled: true };
     await show();
+    const sheet = await details("Bo");
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    await click(screen.getByRole("button", { name: "Delete Bo" }));
+    await click(sheet.getByRole("button", { name: "Delete Bo" }));
     expect(sent).toEqual([{ method: "DELETE", path: "/users/bo?vault=delete", body: undefined }]);
   });
 });
@@ -148,35 +203,39 @@ describe("Mail under People", () => {
   it("is there for everybody, off until it's turned on", async () => {
     await show();
     expect(screen.getByRole("columnheader", { name: "Mail" })).toBeInTheDocument();
-    await click(screen.getByRole("button", { name: "Turn on Mail for Bo" }));
+    const sheet = await details("Bo");
+    expect(sheet.getByRole("switch", { name: "Mail for Bo" })).toHaveAttribute("aria-checked", "false");
+    await click(sheet.getByRole("switch", { name: "Mail for Bo" }));
 
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: true } }]);
-    expect(screen.getByRole("button", { name: "Turn off Mail for Bo" })).toBeInTheDocument();
+    expect(sheet.getByRole("switch", { name: "Mail for Bo" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("status")).toHaveTextContent("Mail is on for Bo.");
   });
 
   it("asks before turning it off for somebody with accounts, and keeps them", async () => {
     users[1].mail = { on: true, accounts: 2 };
     await show();
-    expect(screen.getByText("On · 2 accounts")).toBeInTheDocument();
+    const sheet = await details("Bo");
+    expect(sheet.getByText("On · 2 accounts")).toBeInTheDocument();
 
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
-    await click(screen.getByRole("button", { name: "Turn off Mail for Bo" }));
+    await click(sheet.getByRole("switch", { name: "Mail for Bo" }));
     expect(asked).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([]);
 
     asked.mockReturnValue(true);
-    await click(screen.getByRole("button", { name: "Turn off Mail for Bo" }));
+    await click(sheet.getByRole("switch", { name: "Mail for Bo" }));
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: false } }]);
-    expect(screen.getByText("Off · 2 accounts kept")).toBeInTheDocument();
+    expect(sheet.getByText("Off · 2 accounts kept")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Their accounts and what’s copied are kept.");
   });
 
   it("turns it off without asking for somebody with no accounts", async () => {
     users[1].mail = { on: true, accounts: 0 };
     await show();
+    const sheet = await details("Bo");
     const asked = vi.spyOn(window, "confirm");
-    await click(screen.getByRole("button", { name: "Turn off Mail for Bo" }));
+    await click(sheet.getByRole("switch", { name: "Mail for Bo" }));
     expect(asked).not.toHaveBeenCalled();
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: false } }]);
   });
@@ -185,9 +244,12 @@ describe("Mail under People", () => {
     users[1].disabledAt = "2026-12-01T00:00:00Z";
     users[1].mail = { on: false, accounts: 2 };
     await show();
-    await click(screen.getByRole("button", { name: "Turn on Mail for Bo" }));
+    const sheet = await details("Bo");
+    expect(sheet.getByText("Bo can’t sign in. Their files and settings are kept.")).toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: "Allow sign-in" })).toBeInTheDocument();
+    await click(sheet.getByRole("switch", { name: "Mail for Bo" }));
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: true } }]);
     expect(screen.getByRole("status")).toHaveTextContent("Copying starts when they can sign in.");
-    expect(screen.getByText("Can’t sign in · 2 accounts")).toBeInTheDocument();
+    expect(sheet.getByText("Can’t sign in · 2 accounts")).toBeInTheDocument();
   });
 });

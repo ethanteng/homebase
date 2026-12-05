@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import App from "./App";
-import Mail, { noticeFor } from "./Mail";
+import Mail from "./Mail";
+import { noticeFor } from "./Notice";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
 import type {

@@ -39,6 +39,7 @@ import type { ComposeStart } from "./MailCompose";
 import MailRows from "./MailRows";
 import type { ListPlace, MailRowsHandle, RowPick } from "./MailRows";
 import MailTools, { MailManyTools } from "./MailTools";
+import Notice from "./Notice";
 import type { MailAction } from "./MailTools";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -109,38 +110,6 @@ function mailboxIcon(box: MailMailbox) {
 interface List {
   items: MailConversationSummary[];
   next: string | null;
-}
-
-/** How long what's been done is said for: a few seconds, and longer for more words. */
-export const noticeFor = (text: string) => Math.max(5000, text.length * 60);
-
-/**
- * What's just been done, said at the foot of the window for a few seconds and then gone, over the page
- * rather than pushing it down. It waits while somebody's pointer or focus is on it, and × lets it go
- * sooner. Something that went wrong is said in the page instead, and stays.
- */
-function MailNotice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
-  const [held, setHeld] = useState(false);
-  useEffect(() => {
-    if (held) return;
-    const timer = window.setTimeout(onDismiss, noticeFor(text));
-    return () => window.clearTimeout(timer);
-  }, [text, held, onDismiss]);
-  return (
-    <div
-      className="mail-notice"
-      role="status"
-      onMouseEnter={() => setHeld(true)}
-      onMouseLeave={() => setHeld(false)}
-      onFocus={() => setHeld(true)}
-      onBlur={() => setHeld(false)}
-    >
-      <span>{text}</span>
-      <button type="button" className="mail-notice-close" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>
-        <X size={16} />
-      </button>
-    </div>
-  );
 }
 
 const FOLDED = "uncloud.mail.folded";
@@ -932,7 +901,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
           )}
         </>,
       )}
-      {notice && <MailNotice text={notice} onDismiss={dismissNotice} />}
+      {notice && <Notice text={notice} onDismiss={dismissNotice} />}
       {error && (
         <p className="error-message" role="alert">
           {error}

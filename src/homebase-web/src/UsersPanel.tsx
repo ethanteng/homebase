@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Check, Copy, LoaderCircle, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
+import { Check, ChevronRight, Copy, KeyRound, LoaderCircle, Lock, LockOpen, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
 import { api, formatSize } from "./api";
 import type { ManagedUser, PasswordsPage, User } from "./api";
+import Notice from "./Notice";
 import { WORDS } from "./words";
 
 interface Props {
@@ -26,12 +27,21 @@ export function suggestPassword() {
   return `${words.join("-")}-${100 + randomBelow(900)}`;
 }
 
-/** Who has an account on this host. Only an admin ever sees this. */
+/**
+ * Who has an account on this host, in a short list: their name, how much they keep, their role, and
+ * whether Passwords and Mail are on. Choosing somebody opens their details beside it, where all of
+ * that is changed, and they're given a new password, blocked from signing in, or deleted. Only an
+ * admin ever sees this.
+ */
 export default function UsersPanel({ me }: Props) {
   const [users, setUsers] = useState<ManagedUser[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const dismissNotice = useCallback(() => setNotice(""), []);
   const [busy, setBusy] = useState<string | null>(null);
+  // Whose details are open beside the list, if anybody's.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const details = useRef<HTMLDialogElement>(null);
   const [adding, setAdding] = useState(false);
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -49,6 +59,19 @@ export default function UsersPanel({ me }: Props) {
     if (adding && !sheet.current?.open) sheet.current?.showModal();
     if (!adding && sheet.current?.open) sheet.current.close();
   }, [adding]);
+
+  // Somebody's details, as the list has them now: gone once they're deleted, which closes them.
+  const open = users?.find((user) => user.id === openId) ?? null;
+  const showing = open !== null;
+  useEffect(() => {
+    if (showing && !details.current?.open) details.current?.showModal();
+    if (!showing && details.current?.open) details.current.close();
+  }, [showing]);
+
+  function choose(user: ManagedUser) {
+    setError("");
+    setOpenId(user.id);
+  }
 
   function startAdding() {
     setUsername("");
@@ -289,12 +312,8 @@ export default function UsersPanel({ me }: Props) {
           </button>
         </div>
       </div>
-      {notice && (
-        <p className="library-note" role="status">
-          {notice}
-        </p>
-      )}
-      {error && !adding && (
+      {notice && !open && <Notice text={notice} onDismiss={dismissNotice} />}
+      {error && !adding && !open && (
         <p className="error-message" role="alert">
           {error}
         </p>
@@ -312,19 +331,23 @@ export default function UsersPanel({ me }: Props) {
                 <tr>
                   <th>Name</th>
                   <th className="size-cell">Storage</th>
-                  <th>Role</th>
+                  <th className="role-cell">Role</th>
                   {vaultOn && <th>Passwords</th>}
                   <th>Mail</th>
                   <th>
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">Details</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {users.map((user) => (
-                  <tr key={user.id} className={user.disabledAt ? "turned-off" : undefined}>
+                  <tr
+                    key={user.id}
+                    className={`${user.disabledAt ? "turned-off" : ""}${user.id === openId ? " chosen" : ""}`.trim() || undefined}
+                    onClick={() => choose(user)}
+                  >
                     <td>
-                      <div className="person-cell">
+                      <button type="button" className="person-cell person-open" onClick={() => choose(user)}>
                         <span className="person-avatar" aria-hidden="true">
                           {(user.displayName || user.username).slice(0, 1).toUpperCase()}
                         </span>
@@ -332,89 +355,28 @@ export default function UsersPanel({ me }: Props) {
                           <strong>
                             {user.displayName}
                             {user.id === me.id && <span className="you"> (you)</span>}
-                          </strong>
+                          </strong>{" "}
                           <span className="muted">
                             @{user.username}
                             {user.disabledAt && " · can’t sign in"}
                           </span>
                         </span>
-                      </div>
+                      </button>
                     </td>
                     <td className="size-cell">
                       {user.usedBytes === null ? "—" : formatSize(user.usedBytes)}
                     </td>
-                    <td>
-                      <select
-                        className="role-select"
-                        aria-label={`Role for ${user.displayName}`}
-                        value={user.isAdmin ? "admin" : "member"}
-                        disabled={busy === user.id}
-                        onChange={(event) =>
-                          void change(user.id, () =>
-                            api(`/users/${user.id}`, {
-                              method: "PATCH",
-                              body: JSON.stringify({ isAdmin: event.target.value === "admin" }),
-                            }),
-                          )
-                        }
-                      >
-                        <option value="member">Member</option>
-                        <option value="admin">Admin</option>
-                      </select>
-                    </td>
+                    <td className="role-cell">{user.isAdmin ? "Admin" : "Member"}</td>
                     {vaultOn && (
                       <td>
-                        <PersonPasswords
-                          user={user}
-                          busy={busy === user.id}
-                          onTurnOn={() => void turnOnPasswords(user)}
-                          onAgain={() => void passwordsAgain(user)}
-                          onTurnOff={() => void turnOffPasswords(user)}
-                          onDelete={() => void deleteVault(user)}
-                        />
+                        <State {...passwordsState(user)} />
                       </td>
                     )}
                     <td>
-                      <PersonMail
-                        user={user}
-                        busy={busy === user.id}
-                        onTurnOn={() => void turnOnMail(user)}
-                        onTurnOff={() => void turnOffMail(user)}
-                      />
+                      <State {...mailState(user)} />
                     </td>
-                    <td>
-                      <div className="row-actions">
-                        <button
-                          className="row-action"
-                          disabled={busy === user.id}
-                          onClick={() => void resetPassword(user)}
-                        >
-                          New password
-                        </button>
-                        <button
-                          className="row-action"
-                          disabled={busy === user.id}
-                          onClick={() =>
-                            void change(user.id, () =>
-                              api(`/users/${user.id}`, {
-                                method: "PATCH",
-                                body: JSON.stringify({ disabled: user.disabledAt === null }),
-                              }),
-                            )
-                          }
-                        >
-                          {user.disabledAt ? "Allow sign-in" : "Block sign-in"}
-                        </button>
-                        <button
-                          className="row-action danger"
-                          disabled={busy === user.id}
-                          onClick={() => void remove(user)}
-                          aria-label={`Delete ${user.displayName}`}
-                        >
-                          <Trash2 size={15} />
-                          Delete
-                        </button>
-                      </div>
+                    <td className="person-chevron">
+                      <ChevronRight size={18} aria-hidden="true" />
                     </td>
                   </tr>
                 ))}
@@ -423,7 +385,138 @@ export default function UsersPanel({ me }: Props) {
           </div>
         )}
       </section>
-      <p className="field-help">Deleting an account never deletes their files.</p>
+      <dialog
+        ref={details}
+        className="side-sheet person-sheet"
+        aria-labelledby="person-title"
+        onClose={() => setOpenId(null)}
+      >
+        {open && (
+          <div className="side-sheet-body">
+            <div className="dialog-header">
+              <div className="person-cell">
+                <span className="person-avatar" aria-hidden="true">
+                  {(open.displayName || open.username).slice(0, 1).toUpperCase()}
+                </span>
+                <span>
+                  <h2 id="person-title">
+                    {open.displayName}
+                    {open.id === me.id && <span className="you"> (you)</span>}
+                  </h2>
+                  <span className="muted">
+                    @{open.username}
+                    {open.usedBytes !== null && ` · ${formatSize(open.usedBytes)}`}
+                  </span>
+                </span>
+              </div>
+              <button type="button" className="icon-button" aria-label="Close" onClick={() => setOpenId(null)}>
+                <X size={20} />
+              </button>
+            </div>
+            {open.disabledAt && (
+              <p className="person-blocked">
+                <Lock size={16} aria-hidden="true" />
+                {open.displayName} can’t sign in. Their files and settings are kept.
+              </p>
+            )}
+            <div className="person-setting">
+              <span className="person-setting-text">
+                <strong>Role</strong>
+                <span className="muted">
+                  {open.isAdmin ? "Can also add people and change settings" : "Sees only their own files"}
+                </span>
+              </span>
+              <select
+                className="role-select"
+                aria-label={`Role for ${open.displayName}`}
+                value={open.isAdmin ? "admin" : "member"}
+                disabled={busy === open.id}
+                onChange={(event) =>
+                  void change(open.id, () =>
+                    api(`/users/${open.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ isAdmin: event.target.value === "admin" }),
+                    }),
+                  )
+                }
+              >
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            {vaultOn && (
+              <PersonPasswords
+                user={open}
+                busy={busy === open.id}
+                onTurnOn={() => void turnOnPasswords(open)}
+                onAgain={() => void passwordsAgain(open)}
+                onTurnOff={() => void turnOffPasswords(open)}
+                onDelete={() => void deleteVault(open)}
+              />
+            )}
+            <PersonMail
+              user={open}
+              busy={busy === open.id}
+              onTurnOn={() => void turnOnMail(open)}
+              onTurnOff={() => void turnOffMail(open)}
+            />
+            <div className="person-setting">
+              <span className="person-setting-text">
+                <strong>Signing in</strong>
+                <span className="muted">
+                  {open.disabledAt ? "Blocked. They’re signed out everywhere." : "With their username and password"}
+                </span>
+              </span>
+              <span className="person-buttons">
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy === open.id}
+                  onClick={() => void resetPassword(open)}
+                >
+                  <KeyRound size={16} />
+                  New password
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy === open.id}
+                  onClick={() =>
+                    void change(open.id, () =>
+                      api(`/users/${open.id}`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ disabled: open.disabledAt === null }),
+                      }),
+                    )
+                  }
+                >
+                  {open.disabledAt ? <LockOpen size={16} /> : <Lock size={16} />}
+                  {open.disabledAt ? "Allow sign-in" : "Block sign-in"}
+                </button>
+              </span>
+            </div>
+            {error && (
+              <p className="error-message" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="side-sheet-actions person-delete">
+              <button
+                type="button"
+                className="button secondary danger"
+                disabled={busy === open.id}
+                onClick={() => void remove(open)}
+                aria-label={`Delete ${open.displayName}`}
+              >
+                <Trash2 size={16} />
+                Delete account
+              </button>
+            </div>
+            <p className="field-help">Deleting an account never deletes their files.</p>
+          </div>
+        )}
+        {notice && open && <Notice text={notice} onDismiss={dismissNotice} />}
+      </dialog>
 
       <dialog
         ref={sheet}
@@ -555,6 +648,44 @@ function accounts(count: number) {
   return `${count} account${count === 1 ? "" : "s"}`;
 }
 
+/** How something stands for somebody, in the list: on with a tick, or in a word, or a dash for never. */
+function State({ on, words }: { on: boolean; words: string | null }) {
+  if (words === null) return <span className="muted" aria-label="Off">—</span>;
+  return (
+    <span className={`person-state${on ? " on" : ""}`}>
+      {on && <Check size={15} aria-hidden="true" />}
+      {words}
+    </span>
+  );
+}
+
+function passwordsState(user: ManagedUser) {
+  const vault = user.vault;
+  if (!vault) return { on: false, words: null };
+  if (vault.off) return { on: false, words: "Off" };
+  return { on: true, words: vault.registered === false ? "Invited" : "On" };
+}
+
+function mailState(user: ManagedUser) {
+  if (user.mail.on) return { on: true, words: "On" };
+  return { on: false, words: user.mail.accounts > 0 ? "Off" : null };
+}
+
+/** An on and off switch for one thing somebody has, named for it. */
+function Switch({ on, label, busy, onChange }: { on: boolean; label: string; busy: boolean; onChange: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={busy}
+      onClick={onChange}
+    />
+  );
+}
+
 /**
  * One person's Mail: whether it's on, how many accounts they've connected, and the switch. Turning it
  * off stops their accounts copying and sending, and keeps them and what's copied.
@@ -581,27 +712,21 @@ function PersonMail({
         : "On"
     : count > 0
       ? `Off · ${accounts(count)} kept`
-      : null;
+      : "Off";
   return (
-    <div className="person-mail">
-      {stands && <span className="muted">{stands}</span>}
-      <div className="row-actions">
-        <button
-          className="row-action"
-          disabled={busy}
-          onClick={on ? onTurnOff : onTurnOn}
-          aria-label={`Turn ${on ? "off" : "on"} Mail for ${user.displayName}`}
-        >
-          {on ? "Turn off" : "Turn on"}
-        </button>
-      </div>
+    <div className="person-setting">
+      <span className="person-setting-text">
+        <strong>Mail</strong>
+        <span className="muted">{stands}</span>
+      </span>
+      <Switch on={on} label={`Mail for ${user.displayName}`} busy={busy} onChange={on ? onTurnOff : onTurnOn} />
     </div>
   );
 }
 
 /**
- * One person's Passwords: their vault's address and how it stands, and the one or two things to do
- * about it. Turning it off keeps their vault; deleting it is only offered once it's off.
+ * One person's Passwords: their vault's address and how it stands, and the switch. Turning it off keeps
+ * their vault; deleting it is only offered once it's off.
  */
 function PersonPasswords({
   user,
@@ -619,58 +744,40 @@ function PersonPasswords({
   onDelete: () => void;
 }) {
   const vault = user.vault;
-  if (!vault)
-    return (
-      <div className="person-passwords">
-        <div className="row-actions">
-          <button
-            className="row-action"
-            disabled={busy}
-            onClick={onTurnOn}
-            aria-label={`Turn on Passwords for ${user.displayName}`}
-          >
-            Turn on
-          </button>
-        </div>
-      </div>
-    );
-  const stands = vault.off
-    ? "Off · vault kept"
-    : user.disabledAt
-      ? "Can’t sign in"
-      : vault.registered === false
-        ? "Invited"
-        : "On";
+  const on = vault !== null && !vault.off;
+  const stands = !vault
+    ? "Off"
+    : vault.off
+      ? "Off · vault kept"
+      : user.disabledAt
+        ? "Can’t sign in"
+        : vault.registered === false
+          ? "Invited"
+          : "On";
   return (
-    <div className="person-passwords">
-      <span className="muted mono-small">{vault.email}</span>
-      <span className="muted">{stands}</span>
-      <div className="row-actions">
-        {vault.off ? (
-          <>
-            <button className="row-action" disabled={busy} onClick={onAgain}>
-              Turn on
-            </button>
-            <button
-              className="row-action danger"
-              disabled={busy}
-              onClick={onDelete}
-              aria-label={`Delete ${user.displayName}’s vault`}
-            >
-              Delete vault
-            </button>
-          </>
-        ) : (
+    <div className="person-setting">
+      <span className="person-setting-text">
+        <strong>Passwords</strong>
+        {vault && <span className="muted person-address">{vault.email}</span>}
+        <span className="muted">{stands}</span>
+        {vault?.off && (
           <button
-            className="row-action"
+            type="button"
+            className="row-action danger person-inline-action"
             disabled={busy}
-            onClick={onTurnOff}
-            aria-label={`Turn off Passwords for ${user.displayName}`}
+            onClick={onDelete}
+            aria-label={`Delete ${user.displayName}’s vault`}
           >
-            Turn off
+            Delete vault
           </button>
         )}
-      </div>
+      </span>
+      <Switch
+        on={on}
+        label={`Passwords for ${user.displayName}`}
+        busy={busy}
+        onChange={on ? onTurnOff : vault ? onAgain : onTurnOn}
+      />
     </div>
   );
 }

@@ -612,8 +612,8 @@ fits together is in [docs/vault.md](docs/vault.md).)
 
 1. Turn on **Access from anywhere**. Bitwarden's apps reach the vault over the internet.
 2. In **Settings → Passwords**, turn on **Password vault**. Its address appears after a few seconds.
-3. In **People**, click **Turn on** under **Passwords** for each person who wants a vault, yourself
-   included, and enter the email address they'll sign in to Bitwarden with. Nothing is ever sent
+3. In **People**, click each person who wants a vault, yourself included, turn on **Passwords**
+   beside their name, and enter the email address they'll sign in to Bitwarden with. Nothing is ever sent
    to it, so any address they recognise will do.
 
 **Make your vault:** click **Passwords** in the sidebar. It shows the server address and the email

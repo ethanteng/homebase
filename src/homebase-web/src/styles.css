@@ -1672,19 +1672,65 @@ tbody tr.selected {
   line-height: 1.55;
 }
 
-/* The accounts table carries buttons where the file browser carries metadata, so it needs its
-   own proportions: the shared last column is 48px, which is room for one icon and no more. */
+/* People is a short list: who, how much they keep, their role, and whether Passwords and Mail are
+   on. Choosing somebody opens their details beside it (UsersPanel.tsx), where things are changed. */
 .people-table th:first-child {
-  width: 34%;
+  width: 38%;
 }
 .people-table th:nth-child(2) {
-  width: 12%;
+  width: 14%;
 }
 .people-table th:nth-child(3) {
-  width: 17%;
+  width: 14%;
 }
 .people-table th:last-child {
-  width: auto;
+  width: 44px;
+}
+.people-table tbody tr {
+  cursor: pointer;
+}
+.people-table tbody tr.chosen {
+  background: var(--selected);
+}
+.person-open {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.person-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+.person-state.on {
+  color: var(--text);
+}
+.person-state.on svg {
+  color: var(--ok);
+}
+.people-table .person-chevron {
+  color: var(--muted);
+  text-align: right;
+}
+.person-chevron svg {
+  vertical-align: middle;
+}
+/* On a phone the list is who, and whether Passwords and Mail are on: the rest is in their details. */
+@media (max-width: 580px) {
+  .people-table .role-cell {
+    display: none;
+  }
+  .people-table th:first-child {
+    width: 48%;
+  }
+  .people-table th:last-child {
+    width: 28px;
+  }
 }
 .people-table td {
   height: auto;
@@ -3290,29 +3336,89 @@ tbody tr.drop-target,
   font-size: 15px;
   color: var(--muted);
 }
-/* A person's Passwords and Mail under People: the address, how it stands, and what to do about it. */
-.person-passwords,
-.person-mail {
+/* Somebody's details under People, in a sheet beside the list: each thing they have on a line of
+   its own, what it is and how it stands on the left, and its switch or buttons on the right. */
+.person-sheet .dialog-header .person-cell {
+  align-items: flex-start;
+}
+.person-sheet .dialog-header .person-cell .muted {
+  display: block;
+  margin-top: 2px;
+}
+.person-blocked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 15px;
+}
+.person-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.person-setting-text {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
+  min-width: 0;
 }
-.person-passwords .mono-small {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+.person-setting-text .muted {
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
-.person-passwords .row-actions,
-.person-mail .row-actions {
+.person-address {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+.person-setting-text .person-inline-action {
+  margin: 4px 0 0 -10px;
+}
+.person-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.person-buttons .button {
   justify-content: flex-start;
-  /* The buttons' own padding would set their words in from the address and how it stands above
-     them. Pulled back by it, the words line up with the rest of the column, and a hover still has
-     room around them. */
-  margin-left: -10px;
 }
-.person-passwords span + .row-actions,
-.person-mail span + .row-actions {
-  margin-top: 4px;
+.person-delete .button {
+  flex: 1;
+}
+/* On or off, for one thing somebody has: a track and a knob, blue when it's on. */
+.switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--line-strong);
+  transition: background 0.15s;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s;
+}
+.switch[aria-checked="true"] {
+  background: var(--accent);
+}
+.switch[aria-checked="true"]::after {
+  transform: translateX(18px);
 }
 
 /* Setting up the household's organization in the vault, in the order it's done. */
@@ -4196,9 +4302,9 @@ dialog.side-sheet::backdrop {
   font-size: 15px;
   outline: none;
 }
-/* What's just been done, said for a few seconds at the foot of the window (Mail.tsx, MailNotice):
-   over the page rather than in it, so nothing moves as it comes and goes. */
-.mail-notice {
+/* What's just been done, said for a few seconds at the foot of the window (Notice.tsx): over the
+   page rather than in it, so nothing moves as it comes and goes. */
+.notice {
   position: fixed;
   left: 50%;
   bottom: calc(24px + env(safe-area-inset-bottom));
@@ -4218,7 +4324,7 @@ dialog.side-sheet::backdrop {
   box-shadow: 0 8px 28px var(--shadow-strong);
   animation: notice-in 0.18s ease-out;
 }
-.mail-notice-close {
+.notice-close {
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -4228,7 +4334,7 @@ dialog.side-sheet::backdrop {
   color: inherit;
   opacity: 0.75;
 }
-.mail-notice-close:hover {
+.notice-close:hover {
   opacity: 1;
   background: rgba(128, 128, 128, 0.25);
 }
