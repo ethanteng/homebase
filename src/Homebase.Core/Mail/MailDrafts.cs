@@ -260,8 +260,13 @@ public sealed partial class MailStore
 
     private static string? Plain(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    /// <summary>
+    /// Everybody named, kept as they were written: a draft is still being written, so it isn't held to sending's limit
+    /// of 100 people, which sending says in words. Cutting the list short here would send to fewer people than were
+    /// named, without a word. A draft's size keeps it within reason.
+    /// </summary>
     private static List<string> Listed(IReadOnlyList<string>? people) =>
-        [.. (people ?? []).Select(person => person.Trim()).Where(person => person.Length > 0).Take(MailComposer.MostRecipients)];
+        [.. (people ?? []).Select(person => person.Trim()).Where(person => person.Length > 0)];
 
     private static string Snippet(string text)
     {

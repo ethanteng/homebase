@@ -44,11 +44,26 @@ interface Attached {
 
 const TITLES = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward" } as const;
 
+/** Text read back as paragraphs, and the quotes it marks with `>` as quotes. */
+function blocksOf(text: string): Block[] {
+  const blocks: Block[] = [];
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const kind = line.startsWith(">") ? "quote" : "paragraph";
+    const words = kind === "quote" ? line.replace(/^> ?/, "") : line;
+    const last = blocks[blocks.length - 1];
+    if (last?.kind === kind) last.text += `\n${words}`;
+    else blocks.push({ kind, text: words });
+  }
+  return blocks;
+}
+
 /**
  * How a message starts: empty, or with what it answers quoted below, or what it passes on. Quoted
  * as text in the editor, so it can be trimmed or taken out before it goes.
  */
 function startingWith(start: ComposeStart): Block[] {
+  // A draft kept with words but no HTML (saved by something other than this sheet) starts from its text.
+  if (start.kind === "draft" && !start.draft.html && start.draft.text) return blocksOf(start.draft.text);
   if (start.kind === "new" || start.kind === "draft") return [{ kind: "paragraph", text: "" }];
   const { message } = start;
   const sender = message.from[0] ? personName(message.from[0]) : "Somebody";
@@ -543,7 +558,7 @@ export default function MailCompose({
         <MailEditor
           ref={editor}
           initial={startingWith(start)}
-          initialHtml={kept?.html}
+          initialHtml={kept?.html ? kept.html : undefined}
           label="Message"
           onFiles={attach}
           onChange={changed}
