@@ -1260,6 +1260,30 @@ describe("Writing", () => {
     expect(within(reader).queryByRole("button", { name: "Forward" })).not.toBeInTheDocument();
   });
 
+  it("signs out when sending is refused because the session has ended", async () => {
+    const onSignedOut = vi.fn();
+    await act(async () => {
+      render(<Mail onSignedOut={onSignedOut} />);
+    });
+    await screen.findByRole("navigation", { name: "Mailboxes" });
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Plans" } });
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/send") return Promise.resolve(json({ detail: "Sign in again to continue." }, 401));
+      return base(input, init);
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
   it("asks before throwing away what's written", async () => {
     await show();
     await act(async () => {

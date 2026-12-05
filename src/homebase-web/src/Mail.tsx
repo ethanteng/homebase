@@ -748,6 +748,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
             setCompose(null);
             setNotice(sent);
           }}
+          onSignedOut={onSignedOut}
         />
       )}
       <MailAccountsSheet

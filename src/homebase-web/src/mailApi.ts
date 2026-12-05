@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, SignedOutError } from "./api";
 
 /**
  * Mail (docs/mail.md, The API): what /api/mail answers, and the few things the Mail page works out
@@ -278,7 +278,9 @@ export async function uploadAttachment(file: File, signal?: AbortSignal): Promis
   });
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail ?? `Uncloud couldn’t take ${file.name} (${response.status}).`);
+    const detail = problem?.detail ?? `Uncloud couldn’t take ${file.name} (${response.status}).`;
+    if (response.status === 401) throw new SignedOutError(detail);
+    throw new Error(detail);
   }
   return (await response.json()) as MailUpload;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { LoaderCircle, Paperclip, Send, X } from "lucide-react";
-import { api, formatSize } from "./api";
+import { api, formatSize, SignedOutError } from "./api";
 import { addresses, longDate, personName, prefixed, uploadAttachment, written } from "./mailApi";
 import type { MailAccount, MailDraft, MailMessage, MailUpload } from "./mailApi";
 import MailEditor from "./MailEditor";
@@ -70,6 +70,7 @@ export default function MailCompose({
   preferred,
   onClose,
   onSent,
+  onSignedOut,
 }: {
   start: ComposeStart;
   /** The person's connected accounts, which are what a message can go from. */
@@ -78,6 +79,8 @@ export default function MailCompose({
   preferred: string | null;
   onClose: () => void;
   onSent: (notice: string) => void;
+  /** The session ended while this was open: back to signing in, as everywhere else. */
+  onSignedOut: () => void;
 }) {
   const sheet = useRef<HTMLDialogElement>(null);
   const editor = useRef<MailEditorHandle>(null);
@@ -156,6 +159,10 @@ export default function MailCompose({
         )
         .catch((failure: unknown) => {
           if (stop.signal.aborted) return;
+          if (failure instanceof SignedOutError) {
+            onSignedOut();
+            return;
+          }
           const problem = failure instanceof Error ? failure.message : `Couldn’t attach ${file.name}.`;
           setAttached((current) => current.map((each) => (each.key === key ? { ...each, problem, stop: undefined } : each)));
         });
@@ -200,6 +207,10 @@ export default function MailCompose({
         sent.recipients.length === 1 ? `Sent to ${sent.recipients[0]}.` : `Sent to ${sent.recipients.length} people.`,
       );
     } catch (failure) {
+      if (failure instanceof SignedOutError) {
+        onSignedOut();
+        return;
+      }
       setError(failure instanceof Error ? failure.message : "Couldn’t send that message.");
     } finally {
       setBusy(false);
