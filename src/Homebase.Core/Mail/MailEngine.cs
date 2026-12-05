@@ -292,6 +292,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         string? originalSubject = null;
         if (draft is { InReplyTo: not null, Forward: not null })
             throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
+        // The draft knows which message this is, which the number alone may not once the index has been rebuilt.
+        draft = store.ForSend(draft);
         if ((draft.InReplyTo ?? draft.Forward) is { } answered)
         {
             StoredMessage? stored;
@@ -351,6 +353,16 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             {
                 loggers.CreateLogger<MailEngine>().LogWarning(error,
                     "Sent a message from mail account {Account} but couldn't keep it to file in Sent", account.Id);
+            }
+            // Sent, whatever happened to the copy kept for Sent: the draft goes, so it isn't sent again.
+            if (draft.Draft is not null)
+            {
+                try { store.DeleteDraft(draft.Draft); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    loggers.CreateLogger<MailEngine>().LogWarning(error,
+                        "Sent a message from mail account {Account} but couldn't throw away its draft", account.Id);
+                }
             }
             Poke(account.Id);
             return new MailSent(account.Id, message.MessageId!,

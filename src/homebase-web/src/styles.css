@@ -4298,6 +4298,21 @@ dialog.side-sheet::backdrop {
 .mail-rows li:not(.last) {
   border-bottom: 1px solid var(--line);
 }
+/* Drafts kept here, above Drafts' own list: drawn as its rows are, a line under each. */
+.mail-kept {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--line);
+}
+.mail-kept li + li {
+  border-top: 1px solid var(--line);
+}
+.mail-compose-kept {
+  align-self: center;
+  margin-left: auto;
+  font-size: 13px;
+}
 .mail-row {
   display: flex;
   flex-direction: column;

@@ -1,23 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
-import { LoaderCircle, Paperclip, Send, X } from "lucide-react";
-import { api, formatSize, SignedOutError } from "./api";
+import { LoaderCircle, Paperclip, Send, Trash2, X } from "lucide-react";
+import { api, formatSize, ProblemError, SignedOutError } from "./api";
 import { addresses, answerRecipients, longDate, personName, prefixed, uploadAttachment, written } from "./mailApi";
-import type { MailAccount, MailDraft, MailMessage, MailUpload } from "./mailApi";
+import type { MailAccount, MailDraft, MailDraftWrite, MailKeptDraft, MailMessage, MailUpload } from "./mailApi";
 import MailEditor from "./MailEditor";
 import type { Block, MailEditorHandle } from "./MailEditor";
 
 /**
- * What's being written: a new message, or an answer to one, or one passed on. `lost` says the copy's
- * index was rebuilt while it was open, which numbers messages afresh, so the one it answers or
- * passes on can't be named by its number any more.
+ * What's being written: a new message, an answer to one, one passed on, or a draft kept from before.
+ * `lost` says the copy's index was rebuilt while it was open, which numbers messages afresh, so the
+ * one it answers or passes on can't be named by its number any more.
  */
 export type ComposeStart =
   | { kind: "new" }
-  | { kind: "reply" | "replyAll" | "forward"; message: MailMessage; subject: string | null; lost?: boolean };
+  | { kind: "reply" | "replyAll" | "forward"; message: MailMessage; subject: string | null; lost?: boolean }
+  | { kind: "draft"; draft: MailKeptDraft; lost?: boolean };
 
 /** As much of a message as a reply quotes: more than anybody reads below a reply, and said where it stops. */
 const QUOTED_MOST = 20_000;
+
+/** How long after the last change what's written is kept as a draft. */
+const SAVE_AFTER = 1500;
 
 interface Attached {
   key: number;
@@ -30,12 +34,27 @@ interface Attached {
 
 const TITLES = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward" } as const;
 
+/** Text read back as paragraphs, and the quotes it marks with `>` as quotes. */
+function blocksOf(text: string): Block[] {
+  const blocks: Block[] = [];
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const kind = line.startsWith(">") ? "quote" : "paragraph";
+    const words = kind === "quote" ? line.replace(/^> ?/, "") : line;
+    const last = blocks[blocks.length - 1];
+    if (last?.kind === kind) last.text += `\n${words}`;
+    else blocks.push({ kind, text: words });
+  }
+  return blocks;
+}
+
 /**
  * How a message starts: empty, or with what it answers quoted below, or what it passes on. Quoted
  * as text in the editor, so it can be trimmed or taken out before it goes.
  */
 function startingWith(start: ComposeStart): Block[] {
-  if (start.kind === "new") return [{ kind: "paragraph", text: "" }];
+  // A draft kept with words but no HTML (saved by something other than this sheet) starts from its text.
+  if (start.kind === "draft" && !start.draft.html && start.draft.text) return blocksOf(start.draft.text);
+  if (start.kind === "new" || start.kind === "draft") return [{ kind: "paragraph", text: "" }];
   const { message } = start;
   const sender = message.from[0] ? personName(message.from[0]) : "Somebody";
   const text =
@@ -67,8 +86,8 @@ function startingWith(start: ComposeStart): Block[] {
 
 /**
  * Writing a message (docs/mail.md, Writing and sending): from which of the person's accounts, to
- * whom, what it says, and its attachments, uploaded as they're added. Sent through the account's own
- * server; a reply joins its conversation, and a message passed on carries what it had attached.
+ * whom, what it says, and its attachments, uploaded as they're added. Kept on the host as a draft as
+ * it's written, so closing keeps it; sent through the account's own server, which ends the draft.
  */
 export default function MailCompose({
   start,
@@ -76,6 +95,7 @@ export default function MailCompose({
   preferred,
   onClose,
   onSent,
+  onKept,
   onSignedOut,
 }: {
   start: ComposeStart;
@@ -83,34 +103,72 @@ export default function MailCompose({
   accounts: MailAccount[];
   /** The account to write a new message from: the one being looked at, if it's one. */
   preferred: string | null;
-  onClose: () => void;
+  /** Closed, with what to say about it: kept in Drafts, or thrown away. */
+  onClose: (notice?: string) => void;
   onSent: (notice: string) => void;
+  /** A draft was kept or changed, for the list of drafts to show it. */
+  onKept?: () => void;
   /** The session ended while this was open: back to signing in, as everywhere else. */
   onSignedOut: () => void;
 }) {
   const sheet = useRef<HTMLDialogElement>(null);
   const editor = useRef<MailEditorHandle>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const answered = start.kind === "new" ? null : start.message;
+  const kept = start.kind === "draft" ? start.draft : null;
+  const answered = start.kind === "reply" || start.kind === "replyAll" || start.kind === "forward" ? start.message : null;
+  // How it started, whether now or in the draft it was kept as.
+  const kind = kept?.kind ?? (start.kind === "draft" ? "new" : start.kind);
+  // The message it answers or passes on, by its number now, as the host found it again from the draft's
+  // Message-ID when it was kept: what the sheet lost when the copy's index was rebuilt while it was open.
+  const [found, setFound] = useState<number | null>(null);
+  // What it answers or passes on, by its number in the copy, unless that can't be trusted any more.
+  const lost = found === null && start.kind !== "new" && (start.lost === true || kept?.lost === true);
+  const inReplyTo =
+    found !== null
+      ? kind !== "forward"
+        ? found
+        : undefined
+      : lost
+        ? undefined
+        : (kept?.inReplyTo ?? (answered && kind !== "forward" ? answered.id : undefined));
+  const forward =
+    found !== null
+      ? kind === "forward"
+        ? found
+        : undefined
+      : lost
+        ? undefined
+        : (kept?.forward ?? (answered && kind === "forward" ? answered.id : undefined));
+  // As things stand when a save answers, which is after the render that started it.
+  const lostNow = useRef(lost);
+  lostNow.current = lost;
+  // The Message-ID, which still names that message after the copy's index numbers it afresh. The number above may not.
+  const answers = kept?.answers ?? answered?.messageId ?? null;
   const ours = new Set(accounts.map((account) => account.address.toLowerCase()));
 
   const [account, setAccount] = useState(() => {
-    const wanted = answered?.account ?? preferred;
+    const wanted = kept?.account ?? answered?.account ?? preferred;
     return accounts.find((each) => each.id === wanted)?.id ?? accounts[0]?.id ?? "";
   });
-  const recipients =
-    answered && start.kind !== "forward" ? answerRecipients(answered, ours, start.kind === "replyAll") : null;
-  const [to, setTo] = useState(() => recipients?.to.map(written).join(", ") ?? "");
-  const [cc, setCc] = useState(() => recipients?.cc.map(written).join(", ") ?? "");
-  const [bcc, setBcc] = useState("");
-  const [copies, setCopies] = useState(() => cc !== "");
+  const recipients = answered && kind !== "forward" ? answerRecipients(answered, ours, kind === "replyAll") : null;
+  const [to, setTo] = useState(() => kept?.to.join(", ") ?? recipients?.to.map(written).join(", ") ?? "");
+  const [cc, setCc] = useState(() => kept?.cc.join(", ") ?? recipients?.cc.map(written).join(", ") ?? "");
+  const [bcc, setBcc] = useState(() => kept?.bcc.join(", ") ?? "");
+  const [copies, setCopies] = useState(() => cc !== "" || bcc !== "");
   const [subject, setSubject] = useState(() =>
-    start.kind === "new" ? "" : prefixed(start.kind === "forward" ? "Fwd:" : "Re:", start.message.subject ?? start.subject),
+    kept
+      ? kept.subject
+      : answered
+        ? prefixed(kind === "forward" ? "Fwd:" : "Re:", answered.subject ?? (start.kind === "new" || start.kind === "draft" ? null : start.subject))
+        : "",
   );
-  const [attached, setAttached] = useState<Attached[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const counter = useRef(0);
+  const [attached, setAttached] = useState<Attached[]>(
+    () => kept?.attachments.map((upload) => ({ key: ++counter.current, name: upload.name, size: upload.size, upload })) ?? [],
+  );
+  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
 
   // How it started, so closing asks first only when something's been written since: a reply starts
   // with its recipients, subject and quote, which aren't anything of the person's own yet. Bold,
@@ -118,12 +176,42 @@ export default function MailCompose({
   const started = useRef<{ fields: string; text: string; html: string } | null>(null);
   const fields = JSON.stringify([to, cc, bcc, subject]);
 
+  // The draft it's kept as, once it is; what was kept last, so the same isn't kept twice; and the
+  // saving going on, so a send or a close waits for it.
+  const draftId = useRef<string | null>(kept?.id ?? null);
+  const lastKept = useRef<string | null>(null);
+  const saving = useRef<Promise<boolean>>(Promise.resolve(true));
+  const timer = useRef<number | undefined>(undefined);
+  // Sending or throwing it away: nothing more is kept after that.
+  const finished = useRef(false);
+  const [keptState, setKeptState] = useState<"" | "saving" | "saved" | "failed">(kept ? "saved" : "");
+
+  function snapshot(): MailDraftWrite {
+    const body = editor.current?.value() ?? { html: "", text: "", empty: true };
+    return {
+      kind,
+      account,
+      to: addresses(to),
+      cc: addresses(cc),
+      bcc: addresses(bcc),
+      subject: subject.trim(),
+      html: body.html,
+      text: body.text,
+      ...(inReplyTo !== undefined && inReplyTo !== null ? { inReplyTo } : {}),
+      ...(forward !== undefined && forward !== null ? { forward } : {}),
+      ...(answers ? { answers } : {}),
+      attachments: attached.flatMap((each) => (each.upload ? [each.upload.id] : [])),
+    };
+  }
+
   useEffect(() => {
     if (!sheet.current?.open) sheet.current?.showModal();
     const value = editor.current?.value();
     started.current = { fields, text: value?.text ?? "", html: value?.html ?? "" };
+    if (kept) lastKept.current = JSON.stringify(snapshot());
     // A reply starts where it's written, above what it quotes.
     editor.current?.focus();
+    return () => window.clearTimeout(timer.current);
     // Taken once, as it opens.
   }, []);
 
@@ -131,17 +219,116 @@ export default function MailCompose({
     const value = editor.current?.value();
     return (
       fields !== started.current?.fields ||
-      attached.length > 0 ||
+      attached.length !== (kept?.attachments.length ?? 0) ||
       (value?.text ?? "") !== started.current?.text ||
       (value?.html ?? "") !== started.current?.html
     );
   }
 
-  function close() {
+  /** Keeps what's written as a draft, after whatever saving is going on; true once it's kept, or there was nothing to keep. */
+  function save(): Promise<boolean> {
+    window.clearTimeout(timer.current);
+    const run = async () => {
+      if (finished.current) return true;
+      // Nothing of the person's own yet, and nothing kept before: no draft for it.
+      if (!draftId.current && !anythingWritten()) return true;
+      const write = snapshot();
+      const body = JSON.stringify(write);
+      if (body === lastKept.current) return true;
+      setKeptState("saving");
+      try {
+        const kept = draftId.current
+          ? await api<MailKeptDraft>(`/mail/drafts/${draftId.current}`, { method: "PUT", body })
+          : await api<MailKeptDraft>("/mail/drafts", { method: "POST", body });
+        draftId.current = kept.id;
+        lastKept.current = body;
+        // Lost to the sheet, found by the host: it's named by its number again, and joins its conversation.
+        const again = kind === "forward" ? kept.forward : kind === "new" ? null : kept.inReplyTo;
+        if (lostNow.current && !kept.lost && again !== null && again !== undefined) setFound(again);
+        setKeptState("saved");
+        onKept?.();
+        return true;
+      } catch (failure) {
+        if (failure instanceof SignedOutError) onSignedOut();
+        setKeptState("failed");
+        return false;
+      }
+    };
+    saving.current = saving.current.then(run, run);
+    return saving.current;
+  }
+
+  /** Something changed: kept a moment after the last change, not at every key. */
+  function changed() {
+    if (finished.current) return;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void save(), SAVE_AFTER);
+  }
+
+  // The fields and attachments changing; the editor says for itself.
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    changed();
+  }, [fields, account, attached]);
+
+  async function close() {
     if (busy) return;
-    if (anythingWritten() && !window.confirm("Throw this message away? What’s written isn’t kept.")) return;
+    // Close keeps the draft, so an upload still on its way has to finish: stopping it would keep the words
+    // without the file. A file that failed isn't part of the draft either, until it's taken off or added again.
+    if (attached.some((each) => !each.upload && !each.problem)) {
+      setError("Wait for the attachments to finish uploading.");
+      return;
+    }
+    if (attached.some((each) => each.problem)) {
+      setError("Take off the attachments that didn’t upload, or add them again.");
+      return;
+    }
+    if (!draftId.current && !anythingWritten()) {
+      finished.current = true;
+      onClose();
+      return;
+    }
+    setBusy(true);
+    const ok = await save();
+    setBusy(false);
+    if (!ok) {
+      setError("Couldn’t keep this as a draft. Try closing again, or Discard to throw it away.");
+      return;
+    }
+    finished.current = true;
+    onClose("Kept in Drafts.");
+  }
+
+  async function discard() {
+    if (busy) return;
+    // A draft already kept is thrown away too, so that asks even when this opening hasn't changed it.
+    if ((draftId.current || anythingWritten()) && !window.confirm("Throw this message away? It won’t be kept as a draft.")) return;
+    finished.current = true;
+    window.clearTimeout(timer.current);
     for (const each of attached) each.stop?.abort();
-    onClose();
+    setBusy(true);
+    await saving.current;
+    try {
+      if (draftId.current) await api(`/mail/drafts/${draftId.current}`, { method: "DELETE" });
+    } catch (failure) {
+      if (failure instanceof SignedOutError) {
+        onSignedOut();
+        return;
+      }
+      // Already gone is what was wanted.
+      if (!(failure instanceof ProblemError && failure.status === 404)) {
+        finished.current = false;
+        setBusy(false);
+        setError(failure instanceof Error ? failure.message : "Couldn’t throw that draft away.");
+        return;
+      }
+    }
+    setBusy(false);
+    onClose(draftId.current ? "Draft thrown away." : undefined);
   }
 
   function attach(files: FileList | null) {
@@ -180,19 +367,19 @@ export default function MailCompose({
       text: body.text,
       html: body.html,
       attachments: attached.flatMap((each) => (each.upload ? [each.upload.id] : [])),
-      ...(start.kind === "forward" && !start.lost ? { forward: start.message.id } : {}),
-      ...((start.kind === "reply" || start.kind === "replyAll") && !start.lost ? { inReplyTo: start.message.id } : {}),
+      ...(forward !== undefined && forward !== null ? { forward } : {}),
+      ...(inReplyTo !== undefined && inReplyTo !== null ? { inReplyTo } : {}),
     };
     // The message it answers or passes on can't be named any more (see ComposeStart).
-    if (start.kind === "forward" && start.lost) {
+    if (kind === "forward" && lost) {
       setError(
         "Uncloud read your mail again from the start while this was open, and can’t find the message being passed on by it now. Copy what you’ve written, close this, and forward the message again.",
       );
       return;
     }
     if (
-      (start.kind === "reply" || start.kind === "replyAll") &&
-      start.lost &&
+      (kind === "reply" || kind === "replyAll") &&
+      lost &&
       !window.confirm(
         "Uncloud read your mail again from the start while this was open, so this can’t be joined to the conversation it answers. Send it anyway, as a message of its own?",
       )
@@ -212,8 +399,17 @@ export default function MailCompose({
     }
     if (!draft.subject && !window.confirm("Send it without a subject?")) return;
     setBusy(true);
+    setSending(true);
+    // Nothing more kept while it goes; what was being kept finishes first, so the draft that goes is the
+    // one the host has.
+    finished.current = true;
+    window.clearTimeout(timer.current);
+    await saving.current;
     try {
-      const sent = await api<{ recipients: string[] }>("/mail/send", { method: "POST", body: JSON.stringify(draft) });
+      const sent = await api<{ recipients: string[] }>("/mail/send", {
+        method: "POST",
+        body: JSON.stringify({ ...draft, ...(draftId.current ? { draft: draftId.current } : {}) }),
+      });
       onSent(
         sent.recipients.length === 1 ? `Sent to ${sent.recipients[0]}.` : `Sent to ${sent.recipients.length} people.`,
       );
@@ -222,9 +418,13 @@ export default function MailCompose({
         onSignedOut();
         return;
       }
+      // Not sent: it's still being written, and kept as it was.
+      finished.current = false;
+      changed();
       setError(failure instanceof Error ? failure.message : "Couldn’t send that message.");
     } finally {
       setBusy(false);
+      setSending(false);
     }
   }
 
@@ -266,13 +466,13 @@ export default function MailCompose({
       aria-labelledby="mail-compose-title"
       onCancel={(event) => {
         event.preventDefault();
-        close();
+        void close();
       }}
     >
       <form className="side-sheet-body" onSubmit={(event) => void send(event)} onKeyDown={keys}>
         <div className="dialog-header">
-          <h2 id="mail-compose-title">{TITLES[start.kind]}</h2>
-          <button type="button" className="icon-button" aria-label="Close" onClick={close}>
+          <h2 id="mail-compose-title">{TITLES[kind]}</h2>
+          <button type="button" className="icon-button" aria-label="Close" onClick={() => void close()}>
             <X size={20} />
           </button>
         </div>
@@ -305,15 +505,23 @@ export default function MailCompose({
         {copies && field("mail-compose-cc", "Cc", cc, setCc)}
         {copies && field("mail-compose-bcc", "Bcc", bcc, setBcc)}
         {field("mail-compose-subject", "Subject", subject, setSubject)}
-        {start.kind !== "new" && start.lost && (
+        {lost && (
           <p className="field-help" role="status">
-            Uncloud read your mail again from the start while this was open. What you’ve written is still here.
+            Uncloud read your mail again from the start, so it can’t tell which message this answers. What you’ve
+            written is still here.
           </p>
         )}
-        <MailEditor ref={editor} initial={startingWith(start)} label="Message" onFiles={attach} />
-        {start.kind === "forward" && start.message.attachments.length > 0 && (
+        <MailEditor
+          ref={editor}
+          initial={startingWith(start)}
+          initialHtml={kept?.html ? kept.html : undefined}
+          label="Message"
+          onFiles={attach}
+          onChange={changed}
+        />
+        {answered && kind === "forward" && answered.attachments.length > 0 && (
           <p className="field-help">
-            Its attachments go with it: {start.message.attachments.map((each) => each.name ?? "an attachment").join(", ")}.
+            Its attachments go with it: {answered.attachments.map((each) => each.name ?? "an attachment").join(", ")}.
           </p>
         )}
         {attached.length > 0 && (
@@ -345,13 +553,26 @@ export default function MailCompose({
         )}
         <div className="side-sheet-actions mail-compose-actions">
           <button type="submit" className="button primary" disabled={busy || accounts.length === 0}>
-            {busy ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}
-            {busy ? "Sending…" : "Send"}
+            {sending ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}
+            {sending ? "Sending…" : "Send"}
           </button>
           <button type="button" className="button secondary" disabled={busy} onClick={() => picker.current?.click()}>
             <Paperclip size={16} />
             Attach
           </button>
+          <button type="button" className="button secondary" disabled={busy} onClick={() => void discard()}>
+            <Trash2 size={16} />
+            Discard
+          </button>
+          <span className="mail-compose-kept muted" aria-live="polite">
+            {keptState === "saving"
+              ? "Keeping…"
+              : keptState === "saved"
+                ? "Kept in Drafts"
+                : keptState === "failed"
+                  ? "Not kept yet"
+                  : ""}
+          </span>
           <input
             ref={picker}
             type="file"

@@ -4,7 +4,14 @@ import App from "./App";
 import Mail from "./Mail";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
-import type { MailAccount, MailConversation, MailConversationSummary, MailMailboxes } from "./mailApi";
+import type {
+  MailAccount,
+  MailConversation,
+  MailConversationSummary,
+  MailDraftSummary,
+  MailKeptDraft,
+  MailMailboxes,
+} from "./mailApi";
 
 /**
  * Mail in the web app (docs/mail.md, The web app): connecting the first account, the mailboxes and
@@ -113,6 +120,26 @@ const CONVERSATION: MailConversation = {
   ],
 };
 
+/** A draft kept on the host, as the host answers with it. */
+const KEPT: MailKeptDraft = {
+  id: "d1",
+  kind: "reply",
+  account: "a1",
+  to: ["Bo <bo@example.test>"],
+  cc: [],
+  bcc: [],
+  subject: "Re: Lunch",
+  html: "<p>Friday works.</p><blockquote><p>Shall we?</p></blockquote>",
+  text: "Friday works.\n\n> Shall we?",
+  inReplyTo: 11,
+  forward: null,
+  answers: "11@example.test",
+  attachments: [{ id: "up9", name: "map.png", type: "image/png", size: 2048 }],
+  saved: "2026-12-04T10:00:00Z",
+  lost: false,
+};
+
+let kept: MailDraftSummary[];
 let accounts: MailAccount[];
 let boxes: MailMailboxes;
 let inbox: MailConversationSummary[];
@@ -128,6 +155,7 @@ beforeEach(() => {
   sent = [];
   asked = [];
   answerChanges = null;
+  kept = [];
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
@@ -158,6 +186,17 @@ beforeEach(() => {
     if (path.startsWith("/mail/search"))
       return Promise.resolve(json({ cursor: 5, conversations: [summary(2, "Tickets")], next: null }));
     if (path === "/mail/messages/actions") return Promise.resolve(json({ messages: 1 }));
+    if (path === "/mail/drafts" && method === "GET") return Promise.resolve(json(kept));
+    if (path === "/mail/drafts" && method === "POST") {
+      const body = JSON.parse(String(init!.body)) as Partial<MailKeptDraft>;
+      return Promise.resolve(json({ ...KEPT, ...body, id: "d1" }));
+    }
+    if (path.startsWith("/mail/drafts/") && method === "PUT") {
+      const body = JSON.parse(String(init!.body)) as Partial<MailKeptDraft>;
+      return Promise.resolve(json({ ...KEPT, ...body, id: path.slice("/mail/drafts/".length) }));
+    }
+    if (path.startsWith("/mail/drafts/") && method === "DELETE") return Promise.resolve(json({ deleted: true }));
+    if (path === "/mail/drafts/d1") return Promise.resolve(json(KEPT));
     if (path === "/mail/send")
       return Promise.resolve(json({ account: "a1", messageId: "<sent@gmail.com>", recipients: ["bo@example.test"] }));
     if (path.startsWith("/mail/uploads"))
@@ -1368,18 +1407,22 @@ describe("Writing", () => {
     );
   });
 
-  it("asks before throwing away a subject alone, but not a reply nothing's been written in", async () => {
+  it("keeps a subject alone as a draft when closed, and nothing for a reply nothing's been written in", async () => {
     await show();
     await act(async () => {
       screen.getByRole("button", { name: "Write" }).click();
     });
     const sheet = screen.getByRole("dialog", { name: "New message" });
     fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Plans" } });
-    const asked = vi.spyOn(window, "confirm").mockReturnValue(true);
     await act(async () => {
       within(sheet).getByRole("button", { name: "Close" }).click();
     });
-    expect(asked).toHaveBeenCalledTimes(1);
+    const drafts = () => sent.filter((request) => request.path.startsWith("/mail/drafts"));
+    expect(drafts()).toEqual([
+      { method: "POST", path: "/mail/drafts", body: expect.objectContaining({ kind: "new", subject: "Plans" }) },
+    ]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Kept in Drafts.");
 
     const reply = await (async () => {
       const reader = screen.getByRole("region", { name: "Conversation" });
@@ -1395,7 +1438,7 @@ describe("Writing", () => {
     await act(async () => {
       within(reply).getByRole("button", { name: "Close" }).click();
     });
-    expect(asked).toHaveBeenCalledTimes(1);
+    expect(drafts()).toHaveLength(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -1553,6 +1596,30 @@ describe("Writing", () => {
     expect(sends()).toEqual([]);
   });
 
+  it("names what it answers again once keeping it finds the message by its Message-ID", async () => {
+    const sheet = await answer("Reply");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument();
+
+    // Kept a moment after a change, without its number: the host finds the message by its Message-ID.
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
+    await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
+    const saved = sent.find((request) => request.path === "/mail/drafts")!.body as Record<string, unknown>;
+    expect(saved.inReplyTo).toBeUndefined();
+    expect(saved.answers).toBe("<11@example.test>");
+    await waitFor(() => expect(within(sheet).queryByText(/read your mail again from the start/)).not.toBeInTheDocument());
+
+    const asked = vi.spyOn(window, "confirm");
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(asked).not.toHaveBeenCalled();
+    expect(sends()[0]).toEqual(expect.objectContaining({ inReplyTo: 11, draft: "d1" }));
+  });
+
   it("attaches files dropped on what's being written", async () => {
     await show();
     await act(async () => {
@@ -1568,24 +1635,155 @@ describe("Writing", () => {
     expect(sent.find((request) => request.path.startsWith("/mail/uploads"))?.body).toBe(file);
   });
 
-  it("asks before throwing away what's written", async () => {
+  it("asks before throwing away what's written, and throws the draft away too", async () => {
     await show();
     await act(async () => {
       screen.getByRole("button", { name: "Write" }).click();
     });
     const sheet = screen.getByRole("dialog", { name: "New message" });
     fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    // Kept a moment after the last change.
+    await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
+    expect(within(sheet).getByText("Kept in Drafts")).toBeInTheDocument();
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await act(async () => {
-      within(sheet).getByRole("button", { name: "Close" }).click();
+      within(sheet).getByRole("button", { name: "Discard" }).click();
     });
     expect(asked).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("dialog", { name: "New message" })).toBeInTheDocument();
     asked.mockReturnValueOnce(true);
     await act(async () => {
-      within(sheet).getByRole("button", { name: "Close" }).click();
+      within(sheet).getByRole("button", { name: "Discard" }).click();
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/drafts/d1", body: undefined });
+  });
+
+  it("names the message a reply answers, so a rebuilt index can find it again", async () => {
+    const sheet = await answer("Reply");
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch tomorrow" } });
+    await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
+    expect(sent.find((request) => request.path === "/mail/drafts")?.body).toEqual(
+      expect.objectContaining({ kind: "reply", inReplyTo: 11, answers: "<11@example.test>" }),
+    );
+  });
+
+  it("doesn’t close while an attachment is still uploading", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/uploads")) return new Promise(() => {});
+      return base(input, init);
+    });
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await act(async () => {
+      fireEvent.change(within(sheet).getByLabelText("Files to attach"), { target: { files: [file] } });
+    });
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+    expect(screen.getByRole("dialog", { name: "New message" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("Wait for the attachments to finish uploading.");
+    expect(sent.filter((request) => request.path.startsWith("/mail/drafts"))).toEqual([]);
+  });
+});
+
+describe("Drafts kept here", () => {
+  beforeEach(() => {
+    kept = [
+      {
+        id: "d1",
+        kind: "reply",
+        account: "a1",
+        to: ["Bo <bo@example.test>"],
+        subject: "Re: Lunch",
+        snippet: "Friday works.",
+        attachments: 1,
+        saved: "2026-12-04T10:00:00Z",
+      },
+    ];
+    boxes = structuredClone(BOXES);
+    boxes.together.push({ id: "drafts", name: "Drafts", role: "drafts", unread: null });
+  });
+
+  it("are counted beside Drafts and shown at the top of it", async () => {
+    await show();
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    const box = await within(nav).findByRole("button", { name: /Drafts/ });
+    await waitFor(() => expect(within(box).getByLabelText("1 kept here")).toBeInTheDocument());
+    await act(async () => {
+      box.click();
+    });
+    const shown = await screen.findByRole("list", { name: "Drafts kept here" });
+    expect(within(shown).getByText("To Bo <bo@example.test>")).toBeInTheDocument();
+    expect(within(shown).getByText("Re: Lunch")).toBeInTheDocument();
+    expect(screen.queryByText("Nothing here.")).not.toBeInTheDocument();
+  });
+
+  it("open as they were, and go once they're sent", async () => {
+    await show();
+    await act(async () => {
+      within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
+    });
+    await act(async () => {
+      within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+    });
+    const sheet = await screen.findByRole("dialog", { name: "Reply" });
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Bo <bo@example.test>");
+    expect(within(sheet).getByLabelText("Subject")).toHaveValue("Re: Lunch");
+    expect(within(sheet).getByRole("textbox", { name: "Message" })).toHaveTextContent("Friday works.");
+    expect(within(sheet).getByRole("button", { name: "Take off map.png" })).toBeInTheDocument();
+    expect(within(sheet).getByText("Kept in Drafts")).toBeInTheDocument();
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Discard" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Reply" })).toBeInTheDocument();
+    expect(sent.some((request) => request.method === "DELETE")).toBe(false);
+    asked.mockRestore();
+
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const sending = sent.find((request) => request.path === "/mail/send")?.body as Record<string, unknown>;
+    expect(sending).toEqual(
+      expect.objectContaining({ draft: "d1", inReplyTo: 11, attachments: ["up9"], to: ["Bo <bo@example.test>"] }),
+    );
+    expect(sending.html).toContain("<p>Friday works.</p>");
+    // Nothing kept after it went.
+    expect(sent.filter((request) => request.path.startsWith("/mail/drafts/"))).toEqual([]);
+  });
+
+  it("open from their text when they were kept without HTML", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/drafts/d1") return Promise.resolve(json({ ...KEPT, html: "", text: "Plain words.\n\n> Shall we?" }));
+      return base(input, init);
+    });
+    await show();
+    await act(async () => {
+      within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
+    });
+    await act(async () => {
+      within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+    });
+    const sheet = await screen.findByRole("dialog", { name: "Reply" });
+    const message = within(sheet).getByRole("textbox", { name: "Message" });
+    expect(message).toHaveTextContent("Plain words.");
+    expect(message.querySelector("blockquote")).toHaveTextContent("Shall we?");
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const sending = sent.find((request) => request.path === "/mail/send")?.body as Record<string, unknown>;
+    expect(sending.text).toContain("Plain words.");
+    expect(sending.text).toContain("> Shall we?");
   });
 });
 

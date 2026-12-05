@@ -346,3 +346,59 @@ export function prefixed(prefix: "Re:" | "Fwd:", subject: string | null) {
   const plain = (subject ?? "").trim();
   return new RegExp(`^${prefix}`, "i").test(plain) ? plain : `${prefix} ${plain}`.trim();
 }
+
+/** How a message being written started, as a draft remembers it. */
+export type MailDraftKind = "new" | "reply" | "replyAll" | "forward";
+
+/** A message being written, kept on the host until it's sent or thrown away. */
+export interface MailKeptDraft {
+  id: string;
+  kind: MailDraftKind;
+  account: string | null;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  html: string;
+  text: string;
+  /** What it answers or passes on, by its number in the copy as it is now. */
+  inReplyTo: number | null;
+  forward: number | null;
+  /** The Message-ID of that message, which finds it again after the copy's index is rebuilt. */
+  answers: string | null;
+  attachments: MailUpload[];
+  saved: string;
+  /** What it answers or passes on can't be found any more. */
+  lost: boolean;
+  /** Where that message is kept in the copy, which names it when it has no Message-ID. */
+  source?: string | null;
+}
+
+/** A kept draft as the list shows it. */
+export interface MailDraftSummary {
+  id: string;
+  kind: MailDraftKind;
+  account: string | null;
+  to: string[];
+  subject: string;
+  snippet: string;
+  attachments: number;
+  saved: string;
+}
+
+/** What's saved of a message being written. */
+export interface MailDraftWrite {
+  kind: MailDraftKind;
+  account: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  html: string;
+  text: string;
+  inReplyTo?: number;
+  forward?: number;
+  /** The Message-ID of the message it answers or passes on, as the copy stores it. */
+  answers?: string;
+  attachments: string[];
+}
