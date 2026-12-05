@@ -30,6 +30,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly IPAddress _caller;
     private readonly Homebase.Server.IVault? _vault;
     private readonly Homebase.Core.Mail.MailOptions? _mail;
+    private readonly HttpMessageHandler? _mailPush;
 
     static TestHost() =>
         // A real host hashes once a month; this suite signs in hundreds of times a run.
@@ -41,6 +42,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     /// </param>
     /// <param name="backupService">Answers in place of Uncloud Backup's service, at https://backup.test/.</param>
     /// <param name="mail">The mail engine's options, in place of those read from configuration.</param>
+    /// <param name="mailPush">Answers in place of the new-mail notification relay, at https://push.test/api/mail-push.</param>
     /// <param name="images">
     /// What makes JPEGs of photos browsers can't draw. None unless a test brings one, so the suite
     /// answers the same on a Mac, which has sips, as on Linux, which doesn't.
@@ -54,7 +56,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
         HttpMessageHandler? backupService = null,
         IImageConverter? images = null,
         Homebase.Server.IVault? vault = null,
-        Homebase.Core.Mail.MailOptions? mail = null)
+        Homebase.Core.Mail.MailOptions? mail = null,
+        HttpMessageHandler? mailPush = null)
     {
         _images = images ?? new NoImageConverter();
         _caller = caller ?? IPAddress.Loopback;
@@ -75,6 +78,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
         _backupService = backupService;
         _vault = vault;
         _mail = mail;
+        _mailPush = mailPush;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -99,6 +103,19 @@ public sealed class TestHost : WebApplicationFactory<Program>
         // How the mail engine behaves: which test server's certificate it trusts, and minutes made into moments.
         if (_mail is not null)
             builder.ConfigureTestServices(services => services.AddSingleton(_mail));
+        // Never Uncloud's own relay: a test that registers a phone says where its notifications go.
+        builder.ConfigureTestServices(services => services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
+            provider.GetRequiredService<Homebase.Core.Mail.MailDevices>(),
+            new HttpClient(_mailPush ?? new NoRelay(), disposeHandler: _mailPush is null),
+            new Uri("https://push.test/api/mail-push"), provider.GetRequiredService<Homebase.Core.Mail.MailOptions>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Homebase.Core.Mail.MailPush>>())));
+    }
+
+    /// <summary>A relay that's never there.</summary>
+    private sealed class NoRelay : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("No notification relay in tests.");
     }
 
     private sealed class NoImageConverter : IImageConverter
