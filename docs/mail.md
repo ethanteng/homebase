@@ -546,7 +546,8 @@ list. Each account's folders and labels below. A long list is drawn as it scroll
 MIT): 94,000 messages can't all be on the page. Search at the top. A colour or mark for each account,
 so it's clear where a message came and which address a reply will go from.
 
-What's built (`Mail.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.ts`):
+What's built (`Mail.tsx`, `MailRows.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.ts`, loaded
+only when Mail is opened):
 
 - **Mail in the sidebar** for whoever has it turned on (`mail` in `/api/session`, read again on each
   page, so it appears once an administrator turns it on under People).
@@ -558,9 +559,13 @@ What's built (`Mail.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.t
 - **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, Junk and Trash, then
   each account's own; with one account, only what's its own is under it. A copy kept after its
   account was disconnected is there too. A narrower window has them in a menu above the list.
-- **The list**, newest first, 50 at a time with **Show more**: who, the subject, a few words, the
-  date, unread, flagged and attachments, Gmail's labels, and the account's colour when there's more
-  than one account.
+- **The list**, newest first: who, the subject, a few words, the date, unread, flagged and
+  attachments, Gmail's labels, and the account's colour when there's more than one account. It's
+  drawn as it scrolls (TanStack Virtual, `useWindowVirtualizer`): only the rows in sight and a few
+  either side are on the page, however many there are, and the next 50 are asked for as the last
+  ten loaded come near. A page that doesn't come is asked for again only on **Try again**. The page
+  scrolls as it does elsewhere in Uncloud; the mailboxes and the open conversation stay in sight
+  beside it.
 - **A conversation** beside the list, its messages oldest first; the newest and any unread open,
   the rest folded to a line. Each is shown in a frame of its own from `/messages/{id}/body`
   (sandboxed again by the frame itself, sized to what it shows), with its attachments to download.
@@ -571,10 +576,10 @@ What's built (`Mail.tsx`, `MailAccounts.tsx`, `MailConversation.tsx`, `mailApi.t
 - **Staying current**: one `/changes?wait=25` request waits at a time; when it answers, the
   mailboxes, the accounts, the top of the list and the open conversation are read again, at most
   every two seconds while a copy is filling.
-- **One column at a time on a phone**: the list, or the conversation with a way back.
+- **One column at a time on a phone**: the list, or the conversation with a way back to where the
+  list was.
 
-Not yet: the list drawn as it scrolls (TanStack Virtual), and writing, replying and the actions
-(phase 4).
+Not yet: writing, replying and the actions (phase 4).
 
 ## The iPhone app
 
@@ -598,7 +603,7 @@ third-party packages ([`ios.md`](ios.md)):
 | HtmlSanitizer, and AngleSharp under it | MIT | In the server |
 | SQLite, with FTS5 | Public domain | Already shipped |
 | ProseMirror | MIT | Already in the web app |
-| TanStack Virtual | MIT | In the web app |
+| TanStack Virtual (`@tanstack/react-virtual` 3.14.32, `@tanstack/virtual-core` 3.19.17) | MIT | In the web app |
 | Proton Mail Bridge | GPL-3.0 | Run beside Uncloud, unmodified, as Vaultwarden is: carried with the app, with its source named and its licence in `THIRD_PARTY_*`. This wants the same lawyer's read as Vaultwarden. |
 
 Everything new goes into `THIRD_PARTY_NUGET_INVENTORY.json`, `THIRD_PARTY_INVENTORY.json` and the
@@ -633,8 +638,7 @@ notices.
    HTML, attachments, pictures on request), actions written back, and sending. Drafts kept on the
    host, and sending as an alias, come with the web app's writing (phase 4). Phase 5's switch under
    **People** is built too, so the apps' Mail is shown only to whoever has it.
-3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built, but for
-   the list drawn as it scrolls.
+3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).

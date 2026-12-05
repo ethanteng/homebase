@@ -320,36 +320,69 @@ describe("Mail", () => {
     expect(within(reader).queryByRole("heading", { name: "Lunch" })).not.toBeInTheDocument();
   });
 
-  it("keeps what was shown further down when the top is read again, ties at the edge included", async () => {
+  it("asks for the next page as the end comes near, and keeps it when the top is read again, ties included", async () => {
     const base = globalThis.fetch;
     const same = "2026-12-03T09:00:00+00:00";
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input).replace(/^.*\/api/, "");
-      // The host's order: newest first, then by id. The second page starts with the same time the first ends with.
       if (path.startsWith("/mail/conversations?")) asked.push(path);
+      // The host's order: newest first, then by id. The second page starts with the same time the first ends with.
       if (path === "/mail/conversations?mailbox=inbox")
         return Promise.resolve(
           json({ cursor: 5, conversations: [summary(5, "Five", { latest: same }), summary(4, "Four", { latest: same })], next: "p2" }),
         );
       if (path === "/mail/conversations?mailbox=inbox&before=p2")
         return Promise.resolve(json({ cursor: 5, conversations: [summary(3, "Three", { latest: same })], next: "p3" }));
+      if (path === "/mail/conversations?mailbox=inbox&before=p3")
+        return Promise.resolve(json({ cursor: 5, conversations: [], next: null }));
       return base(input, init);
     });
     await show();
     const list = screen.getByRole("region", { name: "Conversations" });
-    await within(list).findByText("Five");
-    await act(async () => {
-      within(list).getByRole("button", { name: "Show more" }).click();
-    });
+    // Nobody has to ask: the end of what's loaded is in sight.
     expect(await within(list).findByText("Three")).toBeInTheDocument();
+    await waitFor(() => expect(asked).toContain("/mail/conversations?mailbox=inbox&before=p3"));
 
     await waitFor(() => expect(answerChanges).not.toBeNull());
     await act(async () => {
       answerChanges!({ cursor: 9, conversations: [5], many: false, reset: false });
     });
     await waitFor(() => expect(asked.filter((path) => path === "/mail/conversations?mailbox=inbox")).toHaveLength(2));
+    // The second page is still there after the first is read again, so it isn't asked for twice.
     expect(within(list).getByText("Three")).toBeInTheDocument();
-    expect(within(list).getByRole("button", { name: "Show more" })).toBeInTheDocument();
+    expect(asked.filter((path) => path.endsWith("before=p2"))).toHaveLength(1);
+  });
+
+  it("asks again for a page that didn't come only when told to", async () => {
+    const base = globalThis.fetch;
+    let broken = true;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?")) asked.push(path);
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(json({ cursor: 5, conversations: [summary(5, "Five")], next: "p2" }));
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(
+          broken
+            ? json({ detail: "Uncloud couldn’t read your mail just now." }, 500)
+            : json({ cursor: 5, conversations: [summary(4, "Four")], next: null }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    const again = await within(list).findByRole("button", { name: "Try again" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Uncloud couldn’t read your mail just now.");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(asked.filter((path) => path.endsWith("before=p2"))).toHaveLength(1);
+
+    broken = false;
+    await act(async () => {
+      again.click();
+    });
+    expect(await within(list).findByText("Four")).toBeInTheDocument();
   });
 
   it("disconnects an account, keeping its copy when asked to", async () => {

@@ -4282,13 +4282,21 @@ dialog.side-sheet::backdrop {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
+/* Only the rows in sight are on the page, each placed where it falls in the whole list. */
 .mail-rows {
+  position: relative;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.mail-rows li + li {
-  border-top: 1px solid var(--line);
+.mail-rows li {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.mail-rows li:not(.last) {
+  border-bottom: 1px solid var(--line);
 }
 .mail-row {
   display: flex;
@@ -4380,6 +4388,10 @@ dialog.side-sheet::backdrop {
 }
 .mail-more {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
   justify-content: center;
   padding: 12px 16px;
   border-top: 1px solid var(--line);
@@ -4388,8 +4400,16 @@ dialog.side-sheet::backdrop {
   padding: 28px 16px;
   text-align: center;
 }
+/* Beside a list that scrolls with the page, the conversation stays in sight under the header, and
+   scrolls on its own when it's longer than the window. */
 .mail-reader {
+  position: sticky;
+  top: 88px;
   min-width: 0;
+  max-height: calc(100vh - 108px);
+  max-height: calc(100dvh - 108px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .mail-conversation h2 {
   margin-bottom: 14px;
@@ -4651,6 +4671,11 @@ dialog.side-sheet::backdrop {
   }
   .mail-back {
     display: inline-flex;
+  }
+  .mail-reader {
+    position: static;
+    max-height: none;
+    overflow: visible;
   }
   .mail-search {
     flex: 1;

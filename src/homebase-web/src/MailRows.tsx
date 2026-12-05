@@ -1,0 +1,112 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Flag, Paperclip } from "lucide-react";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
+import { shortDate } from "./mailApi";
+import type { MailConversationSummary } from "./mailApi";
+
+/** How near the end of what's loaded the next page is asked for, in rows. */
+const AHEAD = 10;
+
+/**
+ * A mailbox's conversations, drawn only where the window is (docs/mail.md, The web app): a mailbox
+ * can hold tens of thousands, and only those in sight, and a few either side, are on the page. The
+ * page scrolls as it does everywhere else in Uncloud; the rows know where they are within it. The
+ * next page is asked for as the last ones loaded come near.
+ */
+export default function MailRows({
+  items,
+  more,
+  complete,
+  onMore,
+  openId,
+  onOpen,
+  marks,
+}: {
+  items: MailConversationSummary[];
+  /** Whether there's a page after these, and the next can be asked for now. */
+  more: boolean;
+  /** Whether these are all there are. */
+  complete: boolean;
+  onMore: () => void;
+  openId: number | null;
+  onOpen: (id: number) => void;
+  /** Each account's colour, when there's more than one account to tell apart. */
+  marks: Map<string, number> | null;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  // Where the list starts on the page, which the rows' places are counted from.
+  const [top, setTop] = useState(0);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const element = list.current;
+      if (element) setTop(Math.round(element.getBoundingClientRect().top + window.scrollY));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  });
+
+  const rows = useWindowVirtualizer({
+    count: items.length,
+    estimateSize: () => 96,
+    overscan: 8,
+    scrollMargin: top,
+    getItemKey: (index) => items[index].id,
+  });
+  const shown = rows.getVirtualItems();
+  const last = shown.at(-1)?.index ?? -1;
+
+  useEffect(() => {
+    if (more && last >= items.length - AHEAD) onMore();
+  }, [more, last, items.length, onMore]);
+
+  return (
+    <ul ref={list} className="mail-rows" style={{ height: rows.getTotalSize() }}>
+      {shown.map((row) => {
+        const item = items[row.index];
+        return (
+          <li
+            key={row.key}
+            data-index={row.index}
+            ref={rows.measureElement}
+            className={row.index === items.length - 1 ? "last" : undefined}
+            style={{ transform: `translateY(${row.start - rows.options.scrollMargin}px)` }}
+            // How many there are in all isn't known while there's another page to come.
+            aria-setsize={complete ? items.length : -1}
+            aria-posinset={row.index + 1}
+          >
+            <button
+              type="button"
+              className={`mail-row${item.unread ? " unread" : ""}${item.id === openId ? " active" : ""}`}
+              aria-current={item.id === openId ? "true" : undefined}
+              onClick={() => onOpen(item.id)}
+            >
+              <span className="mail-row-top">
+                {marks && <span className={`account-mark m${marks.get(item.account) ?? 0}`} aria-hidden="true" />}
+                <span className="mail-row-from">{item.from.join(", ") || "Unknown sender"}</span>
+                {item.messages > 1 && <span className="mail-row-count">{item.messages}</span>}
+                <time dateTime={item.latest}>{shortDate(item.latest)}</time>
+              </span>
+              <span className="mail-row-subject">
+                {item.flagged && <Flag size={14} aria-label="Flagged" />}
+                {item.attachments && <Paperclip size={14} aria-label="Has attachments" />}
+                <span>{item.subject || "(no subject)"}</span>
+              </span>
+              {item.snippet && <span className="mail-row-snippet">{item.snippet}</span>}
+              {item.labels.length > 0 && (
+                <span className="mail-row-labels">
+                  {item.labels.map((label) => (
+                    <span key={label} className="mail-chip">
+                      {label}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

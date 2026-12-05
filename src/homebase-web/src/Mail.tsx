@@ -4,12 +4,10 @@ import {
   Archive,
   AtSign,
   FileText,
-  Flag,
   Folder,
   Inbox,
   LoaderCircle,
   Mail as MailIcon,
-  Paperclip,
   RefreshCw,
   Search,
   Send,
@@ -20,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { ACCOUNT_MARKS, conversations, shortDate } from "./mailApi";
+import { ACCOUNT_MARKS, conversations } from "./mailApi";
 import type {
   MailAccount,
   MailChanges,
@@ -31,6 +29,7 @@ import type {
 } from "./mailApi";
 import { ConnectForm, MailAccountsSheet } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
+import MailRows from "./MailRows";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -69,6 +68,9 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const [typed, setTyped] = useState("");
   const [list, setList] = useState<List | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // A page that didn't come is asked for again only when somebody says to, not over and over.
+  const [moreFailed, setMoreFailed] = useState(false);
+  const loading = useRef(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const [conversation, setConversation] = useState<MailConversation | null>(null);
   const [error, setError] = useState("");
@@ -110,6 +112,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   useEffect(() => {
     const controller = new AbortController();
     setList(null);
+    setMoreFailed(false);
     conversations(mailbox, query, null, controller.signal)
       .then((page) => setList({ items: page.conversations, next: page.next }))
       .catch((failure: unknown) => {
@@ -146,10 +149,12 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     [],
   );
 
-  async function showMore() {
-    if (!list?.next) return;
+  const showMore = useCallback(async () => {
+    if (!list?.next || loading.current) return;
     const asked = where.current;
+    loading.current = true;
     setLoadingMore(true);
+    setMoreFailed(false);
     try {
       const page = await conversations(asked.mailbox, asked.query, list.next);
       if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
@@ -162,11 +167,13 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
         };
       });
     } catch (failure) {
+      setMoreFailed(true);
       fail(failure);
     } finally {
+      loading.current = false;
       setLoadingMore(false);
     }
-  }
+  }, [list, fail]);
 
   const connected = useMemo(
     () => new Set(boxes?.accounts.filter((account) => account.connected).map((account) => account.id) ?? []),
@@ -289,12 +296,32 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     setQuery("");
     setTyped("");
     setOpenId(null);
+    window.scrollTo({ top: 0 });
   }
 
   function search(event: FormEvent) {
     event.preventDefault();
     setQuery(typed.trim());
     setOpenId(null);
+    window.scrollTo({ top: 0 });
+  }
+
+  // On a phone the conversation takes the list's place, so it opens at the top, and going back
+  // returns to where the list was.
+  const listScroll = useRef(0);
+  const oneColumn = () => window.matchMedia?.("(max-width: 820px)").matches === true;
+
+  function openConversation(id: number) {
+    setOpenId(id);
+    if (oneColumn()) {
+      listScroll.current = window.scrollY;
+      window.scrollTo({ top: 0 });
+    }
+  }
+
+  function back() {
+    setOpenId(null);
+    if (oneColumn()) window.requestAnimationFrame(() => window.scrollTo({ top: listScroll.current }));
   }
 
   function refresh() {
@@ -481,48 +508,26 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
                   : "Nothing here."}
             </p>
           ) : (
-            <ul className="mail-rows">
-              {list.items.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className={`mail-row${item.unread ? " unread" : ""}${item.id === openId ? " active" : ""}`}
-                    aria-current={item.id === openId ? "true" : undefined}
-                    onClick={() => setOpenId(item.id)}
-                  >
-                    <span className="mail-row-top">
-                      {showMarks && (
-                        <span className={`account-mark m${marks.get(item.account) ?? 0}`} aria-hidden="true" />
-                      )}
-                      <span className="mail-row-from">{item.from.join(", ") || "Unknown sender"}</span>
-                      {item.messages > 1 && <span className="mail-row-count">{item.messages}</span>}
-                      <time dateTime={item.latest}>{shortDate(item.latest)}</time>
-                    </span>
-                    <span className="mail-row-subject">
-                      {item.flagged && <Flag size={14} aria-label="Flagged" />}
-                      {item.attachments && <Paperclip size={14} aria-label="Has attachments" />}
-                      <span>{item.subject || "(no subject)"}</span>
-                    </span>
-                    {item.snippet && <span className="mail-row-snippet">{item.snippet}</span>}
-                    {item.labels.length > 0 && (
-                      <span className="mail-row-labels">
-                        {item.labels.map((label) => (
-                          <span key={label} className="mail-chip">
-                            {label}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <MailRows
+              items={list.items}
+              more={list.next !== null && !loadingMore && !moreFailed}
+              complete={list.next === null}
+              onMore={showMore}
+              openId={openId}
+              onOpen={openConversation}
+              marks={showMarks ? marks : null}
+            />
           )}
-          {list?.next && (
+          {loadingMore && (
+            <div className="mail-more" role="status">
+              <LoaderCircle className="spin" size={16} />
+              Loading more…
+            </div>
+          )}
+          {list?.next && moreFailed && (
             <div className="mail-more">
-              <button className="button secondary" onClick={() => void showMore()} disabled={loadingMore}>
-                {loadingMore && <LoaderCircle className="spin" size={16} />}
-                Show more
+              <button className="button secondary" onClick={() => void showMore()}>
+                Try again
               </button>
             </div>
           )}
@@ -536,7 +541,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               Loading…
             </div>
           ) : (
-            <MailConversationView key={conversation.id} conversation={conversation} onBack={() => setOpenId(null)} />
+            <MailConversationView key={conversation.id} conversation={conversation} onBack={back} />
           )}
         </section>
       </div>
