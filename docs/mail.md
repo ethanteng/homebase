@@ -26,7 +26,7 @@ what other checks have to settle.
 - [Keeping a copy](#keeping-a-copy), [deleted mail](#deleted-mail), [where it's kept](#where-its-kept) and
   [conversations](#conversations)
 - [Reading a message safely](#reading-a-message-safely), [writing and sending](#writing-and-sending),
-  and [search](#search)
+  [sending as an alias](#sending-as-an-alias) and [search](#search)
 - [Everybody's own](#everybodys-own)
 - [The API](#the-api), [the web app](#the-web-app) and [the iPhone app](#the-iphone-app)
 - [Licences](#licences), [Still open](#still-open) and [Phases](#phases)
@@ -480,6 +480,84 @@ one the provider refused is looked at again next time. Either way it's found in 
 look. Once the server has taken the message, the request says it was sent, whatever happens to the
 filing after: asked again, it would go twice.
 
+## Sending as an alias
+
+Plenty of people have more than one address that lands in one mailbox: a family or business domain
+pointed at their Gmail, an iCloud alias, a Fastmail alias, an old address kept forwarding. Writing
+back from the address a message was sent to is what they expect.
+
+**What the providers do** with a From that isn't the account's own address, sent through their SMTP
+server with the account's password (from their help pages where there are any, and otherwise from
+what people report, which is said):
+
+| | |
+| --- | --- |
+| Gmail | Sends it as the address only if it's one of the account's **Send mail as** addresses, added and verified in Gmail's settings. Anything else goes out **from the Gmail address instead, silently**: the server accepts it and rewrites the From. |
+| Fastmail | Sends as any of the account's aliases and verified identities. Anything else is **refused** ("not authorised to send from this header address"). |
+| Zoho | Sends as the account's aliases; anything else is **refused** ("relaying disallowed"), by what users report. |
+| iCloud | Its own apps send as its aliases (and custom-domain addresses). Through SMTP, reports are mixed; nothing official. To try. |
+| Yahoo | By what users report, **refuses** aliases through SMTP; only its own apps send as them. |
+| Proton (Bridge) | Sends as the account's addresses, its aliases among them, since Bridge holds them all. To try. |
+
+**None of them says, over IMAP or SMTP, which addresses an account may send as.** Gmail's API and
+Fastmail's JMAP do, but Uncloud signs in with an app password, over IMAP and SMTP. So Uncloud can't
+look the list up: the person says which addresses, and Uncloud has to find out whether each works.
+Refused is easy, since sending says so in words. Gmail's silent rewrite is the hard case: somebody
+who believed they'd written as `ada@family.example` would have written as `ada@gmail.com`, and
+nobody would have said.
+
+**The design:**
+
+- **An account's aliases** are added under **Accounts**, on the account: the address, and the name to
+  send as with it if it isn't the person's own (*Family Shop*). Kept in the control database beside the
+  account (`mail_aliases`: the account, the address, the name, how it stands, when it was checked, what
+  the server said), deleted with the account.
+- **Each is checked as it's added** (see *To decide*), and **Check again** is there for one that
+  didn't work: after it's been added in the provider's settings, say. How each stands is shown: *works*,
+  *refused* with the server's words, *sent as your own address instead* (Gmail's rewrite, with where to
+  add it in Gmail's settings), or *not checked yet*.
+- **Writing:** **From** lists each account's address and its aliases that work. A reply goes from
+  the address its message was sent to, when that's one of the account's aliases that works (in To or
+  Cc, or `Delivered-To` where there's no other sign); otherwise from the account's own address. A
+  draft keeps the address it's from.
+- **Sending:** `POST /send` takes `from`, the address to send as. The host sends as it only if it's
+  the account's own address or one of its aliases that hasn't been refused or rewritten, and refuses in
+  words otherwise, so an app can't send as anything the person hasn't added. The envelope sender stays
+  the account's own address, as the providers expect; the From, and the Sent copy Uncloud files where
+  it files one, are the alias.
+- **Not covered:** sending an alias through *another* server (Gmail's *send through another SMTP
+  server*, Fastmail's *external SMTP*), which would mean keeping a second password per alias;
+  catch-all domains, where every address works and nothing needs adding; and `+` addresses, which
+  the providers treat as the account's own and nobody needs to reply from.
+
+**API:** `GET /accounts` gives each account's `aliases`; `POST /accounts/{id}/aliases` adds one
+(`{ address, name }`) and checks it; `POST /accounts/{id}/aliases/{address}/check` checks it again;
+`DELETE /accounts/{id}/aliases/{address}` takes it away; `POST /send` and the drafts take `from`.
+
+**To decide:**
+
+1. **How an alias is checked.** Either:
+   - **With a message to itself** (recommended): adding an alias sends a short message from it to the
+     account's own address, through the account's server, and the copy finds it by its Message-ID
+     (in the inbox, or Gmail's All Mail, which holds what was sent) and reads its From. The same address
+     means it works; another means the provider rewrote it; a refusal is said as it came. Then the
+     message is deleted forever at the provider, so nothing is left in the person's inbox. It catches
+     Gmail's rewrite before anything real goes out, at the cost of one message the person may glimpse
+     for a moment. Delivery is usually quick; after two minutes it's *not checked yet*, with Check again.
+   - **By its first real message:** nothing is sent until the person sends. A refusal is said then, as
+     now. Gmail's rewrite is found afterwards, from the copy of what was sent, and the alias marked and
+     the person told, but that message has already gone from the wrong address.
+2. **Offering addresses to add.** The copy knows the addresses an account's mail arrives for (To,
+   Cc and `Delivered-To` of what it receives, that aren't the account's own). Accounts could offer
+   the ones that come up often: *Mail arrives here for ada@family.example. Send as it too?* Cheap, from
+   the index; it could come with the rest or after it.
+3. **Replying from the address a message was sent to,** automatically, as above, or only offered
+   in From. Recommended: automatically, since that's what someone writing back expects, with From
+   showing it before it goes.
+
+**Built in:** nothing yet. In the order it would be built: the aliases kept and checked, with
+Accounts showing them; then From and replies; then, if wanted, addresses offered.
+
 ## Search
 
 SQLite's full-text search (FTS5, which the SQLite Uncloud ships includes) over sender, recipients,
@@ -684,6 +762,8 @@ notices.
 5. **Push to the iPhone**, through a relay.
 6. **Addresses to write to**, offered as people type, from the copy's own senders and recipients.
 7. **A first copy of a very large mailbox**: whether to suggest a Takeout download up front.
+8. **Sending as an alias:** how an alias is checked, whether addresses are offered, and whether replies go
+   from the address a message was sent to by themselves ([above](#sending-as-an-alias)).
 
 ## Phases
 
