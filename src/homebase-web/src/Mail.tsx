@@ -68,6 +68,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const [query, setQuery] = useState("");
   const [typed, setTyped] = useState("");
   const [list, setList] = useState<List | null>(null);
+  // The list as it is now, for a refresh that has to ask about what's already shown.
+  const listRef = useRef<List | null>(null);
+  listRef.current = list;
+  // A refresh asked for earlier can answer after a later one. The later one stands.
+  const refreshEpoch = useRef(0);
   const [loadingMore, setLoadingMore] = useState(false);
   // A page that didn't come is asked for again only when somebody says to, not over and over.
   const [moreFailed, setMoreFailed] = useState(false);
@@ -133,6 +138,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
    */
   const refreshList = useCallback(
     async (everything: boolean, changed: readonly number[] = []) => {
+      const epoch = ++refreshEpoch.current;
       const asked = where.current;
       // What changed is asked about on its own, so what's shown further down is caught up too: gone
       // from the mailbox, read, labelled, or come into it within what's loaded.
@@ -140,6 +146,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
         conversations(asked.mailbox, asked.query, null),
         everything || changed.length === 0 ? [] : conversationsAmong(asked.mailbox, asked.query, [...changed]),
       ]);
+      if (epoch !== refreshEpoch.current) return;
       if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
       setList((current) => {
         const last = page.conversations.at(-1);
@@ -164,17 +171,51 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     [],
   );
 
+  /**
+   * What's shown, read again from the top and for as far as it went. More changed than were named, so
+   * there isn't a list of them to ask about: reading the first page alone would drop the rest.
+   */
+  const reloadShown = useCallback(async () => {
+    const epoch = ++refreshEpoch.current;
+    const asked = where.current;
+    const wanted = listRef.current?.items.length ?? 0;
+    const items: MailConversationSummary[] = [];
+    let before: string | null = null;
+    let next: string | null = null;
+    do {
+      const page = await conversations(asked.mailbox, asked.query, before);
+      if (epoch !== refreshEpoch.current) return;
+      if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
+      const seen = new Set(items.map((item) => item.id));
+      const added = page.conversations.filter((item) => !seen.has(item.id));
+      // Nothing new, so this page doesn't move the list on. Asking again wouldn't either.
+      if (added.length === 0) {
+        next = null;
+        break;
+      }
+      items.push(...added);
+      next = page.next;
+      before = page.next;
+    } while (before && items.length < wanted);
+    if (epoch !== refreshEpoch.current) return;
+    if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
+    setMoreFailed(false);
+    setList({ items, next });
+  }, []);
+
   const showMore = useCallback(async () => {
     if (!list?.next || loading.current) return;
     const asked = where.current;
+    const before = list.next;
     loading.current = true;
     setLoadingMore(true);
     setMoreFailed(false);
     try {
-      const page = await conversations(asked.mailbox, asked.query, list.next);
+      const page = await conversations(asked.mailbox, asked.query, before);
       if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
       setList((current) => {
-        if (!current) return current;
+        // The list was read again from somewhere else: this page isn't the one after it any more.
+        if (!current || current.next !== before) return current;
         const shown = new Set(current.items.map((item) => item.id));
         return {
           items: [...current.items, ...page.conversations.filter((item) => !shown.has(item.id))],
@@ -257,11 +298,15 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   // What to do with changes, as things stand when they arrive.
   const onChanges = useRef<(changes: MailChanges) => void>(() => {});
   onChanges.current = (changes) => {
-    const everything = changes.many || changes.reset;
     void loadBoxes().catch(() => {});
     void loadAccounts().catch(() => {});
-    void refreshList(everything, changes.conversations).catch(() => {});
-    if (openId !== null && (everything || changes.conversations.includes(openId))) void readConversation(openId);
+    // A rebuilt index numbers conversations afresh, so what's loaded means nothing and the first page
+    // replaces it. More changed than are named: read again what's shown, as far as it went.
+    if (changes.reset) void refreshList(true).catch(() => {});
+    else if (changes.many) void reloadShown().catch(() => {});
+    else void refreshList(false, changes.conversations).catch(() => {});
+    if (openId !== null && (changes.reset || changes.many || changes.conversations.includes(openId)))
+      void readConversation(openId);
   };
 
   // One request waiting at a time, answered when anything in the copy changes.
@@ -310,7 +355,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     return map;
   }, [accounts, boxes]);
 
+  // A return to the list that hasn't scrolled yet, so a newer move can cancel it.
+  const scrollJob = useRef(0);
+
   function choose(id: string) {
+    scrollJob.current += 1;
     setMailbox(id);
     setQuery("");
     setTyped("");
@@ -320,6 +369,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
 
   function search(event: FormEvent) {
     event.preventDefault();
+    scrollJob.current += 1;
     setQuery(typed.trim());
     setOpenId(null);
     window.scrollTo({ top: 0 });
@@ -334,13 +384,27 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     setOpenId(id);
     if (oneColumn()) {
       listScroll.current = window.scrollY;
+      scrollJob.current += 1;
       window.scrollTo({ top: 0 });
     }
   }
 
   function back() {
     setOpenId(null);
-    if (oneColumn()) window.requestAnimationFrame(() => window.scrollTo({ top: listScroll.current }));
+    if (!oneColumn()) return;
+    const top = listScroll.current;
+    const job = ++scrollJob.current;
+    // The list was hidden, so the rows on screen were measured as nothing and the page is too short
+    // to scroll back. They're measured again once it's shown; wait for that, but not forever.
+    const go = (tries: number) => {
+      window.requestAnimationFrame(() => {
+        if (scrollJob.current !== job) return;
+        const room = document.documentElement.scrollHeight - window.innerHeight;
+        if (room < top && tries > 0) go(tries - 1);
+        else window.scrollTo({ top });
+      });
+    };
+    go(4);
   }
 
   function refresh() {
