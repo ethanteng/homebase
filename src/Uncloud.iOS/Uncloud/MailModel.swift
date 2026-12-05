@@ -184,6 +184,18 @@ final class MailModel {
         await cache.keep(conversation, as: Kept.conversation(id))
     }
 
+    /// Lets go of a conversation this phone kept, and of each of its messages' pages. Deleted for good, or
+    /// gone from the copy, it shouldn't still be readable here.
+    private func forgetKept(_ id: Int64) async {
+        let kept = conversations[id] ?? await cache.kept(MailConversation.self, named: Kept.conversation(id))?.value
+        if let kept {
+            for message in kept.messages {
+                await cache.forgetParts(ofMessage: message.id)
+            }
+        }
+        await cache.forget(Kept.conversation(id))
+    }
+
     /// The person's own addresses, their aliases among them, which a reply never goes back to: from the
     /// accounts once they're read, from the mailboxes until then.
     var ours: Set<String> {
@@ -240,6 +252,9 @@ final class MailModel {
         } catch {
             lists[key, default: List()].failure = Self.words(error)
             lists[key, default: List()].loaded = true
+            // A refusal won't be different next time. Not getting through might, so a kept list stays to be
+            // read again once the host answers.
+            if !Self.passing(error) { staleLists.remove(key) }
             return !Self.passing(error)
         }
     }
@@ -304,9 +319,9 @@ final class MailModel {
             conversation = try await ask { try await $0.conversation(id) }
         } catch UncloudError.refused(status: 404, let message) {
             // Gone: deleted forever, or the index was rebuilt. Not shown as the phone kept it, and not kept.
+            await forgetKept(id)
             conversations[id] = nil
             staleConversations.remove(id)
-            await cache.forget(Kept.conversation(id))
             throw UncloudError.refused(status: 404, message: message)
         } catch {
             // The host can't be reached: as this phone kept it, if it did.
@@ -356,6 +371,13 @@ final class MailModel {
     private func begin(at cursor: Int64) async {
         guard self.cursor == nil else { return }
         self.cursor = cursor
+        await catchUpKept()
+    }
+
+    /// Lists and conversations shown from what this phone kept, read from the host. Asked when the first cursor
+    /// arrives, and again after that: a look that didn't get through isn't in the changes feed, which only says
+    /// what changed since that cursor.
+    private func catchUpKept() async {
         for key in Array(staleLists) { await load(key) }
         for id in Array(staleConversations) where conversations[id] != nil { _ = await refreshed(id) }
     }
@@ -490,7 +512,7 @@ final class MailModel {
             _ = try await ask { try await $0.act(action, conversations: [id], folder: folder, label: label) }
             // Kept as it is now, so what's read without the host shows it done.
             for key in lists.keys { await keep(key) }
-            if action == .forget { await cache.forget(Kept.conversation(id)) } else { await keepConversation(id) }
+            if action == .forget { await forgetKept(id) } else { await keepConversation(id) }
         } catch is CancellationError {
         } catch {
             putBack(id, rows: rowsBefore, shown: rowsShown, conversation: conversationBefore, shown: conversationShown)
@@ -669,6 +691,8 @@ final class MailModel {
                 } else {
                     true
                 }
+                // What the phone kept and hasn't yet read back. The feed above doesn't mention it.
+                await catchUpKept()
                 // On from here only once what changed has been read again. Otherwise the same changes are asked for
                 // again in a little while, and what couldn't be read is tried again.
                 if complete {
@@ -777,9 +801,9 @@ final class MailModel {
             await keepConversation(id)
         } catch UncloudError.refused(status: 404, _) {
             // Gone: deleted forever, or the index was rebuilt. The screen showing it says so.
+            await forgetKept(id)
             conversations[id] = nil
             staleConversations.remove(id)
-            await cache.forget(Kept.conversation(id))
         }
     }
 
