@@ -515,6 +515,183 @@ describe("Mail", () => {
     expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected, and its copy deleted from here.");
   });
 
+  it("keeps a newer refresh when an older one answers afterwards", async () => {
+    const base = globalThis.fetch;
+    let releaseOlder: (() => void) | null = null;
+    let lists = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations?mailbox=inbox") {
+        lists += 1;
+        // The refresh a change asked for, answered only after Refresh has replaced the list.
+        if (lists === 2)
+          return new Promise<Response>((resolve) => {
+            releaseOlder = () =>
+              resolve(
+                json({
+                  cursor: 8,
+                  conversations: [summary(1, "Lunch", { unread: true }), summary(2, "Tickets")],
+                  next: null,
+                }),
+              );
+          });
+        if (lists >= 3) return Promise.resolve(json({ cursor: 9, conversations: [summary(2, "Tickets")], next: null }));
+      }
+      return base(input, init);
+    });
+    await show();
+    await screen.findByText("Lunch");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 8, conversations: [1], many: false, reset: false });
+    });
+    await waitFor(() => expect(releaseOlder).not.toBeNull());
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    await waitFor(() => expect(screen.queryByText("Lunch")).not.toBeInTheDocument());
+    await act(async () => {
+      releaseOlder!();
+    });
+    expect(screen.queryByText("Lunch")).not.toBeInTheDocument();
+    expect(screen.getByText("Tickets")).toBeInTheDocument();
+  });
+
+  it("doesn't append a page that was asked for before the list was read again", async () => {
+    const base = globalThis.fetch;
+    let releasePage: (() => void) | null = null;
+    let lists = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?")) asked.push(path);
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return new Promise<Response>((resolve) => {
+          releasePage = () => resolve(json({ cursor: 5, conversations: [summary(4, "Old")], next: null }));
+        });
+      if (path === "/mail/conversations?mailbox=inbox") {
+        lists += 1;
+        if (lists === 1)
+          return Promise.resolve(json({ cursor: 5, conversations: [summary(5, "Five")], next: "p2" }));
+        return Promise.resolve(json({ cursor: 9, conversations: [summary(9, "Six")], next: null }));
+      }
+      return base(input, init);
+    });
+    await show();
+    await screen.findByText("Five");
+    await waitFor(() => expect(releasePage).not.toBeNull());
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    expect(await screen.findByText("Six")).toBeInTheDocument();
+    await act(async () => {
+      releasePage!();
+    });
+    expect(screen.queryByText("Old")).not.toBeInTheDocument();
+    expect(screen.queryByText("Five")).not.toBeInTheDocument();
+  });
+
+  it("reads again what's already shown when more changed than are named", async () => {
+    const base = globalThis.fetch;
+    let caughtUp = false;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(
+          json({ cursor: 5, conversations: [summary(5, "Five", { latest: "2026-12-05T09:00:00+00:00" })], next: "p2" }),
+        );
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(
+          json({
+            cursor: 5,
+            conversations: caughtUp
+              ? [summary(3, "Three", { unread: false, latest: "2026-12-03T09:00:00+00:00" })]
+              : [
+                  summary(3, "Three", { unread: true, latest: "2026-12-03T09:00:00+00:00" }),
+                  summary(2, "Two", { latest: "2026-12-02T09:00:00+00:00" }),
+                ],
+            next: null,
+          }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    expect(await within(list).findByText("Two")).toBeInTheDocument();
+    expect(within(list).getByText("Three").closest("button")).toHaveClass("unread");
+
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    caughtUp = true;
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [], many: true, reset: false });
+    });
+    // As far as was shown, read again in order: Two has gone, and Three is caught up where it was.
+    await waitFor(() => expect(within(list).queryByText("Two")).not.toBeInTheDocument());
+    expect(within(list).getByText("Five")).toBeInTheDocument();
+    expect(within(list).getByText("Three").closest("button")).not.toHaveClass("unread");
+  });
+
+  it("puts a phone back where the list was, once the page is tall enough", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query.includes("max-width: 820px"),
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    );
+    const scrolled: number[] = [];
+    vi.spyOn(window, "scrollTo").mockImplementation(((options?: ScrollToOptions) => {
+      if (options && typeof options.top === "number") scrolled.push(options.top);
+    }) as typeof window.scrollTo);
+    const scrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    const scrollHeight = Object.getOwnPropertyDescriptor(document.documentElement, "scrollHeight");
+    const innerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    Object.defineProperty(window, "scrollY", { configurable: true, get: () => 640 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, get: () => 800 });
+    let height = 100;
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, get: () => height });
+    const frames: FrameRequestCallback[] = [];
+    try {
+      await show();
+      const list = screen.getByRole("region", { name: "Conversations" });
+      await act(async () => {
+        (await within(list).findByText("Lunch")).closest("button")!.click();
+      });
+      expect(scrolled).toContain(0);
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+        frames.push(callback);
+        return frames.length;
+      });
+      scrolled.length = 0;
+      const reader = screen.getByRole("region", { name: "Conversation" });
+      await act(async () => {
+        within(reader).getByRole("button", { name: "Back" }).click();
+      });
+      // Still too short to be where the list was: scrolling waits for the rows to be measured.
+      expect(scrolled).not.toContain(640);
+      await act(async () => {
+        frames.shift()?.(0);
+      });
+      expect(scrolled).not.toContain(640);
+      height = 4000;
+      await act(async () => {
+        frames.shift()?.(0);
+      });
+      expect(scrolled).toContain(640);
+    } finally {
+      if (scrollY) Object.defineProperty(window, "scrollY", scrollY);
+      else delete (window as { scrollY?: number }).scrollY;
+      if (scrollHeight) Object.defineProperty(document.documentElement, "scrollHeight", scrollHeight);
+      if (innerHeight) Object.defineProperty(window, "innerHeight", innerHeight);
+    }
+  });
+
   it("shows the latest reading of a conversation, whatever order the readings answer in", async () => {
     const base = globalThis.fetch;
     let readsOfFirst = 0;
