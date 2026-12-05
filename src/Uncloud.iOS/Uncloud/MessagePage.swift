@@ -10,6 +10,8 @@ import WebKit
 /// it load nothing but from the host. A link tapped opens in Safari, or Mail for an address.
 struct MessagePage: UIViewRepresentable {
     let client: UncloudClient
+    /// Where the page and its parts are kept, to show again when the host can't be reached.
+    let cache: MailCache
     let message: Int64
     let pictures: Bool
     @Binding var height: CGFloat
@@ -38,6 +40,7 @@ struct MessagePage: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.parts.client = client
+        context.coordinator.parts.cache = cache
         let address = "\(Self.scheme)://message/api/mail/messages/\(message)/body?pictures=\(pictures)"
         guard context.coordinator.loaded != address, let url = URL(string: address) else { return }
         context.coordinator.loaded = address
@@ -149,6 +152,7 @@ enum MessageRules {
 @MainActor
 final class MessageParts: NSObject, WKURLSchemeHandler {
     var client: UncloudClient?
+    var cache: MailCache?
     private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
@@ -159,6 +163,8 @@ final class MessageParts: NSObject, WKURLSchemeHandler {
         var path = url.path(percentEncoded: true)
         if let query = url.query(percentEncoded: true) { path += "?\(query)" }
         let id = ObjectIdentifier(task)
+        let cache = self.cache
+        let kept = "parts/\(path)"
         running[id] = Task {
             defer { running[id] = nil }
             do {
@@ -167,21 +173,33 @@ final class MessageParts: NSObject, WKURLSchemeHandler {
                 var headers = response.allHeaderFields.reduce(into: [String: String]()) { headers, field in
                     if let name = field.key as? String, let value = field.value as? String { headers[name] = value }
                 }
-                let type = headers.first { $0.key.lowercased() == "content-type" }?.value ?? "application/octet-stream"
                 if url.lastPathComponent == "body" {
                     data = Self.sizedForThePhone(data)
                     headers["Content-Length"] = String(data.count)
                 }
-                let answer = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
-                    ?? URLResponse(url: url, mimeType: type, expectedContentLength: data.count, textEncodingName: nil)
-                task.didReceive(answer)
-                task.didReceive(data)
-                task.didFinish()
+                await cache?.keep(MailKeptPart(headers: headers, body: data), as: kept)
+                guard !Task.isCancelled else { return }
+                Self.answer(task, url: url, headers: headers, data: data)
             } catch {
                 guard !Task.isCancelled else { return }
+                // The host can't be reached: as this phone kept it, if it did.
+                if case UncloudError.unreachable = error, let part = await cache?.kept(MailKeptPart.self, named: kept)?.value {
+                    guard !Task.isCancelled else { return }
+                    Self.answer(task, url: url, headers: part.headers, data: part.body)
+                    return
+                }
                 task.didFailWithError(error)
             }
         }
+    }
+
+    private static func answer(_ task: any WKURLSchemeTask, url: URL, headers: [String: String], data: Data) {
+        let type = headers.first { $0.key.lowercased() == "content-type" }?.value ?? "application/octet-stream"
+        let answer = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
+            ?? URLResponse(url: url, mimeType: type, expectedContentLength: data.count, textEncodingName: nil)
+        task.didReceive(answer)
+        task.didReceive(data)
+        task.didFinish()
     }
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {

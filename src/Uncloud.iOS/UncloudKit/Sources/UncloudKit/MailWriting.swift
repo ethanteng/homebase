@@ -73,7 +73,7 @@ public struct MailKeptDraft: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// A kept draft as a list shows it.
-public struct MailDraftSummary: Decodable, Sendable, Hashable, Identifiable {
+public struct MailDraftSummary: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let kind: MailDraftKind
     public let account: String?

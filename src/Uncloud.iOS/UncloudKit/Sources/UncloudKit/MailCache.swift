@@ -1,0 +1,157 @@
+import Foundation
+
+/// Mail this phone has seen, kept so the Mail tab opens at once and can be read when the host can't be reached
+/// (docs/mail.md, The iPhone app): the mailboxes, the lists looked at, the conversations opened, and the pages
+/// that show their messages. Nothing is copied ahead: only what was looked at, and only up to `mostBytes`, the
+/// longest unused let go first. It lives in Caches, so iOS can take it back when it needs the room, and it's
+/// one account's on one host, removed on signing out.
+public actor MailCache {
+    public let root: URL
+    public let mostBytes: Int64
+    /// What's kept, in bytes, once it's been counted.
+    private var total: Int64?
+    /// Emptied for good, as on signing out: nothing more is kept.
+    private var closed = false
+
+    public init(root: URL, mostBytes: Int64 = 200_000_000) {
+        self.root = root
+        self.mostBytes = mostBytes
+    }
+
+    /// A value as it was kept, and when.
+    public struct Kept<Value: Sendable>: Sendable {
+        public let value: Value
+        public let saved: Date
+    }
+
+    private struct Envelope<Value: Codable>: Codable {
+        let saved: Date
+        let value: Value
+    }
+
+    /// Keeps a value under a name such as `mailboxes` or `conversations/12`, in place of what was kept before.
+    public func keep<Value: Codable & Sendable>(_ value: Value, as name: String, at saved: Date = .now) {
+        guard let data = try? JSONEncoder().encode(Envelope(saved: saved, value: value)) else { return }
+        write(data, to: file(for: name))
+    }
+
+    /// What was kept under a name, if anything was and it can still be read. Reading it counts as using it.
+    public func kept<Value: Codable & Sendable>(_ type: Value.Type, named name: String) -> Kept<Value>? {
+        let file = file(for: name)
+        guard let data = try? Data(contentsOf: file),
+              let envelope = try? JSONDecoder().decode(Envelope<Value>.self, from: data)
+        else { return nil }
+        used(file)
+        return Kept(value: envelope.value, saved: envelope.saved)
+    }
+
+    /// Lets go of what was kept under a name: a conversation deleted for good, say.
+    public func forget(_ name: String) {
+        let file = file(for: name)
+        guard let size = Self.size(of: file) else { return }
+        try? FileManager.default.removeItem(at: file)
+        total = total.map { $0 - size }
+    }
+
+    /// Everything kept, as on signing out; and nothing kept after it.
+    public func removeAll() {
+        closed = true
+        try? FileManager.default.removeItem(at: root)
+        total = nil
+    }
+
+    /// Where a name is kept: each part of it made into a file name that's only ever a name.
+    func file(for name: String) -> URL {
+        name.split(separator: "/", omittingEmptySubsequences: false).reduce(root) { folder, part in
+            folder.appendingPathComponent(Self.fileName(String(part)))
+        }
+    }
+
+    /// Letters, digits, `-`, `_` and `.` as they are; anything else (`:`, `/`, spaces, `+`) as `%` and its
+    /// hex, so different names never end up as the same file. A name of dots alone is never `.` or `..`.
+    static func fileName(_ part: String) -> String {
+        var name = ""
+        for byte in part.utf8 {
+            let character = Character(UnicodeScalar(byte))
+            if character.isASCII && (character.isLetter || character.isNumber || "-_.".contains(character)) {
+                name.append(character)
+            } else {
+                name += String(format: "%%%02X", byte)
+            }
+        }
+        if name.isEmpty || name.allSatisfy({ $0 == "." }) { name = "%" + name }
+        return name
+    }
+
+    private func write(_ data: Data, to file: URL) {
+        guard !closed else { return }
+        let manager = FileManager.default
+        // Counted before it's written, or the first write would count itself twice.
+        let had = counted()
+        let before = Self.size(of: file) ?? 0
+        do {
+            try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+            #if os(iOS)
+            // Unreadable while the phone is locked, as downloaded files are, but there to show when it's unlocked.
+            try? manager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                       ofItemAtPath: file.path)
+            #endif
+        } catch {
+            return
+        }
+        let now = had - before + Int64(data.count)
+        total = now
+        if now > mostBytes { trim() }
+    }
+
+    /// Marks a file as just used, so it's among the last let go.
+    private func used(_ file: URL) {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+    }
+
+    private func counted() -> Int64 {
+        if let total { return total }
+        let counted = files().reduce(0) { $0 + $1.size }
+        total = counted
+        return counted
+    }
+
+    /// Lets the longest unused go until what's kept is well under the most.
+    private func trim() {
+        let goal = mostBytes * 8 / 10
+        var now = counted()
+        for file in files().sorted(by: { $0.used < $1.used }) where now > goal {
+            guard (try? FileManager.default.removeItem(at: file.url)) != nil else { continue }
+            now -= file.size
+        }
+        total = now
+    }
+
+    private func files() -> [(url: URL, size: Int64, used: Date)] {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys) else { return [] }
+        var found: [(URL, Int64, Date)] = []
+        for case let url as URL in walk {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+            found.append((url, Int64(values.fileSize ?? 0), values.contentModificationDate ?? .distantPast))
+        }
+        return found
+    }
+
+    private static func size(of file: URL) -> Int64? {
+        (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value
+    }
+}
+
+/// A part of a message's page as the host sent it: its page, a picture in it, or one it asks for from the
+/// internet. Kept with its headers, so it's shown as it was, with its policy.
+public struct MailKeptPart: Codable, Sendable, Equatable {
+    public let headers: [String: String]
+    public let body: Data
+
+    public init(headers: [String: String], body: Data) {
+        self.headers = headers
+        self.body = body
+    }
+}

@@ -8,7 +8,7 @@ import FoundationNetworking
 
 /// A mailbox to list: every account's inbox together, or one account's folder or Gmail label. Its id is
 /// given back as it came, to ask for its conversations.
-public struct MailMailbox: Decodable, Sendable, Hashable, Identifiable {
+public struct MailMailbox: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
     /// What it's for: inbox, starred, sent, drafts, junk, trash, all or archive; nil for a folder or label.
@@ -35,7 +35,7 @@ public struct MailMailbox: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// One account's own mailboxes.
-public struct MailAccountMailboxes: Decodable, Sendable, Hashable, Identifiable {
+public struct MailAccountMailboxes: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let address: String?
     /// False for a copy kept after its account was disconnected: it can be read, and its Trash emptied.
@@ -45,7 +45,7 @@ public struct MailAccountMailboxes: Decodable, Sendable, Hashable, Identifiable 
 }
 
 /// `GET /api/mail/mailboxes`.
-public struct MailMailboxes: Decodable, Sendable, Equatable {
+public struct MailMailboxes: Codable, Sendable, Equatable {
     /// Where to ask what's changed from.
     public let cursor: Int64
     public let together: [MailMailbox]
@@ -53,7 +53,7 @@ public struct MailMailboxes: Decodable, Sendable, Equatable {
 }
 
 /// A conversation as a list shows it.
-public struct MailConversationSummary: Decodable, Sendable, Hashable, Identifiable {
+public struct MailConversationSummary: Codable, Sendable, Hashable, Identifiable {
     public let id: Int64
     public let account: String
     public let subject: String?
@@ -85,7 +85,7 @@ public struct MailConversationSummary: Decodable, Sendable, Hashable, Identifiab
 }
 
 /// A page of a mailbox's conversations, newest first.
-public struct MailConversationPage: Decodable, Sendable {
+public struct MailConversationPage: Codable, Sendable {
     public let cursor: Int64
     public let conversations: [MailConversationSummary]
     /// What to give as `before` for the page after this one, or nil at the end.
@@ -93,7 +93,7 @@ public struct MailConversationPage: Decodable, Sendable {
 }
 
 /// Somebody a message is from or to.
-public struct MailPerson: Decodable, Sendable, Hashable {
+public struct MailPerson: Codable, Sendable, Hashable {
     public let name: String?
     public let address: String
 
@@ -107,7 +107,7 @@ public struct MailPerson: Decodable, Sendable, Hashable {
 }
 
 /// Something attached to a message, by its number among all the message's parts.
-public struct MailAttachment: Decodable, Sendable, Hashable, Identifiable {
+public struct MailAttachment: Codable, Sendable, Hashable, Identifiable {
     public let part: Int
     public let name: String?
     public let type: String
@@ -117,7 +117,7 @@ public struct MailAttachment: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// One message of a conversation, as it's read.
-public struct MailMessage: Decodable, Sendable, Hashable, Identifiable {
+public struct MailMessage: Codable, Sendable, Hashable, Identifiable {
     public let id: Int64
     public let account: String
     public let messageId: String?
@@ -195,7 +195,7 @@ extension MailMessage {
 }
 
 /// `GET /api/mail/conversations/{id}`: its messages, oldest first.
-public struct MailConversation: Decodable, Sendable, Hashable, Identifiable {
+public struct MailConversation: Codable, Sendable, Hashable, Identifiable {
     public let id: Int64
     public let account: String
     public let subject: String?
@@ -221,7 +221,7 @@ public struct MailChanges: Decodable, Sendable, Equatable {
 }
 
 /// One of the person's mail accounts, and how far its copy has got.
-public struct MailAccount: Decodable, Sendable, Hashable, Identifiable {
+public struct MailAccount: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let address: String
     public let providerName: String
@@ -229,7 +229,7 @@ public struct MailAccount: Decodable, Sendable, Hashable, Identifiable {
     /// Other addresses it sends as (docs/mail.md, Sending as an alias).
     public let aliases: [Alias]
 
-    public struct Copy: Decodable, Sendable, Hashable {
+    public struct Copy: Codable, Sendable, Hashable {
         /// starting, reading, downloading, current, paused, failed or stopped.
         public let state: String
         public let messages: Int64
@@ -237,7 +237,7 @@ public struct MailAccount: Decodable, Sendable, Hashable, Identifiable {
         public let problem: String?
     }
 
-    public struct Alias: Decodable, Sendable, Hashable {
+    public struct Alias: Codable, Sendable, Hashable {
         public let address: String
         /// unchecked, checking, works, refused or rewritten: only one that works is sent from.
         public let state: String

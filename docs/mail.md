@@ -872,7 +872,7 @@ third-party packages ([`ios.md`](ios.md)):
   They come later, through a small relay at uncloud.life like the Dropbox one, sending nothing but
   *new mail* to the phone.
 
-What's built is reading, acting and writing. The **Mail** tab is beside **Files** when mail is on for the
+What's built is reading, acting, writing, and mail kept on the phone. The **Mail** tab is beside **Files** when mail is on for the
 person under **People**; the app asks again each time it comes to the front, so turning it off
 there takes the tab away. It has:
 
@@ -902,8 +902,16 @@ there takes the tab away. It has:
   there are. A reply whose message the copy renumbered while it was open (an index rebuilt) is found
   again by its Message-ID, or asks to go as a message of its own; a forward says to start again.
 
-Next are lists kept on the phone, then notifications. Attaching files from the phone comes later.
-The code is in [`ios.md`](ios.md#the-code).
+- **Kept on the phone:** the mailboxes, each mailbox's list as it was last shown (up to 200
+  conversations), the conversations opened, and the pages of the messages read, with the pictures
+  in them. They show at once when the tab opens, then the host is asked. When it can't be reached
+  they can still be read: a line along the bottom says so, and nothing can be changed, written or
+  sent until it answers again, which the app notices by itself. Nothing is copied ahead, only what
+  was looked at, and at most 200 MB, the longest unused let go first. It's kept in Caches, one
+  account's apart from another's, and deleted on signing out.
+
+Next are notifications. Attaching files from the phone, and changes made without a connection
+waiting to be sent, come later. The code is in [`ios.md`](ios.md#the-code).
 
 ## Licences
 
@@ -959,8 +967,8 @@ notices.
    aliases is next.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).
-6. **The iPhone app:** the same, then notifications through the relay. Reading, acting and writing
-   are built; lists kept on the phone are next.
+6. **The iPhone app:** the same, then notifications through the relay. Reading, acting, writing and
+   mail kept on the phone are built; notifications are next.
 7. **Proton**, through Bridge on the host.
 8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,
    searching attachments.

@@ -92,6 +92,8 @@ struct ConversationView: View {
     }
 
     private func load() async {
+        // As this phone kept it, at once, while the host is asked.
+        if seen.isEmpty, let kept = await mail.restore(route.id) { arrived(kept) }
         do {
             // As it was read, before opening it marked it read: what was unread starts open.
             arrived(try await mail.open(route.id))
@@ -313,7 +315,7 @@ struct MessageView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Shows the pictures this message asks for from the internet, fetched by Uncloud.")
             }
-            MessagePage(client: client, message: message.id, pictures: showsPictures, height: $height)
+            MessagePage(client: client, cache: mail.cache, message: message.id, pictures: showsPictures, height: $height)
                 .frame(height: max(height, 40))
                 .clipShape(.rect(cornerRadius: 8))
                 .padding(.horizontal, 8)

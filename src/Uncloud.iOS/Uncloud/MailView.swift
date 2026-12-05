@@ -39,6 +39,14 @@ struct MailView: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
+                if mail.unreachable {
+                    Label("Can’t reach Uncloud just now. What this iPhone kept can still be read.", systemImage: "icloud.slash")
+                        .font(.subheadline)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 16))
+                        .padding(.horizontal)
+                }
                 if let notice = mail.notice {
                     Notice(words: notice) { mail.notice = nil }
                 }
@@ -113,7 +121,7 @@ struct MailboxesView: View {
         .navigationTitle("Mailboxes")
         .refreshable { await mail.loadMailboxes() }
         .task {
-            if mail.mailboxes == nil { await mail.loadMailboxes() }
+            if mail.needsMailboxes { await mail.loadMailboxes() }
             // For who a reply goes to and from, ready before anything's written.
             if mail.accounts == nil { await mail.loadAccounts() }
         }
@@ -316,6 +324,7 @@ struct WriteButton: View {
         } label: {
             Label("New Message", systemImage: "square.and.pencil")
         }
+        .disabled(mail.unreachable)
     }
 }
 
