@@ -268,6 +268,33 @@ public sealed class MailAliasesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_alias_the_provider_starts_refusing_is_marked_refused_as_its_sent()
+    {
+        _server.SendsAs = [Alias];
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var store = Working(app, root, id);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "One" })).Status);
+
+        // Taken away at the provider, which refuses rather than rewrites: said, and the alias is refused from then on.
+        _server.SendsAs = [];
+        var refused = await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "Two" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.Status);
+        Assert.Contains("Not authorised to send from this header address", refused.Detail);
+        var alias = store.Alias(id, Alias)!;
+        Assert.Equal(MailAliasStates.Refused, alias.State);
+        Assert.Contains("Not authorised to send from this header address", alias.Detail);
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "Three" })).Status);
+
+        // Refused for somebody it's to, the alias isn't to blame.
+        store.SetAlias(id, Alias, MailAliasStates.Works, null, DateTimeOffset.UtcNow);
+        _server.SendsAs = [Alias];
+        _server.RefuseRecipient = "nobody@elsewhere.test";
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "nobody@elsewhere.test" }, text = "Four" })).Status);
+        Assert.Equal(MailAliasStates.Works, store.Alias(id, Alias)!.State);
+    }
+
+    [Fact]
     public async Task An_alias_Gmail_stops_sending_as_is_noticed_from_its_own_copy_of_what_was_sent()
     {
         _server.Gmail = true;

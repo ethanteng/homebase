@@ -602,6 +602,9 @@ How sending as one goes, as built:
   message was sent to: To before Cc before `Delivered-To` (now given with each message, as
   `deliveredTo`), the first in each. A reply all leaves the person's own addresses out, their aliases
   included. A forward starts from the account's own address.
+- **A refusal while sending as an alias** (the server refusing who it's from, or the message, rather
+  than somebody it's to) marks that alias *refused*, with the server's words, if it was said to work,
+  so From stops offering it until it's checked again.
 - **An alias that stops working is noticed.** A message sent as an alias is named in the index
   (`sent_as`), and once the copy has the provider's own copy of it, its From is read: another address
   marks the alias *sent as your own address instead*, with the words to put it right, unless it's been

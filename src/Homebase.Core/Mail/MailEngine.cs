@@ -332,7 +332,18 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                 throw new LibraryException($"That message is {Storage.Describe(size)}, more than the {Storage.Describe(options.LargestSend)} " +
                                            "most mail services take.", "too_large");
 
-            await SendAsync(account, password, message, cancellationToken);
+            try
+            {
+                await SendAsync(account, password, message, cancellationToken);
+            }
+            catch (LibraryException error) when (error.Code == "mail_refused"
+                                                 && !sender.Address.Equals(account.Address, StringComparison.OrdinalIgnoreCase))
+            {
+                // A provider that won't send as an alias any more says so as it's sent: the alias is marked refused, in the
+                // server's words, so From stops offering it until it's checked again. Only one still said to work.
+                accounts.SetAlias(account.Id, sender.Address, MailAliasStates.Refused, error.Message, now, was: MailAliasStates.Works);
+                throw;
+            }
 
             // Sent. What's left is filing it, which can wait for the account's copy; and the files attached, which can go.
             // Neither is a reason to say it wasn't sent: asked again, it would be sent twice.
