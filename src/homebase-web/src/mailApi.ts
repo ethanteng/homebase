@@ -324,6 +324,28 @@ export async function uploadAttachment(file: File, signal?: AbortSignal): Promis
  * Addresses as somebody types them, a comma or a semicolon between: but not one inside a quoted
  * name ("Doe, Jane" <jane@example.test>) or inside the angle brackets around an address.
  */
+/**
+ * Where the addresses in what's typed are separated: each comma or semicolon outside a quoted name
+ * and outside angle brackets, as `addresses` reads them.
+ */
+export function separators(typed: string) {
+  const found: number[] = [];
+  let quoted = false;
+  let bracketed = false;
+  for (let at = 0; at < typed.length; at++) {
+    const character = typed[at];
+    if (quoted && character === "\\" && at + 1 < typed.length) {
+      at++;
+      continue;
+    }
+    if (character === '"' && !bracketed) quoted = !quoted;
+    else if (character === "<" && !quoted) bracketed = true;
+    else if (character === ">" && !quoted) bracketed = false;
+    else if ((character === "," || character === ";") && !quoted && !bracketed) found.push(at);
+  }
+  return found;
+}
+
 export function addresses(typed: string) {
   const found: string[] = [];
   let current = "";

@@ -1,20 +1,37 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { api, SignedOutError } from "./api";
-import { addresses, written } from "./mailApi";
+import { addresses, separators, written } from "./mailApi";
 import type { MailPerson } from "./mailApi";
 
 /** How long typing has to pause before people are asked for. */
 const ASK_AFTER = 150;
 
-/** Where the address being typed starts and ends: between the separators either side of the caret. */
+/**
+ * Where the address being typed starts and ends: between the separators either side of the caret,
+ * found as the addresses are read, so a comma in a quoted name ("Doe, Jane") is part of the name.
+ */
 function typing(value: string, caret: number) {
-  const before = value.slice(0, caret);
-  const start = Math.max(before.lastIndexOf(","), before.lastIndexOf(";")) + 1;
-  const rest = value.slice(caret);
-  const after = rest.search(/[,;]/);
-  const end = after < 0 ? value.length : caret + after;
+  const at = separators(value);
+  const start = (at.filter((index) => index < caret).pop() ?? -1) + 1;
+  const end = at.find((index) => index >= caret) ?? value.length;
   return { start, end, text: value.slice(start, end).trim() };
+}
+
+/** Lower case, without accents, in words: as the host compares them. */
+function words(text: string) {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length > 0);
+}
+
+/** Whether every word typed starts a word of the person's name or address. */
+function matches(person: MailPerson, typed: string) {
+  const theirs = words(`${person.name ?? ""} ${person.address}`);
+  return words(typed).every((word) => theirs.some((each) => each.startsWith(word)));
 }
 
 /**
@@ -62,7 +79,11 @@ export default function MailAddressField({
     setAsked("");
   }
 
-  /** Asks who matches what's being typed where the caret is, a moment after typing pauses. */
+  /**
+   * Asks who matches what's being typed where the caret is, a moment after typing pauses. Meanwhile
+   * only those offered already who still match stay offered, so Enter or Tab can't take somebody
+   * for an address that's been typed over: going on typing narrows the list, and anything else empties it.
+   */
   function ask(next: string, caret: number) {
     window.clearTimeout(asking.current.timer);
     asking.current.controller?.abort();
@@ -70,6 +91,12 @@ export default function MailAddressField({
     if (!text) {
       close();
       return;
+    }
+    if (text !== asked) {
+      const still = asked && text.toLowerCase().startsWith(asked.toLowerCase()) ? people.filter((person) => matches(person, text)) : [];
+      setPeople(still);
+      setActive(0);
+      setAsked(still.length > 0 ? text : "");
     }
     asking.current.timer = window.setTimeout(() => {
       const controller = new AbortController();

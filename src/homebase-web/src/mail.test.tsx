@@ -1410,13 +1410,14 @@ describe("Writing", () => {
             { name: "Ada Lovelace", address: "ada@lovelace.test" },
             { name: null, address: "adam@smith.test" },
             { name: "Bo", address: "bo@example.test" },
+            { name: "Doe, Jane", address: "jane@example.test" },
           ];
           // As the host matches: what's typed starts a word of the name or address.
           const starts = (person: { name: string | null; address: string }) =>
             `${person.name ?? ""} ${person.address}`
               .toLowerCase()
               .split(/[^a-z0-9]+/)
-              .some((word) => word.startsWith(typed.toLowerCase().split(/[^a-z0-9]+/)[0]));
+              .some((word) => word.startsWith(typed.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] ?? ""));
           return Promise.resolve(json(everybody.filter(starts)));
         }
         return base(input, init);
@@ -1457,6 +1458,34 @@ describe("Writing", () => {
       expect(within(next).getAllByRole("option").map((option) => option.textContent)).toEqual(["Ada Lovelaceada@lovelace.test"]);
       fireEvent.mouseDown(within(next).getByRole("option"));
       expect(to).toHaveValue("adam@smith.test, Ada Lovelace <ada@lovelace.test>, ");
+    });
+
+    it("offers nobody for an address typed over, while it's asked about afresh", async () => {
+      const sheet = await write();
+      const to = within(sheet).getByRole("combobox", { name: "To" });
+      fireEvent.change(to, { target: { value: "ad", selectionStart: 2 } });
+      const people = await within(sheet).findByRole("listbox");
+      expect(within(people).getAllByRole("option")).toHaveLength(2);
+
+      // Typed on: at once, only those who still match, before the host is asked again.
+      fireEvent.change(to, { target: { value: "adam", selectionStart: 4 } });
+      expect(within(people).getAllByRole("option").map((option) => option.textContent)).toEqual(["adam@smith.test"]);
+
+      // Typed over with something else: nobody, so Tab can't put Adam in place of it.
+      fireEvent.change(to, { target: { value: "bo", selectionStart: 2 } });
+      expect(within(sheet).queryByRole("listbox")).not.toBeInTheDocument();
+      fireEvent.keyDown(to, { key: "Tab" });
+      expect(to).toHaveValue("bo");
+    });
+
+    it("takes a person whose name has a comma in it whole", async () => {
+      const sheet = await write();
+      const to = within(sheet).getByRole("combobox", { name: "To" });
+      fireEvent.change(to, { target: { value: 'bo@example.test, "Doe, Ja', selectionStart: 25 } });
+      const people = await within(sheet).findByRole("listbox");
+      expect(asked).toContain('"Doe, Ja');
+      fireEvent.mouseDown(within(people).getByRole("option", { name: /Doe, Jane/ }));
+      expect(to).toHaveValue('bo@example.test, "Doe, Jane" <jane@example.test>, ');
     });
 
     it("puts the people away with Escape, and keeps the sheet open", async () => {
