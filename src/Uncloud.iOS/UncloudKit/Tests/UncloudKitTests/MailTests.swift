@@ -55,6 +55,19 @@ struct MailTests {
             == "\(host.address)/api/mail/conversations?mailbox=a1%3Alabel%3AC%2B%2B%20club&before=1764752400000%3A7")
     }
 
+    @Test func asksAboutManyConversationsAHundredAtATimeAndPutsTheAnswersTogether() async throws {
+        let host = StubHost { _ in .json(Self.page) }
+        let ids = (1...250).map(Int64.init)
+        let page = try await host.client(token: "t").conversations(ids, in: "inbox")
+        #expect(page.conversations.count == 3)
+        #expect(page.next == nil)
+        let asked = host.requests.compactMap { request in
+            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "ids" }?.value
+        }
+        #expect(asked.map { $0.split(separator: ",").count } == [100, 100, 50])
+        #expect(asked.last?.hasPrefix("201,") == true)
+    }
+
     @Test func searchesEverywhereOrWithinOneMailboxAndCatchesUpOnSomeConversations() async throws {
         let host = StubHost { _ in .json(Self.page) }
         let client = host.client(token: "t")
