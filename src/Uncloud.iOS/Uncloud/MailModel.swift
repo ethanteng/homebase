@@ -1,0 +1,507 @@
+import Foundation
+import Observation
+import UncloudKit
+
+/// The person's mail, as the Mail tab shows it (docs/mail.md, The iPhone app): the mailboxes, the lists of
+/// conversations looked at, the conversations opened, and what's done to them. Everything comes from the
+/// person's own copy on the host, and stays current by asking the host what's changed.
+@MainActor
+@Observable
+final class MailModel {
+    /// A list of conversations: a mailbox's, or what matches a search, within one mailbox or everywhere.
+    struct ListKey: Hashable {
+        let mailbox: String?
+        let query: String?
+
+        static func mailbox(_ id: String) -> ListKey { ListKey(mailbox: id, query: nil) }
+    }
+
+    struct List {
+        var conversations: [MailConversationSummary] = []
+        /// What to ask for the page after the last one loaded, or nil at the end.
+        var next: String?
+        var loaded = false
+        var loadingMore = false
+        /// Why it couldn't be asked for, the last time it was.
+        var failure: String?
+    }
+
+    /// An attachment on its way down, opened in Quick Look as soon as it arrives.
+    struct Opening: Equatable {
+        let message: Int64
+        let attachment: MailAttachment
+        var received: Int64 = 0
+        var expected: Int64?
+    }
+
+    private(set) var mailboxes: MailMailboxes?
+    private(set) var mailboxesFailure: String?
+    private(set) var accounts: [MailAccount]?
+    private(set) var lists: [ListKey: List] = [:]
+    private(set) var conversations: [Int64: MailConversation] = [:]
+    /// When the host was last heard from about what's changed, for "Updated just now".
+    private(set) var updatedAt: Date?
+    private(set) var opening: Opening?
+    /// The downloaded attachment Quick Look is showing.
+    var preview: URL?
+    /// Why the last thing done to a conversation, or the last attachment opened, didn't work.
+    var failure: String?
+
+    var showingFailure: Bool {
+        get { failure != nil }
+        set { if !newValue { failure = nil } }
+    }
+
+    @ObservationIgnored let client: UncloudClient
+    @ObservationIgnored private let attachments: URL
+    @ObservationIgnored private let signedOut: (String) -> Void
+    @ObservationIgnored private let transfers = Transfers()
+    @ObservationIgnored private var cursor: Int64?
+    @ObservationIgnored private var openTask: Task<Void, Never>?
+
+    /// - Parameters:
+    ///   - attachments: where attachments opened are kept until the person signs out.
+    ///   - signedOut: told when the host has ended the session, with what it said.
+    init(client: UncloudClient, attachments: URL, signedOut: @escaping (String) -> Void) {
+        self.client = client
+        self.attachments = attachments
+        self.signedOut = signedOut
+    }
+
+    // MARK: Mailboxes
+
+    func loadMailboxes() async {
+        do {
+            let boxes = try await ask { try await $0.mailboxes() }
+            mailboxes = boxes
+            mailboxesFailure = nil
+            if cursor == nil { cursor = boxes.cursor }
+            updatedAt = .now
+        } catch {
+            mailboxesFailure = Self.words(error)
+        }
+    }
+
+    func loadAccounts() async {
+        accounts = try? await ask { try await $0.mailAccounts() }
+    }
+
+    /// The account a mailbox or conversation belongs to, as the mailboxes have it.
+    func account(_ id: String) -> MailAccountMailboxes? {
+        mailboxes?.accounts.first { $0.id == id }
+    }
+
+    /// What a mailbox is for, by its id: inbox, trash and the rest, or nil for a folder or label.
+    func role(of mailbox: String?) -> String? {
+        guard let mailbox, let boxes = mailboxes else { return nil }
+        return (boxes.together + boxes.accounts.flatMap(\.mailboxes)).first { $0.id == mailbox }?.role
+    }
+
+    // MARK: Lists
+
+    func list(_ key: ListKey) -> List { lists[key] ?? List() }
+
+    /// The first page, asked for again.
+    func load(_ key: ListKey) async {
+        do {
+            let page = try await page(key, before: nil)
+            var list = lists[key] ?? List()
+            list.conversations = page.conversations
+            list.next = page.next
+            list.loaded = true
+            list.failure = nil
+            lists[key] = list
+            if cursor == nil { cursor = page.cursor }
+        } catch {
+            lists[key, default: List()].failure = Self.words(error)
+            lists[key, default: List()].loaded = true
+        }
+    }
+
+    /// The page after the last one loaded, as the end of the list comes near.
+    func loadMore(_ key: ListKey) async {
+        guard var list = lists[key], let next = list.next, !list.loadingMore else { return }
+        list.loadingMore = true
+        lists[key] = list
+        do {
+            let page = try await page(key, before: next)
+            let have = Set(list.conversations.map(\.id))
+            list.conversations += page.conversations.filter { !have.contains($0.id) }
+            list.next = page.next
+            list.failure = nil
+        } catch {
+            list.failure = Self.words(error)
+        }
+        list.loadingMore = false
+        lists[key] = list
+    }
+
+    /// Forgets a search once it's put away, so the lists kept are those being looked at.
+    func forget(_ key: ListKey) {
+        if key.query != nil { lists[key] = nil }
+    }
+
+    private func page(_ key: ListKey, before: String?) async throws -> MailConversationPage {
+        try await ask { client in
+            if let query = key.query {
+                return try await client.search(query, in: key.mailbox, before: before)
+            }
+            return try await client.conversations(in: key.mailbox ?? "inbox", before: before)
+        }
+    }
+
+    // MARK: A conversation
+
+    func conversation(_ id: Int64) -> MailConversation? { conversations[id] }
+
+    /// Reads a conversation, and marks it read, as opening one does on the web.
+    func open(_ id: Int64) async throws {
+        let conversation = try await ask { try await $0.conversation(id) }
+        conversations[id] = conversation
+        if conversation.messages.contains(where: \.unread) {
+            setRead(id, true)
+            do {
+                _ = try await ask { try await $0.act(.read, conversations: [id]) }
+            } catch {
+                setRead(id, false)
+            }
+        }
+    }
+
+    /// Lets go of a conversation once nothing shows it.
+    func close(_ id: Int64) {
+        conversations[id] = nil
+    }
+
+    // MARK: Acting
+
+    /// What can be done to a conversation from where it's looked at, by the same rules as the web's toolbar.
+    struct Choices {
+        var archive = false
+        var junk = false
+        var notJunk = false
+        var putBack = false
+        var deleteForever = false
+        var delete = false
+        var star = false
+        var unstar = false
+        var readOrUnread = false
+        /// Folders to move it to, by their names at the provider.
+        var folders: [String] = []
+        /// Gmail labels it hasn't, to add.
+        var labels: [String] = []
+        /// Gmail labels it has, to take off.
+        var labelled: [String] = []
+        /// Its account was disconnected and its copy kept: it can be read, and its Trash emptied.
+        var readOnly = false
+    }
+
+    /// What can be done to a conversation from a list, before it's opened: what the list says of it.
+    func choices(for summary: MailConversationSummary, in mailbox: String?) -> Choices {
+        let role = role(of: mailbox)
+        let account = account(summary.account)
+        var choices = Choices()
+        guard account?.connected ?? true else {
+            choices.readOnly = true
+            choices.deleteForever = role == "trash"
+            return choices
+        }
+        if role == "trash" {
+            choices.putBack = true
+            choices.deleteForever = true
+            return choices
+        }
+        choices.archive = role == "inbox" || summary.labels.contains(#"\Inbox"#)
+        choices.delete = true
+        choices.junk = role != "junk"
+        choices.notJunk = role == "junk"
+        choices.star = !summary.flagged
+        choices.unstar = summary.flagged
+        choices.readOrUnread = true
+        choices.folders = folders(for: account, besides: mailbox)
+        return choices
+    }
+
+    /// What can be done to an open conversation: from its messages, which say exactly where each is.
+    func choices(for conversation: MailConversation, in mailbox: String?) -> Choices {
+        let role = role(of: mailbox)
+        let account = account(conversation.account)
+        let messages = conversation.messages
+        // Open from Trash, what's done is to what's in it; elsewhere, Trash is all there is only when all of it is.
+        let inTrash = role == "trash"
+            ? messages.contains { $0.deletedAt != nil }
+            : !messages.isEmpty && messages.allSatisfy { $0.deletedAt != nil }
+        var choices = Choices()
+        guard account?.connected ?? true else {
+            choices.readOnly = true
+            choices.deleteForever = inTrash
+            return choices
+        }
+        if inTrash {
+            choices.putBack = true
+            choices.deleteForever = true
+            return choices
+        }
+        let outside = messages.filter { $0.deletedAt == nil }
+        let starred = outside.contains(where: \.flagged)
+        let labels = Set(outside.flatMap(\.labels)).filter { !$0.hasPrefix(#"\"#) }.sorted()
+        choices.archive = outside.contains(where: \.inInbox)
+        choices.delete = true
+        choices.junk = role != "junk"
+        choices.notJunk = role == "junk"
+        choices.star = !starred
+        choices.unstar = starred
+        choices.readOrUnread = true
+        if account?.gmail == true {
+            choices.labels = (account?.mailboxes.compactMap(\.label) ?? []).filter { !labels.contains($0) }
+            choices.labelled = labels
+        } else {
+            choices.folders = folders(for: account, besides: mailbox)
+        }
+        return choices
+    }
+
+    private func folders(for account: MailAccountMailboxes?, besides mailbox: String?) -> [String] {
+        guard let account, !account.gmail else { return [] }
+        return account.mailboxes.filter { $0.id != mailbox }.compactMap(\.folder)
+    }
+
+    /// Does something to a conversation: shown at once, here and in every list, then asked of the host,
+    /// which does it in the copy at once and at the provider at its next look. Refused, the lists are put
+    /// back as they were and the host's words are shown.
+    func act(_ action: MailAction, on id: Int64, folder: String? = nil, label: String? = nil) async {
+        let before = (lists, conversations)
+        apply(action, to: id, label: label)
+        do {
+            _ = try await ask { try await $0.act(action, conversations: [id], folder: folder, label: label) }
+        } catch is CancellationError {
+        } catch {
+            (lists, conversations) = before
+            failure = Self.words(error)
+        }
+    }
+
+    /// What an action does, as far as the lists can tell before the host says.
+    private func apply(_ action: MailAction, to id: Int64, label: String?) {
+        switch action {
+        case .read, .unread:
+            setRead(id, action == .read)
+        case .flag, .unflag:
+            change(id) { summary in summary.with(flagged: action == .flag) }
+            if let conversation = conversations[id] {
+                conversations[id] = conversation.with { $0.with(flagged: action == .flag) }
+            }
+        case .label, .unlabel:
+            break
+        case .archive, .delete, .restore, .forget, .spam, .notspam, .move:
+            // Gone from where it's looked at; where it turns up, the changes from the host say.
+            for (key, list) in lists where list.conversations.contains(where: { $0.id == id }) {
+                guard leaves(action, key) else { continue }
+                lists[key]?.conversations.removeAll { $0.id == id }
+            }
+        }
+    }
+
+    /// Whether an action takes a conversation out of a list: archiving out of the inbox, deleting out of
+    /// anything but Trash, and so on. What a search found stays, until the host says otherwise.
+    private func leaves(_ action: MailAction, _ key: ListKey) -> Bool {
+        guard key.query == nil else { return action == .forget }
+        let role = role(of: key.mailbox)
+        switch action {
+        case .archive: return role == "inbox"
+        case .delete: return role != "trash"
+        case .spam: return role != "junk"
+        case .restore, .forget: return role == "trash"
+        case .notspam: return role == "junk"
+        // Out of the folder it was in; Starred and All Mail still hold it.
+        case .move: return role != "starred" && role != "all"
+        default: return false
+        }
+    }
+
+    private func setRead(_ id: Int64, _ read: Bool) {
+        change(id) { $0.with(unread: !read) }
+        if let conversation = conversations[id] {
+            conversations[id] = conversation.with { $0.with(unread: !read) }
+        }
+    }
+
+    private func change(_ id: Int64, _ update: (MailConversationSummary) -> MailConversationSummary) {
+        for (key, list) in lists {
+            guard let index = list.conversations.firstIndex(where: { $0.id == id }) else { continue }
+            lists[key]?.conversations[index] = update(list.conversations[index])
+        }
+    }
+
+    // MARK: Attachments
+
+    /// Opens an attachment in Quick Look, downloading it first unless it's here already.
+    func open(_ attachment: MailAttachment, of message: Int64) {
+        openTask?.cancel()
+        failure = nil
+        let folder = attachments.appending(path: "\(message)-\(attachment.part)", directoryHint: .isDirectory)
+        let file = folder.appending(path: Self.fileName(attachment))
+        if FileManager.default.fileExists(atPath: file.path) {
+            preview = file
+            return
+        }
+        opening = Opening(message: message, attachment: attachment, expected: attachment.size)
+        let client = self.client
+        let transfers = self.transfers
+        openTask = Task {
+            do {
+                let downloaded = try await transfers.download(
+                    client.attachmentRequest(message: message, part: attachment.part), expectedBytes: attachment.size
+                ) { received, expected in
+                    Task { @MainActor in self.progress(message, attachment, received: received, expected: expected) }
+                }
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? FileManager.default.removeItem(at: file)
+                try FileManager.default.moveItem(at: downloaded, to: file)
+                guard !Task.isCancelled, opening?.attachment == attachment, opening?.message == message else { return }
+                opening = nil
+                preview = file
+            } catch is CancellationError {
+            } catch UncloudError.signedOut(let message) {
+                signedOut(message)
+            } catch {
+                guard opening?.attachment == attachment else { return }
+                opening = nil
+                failure = Self.words(error)
+            }
+        }
+    }
+
+    func cancelOpening() {
+        openTask?.cancel()
+        openTask = nil
+        opening = nil
+    }
+
+    private func progress(_ message: Int64, _ attachment: MailAttachment, received: Int64, expected: Int64?) {
+        guard opening?.message == message, opening?.attachment == attachment else { return }
+        opening?.received = received
+        if let expected { opening?.expected = expected }
+    }
+
+    /// A name to keep it under that's only ever a name: never a path, never hidden.
+    private static func fileName(_ attachment: MailAttachment) -> String {
+        let name = (attachment.name ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        return name.isEmpty ? "Attachment" : name
+    }
+
+    // MARK: Staying current
+
+    /// Asks the host what's changed, again each time it answers, for as long as the task runs: while the
+    /// Mail tab is on screen and the app is in front. What changed is read again where it's shown.
+    func stayCurrent() async {
+        if mailboxes == nil { await loadMailboxes() }
+        var waitBeforeAsking: Duration = .zero
+        while !Task.isCancelled {
+            if waitBeforeAsking > .zero {
+                try? await Task.sleep(for: waitBeforeAsking)
+                if Task.isCancelled { return }
+            }
+            guard let since = cursor else {
+                await loadMailboxes()
+                waitBeforeAsking = .seconds(5)
+                continue
+            }
+            do {
+                let changes = try await ask { try await $0.mailChanges(since: since) }
+                waitBeforeAsking = .zero
+                updatedAt = .now
+                cursor = changes.cursor
+                if changes.reset || changes.many {
+                    await readEverythingAgain()
+                } else if !changes.conversations.isEmpty {
+                    await readAgain(changes.conversations)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                // The host couldn't be reached just now: try again a little later, without saying so.
+                waitBeforeAsking = .seconds(10)
+            }
+        }
+    }
+
+    private func readEverythingAgain() async {
+        await loadMailboxes()
+        for key in lists.keys { await load(key) }
+        for id in conversations.keys { try? await refresh(id) }
+    }
+
+    /// Conversations that changed: the mailboxes' counts, each list's first page again (which is where new
+    /// mail arrives), those further down asked about by themselves, and any open conversation.
+    private func readAgain(_ ids: [Int64]) async {
+        await loadMailboxes()
+        let changed = Set(ids)
+        for (key, list) in lists {
+            let shownBefore = list.conversations
+            await load(key)
+            guard var now = lists[key] else { continue }
+            let firstPage = Set(now.conversations.map(\.id))
+            // Further down than the first page: kept, but asked about if they changed.
+            let further = shownBefore.filter { !firstPage.contains($0.id) }
+            let askAbout = further.filter { changed.contains($0.id) }.map(\.id)
+            var answered: [Int64: MailConversationSummary] = [:]
+            if !askAbout.isEmpty,
+               let page = try? await ask({ try await $0.conversations(askAbout, in: key.mailbox, matching: key.query) }) {
+                for summary in page.conversations { answered[summary.id] = summary }
+            }
+            for summary in further {
+                if changed.contains(summary.id) {
+                    if let fresh = answered[summary.id] { now.conversations.append(fresh) }
+                } else {
+                    now.conversations.append(summary)
+                }
+            }
+            if !further.isEmpty { now.next = list.next }
+            lists[key] = now
+        }
+        for id in conversations.keys where changed.contains(id) { try? await refresh(id) }
+    }
+
+    private func refresh(_ id: Int64) async throws {
+        do {
+            conversations[id] = try await ask { try await $0.conversation(id) }
+        } catch UncloudError.refused(status: 404, _) {
+            // Gone: deleted forever, or the index was rebuilt. The screen showing it says so.
+            conversations[id] = nil
+        }
+    }
+
+    // MARK: Asking the host
+
+    /// Asks the host something, and ends the session here if the host has ended it.
+    private func ask<Value: Sendable>(_ question: @Sendable (UncloudClient) async throws -> Value) async throws -> Value {
+        do {
+            return try await question(client)
+        } catch UncloudError.signedOut(let message) {
+            signedOut(message)
+            throw CancellationError()
+        }
+    }
+
+    static func words(_ error: any Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? "Uncloud couldn’t do that. Try again."
+    }
+}
+
+extension MailConversationSummary {
+    func with(unread: Bool? = nil, flagged: Bool? = nil) -> MailConversationSummary {
+        MailConversationSummary(id: id, account: account, subject: subject, from: from, snippet: snippet, messages: messages,
+                                unread: unread ?? self.unread, flagged: flagged ?? self.flagged, attachments: attachments,
+                                latest: latest, labels: labels)
+    }
+}
+
+extension MailConversation {
+    /// The same conversation with each message outside Trash changed, as an action changes them.
+    func with(_ change: (MailMessage) -> MailMessage) -> MailConversation {
+        MailConversation(id: id, account: account, subject: subject,
+                         messages: messages.map { $0.deletedAt == nil ? change($0) : $0 })
+    }
+}

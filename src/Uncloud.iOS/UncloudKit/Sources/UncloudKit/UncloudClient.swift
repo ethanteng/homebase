@@ -97,9 +97,15 @@ public struct UncloudClient: Sendable {
     // MARK: Requests
 
     func request(_ method: String, _ path: String, query: KeyValuePairs<String, String> = [:], body: Data? = nil) -> URLRequest {
+        request(method, path, items: query.map { ($0.key, $0.value) }, body: body)
+    }
+
+    /// The same, for a query made up as it goes: what's left out is nil.
+    func request(_ method: String, _ path: String, items: [(String, String?)], body: Data? = nil) -> URLRequest {
         var url = address.url.absoluteString + path
-        if !query.isEmpty {
-            url += "?" + query.map { "\(Self.encode($0.key))=\(Self.encode($0.value))" }.joined(separator: "&")
+        let given = items.compactMap { name, value in value.map { (name, $0) } }
+        if !given.isEmpty {
+            url += "?" + given.map { "\(Self.encode($0.0))=\(Self.encode($0.1))" }.joined(separator: "&")
         }
         var request = URLRequest(url: URL(string: url)!)
         request.httpMethod = method
@@ -134,12 +140,12 @@ public struct UncloudClient: Sendable {
         return (data, http)
     }
 
-    private func get<Value: Decodable>(_ path: String, query: KeyValuePairs<String, String> = [:]) async throws -> Value {
+    func get<Value: Decodable>(_ path: String, query: KeyValuePairs<String, String> = [:]) async throws -> Value {
         let (data, response) = try await send(request("GET", path, query: query))
         return try decode(data, response)
     }
 
-    private func decode<Value: Decodable>(_ data: Data, _ response: HTTPURLResponse) throws -> Value {
+    func decode<Value: Decodable>(_ data: Data, _ response: HTTPURLResponse) throws -> Value {
         guard (200..<300).contains(response.statusCode) else {
             throw UncloudError.from(status: response.statusCode, body: data)
         }

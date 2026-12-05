@@ -400,7 +400,9 @@ A message is somebody else's HTML, written to be shown, and to find out when and
   inline styles and being framed, stays as it is for everything else. Imported pages are cleaned
   into the editor's schema instead (`pages/clean.ts`), which would wreck a newsletter's layout.
 - **The iPhone app** shows it in a `WKWebView` with JavaScript off and a content rule list that
-  blocks every load except the host's own.
+  blocks every load except the host's own. The page comes through a scheme of the app's own,
+  `uncloud-mail:`, which asks the host for it with the session, and for nothing but that message's
+  page, its parts and its pictures; the host's policy comes with it.
 - **Links** say where they go before they're followed. **Attachments** are downloaded through the
   host, and open as files do: Quick Look on the iPhone.
 
@@ -868,6 +870,30 @@ third-party packages ([`ios.md`](ios.md)):
   They come later, through a small relay at uncloud.life like the Dropbox one, sending nothing but
   *new mail* to the phone.
 
+What's built is reading and acting. The **Mail** tab is beside **Files** when mail is on for the
+person under **People**; the app asks again each time it comes to the front, so turning it off
+there takes the tab away. It has:
+
+- **Mailboxes:** every inbox together, with Starred, Sent, Drafts, Junk and Trash, then each
+  account's own folders (and labels, for Gmail), with what's unread. A disconnected account's copy
+  is still there to read. Connecting, disconnecting and aliases stay in the web app for now: the
+  accounts sheet says how far each copy has got and opens the host in Safari.
+- **A mailbox's conversations,** newest first, more loading as the end comes near, and pulling down
+  to ask again. A search goes through all the person's mail, as the web's does.
+- **Swiping:** right to mark read or unread; left to archive (delete where there's no archive), or
+  **More** for star, move, junk and delete. In Trash, **Put Back**, and **Delete Forever** after
+  asking.
+- **A conversation:** earlier messages folded to a line, the newest and anything unread open, each
+  shown as [above](#reading-a-message-safely) and sized to its page, pictures from the internet on
+  request, and attachments downloaded and opened in Quick Look. Opening it marks it read. Along the
+  bottom are the web toolbar's actions, by the same rules (`MailTools.tsx`).
+- **Staying current** through `/changes`, asked while the tab is on screen and the app in front:
+  lists and an open conversation are read again when something in them changed.
+
+Next is writing: replies, forwards and new messages in plain text, From with the aliases, addresses
+offered as they're typed, and drafts. Then lists kept on the phone, then notifications. The code is
+in [`ios.md`](ios.md#the-code).
+
 ## Licences
 
 | | Licence | Used |
@@ -922,7 +948,8 @@ notices.
    aliases is next.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).
-6. **The iPhone app:** the same, then notifications through the relay.
+6. **The iPhone app:** the same, then notifications through the relay. Reading and acting are built;
+   writing is next.
 7. **Proton**, through Bridge on the host.
 8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,
    searching attachments.

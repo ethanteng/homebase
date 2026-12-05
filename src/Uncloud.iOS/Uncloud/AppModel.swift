@@ -33,6 +33,8 @@ final class AppModel {
     var preview: URL?
     /// Why the last file couldn't be opened.
     var openingFailure: String?
+    /// The person's mail, when mail is turned on for them here (docs/mail.md, The iPhone app).
+    private(set) var mail: MailModel?
 
     var showingOpeningFailure: Bool {
         get { openingFailure != nil }
@@ -50,6 +52,7 @@ final class AppModel {
         static let address = "host.address"
         static let username = "host.username"
         static let user = "host.user"
+        static let mail = "host.mail"
     }
 
     init(tokens: any TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard) {
@@ -60,8 +63,12 @@ final class AppModel {
         // Straight to the files when there's a session to use. If it has run out since, the first
         // folder asked for says so, and that brings sign-in back.
         if let address, let user, let token = tokens.token(for: address) {
-            client = UncloudClient(address: address, token: token)
-            phase = .files(Account(address: address, user: user))
+            let client = UncloudClient(address: address, token: token)
+            let account = Account(address: address, user: user)
+            self.client = client
+            phase = .files(account)
+            // Shown at once as it was last time; the host says again when the app comes to the front.
+            if defaults.bool(forKey: Key.mail) { mail = makeMail(for: account, client: client) }
         } else if let address {
             phase = .signIn(address)
         } else {
@@ -100,6 +107,46 @@ final class AppModel {
         listings = [:]
         signInNotice = nil
         phase = .files(Account(address: address, user: user))
+        await refreshSession()
+    }
+
+    /// Asks the host who this session is again: whether it has ended, and whether mail is on for the person,
+    /// which an administrator can change under People at any time.
+    func refreshSession() async {
+        guard case .files(let account) = phase, let client else { return }
+        do {
+            let state = try await client.sessionState()
+            guard self.client?.token == client.token else { return }
+            guard state.user != nil else {
+                sessionEnded("Your session has ended. Sign in again.")
+                return
+            }
+            let mailOn = state.mail ?? false
+            defaults.set(mailOn, forKey: Key.mail)
+            if mailOn, mail == nil {
+                mail = makeMail(for: account, client: client)
+            } else if !mailOn {
+                mail = nil
+            }
+        } catch {
+            // Not reachable just now: what was shown stays, and the next time says.
+        }
+    }
+
+    private func makeMail(for account: Account, client: UncloudClient) -> MailModel {
+        MailModel(client: client, attachments: mailAttachments(for: account)) { [weak self] message in
+            self?.sessionEnded(message)
+        }
+    }
+
+    /// Where attachments opened are kept, beside the account's files in Caches (Mail/host/user for
+    /// Files/host/user), one account apart from another, until signing out.
+    private func mailAttachments(for account: Account) -> URL {
+        let files = cache(for: account).root
+        let user = files.lastPathComponent
+        let host = files.deletingLastPathComponent().lastPathComponent
+        let caches = files.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return caches.appending(components: "Mail", host, user, directoryHint: .isDirectory)
     }
 
     func useAnotherHost() {
@@ -130,7 +177,11 @@ final class AppModel {
         openingFailure = nil
         try? tokens.setToken(nil, for: account.address)
         try? cache(for: account).removeAll()
+        mail?.cancelOpening()
+        mail = nil
+        try? FileManager.default.removeItem(at: mailAttachments(for: account))
         defaults.removeObject(forKey: Key.user)
+        defaults.removeObject(forKey: Key.mail)
         client = nil
         listings = [:]
         signInNotice = notice
