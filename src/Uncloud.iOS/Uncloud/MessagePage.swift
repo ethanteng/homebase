@@ -6,8 +6,9 @@ import WebKit
 /// One message, as the host's cleaned page shows it (docs/mail.md, Reading a message safely), in a web
 /// view sized to it. The page comes through a scheme of the app's own, `uncloud-mail:`, which asks the
 /// host for it with the session, and for nothing but that message's page, its parts and its pictures.
-/// Nothing the page carries can run: its scripts are off, and the host's policy, which comes with it, lets
-/// it load nothing but from the host. A link tapped opens in Safari, or Mail for an address.
+/// Nothing the page carries can run: its scripts are off, and a content rule list lets it load nothing but
+/// this scheme and pictures written into the message (`data:image`), which the host's page keeps. The host's
+/// policy comes with the page. A link tapped opens in Safari, or Mail for an address.
 struct MessagePage: UIViewRepresentable {
     let client: UncloudClient
     /// Where the page and its parts are kept, to show again when the host can't be reached.
@@ -52,11 +53,14 @@ struct MessagePage: UIViewRepresentable {
         view.stopLoading()
     }
 
-    /// What the view may load: its own scheme, and nothing else, whatever the page or its policy say.
+    /// What the view may load: its own scheme, and pictures written into the message (`data:image`), which the
+    /// host keeps. Everything else is blocked, whatever the page or its policy say. `data:image` is
+    /// case-insensitive to the rule list, as the host's check is.
     static let rules = #"""
     [
       {"trigger": {"url-filter": ".*"}, "action": {"type": "block"}},
-      {"trigger": {"url-filter": "^uncloud-mail://message/"}, "action": {"type": "ignore-previous-rules"}}
+      {"trigger": {"url-filter": "^uncloud-mail://message/"}, "action": {"type": "ignore-previous-rules"}},
+      {"trigger": {"url-filter": "^data:image/"}, "action": {"type": "ignore-previous-rules"}}
     ]
     """#
 
@@ -137,13 +141,22 @@ struct MessagePage: UIViewRepresentable {
 @MainActor
 enum MessageRules {
     private static var list: WKContentRuleList?
+    /// One compile at a time. A conversation opens the newest message and any unread one together, and compiling
+    /// this identifier twice at once fails the second, which would leave that message blank.
+    private static var compiling: Task<WKContentRuleList?, Never>?
 
     static func compiled() async -> WKContentRuleList? {
         if let list { return list }
-        let compiled = try? await WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "uncloud-mail-message", encodedContentRuleList: MessagePage.rules)
-        if list == nil { list = compiled }
-        return list
+        if let compiling { return await compiling.value }
+        let task = Task<WKContentRuleList?, Never> { @MainActor in
+            let compiled = try? await WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: "uncloud-mail-message", encodedContentRuleList: MessagePage.rules)
+            if list == nil { list = compiled }
+            compiling = nil
+            return list
+        }
+        compiling = task
+        return await task.value
     }
 }
 

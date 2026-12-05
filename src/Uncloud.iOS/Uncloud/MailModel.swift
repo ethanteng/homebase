@@ -79,6 +79,13 @@ final class MailModel {
     @ObservationIgnored private let transfers = Transfers()
     @ObservationIgnored private var cursor: Int64?
     @ObservationIgnored private var openTask: Task<Void, Never>?
+    /// The read that opening a conversation asked for, while it's on its way.
+    @ObservationIgnored private var markingRead: [Int64: MarkingRead] = [:]
+
+    private struct MarkingRead {
+        let token: UUID
+        let task: Task<Void, Never>
+    }
 
     /// - Parameters:
     ///   - attachments: where attachments opened are kept until the person signs out.
@@ -111,6 +118,9 @@ final class MailModel {
             await cache.keep(boxes, as: Kept.mailboxes)
             await loadDrafts()
             return true
+        } catch is CancellationError {
+            // Leaving the screen, or the host ending the session, isn't the mailboxes failing.
+            return false
         } catch {
             mailboxesFailure = Self.words(error)
             return !Self.passing(error)
@@ -216,11 +226,17 @@ final class MailModel {
             list.next = page.next
             list.loaded = true
             list.failure = nil
+            // A page that was on its way belongs to the list this replaced.
+            list.loadingMore = false
             lists[key] = list
             staleLists.remove(key)
             await begin(at: page.cursor)
             await keep(key)
             return true
+        } catch is CancellationError {
+            // The screen went away, or the host ended the session. Not a failure of this list: the next
+            // time it's shown it asks again, which a failure recorded here would skip.
+            return false
         } catch {
             lists[key, default: List()].failure = Self.words(error)
             lists[key, default: List()].loaded = true
@@ -228,9 +244,11 @@ final class MailModel {
         }
     }
 
-    /// The page after the last one loaded, as the end of the list comes near.
-    func loadMore(_ key: ListKey) async {
-        guard let list = lists[key], let next = list.next, !list.loadingMore else { return }
+    /// The page after the last one loaded, as the end of the list comes near: false only when the host
+    /// couldn't be reached or couldn't cope.
+    @discardableResult
+    func loadMore(_ key: ListKey) async -> Bool {
+        guard let list = lists[key], let next = list.next, !list.loadingMore else { return true }
         lists[key]?.loadingMore = true
         do {
             let page = try await page(key, before: next)
@@ -239,7 +257,7 @@ final class MailModel {
             // after of its own, and this one would leave a gap: the end coming near again asks for that.
             guard var now = lists[key], now.next == next else {
                 lists[key]?.loadingMore = false
-                return
+                return true
             }
             let have = Set(now.conversations.map(\.id))
             now.conversations += page.conversations.filter { !have.contains($0.id) }
@@ -248,9 +266,14 @@ final class MailModel {
             now.loadingMore = false
             lists[key] = now
             await keep(key)
+            return true
+        } catch is CancellationError {
+            lists[key]?.loadingMore = false
+            return false
         } catch {
             lists[key]?.failure = Self.words(error)
             lists[key]?.loadingMore = false
+            return !Self.passing(error)
         }
     }
 
@@ -295,15 +318,19 @@ final class MailModel {
         await keepConversation(id)
         if conversation.messages.contains(where: \.unread) {
             setRead(id, true)
-            // Not waited for: the conversation shows at once, and goes back to unread if the host refuses.
-            Task {
+            // Not waited for: the conversation shows at once, and goes back to unread if the host refuses,
+            // unless read or unread has been asked for since. That's what it is now.
+            let token = UUID()
+            let task = Task {
                 do {
                     _ = try await ask { try await $0.act(.read, conversations: [id]) }
                     await keepConversation(id)
                 } catch {
-                    setRead(id, false)
+                    if markingRead[id]?.token == token { setRead(id, false) }
                 }
+                if markingRead[id]?.token == token { markingRead[id] = nil }
             }
+            markingRead[id] = MarkingRead(token: token, task: task)
         }
         return conversation
     }
@@ -442,15 +469,23 @@ final class MailModel {
     }
 
     /// Does something to a conversation: shown at once, here and in every list, then asked of the host,
-    /// which does it in the copy at once and at the provider at its next look. Refused, the lists are put
-    /// back as they were and the host's words are shown.
+    /// which does it in the copy at once and at the provider at its next look. Refused, the conversation is
+    /// put back as it was and the host's words are shown.
     func act(_ action: MailAction, on id: Int64, folder: String? = nil, label: String? = nil) async {
         guard !unreachable else {
             failure = Self.unreachableWords
             return
         }
-        let before = (lists, conversations)
+        let rowsBefore = lists.compactMapValues { $0.conversations.first { $0.id == id } }
+        let conversationBefore = conversations[id]
         apply(action, to: id, label: label)
+        let rowsShown = lists.compactMapValues { $0.conversations.first { $0.id == id } }
+        let conversationShown = conversations[id]
+        if action == .read || action == .unread, let earlier = markingRead.removeValue(forKey: id) {
+            // After the read that opening it asked for, so the host has them in the order they were asked,
+            // and that one failing doesn't undo this.
+            await earlier.task.value
+        }
         do {
             _ = try await ask { try await $0.act(action, conversations: [id], folder: folder, label: label) }
             // Kept as it is now, so what's read without the host shows it done.
@@ -458,8 +493,34 @@ final class MailModel {
             if action == .forget { await cache.forget(Kept.conversation(id)) } else { await keepConversation(id) }
         } catch is CancellationError {
         } catch {
-            (lists, conversations) = before
+            putBack(id, rows: rowsBefore, shown: rowsShown, conversation: conversationBefore, shown: conversationShown)
             failure = Self.words(error)
+        }
+    }
+
+    /// Undoes what an action showed of one conversation, in the lists as they are now: everything else in
+    /// them, and whatever was read again from the host while it was asked, stays.
+    private func putBack(_ id: Int64, rows before: [ListKey: MailConversationSummary],
+                         shown: [ListKey: MailConversationSummary],
+                         conversation: MailConversation?, shown conversationShown: MailConversation?) {
+        for (key, row) in before {
+            guard var list = lists[key] else { continue }
+            if let index = list.conversations.firstIndex(where: { $0.id == id }) {
+                // Still as the action showed it. Otherwise it's been read again, and that's how it is.
+                guard list.conversations[index] == shown[key] else { continue }
+                list.conversations[index] = row
+            } else if shown[key] == nil {
+                // Taken out by the action: back where its date puts it.
+                let index = list.conversations.firstIndex { $0.latest < row.latest } ?? list.conversations.endIndex
+                list.conversations.insert(row, at: index)
+            } else {
+                // Taken out since, by the host's answer.
+                continue
+            }
+            lists[key] = list
+        }
+        if let conversationShown, conversations[id] == conversationShown {
+            conversations[id] = conversation
         }
     }
 
@@ -524,6 +585,9 @@ final class MailModel {
         let folder = attachments.appending(path: "\(message)-\(attachment.part)", directoryHint: .isDirectory)
         let file = folder.appending(path: Self.fileName(attachment))
         if FileManager.default.fileExists(atPath: file.path) {
+            // The one that was downloading is cancelled above; its banner shouldn't stay up over a file
+            // that's already here.
+            opening = nil
             preview = file
             return
         }
@@ -540,6 +604,9 @@ final class MailModel {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try? FileManager.default.removeItem(at: file)
                 try FileManager.default.moveItem(at: downloaded, to: file)
+                // As files opened from My files are: unreadable while the phone is locked.
+                try? FileManager.default.setAttributes(
+                    [.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: file.path)
                 guard !Task.isCancelled, opening?.attachment == attachment, opening?.message == message else { return }
                 opening = nil
                 preview = file
@@ -621,7 +688,22 @@ final class MailModel {
     /// Everything shown, read again: false if any of it couldn't be, for now.
     private func readEverythingAgain() async -> Bool {
         var complete = await loadMailboxes()
-        for key in lists.keys where !(await load(key)) { complete = false }
+        for key in lists.keys {
+            let shown = lists[key]?.conversations.count ?? 0
+            guard await load(key) else {
+                complete = false
+                continue
+            }
+            // As far down as was shown, as the web does, so the rows below the first page don't go.
+            while let list = lists[key], list.conversations.count < shown, let next = list.next {
+                guard await loadMore(key) else {
+                    complete = false
+                    break
+                }
+                // No further: the host refused, or a page the person asked for is on its way.
+                if lists[key]?.next == next { break }
+            }
+        }
         for id in conversations.keys where !(await refreshed(id)) { complete = false }
         return complete
     }
@@ -639,10 +721,10 @@ final class MailModel {
                 complete = false
                 continue
             }
-            guard var now = lists[key] else { continue }
-            let firstPage = Set(now.conversations.map(\.id))
+            guard let firstPage = lists[key].map({ Set($0.conversations.map(\.id)) }) else { continue }
             // Further down than the first page: kept, but asked about if they changed.
             let further = shownBefore.filter { !firstPage.contains($0.id) }
+            guard !further.isEmpty else { continue }
             let askAbout = further.filter { changed.contains($0.id) }.map(\.id)
             // What the host said of them; nil if it couldn't be asked, when they stay as they were.
             var answered: [Int64: MailConversationSummary]? = [:]
@@ -655,15 +737,20 @@ final class MailModel {
                     if Self.passing(error) { complete = false }
                 }
             }
-            for summary in further {
+            // Into the list as it is after that ask, the way a next page goes in: a row archived meanwhile
+            // stays gone, a page loaded meanwhile stays, and what's already there isn't shown twice.
+            guard var now = lists[key] else { continue }
+            var have = Set(now.conversations.map(\.id))
+            for summary in further where !have.contains(summary.id) {
                 if changed.contains(summary.id), let answered {
                     // Not in the answer: no longer in this mailbox, or no longer matching.
                     if let fresh = answered[summary.id] { now.conversations.append(fresh) }
                 } else {
                     now.conversations.append(summary)
                 }
+                have.insert(summary.id)
             }
-            if !further.isEmpty { now.next = list.next }
+            now.next = list.next
             lists[key] = now
             await keep(key)
         }
