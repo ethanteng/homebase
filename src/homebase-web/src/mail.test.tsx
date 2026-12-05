@@ -1121,10 +1121,10 @@ describe("Acting on a conversation", () => {
     expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
   });
 
-  it("flags it, moves it to junk, and offers Archive only for what's in the inbox", async () => {
+  it("stars it, moves it to junk, and offers Archive only for what's in the inbox", async () => {
     const { tools } = await open();
     await act(async () => {
-      within(tools).getByRole("button", { name: "Flag" }).click();
+      within(tools).getByRole("button", { name: "Star" }).click();
     });
     expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "flag", conversations: [1] } });
     await act(async () => {
@@ -1456,8 +1456,8 @@ describe("Choosing several conversations", () => {
     const tools = within(reader).getByRole("toolbar", { name: "Selected conversations" });
     // Of two accounts, there's no one account's folders to move them to.
     expect(within(tools).queryByRole("combobox", { name: "Move to folder" })).not.toBeInTheDocument();
-    // Rent is flagged, the others aren't: Flag flags them all.
-    expect(within(tools).getByRole("button", { name: "Flag" })).toHaveAttribute("aria-pressed", "false");
+    // Rent is starred, the others aren't: Star stars them all.
+    expect(within(tools).getByRole("button", { name: "Star" })).toHaveAttribute("aria-pressed", "false");
 
     await act(async () => {
       within(tools).getByRole("button", { name: "Archive" }).click();

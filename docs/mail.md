@@ -753,7 +753,7 @@ only when Mail is opened):
   account was disconnected is there too. Clicking an account's address folds its folders and labels
   away under it, which this browser remembers; folded, it still shows how many conversations in its
   inbox are unread. A narrower window has them in a menu above the list.
-- **The list**, newest first: who, the subject, a few words, the date, unread, flagged and
+- **The list**, newest first: who, the subject, a few words, the date, unread, starred and
   attachments, Gmail's labels, and the account's colour when there's more than one account. It's
   drawn as it scrolls (TanStack Virtual, `useWindowVirtualizer`): only the rows in sight and a few
   either side are on the page, however many there are, and the next 50 are asked for as the last
@@ -777,7 +777,7 @@ only when Mail is opened):
   some are chosen none is open, and the conversation's place shows how many, the first few by name,
   and what can be done to them all, sent as one request with every conversation in it, so it's done
   to all of them or to none: Archive in an inbox, Delete, Junk or Not junk, Mark read or unread,
-  Flag or Unflag, and, when they're all one account's, a folder to move them to or a Gmail label to
+  Star or Unstar, and, when they're all one account's, a folder to move them to or a Gmail label to
   put on, or the label being looked at to take off. In Trash, Put back and Delete forever, which asks
   first. What takes them out of the mailbox lets go of them; anything else leaves them chosen.
 - **Search** across every mailbox, at the top.
@@ -795,10 +795,12 @@ only when Mail is opened):
   sight while the conversation is open, but still laid out, so its rows keep their sizes.
 - **Acting on a conversation** (`MailTools.tsx`, phase 4), from a row of buttons above it:
   **Archive** (offered for what's in the inbox: Gmail's inbox label, or the inbox folder),
-  **Delete**, **Junk** (or **Not junk** in Junk), **Mark unread**, **Flag** or **Unflag**, **Move
+  **Delete**, **Junk** (or **Not junk** in Junk), **Mark unread**, **Star** or **Unstar**, **Move
   to…** one of the account's folders (not Gmail), and on Gmail **Label…**, with each of its own
   labels shown and taken off with ×. In Trash: **Put back** and **Delete forever**, which asks
-  first. Each is done at once and said in a line; what takes the conversation out of what's shown
+  first. **Star** is the `flag` action: it sets IMAP's `\Flagged`, which Gmail shows as a star and
+  iCloud, Outlook and Apple Mail as a flag, and which the Starred mailbox lists; Uncloud calls it a
+  star everywhere, to match. Each is done at once and said in a line; what takes the conversation out of what's shown
   takes it out of the list and closes it, as marking it unread does, since reading it again would
   mark it read. What the provider can't do (no Archive folder, say) is said in words, and nothing
   shown changes. A copy kept after its account was disconnected says it can be read but not

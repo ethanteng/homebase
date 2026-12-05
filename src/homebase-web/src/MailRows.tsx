@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { Ref } from "react";
-import { Flag, Paperclip } from "lucide-react";
+import { Paperclip, Star } from "lucide-react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { shortDate } from "./mailApi";
 import type { MailConversationSummary } from "./mailApi";
@@ -177,7 +177,7 @@ export default function MailRows({
                 <time dateTime={item.latest}>{shortDate(item.latest)}</time>
               </span>
               <span className="mail-row-subject">
-                {item.flagged && <Flag size={14} aria-label="Flagged" />}
+                {item.flagged && <Star size={14} className="mail-star" fill="currentColor" aria-label="Starred" />}
                 {item.attachments && <Paperclip size={14} aria-label="Has attachments" />}
                 <span>{item.subject || "(no subject)"}</span>
               </span>

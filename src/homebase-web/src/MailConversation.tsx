@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Flag, Forward, ImageOff, Paperclip, Reply, ReplyAll } from "lucide-react";
+import { Download, Forward, ImageOff, Paperclip, Reply, ReplyAll, Star } from "lucide-react";
 import { formatSize } from "./api";
 import { answerRecipients, attachmentUrl, bodyUrl, longDate, personName, shortDate } from "./mailApi";
 import type { MailConversation, MailMessage, MailPerson } from "./mailApi";
@@ -136,7 +136,7 @@ function Message({
         {message.cc.length > 0 && <span>Cc {people(message.cc)}</span>}
         {message.flagged && (
           <span className="mail-chip">
-            <Flag size={13} /> Flagged
+            <Star size={13} className="mail-star" fill="currentColor" aria-hidden="true" /> Starred
           </span>
         )}
         {message.deletedAt && <span className="mail-chip">In Trash</span>}

@@ -4452,6 +4452,11 @@ dialog.side-sheet::backdrop {
   flex-shrink: 0;
   color: var(--muted);
 }
+/* Starred: gold, filled, in the list and on the message, as Gmail shows it. */
+.mail-row-subject .mail-star,
+.mail-chip .mail-star {
+  color: #e8a800;
+}
 .mail-row-snippet {
   display: -webkit-box;
   -webkit-box-orient: vertical;

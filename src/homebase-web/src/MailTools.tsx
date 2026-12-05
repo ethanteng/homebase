@@ -1,12 +1,12 @@
 import {
   Archive,
   ArchiveRestore,
-  Flag,
-  FlagOff,
   Mail,
   MailOpen,
   ShieldAlert,
   ShieldCheck,
+  Star,
+  StarOff,
   Tag,
   Trash2,
   X,
@@ -41,7 +41,7 @@ function named(id: string, kind: "folder" | "label") {
 }
 
 /**
- * What can be done to the open conversation: archive, delete, spam, unread, flag, and its folder or
+ * What can be done to the open conversation: archive, delete, spam, unread, star, and its folder or
  * Gmail's labels; or, in Uncloud's Trash, put it back or delete it forever. Done here at once and at
  * the provider at the copy's next look.
  */
@@ -96,7 +96,8 @@ export default function MailTools({
       </div>
     );
 
-  const flagged = outside.some((message) => message.flagged);
+  // Starring sets the \Flagged mark: Gmail shows it as a star, most other mail apps as a flag.
+  const starred = outside.some((message) => message.flagged);
   const labels = [...new Set(outside.flatMap((message) => message.labels))]
     .filter((label) => !label.startsWith("\\"))
     .sort();
@@ -146,11 +147,11 @@ export default function MailTools({
         type="button"
         className="button secondary"
         disabled={busy}
-        aria-pressed={flagged}
-        onClick={() => onAct({ action: flagged ? "unflag" : "flag" })}
+        aria-pressed={starred}
+        onClick={() => onAct({ action: starred ? "unflag" : "flag" })}
       >
-        {flagged ? <FlagOff size={16} /> : <Flag size={16} />}
-        {flagged ? "Unflag" : "Flag"}
+        {starred ? <StarOff size={16} /> : <Star size={16} />}
+        {starred ? "Unstar" : "Star"}
       </button>
       {folders.length > 0 && (
         <select
@@ -261,7 +262,7 @@ export function MailManyTools({
       </p>
     );
 
-  const flagged = chosen.every((item) => item.flagged);
+  const starred = chosen.every((item) => item.flagged);
   const only = theirs.length === 1 ? theirs[0] : null;
   const folders =
     only && !only.gmail
@@ -313,11 +314,11 @@ export function MailManyTools({
         type="button"
         className="button secondary"
         disabled={busy}
-        aria-pressed={flagged}
-        onClick={() => onAct({ action: flagged ? "unflag" : "flag" })}
+        aria-pressed={starred}
+        onClick={() => onAct({ action: starred ? "unflag" : "flag" })}
       >
-        {flagged ? <FlagOff size={16} /> : <Flag size={16} />}
-        {flagged ? "Unflag" : "Flag"}
+        {starred ? <StarOff size={16} /> : <Star size={16} />}
+        {starred ? "Unstar" : "Star"}
       </button>
       {folders.length > 0 && (
         <select
