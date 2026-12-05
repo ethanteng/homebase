@@ -239,7 +239,16 @@ export default function MailCompose({
 
   async function close() {
     if (busy) return;
-    for (const each of attached) each.stop?.abort();
+    // Close keeps the draft, so an upload still on its way has to finish: stopping it would keep the words
+    // without the file. A file that failed isn't part of the draft either, until it's taken off or added again.
+    if (attached.some((each) => !each.upload && !each.problem)) {
+      setError("Wait for the attachments to finish uploading.");
+      return;
+    }
+    if (attached.some((each) => each.problem)) {
+      setError("Take off the attachments that didn’t upload, or add them again.");
+      return;
+    }
     if (!draftId.current && !anythingWritten()) {
       finished.current = true;
       onClose();
