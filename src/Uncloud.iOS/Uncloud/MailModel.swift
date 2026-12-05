@@ -393,6 +393,9 @@ final class MailModel {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try? FileManager.default.removeItem(at: file)
                 try FileManager.default.moveItem(at: downloaded, to: file)
+                // As files opened from My files are: unreadable while the phone is locked.
+                try? FileManager.default.setAttributes(
+                    [.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: file.path)
                 guard !Task.isCancelled, opening?.attachment == attachment, opening?.message == message else { return }
                 opening = nil
                 preview = file
