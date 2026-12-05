@@ -6,7 +6,8 @@ namespace Homebase.Core.Mail;
 
 /// <summary>
 /// How the host's mail engine behaves. The defaults are what docs/mail.md settled; a host only sets anything here to
-/// pin the certificate of a mail server it runs itself, and the tests to make minutes into moments.
+/// pin the certificate of a mail server it runs itself, and the tests to make minutes into moments. Proton Mail Bridge
+/// is trusted from Settings instead, through <see cref="Bridge"/>.
 /// </summary>
 public sealed class MailOptions
 {
@@ -16,9 +17,16 @@ public sealed class MailOptions
     /// <summary>
     /// SHA-256 fingerprints of certificates accepted from servers on this computer, and only from there: Proton's
     /// Bridge makes its own, which nothing else vouches for. A server on loopback is refused without one, so nobody
-    /// can point their mail account at another service the host runs.
+    /// can point their mail account at another service the host runs. Pinned here, from the host's configuration,
+    /// any port on this computer may be used.
     /// </summary>
     public IReadOnlyCollection<string> PinnedCertificates { get; init; } = [];
+
+    /// <summary>
+    /// Proton Mail Bridge, once an administrator has trusted it in Settings: its certificates are accepted on this
+    /// computer too, but only on Bridge's own ports.
+    /// </summary>
+    public MailBridge? Bridge { get; init; }
 
     /// <summary>How long a server may take to answer before it is given up on.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
@@ -62,8 +70,16 @@ public sealed class MailOptions
     /// <summary>Where room on the drive is asked about, in place of the host's allotment: for tests.</summary>
     public Func<string, StorageReport?>? Space { get; init; }
 
-    /// <summary>Whether servers on this computer may be used at all: only when the host has pinned a certificate.</summary>
-    public bool AllowsLoopback => PinnedCertificates.Count > 0;
+    /// <summary>
+    /// Whether this server on this computer may be used: any, when the host's configuration pins a certificate; Bridge,
+    /// on its own ports, once an administrator has trusted it; nothing else.
+    /// </summary>
+    public bool AllowsHere(MailServer server) =>
+        PinnedCertificates.Count > 0 || (Bridge is { IsTrusted: true } bridge && bridge.IsBridge(server));
+
+    /// <summary>Whether a certificate offered on this computer is one the host has pinned, or Bridge's as trusted.</summary>
+    public bool Trusts(string fingerprint) =>
+        PinnedCertificates.Contains(fingerprint, StringComparer.OrdinalIgnoreCase) || Bridge?.Trusts(fingerprint) == true;
 
     /// <summary>
     /// Whether pictures in mail may be fetched from this computer and the networks it's on, not only the internet.
@@ -97,8 +113,9 @@ public sealed class MailOptions
 
     public static string Fingerprint(string text) => string.Concat(text.Where(char.IsAsciiHexDigit)).ToUpperInvariant();
 
-    public static MailOptions From(string? pinned) => new()
+    public static MailOptions From(string? pinned, MailBridge? bridge = null) => new()
     {
+        Bridge = bridge,
         PinnedCertificates = (pinned ?? "")
             .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(Fingerprint).Where(print => print.Length == 64).ToArray(),
@@ -109,10 +126,15 @@ public sealed class MailOptions
 /// Checks a mail server's certificate the ordinary way, with two allowances found by the spike. A chain that is sound
 /// apart from an unanswered revocation check is accepted, as browsers do: Gmail's certificates name a CRL but no OCSP
 /// responder, and .NET on macOS calls their revocation status unknown. And on loopback only, a certificate nobody
-/// vouches for is accepted when the host has pinned its SHA-256; nothing else on loopback is.
+/// vouches for is accepted when the host has pinned its SHA-256, or an administrator has trusted it as Bridge's;
+/// nothing else on loopback is.
 /// </summary>
 /// <param name="local">Whether the server is reached on this computer, by its name or by where its name led.</param>
-internal sealed class MailCertificateCheck(MailServer server, MailOptions options, bool local)
+/// <param name="proton">
+/// A Proton account. It takes only the certificate an administrator trusted for Bridge: a pin in the host's
+/// configuration is for some other server on this computer, and must not be enough to receive a Bridge password.
+/// </param>
+internal sealed class MailCertificateCheck(MailServer server, MailOptions options, bool local, bool proton = false)
 {
     private const X509ChainStatusFlags RevocationUnanswered =
         X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
@@ -133,8 +155,13 @@ internal sealed class MailCertificateCheck(MailServer server, MailOptions option
         {
             using var loaded = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
             var fingerprint = Convert.ToHexString(SHA256.HashData(loaded.RawData));
-            if (options.PinnedCertificates.Contains(fingerprint, StringComparer.OrdinalIgnoreCase)) return true;
-            Refusal = $"The mail server on this computer offered a certificate this Uncloud hasn't been told to trust (SHA-256 {fingerprint}).";
+            // Proton ignores pins. Trusts() accepts either, which is right for any other server on this computer.
+            var accepted = proton ? options.Bridge?.Trusts(fingerprint) == true : options.Trusts(fingerprint);
+            if (accepted) return true;
+            Refusal = options.Bridge is { IsTrusted: true } bridge && bridge.IsBridge(server)
+                ? $"Proton Mail Bridge offered a different certificate from the one this Uncloud trusts (SHA-256 {fingerprint}). " +
+                  "Bridge makes a new one when it's reinstalled or reset; an administrator can trust it in Settings, under Proton Mail."
+                : $"The mail server on this computer offered a certificate this Uncloud hasn't been told to trust (SHA-256 {fingerprint}).";
             return false;
         }
 

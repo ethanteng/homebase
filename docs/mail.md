@@ -42,7 +42,7 @@ what other checks have to settle.
 | Where the work is done | On the host: copying mail, keeping it current, threading, search, cleaning HTML, building and sending messages. Both apps draw screens from one API, so mail is written once and drawn twice. |
 | Libraries | MailKit and MimeKit for mail, HtmlSanitizer for HTML, SQLite's full-text search. All MIT or public domain. |
 | Signing in | An app password to start with, for every provider that has them. Sign-in through Google and Microsoft later ([Still open](#still-open)). |
-| Proton | Proton Mail Bridge, run by the host as a helper, one for the household. |
+| Proton | Proton Mail Bridge, Proton's own app, one for the household: installed and signed in to on the host by whoever looks after it, and trusted from **Settings**. Uncloud running Bridge itself is for later ([Proton](#proton)). |
 | Sending | Through each account's own server, as that account, never as anybody else. |
 | Pictures in mail | Not loaded until somebody asks, and then fetched by the host, not the phone or browser. |
 | Deleted mail | Follows the provider. What's deleted there, or moved to its Trash, goes into Uncloud's own Trash for 30 days and is then gone, as files are. Decided December 2026. |
@@ -73,7 +73,7 @@ current, is Uncloud's to build either way; the screens on top are the smaller pa
 Gmail, iCloud, Zoho …  ──IMAP, SMTP──┐
                                      ├──▶  the mail engine (Homebase.Core)  ──▶  each person's copy and index
 Proton ── Proton Mail Bridge ────────┘          on the host                              │
-          (on the host, loopback)                                                        ▼
+          (Proton's app, on the host)                                                    ▼
                                                                          /api/mail, through the tunnel
                                                                             ├──▶ the web app (React)
                                                                             └──▶ the iPhone app (SwiftUI)
@@ -135,7 +135,7 @@ account, December 2026:
 | Zoho, own domain | `imappro.zoho.com:993`, `smtppro.zoho.com:465` | The same | Other regions are on other domains (`zoho.eu`, `zoho.in`…). |
 | Yahoo, Fastmail | Their own | App password | |
 | Outlook.com | `outlook.office365.com:993`, `smtp-mail.outlook.com:587` | Sign-in through Microsoft only | Later: passwords, app passwords included, are refused. |
-| Proton | Bridge on the host, loopback | Bridge's own password for the account | Paid plans only. [Below](#proton). |
+| Proton | Bridge on the host, on the ports an administrator trusted | Bridge's own password for the account | Paid plans only. [Below](#proton). |
 | Anything else | Typed in | Password | |
 
 Connecting asks for the address and the password, guesses the servers from the address (and from the
@@ -146,21 +146,56 @@ wanted, IMAP turned off, a free plan without IMAP.
 The password is kept sealed with `host.key`, as Dropbox's refresh tokens are, with the person's id
 and the account's id as additional data, so it can't be read as anybody else's.
 
-What's built: Uncloud knows Gmail's, iCloud's, Yahoo's, Fastmail's and Zoho's servers and guesses them
-from the address's domain; anything else is typed in (MX records aren't read yet). It signs in to IMAP,
+What's built: Uncloud knows Gmail's, iCloud's, Yahoo's, Fastmail's and Zoho's servers, and Proton's,
+which are Bridge's, and guesses them from the address's domain; anything else is typed in (MX records
+aren't read yet). It signs in to IMAP,
 lists the folders and opens the inbox, then signs in to SMTP, and keeps the account only if all of that
 worked. A refusal is put into words: an app password wanted, IMAP turned off, a plan without IMAP, a
 wrong password (with the server's own words when they say more), a server that can't be found or
 reached, or a certificate that can't be trusted. Nothing on this computer is used as a mail server
-unless the host has pinned its certificate's SHA-256 in `Homebase:Mail:Certificates`, which is how
-Bridge's will be accepted, and only on loopback; the password isn't sent to a server whose certificate
-was refused.
+except Proton Mail Bridge, on its own ports, once an administrator has trusted its certificate in
+Settings ([Proton](#proton)), or a server whose certificate's SHA-256 the host's configuration pins in
+`Homebase:Mail:Certificates`. The password isn't sent to a server whose certificate was refused.
 
 ## Proton
 
 Proton's servers speak only Proton's own API. Proton Mail Bridge, Proton's open-source program, turns
 that into IMAP and SMTP on `127.0.0.1`, with a certificate it makes itself. It needs a paid Proton
 plan.
+
+**What's built: Bridge installed by whoever looks after the host.** Uncloud doesn't run Bridge
+itself yet. Whoever looks after the host installs Proton's own app there, signs in to each person's
+Proton account in it, and trusts it from Settings. Uncloud then reaches it like any other mail server.
+
+- **Setting it up** is under **Proton Mail** in **Settings**, for an administrator. It lists what to
+  do on the Mac: install and open Bridge, sign in to each person's account in it, and turn on
+  automatic login. Then **Look for Bridge** connects to Bridge's ports, 1143 and 1025 unless its
+  settings changed them, and reads the certificate it offers. Nothing is signed in to, and no
+  password is sent. TLS from the start is tried first, then STARTTLS, which is Bridge's default: a
+  server that greets in plain text turns the first down at once, where trying them the other way
+  round would wait out one that says nothing until TLS starts.
+- **Trusting it** keeps the ports, how each starts TLS, and the certificate's SHA-256 in the host's
+  own settings (`mail_bridge` in `host_settings`). Bridge is looked for again as it's trusted, and
+  only the certificate the administrator was shown is taken. From then on that certificate is
+  accepted on this computer, on Bridge's ports only. Every other port here is still refused, before
+  anything is said to it.
+- **Connecting** with **Proton Mail** chosen, or with an address at `proton.me`, `protonmail.com`,
+  `protonmail.ch` or `pm.me`, uses Bridge wherever it is now. The form asks for the **Bridge
+  password**, which Bridge shows for each account, not the Proton password. Until Bridge is trusted,
+  the form says it isn't set up, and gives an administrator a way to Settings.
+- **Afterwards**, Settings says whether Bridge is still answering as it was trusted. It can be not
+  answering (Bridge quit, or the Mac restarted with nobody logged in), or answering with another
+  certificate (Bridge reinstalled or reset), which can then be trusted in its place. Changing the
+  ports there moves every Proton account to them and starts their copies again. **Stop using
+  Bridge** stops trusting it: Proton accounts stop copying and sending and say why. What's copied
+  stays, and they carry on once Bridge is trusted again.
+- **What goes wrong is said as Bridge, not as `127.0.0.1`:** Bridge not answering, a password Bridge
+  didn't make (Bridge answers *no such user*), or a new certificate.
+- **The catch:** Bridge's app only runs while somebody is logged in to the Mac. After a restart,
+  Proton mail waits until somebody is. Automatic login avoids the wait, but macOS doesn't allow it
+  with FileVault on. Running Bridge as the host would remove the catch.
+
+**Later: Bridge run by the host**, as the spike tried ([above](#what-the-spike-found)):
 
 - **One Bridge for the household**, run by the host like Vaultwarden: the same account (`_uncloud`),
   started with the host, started again if it stops, `--noninteractive`, with its own folder beside
@@ -174,8 +209,8 @@ plan.
   page in the person's own browser, and never keep the Proton password. Signing in through Bridge's
   command line works but isn't for this: started from somebody's desktop it brings up a keychain
   question meant for them ([above](#what-the-spike-found)). Signing in over gRPC is to be proved.
-- **Its certificate** is pinned the first time the engine connects, by its SHA-256, and only ever
-  accepted on loopback.
+- **Its certificate** would be trusted as the installed app's is, by its SHA-256, and only on
+  loopback.
 - **Its vault.** Bridge keeps its sign-ins, and the key to its own copy of the mail, in a vault
   encrypted with a key from the macOS Keychain. `_uncloud` has no Keychain, so Bridge keeps the vault
   unencrypted rather than not starting, as the host run showed. That leaves it protected as
@@ -974,17 +1009,18 @@ entitlement, CI needs `IOS_PUSH` ([`ios.md`](ios.md#turning-on-testflight)).
 | SQLite, with FTS5 | Public domain | Already shipped |
 | ProseMirror | MIT | Already in the web app |
 | TanStack Virtual (`@tanstack/react-virtual` 3.14.32, `@tanstack/virtual-core` 3.19.17) | MIT | In the web app |
-| Proton Mail Bridge | GPL-3.0 | Run beside Uncloud, unmodified, as Vaultwarden is: carried with the app, with its source named and its licence in `THIRD_PARTY_*`. This wants the same lawyer's read as Vaultwarden. |
+| Proton Mail Bridge | GPL-3.0 | Not carried: whoever looks after the host installs Proton's own app, and Uncloud only connects to it. If Uncloud runs Bridge itself later, it would be carried unmodified, as Vaultwarden is, with its source named and its licence in `THIRD_PARTY_*`, and want the same lawyer's read. |
 
 Everything new goes into `THIRD_PARTY_NUGET_INVENTORY.json`, `THIRD_PARTY_INVENTORY.json` and the
 notices.
 
 ## Still open
 
-1. **Proton:** whether Uncloud can sign people in to the Bridge launchd started over its gRPC
-   interface; whether to let Bridge update itself and report errors to Proton, or to carry it and
-   update it as Vaultwarden is; and whether its unencrypted vault is enough, or worth a keychain of
-   `_uncloud`'s own.
+1. **Proton, run by the host** rather than installed by whoever looks after it, which would end the
+   wait for somebody to log in after a restart: whether Uncloud can sign people in to the Bridge
+   launchd started over its gRPC interface; whether to let Bridge update itself and report errors to
+   Proton, or to carry it and update it as Vaultwarden is; and whether its unencrypted vault is
+   enough, or worth a keychain of `_uncloud`'s own.
 2. **Zoho's free plan**, which users report has no IMAP. A paid account on its own domain works
    ([above](#what-the-spike-found)).
 3. **Signing in through Google.** Reading Gmail is a restricted scope: a single Uncloud app would
@@ -1023,6 +1059,7 @@ notices.
    is in each person's folder, so it counts already).
 6. **The iPhone app:** the same, then notifications through the relay. Reading, acting, writing and
    mail kept on the phone are built, and so are notifications.
-7. **Proton**, through Bridge on the host.
+7. **Proton**, through Bridge on the host. Built with Proton's own app, installed by whoever looks
+   after the host and trusted in Settings. Bridge run by the host itself is for later.
 8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,
    searching attachments.

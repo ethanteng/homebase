@@ -377,7 +377,7 @@ internal sealed class MailCopy : IAsyncDisposable
             return;
         }
         var sent = _listed.FirstOrDefault(folder => MailRoles.Of(folder) == MailRoles.Sent)
-                   ?? throw new Refused($"{_account.Imap.Host} has no Sent folder.");
+                   ?? throw new Refused($"{Provider.Named(_account.Imap)} has no Sent folder.");
         using var message = await MimeKit.MimeMessage.LoadAsync(path, stop);
         if (keeps is null)
         {
@@ -428,7 +428,7 @@ internal sealed class MailCopy : IAsyncDisposable
     {
         IMailFolder Need(string role) =>
             (role == MailRoles.Inbox ? imap.Inbox : _listed.FirstOrDefault(folder => MailRoles.Of(folder) == role))
-            ?? throw new Refused($"{_account.Imap.Host} has no {role} folder.");
+            ?? throw new Refused($"{Provider.Named(_account.Imap)} has no {role} folder.");
         async Task<IMailFolder> OpenAsync(IMailFolder folder)
         {
             if (!folder.IsOpen || folder.Access != FolderAccess.ReadWrite) await folder.OpenAsync(FolderAccess.ReadWrite, stop);
@@ -533,7 +533,7 @@ internal sealed class MailCopy : IAsyncDisposable
             case MailActionKinds.NotSpam:
                 return await MoveAsync(place => place.Role == MailRoles.Junk, imap.Inbox);
             case MailActionKinds.Move:
-                var into = Listed(imap, action.Target ?? "") ?? throw new Refused($"{_account.Imap.Host} has no folder {action.Target}.");
+                var into = Listed(imap, action.Target ?? "") ?? throw new Refused($"{Provider.Named(_account.Imap)} has no folder {action.Target}.");
                 return await MoveAsync(place => place.Role is not (MailRoles.All or MailRoles.Trash), into);
             case MailActionKinds.Label or MailActionKinds.Unlabel:
                 await LabelAsync(action.Kind == MailActionKinds.Label ? StoreAction.Add : StoreAction.Remove, action.Target ?? "");
@@ -640,7 +640,7 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 lock (_alerts) _alerts.Add(e.Message);
             };
-            await MailSignIn.ConnectAsync(imap, _account.Imap, _options, stop);
+            await MailSignIn.ConnectAsync(imap, Provider, _account.Imap, _options, stop);
             await imap.AuthenticateAsync(_account.Username, password, stop);
         }
         catch
@@ -667,7 +667,7 @@ internal sealed class MailCopy : IAsyncDisposable
 
     private async Task<List<Followed>> FoldersAsync(ImapClient imap, bool gmail, CancellationToken stop)
     {
-        var listed = await imap.GetFoldersAsync(MailSignIn.Personal(imap, _account.Imap), StatusItems.None, subscribedOnly: false, stop);
+        var listed = await imap.GetFoldersAsync(MailSignIn.Personal(imap, Provider, _account.Imap), StatusItems.None, subscribedOnly: false, stop);
         var selectable = listed
             .Where(folder => !folder.Attributes.HasFlag(FolderAttributes.NoSelect) && !folder.Attributes.HasFlag(FolderAttributes.NonExistent))
             .ToList();
@@ -1068,7 +1068,7 @@ internal sealed class MailCopy : IAsyncDisposable
         List<string> alerts;
         lock (_alerts) alerts = [.. _alerts];
         if (error is AuthenticationException)
-            return $"{_account.Imap.Host} no longer accepts the password Uncloud keeps for {_account.Address}, so copying has " +
+            return $"{Provider.Named(_account.Imap)} no longer accepts the password Uncloud keeps for {_account.Address}, so copying has " +
                    $"stopped. {Provider.SignInHint} Then disconnect the account and connect it again.";
         return MailSignIn.Explain(error, Provider, _account.Imap, "reading", alerts).Message;
     }

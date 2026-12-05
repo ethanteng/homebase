@@ -199,7 +199,7 @@ internal sealed class MailAliasCheck(MailAccount account, string password, MailA
         using var imap = new ImapClient();
         try
         {
-            await MailSignIn.ConnectAsync(imap, account.Imap, options, stop);
+            await MailSignIn.ConnectAsync(imap, provider, account.Imap, options, stop);
             await imap.AuthenticateAsync(account.Username, password, stop);
         }
         catch (Exception error) when (error is not LibraryException && !stop.IsCancellationRequested)
@@ -209,7 +209,7 @@ internal sealed class MailAliasCheck(MailAccount account, string password, MailA
         try
         {
             var gmail = imap.Capabilities.Contains("X-GM-EXT-1");
-            var folders = (await imap.GetFoldersAsync(MailSignIn.Personal(imap, account.Imap), StatusItems.None, subscribedOnly: false, stop))
+            var folders = (await imap.GetFoldersAsync(MailSignIn.Personal(imap, provider, account.Imap), StatusItems.None, subscribedOnly: false, stop))
                 .Where(folder => !folder.Attributes.HasFlag(FolderAttributes.NoSelect) && !folder.Attributes.HasFlag(FolderAttributes.NonExistent))
                 .ToList();
             IMailFolder? Role(string role) => folders.FirstOrDefault(folder => MailRoles.Of(folder) == role);

@@ -267,7 +267,7 @@ public sealed class MailAccountTests : IAsyncDisposable
         var options = new MailOptions { Timeout = TimeSpan.FromMilliseconds(500), PinnedCertificates = [new string('A', 64)] };
         using var imap = new MailKit.Net.Imap.ImapClient();
 
-        await Assert.ThrowsAsync<TimeoutException>(() => MailSignIn.ConnectAsync(imap, server, options, CancellationToken.None));
+        await Assert.ThrowsAsync<TimeoutException>(() => MailSignIn.ConnectAsync(imap, MailProviders.Find(MailProviders.Custom)!, server, options, CancellationToken.None));
         (await accepted).Dispose();
     }
 

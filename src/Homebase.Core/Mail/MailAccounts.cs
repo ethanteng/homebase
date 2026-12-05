@@ -107,6 +107,33 @@ public sealed partial class MailAccountStore(ControlDatabase database, SecretPro
         return command.ExecuteScalar() is byte[] secret ? protector.Open(secret, Context(account.UserId, account.Id)) : null;
     }
 
+    /// <summary>
+    /// Every account at this provider, everybody's: for what serves them all from this computer, Proton's Bridge, which
+    /// an administrator looks after for the household.
+    /// </summary>
+    public IReadOnlyList<MailAccount> At(string providerId) =>
+        Read("WHERE provider = $provider ORDER BY added_at, id", command => command.Parameters.AddWithValue("$provider", providerId));
+
+    /// <summary>Reaches every account at this provider through these servers from now on: where Bridge has moved to.</summary>
+    public int MoveTo(string providerId, MailServer imap, MailServer smtp)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE mail_accounts SET imap_host = $imapHost, imap_port = $imapPort, imap_security = $imapSecurity,
+                                     smtp_host = $smtpHost, smtp_port = $smtpPort, smtp_security = $smtpSecurity
+            WHERE provider = $provider
+            """;
+        command.Parameters.AddWithValue("$provider", providerId);
+        command.Parameters.AddWithValue("$imapHost", imap.Host);
+        command.Parameters.AddWithValue("$imapPort", imap.Port);
+        command.Parameters.AddWithValue("$imapSecurity", imap.Security.ToString());
+        command.Parameters.AddWithValue("$smtpHost", smtp.Host);
+        command.Parameters.AddWithValue("$smtpPort", smtp.Port);
+        command.Parameters.AddWithValue("$smtpSecurity", smtp.Security.ToString());
+        return command.ExecuteNonQuery();
+    }
+
     /// <summary>Forgets one of this person's accounts and its password. False when there was no such account of theirs.</summary>
     public bool Remove(string userId, string id)
     {

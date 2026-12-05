@@ -31,6 +31,7 @@ import UploadStatus, { UnfinishedStatus, useUpload } from "./Uploads";
 import HostDropbox from "./HostDropbox";
 import HostStorage from "./HostStorage";
 import HostPower from "./HostPower";
+import HostProtonBridge from "./HostProtonBridge";
 import HostBackup from "./HostBackup";
 import { HostPasswords } from "./HostPasswords";
 import { StorageCard, StoragePill } from "./StorageMeter";
@@ -241,6 +242,8 @@ export default function App() {
   });
   // Somebody sent to set up Dropbox should land on that, not have to find it.
   const [dropboxFocus, setDropboxFocus] = useState(false);
+  // Mail's way to Proton Mail Bridge's setup, for an administrator: Settings, opened there.
+  const [bridgeFocus, setBridgeFocus] = useState(false);
   const [view, setView] = useState<View>(() =>
     approving ? "sync" : askedForSettings ? "settings" : "files",
   );
@@ -496,6 +499,7 @@ export default function App() {
   function show(next: View) {
     setView(next);
     setDropboxFocus(false);
+    setBridgeFocus(false);
     if (next === "files") navigate("");
     else window.scrollTo({ top: 0 });
   }
@@ -770,6 +774,7 @@ export default function App() {
                   </SettingsGroup>
                   {/* After Access, which Bitwarden's apps need to reach the vault. */}
                   <HostPasswords onOpenPeople={() => show("users")} />
+                  <HostProtonBridge expanded={bridgeFocus} />
                   <HostPower />
                   {/* Backups set up from here appear in My files without a reload. */}
                   <HostBackup onChanged={() => setRevision((value) => value + 1)} />
@@ -784,7 +789,18 @@ export default function App() {
                   </div>
                 }
               >
-                <Mail onSignedOut={signedOut} onUnread={setMailUnread} />
+                <Mail
+                  onSignedOut={signedOut}
+                  onUnread={setMailUnread}
+                  onSetUpBridge={
+                    me.isAdmin
+                      ? () => {
+                          show("settings");
+                          setBridgeFocus(true);
+                        }
+                      : undefined
+                  }
+                />
               </Suspense>
             ) : view === "passwords" ? (
               <Passwords me={me} onOpenPeople={me.isAdmin ? () => show("users") : undefined} />

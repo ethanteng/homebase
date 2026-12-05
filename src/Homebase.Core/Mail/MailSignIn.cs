@@ -44,8 +44,15 @@ public sealed class MailConnector(MailAccountStore accounts, MailOptions options
               ?? throw new LibraryException(
                   $"Uncloud can't tell who keeps the mail for {mailbox.Domain}. Choose your mail service, or give its IMAP and SMTP servers.",
                   "mail_servers");
-        var imap = Server(request.Imap ?? provider.Imap, "IMAP", "reading");
-        var smtp = Server(request.Smtp ?? provider.Smtp, "SMTP", "sending");
+        var (imapGiven, smtpGiven) = (request.Imap ?? provider.Imap, request.Smtp ?? provider.Smtp);
+        if (provider.Id == MailProviders.Proton)
+        {
+            // Wherever Bridge is now, whatever was asked.
+            if (options.Bridge is not { IsTrusted: true } bridge) throw MailSignIn.BridgeNotSetUp();
+            (imapGiven, smtpGiven) = (bridge.Current.Imap, bridge.Current.Smtp);
+        }
+        var imap = Server(imapGiven, "IMAP", "reading");
+        var smtp = Server(smtpGiven, "SMTP", "sending");
 
         var password = request.Password ?? "";
         // Google shows app passwords in groups of four, and people paste them that way.
@@ -65,7 +72,7 @@ public sealed class MailConnector(MailAccountStore accounts, MailOptions options
         if (host.Any(c => char.IsWhiteSpace(c) || c is '/' or '\\' or '@') || server.Port is < 1 or > 65535)
             throw new LibraryException($"{host}:{server.Port} isn't a server Uncloud can reach for {purpose} mail.", "mail_servers");
         var result = server with { Host = host };
-        if (result.IsLoopback && !options.AllowsLoopback) throw MailSignIn.ThisComputer(kind);
+        if (result.IsLoopback && !options.AllowsHere(result)) throw MailSignIn.NotHere(result, kind, options);
         return result;
     }
 }
@@ -87,10 +94,10 @@ internal static class MailSignIn
         {
             try
             {
-                await ConnectAsync(imap, imapServer, options, token);
+                await ConnectAsync(imap, provider, imapServer, options, token);
                 imap.Alert += (_, e) => alerts.Add(e.Message);
                 await imap.AuthenticateAsync(username, password, token);
-                var folders = await imap.GetFoldersAsync(Personal(imap, imapServer), StatusItems.None, subscribedOnly: false, token);
+                var folders = await imap.GetFoldersAsync(Personal(imap, provider, imapServer), StatusItems.None, subscribedOnly: false, token);
                 await imap.Inbox.OpenAsync(FolderAccess.ReadOnly, token);
                 check = new MailCheck(
                     imap.Capabilities.Contains("X-GM-EXT-1"),
@@ -108,7 +115,7 @@ internal static class MailSignIn
         using var smtp = new SmtpClient();
         try
         {
-            await ConnectAsync(smtp, smtpServer, options, token);
+            await ConnectAsync(smtp, provider, smtpServer, options, token);
             if (!smtp.Capabilities.Contains(SmtpCapability.Authentication))
                 throw new LibraryException(
                     $"{smtpServer.Host} doesn't let mail programs sign in to send, so Uncloud couldn't send as this account. " +
@@ -124,32 +131,46 @@ internal static class MailSignIn
     }
 
     /// <summary>Where the account's own folders are: the server's personal namespace, which a server may fail to name.</summary>
-    public static FolderNamespace Personal(ImapClient imap, MailServer server) =>
+    public static FolderNamespace Personal(ImapClient imap, MailProvider provider, MailServer server) =>
         imap.PersonalNamespaces.Count > 0
             ? imap.PersonalNamespaces[0]
             : throw new LibraryException(
-                $"{server.Host} didn't say where this account's folders are, so Uncloud can't read them. Check the IMAP server " +
-                "your mail service says to use.", "mail_sign_in");
+                $"{provider.Named(server)} didn't say where this account's folders are, so Uncloud can't read them. " +
+                (provider.Id == MailProviders.Proton ? LookAgain : "Check the IMAP server your mail service says to use."),
+                "mail_sign_in");
 
     public static LibraryException ThisComputer(string kind) => new(
         $"The {kind} server is this computer itself, which Uncloud doesn't use as a mail server. Give the server your mail " +
         "service told you to use.", "mail_servers");
 
+    public static LibraryException BridgeNotSetUp() => new(
+        "Proton Mail works through Proton Mail Bridge on the Mac Uncloud runs on, and it isn't set up there. An " +
+        "administrator sets it up in Settings, under Proton Mail.", "mail_bridge");
+
+    /// <summary>Why a server on this computer can't be used: Bridge's ports while Bridge isn't trusted, or anything else.</summary>
+    public static LibraryException NotHere(MailServer server, string kind, MailOptions options) =>
+        options.Bridge is { IsTrusted: false } bridge && bridge.IsBridge(server) ? BridgeNotSetUp() : ThisComputer(kind);
+
     /// <summary>
     /// Reaches a server, with Uncloud's own certificate check. Where its name leads is what counts: a name that resolves
-    /// to this computer is refused unless the host has pinned a certificate, and then only that certificate is taken.
+    /// to this computer is refused unless the host has pinned a certificate or it's Bridge, trusted, and then only those
+    /// certificates are taken.
     /// The connection is made to the addresses checked, so the name can't be made to lead elsewhere in between.
+    /// Proton's accounts are reached only while an administrator trusts Bridge, whatever the host's configuration pins:
+    /// stopping Bridge in Settings stops them, and a pin is not accepted in place of the certificate Bridge was trusted with.
     /// </summary>
-    public static async Task ConnectAsync(MailService service, MailServer server, MailOptions options, CancellationToken cancellationToken)
+    public static async Task ConnectAsync(MailService service, MailProvider provider, MailServer server, MailOptions options,
+        CancellationToken cancellationToken)
     {
+        if (provider.Id == MailProviders.Proton && options.Bridge is not { IsTrusted: true }) throw BridgeNotSetUp();
         var addresses = IPAddress.TryParse(server.Host, out var literal)
             ? [literal]
             : await Dns.GetHostAddressesAsync(server.Host, cancellationToken);
         if (addresses.Length == 0) throw new SocketException((int)SocketError.HostNotFound);
         var local = server.IsLoopback || addresses.Any(MailServer.IsThisComputer);
-        if (local && !options.AllowsLoopback) throw ThisComputer(service is SmtpClient ? "SMTP" : "IMAP");
+        if (local && !options.AllowsHere(server)) throw NotHere(server, service is SmtpClient ? "SMTP" : "IMAP", options);
 
-        var certificate = new MailCertificateCheck(server, options, local);
+        var certificate = new MailCertificateCheck(server, options, local, provider.Id == MailProviders.Proton);
         service.ServerCertificateValidationCallback = certificate.Validate;
         service.Timeout = (int)options.Timeout.TotalMilliseconds;
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
@@ -193,27 +214,39 @@ internal static class MailSignIn
         IReadOnlyList<string> alerts)
     {
         var said = string.Join(" ", alerts.Append(error.Message).Where(text => text.Length > 0).Distinct());
+        var name = provider.Named(server);
         return error switch
         {
             AuthenticationException => Refused(said, provider, server, purpose),
             ImapCommandException imap when ImapOff(imap.ResponseText) || PlanWithoutImap(imap.ResponseText) =>
                 Refused(imap.ResponseText, provider, server, purpose),
             SmtpCommandException smtp => new LibraryException(
-                $"{server.Host} answered {(int)smtp.StatusCode} when Uncloud tried to sign in for {purpose}: {smtp.Message}", "mail_sign_in"),
+                $"{name} answered {(int)smtp.StatusCode} when Uncloud tried to sign in for {purpose}: {smtp.Message}", "mail_sign_in"),
             ImapCommandException imap => new LibraryException(
-                $"{server.Host} answered {imap.Response} when Uncloud tried {purpose} mail: {imap.ResponseText}", "mail_sign_in"),
-            SocketException socket => new LibraryException(Unreachable(socket, server), "mail_unreachable"),
+                $"{name} answered {imap.Response} when Uncloud tried {purpose} mail: {imap.ResponseText}", "mail_sign_in"),
+            SocketException socket => new LibraryException(Unreachable(socket, provider, server), "mail_unreachable"),
             // A handshake that was given up on looks like a TLS failure, but the cause is the time running out.
-            SslHandshakeException handshake when GaveUp(handshake) => GaveUp(server),
+            SslHandshakeException handshake when GaveUp(handshake) => GaveUp(provider, server),
+            SslHandshakeException when provider.Id == MailProviders.Proton => new LibraryException(
+                $"Uncloud reached Proton Mail Bridge on port {server.Port} but couldn't start a secure connection: Bridge's " +
+                $"settings may have changed. {LookAgain}", "mail_unreachable"),
             SslHandshakeException => new LibraryException(
                 $"Uncloud reached {server.Host} on port {server.Port} but couldn't start a secure connection. Check the port, and " +
                 "whether this server starts TLS at once or after STARTTLS.", "mail_unreachable"),
+            ImapProtocolException or SmtpProtocolException when provider.Id == MailProviders.Proton => new LibraryException(
+                $"What's on port {server.Port} didn't answer as Proton Mail Bridge should. {LookAgain}", "mail_unreachable"),
             ImapProtocolException or SmtpProtocolException => new LibraryException(
                 $"{server} didn't answer as a mail server for {purpose} should. Check the server and port.", "mail_unreachable"),
-            TimeoutException or OperationCanceledException or IOException => GaveUp(server),
+            TimeoutException or OperationCanceledException or IOException => GaveUp(provider, server),
             _ => new LibraryException($"Uncloud couldn't connect for {purpose} mail: {error.Message}", "mail_unreachable"),
         };
     }
+
+    private const string LookAgain = "An administrator can look for Bridge again in Settings, under Proton Mail.";
+
+    private const string BridgeOpen =
+        "Make sure Bridge is open on the Mac Uncloud runs on, and signed in. It only runs while somebody is logged in " +
+        "to that Mac.";
 
     private static LibraryException Refused(string said, MailProvider provider, MailServer server, string purpose)
     {
@@ -227,13 +260,15 @@ internal static class MailSignIn
             words = "IMAP is turned off for this account, and Uncloud needs it to keep a copy of its mail. " +
                     (provider.ImapHint ?? "Turn it on in your mail service's settings, then try again.");
         else
-            words = $"{server.Host} didn't accept that address and password for {purpose} mail. {provider.SignInHint}" +
+            words = $"{provider.Named(server)} didn't accept that address and password for {purpose} mail. {provider.SignInHint}" +
                     (Generic(said) ? "" : $" It said: “{said}”");
         return new LibraryException(words, "mail_sign_in");
     }
 
-    private static LibraryException GaveUp(MailServer server) => new(
-        $"{server.Host} didn't answer in time. Check the server and port, or try again in a moment.", "mail_unreachable");
+    private static LibraryException GaveUp(MailProvider provider, MailServer server) => new(
+        provider.Id == MailProviders.Proton
+            ? $"Proton Mail Bridge didn't answer in time. {BridgeOpen}"
+            : $"{server.Host} didn't answer in time. Check the server and port, or try again in a moment.", "mail_unreachable");
 
     /// <summary>Whether this failed because the time ran out, including when a handshake wraps that.</summary>
     private static bool GaveUp(Exception error)
@@ -250,14 +285,18 @@ internal static class MailSignIn
     private static bool PlanWithoutImap(string text) =>
         Contains(text, "imap") && Contains(text, "plan", "upgrade", "not available", "subscription");
 
+    // "No such user" is Bridge's, for an address it isn't signed in to or a password it didn't make.
     private static bool Generic(string text) =>
-        text.Length == 0 || Contains(text, "authentication failed", "invalid credentials", "not accepted", "authenticationfailed");
+        text.Length == 0 || Contains(text, "authentication failed", "invalid credentials", "not accepted", "authenticationfailed",
+            "no such user");
 
     private static bool Contains(string text, params string[] phrases) =>
         phrases.Any(phrase => text.Contains(phrase, StringComparison.OrdinalIgnoreCase));
 
-    private static string Unreachable(SocketException socket, MailServer server) => socket.SocketErrorCode switch
+    private static string Unreachable(SocketException socket, MailProvider provider, MailServer server) => socket.SocketErrorCode switch
     {
+        SocketError.ConnectionRefused or SocketError.TimedOut when provider.Id == MailProviders.Proton =>
+            $"Proton Mail Bridge isn't answering on port {server.Port}. {BridgeOpen}",
         SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain =>
             $"Uncloud couldn't find {server.Host}. Check the server's name.",
         SocketError.ConnectionRefused =>
