@@ -345,14 +345,22 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                     }
                 }
                 foreach (var (_, upload) in uploads) store.Forget(upload);
-                // Sent, it's no longer being written.
-                if (draft.Draft is not null) store.DeleteDraft(draft.Draft);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException
                                               or Microsoft.Data.Sqlite.SqliteException)
             {
                 loggers.CreateLogger<MailEngine>().LogWarning(error,
                     "Sent a message from mail account {Account} but couldn't keep it to file in Sent", account.Id);
+            }
+            // Sent, whatever happened to the copy kept for Sent: the draft goes, so it isn't sent again.
+            if (draft.Draft is not null)
+            {
+                try { store.DeleteDraft(draft.Draft); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    loggers.CreateLogger<MailEngine>().LogWarning(error,
+                        "Sent a message from mail account {Account} but couldn't throw away its draft", account.Id);
+                }
             }
             Poke(account.Id);
             return new MailSent(account.Id, message.MessageId!,
