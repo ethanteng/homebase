@@ -241,10 +241,19 @@ public sealed partial class MailStore
         var directory = DraftsDirectory();
         var path = Path.Combine(directory, draft.Id + ".json");
         PathPolicy.RejectLink(path);
-        // Written beside it and moved into place, so a draft is never half written.
-        var part = path + ".part";
-        File.WriteAllText(part, json);
-        File.Move(part, path, overwrite: true);
+        // Written beside it and moved into place, so a draft is never half written. Beside it under a name of its own:
+        // two saves of one draft at once (two tabs, say) would otherwise write the same file, and one move could take
+        // the other's half-written words into place. The save that moves last is the draft.
+        var part = $"{path}.{RandomNumberGenerator.GetHexString(16, lowercase: true)}.part";
+        try
+        {
+            File.WriteAllText(part, json);
+            File.Move(part, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(part);
+        }
     }
 
     private string DraftsDirectory()
