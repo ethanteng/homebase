@@ -11,6 +11,9 @@ one, the cache's size limit and its line on the account screen, how much room is
 the host over Bonjour. This document describes all of it; where something is still to come, the
 milestones say so.
 
+**Mail** is a tab beside **Files** for whoever has mail turned on: reading and acting are built,
+writing is next. What it does, and why, is in [`mail.md`](mail.md#the-iphone-app).
+
 - [Why an app](#why-an-app)
 - [What the first version does](#what-the-first-version-does)
 - [How the phone reaches the host](#how-the-phone-reaches-the-host)
@@ -217,9 +220,15 @@ phones. A typed endpoint for media is listed [below](#server-changes-worth-makin
 src/Uncloud.iOS/
   Uncloud.xcodeproj
   Uncloud/            the app: SwiftUI screens, Quick Look, the share sheet
+    MailModel.swift          the Mail tab's state: lists, conversations, actions, staying current
+    MailView.swift           the tab, the mailboxes and the accounts sheet
+    ConversationListView.swift   a mailbox or a search, and swiping
+    ConversationView.swift   a conversation and what can be done to it
+    MessagePage.swift        a message's page, in a web view locked to the app's own scheme
   UncloudKit/         a Swift package: everything that talks to the host, and none of UIKit
     Sources/UncloudKit/
       UncloudClient.swift    one method per endpoint, async
+      Mail.swift             the mail endpoints and their types
       UncloudError.swift     every refusal, worded for the person holding the device
       Models.swift           User, SessionState, DirectoryListing, LibraryEntry
       Timestamp.swift        the host's dates
@@ -610,3 +619,6 @@ The first decides whether this section is built as written or as the fallback.
    says how far it has got. Then the steps for [leaving iCloud Photos](#leaving-icloud-photos) go in
    the README.
 6. **The Files app.** The File Provider extension, with the change feed it needs.
+
+Mail has its own phases, in [`mail.md`](mail.md#phases): reading and acting (built), writing, lists
+kept on the phone, then notifications.

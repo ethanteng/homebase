@@ -23,6 +23,15 @@ public struct SessionState: Decodable, Sendable, Equatable {
     public let setupNeeded: Bool
     public let hostConfigured: Bool
     public let user: User?
+    /// Whether mail is turned on for this person under People. Nil from a host from before mail.
+    public let mail: Bool?
+
+    public init(setupNeeded: Bool, hostConfigured: Bool, user: User?, mail: Bool? = nil) {
+        self.setupNeeded = setupNeeded
+        self.hostConfigured = hostConfigured
+        self.user = user
+        self.mail = mail
+    }
 }
 
 /// One file or folder in My files.
