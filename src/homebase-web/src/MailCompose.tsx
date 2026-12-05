@@ -113,10 +113,30 @@ export default function MailCompose({
   const answered = start.kind === "reply" || start.kind === "replyAll" || start.kind === "forward" ? start.message : null;
   // How it started, whether now or in the draft it was kept as.
   const kind = kept?.kind ?? (start.kind === "draft" ? "new" : start.kind);
+  // The message it answers or passes on, by its number now, as the host found it again from the draft's
+  // Message-ID when it was kept: what the sheet lost when the copy's index was rebuilt while it was open.
+  const [found, setFound] = useState<number | null>(null);
   // What it answers or passes on, by its number in the copy, unless that can't be trusted any more.
-  const lost = start.kind !== "new" && (start.lost === true || kept?.lost === true);
-  const inReplyTo = lost ? undefined : (kept?.inReplyTo ?? (answered && kind !== "forward" ? answered.id : undefined));
-  const forward = lost ? undefined : (kept?.forward ?? (answered && kind === "forward" ? answered.id : undefined));
+  const lost = found === null && start.kind !== "new" && (start.lost === true || kept?.lost === true);
+  const inReplyTo =
+    found !== null
+      ? kind !== "forward"
+        ? found
+        : undefined
+      : lost
+        ? undefined
+        : (kept?.inReplyTo ?? (answered && kind !== "forward" ? answered.id : undefined));
+  const forward =
+    found !== null
+      ? kind === "forward"
+        ? found
+        : undefined
+      : lost
+        ? undefined
+        : (kept?.forward ?? (answered && kind === "forward" ? answered.id : undefined));
+  // As things stand when a save answers, which is after the render that started it.
+  const lostNow = useRef(lost);
+  lostNow.current = lost;
   // The Message-ID, which still names that message after the copy's index numbers it afresh. The number above may not.
   const answers = kept?.answers ?? answered?.messageId ?? null;
   // The person's own addresses, their aliases among them, which a reply all leaves out.
@@ -237,6 +257,9 @@ export default function MailCompose({
           : await api<MailKeptDraft>("/mail/drafts", { method: "POST", body });
         draftId.current = kept.id;
         lastKept.current = body;
+        // Lost to the sheet, found by the host: it's named by its number again, and joins its conversation.
+        const again = kind === "forward" ? kept.forward : kind === "new" ? null : kept.inReplyTo;
+        if (lostNow.current && !kept.lost && again !== null && again !== undefined) setFound(again);
         setKeptState("saved");
         onKept?.();
         return true;

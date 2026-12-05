@@ -294,6 +294,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         string? originalSubject = null;
         if (draft is { InReplyTo: not null, Forward: not null })
             throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
+        // The draft knows which message this is, which the number alone may not once the index has been rebuilt.
+        draft = store.ForSend(draft);
         if ((draft.InReplyTo ?? draft.Forward) is { } answered)
         {
             StoredMessage? stored;

@@ -122,7 +122,31 @@ public sealed partial class MailStore
             Listed(write.To), Listed(write.Cc), Listed(write.Bcc), (write.Subject ?? "").Trim(), write.Html ?? "", write.Text ?? "",
             inReplyTo, forward, answers, attachments, now, Source: source, From: Plain(write.From));
         WriteDraft(draft);
-        return draft;
+        // Lost is said when a draft is read, and isn't kept in the file: writing that copy back could land over a newer
+        // save. Saving answers with the same reading, so a message that can't be found is said to be lost here too.
+        return inReplyTo is null && forward is null && (answers is not null || source is not null)
+            ? draft with { Lost = true }
+            : draft;
+    }
+
+    /// <summary>
+    /// What a send is for. When it names the draft it was written in, and a message, that message is the one the draft
+    /// is for now: the number a sheet still has may belong to another message once the index has been rebuilt. Left
+    /// without a number, it's a message of its own, and isn't given one back. A number for a message the draft can no
+    /// longer find is refused, rather than sent against whatever has that number now.
+    /// </summary>
+    public MailDraft ForSend(MailDraft sending)
+    {
+        if (string.IsNullOrEmpty(sending.Draft) || (sending.InReplyTo ?? sending.Forward) is not { } named) return sending;
+        if (!DraftId().IsMatch(sending.Draft) || ReadDraft(sending.Draft) is null) return sending;
+        var resolved = Draft(sending.Draft);
+        if (resolved.Lost) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+        var found = resolved.Forward ?? resolved.InReplyTo;
+        // The number still names it, so what the sheet asked (a reply, or a forward) stands.
+        if (found is null || found == named) return sending;
+        return resolved.Forward is not null
+            ? sending with { Forward = resolved.Forward, InReplyTo = null }
+            : sending with { InReplyTo = resolved.InReplyTo, Forward = null };
     }
 
     /// <summary>

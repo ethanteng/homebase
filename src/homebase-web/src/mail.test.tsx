@@ -1780,6 +1780,30 @@ describe("Writing", () => {
     expect(sends()).toEqual([]);
   });
 
+  it("names what it answers again once keeping it finds the message by its Message-ID", async () => {
+    const sheet = await answer("Reply");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument();
+
+    // Kept a moment after a change, without its number: the host finds the message by its Message-ID.
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
+    await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
+    const saved = sent.find((request) => request.path === "/mail/drafts")!.body as Record<string, unknown>;
+    expect(saved.inReplyTo).toBeUndefined();
+    expect(saved.answers).toBe("<11@example.test>");
+    await waitFor(() => expect(within(sheet).queryByText(/read your mail again from the start/)).not.toBeInTheDocument());
+
+    const asked = vi.spyOn(window, "confirm");
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(asked).not.toHaveBeenCalled();
+    expect(sends()[0]).toEqual(expect.objectContaining({ inReplyTo: 11, draft: "d1" }));
+  });
+
   it("attaches files dropped on what's being written", async () => {
     await show();
     await act(async () => {
