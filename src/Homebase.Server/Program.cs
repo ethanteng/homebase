@@ -1180,14 +1180,23 @@ app.MapGet("/api/shared/{token}/zip", async (string token, string? path, HttpCon
 // can say so on every visit without waiting.
 app.MapGet("/api/backups/available", (BackupService backups) => Results.Ok(new { configured = backups.IsConfigured }));
 
-app.MapGet("/api/backups", async (BackupService backups, CancellationToken cancellationToken) =>
+// With what else of theirs the backups keep, which comes back only with the whole host: their mail
+// (its copy is in their folder, but hidden, and the accounts are in the control database), and the
+// password vault, theirs or, for an administrator without one, the household's.
+app.MapGet("/api/backups", async (CurrentUser user, BackupService backups, Homebase.Core.Mail.MailAccountStore mail,
+    VaultLinks vaultLinks, CancellationToken cancellationToken) =>
 {
     if (!backups.IsConfigured) return Results.Ok(new { configured = false, backups = Array.Empty<object>() });
     var snapshots = await backups.SnapshotsAsync(cancellationToken);
+    var vault = !backups.KeepsVault ? null
+        : vaultLinks.ForUser(user.Id) is not null ? "yours"
+        : user.IsAdmin ? "household"
+        : null;
     return Results.Ok(new
     {
         configured = true,
-        backups = snapshots.Reverse().Select(snapshot => new { id = snapshot.Id, time = snapshot.Time })
+        backups = snapshots.Reverse().Select(snapshot => new { id = snapshot.Id, time = snapshot.Time }),
+        alsoKept = new { mail = mail.For(user.Id).Select(account => account.Address), passwords = vault }
     });
 });
 

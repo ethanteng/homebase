@@ -3160,6 +3160,51 @@ tbody tr.drop-target,
 .backup-chooser select {
   min-width: 220px;
 }
+/* What else of one's own the backups keep, under the files and in rows like theirs, with nothing to
+   restore: it comes back only with the whole Uncloud. */
+.backup-also {
+  margin-top: 20px;
+}
+.backup-also h2 {
+  margin: 0;
+  padding: 12px 21px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+}
+.backup-also ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.backup-also li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.backup-also li:last-child {
+  border-bottom: 0;
+}
+.backup-also li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.backup-also strong {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--text);
+}
+.backup-also .muted {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 
 /* --- settings ------------------------------------------------------------- */
 

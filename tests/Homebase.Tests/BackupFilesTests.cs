@@ -3,6 +3,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Homebase.Core.Backup;
+using Homebase.Core.Mail;
+using Homebase.Core.Vault;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Homebase.Tests;
 
@@ -150,6 +154,41 @@ public sealed class BackupFilesTests : IDisposable
         Assert.False(File.Exists(Path.Combine(root, "big.bin")));
         var restoring = Path.Combine(root, ".homebase", "restoring");
         Assert.True(!Directory.Exists(restoring) || Directory.GetFileSystemEntries(restoring).Length == 0);
+    }
+
+    [Fact]
+    public async Task The_list_says_what_else_of_yours_the_backups_keep()
+    {
+        using var app = Host();
+        var (admin, member, memberRoot, _) = await PeopleAsync(app);
+        await BackUpAsync(admin);
+        async Task<JsonElement> AlsoKeptAsync(HttpClient client) =>
+            (await client.GetFromJsonAsync<JsonElement>("/api/backups")).GetProperty("alsoKept");
+
+        // No mail connected, and no vault on this host.
+        var nothing = await AlsoKeptAsync(member);
+        Assert.Equal(0, nothing.GetProperty("mail").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, nothing.GetProperty("passwords").ValueKind);
+
+        var memberId = Path.GetFileName(memberRoot);
+        var server = new MailServer("imap.example.test", 993, MailSecurity.Tls);
+        app.Services.GetRequiredService<MailAccountStore>()
+            .Add(memberId, "member@example.test", MailProviders.Custom, "member@example.test", server, server, "secret");
+        // A vault on the host: its database is what the nightly backup takes.
+        var vault = Directory.CreateDirectory(Path.Combine(_temporary, "config", BackupService.VaultFolder)).FullName;
+        File.WriteAllText(Path.Combine(vault, "db.sqlite3"), "");
+
+        // Each person's own mail, and nobody else's. The vault is the household's to an administrator
+        // without an account in it, and nothing to somebody else without one.
+        var members = await AlsoKeptAsync(member);
+        Assert.Equal(["member@example.test"], members.GetProperty("mail").EnumerateArray().Select(address => address.GetString()).ToArray());
+        Assert.Equal(JsonValueKind.Null, members.GetProperty("passwords").ValueKind);
+        var admins = await AlsoKeptAsync(admin);
+        Assert.Equal(0, admins.GetProperty("mail").GetArrayLength());
+        Assert.Equal("household", admins.GetProperty("passwords").GetString());
+
+        app.Services.GetRequiredService<VaultLinks>().Link("vault-member", memberId, "member@example.test");
+        Assert.Equal("yours", (await AlsoKeptAsync(member)).GetProperty("passwords").GetString());
     }
 
     [Fact]
