@@ -396,5 +396,7 @@ export interface MailDraftWrite {
   text: string;
   inReplyTo?: number;
   forward?: number;
+  /** The Message-ID of the message it answers or passes on, as the copy stores it. */
+  answers?: string;
   attachments: string[];
 }

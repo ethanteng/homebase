@@ -173,8 +173,21 @@ public sealed class MailDraftsTests : IAsyncDisposable
         Assert.Equal(again, found.InReplyTo);
         Assert.False(found.Lost);
 
-        // Gone altogether: said, not guessed.
+        // Saved again with the number it had, which the rebuild may have given to the other message.
+        var saved = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Text: "Yes, noon.", InReplyTo: first), Monday);
+        Assert.Equal(again, saved.InReplyTo);
+        Assert.Equal("plans@elsewhere.test", saved.Answers);
+        // And when the sheet was told not to trust the number, and leaves it out.
+        var kept = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Kind: "reply", Text: "Yes, noon."), Monday);
+        Assert.Equal(again, kept.InReplyTo);
+        Assert.Equal("plans@elsewhere.test", kept.Answers);
+
+        // Gone altogether: said, not guessed, and a later save still keeps the words and which message it was.
         using (var index = store.OpenIndex()) index.Forget(account);
+        Assert.True(store.Draft(draft.Id).Lost);
+        var still = store.SaveDraft(draft.Id, new MailDraftWrite(Account: account, Kind: "reply", Text: "Still here."), Monday);
+        Assert.Equal("Still here.", still.Text);
+        Assert.Equal("plans@elsewhere.test", still.Answers);
         Assert.True(store.Draft(draft.Id).Lost);
     }
 }

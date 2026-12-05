@@ -54,7 +54,8 @@ public sealed record MailDraftWrite(
     string? Text = null,
     long? InReplyTo = null,
     long? Forward = null,
-    IReadOnlyList<string>? Attachments = null);
+    IReadOnlyList<string>? Attachments = null,
+    string? Answers = null);
 
 /// <summary>
 /// Drafts kept beside the copy, a file each, in <c>.mail/drafts</c>: not in the index, which is rebuilt from messages
@@ -90,36 +91,62 @@ public sealed partial class MailStore
         using var index = OpenIndex();
         if (index.MessageIdOf(answered) == draft.Answers) return draft;
         var found = index.ByMessageId(draft.Answers, draft.Account);
-        var again = found is null
+        // Corrected in the answer only. Writing it back here could put this copy over a newer save.
+        return found is null
             ? draft with { Lost = true }
             : draft with { InReplyTo = draft.InReplyTo is null ? null : found, Forward = draft.Forward is null ? null : found, Lost = false };
-        if (found is not null) WriteDraft(again);
-        return again;
     }
 
     /// <summary>Keeps a message being written, a new one when <paramref name="id"/> is null, or in place of the draft it names.</summary>
     public MailKeptDraft SaveDraft(string? id, MailDraftWrite write, DateTimeOffset now)
     {
         if (id is not null && !DraftId().IsMatch(id)) throw new LibraryException("That draft isn’t here any more.", "not_found");
-        if (id is not null && ReadDraft(id) is null) throw new LibraryException("That draft isn’t here any more.", "not_found");
+        var existing = id is null ? null : ReadDraft(id);
+        if (id is not null && existing is null) throw new LibraryException("That draft isn’t here any more.", "not_found");
         if (id is null && ReadDrafts().Count() >= MostDrafts)
             throw new LibraryException($"There are {MostDrafts} drafts kept already. Send or throw some away first.", "too_large");
         if (write is { InReplyTo: not null, Forward: not null })
             throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
         var kind = Kinds.Contains(write.Kind) ? write.Kind! : write.InReplyTo is not null ? "reply" : write.Forward is not null ? "forward" : "new";
         var attachments = (write.Attachments ?? []).Distinct().Select(upload => Upload(upload).Upload).ToList();
-        string? answers = null;
+        var (inReplyTo, forward, answers) = AnswerOf(existing, write);
+        var draft = new MailKeptDraft(id ?? RandomNumberGenerator.GetHexString(32, lowercase: true), kind, Plain(write.Account),
+            Listed(write.To), Listed(write.Cc), Listed(write.Bcc), (write.Subject ?? "").Trim(), write.Html ?? "", write.Text ?? "",
+            inReplyTo, forward, answers, attachments, now);
+        WriteDraft(draft);
+        return draft;
+    }
+
+    /// <summary>
+    /// Which message a draft answers or passes on. The Message-ID wins over the number: a rebuilt index gives that number
+    /// to another message, and a sheet that was told not to trust the number leaves it out. A draft already kept for a
+    /// message keeps it, including while the copy doesn't have that message, so the words are still saved.
+    /// </summary>
+    private (long? InReplyTo, long? Forward, string? Answers) AnswerOf(MailKeptDraft? existing, MailDraftWrite write)
+    {
+        var known = string.IsNullOrWhiteSpace(write.Answers) ? existing?.Answers : write.Answers.Trim();
+        if (known is not null)
+        {
+            using var index = OpenIndex();
+            var named = write.InReplyTo ?? write.Forward;
+            if (named is { } id && index.MessageIdOf(id) == known)
+                return (write.InReplyTo, write.Forward, known);
+            if (index.ByMessageId(known, Plain(write.Account) ?? existing?.Account) is { } found)
+            {
+                var forwarding = write.Forward is not null || (write.InReplyTo is null && existing?.Forward is not null);
+                return forwarding ? (null, found, known) : (found, null, known);
+            }
+            // Still the one it was kept for, once the copy has that message again.
+            if (existing?.Answers == known) return (existing.InReplyTo, existing.Forward, known);
+            throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+        }
         if ((write.InReplyTo ?? write.Forward) is { } answered)
         {
             using var index = OpenIndex();
             if (index.Message(answered) is null) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
-            answers = index.MessageIdOf(answered);
+            return (write.InReplyTo, write.Forward, index.MessageIdOf(answered));
         }
-        var draft = new MailKeptDraft(id ?? RandomNumberGenerator.GetHexString(32, lowercase: true), kind, Plain(write.Account),
-            Listed(write.To), Listed(write.Cc), Listed(write.Bcc), (write.Subject ?? "").Trim(), write.Html ?? "", write.Text ?? "",
-            write.InReplyTo, write.Forward, answers, attachments, now);
-        WriteDraft(draft);
-        return draft;
+        return (null, null, null);
     }
 
     /// <summary>Throws a draft away. Its attachments go with the next day's clearing of uploads nobody kept.</summary>

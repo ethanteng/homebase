@@ -107,6 +107,8 @@ export default function MailCompose({
   const lost = start.kind !== "new" && (start.lost === true || kept?.lost === true);
   const inReplyTo = lost ? undefined : (kept?.inReplyTo ?? (answered && kind !== "forward" ? answered.id : undefined));
   const forward = lost ? undefined : (kept?.forward ?? (answered && kind === "forward" ? answered.id : undefined));
+  // The Message-ID, which still names that message after the copy's index numbers it afresh. The number above may not.
+  const answers = kept?.answers ?? answered?.messageId ?? null;
   const ours = new Set(accounts.map((account) => account.address.toLowerCase()));
 
   const [account, setAccount] = useState(() => {
@@ -162,6 +164,7 @@ export default function MailCompose({
       text: body.text,
       ...(inReplyTo !== undefined && inReplyTo !== null ? { inReplyTo } : {}),
       ...(forward !== undefined && forward !== null ? { forward } : {}),
+      ...(answers ? { answers } : {}),
       attachments: attached.flatMap((each) => (each.upload ? [each.upload.id] : [])),
     };
   }

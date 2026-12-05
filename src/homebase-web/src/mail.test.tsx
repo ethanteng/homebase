@@ -1634,6 +1634,16 @@ describe("Writing", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/drafts/d1", body: undefined });
   });
+
+  it("names the message a reply answers, so a rebuilt index can find it again", async () => {
+    const sheet = await answer("Reply");
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch tomorrow" } });
+    await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
+    expect(sent.find((request) => request.path === "/mail/drafts")?.body).toEqual(
+      expect.objectContaining({ kind: "reply", inReplyTo: 11, answers: "<11@example.test>" }),
+    );
+  });
+
 });
 
 describe("Drafts kept here", () => {
