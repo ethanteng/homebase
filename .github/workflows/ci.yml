@@ -328,6 +328,9 @@ jobs:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          # New-mail notifications (docs/mail-push.md): on once Push Notifications is ticked on the app's
+          # identifier at Apple, which the App Store signature then has to carry.
+          PUSH: ${{ vars.IOS_PUSH }}
         run: |
           for value in KEY KEY_ID ISSUER_ID TEAM_ID; do
             if [[ -z "${!value}" ]]; then
@@ -344,6 +347,14 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Uncloud.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" CODE_SIGNING_ALLOWED=NO
+
+          # Unsigned, the archive carries no entitlements, and the signature put on at export keeps only those
+          # it finds: notifications need aps-environment. So the app is signed ad hoc with its entitlements
+          # here, which needs no certificate, and export signs it again for the App Store, as production.
+          if [[ "$PUSH" == "true" ]]; then
+            codesign --force --sign - --timestamp=none --generate-entitlement-der \
+              --entitlements src/Uncloud.iOS/Uncloud.entitlements "$RUNNER_TEMP/Uncloud.xcarchive/Products/Applications/Uncloud.app"
+          fi
 
           # Export options for App Store Connect, either kept here as an .ipa or sent straight up.
           options() {
@@ -376,6 +387,14 @@ jobs:
           if [[ "$identifier" != ?*.life.uncloud.ios || "$team" != "$TEAM_ID" ]]; then
             echo "::error::The signed app says application-identifier '$identifier' and team '$team', not something.life.uncloud.ios from team $TEAM_ID, so nothing was uploaded."
             exit 1
+          fi
+          # Without it, the app is never given a push address, and new-mail notifications never come.
+          if [[ "$PUSH" == "true" ]]; then
+            aps="$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/entitlements.plist" 2>/dev/null || true)"
+            if [[ "$aps" != "production" ]]; then
+              echo "::error::The signed app says aps-environment '$aps', not production, so it couldn't be told of new mail and nothing was uploaded. Is Push Notifications ticked on the life.uncloud.ios identifier? See docs/mail-push.md."
+              exit 1
+            fi
           fi
 
           options upload "$RUNNER_TEMP/upload.plist"

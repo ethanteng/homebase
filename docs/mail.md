@@ -917,8 +917,8 @@ there takes the tab away. It has:
   was read in, and goes when that's deleted for good. It's kept in Caches, one account's apart from
   another's, and deleted on signing out.
 
-Next is the app's part of [notifications](#notifications). Attaching files from the phone, and
-changes made without a connection waiting to be sent, come later. The code is in
+New mail is told of by a [notification](#notifications). Attaching files from the phone, and changes
+made without a connection waiting to be sent, come later. The code is in
 [`ios.md`](ios.md#the-code).
 
 ## Notifications
@@ -948,8 +948,22 @@ subject. The host notices the mail, and a relay at uncloud.life asks Apple to te
 - **A notification that doesn't get through isn't sent again.** The next mail sends another, and the
   app catches up when it's opened.
 
-Built: the relay, and the host noticing new mail and asking it. The app's part is next: asking to
-send notifications the first time Mail opens, registering, and opening the Inbox from one.
+**In the app:**
+- iOS asks whether Uncloud may send notifications the first time Mail opens. Nothing is asked before
+  then.
+- When the answer is yes, the push address Apple gives the app is registered with the host. The
+  app registers it again each time it comes to the front, as Apple can change the address. A build
+  run from Xcode, whatever its configuration, says it's reached through Apple's sandbox, as its
+  signing profile does.
+- Tapping a notification opens Mail on the Inbox, every account's together. While Mail is on screen
+  a notification doesn't show, since the list shows the mail itself.
+- **New Mail Notifications** under Account turns them off, and tells the host to stop at once, or,
+  if it can't be reached, each time the app comes to the front until it has heard. It turns them
+  back on too. If they're off for Uncloud in Settings, a button there opens Settings, and the host
+  stops telling the phone until they're allowed again.
+
+Built, all three parts: the relay, the host, and the app. For TestFlight builds to carry the push
+entitlement, CI needs `IOS_PUSH` ([`ios.md`](ios.md#turning-on-testflight)).
 
 ## Licences
 
@@ -978,8 +992,9 @@ notices.
    its own, as it can its own Dropbox key, or stay with app passwords, which Google keeps narrowing.
 4. **Outlook.com**, which refuses passwords: a Microsoft app registration and sign-in through
    Microsoft.
-5. **Push to the iPhone**, through a relay: the relay and the host are built
-   ([Notifications](#notifications)), and the app's part is next.
+5. **Push to the iPhone**, through a relay: built ([Notifications](#notifications)). Whether to show
+   who it's from and the subject, filled in on the phone by a notification extension that asks the
+   host, so the relay and Apple still see nothing, is for later.
 6. **Addresses to write to** are offered as people type, from the copy's own senders and recipients:
    built ([above](#addresses-to-write-to)). Not yet: contacts from anywhere else, such as the
    phone's or the provider's address book.
@@ -1007,8 +1022,7 @@ notices.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).
 6. **The iPhone app:** the same, then notifications through the relay. Reading, acting, writing and
-   mail kept on the phone are built, and so are notifications' relay and host. The app's part of
-   notifications is next.
+   mail kept on the phone are built, and so are notifications.
 7. **Proton**, through Bridge on the host.
 8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,
    searching attachments.

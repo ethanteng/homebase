@@ -128,6 +128,13 @@ final class AppModel {
             } else if !mailOn {
                 mail = nil
             }
+            // New-mail notifications, for whoever has mail: registered again with each look, as Apple can change
+            // the address it gives.
+            if mailOn {
+                await MailNotifications.shared.begin(client)
+            } else {
+                MailNotifications.shared.end()
+            }
         } catch {
             // Not reachable just now: what was shown stays, and the next time says.
         }
@@ -183,6 +190,8 @@ final class AppModel {
         // Closed as well as emptied, so nothing still on its way is kept after this.
         if let cache = mail?.cache { Task { await cache.removeAll() } }
         mail = nil
+        // The host forgets this phone with the session; nothing more is registered here.
+        MailNotifications.shared.end()
         try? FileManager.default.removeItem(at: mailAttachments(for: account))
         defaults.removeObject(forKey: Key.user)
         defaults.removeObject(forKey: Key.mail)

@@ -11,8 +11,9 @@ one, the cache's size limit and its line on the account screen, how much room is
 the host over Bonjour. This document describes all of it; where something is still to come, the
 milestones say so.
 
-**Mail** is a tab beside **Files** for whoever has mail turned on: reading, acting, writing and mail
-kept on the phone are built, notifications are next. What it does, and why, is in [`mail.md`](mail.md#the-iphone-app).
+**Mail** is a tab beside **Files** for whoever has mail turned on: reading, acting, writing, mail
+kept on the phone and new-mail notifications are built. What it does, and why, is in
+[`mail.md`](mail.md#the-iphone-app).
 
 - [Why an app](#why-an-app)
 - [What the first version does](#what-the-first-version-does)
@@ -227,12 +228,14 @@ src/Uncloud.iOS/
     MessagePage.swift        a message's page, in a web view locked to the app's own scheme
     Compose.swift            a message being written: who it goes to and from, drafts, sending
     ComposeView.swift        the sheet it's written in
+    MailNotifications.swift  new-mail notifications: asking, the push address, a tap opening the Inbox
   UncloudKit/         a Swift package: everything that talks to the host, and none of UIKit
     Sources/UncloudKit/
       UncloudClient.swift    one method per endpoint, async
       Mail.swift             the mail endpoints and their types
       MailWriting.swift      drafts, sending, people to offer, and the web's rules for replies
       MailCache.swift        mail kept on the phone, to read without the host
+      MailDevice.swift       this iPhone registered with the host to be told of new mail
       UncloudError.swift     every refusal, worded for the person holding the device
       Models.swift           User, SessionState, DirectoryListing, LibraryEntry
       Timestamp.swift        the host's dates
@@ -242,6 +245,7 @@ src/Uncloud.iOS/
       HostAddress.swift      reading a typed address
     Tests/UncloudKitTests/
   Uncloud-Info.plist  the keys Xcode doesn't write itself
+  Uncloud.entitlements  push notifications (aps-environment)
 ```
 
 `Uncloud/PrivacyInfo.xcprivacy` declares the one API on Apple's required-reason list the app uses,
@@ -349,6 +353,12 @@ Once, in this order:
 5. Run **CI** by hand from the Actions tab to upload the first build, then add the household as
    internal testers in App Store Connect under **TestFlight**. After that every push to `main`
    uploads a build, numbered by the run.
+6. For new-mail notifications, once Push Notifications is ticked on `life.uncloud.ios` and the relay
+   has its key ([`mail-push.md`](mail-push.md)), add the variable `IOS_PUSH` set to `true`. The archive
+   is unsigned, so without it the build carries no `aps-environment`: the app works, but iOS never
+   gives it a push address. With it, the app is signed ad hoc with `Uncloud.entitlements` before it's
+   exported, and nothing is uploaded unless the App Store signature says `production`. Run CI by hand
+   on a branch first, as for any change to signing.
 
 ## Server changes worth making
 
@@ -624,5 +634,5 @@ The first decides whether this section is built as written or as the fallback.
    the README.
 6. **The Files app.** The File Provider extension, with the change feed it needs.
 
-Mail has its own phases, in [`mail.md`](mail.md#phases): reading and acting, writing, and mail kept
-on the phone (all built), then notifications.
+Mail has its own phases, in [`mail.md`](mail.md#phases): reading and acting, writing, mail kept on
+the phone, and notifications, all built.

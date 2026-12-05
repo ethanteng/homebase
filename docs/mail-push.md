@@ -47,6 +47,10 @@ reset) is answered 410, and the host forgets it.
 
    Then deploy again, so the function reads them.
 4. **Check it.** Until all three are set, the relay answers 503 and hosts say so in their logs.
+5. **Let TestFlight builds carry push.** Set the repository variable `IOS_PUSH` to `true`
+   ([`ios.md`](ios.md#turning-on-testflight)), and run CI by hand on a branch once to see the signed
+   app say `aps-environment` `production`. Builds before then work, but are never given a push
+   address.
 
 `APNS_TOPIC` changes the app it sends for from `life.uncloud.ios`. A host's
 `Homebase:Mail:PushRelay` changes where it asks. Both are for somebody running their own build of the

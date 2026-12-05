@@ -5,7 +5,9 @@ struct AccountView: View {
     let account: AppModel.Account
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var confirmingSignOut = false
+    private var notifications: MailNotifications { .shared }
 
     var body: some View {
         NavigationStack {
@@ -14,6 +16,25 @@ struct AccountView: View {
                     LabeledContent("Name", value: account.user.displayName)
                     LabeledContent("Username", value: account.user.username)
                     LabeledContent("Uncloud", value: account.address.displayHost)
+                }
+                if model.mail != nil {
+                    Section {
+                        if notifications.permission == .denied {
+                            Button("Turn On in Settings") {
+                                if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                    openURL(settings)
+                                }
+                            }
+                        } else {
+                            Toggle("New Mail Notifications", isOn: Binding(
+                                get: { notifications.wanted },
+                                set: { notifications.want($0) }))
+                        }
+                    } footer: {
+                        Text(notifications.permission == .denied
+                            ? "Notifications are turned off for Uncloud in Settings."
+                            : "Says “New mail” when mail comes, and nothing more: not who it’s from, not the subject.")
+                    }
                 }
                 Section {
                     Link(destination: account.address.url) {
@@ -40,6 +61,8 @@ struct AccountView: View {
                     Text("Uncloud for iPhone and iPad \(Self.version)")
                 }
             }
+            // Changed in Settings meanwhile, perhaps.
+            .task { await notifications.readPermission() }
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
