@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import type { Ref } from "react";
 import { Flag, Paperclip } from "lucide-react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { shortDate } from "./mailApi";
@@ -9,6 +10,19 @@ const AHEAD = 10;
 
 /** The app's header, which stays over the top of the window. */
 const HEADER = 68;
+
+/** Where somebody is in the list: the row at the top of the window, and how far down the window it starts. */
+export interface ListPlace {
+  id: number;
+  within: number;
+}
+
+export interface MailRowsHandle {
+  /** Where somebody is in the list now, or null when it isn't showing. */
+  place: () => ListPlace | null;
+  /** Where on the page the window would start to be back at that place, or null without the row. */
+  topFor: (place: ListPlace) => number | null;
+}
 
 /**
  * A mailbox's conversations, drawn only where the window is (docs/mail.md, The web app): a mailbox
@@ -24,6 +38,7 @@ export default function MailRows({
   openId,
   onOpen,
   marks,
+  ref,
 }: {
   items: MailConversationSummary[];
   /** Whether there's a page after these, and the next can be asked for now. */
@@ -35,6 +50,7 @@ export default function MailRows({
   onOpen: (id: number) => void;
   /** Each account's colour, when there's more than one account to tell apart. */
   marks: Map<string, number> | null;
+  ref?: Ref<MailRowsHandle>;
 }) {
   const list = useRef<HTMLUListElement>(null);
   // Where the list starts on the page, which the rows' places are counted from.
@@ -64,7 +80,14 @@ export default function MailRows({
   // the browser, so the browser can't keep somebody's place when mail comes in above it: when it
   // does, the window moves down with the row, so what's being read stays put.
   const anchor = useRef<{ id: number; start: number } | null>(null);
+  // On a phone the list is out of sight while a conversation is open, but still laid out, so its rows
+  // keep their sizes; the window is the conversation's then, and the list leaves it alone.
+  const away = () => !!list.current && window.getComputedStyle(list.current).visibility === "hidden";
   const remember = () => {
+    if (away()) {
+      anchor.current = null;
+      return;
+    }
     const below = window.scrollY + HEADER;
     const row = rows.getVirtualItems().find((each) => each.end > below);
     anchor.current = row && items[row.index] ? { id: items[row.index].id, start: row.start } : null;
@@ -91,6 +114,20 @@ export default function MailRows({
     drawn.current = items;
     remember();
   });
+
+  useImperativeHandle(ref, () => ({
+    place: () => {
+      if (away()) return null;
+      const below = window.scrollY + HEADER;
+      const row = rows.getVirtualItems().find((each) => each.end > below);
+      return row && items[row.index] ? { id: items[row.index].id, within: row.start - window.scrollY } : null;
+    },
+    topFor: (place) => {
+      const index = items.findIndex((item) => item.id === place.id);
+      const start = index >= 0 ? rows.measurementsCache[index]?.start : undefined;
+      return start === undefined ? null : Math.max(0, start - place.within);
+    },
+  }));
 
   useEffect(() => {
     if (more && last >= items.length - AHEAD) onMore();

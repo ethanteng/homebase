@@ -34,6 +34,7 @@ import MailConversationView from "./MailConversation";
 import MailCompose from "./MailCompose";
 import type { ComposeStart } from "./MailCompose";
 import MailRows from "./MailRows";
+import type { ListPlace, MailRowsHandle } from "./MailRows";
 import MailTools from "./MailTools";
 import type { MailAction } from "./MailTools";
 
@@ -264,16 +265,32 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const connectedRef = useRef(connected);
   connectedRef.current = connected;
 
+  // A conversation just asked to be marked unread. A read that opening it started must not land after that.
+  const leaveUnread = useRef<number | null>(null);
+  // Reads still on their way, so marking unread can stop them and go after them.
+  const readFlights = useRef<{ id: number; controller: AbortController; done: Promise<void>; finish: () => void }[]>([]);
+
   /** Opening a conversation reads it, here and at the provider, as any mail app does. */
   const markRead = useCallback(async (view: MailConversation) => {
     // A copy kept after its account was disconnected has nobody to tell.
     if (!connectedRef.current.has(view.account)) return;
     if (!view.messages.some((message) => message.unread && !message.deletedAt)) return;
+    if (leaveUnread.current === view.id) return;
+    const controller = new AbortController();
+    let finish = () => {};
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const flight = { id: view.id, controller, done, finish };
+    readFlights.current.push(flight);
     try {
       await api("/mail/messages/actions", {
         method: "POST",
         body: JSON.stringify({ action: "read", conversations: [view.id] }),
+        signal: controller.signal,
       });
+      // Mark unread won, or this was stopped: don't paint the row read.
+      if (controller.signal.aborted || leaveUnread.current === view.id) return;
       setList((current) =>
         current && {
           ...current,
@@ -282,7 +299,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
       );
     } catch (failure) {
       // Reading it is what was asked; a mark that didn't stick is shown as unread still, and that's all.
+      if (controller.signal.aborted) return;
       if (failure instanceof SignedOutError) onSignedOut();
+    } finally {
+      readFlights.current = readFlights.current.filter((item) => item !== flight);
+      finish();
     }
   }, [onSignedOut]);
 
@@ -314,25 +335,36 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   );
 
   const [acting, setActing] = useState(false);
+  // Set for the whole request, so a second click in the same moment doesn't send it twice.
+  const actingRef = useRef(false);
 
   /**
    * Does something to the open conversation: at once here, and at the provider at its copy's next
    * look. What takes it out of what's shown goes from the list, and closes it; marking it unread
-   * closes it too, since reading it again would mark it read.
+   * closes it too, since reading it again would mark it read. A result only closes the conversation
+   * it was asked for, so opening another while it is on its way keeps that one.
    */
   async function act(change: MailAction) {
     const id = openId;
-    if (id === null) return;
+    if (id === null || actingRef.current) return;
     if (
       change.action === "forget" &&
       !window.confirm("Delete this conversation forever? It goes from here and from your provider’s Trash, and can’t be put back.")
     )
       return;
+    actingRef.current = true;
     setActing(true);
     setError("");
     setNotice("");
-    // Closed before it's asked for, so nothing reads it again (and marks it read) while it's on its way.
-    if (change.action === "unread") setOpenId(null);
+    // Closed before it's asked for, and sent only once any read already on its way has answered: the
+    // host has done a read by the time it answers, so it can't land afterwards and undo this. Stopping
+    // the read here instead would stop only the browser's half of it, not the host's.
+    if (change.action === "unread") {
+      leaveUnread.current = id;
+      const mine = readFlights.current.filter((flight) => flight.id === id);
+      setOpenId(null);
+      await Promise.allSettled(mine.map((flight) => flight.done));
+    }
     try {
       await api("/mail/messages/actions", {
         method: "POST",
@@ -355,12 +387,22 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
           ),
         };
       });
-      if (leaves || change.action === "unread") setOpenId(null);
-      else void readConversation(id);
+      // Still the open one: close it, or read it again. Moved on from: leave whatever is open now.
+      if (openRef.current === id) {
+        if (leaves) setOpenId(null);
+        else if (change.action !== "unread") void readConversation(id);
+      }
       setNotice(DONE[change.action](change));
     } catch (failure) {
+      // Refused, so it was never marked unread: open it again. A dropped connection stays closed,
+      // since the host may have done it and another read would undo that.
+      if (change.action === "unread" && failure instanceof ProblemError && openRef.current === null) {
+        leaveUnread.current = null;
+        setOpenId(id);
+      }
       fail(failure);
     } finally {
+      actingRef.current = false;
       setActing(false);
     }
   }
@@ -462,25 +504,34 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const listScroll = useRef(0);
   const oneColumn = () => window.matchMedia?.("(max-width: 820px)").matches === true;
 
+  // The list, and the row somebody was at when a conversation took its place on a phone.
+  const rowsRef = useRef<MailRowsHandle>(null);
+  const listPlace = useRef<ListPlace | null>(null);
+
   function openConversation(id: number) {
-    setOpenId(id);
+    // Reading it again is allowed to mark it read; that was the point of closing it the first time.
+    leaveUnread.current = null;
     if (oneColumn()) {
+      // Taken while the list is still showing: the row at the top, wherever it is when they come back.
+      listPlace.current = rowsRef.current?.place() ?? null;
       listScroll.current = window.scrollY;
       scrollJob.current += 1;
       window.scrollTo({ top: 0 });
     }
+    setOpenId(id);
   }
 
   function back() {
     setOpenId(null);
     if (!oneColumn()) return;
-    const top = listScroll.current;
+    const place = listPlace.current;
     const job = ++scrollJob.current;
-    // The list was hidden, so the rows on screen were measured as nothing and the page is too short
-    // to scroll back. They're measured again once it's shown; wait for that, but not forever.
+    // Back to the row they were at, however much mail came in above it meanwhile; or else to where
+    // the window was. Once the list is showing again, and the page tall enough to get there.
     const go = (tries: number) => {
       window.requestAnimationFrame(() => {
         if (scrollJob.current !== job) return;
+        const top = (place && rowsRef.current?.topFor(place)) ?? listScroll.current;
         const room = document.documentElement.scrollHeight - window.innerHeight;
         if (room < top && tries > 0) go(tries - 1);
         else window.scrollTo({ top });
@@ -681,6 +732,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
             </p>
           ) : (
             <MailRows
+              ref={rowsRef}
               items={list.items}
               more={list.next !== null && !loadingMore && !moreFailed}
               complete={list.next === null}
