@@ -97,7 +97,7 @@ internal static class MailSignIn
                 await ConnectAsync(imap, provider, imapServer, options, token);
                 imap.Alert += (_, e) => alerts.Add(e.Message);
                 await imap.AuthenticateAsync(username, password, token);
-                var folders = await imap.GetFoldersAsync(Personal(imap, imapServer), StatusItems.None, subscribedOnly: false, token);
+                var folders = await imap.GetFoldersAsync(Personal(imap, provider, imapServer), StatusItems.None, subscribedOnly: false, token);
                 await imap.Inbox.OpenAsync(FolderAccess.ReadOnly, token);
                 check = new MailCheck(
                     imap.Capabilities.Contains("X-GM-EXT-1"),
@@ -131,12 +131,13 @@ internal static class MailSignIn
     }
 
     /// <summary>Where the account's own folders are: the server's personal namespace, which a server may fail to name.</summary>
-    public static FolderNamespace Personal(ImapClient imap, MailServer server) =>
+    public static FolderNamespace Personal(ImapClient imap, MailProvider provider, MailServer server) =>
         imap.PersonalNamespaces.Count > 0
             ? imap.PersonalNamespaces[0]
             : throw new LibraryException(
-                $"{server.Host} didn't say where this account's folders are, so Uncloud can't read them. Check the IMAP server " +
-                "your mail service says to use.", "mail_sign_in");
+                $"{provider.Named(server)} didn't say where this account's folders are, so Uncloud can't read them. " +
+                (provider.Id == MailProviders.Proton ? LookAgain : "Check the IMAP server your mail service says to use."),
+                "mail_sign_in");
 
     public static LibraryException ThisComputer(string kind) => new(
         $"The {kind} server is this computer itself, which Uncloud doesn't use as a mail server. Give the server your mail " +

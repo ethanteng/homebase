@@ -237,6 +237,46 @@ public sealed class MailBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_host_stopped_before_its_Proton_accounts_moved_moves_them_when_it_starts()
+    {
+        await using (var app = new TestHost(Config))
+        {
+            var admin = await CopyingAsync(app);
+            await TrustAsync(admin, _bridge);
+            (await admin.PostAsJsonAsync("/api/mail/accounts", Proton())).EnsureSuccessStatusCode();
+        }
+        // As if Bridge had been trusted on these ports and the host stopped before its accounts were moved.
+        using (var connection = new ControlDatabase(Config).Open())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "UPDATE mail_accounts SET imap_port = 1143, smtp_port = 1025";
+            command.ExecuteNonQuery();
+        }
+
+        await using (var app = new TestHost(Config))
+        {
+            var admin = await app.SignInAsync("owner");
+            var account = (await admin.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray().Single();
+            Assert.Equal(_bridge.ImapPort, account.GetProperty("imap").GetProperty("port").GetInt32());
+            Assert.Equal(_bridge.SmtpPort, account.GetProperty("smtp").GetProperty("port").GetInt32());
+        }
+    }
+
+    [Fact]
+    public async Task Bridge_not_saying_where_folders_are_is_said_as_Bridge()
+    {
+        _bridge.NoPersonalNamespace = true;
+        await using var app = new TestHost(Config);
+        var admin = await app.SignUpAsync(mail: true);
+        await TrustAsync(admin, _bridge);
+
+        var refused = await ProblemAsync(await admin.PostAsJsonAsync("/api/mail/accounts", Proton()));
+
+        Assert.StartsWith("Proton Mail Bridge didn't say where this account's folders are", refused);
+        Assert.Contains("look for Bridge again", refused);
+    }
+
+    [Fact]
     public async Task Stopping_using_Bridge_stops_Proton_accounts_and_says_why()
     {
         await using var app = new TestHost(Config);

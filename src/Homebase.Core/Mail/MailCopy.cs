@@ -667,7 +667,7 @@ internal sealed class MailCopy : IAsyncDisposable
 
     private async Task<List<Followed>> FoldersAsync(ImapClient imap, bool gmail, CancellationToken stop)
     {
-        var listed = await imap.GetFoldersAsync(MailSignIn.Personal(imap, _account.Imap), StatusItems.None, subscribedOnly: false, stop);
+        var listed = await imap.GetFoldersAsync(MailSignIn.Personal(imap, Provider, _account.Imap), StatusItems.None, subscribedOnly: false, stop);
         var selectable = listed
             .Where(folder => !folder.Attributes.HasFlag(FolderAttributes.NoSelect) && !folder.Attributes.HasFlag(FolderAttributes.NonExistent))
             .ToList();

@@ -52,6 +52,10 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         // Before any copy is written: a folder already syncing would otherwise pick up .mail, including
         // the live index, and a deletion of it on a computer would delete the copy here.
         KeepMailOutOfSync();
+        // Trusting Bridge on other ports and moving its accounts there are two writes; a host stopped between them
+        // finishes the move here, before any Proton account starts.
+        if (options.Bridge is { IsTrusted: true } bridge)
+            accounts.MoveTo(MailProviders.Proton, bridge.Current.Imap, bridge.Current.Smtp);
         foreach (var account in accounts.Active()) Start(account);
         lock (_lock)
             if (!_disposed && _rebuilding.IsCompleted) _rebuilding = Task.Run(() => RebuildKeptAsync(_stop.Token));
