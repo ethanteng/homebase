@@ -1224,6 +1224,42 @@ describe("Writing", () => {
     expect(sends()).toHaveLength(1);
   });
 
+  it("doesn't offer a reply or a forward until the message is copied", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({
+            ...CONVERSATION,
+            messages: [
+              {
+                ...CONVERSATION.messages[0],
+                downloaded: false,
+                text: null,
+                replyTo: [],
+                to: [
+                  { name: null, address: "ada@gmail.com" },
+                  { name: "Cy", address: "cy@example.test" },
+                ],
+              },
+            ],
+          }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await within(reader).findByText(/Reply and forward wait until then/)).toBeInTheDocument();
+    expect(within(reader).queryByRole("button", { name: "Reply" })).not.toBeInTheDocument();
+    expect(within(reader).queryByRole("button", { name: "Reply all" })).not.toBeInTheDocument();
+    expect(within(reader).queryByRole("button", { name: "Forward" })).not.toBeInTheDocument();
+  });
+
   it("asks before throwing away what's written", async () => {
     await show();
     await act(async () => {

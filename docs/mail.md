@@ -596,7 +596,8 @@ only when Mail is opened):
   changed, and offers only emptying its Trash.
 
 - **Writing** (`MailCompose.tsx`, `MailEditor.tsx`, phase 4): **Write** at the top, and **Reply**,
-  **Reply all** and **Forward** under each message, open a sheet with **From** (the person's
+  **Reply all** and **Forward** under each message once it's copied (until then who it asks replies
+  to go to isn't known). They open a sheet with **From** (the person's
   connected accounts; a reply or forward goes from the account its message came to, and a new
   message from the account being looked at), **To**, **Cc** and **Bcc** (addresses with a comma or
   a semicolon between), the subject, what it says, and attachments. A reply goes to whoever its

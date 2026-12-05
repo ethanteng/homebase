@@ -107,7 +107,8 @@ function Message({
       </div>
       {!message.downloaded ? (
         <p className="mail-note">
-          This message isn’t copied yet. Uncloud copies the newest first, so it will be here soon.
+          This message isn’t copied yet. Uncloud copies the newest first, so it will be here soon. Reply and
+          forward wait until then, so it goes to whoever it asks replies to go to.
         </p>
       ) : (
         <>
@@ -142,7 +143,7 @@ function Message({
           ))}
         </ul>
       )}
-      {onWrite && (
+      {onWrite && message.downloaded && (
         <div className="mail-answer">
           <button type="button" className="button secondary" onClick={() => onWrite("reply", message)}>
             <Reply size={16} />
