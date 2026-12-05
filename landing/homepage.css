@@ -194,15 +194,72 @@
   .skip-pills li { position: static; transform: none; }
 }
 
-/* Phones: the household picture goes, since the tour and the sections after it show the same. */
+/* Phones: one column, less space between sections, and nothing that only works wide. */
 @media (max-width: 620px) {
-  .household { display: none; }
+  .homepage :is(.money, .tour, .kept, .skip, .how, .pricing) { padding-block: 48px; }
+  .homepage .signup-close { padding-block: 48px; }
+  .band-head { gap: 10px; }
+  .band-head h2 { font-size: 1.875rem; }
+  .band-head > p { font-size: 1.0625rem; line-height: 1.55; }
+
+  /* Hero: a plain kicker, and the Mac's three tiles stand in for the word list, lighting up with
+     the headline. The rest of the household picture needs a wide screen. */
+  .homepage .hero { gap: 28px; padding-bottom: 48px; }
+  .homepage .hero-copy { gap: 20px; }
+  .homepage .hero-kicker { padding: 0; background: none; font-size: .875rem; }
   .homepage h1 .hero-rotator { font-size: clamp(2.2rem, 10.4vw, 2.7rem); }
   .homepage h1 :is(.hero-where, .hero-cost) { font-size: 1.45rem; }
-  .hero-words-list { justify-content: flex-start; }
-  .money-top { align-items: flex-start; }
+  .hero-words-list { display: none; }
+  .hero-note { padding: 0; border: 0; background: none; font-size: .94rem; }
+  .hero-note-more { display: none; }
+  .household { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .household :is(.household-label, .household-devices, .flow-arrows, .household-sources) { display: none; }
+  .household-mac { padding: 14px; border-radius: 20px; }
+  .household-mac-title span { display: none; }
+  .household-tiles { gap: 8px; }
+  .household-tiles p { padding: 12px 8px; }
+  /* Small enough for "Passwords" to fit its tile on a 320px-wide phone. */
+  .household-tiles strong { font-size: min(.94rem, 3.7vw); }
+  .household-tiles span { display: none; }
+
+  /* The two prices as two cards built the same way: what it is, then what it costs. */
+  .money-rows { gap: 12px; }
+  .money-row { gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
+  .money-row--ours { border-color: rgba(31, 111, 229, .28); background: #f4f8fe; }
+  .money-top { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .money-label { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .money-row--ours .money-label { flex-direction: row-reverse; gap: 12px; }
   .money-years span { padding: 0 8px; font-size: .72rem; }
+  .money-years i { display: none; }
+  .money .savings-details { margin-top: 0; }
+
+  /* Tour: the phone alone, big enough to read, fading out at the bottom. */
+  .tour-tabs { margin-top: 28px; }
   .tour-tabs button { padding: 0 16px; }
-  .tour-captions .tour-fine { margin-left: 0; flex-basis: 100%; }
-  .homepage .how .video-card { margin-inline: -16px; border-radius: 0; }
+  .tour-panel picture { display: flex; justify-content: center; }
+  .tour-panel picture img { width: min(320px, 100%); height: 400px; object-fit: cover; object-position: top; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+  .tour-captions > span:not(.tour-fine) { display: none; }
+  .tour-captions:not(:has(.tour-fine)) { display: none; }
+  .tour-captions .tour-fine { margin: -8px 0 0; }
+
+  /* Kept: the icon beside each point instead of above it. */
+  .kept-points { gap: 24px; margin-top: 32px; }
+  .kept-point { grid-template-columns: 44px minmax(0, 1fr); gap: 4px 16px; padding-top: 0; border-top: 0; }
+  .kept-icon { grid-row: span 2; }
+  .kept-point :is(h3, p) { grid-column: 2; }
+  .kept-point h3 { font-size: 1.125rem; }
+  .kept-more { margin-top: 28px; }
+
+  /* Skip: the app on one line, then its pills in two even columns. */
+  .skip-orbit { align-items: stretch; gap: 14px; }
+  .skip-core { flex-direction: row; gap: 14px; width: auto; padding: 14px 16px; border-radius: 20px; box-shadow: 0 12px 32px rgba(31, 111, 229, .1); text-align: left; }
+  .skip-core img { width: 48px; height: 48px; border-radius: 12px; }
+  .skip-pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  /* Rounded rectangles, so the longest names can take two lines on the narrowest phones. */
+  .skip-pills li { gap: 7px; padding: 9px 10px; border-radius: 14px; box-shadow: none; font-size: .8rem; line-height: 1.25; white-space: normal; }
+  .skip-pills svg { flex: none; width: 15px; height: 15px; }
+
+  /* Setup: the video inside the page's margins, like everything else. */
+  .how-grid { gap: 32px; margin-top: 32px; }
+  .homepage .how .video-card { margin-inline: 0; border-inline: 1px solid #d1e1f3; border-radius: 16px; box-shadow: 0 12px 32px rgba(23, 32, 51, .12); }
 }
