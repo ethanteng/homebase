@@ -267,7 +267,8 @@ export default function MailCompose({
 
   async function discard() {
     if (busy) return;
-    if (anythingWritten() && !window.confirm("Throw this message away? It won’t be kept as a draft.")) return;
+    // A draft already kept is thrown away too, so that asks even when this opening hasn't changed it.
+    if ((draftId.current || anythingWritten()) && !window.confirm("Throw this message away? It won’t be kept as a draft.")) return;
     finished.current = true;
     window.clearTimeout(timer.current);
     for (const each of attached) each.stop?.abort();

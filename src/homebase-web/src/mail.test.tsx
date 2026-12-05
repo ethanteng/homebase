@@ -1715,6 +1715,14 @@ describe("Drafts kept here", () => {
     expect(within(sheet).getByRole("textbox", { name: "Message" })).toHaveTextContent("Friday works.");
     expect(within(sheet).getByRole("button", { name: "Take off map.png" })).toBeInTheDocument();
     expect(within(sheet).getByText("Kept in Drafts")).toBeInTheDocument();
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Discard" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Reply" })).toBeInTheDocument();
+    expect(sent.some((request) => request.method === "DELETE")).toBe(false);
+    asked.mockRestore();
 
     await act(async () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
