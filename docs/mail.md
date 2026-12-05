@@ -400,9 +400,10 @@ A message is somebody else's HTML, written to be shown, and to find out when and
   inline styles and being framed, stays as it is for everything else. Imported pages are cleaned
   into the editor's schema instead (`pages/clean.ts`), which would wreck a newsletter's layout.
 - **The iPhone app** shows it in a `WKWebView` with JavaScript off and a content rule list that
-  blocks every load except the host's own. The page comes through a scheme of the app's own,
-  `uncloud-mail:`, which asks the host for it with the session, and for nothing but that message's
-  page, its parts and its pictures; the host's policy comes with it.
+  blocks every load except the app's own `uncloud-mail:` scheme and pictures written into the
+  message (`data:image`), which the cleaned page keeps. The page comes through that scheme, which
+  asks the host for it with the session, and for nothing but that message's page, its parts and its
+  pictures; the host's policy comes with it.
 - **Links** say where they go before they're followed. **Attachments** are downloaded through the
   host, and open as files do: Quick Look on the iPhone.
 
