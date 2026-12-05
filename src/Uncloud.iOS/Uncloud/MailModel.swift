@@ -81,6 +81,9 @@ final class MailModel {
             if cursor == nil { cursor = boxes.cursor }
             updatedAt = .now
             return true
+        } catch is CancellationError {
+            // Leaving the screen, or the host ending the session, isn't the mailboxes failing.
+            return false
         } catch {
             mailboxesFailure = Self.words(error)
             return !Self.passing(error)
@@ -119,6 +122,10 @@ final class MailModel {
             lists[key] = list
             if cursor == nil { cursor = page.cursor }
             return true
+        } catch is CancellationError {
+            // The screen went away, or the host ended the session. Not a failure of this list: the next
+            // time it's shown it asks again, which a failure recorded here would skip.
+            return false
         } catch {
             lists[key, default: List()].failure = Self.words(error)
             lists[key, default: List()].loaded = true
@@ -145,6 +152,8 @@ final class MailModel {
             now.failure = nil
             now.loadingMore = false
             lists[key] = now
+        } catch is CancellationError {
+            lists[key]?.loadingMore = false
         } catch {
             lists[key]?.failure = Self.words(error)
             lists[key]?.loadingMore = false
