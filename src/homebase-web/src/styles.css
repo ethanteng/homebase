@@ -4707,10 +4707,16 @@ dialog.side-sheet::backdrop {
   .mail-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .mail-layout.reading .mail-list,
   .mail-layout.reading .mail-box-picker,
   .mail-layout:not(.reading) .mail-reader {
     display: none;
+  }
+  /* Out of sight while a conversation takes its place, but still laid out, so its rows keep their
+     sizes and somebody can be put back at the row they were at. */
+  .mail-layout.reading .mail-list {
+    visibility: hidden;
+    height: 0;
+    border: 0;
   }
   .mail-box-picker {
     max-width: none;

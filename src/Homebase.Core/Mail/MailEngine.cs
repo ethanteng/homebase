@@ -214,7 +214,10 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         var store = StoreFor(userId);
         using var index = store.OpenIndex();
         var ids = new HashSet<long>(messages);
-        foreach (var conversation in conversations) ids.UnionWith(index.Members(conversation, MailActionKinds.OnTrash(kind)));
+        foreach (var conversation in conversations) ids.UnionWith(index.Members(conversation, kind));
+        // Of whole conversations, nothing to take means it isn't anywhere the action applies: said, rather than nothing done.
+        if (ids.Count == 0 && conversations.Count > 0 && kind == MailActionKinds.NotSpam)
+            throw new LibraryException("That isn’t in Junk.", "conflict");
         if (ids.Count > MostActedOn) throw new LibraryException($"That’s more than {MostActedOn} messages at once.", "too_large");
 
         var live = connected.Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
