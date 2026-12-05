@@ -14,8 +14,8 @@ import type { Block, MailEditorHandle } from "./MailEditor";
  */
 export type ComposeStart =
   | { kind: "new" }
-  | { kind: "reply" | "replyAll" | "forward"; message: MailMessage; subject: string | null; lost?: boolean }
-  | { kind: "draft"; draft: MailKeptDraft; lost?: boolean };
+  | { kind: "reply" | "replyAll" | "forward"; message: MailMessage; subject: string | null; lost?: boolean; rebuilt?: number }
+  | { kind: "draft"; draft: MailKeptDraft; lost?: boolean; rebuilt?: number };
 
 /** As much of a message as a reply quotes: more than anybody reads below a reply, and said where it stops. */
 const QUOTED_MOST = 20_000;
@@ -130,25 +130,40 @@ export default function MailCompose({
   const kind = kept?.kind ?? (start.kind === "draft" ? "new" : start.kind);
   // The message it answers or passes on, by its number now, as the host found it again from the draft's
   // Message-ID when it was kept: what the sheet lost when the copy's index was rebuilt while it was open.
-  const [found, setFound] = useState<number | null>(null);
+  const [found, setFoundState] = useState<number | null>(null);
+  // The same, as it is now, for a send that waits for a save to finish before it decides.
+  const foundNow = useRef<number | null>(null);
+  function setFound(value: number | null) {
+    foundNow.current = value;
+    setFoundState(value);
+  }
+  // Each time the copy's index is rebuilt while this is open, a number found before means nothing.
+  const rebuilt = start.kind === "new" ? 0 : (start.rebuilt ?? 0);
+  useEffect(() => {
+    if (rebuilt > 0) setFound(null);
+  }, [rebuilt]);
   // What it answers or passes on, by its number in the copy, unless that can't be trusted any more.
-  const lost = found === null && start.kind !== "new" && (start.lost === true || kept?.lost === true);
-  const inReplyTo =
-    found !== null
-      ? kind !== "forward"
-        ? found
-        : undefined
-      : lost
-        ? undefined
-        : (kept?.inReplyTo ?? (answered && kind !== "forward" ? answered.id : undefined));
-  const forward =
-    found !== null
-      ? kind === "forward"
-        ? found
-        : undefined
-      : lost
-        ? undefined
-        : (kept?.forward ?? (answered && kind === "forward" ? answered.id : undefined));
+  function answering(recovered: number | null) {
+    const lost = recovered === null && start.kind !== "new" && (start.lost === true || kept?.lost === true);
+    const inReplyTo =
+      recovered !== null
+        ? kind !== "forward"
+          ? recovered
+          : undefined
+        : lost
+          ? undefined
+          : (kept?.inReplyTo ?? (answered && kind !== "forward" ? answered.id : undefined));
+    const forward =
+      recovered !== null
+        ? kind === "forward"
+          ? recovered
+          : undefined
+        : lost
+          ? undefined
+          : (kept?.forward ?? (answered && kind === "forward" ? answered.id : undefined));
+    return { lost, inReplyTo, forward };
+  }
+  const { lost, inReplyTo, forward } = answering(found);
   // As things stand when a save answers, which is after the render that started it.
   const lostNow = useRef(lost);
   lostNow.current = lost;
@@ -369,6 +384,9 @@ export default function MailCompose({
     event?.preventDefault();
     if (busy) return;
     setError("");
+    // A save on its way may find the message this answers again: waited for before deciding it's lost.
+    await saving.current;
+    const { lost, inReplyTo, forward } = answering(foundNow.current);
     const body = editor.current?.value() ?? { html: "", text: "", empty: true };
     const draft: MailDraft = {
       account,

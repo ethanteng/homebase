@@ -537,8 +537,11 @@ nobody would have said.
 - **An alias that stops working is noticed.** One that *works* can stop: its *Send mail as* removed
   in Gmail's settings, say, after which Gmail rewrites again without a word. So a message sent as an
   alias is looked at where the provider keeps what it sent, once the copy has it: on Gmail, in All
-  Mail labelled Sent. A From there that isn't the alias marks the alias *sent as your own address
-  instead*, and the next message doesn't go from it until it's checked again.
+  Mail labelled Sent. A From address there that isn't the alias (matched without regard to capitals,
+  as the check matches it) marks the alias *sent as your own address instead*, and the next message
+  doesn't go from it until it's checked again. A provider that refuses rather than rewrites says so
+  as the message is sent: that refusal marks the alias *refused*, with the server's words, so From
+  stops offering it.
 - **Not covered:** sending an alias through *another* server (Gmail's *send through another SMTP
   server*, Fastmail's *external SMTP*), which would mean keeping a second password per alias;
   catch-all domains, where every address works and nothing needs adding; and `+` addresses, which
