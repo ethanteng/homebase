@@ -374,6 +374,9 @@ final class MailModel {
         let folder = attachments.appending(path: "\(message)-\(attachment.part)", directoryHint: .isDirectory)
         let file = folder.appending(path: Self.fileName(attachment))
         if FileManager.default.fileExists(atPath: file.path) {
+            // The one that was downloading is cancelled above; its banner shouldn't stay up over a file
+            // that's already here.
+            opening = nil
             preview = file
             return
         }
