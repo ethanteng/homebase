@@ -325,13 +325,35 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             if (attached > options.LargestSend)
                 throw new LibraryException(
                     $"That message is more than the {Storage.Describe(options.LargestSend)} most mail services take.", "too_large");
+            var sender = Sender(account, draft.From, name);
             var now = options.Clock.GetUtcNow();
-            using var message = MailComposer.Compose(account, name, draft, original, originalId, originalSubject, uploads, now);
+            using var message = MailComposer.Compose(account, sender, draft, original, originalId, originalSubject, uploads, now);
             if (MailComposer.SizeOf(message) is var size && size > options.LargestSend)
                 throw new LibraryException($"That message is {Storage.Describe(size)}, more than the {Storage.Describe(options.LargestSend)} " +
                                            "most mail services take.", "too_large");
 
-            await SendAsync(account, password, message, cancellationToken);
+            // Sent as an alias, it's looked at once the copy has the provider's own copy of it in Sent, for a From the
+            // provider changed: an alias that worked can stop, and Gmail says nothing when it does. Named before it's sent,
+            // so the copy can't read that copy first and leave it unlooked at.
+            var asAlias = !sender.Address.Equals(account.Address, StringComparison.OrdinalIgnoreCase);
+            if (asAlias)
+                using (var index = store.OpenIndex()) index.SentAs(account.Id, message.MessageId!, sender.Address, now);
+            try
+            {
+                await SendAsync(account, password, message, cancellationToken);
+            }
+            catch (Exception error)
+            {
+                if (asAlias)
+                {
+                    using (var index = store.OpenIndex()) index.NotSentAs(account.Id, message.MessageId!);
+                    // A provider that won't send as an alias any more says so as it's sent: the alias is marked refused, in
+                    // the server's words, so From stops offering it until it's checked again. Only one still said to work.
+                    if (error is LibraryException { Code: "mail_refused" })
+                        accounts.SetAlias(account.Id, sender.Address, MailAliasStates.Refused, error.Message, now, was: MailAliasStates.Works);
+                }
+                throw;
+            }
 
             // Sent. What's left is filing it, which can wait for the account's copy; and the files attached, which can go.
             // Neither is a reason to say it wasn't sent: asked again, it would be sent twice.
@@ -370,6 +392,31 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             return new MailSent(account.Id, message.MessageId!,
                 [.. message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes).Select(mailbox => mailbox.Address)]);
         }
+    }
+
+    /// <summary>
+    /// Who a message goes from: the account's own address, under the person's name, unless another is asked for; and
+    /// then only one of its aliases that works, under its own name if it has one. Any other is refused in words, so an
+    /// app can't send as an address nobody added, or one the provider refused, rewrote, or hasn't been seen to send as.
+    /// </summary>
+    private MimeKit.MailboxAddress Sender(MailAccount account, string? from, string? name)
+    {
+        var own = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        var asked = from?.Trim();
+        if (string.IsNullOrEmpty(asked) || asked.Equals(account.Address, StringComparison.OrdinalIgnoreCase))
+            return new MimeKit.MailboxAddress(own, account.Address);
+        var alias = Aliases(account).FirstOrDefault(each => each.Address.Equals(asked, StringComparison.OrdinalIgnoreCase))
+            ?? throw new LibraryException($"{account.Address} doesn’t send as {asked}. Add it under Accounts first.", "invalid");
+        if (alias.State != MailAliasStates.Works)
+            throw new LibraryException(alias.State switch
+            {
+                MailAliasStates.Checking => $"{alias.Address} is still being checked. Send it once the check finds it works.",
+                MailAliasStates.Refused => $"{account.ProviderName} won’t send as {alias.Address}. Set it up there, then check it again under Accounts.",
+                MailAliasStates.Rewritten => $"{account.ProviderName} would send it from {account.Address} instead of {alias.Address}. " +
+                                             "Set it up there, then check it again under Accounts.",
+                _ => $"{alias.Address} hasn’t been seen to work yet. Check it again under Accounts.",
+            }, "conflict");
+        return new MimeKit.MailboxAddress(alias.Name ?? own, alias.Address);
     }
 
     /// <summary>
@@ -466,7 +513,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
         finally
         {
-            try { accounts.SetAlias(account.Id, alias.Address, state, detail, options.Clock.GetUtcNow(), added: alias.AddedAt); }
+            // Only onto the alias this check began on, and while it's still said to be checking it.
+            try { accounts.SetAlias(account.Id, alias.Address, state, detail, options.Clock.GetUtcNow(), added: alias.AddedAt, was: MailAliasStates.Checking); }
             catch (Microsoft.Data.Sqlite.SqliteException error)
             {
                 loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't keep what checking an alias of mail account {Account} found", account.Id);

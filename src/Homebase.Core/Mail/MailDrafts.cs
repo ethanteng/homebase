@@ -16,6 +16,7 @@ namespace Homebase.Core.Mail;
 /// <param name="Lost">It answers or passes on a message that can't be found any more.</param>
 /// <param name="Source">Where that message is kept in the copy, its account and file, which names it when it has no
 /// Message-ID: a rebuilt index reads the files back under the same names.</param>
+/// <param name="From">The address it's to go from, when it isn't the account's own: one of its aliases.</param>
 public sealed record MailKeptDraft(
     string Id,
     string Kind,
@@ -32,7 +33,8 @@ public sealed record MailKeptDraft(
     IReadOnlyList<MailUpload> Attachments,
     DateTimeOffset Saved,
     bool Lost = false,
-    string? Source = null);
+    string? Source = null,
+    string? From = null);
 
 /// <summary>A kept draft as a list shows it.</summary>
 public sealed record MailDraftSummary(
@@ -58,7 +60,8 @@ public sealed record MailDraftWrite(
     long? InReplyTo = null,
     long? Forward = null,
     IReadOnlyList<string>? Attachments = null,
-    string? Answers = null);
+    string? Answers = null,
+    string? From = null);
 
 /// <summary>
 /// Drafts kept beside the copy, a file each, in <c>.mail/drafts</c>: not in the index, which is rebuilt from messages
@@ -117,7 +120,7 @@ public sealed partial class MailStore
         var (inReplyTo, forward, answers, source) = AnswerOf(existing, write, kind);
         var draft = new MailKeptDraft(id ?? RandomNumberGenerator.GetHexString(32, lowercase: true), kind, Plain(write.Account),
             Listed(write.To), Listed(write.Cc), Listed(write.Bcc), (write.Subject ?? "").Trim(), write.Html ?? "", write.Text ?? "",
-            inReplyTo, forward, answers, attachments, now, Source: source);
+            inReplyTo, forward, answers, attachments, now, Source: source, From: Plain(write.From));
         WriteDraft(draft);
         // Lost is said when a draft is read, and isn't kept in the file: writing that copy back could land over a newer
         // save. Saving answers with the same reading, so a message that can't be found is said to be lost here too.

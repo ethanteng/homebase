@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong, shortDate } from "./mailApi";
+import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong, ownAddresses, shortDate } from "./mailApi";
 import type {
   MailDraftSummary,
   MailKeptDraft,
@@ -859,7 +859,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               <MailConversationView
                 key={conversation.id}
                 conversation={conversation}
-                ours={new Set(accounts.map((account) => account.address.toLowerCase()))}
+                ours={ownAddresses(accounts)}
                 onWrite={
                   accounts.length > 0
                     ? (answer, message) => setCompose({ kind: answer, message, subject: conversation.subject })

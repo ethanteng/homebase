@@ -99,6 +99,16 @@ public sealed class MailAliasesTests : IAsyncDisposable
 
     private static MimeMessage Parse(byte[] raw) => MimeMessage.Load(new MemoryStream(raw));
 
+    private static async Task Until(Func<bool> condition, string otherwise)
+    {
+        var giveUp = DateTime.UtcNow.AddSeconds(30);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > giveUp) Assert.Fail(otherwise);
+            await Task.Delay(50);
+        }
+    }
+
     [Fact]
     public async Task An_alias_the_provider_sends_as_works_and_its_check_leaves_nothing_behind()
     {
@@ -196,6 +206,141 @@ public sealed class MailAliasesTests : IAsyncDisposable
         Assert.Equal(MailAliasStates.Works, (await CheckedAsync(client, id)).GetProperty("state").GetString());
         Assert.Equal(2, _server.Sent.Count);
         Assert.Empty(_server.Uids("INBOX"));
+    }
+
+    /// <summary>An alias the check found works, without sending a check.</summary>
+    private static MailAccountStore Working(TestHost app, string root, string id, string address = Alias, string? name = null)
+    {
+        var store = app.Services.GetRequiredService<MailAccountStore>();
+        // A person's folder is named by their id.
+        var account = store.Find(Path.GetFileName(root), id)!;
+        store.AddAlias(account, address, name, DateTimeOffset.UtcNow);
+        store.SetAlias(id, address, MailAliasStates.Works, null, DateTimeOffset.UtcNow);
+        return store;
+    }
+
+    private static async Task<(HttpStatusCode Status, string Detail)> SendAsync(HttpClient client, object draft)
+    {
+        var response = await client.PostAsJsonAsync("/api/mail/send", draft);
+        var detail = response.IsSuccessStatusCode ? "" : (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()!;
+        return (response.StatusCode, detail);
+    }
+
+    [Fact]
+    public async Task A_message_goes_from_an_alias_that_works_and_from_no_other()
+    {
+        _server.AddFolder("Sent", "\\Sent");
+        _server.SendsAs = [Alias];
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var store = Working(app, root, id, name: "Hello desk");
+
+        var sent = await SendAsync(client, new { account = id, from = "HELLO@alias.test", to = new[] { "ada@elsewhere.test" }, subject = "From the desk", text = "Hi" });
+        Assert.Equal(HttpStatusCode.OK, sent.Status);
+        var message = Parse(Assert.Single(_server.Sent));
+        Assert.Equal(Alias, message.From.Mailboxes.Single().Address);
+        Assert.Equal("Hello desk", message.From.Mailboxes.Single().Name);
+        // The envelope's sender is the account's own, as the provider expects; the copy filed in Sent is the alias's.
+        Assert.Equal(_server.Address, Assert.Single(_server.SentFrom));
+        await Until(() => _server.Uids("Sent").Count == 1, "It wasn't filed in Sent.");
+        Assert.Equal(Alias, Parse(_server.Raw("Sent", _server.Uids("Sent")[0])).From.Mailboxes.Single().Address);
+
+        // The account's own address named outright is the account's own; an address it doesn't send as, or one not
+        // seen to work, isn't sent from.
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, new { account = id, from = _server.Address, to = new[] { "ada@elsewhere.test" }, text = "Own" })).Status);
+        Assert.Equal(_server.Address, Parse(_server.Sent.Last()).From.Mailboxes.Single().Address);
+        var stranger = await SendAsync(client, new { account = id, from = "someone@else.test", to = new[] { "ada@elsewhere.test" }, text = "No" });
+        Assert.Equal(HttpStatusCode.BadRequest, stranger.Status);
+        Assert.Contains("doesn’t send as someone@else.test", stranger.Detail);
+        foreach (var (state, words) in new[]
+                 {
+                     (MailAliasStates.Unchecked, "hasn’t been seen to work"),
+                     (MailAliasStates.Refused, "won’t send as"),
+                     (MailAliasStates.Rewritten, "instead of hello@alias.test"),
+                 })
+        {
+            store.SetAlias(id, Alias, state, null, DateTimeOffset.UtcNow);
+            var refused = await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "No" });
+            Assert.Equal(HttpStatusCode.Conflict, refused.Status);
+            Assert.Contains(words, refused.Detail);
+        }
+        Assert.Equal(2, _server.Sent.Count);
+    }
+
+    [Fact]
+    public async Task An_alias_the_provider_starts_refusing_is_marked_refused_as_its_sent()
+    {
+        _server.SendsAs = [Alias];
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var store = Working(app, root, id);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "One" })).Status);
+
+        // Taken away at the provider, which refuses rather than rewrites: said, and the alias is refused from then on.
+        _server.SendsAs = [];
+        var refused = await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "Two" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.Status);
+        Assert.Contains("Not authorised to send from this header address", refused.Detail);
+        var alias = store.Alias(id, Alias)!;
+        Assert.Equal(MailAliasStates.Refused, alias.State);
+        Assert.Contains("Not authorised to send from this header address", alias.Detail);
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "Three" })).Status);
+
+        // Refused for somebody it's to, the alias isn't to blame.
+        store.SetAlias(id, Alias, MailAliasStates.Works, null, DateTimeOffset.UtcNow);
+        _server.SendsAs = [Alias];
+        _server.RefuseRecipient = "nobody@elsewhere.test";
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "nobody@elsewhere.test" }, text = "Four" })).Status);
+        Assert.Equal(MailAliasStates.Works, store.Alias(id, Alias)!.State);
+    }
+
+    [Fact]
+    public async Task An_alias_Gmail_stops_sending_as_is_noticed_from_its_own_copy_of_what_was_sent()
+    {
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Sent Mail", "\\Sent");
+        _server.FilesSent = true;
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var store = Working(app, root, id);
+
+        // While Gmail sends as it, nothing changes once the copy has what was sent.
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, subject = "One", text = "Hi" })).Status);
+        await LookAsync(app, id);
+        Assert.Equal(MailAliasStates.Works, store.Alias(id, Alias)!.State);
+
+        // Its Send mail as taken away, Gmail sends from the account's own address without a word; the copy sees it.
+        _server.SendsAs = [];
+        _server.RewritesFrom = true;
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, subject = "Two", text = "Hi" })).Status);
+        await LookAsync(app, id);
+        var alias = store.Alias(id, Alias)!;
+        Assert.Equal(MailAliasStates.Rewritten, alias.State);
+        Assert.Contains($"Gmail sent a message from {_server.Address} instead", alias.Detail);
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "Three" })).Status);
+    }
+
+    [Fact]
+    public async Task A_draft_keeps_the_address_its_from_and_a_message_says_who_it_was_delivered_to()
+    {
+        var arrived = TestMailServer.Message("For the desk", new DateTimeOffset(2026, 11, 30, 9, 0, 0, TimeSpan.Zero),
+            from: "Ada <ada@elsewhere.test>", messageId: "desk@elsewhere.test");
+        arrived.Headers.Add("Delivered-To", Alias);
+        arrived.Headers.Add("Delivered-To", _server.Address);
+        _server.Deliver("INBOX", arrived);
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+
+        var conversation = (await client.GetFromJsonAsync<JsonElement>("/api/mail/conversations")).GetProperty("conversations")[0];
+        var message = (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation.GetProperty("id").GetInt64()}"))
+            .GetProperty("messages")[0];
+        Assert.Equal([Alias, _server.Address], message.GetProperty("deliveredTo").EnumerateArray().Select(each => each.GetString()));
+
+        var kept = await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, from = $" {Alias} ", subject = "Desk" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var again = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{kept.GetProperty("id").GetString()}");
+        Assert.Equal(Alias, again.GetProperty("from").GetString());
     }
 
     [Fact]
