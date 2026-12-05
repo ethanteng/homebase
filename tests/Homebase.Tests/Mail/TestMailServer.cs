@@ -155,6 +155,8 @@ public sealed class TestMailServer : IAsyncDisposable
     /// </summary>
     public HashSet<string>? SendsAs { get; set; }
     public bool RewritesFrom { get; set; }
+    /// <summary>Takes the From off every message sent, as a broken server might, so nobody can say who it's from.</summary>
+    public bool StripsFrom { get; set; }
     /// <summary>A message sent to <see cref="Address"/> arrives in the inbox; on Gmail, in All Mail labelled \Inbox.</summary>
     public bool DeliversToSelf { get; set; }
     private ulong _nextGmailId = 9000;
@@ -354,6 +356,14 @@ public sealed class TestMailServer : IAsyncDisposable
     /// <summary>A message's From, as <see cref="SendsAs"/> has it: allowed, refused, or rewritten to the account's own.</summary>
     internal byte[]? Allowed(byte[] raw)
     {
+        if (StripsFrom)
+        {
+            var stripped = MimeMessage.Load(new MemoryStream(raw));
+            stripped.From.Clear();
+            using var written = new MemoryStream();
+            stripped.WriteTo(written);
+            return written.ToArray();
+        }
         if (SendsAs is not { } allowed) return raw;
         var message = MimeMessage.Load(new MemoryStream(raw));
         var from = message.From.Mailboxes.FirstOrDefault();
