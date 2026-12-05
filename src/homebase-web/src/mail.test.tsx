@@ -1871,6 +1871,32 @@ describe("Drafts kept here", () => {
     // Nothing kept after it went.
     expect(sent.filter((request) => request.path.startsWith("/mail/drafts/"))).toEqual([]);
   });
+
+  it("open from their text when they were kept without HTML", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/drafts/d1") return Promise.resolve(json({ ...KEPT, html: "", text: "Plain words.\n\n> Shall we?" }));
+      return base(input, init);
+    });
+    await show();
+    await act(async () => {
+      within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
+    });
+    await act(async () => {
+      within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+    });
+    const sheet = await screen.findByRole("dialog", { name: "Reply" });
+    const message = within(sheet).getByRole("textbox", { name: "Message" });
+    expect(message).toHaveTextContent("Plain words.");
+    expect(message.querySelector("blockquote")).toHaveTextContent("Shall we?");
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const sending = sent.find((request) => request.path === "/mail/send")?.body as Record<string, unknown>;
+    expect(sending.text).toContain("Plain words.");
+    expect(sending.text).toContain("> Shall we?");
+  });
 });
 
 describe("The editor's Quote", () => {

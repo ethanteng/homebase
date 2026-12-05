@@ -142,6 +142,23 @@ public sealed class MailDraftsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_draft_keeps_everybody_named_though_sending_takes_100_at_most()
+    {
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var many = Enumerable.Range(1, 150).Select(number => $"person{number}@elsewhere.test").ToArray();
+        var draft = await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = many, subject = "Everybody" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var again = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft.GetProperty("id").GetString()}");
+        Assert.Equal(many, again.GetProperty("to").EnumerateArray().Select(person => person.GetString()));
+
+        // Sending it says why it can't go, rather than going to the first 100.
+        var sent = await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = many, text = "Hello", draft = draft.GetProperty("id").GetString() });
+        Assert.Equal(HttpStatusCode.BadRequest, sent.StatusCode);
+        Assert.Contains("more than 100 people", (await sent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+    }
+
+    [Fact]
     public void A_draft_answering_a_message_with_no_Message_ID_finds_it_by_where_its_kept()
     {
         const string account = "0123456789abcdef0123456789abcdef";
