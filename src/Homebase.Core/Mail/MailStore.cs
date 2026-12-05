@@ -206,6 +206,15 @@ internal sealed partial class MailIndex : IDisposable
             _connection.Open();
             Execute(Schema);
             if ((Scalar("PRAGMA user_version") ?? 0) < Version) Upgrade();
+            // sent_as gained seen_from after the table first shipped in this layout. A copy opened from then gets the
+            // column; one made with it already has it.
+            if (Scalar("SELECT COUNT(*) FROM pragma_table_info('sent_as') WHERE name = 'seen_from'") == 0)
+            {
+                using var transaction = Begin();
+                if (Scalar("SELECT COUNT(*) FROM pragma_table_info('sent_as') WHERE name = 'seen_from'") == 0)
+                    Execute("ALTER TABLE sent_as ADD COLUMN seen_from TEXT");
+                transaction.Commit();
+            }
         }
         catch
         {
@@ -289,10 +298,12 @@ internal sealed partial class MailIndex : IDisposable
             account TEXT NOT NULL, message_id TEXT NOT NULL, at TEXT NOT NULL,
             PRIMARY KEY (account, message_id)
         );
-        -- Messages sent as an alias, until the copy has the provider's own copy of each, whose From says whether the
-        -- provider still sends as it.
+        -- Messages sent as an alias, until the copy has the provider's own copy of each in Sent, whose From says
+        -- whether the provider still sends as it. seen_from is that copy's From, kept when it's read: another message
+        -- with the same Message-ID (one that came back through a list, say) is not it, and may have been read first.
         CREATE TABLE IF NOT EXISTS sent_as (
             account TEXT NOT NULL, message_id TEXT NOT NULL, address TEXT NOT NULL, at TEXT NOT NULL,
+            seen_from TEXT,
             PRIMARY KEY (account, message_id)
         );
         -- What has been downloaded from each Gmail account today, and when copying may carry on.
@@ -574,7 +585,27 @@ internal sealed partial class MailIndex : IDisposable
             ON CONFLICT(account, folder, uid) DO UPDATE SET message = excluded.message WHERE locations.message IS NOT excluded.message
             """, ("$account", account), ("$folder", folder), ("$uid", (long)details.Uid), ("$id", id));
         if (details.Labels is { } labels && !Waiting(id)) SetLabels(id, labels);
+        NoteSentFrom(account, folder, details);
         return id;
+    }
+
+    /// <summary>
+    /// The From of a message sent as an alias, taken when the copy reads it in Sent: on Gmail, All Mail labelled
+    /// <c>\Sent</c>; elsewhere, the Sent folder. Not from a message that merely shares its Message-ID, which is what a
+    /// list sends back, often from its own address and often read first. The row's own address stays what was asked.
+    /// </summary>
+    private void NoteSentFrom(string account, string folder, MessageDetails details)
+    {
+        if (details.MessageId is not { Length: > 0 } messageId || details.Sender is not { Length: > 0 } from) return;
+        if (Scalar("SELECT 1 FROM sent_as WHERE account = $account AND message_id = $mid AND seen_from IS NULL",
+                ("$account", account), ("$mid", messageId)) is null)
+            return;
+        var inSent = details.Labels?.Contains(@"\Sent", StringComparer.Ordinal) == true
+            || Scalar("SELECT 1 FROM folders WHERE account = $account AND name = $folder AND role = $role",
+                ("$account", account), ("$folder", folder), ("$role", MailRoles.Sent)) is not null;
+        if (!inSent) return;
+        Execute("UPDATE sent_as SET seen_from = $from WHERE account = $account AND message_id = $mid AND seen_from IS NULL",
+            ("$account", account), ("$mid", messageId), ("$from", from));
     }
 
     /// <summary>
@@ -962,21 +993,34 @@ internal sealed partial class MailIndex : IDisposable
             ("$account", account), ("$mid", messageId), ("$address", address), ("$now", now.ToString("O")));
 
     /// <summary>
-    /// The messages sent as an alias that the copy has now, each with the alias and who the provider's copy is from; and
-    /// done with, as are those it hasn't had in <paramref name="keep"/>.
+    /// The messages sent as an alias whose copy in Sent the index has now, each with the alias and who that copy is
+    /// from; and done with, as are those it hasn't had in <paramref name="keep"/>. A message that shares the Message-ID
+    /// but isn't in Sent (one a list sent back, say) is left for a later look.
     /// </summary>
     public IReadOnlyList<(string Alias, string? From)> SentAsSeen(string account, DateTimeOffset now, TimeSpan keep)
     {
         using var transaction = Begin();
         var seen = new List<(string Alias, string? From, string MessageId)>();
+        // seen_from is the Sent copy's From, written as it was read. Where the copy was indexed before this row existed,
+        // the message's own From is that, and only when the message is in Sent: Gmail's \Sent, or the Sent folder.
         using (var command = Command("""
-            SELECT s.address, m.sender, s.message_id FROM sent_as s
-            JOIN messages m ON m.id = (SELECT id FROM messages WHERE account = s.account AND message_id = s.message_id ORDER BY id LIMIT 1)
-            WHERE s.account = $account
+            SELECT s.address,
+                   COALESCE(s.seen_from, (
+                       SELECT m.sender FROM messages m
+                       WHERE m.account = s.account AND m.message_id = s.message_id AND m.sender IS NOT NULL
+                         AND (EXISTS (SELECT 1 FROM labels l WHERE l.message = m.id AND l.label = '\Sent')
+                           OR EXISTS (
+                               SELECT 1 FROM locations loc
+                               JOIN folders f ON f.account = loc.account AND f.name = loc.folder AND f.role = 'sent'
+                               WHERE loc.message = m.id))
+                       ORDER BY m.id LIMIT 1)),
+                   s.message_id
+            FROM sent_as s WHERE s.account = $account
             """, ("$account", account)))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
-                seen.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2)));
+                if (!reader.IsDBNull(1))
+                    seen.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
         foreach (var each in seen)
             Execute("DELETE FROM sent_as WHERE account = $account AND message_id = $mid", ("$account", account), ("$mid", each.MessageId));
         Execute("DELETE FROM sent_as WHERE account = $account AND at < $before", ("$account", account), ("$before", (now - keep).ToString("O")));

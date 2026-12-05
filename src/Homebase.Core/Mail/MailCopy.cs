@@ -593,9 +593,10 @@ internal sealed class MailCopy : IAsyncDisposable
     }
 
     /// <summary>
-    /// Messages sent as an alias that the copy now has the provider's own copy of: one from another address means the
-    /// provider stopped sending as the alias (Gmail does so without a word when its Send mail as is taken away), so the
-    /// alias is marked as sent from the account's own address instead, and isn't sent from until it's checked again.
+    /// Messages sent as an alias that the copy now has in Sent (on Gmail, All Mail labelled Sent): one from another
+    /// address means the provider stopped sending as the alias (Gmail does so without a word when its Send mail as is
+    /// taken away), so the alias is marked as sent from the account's own address instead, and isn't sent from until
+    /// it's checked again. A message that only shares the Message-ID, such as one a list sent back, isn't that copy.
     /// Only an alias still said to work is changed: one checked again meanwhile has newer news.
     /// </summary>
     private void NoticeSentAs(MailIndex index, bool gmail)
