@@ -34,15 +34,25 @@ interface Attached {
 
 const TITLES = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward" } as const;
 
-/** Text read back as paragraphs, and the quotes it marks with `>` as quotes. */
+/**
+ * Text read back as paragraphs, and the quotes it marks with `>` as quotes. A blank line starts a new
+ * block, as the editor writes one between paragraphs: kept on the end of the paragraph before it, that
+ * blank line would be written out again as a second one.
+ */
 function blocksOf(text: string): Block[] {
   const blocks: Block[] = [];
+  let broken = false;
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    if (line === "") {
+      broken = true;
+      continue;
+    }
     const kind = line.startsWith(">") ? "quote" : "paragraph";
     const words = kind === "quote" ? line.replace(/^> ?/, "") : line;
     const last = blocks[blocks.length - 1];
-    if (last?.kind === kind) last.text += `\n${words}`;
+    if (!broken && last?.kind === kind) last.text += `\n${words}`;
     else blocks.push({ kind, text: words });
+    broken = false;
   }
   return blocks;
 }

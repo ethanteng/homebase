@@ -1813,8 +1813,8 @@ describe("Drafts kept here", () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
     });
     const sending = sent.find((request) => request.path === "/mail/send")?.body as Record<string, unknown>;
-    expect(sending.text).toContain("Plain words.");
-    expect(sending.text).toContain("> Shall we?");
+    // The blank line stays the one between the paragraph and the quote, not a second one.
+    expect(sending.text).toBe("Plain words.\n\n> Shall we?");
   });
 });
 
