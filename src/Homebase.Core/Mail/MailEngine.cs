@@ -345,6 +345,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                     }
                 }
                 foreach (var (_, upload) in uploads) store.Forget(upload);
+                // Sent, it's no longer being written.
+                if (draft.Draft is not null) store.DeleteDraft(draft.Draft);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException
                                               or Microsoft.Data.Sqlite.SqliteException)

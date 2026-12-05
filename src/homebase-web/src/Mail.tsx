@@ -20,8 +20,10 @@ import {
   X,
 } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong } from "./mailApi";
+import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong, shortDate } from "./mailApi";
 import type {
+  MailDraftSummary,
+  MailKeptDraft,
   MailAccount,
   MailChanges,
   MailConversation,
@@ -124,6 +126,12 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     setAccounts(await api<MailAccount[]>("/mail/accounts"));
   }, []);
 
+  // Messages being written, kept on the host: shown at the top of Drafts.
+  const [drafts, setDrafts] = useState<MailDraftSummary[]>([]);
+  const loadDrafts = useCallback(async () => {
+    setDrafts(await api<MailDraftSummary[]>("/mail/drafts"));
+  }, []);
+
   const loadBoxes = useCallback(async () => {
     const answer = await api<MailMailboxes>("/mail/mailboxes");
     setBoxes(answer);
@@ -133,10 +141,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
 
   useEffect(() => {
     void Promise.all([loadAccounts(), loadBoxes()]).catch(fail);
+    void loadDrafts().catch(() => {});
     // How a copy is getting on shows in the accounts, which change without anything in the copy changing.
     const timer = window.setInterval(() => void loadAccounts().catch(() => {}), 30000);
     return () => window.clearInterval(timer);
-  }, [loadAccounts, loadBoxes, fail]);
+  }, [loadAccounts, loadBoxes, loadDrafts, fail]);
 
   // The first page of the mailbox, or of what matches the search.
   useEffect(() => {
@@ -540,10 +549,21 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     go(4);
   }
 
+  /** A kept draft, opened again where it was written; what it answers is found again by the host if need be. */
+  async function openDraft(id: string) {
+    try {
+      const draft = await api<MailKeptDraft>(`/mail/drafts/${id}`);
+      setCompose({ kind: "draft", draft });
+    } catch (failure) {
+      if (failure instanceof ProblemError && failure.status === 404) void loadDrafts().catch(() => {});
+      fail(failure);
+    }
+  }
+
   function refresh() {
     setError("");
     // What's shown, read again for as far as it went, so somebody further down stays where they are.
-    void Promise.all([loadAccounts(), loadBoxes(), reloadShown()]).catch(fail);
+    void Promise.all([loadAccounts(), loadBoxes(), reloadShown(), loadDrafts()]).catch(fail);
     if (openId !== null) void readConversation(openId);
   }
 
@@ -594,10 +614,21 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
       </>
     );
 
-  const together = new Set(boxes.together.map((box) => box.role));
+  // Drafts is there for drafts kept here, though no account has a Drafts folder.
+  const togetherBoxes: MailMailbox[] =
+    drafts.length > 0 && !boxes.together.some((box) => box.role === "drafts")
+      ? [...boxes.together, { id: "drafts", name: "Drafts", role: "drafts", unread: null }]
+      : boxes.together;
+  const together = new Set(togetherBoxes.map((box) => box.role));
   const single = boxes.accounts.length === 1;
-  const all = [...boxes.together, ...boxes.accounts.flatMap((account) => account.mailboxes)];
+  const all = [...togetherBoxes, ...boxes.accounts.flatMap((account) => account.mailboxes)];
   const current = all.find((box) => box.id === mailbox);
+  // Drafts kept here that belong in what's shown: all of them in every account's Drafts together, an
+  // account's own in its Drafts.
+  const keptHere =
+    !query && current?.role === "drafts"
+      ? drafts.filter((draft) => current.id === "drafts" || draft.account === current.id.split(":")[0])
+      : [];
   const copying = accounts.some((account) => ["starting", "reading", "downloading"].includes(account.copy.state));
   const showMarks = marks.size > 1;
 
@@ -611,7 +642,13 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     >
       {mailboxIcon(box)}
       <span className="mail-box-name">{box.name}</span>
-      {box.unread ? <span className="mail-box-count">{box.unread.toLocaleString()}</span> : null}
+      {box.id === "drafts" && drafts.length > 0 ? (
+        <span className="mail-box-count" aria-label={`${drafts.length} kept here`}>
+          {drafts.length.toLocaleString()}
+        </span>
+      ) : box.unread ? (
+        <span className="mail-box-count">{box.unread.toLocaleString()}</span>
+      ) : null}
     </button>
   );
 
@@ -674,7 +711,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
       )}
       <div className={`mail-layout${openId !== null ? " reading" : ""}`}>
         <nav className="mail-boxes" aria-label="Mailboxes">
-          {boxes.together.map(mailboxButton)}
+          {togetherBoxes.map(mailboxButton)}
           {boxes.accounts.map((account) => {
             const own = single
               ? account.mailboxes.filter((box) => !together.has(box.role))
@@ -698,7 +735,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
           onChange={(event) => choose(event.target.value)}
         >
           {query && <option value="">Search results</option>}
-          {boxes.together.map((box) => (
+          {togetherBoxes.map((box) => (
             <option key={box.id} value={box.id}>
               {box.name}
             </option>
@@ -717,12 +754,33 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
           <div className="mail-list-head">
             <h2>{query ? `Results for “${query}”` : (current?.name ?? "Mail")}</h2>
           </div>
+          {keptHere.length > 0 && (
+            <ul className="mail-kept" aria-label="Drafts kept here">
+              {keptHere.map((draft) => (
+                <li key={draft.id}>
+                  <button type="button" className="mail-row" onClick={() => void openDraft(draft.id)}>
+                    <span className="mail-row-top">
+                      <span className="mail-row-from">
+                        {draft.to.length > 0 ? `To ${draft.to.join(", ")}` : "Nobody yet"}
+                      </span>
+                      <time dateTime={draft.saved}>{shortDate(draft.saved)}</time>
+                    </span>
+                    <span className="mail-row-subject">
+                      <span className="mail-chip">Draft</span>
+                      <span>{draft.subject || "(no subject)"}</span>
+                    </span>
+                    {draft.snippet && <span className="mail-row-snippet">{draft.snippet}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {list === null ? (
             <div className="file-loading" role="status">
               <LoaderCircle className="spin" size={22} />
               Loading…
             </div>
-          ) : list.items.length === 0 ? (
+          ) : list.items.length === 0 && keptHere.length > 0 ? null : list.items.length === 0 ? (
             <p className="mail-empty muted">
               {query
                 ? `No conversations match “${query}”.`
@@ -800,11 +858,17 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
           accounts={accounts}
           // A new message goes from the account being looked at, when it's one account's mailbox.
           preferred={accounts.find((account) => mailbox.startsWith(`${account.id}:`))?.id ?? null}
-          onClose={() => setCompose(null)}
+          onClose={(said) => {
+            setCompose(null);
+            if (said) setNotice(said);
+            void loadDrafts().catch(() => {});
+          }}
           onSent={(sent) => {
             setCompose(null);
             setNotice(sent);
+            void loadDrafts().catch(() => {});
           }}
+          onKept={() => void loadDrafts().catch(() => {})}
           onSignedOut={onSignedOut}
         />
       )}

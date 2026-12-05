@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef } from "react";
 import type { ReactNode, Ref } from "react";
 import { Bold, Italic, Link2, List, ListOrdered, Quote } from "lucide-react";
-import { DOMSerializer, Schema } from "prosemirror-model";
+import { DOMParser as ProseParser, DOMSerializer, Schema } from "prosemirror-model";
 import type { DOMOutputSpec, Node as ProseNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import type { Command } from "prosemirror-state";
@@ -218,28 +218,45 @@ function addLink(view: EditorView | null) {
  * Where a message is written: ProseMirror, as pages are edited, with a small row of buttons for
  * what a message can hold. The keyboard's own shortcuts work too (⌘B, ⌘I, ⌘Z).
  */
+/**
+ * What was written before, kept as HTML, read back into the editor's schema. Parsed as a document of
+ * its own, which nothing in loads or runs, and only what the schema has is kept of it.
+ */
+function documentFromHtml(html: string) {
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  return ProseParser.fromSchema(schema).parse(parsed.body);
+}
+
 export default function MailEditor({
   initial,
+  initialHtml,
   label,
   onFiles,
+  onChange,
   ref,
 }: {
   initial: Block[];
+  /** What was written before, as HTML, in place of `initial`: a draft opened again. */
+  initialHtml?: string;
   label: string;
   /** Files dropped on what's being written, to attach. */
   onFiles?: (files: FileList) => void;
+  /** Something was written, or taken out. */
+  onChange?: () => void;
   ref?: Ref<MailEditorHandle>;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const dropped = useRef(onFiles);
   dropped.current = onFiles;
+  const changed = useRef(onChange);
+  changed.current = onChange;
 
   useEffect(() => {
     if (!mount.current) return;
     const editor = new EditorView(mount.current, {
       state: EditorState.create({
-        doc: documentOf(initial),
+        doc: initialHtml !== undefined ? documentFromHtml(initialHtml) : documentOf(initial),
         plugins: [
           history(),
           keymap({
@@ -260,6 +277,10 @@ export default function MailEditor({
         ],
       }),
       attributes: { class: "mail-editor-text", role: "textbox", "aria-multiline": "true", "aria-label": label },
+      dispatchTransaction(this: EditorView, transaction) {
+        this.updateState(this.state.apply(transaction));
+        if (transaction.docChanged) changed.current?.();
+      },
       // Files are taken as they're dropped, below; none reach the text to be opened by the browser.
       handleDrop: (_view, event) => ((event as DragEvent).dataTransfer?.files.length ?? 0) > 0,
     });

@@ -122,6 +122,21 @@ internal static class MailEndpoints
             CancellationToken cancellationToken) =>
             Results.Ok(await engine.SendAsync(user.Id, accounts.For(user.Id), user.Account.DisplayName, draft, cancellationToken)));
 
+        // Drafts, kept on the host as they're written until they're sent or thrown away. Not in the copy's index: a file
+        // each beside it, so a rebuilt index or a backup put back keeps them.
+        app.MapGet("/api/mail/drafts", (CurrentUser user, MailEngine engine) => Results.Ok(engine.StoreFor(user.Id).Drafts()));
+        app.MapGet("/api/mail/drafts/{id}", (string id, CurrentUser user, MailEngine engine) =>
+            Results.Ok(engine.StoreFor(user.Id).Draft(id)));
+        app.MapPost("/api/mail/drafts", (MailDraftWrite draft, CurrentUser user, MailEngine engine, MailOptions options) =>
+            Results.Ok(engine.StoreFor(user.Id).SaveDraft(null, draft, options.Clock.GetUtcNow())));
+        app.MapPut("/api/mail/drafts/{id}", (string id, MailDraftWrite draft, CurrentUser user, MailEngine engine, MailOptions options) =>
+            Results.Ok(engine.StoreFor(user.Id).SaveDraft(id, draft, options.Clock.GetUtcNow())));
+        app.MapDelete("/api/mail/drafts/{id}", (string id, CurrentUser user, MailEngine engine) =>
+        {
+            if (!engine.StoreFor(user.Id).DeleteDraft(id)) throw new LibraryException("That draft isn’t here any more.", "not_found");
+            return Results.Ok(new { deleted = true });
+        });
+
         // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers
         // that nothing has, so the web app can stay current by asking again each time it's answered.
         app.MapGet("/api/mail/changes", async (long? since, int? wait, CurrentUser user, MailEngine engine,

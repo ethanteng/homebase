@@ -448,6 +448,15 @@ only what says it's a picture.
   paragraphs, bold, italics, links, lists, quotes. The iPhone app starts with plain text.
 - **Drafts** are kept on the host. Keeping them in the provider's Drafts too comes later.
 
+What's built of drafts: each is a file of its own beside the copy, `.mail/drafts/<id>.json`, written
+beside itself and moved into place, so it's never half written. They aren't in the index, which is
+rebuilt from messages and left out of backups, so a draft outlives both. A draft keeps who it's from
+and to, the subject, what it says as HTML and as text, its attachments (the uploads it names, which
+are kept as long as it is, when uploads nobody kept go after a day), and what it answers or passes
+on, by its number in the copy and by its Message-ID: opened again after the index has numbered
+everything afresh, it's found again by the Message-ID, or said to be lost. At most 500 drafts, of 4 MB
+each. `POST /send` with `draft` deletes it once the message is sent.
+
 What's built: attachments are uploaded first (`POST /api/mail/uploads?name=`, the file as the
 body), kept beside the copy until they're sent or a day has gone by, and named by the id that gives
 back. `POST /api/mail/send` takes the account, `to`, `cc` and `bcc`, the subject, the text and HTML, the
@@ -523,7 +532,9 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /messages/{id}/pictures/{n}` | One of the pictures from the internet the message asks for, fetched by the host now. Built. |
 | `POST /messages/actions` | `{ action, messages, conversations, folder, label }`: read, unread, flag, unflag, archive, delete, restore, forget (delete forever), spam, notspam, move, label, unlabel, for up to 1,000 messages at once. Built. |
 | `POST /uploads?name=` | A file to attach, as the request body. Built. |
-| `POST /send` | `{ account, to, cc, bcc, subject, text, html, inReplyTo, forward, attachments }`: a new message, a reply or a forward. Built. |
+| `POST /send` | `{ account, to, cc, bcc, subject, text, html, inReplyTo, forward, attachments, draft }`: a new message, a reply or a forward; the draft it was written in goes once it's sent. Built. |
+| `GET /drafts`, `GET /drafts/{id}` | Drafts kept on the host, the one saved last first; one draft whole, with what it answers found again if the index has been rebuilt. Built. |
+| `POST /drafts`, `PUT /drafts/{id}`, `DELETE /drafts/{id}` | Keeping a message being written, changing it, and throwing it away. Built. |
 
 **Mailboxes are named by Uncloud**, and the apps give back what they were given: `inbox` (and
 `starred`, `sent`, `drafts`, `junk`, `trash`) for every account together; `<account id>:inbox` and the
@@ -620,7 +631,14 @@ only when Mail is opened):
   message with no subject, and says in words what's missing or what the server refused; sent, the
   sheet closes and says who it went to. Closing it with something written asks first.
 
-Not yet: drafts kept on the host, and sending as an alias (phase 4).
+- **Drafts** (phase 4): what's written is kept on the host a moment after each change, as a draft
+  (`POST /drafts`, then `PUT /drafts/{id}`), so **Close** keeps it ("Kept in Drafts") and
+  **Discard** throws it away, asking first when something's written. Drafts kept here are counted
+  beside **Drafts** and listed at the top of it (an account's own in its Drafts), and open again in
+  the sheet as they were, attachments included. **Send** ends the draft: the host deletes it once
+  the message is sent. A reply nothing's been written in isn't kept.
+
+Not yet: sending as an alias, and drafts kept in the provider's Drafts too.
 
 ## The iPhone app
 
@@ -680,7 +698,8 @@ notices.
    host, and sending as an alias, come with the web app's writing (phase 4). Phase 5's switch under
    **People** is built too, so the apps' Mail is shown only to whoever has it.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built.
-4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions.
+4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions. Built,
+   with drafts kept on the host; sending as an alias is still to come.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).
 6. **The iPhone app:** the same, then notifications through the relay.

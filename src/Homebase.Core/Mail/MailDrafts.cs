@@ -1,0 +1,201 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Homebase.Core.Mail;
+
+/// <summary>
+/// A message being written, kept on the host until it's sent or thrown away (docs/mail.md, Writing and sending): who
+/// it's from and to, what it says as HTML and as text, what it answers or passes on, and its attachments.
+/// </summary>
+/// <param name="Kind">How it started: new, reply, replyAll or forward, for the app to say so.</param>
+/// <param name="InReplyTo">The message it answers, by its number in the copy, as it is now.</param>
+/// <param name="Forward">The message it passes on, likewise.</param>
+/// <param name="Answers">The Message-ID of what it answers or passes on, which finds it again when the copy's index
+/// has been rebuilt and numbered everything afresh.</param>
+/// <param name="Lost">It answers or passes on a message that can't be found any more.</param>
+public sealed record MailKeptDraft(
+    string Id,
+    string Kind,
+    string? Account,
+    IReadOnlyList<string> To,
+    IReadOnlyList<string> Cc,
+    IReadOnlyList<string> Bcc,
+    string Subject,
+    string Html,
+    string Text,
+    long? InReplyTo,
+    long? Forward,
+    string? Answers,
+    IReadOnlyList<MailUpload> Attachments,
+    DateTimeOffset Saved,
+    bool Lost = false);
+
+/// <summary>A kept draft as a list shows it.</summary>
+public sealed record MailDraftSummary(
+    string Id,
+    string Kind,
+    string? Account,
+    IReadOnlyList<string> To,
+    string Subject,
+    string Snippet,
+    int Attachments,
+    DateTimeOffset Saved);
+
+/// <summary>What an app saves of a message being written. Its attachments are named by the ids their uploads gave back.</summary>
+public sealed record MailDraftWrite(
+    string? Kind = null,
+    string? Account = null,
+    IReadOnlyList<string>? To = null,
+    IReadOnlyList<string>? Cc = null,
+    IReadOnlyList<string>? Bcc = null,
+    string? Subject = null,
+    string? Html = null,
+    string? Text = null,
+    long? InReplyTo = null,
+    long? Forward = null,
+    IReadOnlyList<string>? Attachments = null);
+
+/// <summary>
+/// Drafts kept beside the copy, a file each, in <c>.mail/drafts</c>: not in the index, which is rebuilt from messages
+/// and left out of backups, so a draft outlives both. Their attachments wait as long as they do.
+/// </summary>
+public sealed partial class MailStore
+{
+    public const string DraftsName = "drafts";
+
+    /// <summary>More than anybody writes: a draft is refused past this, rather than filling the drive.</summary>
+    public const int LongestDraft = 4 * 1024 * 1024;
+
+    /// <summary>At most this many kept at once.</summary>
+    public const int MostDrafts = 500;
+
+    private static readonly string[] Kinds = ["new", "reply", "replyAll", "forward"];
+
+    /// <summary>This person's drafts, the one saved last first.</summary>
+    public IReadOnlyList<MailDraftSummary> Drafts() =>
+        [.. ReadDrafts()
+            .OrderByDescending(draft => draft.Saved)
+            .Select(draft => new MailDraftSummary(draft.Id, draft.Kind, draft.Account, draft.To, draft.Subject,
+                Snippet(draft.Text), draft.Attachments.Count, draft.Saved))];
+
+    /// <summary>
+    /// One draft, with what it answers or passes on found again by its Message-ID if the copy's index has numbered it
+    /// afresh since it was saved; one that can't be found any more is said to be lost.
+    /// </summary>
+    public MailKeptDraft Draft(string id)
+    {
+        var draft = ReadDraft(id) ?? throw new LibraryException("That draft isn’t here any more.", "not_found");
+        if ((draft.InReplyTo ?? draft.Forward) is not { } answered || draft.Answers is null) return draft;
+        using var index = OpenIndex();
+        if (index.MessageIdOf(answered) == draft.Answers) return draft;
+        var found = index.ByMessageId(draft.Answers, draft.Account);
+        var again = found is null
+            ? draft with { Lost = true }
+            : draft with { InReplyTo = draft.InReplyTo is null ? null : found, Forward = draft.Forward is null ? null : found, Lost = false };
+        if (found is not null) WriteDraft(again);
+        return again;
+    }
+
+    /// <summary>Keeps a message being written, a new one when <paramref name="id"/> is null, or in place of the draft it names.</summary>
+    public MailKeptDraft SaveDraft(string? id, MailDraftWrite write, DateTimeOffset now)
+    {
+        if (id is not null && !DraftId().IsMatch(id)) throw new LibraryException("That draft isn’t here any more.", "not_found");
+        if (id is not null && ReadDraft(id) is null) throw new LibraryException("That draft isn’t here any more.", "not_found");
+        if (id is null && ReadDrafts().Count() >= MostDrafts)
+            throw new LibraryException($"There are {MostDrafts} drafts kept already. Send or throw some away first.", "too_large");
+        if (write is { InReplyTo: not null, Forward: not null })
+            throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
+        var kind = Kinds.Contains(write.Kind) ? write.Kind! : write.InReplyTo is not null ? "reply" : write.Forward is not null ? "forward" : "new";
+        var attachments = (write.Attachments ?? []).Distinct().Select(upload => Upload(upload).Upload).ToList();
+        string? answers = null;
+        if ((write.InReplyTo ?? write.Forward) is { } answered)
+        {
+            using var index = OpenIndex();
+            if (index.Message(answered) is null) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+            answers = index.MessageIdOf(answered);
+        }
+        var draft = new MailKeptDraft(id ?? RandomNumberGenerator.GetHexString(32, lowercase: true), kind, Plain(write.Account),
+            Listed(write.To), Listed(write.Cc), Listed(write.Bcc), (write.Subject ?? "").Trim(), write.Html ?? "", write.Text ?? "",
+            write.InReplyTo, write.Forward, answers, attachments, now);
+        WriteDraft(draft);
+        return draft;
+    }
+
+    /// <summary>Throws a draft away. Its attachments go with the next day's clearing of uploads nobody kept.</summary>
+    public bool DeleteDraft(string id)
+    {
+        if (!DraftId().IsMatch(id)) return false;
+        var path = Path.Combine(DraftsDirectory(), id + ".json");
+        PathPolicy.RejectLink(path);
+        if (!File.Exists(path)) return false;
+        File.Delete(path);
+        return true;
+    }
+
+    /// <summary>The uploads drafts name, which wait as long as their drafts do.</summary>
+    internal HashSet<string> KeptUploads() =>
+        [.. ReadDrafts().SelectMany(draft => draft.Attachments).Select(upload => upload.Id)];
+
+    private IEnumerable<MailKeptDraft> ReadDrafts()
+    {
+        var directory = Path.Combine(_root, DraftsName);
+        if (!Directory.Exists(directory)) yield break;
+        PathPolicy.RejectLink(directory);
+        foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
+            if (DraftId().IsMatch(Path.GetFileNameWithoutExtension(path)) && ReadDraft(Path.GetFileNameWithoutExtension(path)) is { } draft)
+                yield return draft;
+    }
+
+    private MailKeptDraft? ReadDraft(string id)
+    {
+        if (!DraftId().IsMatch(id)) return null;
+        var directory = Path.Combine(_root, DraftsName);
+        var path = Path.Combine(directory, id + ".json");
+        if (!File.Exists(path)) return null;
+        PathPolicy.RejectLink(directory);
+        PathPolicy.RejectLink(path);
+        try
+        {
+            var draft = JsonSerializer.Deserialize<MailKeptDraft>(File.ReadAllText(path));
+            return draft?.Id == id ? draft : null;
+        }
+        catch (Exception error) when (error is JsonException or IOException) { return null; }
+    }
+
+    private void WriteDraft(MailKeptDraft draft)
+    {
+        var json = JsonSerializer.Serialize(draft with { Lost = false });
+        if (json.Length > LongestDraft) throw new LibraryException("That draft is too long to keep.", "too_large");
+        var directory = DraftsDirectory();
+        var path = Path.Combine(directory, draft.Id + ".json");
+        PathPolicy.RejectLink(path);
+        // Written beside it and moved into place, so a draft is never half written.
+        var part = path + ".part";
+        File.WriteAllText(part, json);
+        File.Move(part, path, overwrite: true);
+    }
+
+    private string DraftsDirectory()
+    {
+        var directory = Path.Combine(Prepare(), DraftsName);
+        PathPolicy.RejectLink(directory);
+        Directory.CreateDirectory(directory);
+        return directory;
+    }
+
+    private static string? Plain(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static List<string> Listed(IReadOnlyList<string>? people) =>
+        [.. (people ?? []).Select(person => person.Trim()).Where(person => person.Length > 0).Take(MailComposer.MostRecipients)];
+
+    private static string Snippet(string text)
+    {
+        var line = string.Join(' ', text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Where(each => !each.StartsWith('>')));
+        return line.Length > 160 ? line[..160] : line;
+    }
+
+    [GeneratedRegex("^[0-9a-f]{32}$")]
+    private static partial Regex DraftId();
+}

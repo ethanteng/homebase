@@ -1,0 +1,180 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Homebase.Core;
+using Homebase.Core.Mail;
+using MailKit;
+using Microsoft.Extensions.DependencyInjection;
+using MailStore = Homebase.Core.Mail.MailStore;
+
+namespace Homebase.Tests.Mail;
+
+/// <summary>
+/// Drafts kept on the host: saved, changed, listed and thrown away through the API; their attachments kept as long as
+/// they are; sent and gone; and what one answers found again by its Message-ID once the index has numbered everything
+/// afresh. Each test runs against its own small IMAP and SMTP server on loopback.
+/// </summary>
+public sealed class MailDraftsTests : IAsyncDisposable
+{
+    private static readonly DateTimeOffset Monday = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly string _temporary = Directory.CreateTempSubdirectory("homebase-mail-").FullName;
+    private readonly string _host;
+    private readonly TestMailServer _server = new();
+
+    public MailDraftsTests() =>
+        _host = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Host")).FullName);
+
+    public async ValueTask DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        try { Directory.Delete(_temporary, recursive: true); }
+        catch (IOException) { }
+    }
+
+    private TestHost CreateApp() => new(Path.Combine(_temporary, "Config"), mail: new MailOptions
+    {
+        PinnedCertificates = [_server.Fingerprint],
+        AskEvery = TimeSpan.FromSeconds(30),
+        RetryAfter = TimeSpan.FromMilliseconds(200),
+        Timeout = TimeSpan.FromSeconds(10),
+        SentSettle = TimeSpan.FromMilliseconds(300),
+    });
+
+    private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
+    {
+        var client = await app.SignUpAsync(mail: true);
+        await TestHost.SetHostRootAsync(client, _host);
+        var root = await TestHost.UserRootAsync(client);
+        var response = await client.PostAsJsonAsync("/api/mail/accounts", new
+        {
+            address = _server.Address,
+            password = _server.Password,
+            provider = "custom",
+            imap = new { host = "127.0.0.1", port = _server.ImapPort, security = "starttls" },
+            smtp = new { host = "127.0.0.1", port = _server.SmtpPort, security = "starttls" },
+        });
+        response.EnsureSuccessStatusCode();
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
+        await MailCopyTests.PassesAsync(app, id, 1);
+        return (client, id, root);
+    }
+
+    private static async Task LookAsync(TestHost app, string id)
+    {
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        var passes = engine.Status(id)!.Passes;
+        engine.Poke(id);
+        await MailCopyTests.PassesAsync(app, id, passes + 1);
+        engine.Poke(id);
+        await MailCopyTests.PassesAsync(app, id, passes + 2);
+    }
+
+    [Fact]
+    public async Task A_draft_is_kept_changed_and_listed_and_goes_once_its_sent_with_its_attachments_kept_till_then()
+    {
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        using var notes = new ByteArrayContent("Some notes."u8.ToArray());
+        var upload = (await (await client.PostAsync("/api/mail/uploads?name=notes.txt", notes)).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetString()!;
+
+        var saved = await (await client.PostAsJsonAsync("/api/mail/drafts", new
+        {
+            account = id, to = new[] { "ada@elsewhere.test" }, subject = "Plans", html = "<p>Friday?</p>", text = "Friday?",
+            attachments = new[] { upload },
+        })).Content.ReadFromJsonAsync<JsonElement>();
+        var draft = saved.GetProperty("id").GetString()!;
+        Assert.Equal("new", saved.GetProperty("kind").GetString());
+        Assert.Equal("notes.txt", saved.GetProperty("attachments")[0].GetProperty("name").GetString());
+        // A file each, beside the copy, out of the index.
+        Assert.True(File.Exists(Path.Combine(root, ".mail", MailStore.DraftsName, draft + ".json")));
+
+        (await client.PutAsJsonAsync($"/api/mail/drafts/{draft}", new
+        {
+            account = id, to = new[] { "ada@elsewhere.test" }, subject = "Plans for Friday", html = "<p>Friday at noon?</p>",
+            text = "Friday at noon?", attachments = new[] { upload },
+        })).EnsureSuccessStatusCode();
+        var listed = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/mail/drafts")).EnumerateArray());
+        Assert.Equal("Plans for Friday", listed.GetProperty("subject").GetString());
+        Assert.Equal("Friday at noon?", listed.GetProperty("snippet").GetString());
+        Assert.Equal(1, listed.GetProperty("attachments").GetInt32());
+        Assert.Equal("<p>Friday at noon?</p>",
+            (await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}")).GetProperty("html").GetString());
+
+        // A day goes by: what a draft names is kept as long as the draft is, when uploads nobody kept go.
+        using var other = new ByteArrayContent("Other notes."u8.ToArray());
+        var loose = (await (await client.PostAsync("/api/mail/uploads?name=other.txt", other)).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetString()!;
+        var uploads = Path.Combine(root, ".mail", MailStore.UploadsName);
+        foreach (var name in new[] { upload, upload + ".json", loose, loose + ".json" })
+            File.SetLastWriteTimeUtc(Path.Combine(uploads, name), DateTime.UtcNow.AddDays(-2));
+        await LookAsync(app, id);
+        Assert.True(File.Exists(Path.Combine(uploads, upload)));
+        Assert.False(File.Exists(Path.Combine(uploads, loose)));
+
+        (await client.PostAsJsonAsync("/api/mail/send", new
+        {
+            account = id, to = new[] { "ada@elsewhere.test" }, subject = "Plans for Friday", text = "Friday at noon?",
+            attachments = new[] { upload }, draft,
+        })).EnsureSuccessStatusCode();
+        Assert.Single(_server.Sent);
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/mail/drafts")).EnumerateArray());
+        Assert.False(File.Exists(Path.Combine(uploads, upload)));
+    }
+
+    [Fact]
+    public async Task A_draft_thrown_away_is_gone_and_nobody_else_sees_it()
+    {
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, subject = "Secret" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var bo = await app.AddUserAsync(client, "bo", mail: true);
+        Assert.Empty((await bo.GetFromJsonAsync<JsonElement>("/api/mail/drafts")).EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await bo.GetAsync($"/api/mail/drafts/{draft}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bo.DeleteAsync($"/api/mail/drafts/{draft}")).StatusCode);
+
+        (await client.DeleteAsync($"/api/mail/drafts/{draft}")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/drafts/{draft}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync($"/api/mail/drafts/{draft}", new { subject = "Again" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/mail/drafts/..%2F..%2Fsecrets")).StatusCode);
+    }
+
+    [Fact]
+    public void A_draft_finds_what_it_answers_again_once_the_index_numbers_it_afresh()
+    {
+        const string account = "0123456789abcdef0123456789abcdef";
+        var store = new MailStore(Directory.CreateDirectory(Path.Combine(_temporary, "Person")).FullName);
+        MessageDetails details(uint uid, string messageId, string subject) => new(uid, messageId, null, null, null, subject,
+            "Ada <ada@elsewhere.test>", "someone@example.test", Monday, Monday, 100, MessageFlags.None, null, null);
+        long first;
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            first = index.Record(account, "INBOX", 1, details(1, "plans@elsewhere.test", "Plans"));
+        }
+        var draft = store.SaveDraft(null, new MailDraftWrite(Account: account, Text: "Yes!", InReplyTo: first), Monday);
+        Assert.Equal("reply", draft.Kind);
+        Assert.Equal("plans@elsewhere.test", draft.Answers);
+
+        // Rebuilt: the same message, numbered afresh.
+        long again;
+        using (var index = store.OpenIndex())
+        {
+            index.Forget(account);
+            index.SetFolders(account, [("INBOX", MailRoles.Inbox)]);
+            // Read back in another order, as a rebuild from the files may.
+            index.Record(account, "INBOX", 1, details(2, "other@elsewhere.test", "Other"));
+            again = index.Record(account, "INBOX", 1, details(1, "plans@elsewhere.test", "Plans"));
+        }
+        Assert.NotEqual(first, again);
+        var found = store.Draft(draft.Id);
+        Assert.Equal(again, found.InReplyTo);
+        Assert.False(found.Lost);
+
+        // Gone altogether: said, not guessed.
+        using (var index = store.OpenIndex()) index.Forget(account);
+        Assert.True(store.Draft(draft.Id).Lost);
+    }
+}

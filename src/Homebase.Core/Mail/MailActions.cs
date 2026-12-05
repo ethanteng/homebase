@@ -201,6 +201,19 @@ internal sealed partial class MailIndex
     /// <summary>Where the copy has read a message to be on the server.</summary>
     public IReadOnlyList<MailPlace> PlacesOf(long id) => Places(id);
 
+    /// <summary>
+    /// The message with this Message-ID, of this account's first where there's one, or null: how a draft finds what it
+    /// answers again once the index has numbered everything afresh.
+    /// </summary>
+    public long? ByMessageId(string messageId, string? account)
+    {
+        using var command = Command("""
+            SELECT id FROM messages WHERE message_id = $messageId
+            ORDER BY account = $account DESC, deleted_at IS NOT NULL, id LIMIT 1
+            """, ("$messageId", messageId), ("$account", account ?? ""));
+        return command.ExecuteScalar() is long id ? id : null;
+    }
+
     /// <summary>A message's Message-ID, to find it by in a folder whose server didn't say where it put it.</summary>
     public string? MessageIdOf(long id)
     {

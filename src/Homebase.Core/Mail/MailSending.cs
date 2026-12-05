@@ -16,6 +16,7 @@ namespace Homebase.Core.Mail;
 /// <param name="Html">What it says, as HTML, sent beside the text.</param>
 /// <param name="InReplyTo">The message, by its id in the copy, that this answers.</param>
 /// <param name="Forward">The message, by its id in the copy, that this passes on with its attachments.</param>
+/// <param name="Draft">The kept draft this was written in, which goes once it's sent.</param>
 public sealed record MailDraft(
     string? Account = null,
     IReadOnlyList<string>? To = null,
@@ -26,7 +27,8 @@ public sealed record MailDraft(
     string? Html = null,
     long? InReplyTo = null,
     long? Forward = null,
-    IReadOnlyList<string>? Attachments = null);
+    IReadOnlyList<string>? Attachments = null,
+    string? Draft = null);
 
 /// <summary>What was sent: from which account, under which Message-ID, and to whom.</summary>
 public sealed record MailSent(string Account, string MessageId, IReadOnlyList<string> Recipients);
@@ -109,14 +111,24 @@ public sealed partial class MailStore
         File.Delete(path + ".json");
     }
 
-    /// <summary>Lets go of files uploaded and never sent. Does nothing when nobody has uploaded one.</summary>
+    /// <summary>
+    /// Lets go of files uploaded and never sent, but for those a draft names, which wait as long as it does. Does nothing
+    /// when nobody has uploaded one.
+    /// </summary>
     internal void ForgetUploadsBefore(DateTime before)
     {
         var directory = Path.Combine(_root, UploadsName);
         if (!Directory.Exists(directory)) return;
         PathPolicy.RejectLink(directory);
+        HashSet<string>? kept = null;
         foreach (var path in Directory.EnumerateFiles(directory))
-            if (File.GetLastWriteTimeUtc(path) < before) File.Delete(path);
+        {
+            if (File.GetLastWriteTimeUtc(path) >= before) continue;
+            kept ??= KeptUploads();
+            var name = Path.GetFileName(path);
+            if (kept.Contains(name.EndsWith(".json", StringComparison.Ordinal) ? name[..^5] : name)) continue;
+            File.Delete(path);
+        }
     }
 
     /// <summary>Where an account's sent messages wait to be filed in its Sent folder, made if need be.</summary>
