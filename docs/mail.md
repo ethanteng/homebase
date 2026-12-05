@@ -517,11 +517,15 @@ nobody would have said.
 - **Each is checked as it's added** (as decided below), and **Check again** is there for one that
   didn't work: after it's been added in the provider's settings, say. How each stands is shown: *works*,
   *refused* with the server's words, *sent as your own address instead* (Gmail's rewrite, with where to
-  add it in Gmail's settings), or *not checked yet*.
+  add it in Gmail's settings), or *not checked yet*. Each check sends the person one message, so an
+  alias has one check running at most (Check again while one runs does nothing more), and an account
+  has at most 20 aliases.
 - **Writing:** **From** lists each account's address and its aliases that work. A reply stays on the
   account the message came to, and goes from the address that message was sent to, when that's one of
   that account's aliases that works (in To or Cc, or `Delivered-To` where there's no other sign);
-  otherwise from the account's own address. A draft keeps the address it's from.
+  otherwise from the account's own address. Where more than one of them is on the message, To comes
+  before Cc and Cc before `Delivered-To`, and the first in its field is taken. A draft keeps the
+  address it's from.
 - **Sending:** `POST /send` takes `from`, the address to send as. The host sends as it only if it's
   the account's own address or one of its aliases that *works*, and refuses in words otherwise, so an
   app can't send as an address that hasn't been added and found to work. One that is *not checked yet*,
@@ -529,6 +533,11 @@ nobody would have said.
   only once the message had gone from the wrong address, which is the way that wasn't chosen. The
   envelope sender stays the account's own address, as the providers expect; the From, and the Sent copy
   Uncloud files where it files one, are the alias.
+- **An alias that stops working is noticed.** One that *works* can stop: its *Send mail as* removed
+  in Gmail's settings, say, after which Gmail rewrites again without a word. So a message sent as an
+  alias is looked at where the provider keeps what it sent, once the copy has it: on Gmail, in All
+  Mail labelled Sent. A From there that isn't the alias marks the alias *sent as your own address
+  instead*, and the next message doesn't go from it until it's checked again.
 - **Not covered:** sending an alias through *another* server (Gmail's *send through another SMTP
   server*, Fastmail's *external SMTP*), which would mean keeping a second password per alias;
   catch-all domains, where every address works and nothing needs adding; and `+` addresses, which
@@ -550,7 +559,9 @@ is too long to hold the request, and the account shows how the alias stands the 
    isn't known to work. The copy finds the message the provider delivered, by its Message-ID, in
    the inbox, in Spam or Junk, or in Gmail's All Mail (which holds what was sent), and reads its From.
    That's the provider's copy, not one Uncloud appended to Sent. The same address means it works;
-   another means the provider rewrote it; a refusal is said as it came. Then the message is deleted
+   another means the provider rewrote it; a refusal is said as it came. *Works* means the provider
+   sends from that address, which is all this can tell: whether other services take mail from it
+   (its domain's SPF and DMARC) only they can say, though a check that lands in Spam or Junk says so. Then the message is deleted
    forever, at the provider and in the copy: from the inbox, from Sent, and from Spam or Junk, and not
    kept in Trash for 30 days, so nothing is left to find. The check isn't the message that decides
    whether the provider keeps its own Sent copy ([Writing and sending](#writing-and-sending)): deleting
