@@ -953,12 +953,14 @@ subject. The host notices the mail, and a relay at uncloud.life asks Apple to te
   then.
 - When the answer is yes, the push address Apple gives the app is registered with the host. The
   app registers it again each time it comes to the front, as Apple can change the address. A build
-  from Xcode says it's reached through Apple's sandbox.
+  run from Xcode, whatever its configuration, says it's reached through Apple's sandbox, as its
+  signing profile does.
 - Tapping a notification opens Mail on the Inbox, every account's together. While Mail is on screen
   a notification doesn't show, since the list shows the mail itself.
 - **New Mail Notifications** under Account turns them off, and tells the host to stop at once, or,
   if it can't be reached, each time the app comes to the front until it has heard. It turns them
-  back on too. If they're off for Uncloud in Settings, a button there opens Settings.
+  back on too. If they're off for Uncloud in Settings, a button there opens Settings, and the host
+  stops telling the phone until they're allowed again.
 
 Built, all three parts: the relay, the host, and the app. For TestFlight builds to carry the push
 entitlement, CI needs `IOS_PUSH` ([`ios.md`](ios.md#turning-on-testflight)).

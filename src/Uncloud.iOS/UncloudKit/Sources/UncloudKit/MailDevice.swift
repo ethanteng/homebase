@@ -23,6 +23,19 @@ extension UncloudClient {
         let _: Removed = try decode(data, response)
     }
 
+    /// Whether the profile an app was signed with (its `embedded.mobileprovision`) has Apple reach it through the
+    /// sandbox: anything but production. Nil when there's no profile in it to read.
+    public static func pushSandbox(profile: Data) -> Bool? {
+        // A signed message with the profile's property list inside, as text.
+        guard let start = profile.range(of: Data("<?xml".utf8)),
+              let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
+              let list = try? PropertyListSerialization.propertyList(
+                  from: profile[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+              let entitlements = list["Entitlements"] as? [String: Any]
+        else { return nil }
+        return entitlements["aps-environment"] as? String != "production"
+    }
+
     /// A push address as the host takes it: Apple's bytes, in hex.
     public static func pushAddress(_ deviceToken: Data) -> String {
         deviceToken.map { String(format: "%02x", $0) }.joined()

@@ -22,6 +22,25 @@ struct MailDeviceTests {
         #expect(sent["sandbox"] as? Bool == true)
     }
 
+    @Test func aSigningProfileSaysWhichOfApplesServicesReachesTheApp() {
+        func profile(_ environment: String?) -> Data {
+            let entitlements = environment.map { "<key>aps-environment</key><string>\($0)</string>" } ?? ""
+            let list = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0"><dict><key>Name</key><string>Uncloud</string>
+            <key>Entitlements</key><dict>\(entitlements)</dict></dict></plist>
+            """
+            // As it's found in the app: inside a signed message, with bytes either side.
+            return Data([0x30, 0x80, 0x06, 0x09, 0x2a]) + Data(list.utf8) + Data([0x00, 0xa0, 0x82])
+        }
+        #expect(UncloudClient.pushSandbox(profile: profile("development")) == true)
+        #expect(UncloudClient.pushSandbox(profile: profile("production")) == false)
+        // A profile without push at all isn't production.
+        #expect(UncloudClient.pushSandbox(profile: profile(nil)) == true)
+        #expect(UncloudClient.pushSandbox(profile: Data("not a profile".utf8)) == nil)
+    }
+
     @Test func aPushAddressIsApplesBytesInHex() {
         let token = UncloudClient.pushAddress(Data([0x00, 0xab, 0xff] + Array(repeating: 0x11, count: 29)))
         #expect(token.count == 64)

@@ -26,6 +26,9 @@ final class MailNotifications {
     @ObservationIgnored private var token: String?
     /// What was last registered, and with which sign-in, so it's said once and not each time the app comes to the front.
     @ObservationIgnored private var registered: String?
+    /// The sign-in the host was last told to stop telling this phone, because they're turned off for Uncloud in
+    /// Settings, so it's told once and not each time the app comes to the front.
+    @ObservationIgnored private var forgotten: String?
     /// Registrations and removals, one at a time, in the order they were asked for.
     @ObservationIgnored private var hostSync: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
@@ -48,26 +51,35 @@ final class MailNotifications {
     /// Whether iOS shows them.
     var allowed: Bool { permission == .authorized || permission == .provisional || permission == .ephemeral }
 
-    /// A build from Xcode is reached through Apple's sandbox; TestFlight's, as the App Store's, through production.
-    static var sandbox: Bool {
-        #if DEBUG
-        true
+    /// Whether Apple reaches this build through its sandbox: anything run from Xcode, in whatever configuration, and the
+    /// simulator. TestFlight and the App Store are production. Read from the profile the app was signed with, which
+    /// only a build installed from Xcode, or an ad hoc one, carries.
+    static let sandbox: Bool = {
+        #if targetEnvironment(simulator)
+        return true
         #else
-        false
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let profile = try? Data(contentsOf: url)
+        else { return false }
+        return UncloudClient.pushSandbox(profile: profile) ?? false
         #endif
-    }
+    }()
 
     /// Signed in, with mail on for the person. Asked each time the app comes to the front: what iOS allows is read
     /// again, and Apple asked for the push address, which it can change, if they're wanted and allowed. A registration
     /// the host didn't hear, or a removal it didn't, is said again.
     func begin(_ client: UncloudClient) async {
-        if self.client?.address != client.address || self.client?.token != client.token { registered = nil }
+        if self.client?.address != client.address || self.client?.token != client.token {
+            registered = nil
+            forgotten = nil
+        }
         self.client = client
         permission = await Self.currentPermission()
         if wanted {
             if allowed { UIApplication.shared.registerForRemoteNotifications() }
         }
-        if (wanted && allowed) || (!wanted && forgetting) { enqueueHostSync() }
+        // Wanted and asked about: registered if iOS shows them, forgotten if it doesn't. Turned off: forgotten.
+        if (wanted && permission != .notDetermined) || (!wanted && forgetting) { enqueueHostSync() }
     }
 
     /// Reads again what iOS lets the app do, which the person can change in Settings at any time.
@@ -134,8 +146,12 @@ final class MailNotifications {
     }
 
     private func applyHost() async {
-        if wanted {
-            guard allowed, let client, let token else { return }
+        if wanted && permission == .notDetermined {
+            // Not asked yet, so nothing's registered.
+            return
+        }
+        if wanted && allowed {
+            guard let client, let token else { return }
             let key = "\(client.address) \(client.token ?? "") \(token)"
             guard registered != key else { return }
             do {
@@ -145,24 +161,28 @@ final class MailNotifications {
                 guard wanted, self.client?.address == client.address, self.client?.token == client.token,
                       self.token == token else { return }
                 registered = key
+                forgotten = nil
                 forgetting = false
             } catch {
                 // Said again the next time the app comes to the front.
             }
         } else {
+            // Turned off here, or for Uncloud in Settings, where iOS would only drop them: the host stops telling it.
             registered = nil
             guard let client else {
-                forgetting = true
+                if !wanted { forgetting = true }
                 return
             }
+            let session = "\(client.address) \(client.token ?? "")"
+            guard forgetting || forgotten != session else { return }
             do {
                 try await client.forgetMailDevice()
-                // Turned back on while the host was being told to stop: the next one registers again.
-                guard !wanted else { return }
-                forgetting = false
+                // Turned back on, or allowed again, while the host was being told to stop: the next one registers.
+                guard !(wanted && allowed) else { return }
+                forgotten = session
+                if !wanted { forgetting = false }
             } catch {
-                guard !wanted else { return }
-                forgetting = true
+                if !wanted { forgetting = true }
             }
         }
     }
