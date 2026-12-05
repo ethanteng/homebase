@@ -453,8 +453,9 @@ beside itself and moved into place, so it's never half written. They aren't in t
 rebuilt from messages and left out of backups, so a draft outlives both. A draft keeps who it's from
 and to, the subject, what it says as HTML and as text, its attachments (the uploads it names, which
 are kept as long as it is, when uploads nobody kept go after a day), and what it answers or passes
-on, by its number in the copy and by its Message-ID: opened again after the index has numbered
-everything afresh, it's found again by the Message-ID, or said to be lost. At most 500 drafts, of 4 MB
+on, by its number in the copy, by its Message-ID, and where it has none by the account and file it's
+kept in, which a rebuilt index reads back under the same name: opened again after the index has
+numbered everything afresh, it's found again by those, or said to be lost. At most 500 drafts, of 4 MB
 each. `POST /send` with `draft` deletes it once the message is sent.
 
 What's built: attachments are uploaded first (`POST /api/mail/uploads?name=`, the file as the
@@ -469,7 +470,7 @@ answers one or passes one on, not both. Bcc goes in the envelope, not the header
 provider files in Sent itself (Gmail's, say) doesn't show who was Bcc'd, though one the copy files does. Up to 100 people, and 25 MB, attachments and all. It's sent through the account's own SMTP
 server there and then, with the sign-in check's certificate rules, and a refusal (a recipient the
 server won't take, a message too big) is said in words. Aliases aren't offered yet: an account sends
-only as its own address. Drafts aren't built yet either.
+only as its own address.
 
 A copy in Sent is the account's copy's to file, as what people do is
 ([What people do in Uncloud](#keeping-a-copy)). Gmail always keeps its own, so nothing is filed.
@@ -509,46 +510,61 @@ nobody would have said.
 **The design:**
 
 - **An account's aliases** are added under **Accounts**, on the account: the address, and the name to
-  send as with it if it isn't the person's own (*Family Shop*). Kept in the control database beside the
-  account (`mail_aliases`: the account, the address, the name, how it stands, when it was checked, what
-  the server said), deleted with the account.
-- **Each is checked as it's added** (see *To decide*), and **Check again** is there for one that
+  send as with it if it isn't the person's own (*Family Shop*). The address is one mailbox, not the
+  account's own, and the same address in different capitals is the same alias. Kept in the control
+  database beside the account (`mail_aliases`: the account, the address, the name, how it stands, when
+  it was checked, what the server said), and removed with the account.
+- **Each is checked as it's added** (as decided below), and **Check again** is there for one that
   didn't work: after it's been added in the provider's settings, say. How each stands is shown: *works*,
   *refused* with the server's words, *sent as your own address instead* (Gmail's rewrite, with where to
   add it in Gmail's settings), or *not checked yet*.
-- **Writing:** **From** lists each account's address and its aliases that work. A reply goes from
-  the address its message was sent to, when that's one of the account's aliases that works (in To or
-  Cc, or `Delivered-To` where there's no other sign); otherwise from the account's own address. A
-  draft keeps the address it's from.
+- **Writing:** **From** lists each account's address and its aliases that work. A reply stays on the
+  account the message came to, and goes from the address that message was sent to, when that's one of
+  that account's aliases that works (in To or Cc, or `Delivered-To` where there's no other sign);
+  otherwise from the account's own address. A draft keeps the address it's from.
 - **Sending:** `POST /send` takes `from`, the address to send as. The host sends as it only if it's
-  the account's own address or one of its aliases that hasn't been refused or rewritten, and refuses in
-  words otherwise, so an app can't send as anything the person hasn't added. The envelope sender stays
-  the account's own address, as the providers expect; the From, and the Sent copy Uncloud files where
-  it files one, are the alias.
+  the account's own address or one of its aliases that *works*, and refuses in words otherwise, so an
+  app can't send as an address that hasn't been added and found to work. One that is *not checked yet*,
+  *refused*, or *sent as your own address instead* doesn't go: sending it would find Gmail's rewrite
+  only once the message had gone from the wrong address, which is the way that wasn't chosen. The
+  envelope sender stays the account's own address, as the providers expect; the From, and the Sent copy
+  Uncloud files where it files one, are the alias.
 - **Not covered:** sending an alias through *another* server (Gmail's *send through another SMTP
   server*, Fastmail's *external SMTP*), which would mean keeping a second password per alias;
   catch-all domains, where every address works and nothing needs adding; and `+` addresses, which
   the providers treat as the account's own and nobody needs to reply from.
 
 **API:** `GET /accounts` gives each account's `aliases`; `POST /accounts/{id}/aliases` adds one
-(`{ address, name }`) and checks it; `POST /accounts/{id}/aliases/{address}/check` checks it again;
+(`{ address, name }`) and answers at once, and the check runs afterwards;
+`POST /accounts/{id}/aliases/{address}/check` checks it again, likewise;
 `DELETE /accounts/{id}/aliases/{address}` takes it away; `POST /send` and the drafts take `from`.
+The address in the path is percent-encoded, and it's matched without regard to capitals. Another
+person's account is not found. Adding and checking answer before the check has finished: two minutes
+is too long to hold the request, and the account shows how the alias stands the next time it's read.
 
 **Decided** (5 Dec 2026):
 
 1. **An alias is checked with a message to itself.** Adding an alias sends a short message from it
-   to the account's own address, through the account's server, and the copy finds it by its
-   Message-ID (in the inbox, or Gmail's All Mail, which holds what was sent) and reads its From. The
-   same address means it works; another means the provider rewrote it; a refusal is said as it came.
-   Then the message is deleted forever at the provider, so nothing is left in the person's inbox. This
-   catches Gmail's rewrite before anything real goes out, at the cost of one message the person may
-   glimpse for a moment. Delivery is usually quick; after two minutes it's *not checked yet*, with
-   Check again. (Not chosen: finding out from the first real message, which would find Gmail's
-   rewrite only once that message had gone from the wrong address.)
-2. **Addresses are offered, but later.** The copy knows the addresses an account's mail arrives for
-   (To, Cc and `Delivered-To` of what it receives, that aren't the account's own), and Accounts will
-   offer the ones that come up often: *Mail arrives here for ada@family.example. Send as it too?* It
-   comes after adding, checking and using aliases.
+   to the account's own address, through the account's server. The host chooses that recipient. This
+   isn't `POST /send`, so an app can't use it to write to anybody else, or to send as an alias that
+   isn't known to work. The copy finds the message the provider delivered, by its Message-ID, in
+   the inbox, in Spam or Junk, or in Gmail's All Mail (which holds what was sent), and reads its From.
+   That's the provider's copy, not one Uncloud appended to Sent. The same address means it works;
+   another means the provider rewrote it; a refusal is said as it came. Then the message is deleted
+   forever, at the provider and in the copy: from the inbox, from Sent, and from Spam or Junk, and not
+   kept in Trash for 30 days, so nothing is left to find. The check isn't the message that decides
+   whether the provider keeps its own Sent copy ([Writing and sending](#writing-and-sending)): deleting
+   it must not make that look miss, and Uncloud doesn't file a Sent copy of the check. This catches
+   Gmail's rewrite before anything real goes out, at the cost of one message the person may glimpse
+   for a moment. Delivery is usually quick; after two minutes it's *not checked yet*, with Check
+   again. (Not chosen: finding out from the first real message, which would find Gmail's rewrite only
+   once that message had gone from the wrong address.)
+2. **Addresses are offered, but later.** The copy knows addresses a message was delivered to this
+   mailbox for, other than the account's own: `Delivered-To` where the provider adds it, and an
+   address in To or Cc only when the account's own address isn't already one of them. Everybody else
+   the message was sent to is not an alias. Accounts will offer the ones that come up often: *Mail
+   arrives here for ada@family.example. Send as it too?* It comes after adding, checking and using
+   aliases.
 3. **Replies go from the address a message was sent to by themselves**, when that's one of the
    account's aliases that works, with From showing it before it goes, where it can be changed.
 
@@ -704,7 +720,7 @@ only when Mail is opened):
   out), and what's written is sent as HTML and as text, with quotes marked `>`. Attachments upload
   as they're added (`POST /uploads`), and can be taken off. **Send** (or ⌘↩) asks first for a
   message with no subject, and says in words what's missing or what the server refused; sent, the
-  sheet closes and says who it went to. Closing it with something written asks first.
+  sheet closes and says who it went to. Closing it keeps what's written, as a draft.
 
 - **Drafts** (phase 4): what's written is kept on the host a moment after each change, as a draft
   (`POST /drafts`, then `PUT /drafts/{id}`), so **Close** keeps it ("Kept in Drafts") and
@@ -772,8 +788,9 @@ notices.
    connecting, the first copy, staying current, deleted mail, the index, conversations, and reading
    through the API (mailboxes, conversations, search, changes), messages shown safely (cleaned
    HTML, attachments, pictures on request), actions written back, and sending. Drafts kept on the
-   host, and sending as an alias, come with the web app's writing (phase 4). Phase 5's switch under
-   **People** is built too, so the apps' Mail is shown only to whoever has it.
+   host are built with the web app's writing (phase 4); sending as an alias comes with it, and is still
+   to come. Phase 5's switch under **People** is built too, so the apps' Mail is shown only to whoever
+   has it.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions. Built,
    with drafts kept on the host; sending as an alias is still to come.
