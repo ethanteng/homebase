@@ -253,8 +253,9 @@ export function MailAccountsSheet({
       )
     )
       return;
-    const keep = window.confirm(
-      `Keep the copy of ${account.address}’s mail on this Uncloud? OK keeps it to read. Cancel deletes it from here.`,
+    // Deleting the copy is asked on its own, and only a yes deletes it: anything else keeps it.
+    const keep = !window.confirm(
+      `Delete the copy of ${account.address}’s mail on this Uncloud too? OK deletes it from here for good. Cancel keeps it to read.`,
     );
     setBusy(account.id);
     setError("");

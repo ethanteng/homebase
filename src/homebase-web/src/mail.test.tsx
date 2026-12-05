@@ -384,7 +384,21 @@ describe("Mail", () => {
     expect(within(list).getByRole("button", { name: "Show more" })).toBeInTheDocument();
   });
 
-  it("disconnects an account, keeping its copy when asked to", async () => {
+  it("disconnects an account and keeps its copy unless told to delete it", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: /Accounts/ }).click();
+    });
+    // Yes to disconnecting; anything but yes to deleting the copy keeps it.
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
+    await act(async () => {
+      screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
+    });
+    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its copy is kept here.");
+  });
+
+  it("deletes an account's copy only when told to", async () => {
     await show();
     await act(async () => {
       screen.getByRole("button", { name: /Accounts/ }).click();
@@ -393,8 +407,47 @@ describe("Mail", () => {
     await act(async () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
     });
-    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
-    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its copy is kept here.");
+    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=false", body: undefined });
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected, and its copy deleted from here.");
+  });
+
+  it("shows the latest reading of a conversation, whatever order the readings answer in", async () => {
+    const base = globalThis.fetch;
+    let readsOfFirst = 0;
+    let olderAnswer: (() => void) | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1") {
+        readsOfFirst += 1;
+        // Opening answers at once; the next reading answers late, after the one asked for after it.
+        if (readsOfFirst === 2)
+          return new Promise<Response>((resolve) => {
+            olderAnswer = () => resolve(json(CONVERSATION));
+          });
+        if (readsOfFirst >= 3) return Promise.resolve(json({ ...CONVERSATION, subject: "Lunch, moved to Saturday" }));
+      }
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    await within(reader).findByTitle("Message from Bo");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [1], many: false, reset: false });
+    });
+    await waitFor(() => expect(olderAnswer).not.toBeNull());
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh" }).click();
+    });
+    expect(await within(reader).findByRole("heading", { name: "Lunch, moved to Saturday" })).toBeInTheDocument();
+    await act(async () => {
+      olderAnswer!();
+    });
+    expect(within(reader).getByRole("heading", { name: "Lunch, moved to Saturday" })).toBeInTheDocument();
   });
 });
 
