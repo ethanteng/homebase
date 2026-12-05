@@ -102,7 +102,7 @@ struct ConversationListView: View {
             if !kept.isEmpty || mail.role(of: mailbox.id) == "drafts" { await mail.loadDrafts() }
         }
         .task(id: key) {
-            if !mail.list(key).loaded { await mail.load(key) }
+            if mail.needsLoading(key) { await mail.load(key) }
         }
         .overlay { if kept.isEmpty { placeholder(list) } }
         .toolbar {

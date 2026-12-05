@@ -49,6 +49,29 @@ struct MailCacheTests {
         #expect(MailCache.fileName("a1:folder:Work/2026") == "a1%3Afolder%3AWork%2F2026")
     }
 
+    @Test func keepsAFolderAndOneInsideItSideBySide() async throws {
+        let root = Self.folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MailCache(root: root)
+        await cache.keep(["parent"], as: "lists/a1:folder:Work")
+        await cache.keep(["child"], as: "lists/a1:folder:Work/2026")
+        #expect(await cache.kept([String].self, named: "lists/a1:folder:Work")?.value == ["parent"])
+        #expect(await cache.kept([String].self, named: "lists/a1:folder:Work/2026")?.value == ["child"])
+    }
+
+    @Test func keepsANameTooLongForAFileNameUnderAShorterOne() async throws {
+        let root = Self.folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MailCache(root: root)
+        let long = "a1:label:" + String(repeating: "Ünïcödé ", count: 30)
+        await cache.keep(["one"], as: "lists/\(long)")
+        await cache.keep(["two"], as: "lists/\(long)!")
+        #expect(await cache.kept([String].self, named: "lists/\(long)")?.value == ["one"])
+        #expect(await cache.kept([String].self, named: "lists/\(long)!")?.value == ["two"])
+        #expect(MailCache.fileName(long).utf8.count <= MailCache.mostNameBytes)
+        #expect(MailCache.fileName(long) != MailCache.fileName(long + "!"))
+    }
+
     @Test func keepsAPartOfAPageWithItsHeaders() async throws {
         let root = Self.folder()
         defer { try? FileManager.default.removeItem(at: root) }

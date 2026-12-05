@@ -72,6 +72,9 @@ final class MailModel {
     @ObservationIgnored private let attachments: URL
     /// Whether the host has given the mailboxes since the tab opened, rather than the phone's own copy.
     @ObservationIgnored private var mailboxesRead = false
+    /// Lists and conversations shown as the phone kept them, not yet read again from the host.
+    @ObservationIgnored private var staleLists: Set<ListKey> = []
+    @ObservationIgnored private var staleConversations: Set<Int64> = []
     @ObservationIgnored private let signedOut: (String) -> Void
     @ObservationIgnored private let transfers = Transfers()
     @ObservationIgnored private var cursor: Int64?
@@ -103,7 +106,7 @@ final class MailModel {
             mailboxes = boxes
             mailboxesFailure = nil
             mailboxesRead = true
-            if cursor == nil { cursor = boxes.cursor }
+            await begin(at: boxes.cursor)
             updatedAt = .now
             await cache.keep(boxes, as: Kept.mailboxes)
             await loadDrafts()
@@ -204,6 +207,7 @@ final class MailModel {
             list.next = kept.value.next
             list.loaded = true
             lists[key] = list
+            staleLists.insert(key)
         }
         do {
             let page = try await page(key, before: nil)
@@ -213,7 +217,8 @@ final class MailModel {
             list.loaded = true
             list.failure = nil
             lists[key] = list
-            if cursor == nil { cursor = page.cursor }
+            staleLists.remove(key)
+            await begin(at: page.cursor)
             await keep(key)
             return true
         } catch {
@@ -274,12 +279,19 @@ final class MailModel {
         let conversation: MailConversation
         do {
             conversation = try await ask { try await $0.conversation(id) }
+        } catch UncloudError.refused(status: 404, let message) {
+            // Gone: deleted forever, or the index was rebuilt. Not shown as the phone kept it, and not kept.
+            conversations[id] = nil
+            staleConversations.remove(id)
+            await cache.forget(Kept.conversation(id))
+            throw UncloudError.refused(status: 404, message: message)
         } catch {
             // The host can't be reached: as this phone kept it, if it did.
             if case UncloudError.unreachable = error, let kept = await restore(id) { return kept }
             throw error
         }
         conversations[id] = conversation
+        staleConversations.remove(id)
         await keepConversation(id)
         if conversation.messages.contains(where: \.unread) {
             setRead(id, true)
@@ -300,13 +312,31 @@ final class MailModel {
     func restore(_ id: Int64) async -> MailConversation? {
         if let shown = conversations[id] { return shown }
         guard let kept = await cache.kept(MailConversation.self, named: Kept.conversation(id)) else { return nil }
-        if conversations[id] == nil { conversations[id] = kept.value }
+        if conversations[id] == nil {
+            conversations[id] = kept.value
+            staleConversations.insert(id)
+        }
         return conversations[id]
+    }
+
+    /// Whether a list needs asking for: never read, or shown only as the phone kept it.
+    func needsLoading(_ key: ListKey) -> Bool {
+        lists[key]?.loaded != true || staleLists.contains(key)
+    }
+
+    /// Takes the host's cursor the first time it answers. Changes from before it are never told, so anything shown
+    /// from the phone's copy until now is read again from the host.
+    private func begin(at cursor: Int64) async {
+        guard self.cursor == nil else { return }
+        self.cursor = cursor
+        for key in Array(staleLists) { await load(key) }
+        for id in Array(staleConversations) where conversations[id] != nil { _ = await refreshed(id) }
     }
 
     /// Lets go of a conversation once nothing shows it.
     func close(_ id: Int64) {
         conversations[id] = nil
+        staleConversations.remove(id)
     }
 
     // MARK: Acting
@@ -656,10 +686,12 @@ final class MailModel {
     private func refresh(_ id: Int64) async throws {
         do {
             conversations[id] = try await ask { try await $0.conversation(id) }
+            staleConversations.remove(id)
             await keepConversation(id)
         } catch UncloudError.refused(status: 404, _) {
             // Gone: deleted forever, or the index was rebuilt. The screen showing it says so.
             conversations[id] = nil
+            staleConversations.remove(id)
             await cache.forget(Kept.conversation(id))
         }
     }

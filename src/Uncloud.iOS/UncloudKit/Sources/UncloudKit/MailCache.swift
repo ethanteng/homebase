@@ -60,15 +60,20 @@ public actor MailCache {
         total = nil
     }
 
-    /// Where a name is kept: each part of it made into a file name that's only ever a name.
+    /// Where a name is kept: its kind, before the first `/`, as a folder, and the rest, whatever it holds, as one
+    /// file in it. A folder and one inside it (`Work` and `Work/2026`) are then two files side by side, never a
+    /// file where the other needs a folder.
     func file(for name: String) -> URL {
-        name.split(separator: "/", omittingEmptySubsequences: false).reduce(root) { folder, part in
-            folder.appendingPathComponent(Self.fileName(String(part)))
-        }
+        guard let slash = name.firstIndex(of: "/") else { return root.appendingPathComponent(Self.fileName(name)) }
+        return root
+            .appendingPathComponent(Self.fileName(String(name[..<slash])), isDirectory: true)
+            .appendingPathComponent(Self.fileName(String(name[name.index(after: slash)...])))
     }
 
     /// Letters, digits, `-`, `_` and `.` as they are; anything else (`:`, `/`, spaces, `+`) as `%` and its
-    /// hex, so different names never end up as the same file. A name of dots alone is never `.` or `..`.
+    /// hex, so different names never end up as the same file. A name of dots alone is never `.` or `..`, and
+    /// one too long for a file name is cut short and told apart by a hash of the whole, after a `~`, which is
+    /// never in a name otherwise.
     static func fileName(_ part: String) -> String {
         var name = ""
         for byte in part.utf8 {
@@ -80,7 +85,18 @@ public actor MailCache {
             }
         }
         if name.isEmpty || name.allSatisfy({ $0 == "." }) { name = "%" + name }
+        if name.utf8.count > mostNameBytes {
+            name = String(name.prefix(mostNameBytes - 18)) + "~" + String(format: "%016llx", fnv1a(part))
+        }
         return name
+    }
+
+    /// Well under the 255 bytes a file name can have.
+    static let mostNameBytes = 200
+
+    /// FNV-1a, 64 bits: the same for the same name on every run, which Swift's own hashing isn't.
+    static func fnv1a(_ text: String) -> UInt64 {
+        text.utf8.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01b3 }
     }
 
     private func write(_ data: Data, to file: URL) {
