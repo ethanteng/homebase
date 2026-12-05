@@ -104,7 +104,7 @@ internal static partial class MailText
     private static string? Join(params InternetAddressList[] lists) =>
         string.Join(", ", lists.SelectMany(list => list).Select(address => address.ToString())) is { Length: > 0 } joined ? joined : null;
 
-    private static string? NameOf(MimeEntity entity)
+    internal static string? NameOf(MimeEntity entity)
     {
         var name = entity is MimePart part ? part.FileName : entity.ContentType.Name;
         if (string.IsNullOrWhiteSpace(name) && entity is MessagePart) name = "Forwarded message.eml";

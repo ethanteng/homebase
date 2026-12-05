@@ -440,6 +440,8 @@ export interface MailKeptDraft {
   source?: string | null;
   /** The address it's to go from, when it isn't the account's own. */
   from?: string | null;
+  /** For a forward, the names of what's attached to the message it passes on, which go with it. */
+  passing?: (string | null)[] | null;
 }
 
 /** A kept draft as the list shows it. */

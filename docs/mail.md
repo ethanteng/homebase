@@ -632,6 +632,28 @@ How the check goes, as built:
   few seconds while one runs. A check the host stopped partway shows as *not checked yet*. An account
   has at most 20 aliases.
 
+## Addresses to write to
+
+As an address is typed in To, Cc or Bcc, the people in the person's own mail whose name or address
+starts with it are offered (`GET /people?q=`), as mail apps do. Nothing new is kept for it: the copy's
+index already keeps every message's senders and recipients for search, so the host reads the newest
+2,000 messages with somebody whose name or address has a word starting with each word typed, and
+ranks the people in them who match:
+
+- **Whoever the person has written to** comes first, then whoever has written to them, then whoever
+  was only copied in alongside; within each, by how many messages, and then by how recently.
+- **Never the person's own addresses**, their aliases included, nor those of copies kept after an
+  account was disconnected. Nothing deleted counts, and nothing in Junk, whose senders nobody means to
+  write to.
+- **Each person once**, by address, under the newest name they were given; at most 8.
+- **Matching is by the start of words**, without regard to accents or capitals: *ada lo* finds Ada
+  Lovelace, and *smith.t* finds adam@smith.test.
+
+In the sheet, the field is a combobox: the people show under it a moment after typing pauses, for
+the address being typed where the cursor is (after the last comma); ↑ and ↓ move through them, Enter
+or Tab, or a click, puts that person in its place with a comma after, and Escape puts the list away
+without closing the sheet. Somebody already in the field isn't offered again.
+
 ## Search
 
 SQLite's full-text search (FTS5, which the SQLite Uncloud ships includes) over sender, recipients,
@@ -686,7 +708,8 @@ a copy kept after its account was disconnected is read like any other.
 | `POST /uploads?name=` | A file to attach, as the request body. Built. |
 | `POST /send` | `{ account, from, to, cc, bcc, subject, text, html, inReplyTo, forward, attachments, draft }`: a new message, a reply or a forward, from the account's own address or `from`, one of its aliases that works; the draft it was written in goes once it's sent. Built. |
 | `POST /accounts/{id}/aliases`, `POST /accounts/{id}/aliases/{address}/check`, `DELETE /accounts/{id}/aliases/{address}` | Another address an account may send as (`{ address, name }`), checked as it's added and again when asked; and taken away. `GET /accounts` gives each account's `aliases`, with how each stands. Built. |
-| `GET /drafts`, `GET /drafts/{id}` | Drafts kept on the host, the one saved last first; one draft whole, with what it answers found again if the index has been rebuilt. Built. |
+| `GET /drafts`, `GET /drafts/{id}` | Drafts kept on the host, the one saved last first; one draft whole, with what it answers found again if the index has been rebuilt, and for a forward the names of what it passes on (`passing`). Built. |
+| `GET /people?q=` | People from the person's own mail whose name or address starts with each word typed, best first, for To, Cc and Bcc ([Addresses to write to](#addresses-to-write-to)). Built. |
 | `POST /drafts`, `PUT /drafts/{id}`, `DELETE /drafts/{id}` | Keeping a message being written, changing it, and throwing it away. Built. |
 
 **Mailboxes are named by Uncloud**, and the apps give back what they were given: `inbox` (and
@@ -782,14 +805,17 @@ only when Mail is opened):
   out), and what's written is sent as HTML and as text, with quotes marked `>`. Attachments upload
   as they're added (`POST /uploads`), and can be taken off. **Send** (or ⌘↩) asks first for a
   message with no subject, and says in words what's missing or what the server refused; sent, the
-  sheet closes and says who it went to. Closing it keeps what's written, as a draft.
+  sheet closes and says who it went to. Closing it keeps what's written, as a draft. To, Cc and
+  Bcc offer people from the person's own mail as an address is typed
+  ([Addresses to write to](#addresses-to-write-to)).
 
 - **Drafts** (phase 4): what's written is kept on the host a moment after each change, as a draft
   (`POST /drafts`, then `PUT /drafts/{id}`), so **Close** keeps it ("Kept in Drafts") and
   **Discard** throws it away, asking first when something's written. Drafts kept here are counted
   beside **Drafts** and listed at the top of it (an account's own in its Drafts), and open again in
-  the sheet as they were, attachments included. **Send** ends the draft: the host deletes it once
-  the message is sent. A reply nothing's been written in isn't kept.
+  the sheet as they were, attachments included, and a forward says again which attachments of the
+  message it passes on go with it. **Send** ends the draft: the host deletes it once the message is
+  sent. A reply nothing's been written in isn't kept; one moved to another From is.
 
 - **Sending as another address** (phase 4): under **Accounts**, each account lists the other
   addresses it sends as, each with what checking it found (*Sends as this*, *won't send as this*,
@@ -842,7 +868,9 @@ notices.
 4. **Outlook.com**, which refuses passwords: a Microsoft app registration and sign-in through
    Microsoft.
 5. **Push to the iPhone**, through a relay.
-6. **Addresses to write to**, offered as people type, from the copy's own senders and recipients.
+6. **Addresses to write to** are offered as people type, from the copy's own senders and recipients:
+   built ([above](#addresses-to-write-to)). Not yet: contacts from anywhere else, such as the
+   phone's or the provider's address book.
 7. **A first copy of a very large mailbox**: whether to suggest a Takeout download up front.
 8. **Sending as an alias:** whether iCloud and Proton (through Bridge) send as an alias over SMTP, which only
    trying will tell ([above](#sending-as-an-alias)).

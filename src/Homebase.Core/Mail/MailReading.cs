@@ -444,6 +444,25 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
 {
     public const int LongestPage = 100;
 
+    /// <summary>The most people offered at once.</summary>
+    public const int MostSuggested = 8;
+
+    /// <summary>
+    /// People to offer while somebody types an address: from the copy's own mail, those whose name or address starts
+    /// with each word typed, best first. <paramref name="own"/> are the person's own addresses, which aren't offered.
+    /// </summary>
+    public IReadOnlyList<MailPerson> People(string? typed, IReadOnlySet<string> own, int limit = MostSuggested)
+    {
+        var words = MailSuggestions.Words(typed);
+        if (words.Count == 0) return [];
+        using var index = store.OpenIndex();
+        var everyone = new HashSet<string>(own, StringComparer.OrdinalIgnoreCase);
+        // Copies kept after their accounts were disconnected are the person's own addresses too.
+        foreach (var (_, address, _) in index.Accounts())
+            if (address is not null) everyone.Add(address);
+        return MailSuggestions.Rank(index.PeopleIn(words, MailSuggestions.Scanned), words, everyone, Math.Clamp(limit, 1, 20));
+    }
+
     /// <summary>
     /// The page to show a message in: its HTML cleaned, or its text. Pictures from the internet are left out unless
     /// <paramref name="withPictures"/> says to show them, and then come from the host.

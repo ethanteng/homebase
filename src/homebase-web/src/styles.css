@@ -4592,8 +4592,50 @@ dialog.side-sheet.mail-compose {
   color: var(--muted);
   font-size: 15px;
 }
-.mail-compose-field .path-input {
+.mail-compose-field .path-input,
+.mail-compose-field .mail-address {
   grid-column: 2;
+}
+/* To, Cc and Bcc, with the people who match what's being typed listed under it. */
+.mail-address {
+  position: relative;
+  min-width: 0;
+}
+.mail-address .path-input {
+  width: 100%;
+}
+.mail-address-people {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 30px var(--shadow-strong);
+}
+.mail-address-people li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.mail-address-people li[aria-selected="true"] {
+  background: var(--selected);
+}
+.mail-address-name {
+  font-size: 15px;
+}
+.mail-address-address {
+  font-size: 13px;
+  color: var(--muted);
 }
 .mail-compose-actions .button.secondary {
   flex: 0 1 auto;
@@ -4677,7 +4719,8 @@ dialog.side-sheet.mail-compose {
   .mail-compose-field label {
     grid-column: 1 / -1;
   }
-  .mail-compose-field .path-input {
+  .mail-compose-field .path-input,
+  .mail-compose-field .mail-address {
     grid-column: 1;
   }
 }
