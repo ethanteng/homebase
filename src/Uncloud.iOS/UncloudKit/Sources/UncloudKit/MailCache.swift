@@ -53,6 +53,20 @@ public actor MailCache {
         total = total.map { $0 - size }
     }
 
+    /// Lets go of every part kept of one message's page. The page asks for `/api/mail/messages/{id}/…`, and
+    /// that path, encoded, is the file's name under `parts`.
+    public func forgetParts(ofMessage id: Int64) {
+        let prefix = Self.fileName("/api/mail/messages/\(id)/")
+        let folder = root.appendingPathComponent(Self.fileName("parts"), isDirectory: true)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+        for name in names where name.hasPrefix(prefix) {
+            let file = folder.appendingPathComponent(name)
+            guard let size = Self.size(of: file) else { continue }
+            guard (try? FileManager.default.removeItem(at: file)) != nil else { continue }
+            total = total.map { $0 - size }
+        }
+    }
+
     /// Everything kept, as on signing out; and nothing kept after it.
     public func removeAll() {
         closed = true
@@ -70,15 +84,18 @@ public actor MailCache {
             .appendingPathComponent(Self.fileName(String(name[name.index(after: slash)...])))
     }
 
-    /// Letters, digits, `-`, `_` and `.` as they are; anything else (`:`, `/`, spaces, `+`) as `%` and its
-    /// hex, so different names never end up as the same file. A name of dots alone is never `.` or `..`, and
-    /// one too long for a file name is cut short and told apart by a hash of the whole, after a `~`, which is
-    /// never in a name otherwise.
+    /// Lowercase letters, digits, `-`, `_` and `.` as they are; anything else (`:`, `/`, spaces, `+`, and
+    /// uppercase letters) as `%` and its hex, so different names never end up as the same file. Uppercase is
+    /// encoded because this phone's disk doesn't tell `Work` from `work`. A name of dots alone is never `.`
+    /// or `..`, and one too long for a file name is cut short and told apart by a hash of the whole, after a
+    /// `~`, which is never in a name otherwise.
     static func fileName(_ part: String) -> String {
         var name = ""
         for byte in part.utf8 {
             let character = Character(UnicodeScalar(byte))
-            if character.isASCII && (character.isLetter || character.isNumber || "-_.".contains(character)) {
+            let plain = character.isASCII && (character.isNumber || (character.isLetter && character.isLowercase)
+                || "-_.".contains(character))
+            if plain {
                 name.append(character)
             } else {
                 name += String(format: "%%%02X", byte)

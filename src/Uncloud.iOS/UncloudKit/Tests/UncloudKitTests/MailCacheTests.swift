@@ -46,7 +46,21 @@ struct MailCacheTests {
         let lists = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("lists").path)
         #expect(lists.count == 4)
         #expect(lists.allSatisfy { !$0.contains("/") && $0 != ".." && $0 != "." })
-        #expect(MailCache.fileName("a1:folder:Work/2026") == "a1%3Afolder%3AWork%2F2026")
+        #expect(MailCache.fileName("a1:folder:Work/2026") == "a1%3Afolder%3A%57ork%2F2026")
+    }
+
+    @Test func keepsTwoMailboxesThatDifferOnlyByCase() async throws {
+        let root = Self.folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MailCache(root: root)
+        await cache.keep(["upper"], as: "lists/a1:folder:Work")
+        await cache.keep(["lower"], as: "lists/a1:folder:work")
+        #expect(await cache.kept([String].self, named: "lists/a1:folder:Work")?.value == ["upper"])
+        #expect(await cache.kept([String].self, named: "lists/a1:folder:work")?.value == ["lower"])
+        // The phone's disk doesn't tell these apart unless the names themselves differ ignoring case.
+        let upper = MailCache.fileName("a1:folder:Work")
+        let lower = MailCache.fileName("a1:folder:work")
+        #expect(upper.lowercased() != lower.lowercased())
     }
 
     @Test func keepsAFolderAndOneInsideItSideBySide() async throws {
@@ -81,6 +95,22 @@ struct MailCacheTests {
         await cache.keep(part, as: "parts//api/mail/messages/11/body?pictures=false")
         #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/11/body?pictures=false")?.value == part)
         #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/11/body?pictures=true") == nil)
+    }
+
+    @Test func forgetsOneMessagesPageButNotAnothers() async throws {
+        let root = Self.folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = MailCache(root: root)
+        let body = MailKeptPart(headers: ["Content-Type": "text/html"], body: Data("one".utf8))
+        let other = MailKeptPart(headers: ["Content-Type": "text/html"], body: Data("two".utf8))
+        let picture = MailKeptPart(headers: ["Content-Type": "image/png"], body: Data([0x89]))
+        await cache.keep(body, as: "parts//api/mail/messages/11/body?pictures=false")
+        await cache.keep(picture, as: "parts//api/mail/messages/11/pictures/0")
+        await cache.keep(other, as: "parts//api/mail/messages/111/body?pictures=false")
+        await cache.forgetParts(ofMessage: 11)
+        #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/11/body?pictures=false") == nil)
+        #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/11/pictures/0") == nil)
+        #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/111/body?pictures=false")?.value == other)
     }
 
     @Test func forgetsOneAndEverything() async throws {
