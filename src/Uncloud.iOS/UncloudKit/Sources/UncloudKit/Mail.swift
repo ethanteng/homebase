@@ -228,14 +228,26 @@ extension UncloudClient {
     }
 
     /// Those conversations alone, if they're still in the mailbox or still match, as they are now: how a list
-    /// catches up on what changed further down than its first page. At most 100.
+    /// catches up on what changed further down than its first page. The host takes 100 at a time, so more are
+    /// asked about 100 at a time, and the answers put together.
     public func conversations(_ ids: [Int64], in mailbox: String?, matching query: String? = nil) async throws -> MailConversationPage {
-        let listed = ids.prefix(100).map(String.init).joined(separator: ",")
-        if let query {
-            return try await get(request("GET", "/api/mail/search", items: [("q", query), ("mailbox", mailbox), ("ids", listed)]))
+        var found: [MailConversationSummary] = []
+        var cursor: Int64 = 0
+        for start in stride(from: 0, to: ids.count, by: Self.mostAskedAbout) {
+            let listed = ids[start..<min(start + Self.mostAskedAbout, ids.count)].map(String.init).joined(separator: ",")
+            let page: MailConversationPage = if let query {
+                try await get(request("GET", "/api/mail/search", items: [("q", query), ("mailbox", mailbox), ("ids", listed)]))
+            } else {
+                try await get(request("GET", "/api/mail/conversations", items: [("mailbox", mailbox), ("ids", listed)]))
+            }
+            found += page.conversations
+            cursor = max(cursor, page.cursor)
         }
-        return try await get(request("GET", "/api/mail/conversations", items: [("mailbox", mailbox), ("ids", listed)]))
+        return MailConversationPage(cursor: cursor, conversations: found, next: nil)
     }
+
+    /// How many conversations the host answers for by their ids at once.
+    static let mostAskedAbout = 100
 
     /// One conversation, its messages oldest first.
     public func conversation(_ id: Int64) async throws -> MailConversation {

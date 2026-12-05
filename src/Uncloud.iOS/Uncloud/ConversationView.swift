@@ -9,8 +9,9 @@ struct ConversationView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var loaded = false
     @State private var failure: String?
-    /// Messages shown open, and those whose pictures from the internet are shown.
-    @State private var open: Set<Int64> = []
+    /// Messages shown open, and every message seen so far; and those whose pictures from the internet are shown.
+    @State private var expanded: Set<Int64> = []
+    @State private var seen: Set<Int64> = []
     @State private var pictures: Set<Int64> = []
     @State private var moving = false
     @State private var labelling = false
@@ -27,9 +28,9 @@ struct ConversationView: View {
                             .padding(.vertical, 12)
                         ForEach(conversation.messages) { message in
                             Divider()
-                            MessageView(message: message, client: mail.client, isOpen: isOpen(message, in: conversation),
+                            MessageView(message: message, client: mail.client, isOpen: expanded.contains(message.id),
                                         showsPictures: pictures.contains(message.id)) {
-                                toggle(message, in: conversation)
+                                toggle(message)
                             } showPictures: {
                                 pictures.insert(message.id)
                             }
@@ -56,6 +57,12 @@ struct ConversationView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: route.id) { await load() }
+        .onChange(of: mail.conversation(route.id)?.messages.map(\.id)) {
+            // Messages arriving once it's open. Until the first read is back, that read decides: by now the copy
+            // here is already marked read.
+            guard !seen.isEmpty, let conversation = mail.conversation(route.id) else { return }
+            arrived(conversation)
+        }
         .onDisappear { mail.close(route.id) }
         .confirmationDialog("Delete this conversation forever?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Delete Forever", role: .destructive) { act(.forget) }
@@ -80,7 +87,8 @@ struct ConversationView: View {
 
     private func load() async {
         do {
-            try await mail.open(route.id)
+            // As it was read, before opening it marked it read: what was unread starts open.
+            arrived(try await mail.open(route.id))
             failure = nil
         } catch is CancellationError {
         } catch {
@@ -89,13 +97,18 @@ struct ConversationView: View {
         loaded = true
     }
 
-    /// The newest message, and anything unread, start open; the rest fold to a line until tapped.
-    private func isOpen(_ message: MailMessage, in conversation: MailConversation) -> Bool {
-        open.contains(message.id) != (message.id == conversation.messages.last?.id || message.unread)
+    /// Messages not seen before start open if they're the newest or unread; the rest fold to a line until tapped.
+    /// Decided once for each, so marking it read, here or elsewhere, doesn't fold it.
+    private func arrived(_ conversation: MailConversation) {
+        let newest = conversation.messages.last?.id
+        for message in conversation.messages where !seen.contains(message.id) {
+            seen.insert(message.id)
+            if message.id == newest || message.unread { expanded.insert(message.id) }
+        }
     }
 
-    private func toggle(_ message: MailMessage, in conversation: MailConversation) {
-        if open.contains(message.id) { open.remove(message.id) } else { open.insert(message.id) }
+    private func toggle(_ message: MailMessage) {
+        if expanded.contains(message.id) { expanded.remove(message.id) } else { expanded.insert(message.id) }
     }
 
     @ToolbarContentBuilder

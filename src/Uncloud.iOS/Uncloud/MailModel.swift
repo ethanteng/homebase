@@ -70,15 +70,20 @@ final class MailModel {
 
     // MARK: Mailboxes
 
-    func loadMailboxes() async {
+    /// Reads the mailboxes again: false only when the host couldn't be reached or couldn't cope, which asking
+    /// again later can mend.
+    @discardableResult
+    func loadMailboxes() async -> Bool {
         do {
             let boxes = try await ask { try await $0.mailboxes() }
             mailboxes = boxes
             mailboxesFailure = nil
             if cursor == nil { cursor = boxes.cursor }
             updatedAt = .now
+            return true
         } catch {
             mailboxesFailure = Self.words(error)
+            return !Self.passing(error)
         }
     }
 
@@ -101,8 +106,9 @@ final class MailModel {
 
     func list(_ key: ListKey) -> List { lists[key] ?? List() }
 
-    /// The first page, asked for again.
-    func load(_ key: ListKey) async {
+    /// The first page, asked for again: false only when the host couldn't be reached or couldn't cope.
+    @discardableResult
+    func load(_ key: ListKey) async -> Bool {
         do {
             let page = try await page(key, before: nil)
             var list = lists[key] ?? List()
@@ -112,28 +118,37 @@ final class MailModel {
             list.failure = nil
             lists[key] = list
             if cursor == nil { cursor = page.cursor }
+            return true
         } catch {
             lists[key, default: List()].failure = Self.words(error)
             lists[key, default: List()].loaded = true
+            return !Self.passing(error)
         }
     }
 
     /// The page after the last one loaded, as the end of the list comes near.
     func loadMore(_ key: ListKey) async {
-        guard var list = lists[key], let next = list.next, !list.loadingMore else { return }
-        list.loadingMore = true
-        lists[key] = list
+        guard let list = lists[key], let next = list.next, !list.loadingMore else { return }
+        lists[key]?.loadingMore = true
         do {
             let page = try await page(key, before: next)
-            let have = Set(list.conversations.map(\.id))
-            list.conversations += page.conversations.filter { !have.contains($0.id) }
-            list.next = page.next
-            list.failure = nil
+            // Into the list as it is now, which may have changed while the page was on its way: a row archived
+            // meanwhile stays gone, and one that arrived stays. A list read again from the top since has a page
+            // after of its own, and this one would leave a gap: the end coming near again asks for that.
+            guard var now = lists[key], now.next == next else {
+                lists[key]?.loadingMore = false
+                return
+            }
+            let have = Set(now.conversations.map(\.id))
+            now.conversations += page.conversations.filter { !have.contains($0.id) }
+            now.next = page.next
+            now.failure = nil
+            now.loadingMore = false
+            lists[key] = now
         } catch {
-            list.failure = Self.words(error)
+            lists[key]?.failure = Self.words(error)
+            lists[key]?.loadingMore = false
         }
-        list.loadingMore = false
-        lists[key] = list
     }
 
     /// Forgets a search once it's put away, so the lists kept are those being looked at.
@@ -154,18 +169,24 @@ final class MailModel {
 
     func conversation(_ id: Int64) -> MailConversation? { conversations[id] }
 
-    /// Reads a conversation, and marks it read, as opening one does on the web.
-    func open(_ id: Int64) async throws {
+    /// Reads a conversation, and marks it read, as opening one does on the web. Gives back the conversation as it
+    /// was read, before that, which says what was unread.
+    @discardableResult
+    func open(_ id: Int64) async throws -> MailConversation {
         let conversation = try await ask { try await $0.conversation(id) }
         conversations[id] = conversation
         if conversation.messages.contains(where: \.unread) {
             setRead(id, true)
-            do {
-                _ = try await ask { try await $0.act(.read, conversations: [id]) }
-            } catch {
-                setRead(id, false)
+            // Not waited for: the conversation shows at once, and goes back to unread if the host refuses.
+            Task {
+                do {
+                    _ = try await ask { try await $0.act(.read, conversations: [id]) }
+                } catch {
+                    setRead(id, false)
+                }
             }
         }
+        return conversation
     }
 
     /// Lets go of a conversation once nothing shows it.
@@ -412,11 +433,19 @@ final class MailModel {
                 let changes = try await ask { try await $0.mailChanges(since: since) }
                 waitBeforeAsking = .zero
                 updatedAt = .now
-                cursor = changes.cursor
-                if changes.reset || changes.many {
+                let complete = if changes.reset || changes.many {
                     await readEverythingAgain()
                 } else if !changes.conversations.isEmpty {
                     await readAgain(changes.conversations)
+                } else {
+                    true
+                }
+                // On from here only once what changed has been read again. Otherwise the same changes are asked for
+                // again in a little while, and what couldn't be read is tried again.
+                if complete {
+                    cursor = changes.cursor
+                } else {
+                    waitBeforeAsking = .seconds(10)
                 }
             } catch is CancellationError {
                 return
@@ -427,32 +456,46 @@ final class MailModel {
         }
     }
 
-    private func readEverythingAgain() async {
-        await loadMailboxes()
-        for key in lists.keys { await load(key) }
-        for id in conversations.keys { try? await refresh(id) }
+    /// Everything shown, read again: false if any of it couldn't be, for now.
+    private func readEverythingAgain() async -> Bool {
+        var complete = await loadMailboxes()
+        for key in lists.keys where !(await load(key)) { complete = false }
+        for id in conversations.keys where !(await refreshed(id)) { complete = false }
+        return complete
     }
 
     /// Conversations that changed: the mailboxes' counts, each list's first page again (which is where new
     /// mail arrives), those further down asked about by themselves, and any open conversation.
-    private func readAgain(_ ids: [Int64]) async {
-        await loadMailboxes()
+    /// Conversations that changed: false if any of what shows them couldn't be read again, for now.
+    private func readAgain(_ ids: [Int64]) async -> Bool {
+        var complete = await loadMailboxes()
         let changed = Set(ids)
         for (key, list) in lists {
             let shownBefore = list.conversations
-            await load(key)
+            // Not read: the list stays as it was, rows further down too, until it's tried again.
+            guard await load(key) else {
+                complete = false
+                continue
+            }
             guard var now = lists[key] else { continue }
             let firstPage = Set(now.conversations.map(\.id))
             // Further down than the first page: kept, but asked about if they changed.
             let further = shownBefore.filter { !firstPage.contains($0.id) }
             let askAbout = further.filter { changed.contains($0.id) }.map(\.id)
-            var answered: [Int64: MailConversationSummary] = [:]
-            if !askAbout.isEmpty,
-               let page = try? await ask({ try await $0.conversations(askAbout, in: key.mailbox, matching: key.query) }) {
-                for summary in page.conversations { answered[summary.id] = summary }
+            // What the host said of them; nil if it couldn't be asked, when they stay as they were.
+            var answered: [Int64: MailConversationSummary]? = [:]
+            if !askAbout.isEmpty {
+                do {
+                    let page = try await ask { try await $0.conversations(askAbout, in: key.mailbox, matching: key.query) }
+                    answered = Dictionary(page.conversations.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+                } catch {
+                    answered = nil
+                    if Self.passing(error) { complete = false }
+                }
             }
             for summary in further {
-                if changed.contains(summary.id) {
+                if changed.contains(summary.id), let answered {
+                    // Not in the answer: no longer in this mailbox, or no longer matching.
                     if let fresh = answered[summary.id] { now.conversations.append(fresh) }
                 } else {
                     now.conversations.append(summary)
@@ -461,7 +504,20 @@ final class MailModel {
             if !further.isEmpty { now.next = list.next }
             lists[key] = now
         }
-        for id in conversations.keys where changed.contains(id) { try? await refresh(id) }
+        for id in conversations.keys where changed.contains(id) {
+            if !(await refreshed(id)) { complete = false }
+        }
+        return complete
+    }
+
+    /// An open conversation read again: false only when it couldn't be, for now.
+    private func refreshed(_ id: Int64) async -> Bool {
+        do {
+            try await refresh(id)
+            return true
+        } catch {
+            return !Self.passing(error)
+        }
     }
 
     private func refresh(_ id: Int64) async throws {
@@ -482,6 +538,17 @@ final class MailModel {
         } catch UncloudError.signedOut(let message) {
             signedOut(message)
             throw CancellationError()
+        }
+    }
+
+    /// Whether a failure was the host not being reached, or not coping, which asking again later can mend: not an
+    /// answer, as a refusal is.
+    static func passing(_ error: any Error) -> Bool {
+        switch error {
+        case UncloudError.unreachable: true
+        case UncloudError.refused(let status, _): status >= 500
+        case is CancellationError: true
+        default: false
         }
     }
 
