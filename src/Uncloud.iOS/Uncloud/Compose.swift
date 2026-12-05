@@ -83,6 +83,8 @@ final class Compose: Identifiable {
     /// Sent or thrown away: nothing more is kept after that.
     @ObservationIgnored private var finished = false
     @ObservationIgnored private var started: (fields: [String], sender: String, body: String)
+    /// Why the last attempt to keep it failed, in the host's words.
+    @ObservationIgnored private var notKept: String?
 
     init(start: Start, accounts: [MailAccount], mail: MailModel) {
         let kind: MailDraftKind
@@ -252,10 +254,17 @@ final class Compose: Identifiable {
         return await run.value
     }
 
+    /// It has a Message-ID, which is how the host finds the message again after the copy's index is rebuilt.
+    private var namedByMessageID: Bool {
+        if let answers { return !answers.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return false
+    }
+
     private func keep() async -> Bool {
         if finished { return true }
-        // Nothing of the person's own yet, and nothing kept before: no draft for it.
-        if draftID == nil && !anythingWritten() { return true }
+        // Nothing of the person's own yet, and nothing kept before: no draft for it. Kept all the same when the
+        // message it answers was renumbered, so the host can find that message by its Message-ID.
+        if draftID == nil && !anythingWritten() && !(lost && namedByMessageID) { return true }
         let write = snapshot()
         if write == lastKept { return true }
         kept = .saving
@@ -278,6 +287,7 @@ final class Compose: Identifiable {
             return true
         } catch {
             kept = .failed
+            notKept = MailModel.words(error)
             return false
         }
     }
@@ -320,7 +330,10 @@ final class Compose: Identifiable {
         } catch UncloudError.refused(status: 404, _) {
             // Already gone is what was wanted.
         } catch is CancellationError {
-            return true
+            // Not thrown away. It's still being written, and what's written is kept.
+            finished = false
+            changed()
+            return false
         } catch {
             finished = false
             failure = MailModel.words(error)
@@ -347,6 +360,15 @@ final class Compose: Identifiable {
         failure = nil
         // A save on its way may find the message this answers again: waited for before deciding it's lost.
         _ = await saving?.value
+        // Nothing in flight, and the number still can't be trusted. Keeping it now asks the host to find the
+        // message by its Message-ID (or, for a draft, by where it's kept). Only once it can't is a reply asked
+        // about, or a forward refused.
+        if lost && (namedByMessageID || draftID != nil) {
+            guard await save() else {
+                failure = notKept ?? "Couldn’t check which message this is for. Try again."
+                return .stayed
+            }
+        }
         if kind == .forward && lost {
             failure = "Uncloud read your mail again from the start while this was open, and can’t find the message being passed on by it now. Copy what you’ve written, close this, and forward the message again."
             return .stayed
@@ -375,6 +397,9 @@ final class Compose: Identifiable {
             await mail.loadDrafts()
             return .sent
         } catch is CancellationError {
+            // Not sent, and not a reason to stop: Send stays usable, and what's written is kept.
+            finished = false
+            changed()
             return .stayed
         } catch {
             // Not sent: it's still being written, and kept as it was.
