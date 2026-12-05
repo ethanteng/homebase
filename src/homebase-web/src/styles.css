@@ -4839,11 +4839,18 @@ dialog.side-sheet.mail-compose {
   padding: 0;
   list-style: none;
 }
+/* The sheet is narrow, so an alias's buttons go under its words rather than beside them. */
 .mail-accounts .mail-aliases li {
-  align-items: flex-start;
-  padding: 8px 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px 0 4px;
   border-bottom: 0;
   border-top: 1px solid var(--line);
+}
+.mail-aliases .row-actions {
+  justify-content: flex-start;
+  margin-left: -10px;
 }
 .mail-alias-text {
   display: flex;
