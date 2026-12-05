@@ -273,6 +273,38 @@ describe("Mail", () => {
     expect(await screen.findByText("Just arrived")).toBeInTheDocument();
   });
 
+  it("keeps mail that arrived while the first page was still loading", async () => {
+    const base = globalThis.fetch;
+    let releaseFirst: (() => void) | null = null;
+    let lists = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?")) {
+        lists += 1;
+        // The page asked for on opening, answered only once a later refresh has landed.
+        if (lists === 1) {
+          const stale = base(input, init);
+          return new Promise<Response>((resolve) => {
+            releaseFirst = () => resolve(stale);
+          });
+        }
+      }
+      return base(input, init);
+    });
+    await show();
+    await waitFor(() => expect(releaseFirst).not.toBeNull());
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    inbox = [summary(3, "Just arrived", { unread: true, latest: "2026-12-04T09:00:00+00:00" }), ...inbox];
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [3], many: false, reset: false });
+    });
+    expect(await screen.findByText("Just arrived")).toBeInTheDocument();
+    await act(async () => {
+      releaseFirst!();
+    });
+    expect(screen.getByText("Just arrived")).toBeInTheDocument();
+  });
+
   it("shows the conversation opened last, whatever answers late about the one before", async () => {
     const base = globalThis.fetch;
     let lateAnswer: (() => void) | null = null;

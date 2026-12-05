@@ -111,7 +111,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     const controller = new AbortController();
     setList(null);
     conversations(mailbox, query, null, controller.signal)
-      .then((page) => setList({ items: page.conversations, next: page.next }))
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        // A refresh that arrived while this was waiting is newer: don't put this page back over it.
+        setList((current) => current ?? { items: page.conversations, next: page.next });
+      })
       .catch((failure: unknown) => {
         if (!controller.signal.aborted) fail(failure);
       });
