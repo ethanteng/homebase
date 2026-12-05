@@ -82,6 +82,8 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly ILogger _logger;
     /// <summary>Told after anything is written to the index, so somebody waiting on what changed hears at once.</summary>
     private readonly Action _changed;
+    /// <summary>Told when new mail has come into the inbox, so the person's phones can be (docs/mail.md, Notifications).</summary>
+    private readonly Action _arrived;
     private readonly CancellationTokenSource _stop = new();
     private readonly List<string> _alerts = [];
     private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -103,10 +105,11 @@ internal sealed class MailCopy : IAsyncDisposable
     private bool _rebuilt;
 
     public MailCopy(MailAccount account, MailAccountStore accounts, Func<MailStore> store, MailOptions options, ILogger logger,
-        Func<string, StorageReport?>? space = null, Action? changed = null)
+        Func<string, StorageReport?>? space = null, Action? changed = null, Action? arrived = null)
     {
         _space = space ?? Storage.For;
         _changed = changed ?? (() => { });
+        _arrived = arrived ?? (() => { });
         _account = account;
         _accounts = accounts;
         _store = store;
@@ -741,8 +744,12 @@ internal sealed class MailCopy : IAsyncDisposable
             var known = index.Uids(_account.Id, folder.FullName);
             index.RemovePlaces(_account.Id, folder.FullName, followed.Role, known.Where(uid => !present.Contains(uid)));
             var missing = all.Where(uid => !known.Contains(uid.Id)).OrderByDescending(uid => uid.Id).ToList();
+            // Read through before and empty then, which leaves no last UID: whatever is in it now has come since.
+            var arriving = stored.UidValidity == validity ? followed : null;
+            var arrived = 0;
             foreach (var chunk in missing.Chunk(_options.DetailsChunk))
-                Record(index, folder, validity, await folder.FetchAsync(chunk, request, stop), linkOnly);
+                arrived += Record(index, folder, validity, await folder.FetchAsync(chunk, request, stop), linkOnly, arriving);
+            if (arrived > 0) _arrived();
             last = all.Count == 0 ? 0 : all.Max(uid => uid.Id);
             _compared[folder.FullName] = Now;
             _flagsRead[folder.FullName] = Now;
@@ -752,7 +759,8 @@ internal sealed class MailCopy : IAsyncDisposable
             // "n:*" always answers with the newest message, even one already known, so only UIDs above the last count.
             var summaries = await folder.FetchAsync(new UniqueIdRange(new UniqueId(validity, last + 1), UniqueId.MaxValue), request, stop);
             var fresh = summaries.Where(summary => summary.UniqueId.Id > last).ToList();
-            Record(index, folder, validity, fresh, linkOnly);
+            // Only here, past a folder's first read, is anything new mail: what a first read finds was there already.
+            if (Record(index, folder, validity, fresh, linkOnly, arriving: followed) > 0) _arrived();
             if (fresh.Count > 0) last = fresh.Max(summary => summary.UniqueId.Id);
 
             if (condStore && modSeq == 0)
@@ -804,11 +812,48 @@ internal sealed class MailCopy : IAsyncDisposable
         transaction.Commit();
     }
 
-    private void Record(MailIndex index, IMailFolder folder, uint validity, IEnumerable<IMessageSummary> summaries, bool linkOnly)
+    /// <summary>Records messages' details, and says how many of them are new mail, when they've come into <paramref name="arriving"/>.</summary>
+    private int Record(MailIndex index, IMailFolder folder, uint validity, IEnumerable<IMessageSummary> summaries, bool linkOnly,
+        Followed? arriving = null)
     {
+        var arrived = 0;
+        HashSet<string>? own = null;
         using var transaction = index.Begin();
-        foreach (var summary in summaries) index.Record(_account.Id, folder.FullName, validity, Details(summary), linkOnly);
+        foreach (var summary in summaries)
+        {
+            var details = Details(summary);
+            index.Record(_account.Id, folder.FullName, validity, details, out var added, linkOnly);
+            if (added && arriving is not null && IsNewMail(arriving, details, own ??= OwnAddresses())) arrived++;
+        }
         transaction.Commit();
+        return arrived;
+    }
+
+    /// <summary>
+    /// Whether a message new to the copy is new mail to tell the person about: in the inbox (on Gmail, All Mail with
+    /// the inbox label), not read already somewhere else, not from one of their own addresses, and come recently.
+    /// Mail filed elsewhere by a rule, Spam, and what they sent themselves aren't. Nor is old mail moved into the
+    /// inbox, which a server other than Gmail gives a new UID: one found again by its Message-ID isn't new to the copy,
+    /// and one from before is caught by its date.
+    /// </summary>
+    private bool IsNewMail(Followed followed, MessageDetails details, HashSet<string> own)
+    {
+        var inInbox = followed.Role == MailRoles.Inbox
+            || (followed.Role == MailRoles.All && details.Labels?.Contains(@"\Inbox", StringComparer.OrdinalIgnoreCase) == true);
+        if (!inInbox || details.Flags.HasFlag(MessageFlags.Seen) || details.ReceivedAt < Now - NewMailAge) return false;
+        return !(details.Sender is { } sender && MimeKit.InternetAddressList.TryParse(sender, out var from)
+                 && from.Mailboxes.Any(mailbox => own.Contains(mailbox.Address)));
+    }
+
+    /// <summary>How long ago a message may have come and still be new mail.</summary>
+    private static readonly TimeSpan NewMailAge = TimeSpan.FromDays(1);
+
+    /// <summary>The account's own address and the aliases it may send as: mail from them is the person's own.</summary>
+    private HashSet<string> OwnAddresses()
+    {
+        var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _account.Address };
+        foreach (var alias in _accounts.Aliases(_account.Id)) own.Add(alias.Address);
+        return own;
     }
 
     private MessageDetails Details(IMessageSummary summary)

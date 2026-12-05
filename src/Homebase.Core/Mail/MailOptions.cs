@@ -86,6 +86,12 @@ public sealed class MailOptions
     /// <summary>The most one message may be, attachments and all, as most mail services take.</summary>
     public long LargestSend { get; init; } = 25L * 1024 * 1024;
 
+    /// <summary>
+    /// How long after a person's phones are told of new mail before they're told again: mail coming meanwhile is told
+    /// of together, once it's gone by.
+    /// </summary>
+    public TimeSpan PushGap { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How long fetching a picture from the internet may take, from asking to its last byte.</summary>
     public TimeSpan PictureDeadline { get; init; } = TimeSpan.FromSeconds(20);
 

@@ -109,6 +109,16 @@ builder.Services.AddSingleton(provider => Homebase.Core.Mail.MailOptions.From(
 builder.Services.AddSingleton<Homebase.Core.Mail.MailAccountStore>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailPeople>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailConnector>();
+builder.Services.AddSingleton<Homebase.Core.Mail.MailDevices>();
+// New-mail notifications on people's phones, through Uncloud's relay (docs/mail.md, Notifications).
+// Homebase:Mail:PushRelay is for somebody running their own build of the app against their own relay.
+builder.Services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
+    provider.GetRequiredService<Homebase.Core.Mail.MailDevices>(), provider.GetRequiredService<HttpClient>(),
+    provider.GetRequiredService<IConfiguration>()["Homebase:Mail:PushRelay"] is { Length: > 0 } relay
+        ? new Uri(relay)
+        : Homebase.Core.Mail.MailPush.Relay,
+    provider.GetRequiredService<Homebase.Core.Mail.MailOptions>(),
+    provider.GetRequiredService<ILogger<Homebase.Core.Mail.MailPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Mail.MailEngine>();
 builder.Services.AddHostedService<MailHost>();
 builder.Services.AddSingleton<LoginThrottle>();

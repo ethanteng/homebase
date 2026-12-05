@@ -28,7 +28,8 @@ what other checks have to settle.
 - [Reading a message safely](#reading-a-message-safely), [writing and sending](#writing-and-sending),
   [sending as an alias](#sending-as-an-alias) and [search](#search)
 - [Everybody's own](#everybodys-own)
-- [The API](#the-api), [the web app](#the-web-app) and [the iPhone app](#the-iphone-app)
+- [The API](#the-api), [the web app](#the-web-app), [the iPhone app](#the-iphone-app) and
+  [notifications](#notifications)
 - [Licences](#licences), [Still open](#still-open) and [Phases](#phases)
 
 ## Decisions
@@ -719,6 +720,7 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /drafts`, `GET /drafts/{id}` | Drafts kept on the host, the one saved last first; one draft whole, with what it answers found again if the index has been rebuilt, and for a forward the names of what it passes on (`passing`). Built. |
 | `GET /people?q=` | People from the person's own mail whose name or address starts with each word typed, best first, for To, Cc and Bcc ([Addresses to write to](#addresses-to-write-to)). Built. |
 | `POST /drafts`, `PUT /drafts/{id}`, `DELETE /drafts/{id}` | Keeping a message being written, changing it, and throwing it away. Built. |
+| `PUT /device`, `DELETE /device` | `{ token, sandbox }`: the phone this session is signed in on, to tell of new mail ([Notifications](#notifications)), and no longer. Built. |
 
 **Mailboxes are named by Uncloud**, and the apps give back what they were given: `inbox` (and
 `starred`, `sent`, `drafts`, `junk`, `trash`) for every account together; `<account id>:inbox` and the
@@ -870,8 +872,8 @@ third-party packages ([`ios.md`](ios.md)):
 - Messages are shown as [above](#reading-a-message-safely), attachments in Quick Look, and replies
   written in plain text to start with.
 - **Notifications of new mail need Apple's push service**, and a host can't hold the app's push key.
-  They come later, through a small relay at uncloud.life like the Dropbox one, sending nothing but
-  *new mail* to the phone.
+  They come through a small relay at uncloud.life like the Dropbox one, sending nothing but *new
+  mail* to the phone ([Notifications](#notifications)).
 
 What's built is reading, acting, writing, and mail kept on the phone. The **Mail** tab is beside **Files** when mail is on for the
 person under **People**; the app asks again each time it comes to the front, so turning it off
@@ -915,8 +917,39 @@ there takes the tab away. It has:
   was read in, and goes when that's deleted for good. It's kept in Caches, one account's apart from
   another's, and deleted on signing out.
 
-Next are notifications. Attaching files from the phone, and changes made without a connection
-waiting to be sent, come later. The code is in [`ios.md`](ios.md#the-code).
+Next is the app's part of [notifications](#notifications). Attaching files from the phone, and
+changes made without a connection waiting to be sent, come later. The code is in
+[`ios.md`](ios.md#the-code).
+
+## Notifications
+
+The iPhone app says **New mail** when mail comes, and nothing more: not who it's from, not the
+subject. The host notices the mail, and a relay at uncloud.life asks Apple to tell the phone.
+
+- **New mail** is mail that comes into an inbox once the account's copy is made, unread, from
+  somebody other than the person themself, and received in the last day. On Gmail that's All Mail
+  with the inbox label. These don't count:
+  - Spam
+  - mail a rule files somewhere else
+  - mail read already on another device
+  - old mail moved into the inbox
+  - what the first copy finds there already
+- **Mail coming together is one notification.** Each phone is told at most once every 30 seconds.
+  What comes meanwhile is told of together once that's gone by. Apple collapses those the phone
+  hasn't looked at into one.
+- **The relay** (`api/mail-push.js`) holds the app's push key, which no host can be given. It's sent a
+  phone's push address and nothing else, and every notification is the same, so nothing about
+  anybody's mail leaves the host. [`mail-push.md`](mail-push.md) has why that's safe, and how to set it
+  up.
+- **Phones** are registered by the app with `PUT /api/mail/device`, one for each sign-in, and kept in
+  the control database (`mail_devices`). Each goes with its sign-in: signing out, a changed password,
+  or the session running out stops notifications on that phone without it having to say. Turning
+  them off in the app removes it (`DELETE /api/mail/device`). A phone Apple says is gone is forgotten.
+- **A notification that doesn't get through isn't sent again.** The next mail sends another, and the
+  app catches up when it's opened.
+
+Built: the relay, and the host noticing new mail and asking it. The app's part is next: asking to
+send notifications the first time Mail opens, registering, and opening the Inbox from one.
 
 ## Licences
 
@@ -945,7 +978,8 @@ notices.
    its own, as it can its own Dropbox key, or stay with app passwords, which Google keeps narrowing.
 4. **Outlook.com**, which refuses passwords: a Microsoft app registration and sign-in through
    Microsoft.
-5. **Push to the iPhone**, through a relay.
+5. **Push to the iPhone**, through a relay: the relay and the host are built
+   ([Notifications](#notifications)), and the app's part is next.
 6. **Addresses to write to** are offered as people type, from the copy's own senders and recipients:
    built ([above](#addresses-to-write-to)). Not yet: contacts from anywhere else, such as the
    phone's or the provider's address book.
@@ -973,7 +1007,8 @@ notices.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).
 6. **The iPhone app:** the same, then notifications through the relay. Reading, acting, writing and
-   mail kept on the phone are built; notifications are next.
+   mail kept on the phone are built, and so are notifications' relay and host. The app's part of
+   notifications is next.
 7. **Proton**, through Bridge on the host.
 8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,
    searching attachments.

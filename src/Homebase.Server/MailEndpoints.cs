@@ -177,6 +177,17 @@ internal static class MailEndpoints
             return Results.Ok(new { deleted = true });
         });
 
+        // The phone this session is signed in on, to tell when new mail comes (docs/mail.md, Notifications): the push
+        // address Apple gave the app there, and whether it's a build from Xcode, which Apple's sandbox reaches. One for
+        // each session, gone with it, and removed by the app when notifications are turned off there.
+        app.MapPut("/api/mail/device", (MailDeviceRequest request, CurrentUser user, MailDevices devices, MailOptions options) =>
+        {
+            devices.Register(user.Id, user.Token, request.Token ?? "", request.Sandbox == true, options.Clock.GetUtcNow());
+            return Results.Ok(new { registered = true });
+        });
+        app.MapDelete("/api/mail/device", (CurrentUser user, MailDevices devices) =>
+            Results.Ok(new { removed = devices.Forget(user.Token) }));
+
         // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers
         // that nothing has, so the web app can stay current by asking again each time it's answered.
         app.MapGet("/api/mail/changes", async (long? since, int? wait, CurrentUser user, MailEngine engine,
@@ -274,6 +285,9 @@ internal static class MailEndpoints
         ? null
         : new { server.Host, server.Port, security = server.Security == MailSecurity.Tls ? "tls" : "starttls" };
 }
+
+/// <summary>The phone a session is signed in on: its push address from Apple, and whether Apple's sandbox reaches it.</summary>
+public sealed record MailDeviceRequest(string? Token, bool? Sandbox = null);
 
 /// <summary>Another address a mail account may send as, and the name to send it under, if not the person's own.</summary>
 public sealed record AddMailAlias(string? Address, string? Name = null);
