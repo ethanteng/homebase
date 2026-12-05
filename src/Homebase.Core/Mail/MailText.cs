@@ -12,6 +12,7 @@ internal sealed record MailView(
     IReadOnlyList<MailPerson> From,
     IReadOnlyList<MailPerson> To,
     IReadOnlyList<MailPerson> Cc,
+    IReadOnlyList<MailPerson> ReplyTo,
     string? Subject,
     DateTimeOffset? Date,
     string Text,
@@ -67,7 +68,8 @@ internal static partial class MailText
                 .ToList();
             var html = message.HtmlBody;
             var pictures = html is null ? 0 : MailHtml.Clean(0, html, new Dictionary<string, int>(), pictures: false).Pictures.Count;
-            return new MailView(People(message.From), People(message.To), People(message.Cc), message.Subject,
+            return new MailView(People(message.From), People(message.To), People(message.Cc), People(message.ReplyTo),
+                message.Subject,
                 message.Headers.Contains(HeaderId.Date) ? message.Date : null,
                 (text.Length > LongestShown ? text[..LongestShown] : text).TrimEnd(), html is not null, attachments, pictures);
         }

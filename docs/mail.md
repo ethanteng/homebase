@@ -513,7 +513,7 @@ a copy kept after its account was disconnected is read like any other.
 | `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Built. |
 | `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, Junk and Trash likewise, then each account's own: its inbox, Sent, Drafts, Archive, All Mail and Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing. Built. |
 | `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
-| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
+| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
 | `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches, `ids=` included. Built. |
 | `GET /changes?since=&wait=` | The conversations changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. `wait` (up to 30 seconds) holds the answer until something changes. Built. |
 | `GET /messages/{id}/body?pictures=` | The page to show a message in, cleaned, with its own policy, for the web app's frame. Built. |
@@ -591,7 +591,23 @@ only when Mail is opened):
   shown changes. A copy kept after its account was disconnected says it can be read but not
   changed, and offers only emptying its Trash.
 
-Not yet: writing and replying, and drafts (phase 4).
+- **Writing** (`MailCompose.tsx`, `MailEditor.tsx`, phase 4): **Write** at the top, and **Reply**,
+  **Reply all** and **Forward** under each message, open a sheet with **From** (the person's
+  connected accounts; a reply or forward goes from the account its message came to, and a new
+  message from the account being looked at), **To**, **Cc** and **Bcc** (addresses with a comma or
+  a semicolon between), the subject, what it says, and attachments. A reply goes to whoever its
+  message asks replies to go to (`replyTo` on each message of a conversation), or else who it's
+  from; reply all adds everybody else it went to, but not the person's own addresses. The subject
+  gets `Re:` or `Fwd:` unless it has one. What's answered is quoted below the cursor, and what's
+  passed on below a "Forwarded message" line, both in the editor, so they can be trimmed; a message
+  passed on says which of its attachments go with it. The editor is ProseMirror with a small schema
+  of its own (paragraphs, bold, italics, links, lists and quotes; anything else pasted is left
+  out), and what's written is sent as HTML and as text, with quotes marked `>`. Attachments upload
+  as they're added (`POST /uploads`), and can be taken off. **Send** (or ⌘↩) asks first for a
+  message with no subject, and says in words what's missing or what the server refused; sent, the
+  sheet closes and says who it went to. Closing it with something written asks first.
+
+Not yet: drafts kept on the host, and sending as an alias (phase 4).
 
 ## The iPhone app
 

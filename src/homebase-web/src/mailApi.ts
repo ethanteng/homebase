@@ -109,6 +109,8 @@ export interface MailMessage {
   from: MailPerson[];
   to: MailPerson[];
   cc: MailPerson[];
+  /** Who it asks replies to go to, where that isn't who it's from. */
+  replyTo: MailPerson[];
   subject: string | null;
   date: string;
   unread: boolean;
@@ -241,4 +243,62 @@ export function copyState(copy: MailCopy) {
     case "stopped":
       return "Stopped";
   }
+}
+
+/** A message to send, as the host takes it (docs/mail.md, Writing and sending). */
+export interface MailDraft {
+  account: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  text: string;
+  html: string;
+  inReplyTo?: number;
+  forward?: number;
+  attachments: string[];
+}
+
+/** A file uploaded to go with a message, named by its id when it's sent. */
+export interface MailUpload {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
+/** Sends a file to the host to attach, as it is: the request's body is the file. */
+export async function uploadAttachment(file: File, signal?: AbortSignal): Promise<MailUpload> {
+  const response = await fetch(`/api/mail/uploads?${new URLSearchParams({ name: file.name })}`, {
+    method: "POST",
+    body: file,
+    signal,
+    credentials: "same-origin",
+    headers: { "Content-Type": file.type || "application/octet-stream", "X-Homebase-Request": "1" },
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail ?? `Uncloud couldn’t take ${file.name} (${response.status}).`);
+  }
+  return (await response.json()) as MailUpload;
+}
+
+/** Addresses as somebody types them, a comma or a semicolon between. */
+export function addresses(typed: string) {
+  return typed
+    .split(/[,;]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+/** Somebody as they're written to: "Name <address>", or just the address. */
+export function written(person: MailPerson) {
+  const name = person.name?.trim();
+  return name ? `${/[",;<>@]/.test(name) ? JSON.stringify(name) : name} <${person.address}>` : person.address;
+}
+
+/** A subject with Re: or Fwd: in front, unless it already starts with one. */
+export function prefixed(prefix: "Re:" | "Fwd:", subject: string | null) {
+  const plain = (subject ?? "").trim();
+  return new RegExp(`^${prefix}`, "i").test(plain) ? plain : `${prefix} ${plain}`.trim();
 }

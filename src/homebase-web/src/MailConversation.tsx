@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Flag, ImageOff, Paperclip } from "lucide-react";
+import { Download, Flag, Forward, ImageOff, Paperclip, Reply, ReplyAll } from "lucide-react";
 import { formatSize } from "./api";
 import { attachmentUrl, bodyUrl, longDate, personName, shortDate } from "./mailApi";
 import type { MailConversation, MailMessage, MailPerson } from "./mailApi";
@@ -57,14 +57,19 @@ function people(list: MailPerson[]) {
 }
 
 /** One message: who and when, then what it says, its pictures if asked for, and its attachments. */
+/** What can be written from a message. */
+export type Answer = "reply" | "replyAll" | "forward";
+
 function Message({
   message,
   expanded,
   onToggle,
+  onWrite,
 }: {
   message: MailMessage;
   expanded: boolean;
   onToggle: () => void;
+  onWrite?: (answer: Answer, message: MailMessage) => void;
 }) {
   const [pictures, setPictures] = useState(false);
   const from = message.from[0];
@@ -137,6 +142,24 @@ function Message({
           ))}
         </ul>
       )}
+      {onWrite && (
+        <div className="mail-answer">
+          <button type="button" className="button secondary" onClick={() => onWrite("reply", message)}>
+            <Reply size={16} />
+            Reply
+          </button>
+          {message.to.length + message.cc.length > 1 && (
+            <button type="button" className="button secondary" onClick={() => onWrite("replyAll", message)}>
+              <ReplyAll size={16} />
+              Reply all
+            </button>
+          )}
+          <button type="button" className="button secondary" onClick={() => onWrite("forward", message)}>
+            <Forward size={16} />
+            Forward
+          </button>
+        </div>
+      )}
     </li>
   );
 }
@@ -145,7 +168,14 @@ function Message({
  * A conversation, its messages oldest first. The newest is open, and so is any that hadn't been
  * read; the rest fold to a line each, to open when wanted.
  */
-export default function MailConversationView({ conversation }: { conversation: MailConversation }) {
+export default function MailConversationView({
+  conversation,
+  onWrite,
+}: {
+  conversation: MailConversation;
+  /** Writing a reply to a message, or passing it on; left out where nothing can be sent from. */
+  onWrite?: (answer: Answer, message: MailMessage) => void;
+}) {
   const [open, setOpen] = useState<Set<number>>(() => opened(conversation));
 
   // Another conversation, or new messages in this one, open as they would have to start with.
@@ -166,6 +196,7 @@ export default function MailConversationView({ conversation }: { conversation: M
             key={message.id}
             message={message}
             expanded={open.has(message.id)}
+            onWrite={onWrite}
             onToggle={() =>
               setOpen((current) => {
                 const next = new Set(current);

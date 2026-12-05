@@ -11,6 +11,13 @@ import type { MailAccount, MailConversation, MailConversationSummary, MailMailbo
  * for; what the page does with the answer is not.
  */
 
+/** What a request sent: its JSON, read back; or the file itself, for an upload. */
+function readBody(body: BodyInit | null | undefined): unknown {
+  if (body === undefined || body === null) return undefined;
+  if (typeof body !== "string") return body;
+  return JSON.parse(body);
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -86,6 +93,7 @@ const CONVERSATION: MailConversation = {
       from: [{ name: "Bo", address: "bo@example.test" }],
       to: [{ name: null, address: "ada@gmail.com" }],
       cc: [],
+      replyTo: [],
       subject: "Lunch",
       date: "2026-12-03T09:00:00+00:00",
       unread: true,
@@ -122,7 +130,7 @@ beforeEach(() => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
     asked.push(path);
-    if (method !== "GET") sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (method !== "GET") sent.push({ method, path, body: readBody(init?.body) });
     if (path.startsWith("/mail/changes"))
       return new Promise<Response>((resolve) => {
         answerChanges = (body) => resolve(json(body));
@@ -148,6 +156,10 @@ beforeEach(() => {
     if (path.startsWith("/mail/search"))
       return Promise.resolve(json({ cursor: 5, conversations: [summary(2, "Tickets")], next: null }));
     if (path === "/mail/messages/actions") return Promise.resolve(json({ messages: 1 }));
+    if (path === "/mail/send")
+      return Promise.resolve(json({ account: "a1", messageId: "<sent@gmail.com>", recipients: ["bo@example.test"] }));
+    if (path.startsWith("/mail/uploads"))
+      return Promise.resolve(json({ id: "up1", name: "notes.txt", type: "text/plain", size: 5 }));
     return Promise.resolve(json({ detail: "Not here." }, 404));
   });
 });
@@ -703,6 +715,156 @@ describe("Acting on a conversation", () => {
     });
     expect(screen.getByRole("alert")).toHaveTextContent("This account has no Archive folder to archive to.");
     expect(within(list).getByText("Lunch")).toBeInTheDocument();
+  });
+});
+
+describe("Writing", () => {
+  const sends = () => sent.filter((request) => request.path === "/mail/send").map((request) => request.body as Record<string, unknown>);
+
+  async function answer(button: "Reply" | "Reply all" | "Forward", message = CONVERSATION.messages[0]) {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1") return Promise.resolve(json({ ...CONVERSATION, messages: [message] }));
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    await act(async () => {
+      (await within(reader).findByRole("button", { name: button })).click();
+    });
+    return screen.getByRole("dialog");
+  }
+
+  it("writes a new message from the account, to whom it says", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    expect(within(sheet).getByLabelText("From")).toHaveValue("a1");
+
+    // Nobody to send it to: said, and nothing sent.
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("Say who it’s to.");
+    expect(sends()).toEqual([]);
+
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test; Cy <cy@example.test>" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Plans" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(sends()).toEqual([
+      expect.objectContaining({
+        account: "a1",
+        to: ["bo@example.test", "Cy <cy@example.test>"],
+        cc: [],
+        bcc: [],
+        subject: "Plans",
+        attachments: [],
+      }),
+    ]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Sent to bo@example.test.");
+  });
+
+  it("replies to who wrote it, quoting it, and joins its conversation", async () => {
+    const sheet = await answer("Reply");
+    expect(within(sheet).getByRole("heading", { name: "Reply" })).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Bo <bo@example.test>");
+    expect(within(sheet).getByLabelText("Subject")).toHaveValue("Re: Lunch");
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const reply = sends()[0];
+    expect(reply).toEqual(expect.objectContaining({ inReplyTo: 11, to: ["Bo <bo@example.test>"], subject: "Re: Lunch" }));
+    expect(reply.text).toMatch(/wrote:\n\n> Shall we\?$/);
+    expect(reply.html).toContain("<blockquote><p>Shall we?</p></blockquote>");
+    expect(reply.forward).toBeUndefined();
+  });
+
+  it("replies where the message asks replies to go", async () => {
+    const sheet = await answer("Reply", { ...CONVERSATION.messages[0], replyTo: [{ name: "Lunch club", address: "club@example.test" }] });
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Lunch club <club@example.test>");
+  });
+
+  it("replies to all but the person themselves", async () => {
+    const sheet = await answer("Reply all", {
+      ...CONVERSATION.messages[0],
+      to: [
+        { name: null, address: "ADA@gmail.com" },
+        { name: "Cy", address: "cy@example.test" },
+      ],
+      cc: [
+        { name: "Di", address: "di@example.test" },
+        { name: "Bo again", address: "bo@example.test" },
+      ],
+    });
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Bo <bo@example.test>");
+    expect(within(sheet).getByLabelText("Cc")).toHaveValue("Cy <cy@example.test>, Di <di@example.test>");
+  });
+
+  it("passes a message on with its attachments, once it's said who to", async () => {
+    const sheet = await answer("Forward");
+    expect(within(sheet).getByLabelText("To")).toHaveValue("");
+    expect(within(sheet).getByLabelText("Subject")).toHaveValue("Fwd: Lunch");
+    expect(within(sheet).getByText(/Its attachments go with it: menu\.pdf/)).toBeInTheDocument();
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "cy@example.test" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const forward = sends()[0];
+    expect(forward).toEqual(expect.objectContaining({ forward: 11, to: ["cy@example.test"] }));
+    expect(forward.text).toContain("---------- Forwarded message ----------");
+    expect(forward.inReplyTo).toBeUndefined();
+  });
+
+  it("uploads attachments as they're added, and sends them by their ids", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await act(async () => {
+      fireEvent.change(within(sheet).getByLabelText("Files to attach"), { target: { files: [file] } });
+    });
+    const upload = sent.find((request) => request.path.startsWith("/mail/uploads"));
+    expect(upload?.path).toBe("/mail/uploads?name=notes.txt");
+    expect(upload?.body).toBe(file);
+    await waitFor(() => expect(within(sheet).getByRole("button", { name: "Take off notes.txt" })).toBeInTheDocument());
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Notes" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(sends()[0]).toEqual(expect.objectContaining({ attachments: ["up1"] }));
+  });
+
+  it("asks before throwing away what's written", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "New message" })).toBeInTheDocument();
+    asked.mockReturnValueOnce(true);
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 

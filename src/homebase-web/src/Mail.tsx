@@ -11,6 +11,7 @@ import {
   Mail as MailIcon,
   RefreshCw,
   Search,
+  SquarePen,
   Send,
   ShieldAlert,
   Star,
@@ -30,6 +31,8 @@ import type {
 } from "./mailApi";
 import { ConnectForm, MailAccountsSheet } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
+import MailCompose from "./MailCompose";
+import type { ComposeStart } from "./MailCompose";
 import MailRows from "./MailRows";
 import MailTools from "./MailTools";
 import type { MailAction } from "./MailTools";
@@ -95,6 +98,8 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sheet, setSheet] = useState(false);
+  // What's being written, if anything.
+  const [compose, setCompose] = useState<ComposeStart | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
 
   // What the list shows now, for answers that arrive after somebody has moved on.
@@ -524,6 +529,12 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
             <AtSign size={16} />
             <span>Accounts</span>
           </button>
+          {accounts.length > 0 && (
+            <button className="button primary" onClick={() => setCompose({ kind: "new" })}>
+              <SquarePen size={16} />
+              <span>Write</span>
+            </button>
+          )}
         </>,
       )}
       {notice && (
@@ -643,11 +654,32 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
                 busy={acting}
                 onAct={(change) => void act(change)}
               />
-              <MailConversationView key={conversation.id} conversation={conversation} />
+              <MailConversationView
+                key={conversation.id}
+                conversation={conversation}
+                onWrite={
+                  accounts.length > 0
+                    ? (answer, message) => setCompose({ kind: answer, message, subject: conversation.subject })
+                    : undefined
+                }
+              />
             </>
           )}
         </section>
       </div>
+      {compose && (
+        <MailCompose
+          start={compose}
+          accounts={accounts}
+          // A new message goes from the account being looked at, when it's one account's mailbox.
+          preferred={accounts.find((account) => mailbox.startsWith(`${account.id}:`))?.id ?? null}
+          onClose={() => setCompose(null)}
+          onSent={(sent) => {
+            setCompose(null);
+            setNotice(sent);
+          }}
+        />
+      )}
       <MailAccountsSheet
         open={sheet}
         accounts={accounts}

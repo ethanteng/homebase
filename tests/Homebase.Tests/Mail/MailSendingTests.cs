@@ -175,6 +175,23 @@ public sealed class MailSendingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_message_says_who_replies_go_to_so_an_app_can_show_it_before_sending()
+    {
+        var notice = TestMailServer.Message("Newsletter", Monday, from: "News <news@elsewhere.test>", messageId: "news@elsewhere.test");
+        notice.ReplyTo.Add(MimeKit.MailboxAddress.Parse("Replies <replies@elsewhere.test>"));
+        _server.Deliver("INBOX", notice);
+        await using var app = CreateApp();
+        var (client, _, _) = await ConnectAsync(app);
+        var conversation = (await client.GetFromJsonAsync<JsonElement>("/api/mail/conversations")).GetProperty("conversations")[0];
+        var message = (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation.GetProperty("id").GetInt64()}"))
+            .GetProperty("messages")[0];
+
+        var replyTo = Assert.Single(message.GetProperty("replyTo").EnumerateArray());
+        Assert.Equal("replies@elsewhere.test", replyTo.GetProperty("address").GetString());
+        Assert.Equal("Replies", replyTo.GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task A_reply_goes_from_the_account_it_came_to_and_joins_its_conversation()
     {
         _server.AddFolder("Sent", "\\Sent");
