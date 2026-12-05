@@ -47,8 +47,7 @@ internal static class MailEndpoints
         {
             var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
             var alias = accounts.AddAlias(account, request.Address, request.Name, options.Clock.GetUtcNow());
-            engine.CheckAlias(account, alias.Address, user.Account.DisplayName);
-            return Results.Ok(Describe(engine.Aliases(account).First(each => each.Address == alias.Address)));
+            return Results.Ok(Describe(engine.CheckAlias(account, alias.Address, user.Account.DisplayName)));
         });
 
         // Checks again whether the account can send as one of its aliases. Nothing more while it's being checked already.
@@ -56,8 +55,7 @@ internal static class MailEndpoints
             MailAccountStore accounts, MailEngine engine) =>
         {
             var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
-            engine.CheckAlias(account, address, user.Account.DisplayName);
-            return Results.Ok(Describe(engine.Aliases(account).First(each => each.Address.Equals(address.Trim(), StringComparison.OrdinalIgnoreCase))));
+            return Results.Ok(Describe(engine.CheckAlias(account, address, user.Account.DisplayName)));
         });
 
         app.MapDelete("/api/mail/accounts/{id}/aliases/{address}", (string id, string address, CurrentUser user, MailAccountStore accounts) =>

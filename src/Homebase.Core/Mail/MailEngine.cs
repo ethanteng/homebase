@@ -424,17 +424,20 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// <summary>
     /// Checks in the background whether the account can send as one of its aliases, by sending itself a message from it
     /// (<see cref="MailAliasCheck"/>). Nothing more, while that alias is being checked already. The message is signed
-    /// with <paramref name="name"/>, or the alias's own name.
+    /// with <paramref name="name"/>, or the alias's own name. Gives back the alias as the check starts: a quick one may
+    /// have finished by the time it's read again.
     /// </summary>
-    public void CheckAlias(MailAccount account, string address, string? name)
+    public MailAlias CheckAlias(MailAccount account, string address, string? name)
     {
         var key = CheckKey(account.Id, address);
         lock (_lock)
         {
-            if (_disposed || _checks.ContainsKey(key)) return;
             if (accounts.Alias(account.Id, address) is not { } alias) throw new LibraryException("That account doesn’t send as that address.", "not_found");
-            accounts.SetAlias(account.Id, alias.Address, MailAliasStates.Checking, null, options.Clock.GetUtcNow());
+            if (_disposed || _checks.ContainsKey(key)) return Current(alias);
+            var now = options.Clock.GetUtcNow();
+            accounts.SetAlias(account.Id, alias.Address, MailAliasStates.Checking, null, now);
             _checks[key] = Task.Run(() => CheckAliasAsync(account, alias, alias.Name ?? name, key));
+            return alias with { State = MailAliasStates.Checking, Detail = null, CheckedAt = now };
         }
     }
 
