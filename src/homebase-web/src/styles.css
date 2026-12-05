@@ -4501,6 +4501,52 @@ dialog.side-sheet::backdrop {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+/* What can be done to the open conversation, above it: smaller than the page's own buttons, and
+   wrapping onto a second line rather than off the side. */
+.mail-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.mail-tools .button {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+.mail-tools-select {
+  width: auto;
+  min-height: 38px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+.mail-tools-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mail-tools-labels .mail-chip {
+  padding-right: 2px;
+}
+.mail-chip-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.mail-chip-remove:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.mail-tools-note {
+  margin-bottom: 14px;
+  font-size: 14px;
+}
 /* What somebody sent is laid out for a white page, whatever the app's own theme. */
 .mail-frame {
   display: block;

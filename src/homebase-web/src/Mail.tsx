@@ -31,8 +31,26 @@ import type {
 import { ConnectForm, MailAccountsSheet } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
 import MailRows from "./MailRows";
+import MailTools from "./MailTools";
+import type { MailAction } from "./MailTools";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+/** What's said once something is done to a conversation. */
+const DONE: Record<MailAction["action"], (change: MailAction) => string> = {
+  archive: () => "Archived.",
+  delete: () => "Moved to Trash. It’s kept there for 30 days.",
+  restore: () => "Put back in the inbox.",
+  forget: () => "Deleted forever.",
+  spam: () => "Moved to Junk.",
+  notspam: () => "Moved to the inbox.",
+  unread: () => "Marked unread.",
+  flag: () => "Flagged.",
+  unflag: () => "Flag taken off.",
+  move: (change) => `Moved to ${change.folder}.`,
+  label: (change) => `Labelled ${change.label}.`,
+  unlabel: (change) => `${change.label} taken off.`,
+};
 
 const ICONS: Record<string, ReactNode> = {
   inbox: <Inbox size={18} />,
@@ -245,6 +263,56 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     },
     [markRead, fail],
   );
+
+  const [acting, setActing] = useState(false);
+
+  /**
+   * Does something to the open conversation: at once here, and at the provider at its copy's next
+   * look. What takes it out of what's shown goes from the list, and closes it; marking it unread
+   * closes it too, since reading it again would mark it read.
+   */
+  async function act(change: MailAction) {
+    const id = openId;
+    if (id === null) return;
+    if (
+      change.action === "forget" &&
+      !window.confirm("Delete this conversation forever? It goes from here and from your provider’s Trash, and can’t be put back.")
+    )
+      return;
+    setActing(true);
+    setError("");
+    setNotice("");
+    try {
+      await api("/mail/messages/actions", {
+        method: "POST",
+        body: JSON.stringify({ action: change.action, conversations: [id], folder: change.folder, label: change.label }),
+      });
+      const leaves = ["archive", "delete", "restore", "forget", "spam", "notspam", "move"].includes(change.action);
+      setList((current) => {
+        if (!current) return current;
+        if (leaves) return { ...current, items: current.items.filter((item) => item.id !== id) };
+        return {
+          ...current,
+          items: current.items.map((item) =>
+            item.id !== id
+              ? item
+              : change.action === "unread"
+                ? { ...item, unread: true }
+                : change.action === "flag" || change.action === "unflag"
+                  ? { ...item, flagged: change.action === "flag" }
+                  : item,
+          ),
+        };
+      });
+      if (leaves || change.action === "unread") setOpenId(null);
+      else void readConversation(id);
+      setNotice(DONE[change.action](change));
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      setActing(false);
+    }
+  }
 
   useEffect(() => {
     setConversation(null);
@@ -567,7 +635,16 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               Loading…
             </div>
           ) : (
-            <MailConversationView key={conversation.id} conversation={conversation} />
+            <>
+              <MailTools
+                conversation={conversation}
+                account={boxes.accounts.find((account) => account.id === conversation.account)}
+                role={query ? null : (current?.role ?? null)}
+                busy={acting}
+                onAct={(change) => void act(change)}
+              />
+              <MailConversationView key={conversation.id} conversation={conversation} />
+            </>
           )}
         </section>
       </div>

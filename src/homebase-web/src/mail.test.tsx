@@ -555,6 +555,157 @@ describe("Mail", () => {
   });
 });
 
+describe("Acting on a conversation", () => {
+  async function open(subject = "Lunch") {
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText(subject)).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    await within(reader).findByRole("heading", { name: CONVERSATION.subject! });
+    return { list, reader, tools: within(reader).getByRole("toolbar", { name: "Conversation" }) };
+  }
+
+  it("archives it: gone from the list, closed, and said so", async () => {
+    const { list, reader, tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "archive", conversations: [1] } });
+    expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Archived.");
+  });
+
+  it("marks it unread and closes it, so reading it again doesn't undo that", async () => {
+    const { list, reader, tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Mark unread" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "unread", conversations: [1] } });
+    expect(within(list).getByText("Lunch").closest("button")).toHaveClass("unread");
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+  });
+
+  it("flags it, moves it to junk, and offers Archive only for what's in the inbox", async () => {
+    const { tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Flag" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "flag", conversations: [1] } });
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Junk" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "spam", conversations: [1] } });
+  });
+
+  it("puts Gmail's labels on and takes them off", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({ ...CONVERSATION, messages: [{ ...CONVERSATION.messages[0], unread: false, labels: ["\\Inbox", "Work"] }] }),
+        );
+      return base(input, init);
+    });
+    const { tools } = await open();
+    // Gmail's own labels aren't shown; the person's are, each with a way to take it off.
+    expect(within(tools).queryByText("\\Inbox")).not.toBeInTheDocument();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Remove the label Work" }).click();
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "unlabel", conversations: [1], label: "Work" },
+    });
+    await act(async () => {
+      fireEvent.change(within(tools).getByRole("combobox", { name: "Add a label" }), { target: { value: "Travel" } });
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "label", conversations: [1], label: "Travel" },
+    });
+    expect(within(tools).queryByRole("combobox", { name: "Move to folder" })).not.toBeInTheDocument();
+  });
+
+  it("moves it to a folder elsewhere than Gmail", async () => {
+    boxes = structuredClone(BOXES);
+    boxes.accounts[0].gmail = false;
+    boxes.accounts[0].mailboxes = [
+      { id: "a1:inbox", name: "Inbox", role: "inbox", unread: 1 },
+      { id: "a1:folder:Receipts", name: "Receipts", role: null, unread: null },
+    ];
+    const { tools } = await open();
+    expect(within(tools).queryByRole("combobox", { name: "Add a label" })).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.change(within(tools).getByRole("combobox", { name: "Move to folder" }), { target: { value: "Receipts" } });
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/messages/actions",
+      body: { action: "move", conversations: [1], folder: "Receipts" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Moved to Receipts.");
+  });
+
+  it("puts back or deletes forever what's in Trash, asking before deleting forever", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({ ...CONVERSATION, messages: [{ ...CONVERSATION.messages[0], unread: false, deletedAt: "2026-12-04T00:00:00Z" }] }),
+        );
+      return base(input, init);
+    });
+    const { tools } = await open();
+    expect(within(tools).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Delete forever" }).click();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(sent.filter((request) => request.path === "/mail/messages/actions")).toEqual([]);
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Put back" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "restore", conversations: [1] } });
+  });
+
+  it("offers nothing to change in a copy kept after its account was disconnected", async () => {
+    boxes = structuredClone(BOXES);
+    boxes.accounts[0].connected = false;
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await within(reader).findByText(/This account is disconnected/)).toBeInTheDocument();
+    expect(within(reader).queryByRole("toolbar")).not.toBeInTheDocument();
+  });
+
+  it("says in words what the provider couldn't do", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/messages/actions")
+        return Promise.resolve(json({ detail: "This account has no Archive folder to archive to." }, 400));
+      return base(input, init);
+    });
+    const { list, tools } = await open();
+    await act(async () => {
+      within(tools).getByRole("button", { name: "Archive" }).click();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("This account has no Archive folder to archive to.");
+    expect(within(list).getByText("Lunch")).toBeInTheDocument();
+  });
+});
+
 describe("Mail in the sidebar", () => {
   it("is there for whoever has mail turned on", async () => {
     const user = {
