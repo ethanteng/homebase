@@ -13,6 +13,8 @@ struct MessagePage: UIViewRepresentable {
     let client: UncloudClient
     /// Where the page and its parts are kept, to show again when the host can't be reached.
     let cache: MailCache
+    /// The conversation it's shown in, which what's kept of its page goes with.
+    let conversation: Int64
     let message: Int64
     let pictures: Bool
     @Binding var height: CGFloat
@@ -42,6 +44,7 @@ struct MessagePage: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.parts.client = client
         context.coordinator.parts.cache = cache
+        context.coordinator.parts.conversation = conversation
         let address = "\(Self.scheme)://message/api/mail/messages/\(message)/body?pictures=\(pictures)"
         guard context.coordinator.loaded != address, let url = URL(string: address) else { return }
         context.coordinator.loaded = address
@@ -166,6 +169,7 @@ enum MessageRules {
 final class MessageParts: NSObject, WKURLSchemeHandler {
     var client: UncloudClient?
     var cache: MailCache?
+    var conversation: Int64?
     private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
@@ -176,8 +180,9 @@ final class MessageParts: NSObject, WKURLSchemeHandler {
         var path = url.path(percentEncoded: true)
         if let query = url.query(percentEncoded: true) { path += "?\(query)" }
         let id = ObjectIdentifier(task)
-        let cache = self.cache
-        let kept = "parts/\(path)"
+        // Kept only knowing the conversation it goes with, so it goes when that does.
+        let cache = conversation == nil ? nil : self.cache
+        let kept = MailCache.part(path, of: conversation ?? 0)
         running[id] = Task {
             defer { running[id] = nil }
             do {

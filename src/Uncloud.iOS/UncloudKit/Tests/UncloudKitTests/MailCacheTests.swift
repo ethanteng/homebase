@@ -97,20 +97,27 @@ struct MailCacheTests {
         #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/11/body?pictures=true") == nil)
     }
 
-    @Test func forgetsOneMessagesPageButNotAnothers() async throws {
+    @Test func forgetsOneConversationsPagesButNotAnothers() async throws {
         let root = Self.folder()
         defer { try? FileManager.default.removeItem(at: root) }
         let cache = MailCache(root: root)
         let body = MailKeptPart(headers: ["Content-Type": "text/html"], body: Data("one".utf8))
-        let other = MailKeptPart(headers: ["Content-Type": "text/html"], body: Data("two".utf8))
+        let reply = MailKeptPart(headers: ["Content-Type": "text/html"], body: Data("two".utf8))
+        let other = MailKeptPart(headers: ["Content-Type": "text/html"], body: Data("three".utf8))
         let picture = MailKeptPart(headers: ["Content-Type": "image/png"], body: Data([0x89]))
-        await cache.keep(body, as: "parts//api/mail/messages/11/body?pictures=false")
-        await cache.keep(picture, as: "parts//api/mail/messages/11/pictures/0")
-        await cache.keep(other, as: "parts//api/mail/messages/111/body?pictures=false")
-        await cache.forgetParts(ofMessage: 11)
-        #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/11/body?pictures=false") == nil)
-        #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/11/pictures/0") == nil)
-        #expect(await cache.kept(MailKeptPart.self, named: "parts//api/mail/messages/111/body?pictures=false")?.value == other)
+        let parts = [
+            (body, MailCache.part("/api/mail/messages/11/body?pictures=false", of: 7)),
+            (picture, MailCache.part("/api/mail/messages/11/pictures/0", of: 7)),
+            (reply, MailCache.part("/api/mail/messages/12/body?pictures=false", of: 7)),
+            (other, MailCache.part("/api/mail/messages/111/body?pictures=false", of: 77)),
+        ]
+        for (part, name) in parts { await cache.keep(part, as: name) }
+        // The conversation's own file let go for room already: its parts are found all the same.
+        await cache.forgetParts(of: 7)
+        for (_, name) in parts.prefix(3) {
+            #expect(await cache.kept(MailKeptPart.self, named: name) == nil)
+        }
+        #expect(await cache.kept(MailKeptPart.self, named: parts[3].1)?.value == other)
     }
 
     @Test func forgetsOneAndEverything() async throws {

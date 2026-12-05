@@ -29,7 +29,7 @@ struct ConversationView: View {
                             .padding(.vertical, 12)
                         ForEach(conversation.messages) { message in
                             Divider()
-                            MessageView(message: message, client: mail.client, isOpen: expanded.contains(message.id),
+                            MessageView(conversation: conversation.id, message: message, client: mail.client, isOpen: expanded.contains(message.id),
                                         showsPictures: pictures.contains(message.id),
                                         subject: readOnly || !message.downloaded ? nil : .some(conversation.subject)) {
                                 toggle(message)
@@ -228,6 +228,7 @@ struct ConversationView: View {
 
 /// One message: folded to who, when and its first words, or open with its page and attachments.
 struct MessageView: View {
+    let conversation: Int64
     let message: MailMessage
     let client: UncloudClient
     let isOpen: Bool
@@ -321,7 +322,7 @@ struct MessageView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Shows the pictures this message asks for from the internet, fetched by Uncloud.")
             }
-            MessagePage(client: client, cache: mail.cache, message: message.id, pictures: showsPictures, height: $height)
+            MessagePage(client: client, cache: mail.cache, conversation: conversation, message: message.id, pictures: showsPictures, height: $height)
                 .frame(height: max(height, 40))
                 .clipShape(.rect(cornerRadius: 8))
                 .padding(.horizontal, 8)

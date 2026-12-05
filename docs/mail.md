@@ -909,9 +909,11 @@ there takes the tab away. It has:
   conversations), the conversations opened, and the pages of the messages read, with the pictures
   in them. They show at once when the tab opens, then the host is asked. When it can't be reached
   they can still be read: a line along the bottom says so, and nothing can be changed, written or
-  sent until it answers again, which the app notices by itself. Nothing is copied ahead, only what
-  was looked at, and at most 200 MB, the longest unused let go first. It's kept in Caches, one
-  account's apart from another's, and deleted on signing out.
+  sent until it answers again, which the app notices by itself. A conversation opened meanwhile is
+  marked read then, if it's still open. Nothing is copied ahead, only what was looked at, and at
+  most 200 MB, the longest unused let go first. A message's page is kept with the conversation it
+  was read in, and goes when that's deleted for good. It's kept in Caches, one account's apart from
+  another's, and deleted on signing out.
 
 Next are notifications. Attaching files from the phone, and changes made without a connection
 waiting to be sent, come later. The code is in [`ios.md`](ios.md#the-code).

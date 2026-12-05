@@ -53,10 +53,16 @@ public actor MailCache {
         total = total.map { $0 - size }
     }
 
-    /// Lets go of every part kept of one message's page. The page asks for `/api/mail/messages/{id}/…`, and
-    /// that path, encoded, is the file's name under `parts`.
-    public func forgetParts(ofMessage id: Int64) {
-        let prefix = Self.fileName("/api/mail/messages/\(id)/")
+    /// The name a part of a message's page is kept under: what the page asked for, such as
+    /// `/api/mail/messages/11/body?pictures=false`, under the conversation it was shown in. Found again by that
+    /// alone, so they all go with the conversation even once its own file has been let go for room.
+    public static func part(_ path: String, of conversation: Int64) -> String {
+        "parts/\(conversation)/\(path)"
+    }
+
+    /// Lets go of every part kept of the pages of one conversation's messages.
+    public func forgetParts(of conversation: Int64) {
+        let prefix = Self.fileName("\(conversation)/")
         let folder = root.appendingPathComponent(Self.fileName("parts"), isDirectory: true)
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
         for name in names where name.hasPrefix(prefix) {
