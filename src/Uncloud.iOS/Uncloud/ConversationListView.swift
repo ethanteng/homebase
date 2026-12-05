@@ -31,57 +31,79 @@ struct ConversationListView: View {
         return (mail.drafts ?? []).filter { mailbox.id == "drafts" || $0.account == account }
     }
 
+    /// The drafts kept on the host, above the list: tapped to carry on with, swiped to throw away.
+    private func drafts(_ kept: [MailDraftSummary]) -> some View {
+        Section {
+            ForEach(kept) { draft in draftRow(draft) }
+        }
+    }
+
+    private func draftRow(_ draft: MailDraftSummary) -> some View {
+        Button {
+            Task { await mail.openDraft(draft.id) }
+        } label: {
+            DraftRow(draft: draft)
+        }
+        .tint(.primary)
+        // Carried on with, or thrown away, at the host.
+        .disabled(mail.unreachable)
+        .swipeActions(edge: .trailing) {
+            if !mail.unreachable {
+                Button(role: .destructive) {
+                    throwingAway = draft
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private func failed(_ failure: String) -> some View {
+        Label(failure, systemImage: "exclamationmark.triangle")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    /// Where a conversation opens: in this mailbox, or in none when a search across everything found it.
+    private func route(_ summary: MailConversationSummary) -> ConversationRoute {
+        let opensIn: String? = searched == nil ? mailbox.id : nil
+        return ConversationRoute(id: summary.id, mailbox: opensIn)
+    }
+
+    /// A conversation, and, for the last one shown, asking for the page after as it comes into view.
+    private func row(_ summary: MailConversationSummary, last: Bool) -> some View {
+        NavigationLink(value: route(summary)) {
+            ConversationRow(summary: summary)
+        }
+        .swipeActions(edge: .leading) { leading(summary) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailing(summary) }
+        .onAppear {
+            guard last else { return }
+            Task { _ = await mail.loadMore(key) }
+        }
+    }
+
+    private var loadingMore: some View {
+        HStack {
+            Spacer()
+            ProgressView()
+            Spacer()
+        }
+        .listRowSeparator(.hidden)
+    }
+
     var body: some View {
         let list = mail.list(key)
         let kept = keptHere
+        let last = list.conversations.last?.id
+        // Each part on its own, below: as one expression this was more than some versions of Swift would
+        // type-check in time.
         List {
-            if !kept.isEmpty {
-                Section {
-                    ForEach(kept) { draft in
-                        Button {
-                            Task { await mail.openDraft(draft.id) }
-                        } label: {
-                            DraftRow(draft: draft)
-                        }
-                        .tint(.primary)
-                        // Carried on with, or thrown away, at the host.
-                        .disabled(mail.unreachable)
-                        .swipeActions(edge: .trailing) {
-                            if !mail.unreachable {
-                                Button(role: .destructive) {
-                                    throwingAway = draft
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            if !kept.isEmpty { drafts(kept) }
             // Said along the bottom instead when it's that the host can't be reached.
-            if let failure = list.failure, !list.conversations.isEmpty, !mail.unreachable {
-                Label(failure, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(list.conversations) { summary in
-                NavigationLink(value: ConversationRoute(id: summary.id, mailbox: searched == nil ? mailbox.id : nil)) {
-                    ConversationRow(summary: summary)
-                }
-                .swipeActions(edge: .leading) { leading(summary) }
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailing(summary) }
-                .onAppear {
-                    if summary.id == list.conversations.last?.id { Task { await mail.loadMore(key) } }
-                }
-            }
-            if list.loadingMore {
-                HStack {
-                    Spacer()
-                    ProgressView()
-                    Spacer()
-                }
-                .listRowSeparator(.hidden)
-            }
+            if let failure = list.failure, !list.conversations.isEmpty, !mail.unreachable { failed(failure) }
+            ForEach(list.conversations) { summary in row(summary, last: summary.id == last) }
+            if list.loadingMore { loadingMore }
         }
         .listStyle(.plain)
         .navigationTitle(mailbox.name)
