@@ -332,16 +332,26 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                 throw new LibraryException($"That message is {Storage.Describe(size)}, more than the {Storage.Describe(options.LargestSend)} " +
                                            "most mail services take.", "too_large");
 
+            // Sent as an alias, it's looked at once the copy has the provider's own copy of it in Sent, for a From the
+            // provider changed: an alias that worked can stop, and Gmail says nothing when it does. Named before it's sent,
+            // so the copy can't read that copy first and leave it unlooked at.
+            var asAlias = !sender.Address.Equals(account.Address, StringComparison.OrdinalIgnoreCase);
+            if (asAlias)
+                using (var index = store.OpenIndex()) index.SentAs(account.Id, message.MessageId!, sender.Address, now);
             try
             {
                 await SendAsync(account, password, message, cancellationToken);
             }
-            catch (LibraryException error) when (error.Code == "mail_refused"
-                                                 && !sender.Address.Equals(account.Address, StringComparison.OrdinalIgnoreCase))
+            catch (Exception error)
             {
-                // A provider that won't send as an alias any more says so as it's sent: the alias is marked refused, in the
-                // server's words, so From stops offering it until it's checked again. Only one still said to work.
-                accounts.SetAlias(account.Id, sender.Address, MailAliasStates.Refused, error.Message, now, was: MailAliasStates.Works);
+                if (asAlias)
+                {
+                    using (var index = store.OpenIndex()) index.NotSentAs(account.Id, message.MessageId!);
+                    // A provider that won't send as an alias any more says so as it's sent: the alias is marked refused, in
+                    // the server's words, so From stops offering it until it's checked again. Only one still said to work.
+                    if (error is LibraryException { Code: "mail_refused" })
+                        accounts.SetAlias(account.Id, sender.Address, MailAliasStates.Refused, error.Message, now, was: MailAliasStates.Works);
+                }
                 throw;
             }
 
@@ -351,10 +361,6 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             {
                 using (var index = store.OpenIndex())
                 {
-                    // Sent as an alias, it's looked at once the copy has the provider's own copy of it, for a From the
-                    // provider changed: an alias that worked can stop, and Gmail says nothing when it does.
-                    if (!sender.Address.Equals(account.Address, StringComparison.OrdinalIgnoreCase))
-                        index.SentAs(account.Id, message.MessageId!, sender.Address, now);
                     if (!index.IsGmail(account.Id) && index.KeepsSent(account.Id) != true)
                     {
                         var file = System.Security.Cryptography.RandomNumberGenerator.GetHexString(32, lowercase: true);
@@ -507,7 +513,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
         finally
         {
-            try { accounts.SetAlias(account.Id, alias.Address, state, detail, options.Clock.GetUtcNow(), added: alias.AddedAt); }
+            // Only onto the alias this check began on, and while it's still said to be checking it.
+            try { accounts.SetAlias(account.Id, alias.Address, state, detail, options.Clock.GetUtcNow(), added: alias.AddedAt, was: MailAliasStates.Checking); }
             catch (Microsoft.Data.Sqlite.SqliteException error)
             {
                 loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't keep what checking an alias of mail account {Account} found", account.Id);

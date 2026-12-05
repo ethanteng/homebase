@@ -992,6 +992,10 @@ internal sealed partial class MailIndex : IDisposable
         Execute("INSERT OR REPLACE INTO sent_as(account, message_id, address, at) VALUES ($account, $mid, $address, $now)",
             ("$account", account), ("$mid", messageId), ("$address", address), ("$now", now.ToString("O")));
 
+    /// <summary>It wasn't sent after all: there's nothing to look at.</summary>
+    public void NotSentAs(string account, string messageId) =>
+        Execute("DELETE FROM sent_as WHERE account = $account AND message_id = $mid", ("$account", account), ("$mid", messageId));
+
     /// <summary>
     /// The messages sent as an alias whose copy in Sent the index has now, each with the alias and who that copy is
     /// from; and done with, as are those it hasn't had in <paramref name="keep"/>. A message that shares the Message-ID

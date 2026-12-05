@@ -55,6 +55,12 @@ public sealed class MailIndexTests : IDisposable
         Assert.Empty(_index.SentAsSeen(Account, Now, TimeSpan.FromDays(7)));
         _index.Record(Account, "All Mail", 1, Details(3, "gmail@example.test") with { GmailId = 9, Sender = "ada@gmail.com", Labels = ["\\Sent"] });
         Assert.Equal([("shop@alias.test", "ada@gmail.com")], _index.SentAsSeen(Account, Now, TimeSpan.FromDays(7)));
+
+        // Named before it was sent and then not sent after all, there's nothing to judge, whatever turns up.
+        _index.SentAs(Account, "unsent@example.test", "shop@alias.test", Now);
+        _index.NotSentAs(Account, "unsent@example.test");
+        _index.Record(Account, "Sent", 1, Details(4, "unsent@example.test") with { Sender = "someone@example.test" });
+        Assert.Empty(_index.SentAsSeen(Account, Now, TimeSpan.FromDays(7)));
     }
 
     [Fact]
