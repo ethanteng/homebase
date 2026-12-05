@@ -956,8 +956,9 @@ subject. The host notices the mail, and a relay at uncloud.life asks Apple to te
   from Xcode says it's reached through Apple's sandbox.
 - Tapping a notification opens Mail on the Inbox, every account's together. While Mail is on screen
   a notification doesn't show, since the list shows the mail itself.
-- **New Mail Notifications** under Account turns them off, and tells the host to stop at once. It
-  turns them back on too. If they're off for Uncloud in Settings, a button there opens Settings.
+- **New Mail Notifications** under Account turns them off, and tells the host to stop at once, or,
+  if it can't be reached, each time the app comes to the front until it has heard. It turns them
+  back on too. If they're off for Uncloud in Settings, a button there opens Settings.
 
 Built, all three parts: the relay, the host, and the app. For TestFlight builds to carry the push
 entitlement, CI needs `IOS_PUSH` ([`ios.md`](ios.md#turning-on-testflight)).

@@ -29,6 +29,14 @@ final class MailNotifications {
     @ObservationIgnored private let defaults: UserDefaults
 
     private static let wantedKey = "mail.notifications"
+    private static let forgettingKey = "mail.notifications.forgetting"
+
+    /// Turned off while the host couldn't be told, so it still tells this phone: it's told again each time the app
+    /// comes to the front until it has heard.
+    private var forgetting: Bool {
+        get { defaults.bool(forKey: Self.forgettingKey) }
+        set { defaults.set(newValue, forKey: Self.forgettingKey) }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -53,7 +61,11 @@ final class MailNotifications {
         if self.client?.address != client.address || self.client?.token != client.token { registered = nil }
         self.client = client
         permission = await Self.currentPermission()
-        if wanted, allowed { UIApplication.shared.registerForRemoteNotifications() }
+        if wanted {
+            if allowed { UIApplication.shared.registerForRemoteNotifications() }
+        } else if forgetting {
+            await forget()
+        }
     }
 
     /// Reads again what iOS lets the app do, which the person can change in Settings at any time.
@@ -82,11 +94,27 @@ final class MailNotifications {
         wanted = on
         defaults.set(on, forKey: Self.wantedKey)
         if on {
+            // Registering again takes the place of whatever the host still has.
+            forgetting = false
             await askFirstTime()
             if allowed { UIApplication.shared.registerForRemoteNotifications() }
         } else {
             registered = nil
-            try? await client?.forgetMailDevice()
+            await forget()
+        }
+    }
+
+    /// Tells the host to stop telling this phone of new mail. If it can't be told now, it's told next time.
+    private func forget() async {
+        guard let client else {
+            forgetting = true
+            return
+        }
+        do {
+            try await client.forgetMailDevice()
+            forgetting = false
+        } catch {
+            forgetting = true
         }
     }
 
@@ -113,9 +141,10 @@ final class MailNotifications {
         showInbox = true
     }
 
-    /// How a notification shows while the app is in front: not at all over the Mail tab, which shows the mail itself.
+    /// How a notification shows while the app is in front: not at all over the Mail tab, which shows the mail itself,
+    /// nor once they're turned off and the host hasn't heard yet.
     static func presentation() -> UNNotificationPresentationOptions {
-        shared.mailShown ? [] : [.banner, .list, .sound]
+        shared.mailShown || !shared.wanted ? [] : [.banner, .list, .sound]
     }
 
     private nonisolated static func currentPermission() async -> UNAuthorizationStatus {
