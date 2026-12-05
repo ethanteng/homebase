@@ -166,6 +166,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        // Clearing one from the lock screen or Notification Center isn't asking to see it. Only a tap opens the Inbox,
+        // including a tap that launched the app.
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         await MailNotifications.shared.tapped()
     }
 }
