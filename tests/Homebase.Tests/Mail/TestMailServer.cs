@@ -198,12 +198,14 @@ public sealed class TestMailServer : IAsyncDisposable
         get { lock (_lock) return _sessions.Count; }
     }
 
-    public TestFolder AddFolder(string name, string? use = null)
+    /// <summary>A folder the server lists. With <paramref name="first"/>, ahead of the ones already there, inbox included.</summary>
+    public TestFolder AddFolder(string name, string? use = null, bool first = false)
     {
         lock (_lock)
         {
             var folder = new TestFolder(name, use, _nextValidity++);
-            _folders.Add(folder);
+            if (first) _folders.Insert(0, folder);
+            else _folders.Add(folder);
             return folder;
         }
     }
@@ -227,6 +229,20 @@ public sealed class TestMailServer : IAsyncDisposable
     public byte[] Raw(string folder, uint uid)
     {
         lock (_lock) return Find(folder).Messages.Single(message => message.Uid == uid).Raw;
+    }
+
+    /// <summary>
+    /// Puts one message in several folders, as Proton keeps the same mail in All Mail and the inbox, and tells whoever
+    /// is watching once they're all there.
+    /// </summary>
+    public void Deliver(MimeMessage message, params string[] folders)
+    {
+        lock (_lock)
+        {
+            var raw = Raw(message);
+            foreach (var folder in folders) Append(Find(folder), raw, null, message.Date, null, null, null);
+        }
+        Notify();
     }
 
     /// <summary>Puts a message in a folder, as if it had arrived, and tells whoever is watching.</summary>

@@ -84,6 +84,12 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly Action _changed;
     /// <summary>Told when new mail has come into the inbox, so the person's phones can be (docs/mail.md, Notifications).</summary>
     private readonly Action _arrived;
+    /// <summary>
+    /// Messages first recorded during this look. A message that lives in two folders, as Proton keeps the same one in
+    /// All Mail and the inbox, is new to the copy from whichever folder is read first. It is still new mail when the
+    /// inbox's copy is the other, which is read later in the same look.
+    /// </summary>
+    private readonly HashSet<long> _newThisPass = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly List<string> _alerts = [];
     private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -236,6 +242,8 @@ internal sealed class MailCopy : IAsyncDisposable
         await ActAsync(index, imap, gmail, stop);
 
         Status.State = MailCopyState.Reading;
+        // A message recorded from another folder earlier in this look can still be new mail when its inbox copy is read.
+        _newThisPass.Clear();
         foreach (var followed in folders.Where(folder => folder.Copied))
         {
             await ReadAsync(index, imap, followed, gmail, stop);
@@ -817,15 +825,21 @@ internal sealed class MailCopy : IAsyncDisposable
         Followed? arriving = null)
     {
         var arrived = 0;
+        var fresh = new List<long>();
         HashSet<string>? own = null;
         using var transaction = index.Begin();
         foreach (var summary in summaries)
         {
             var details = Details(summary);
-            index.Record(_account.Id, folder.FullName, validity, details, out var added, linkOnly);
-            if (added && arriving is not null && IsNewMail(arriving, details, own ??= OwnAddresses())) arrived++;
+            var id = index.Record(_account.Id, folder.FullName, validity, details, out var added, linkOnly);
+            // Added in another folder earlier this look, or added here: either way this is its first look.
+            if (arriving is not null && id != 0 && (added || _newThisPass.Contains(id))
+                && IsNewMail(arriving, details, own ??= OwnAddresses()))
+                arrived++;
+            if (added && id != 0) fresh.Add(id);
         }
         transaction.Commit();
+        foreach (var id in fresh) _newThisPass.Add(id);
         return arrived;
     }
 
@@ -833,8 +847,8 @@ internal sealed class MailCopy : IAsyncDisposable
     /// Whether a message new to the copy is new mail to tell the person about: in the inbox (on Gmail, All Mail with
     /// the inbox label), not read already somewhere else, not from one of their own addresses, and come recently.
     /// Mail filed elsewhere by a rule, Spam, and what they sent themselves aren't. Nor is old mail moved into the
-    /// inbox, which a server other than Gmail gives a new UID: one found again by its Message-ID isn't new to the copy,
-    /// and one from before is caught by its date.
+    /// inbox, which a server other than Gmail gives a new UID: one found again from an earlier look isn't new to the
+    /// copy, and one from before is caught by its date.
     /// </summary>
     private bool IsNewMail(Followed followed, MessageDetails details, HashSet<string> own)
     {
