@@ -30,7 +30,7 @@ public sealed record MailAccount(
 /// with host.key and bound to the person and the account it was stored for: moved to another row, it no longer opens.
 /// Nothing here answers for anybody but the person asking; another person's account is simply not found.
 /// </summary>
-public sealed class MailAccountStore(ControlDatabase database, SecretProtector protector)
+public sealed partial class MailAccountStore(ControlDatabase database, SecretProtector protector)
 {
     private const string Columns =
         "id, user_id, address, provider, username, imap_host, imap_port, imap_security, smtp_host, smtp_port, smtp_security, added_at";

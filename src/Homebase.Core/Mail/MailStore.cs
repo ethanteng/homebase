@@ -283,6 +283,12 @@ internal sealed partial class MailIndex : IDisposable
         CREATE INDEX IF NOT EXISTS ix_actions_message ON actions(message);
         -- Whether each account's provider files a copy of what's sent in Sent itself, once a send has found out.
         CREATE TABLE IF NOT EXISTS sending (account TEXT PRIMARY KEY, keeps_sent INTEGER NOT NULL);
+        -- Messages Uncloud sends an account to check an address it may send as, which the copy never keeps, by their
+        -- Message-ID: named before each is sent, so the copy can't take one in before it's deleted at the provider.
+        CREATE TABLE IF NOT EXISTS discarded (
+            account TEXT NOT NULL, message_id TEXT NOT NULL, at TEXT NOT NULL,
+            PRIMARY KEY (account, message_id)
+        );
         -- What has been downloaded from each Gmail account today, and when copying may carry on.
         CREATE TABLE IF NOT EXISTS allowance (
             account TEXT PRIMARY KEY, day TEXT NOT NULL, bytes INTEGER NOT NULL, paused_until TEXT
@@ -497,6 +503,10 @@ internal sealed partial class MailIndex : IDisposable
     /// </summary>
     public long Record(string account, string folder, uint uidValidity, MessageDetails details, bool linkOnly = false)
     {
+        // A message Uncloud sent itself to check an address, deleted at the provider once it's been read there.
+        if (details.MessageId is { Length: > 0 } sent
+            && Scalar("SELECT 1 FROM discarded WHERE account = $account AND message_id = $mid", ("$account", account), ("$mid", sent)) is not null)
+            return 0;
         long? existing = null;
         if (details.GmailId is { } gmailId)
             existing = Scalar("SELECT id FROM messages WHERE account = $account AND gmail_id = $gmail LIMIT 1",
@@ -924,6 +934,22 @@ internal sealed partial class MailIndex : IDisposable
             ON CONFLICT(account) DO UPDATE SET paused_until = excluded.paused_until
             """, ("$account", account), ("$day", day), ("$until", until?.ToString("O")));
 
+    /// <summary>
+    /// Says the copy is never to keep the message with this Message-ID, and takes it out if it has: one Uncloud sent
+    /// the account itself, to check an address it may send as. Named for as long as a message is kept in Trash, which
+    /// is longer than one left at the provider could go unnoticed; then forgotten. Its file, if it has one, is deleted
+    /// by <paramref name="delete"/> first, as messages that expire are.
+    /// </summary>
+    public void Discard(string account, string messageId, DateTimeOffset now, TimeSpan keep, Action<string>? delete = null)
+    {
+        using var transaction = Begin();
+        Execute("DELETE FROM discarded WHERE at < $before", ("$before", (now - keep).ToString("O")));
+        Execute("INSERT OR REPLACE INTO discarded(account, message_id, at) VALUES ($account, $mid, $now)",
+            ("$account", account), ("$mid", messageId), ("$now", now.ToString("O")));
+        Remove(delete, "account = $account AND message_id = $mid", ("$account", account), ("$mid", messageId));
+        transaction.Commit();
+    }
+
     /// <summary>Everything the index says about one account.</summary>
     public void Forget(string account)
     {
@@ -936,6 +962,7 @@ internal sealed partial class MailIndex : IDisposable
         Execute("DELETE FROM accounts WHERE account = $account", ("$account", account));
         Execute("DELETE FROM actions WHERE account = $account", ("$account", account));
         Execute("DELETE FROM sending WHERE account = $account", ("$account", account));
+        Execute("DELETE FROM discarded WHERE account = $account", ("$account", account));
         transaction.Commit();
     }
 

@@ -146,7 +146,16 @@ public sealed class ControlDatabase(string directory)
                     secret BLOB NOT NULL, added_at TEXT NOT NULL,
                     UNIQUE (user_id, address)
                 );
-                PRAGMA user_version = 8;
+                -- Other addresses each mail account may send as (docs/mail.md, Sending as an alias), and what the
+                -- last check found: works, refused, rewritten (sent from the account's own address instead), or
+                -- unchecked; checking while a check runs.
+                CREATE TABLE IF NOT EXISTS mail_aliases (
+                    account_id TEXT NOT NULL REFERENCES mail_accounts(id) ON DELETE CASCADE,
+                    address TEXT NOT NULL COLLATE NOCASE, name TEXT,
+                    state TEXT NOT NULL, detail TEXT, checked_at TEXT, added_at TEXT NOT NULL,
+                    PRIMARY KEY (account_id, address)
+                );
+                PRAGMA user_version = 9;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

@@ -49,6 +49,7 @@ function account(id: string, address: string, fields: Partial<MailAccount> = {})
       pausedUntil: null,
       checkedAt: null,
     },
+    aliases: [],
     ...fields,
   };
 }
@@ -705,6 +706,117 @@ describe("Mail", () => {
     });
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
     expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its copy is kept here.");
+  });
+
+  it("adds an address to send as, and shows it checked, checked again and removed", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      const method = init?.method ?? "GET";
+      if (!path.startsWith("/mail/accounts/a1/aliases")) return base(input, init);
+      sent.push({ method, path, body: readBody(init?.body) });
+      if (method === "POST" && path.endsWith("/aliases")) {
+        const added = { address: "desk@ada.example", name: "Ada's desk", state: "checking" as const, detail: null, checkedAt: null };
+        accounts = [{ ...accounts[0], aliases: [added] }];
+        return Promise.resolve(json(added));
+      }
+      if (method === "POST") {
+        accounts = [{ ...accounts[0], aliases: [{ ...accounts[0].aliases[0], state: "checking" }] }];
+        return Promise.resolve(json(accounts[0].aliases[0]));
+      }
+      accounts = [{ ...accounts[0], aliases: [] }];
+      return Promise.resolve(json({ removed: true }));
+    });
+    const every = vi.spyOn(window, "setInterval");
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: /Accounts/ }).click();
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: "Send as another address…" }).click();
+    });
+    fireEvent.change(screen.getByLabelText("Address to send as"), { target: { value: " desk@ada.example " } });
+    fireEvent.change(screen.getByLabelText("Name to send it under"), { target: { value: "Ada's desk" } });
+    await act(async () => {
+      screen.getByRole("button", { name: "Add" }).click();
+    });
+    expect(sent).toContainEqual({
+      method: "POST",
+      path: "/mail/accounts/a1/aliases",
+      body: { address: "desk@ada.example", name: "Ada's desk" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Uncloud is checking it can send as desk@ada.example. It sends ada@gmail.com a message from it, then deletes it.",
+    );
+    const aliases = await screen.findByRole("list", { name: "Addresses ada@gmail.com also sends as" });
+    expect(within(aliases).getByText("Ada's desk <desk@ada.example>")).toBeInTheDocument();
+    expect(within(aliases).getByText("Checking…")).toBeInTheDocument();
+    expect(within(aliases).getByRole("button", { name: "Check desk@ada.example again" })).toBeDisabled();
+
+    // Asked again every few seconds while it's being checked, which is how what it found arrives.
+    const poll = every.mock.calls.find(([, delay]) => delay === 3000);
+    expect(poll).toBeDefined();
+    accounts = [{ ...accounts[0], aliases: [{ ...accounts[0].aliases[0], state: "works", checkedAt: "2026-12-04T10:00:00Z" }] }];
+    await act(async () => {
+      (poll![0] as () => void)();
+    });
+    expect(await within(aliases).findByText("Sends as this")).toBeInTheDocument();
+
+    await act(async () => {
+      within(aliases).getByRole("button", { name: "Check desk@ada.example again" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/accounts/a1/aliases/desk%40ada.example/check", body: undefined });
+    expect(await within(aliases).findByText("Checking…")).toBeInTheDocument();
+
+    await act(async () => {
+      within(aliases).getByRole("button", { name: "Stop sending as desk@ada.example" }).click();
+    });
+    expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1/aliases/desk%40ada.example", body: undefined });
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com no longer sends as desk@ada.example here.");
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Addresses ada@gmail.com also sends as" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("says what a check found when an address doesn't work, and why one can't be added", async () => {
+    accounts = [
+      account("a1", "ada@gmail.com", {
+        aliases: [
+          {
+            address: "desk@ada.example",
+            name: null,
+            state: "rewritten",
+            detail: "Gmail sent it from ada@gmail.com instead. Add desk@ada.example in Gmail’s settings, under Accounts, “Send mail as”, then check again.",
+            checkedAt: "2026-12-04T10:00:00Z",
+          },
+        ],
+      }),
+    ];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/accounts/a1/aliases")
+        return Promise.resolve(json({ detail: "ada@gmail.com is this account’s own address, which it sends as already." }, 400));
+      return base(input, init);
+    });
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: /Accounts/ }).click();
+    });
+    const aliases = screen.getByRole("list", { name: "Addresses ada@gmail.com also sends as" });
+    expect(within(aliases).getByText("Gmail sends as ada@gmail.com instead")).toHaveClass("mail-copy-problem");
+    expect(within(aliases).getByText(/under Accounts, “Send mail as”/)).toBeInTheDocument();
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Send as another address…" }).click();
+    });
+    fireEvent.change(screen.getByLabelText("Address to send as"), { target: { value: "ada@gmail.com" } });
+    await act(async () => {
+      screen.getByRole("button", { name: "Add" }).click();
+    });
+    expect(await screen.findByText("ada@gmail.com is this account’s own address, which it sends as already.")).toBeInTheDocument();
+    // The form stays, with what was typed, to put right.
+    expect(screen.getByLabelText("Address to send as")).toHaveValue("ada@gmail.com");
   });
 
   it("deletes an account's copy only when told to", async () => {

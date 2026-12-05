@@ -536,7 +536,7 @@ internal sealed class MailCopy : IAsyncDisposable
     /// so one whose Message-ID merely contains this one (ba@… for a@…) is passed over: it isn't to be moved, nor
     /// deleted forever, in this one's place.
     /// </summary>
-    private static async Task<IList<UniqueId>> WithMessageIdAsync(IMailFolder folder, string messageId, CancellationToken stop)
+    internal static async Task<IList<UniqueId>> WithMessageIdAsync(IMailFolder folder, string messageId, CancellationToken stop)
     {
         var found = await folder.SearchAsync(SearchQuery.HeaderContains("Message-ID", messageId), stop);
         if (found.Count == 0) return found;

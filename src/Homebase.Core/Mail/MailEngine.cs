@@ -32,6 +32,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private readonly CancellationTokenSource _stop = new();
     private readonly MailPictures _pictures = new(options);
     private Task _rebuilding = Task.CompletedTask;
+    /// <summary>The checks of addresses to send as running now, by account and address.</summary>
+    private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     /// <summary>
@@ -368,6 +370,12 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
     }
 
+    /// <summary>
+    /// Sends a message through the account's own server. Whatever its From says, the envelope's sender is the account's
+    /// own address, which the provider's servers are the ones to send for: bounces come back to the account, and a
+    /// message from an alias at another domain isn't sent in that domain's name. Refusing who it's from is
+    /// <c>mail_refused</c>; refusing who it's to, <c>mail_recipient</c>.
+    /// </summary>
     private async Task SendAsync(MailAccount account, string password, MimeKit.MimeMessage message, CancellationToken cancellationToken)
     {
         var provider = MailProviders.Find(account.ProviderId) ?? MailProviders.Find(MailProviders.Custom)!;
@@ -376,12 +384,15 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             await MailSignIn.ConnectAsync(smtp, account.Smtp, options, cancellationToken);
             await smtp.AuthenticateAsync(account.Username, password, cancellationToken);
-            await smtp.SendAsync(new MailKit.SendRequest(message), cancellationToken);
+            var recipients = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes)
+                .DistinctBy(mailbox => mailbox.Address, StringComparer.OrdinalIgnoreCase).ToList();
+            await smtp.SendAsync(new MailKit.SendRequest(message, new MimeKit.MailboxAddress(null, account.Address), recipients),
+                cancellationToken);
             await MailSignIn.Quietly(() => smtp.DisconnectAsync(quit: true, CancellationToken.None));
         }
         catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode == MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted)
         {
-            throw new LibraryException($"{account.Smtp.Host} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_refused");
+            throw new LibraryException($"{account.Smtp.Host} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_recipient");
         }
         catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode is MailKit.Net.Smtp.SmtpErrorCode.MessageNotAccepted
                                                                       or MailKit.Net.Smtp.SmtpErrorCode.SenderNotAccepted)
@@ -393,6 +404,72 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             throw MailSignIn.Explain(error, provider, account.Smtp, "sending", []);
         }
     }
+
+    /// <summary>
+    /// An account's aliases as they stand. One said to be checking with no check running here was being checked when
+    /// the host stopped, and is unchecked.
+    /// </summary>
+    public IReadOnlyList<MailAlias> Aliases(MailAccount account) => [.. accounts.Aliases(account.Id).Select(Current)];
+
+    /// <summary>Every alias of this person's accounts, by account, as <see cref="Aliases(MailAccount)"/> gives them.</summary>
+    public ILookup<string, MailAlias> AliasesFor(string userId) =>
+        accounts.AliasesFor(userId).SelectMany(group => group).Select(Current).ToLookup(alias => alias.Account, StringComparer.Ordinal);
+
+    private MailAlias Current(MailAlias alias)
+    {
+        if (alias.State != MailAliasStates.Checking) return alias;
+        lock (_lock) return _checks.ContainsKey(CheckKey(alias.Account, alias.Address)) ? alias : alias with { State = MailAliasStates.Unchecked };
+    }
+
+    /// <summary>
+    /// Checks in the background whether the account can send as one of its aliases, by sending itself a message from it
+    /// (<see cref="MailAliasCheck"/>). Nothing more, while that alias is being checked already. The message is signed
+    /// with <paramref name="name"/>, or the alias's own name.
+    /// </summary>
+    public void CheckAlias(MailAccount account, string address, string? name)
+    {
+        var key = CheckKey(account.Id, address);
+        lock (_lock)
+        {
+            if (_disposed || _checks.ContainsKey(key)) return;
+            if (accounts.Alias(account.Id, address) is not { } alias) throw new LibraryException("That account doesn’t send as that address.", "not_found");
+            accounts.SetAlias(account.Id, alias.Address, MailAliasStates.Checking, null, options.Clock.GetUtcNow());
+            _checks[key] = Task.Run(() => CheckAliasAsync(account, alias, alias.Name ?? name, key));
+        }
+    }
+
+    private async Task CheckAliasAsync(MailAccount account, MailAlias alias, string? name, string key)
+    {
+        var (state, detail) = (MailAliasStates.Unchecked, (string?)null);
+        try
+        {
+            var password = accounts.Password(account) ?? throw new LibraryException(
+                "Uncloud can no longer read the password it kept for this account. Disconnect it and connect it again.", "host_key");
+            var check = new MailAliasCheck(account, password, alias, name, StoreFor(account.UserId), options,
+                (message, stop) => SendAsync(account, password, message, stop));
+            (state, detail) = await check.RunAsync(_stop.Token);
+            if (!check.Deleted)
+                loggers.CreateLogger<MailEngine>().LogWarning("Checked an alias of mail account {Account} but couldn't delete the message it sent", account.Id);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't check an alias of mail account {Account}", account.Id);
+            var provider = MailProviders.Find(account.ProviderId) ?? MailProviders.Find(MailProviders.Custom)!;
+            detail = error is LibraryException said ? said.Message : MailSignIn.Explain(error, provider, account.Imap, "reading", []).Message;
+        }
+        finally
+        {
+            try { accounts.SetAlias(account.Id, alias.Address, state, detail, options.Clock.GetUtcNow()); }
+            catch (Microsoft.Data.Sqlite.SqliteException error)
+            {
+                loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't keep what checking an alias of mail account {Account} found", account.Id);
+            }
+            lock (_lock) _checks.Remove(key);
+        }
+    }
+
+    private static string CheckKey(string accountId, string address) => $"{accountId}/{address.Trim()}";
 
     private async Task PokeLaterAsync(string accountId, TimeSpan after)
     {
@@ -423,6 +500,9 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         await _stop.CancelAsync();
         foreach (var copy in stopping) await copy.DisposeAsync();
         await _rebuilding;
+        Task[] checks;
+        lock (_lock) checks = [.. _checks.Values];
+        await Task.WhenAll(checks);
         _stop.Dispose();
         _pictures.Dispose();
     }

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { LoaderCircle, X } from "lucide-react";
 import { api } from "./api";
-import { copyState } from "./mailApi";
-import type { MailAccount, MailProvider } from "./mailApi";
+import { aliasState, copyState } from "./mailApi";
+import type { MailAccount, MailAlias, MailProvider } from "./mailApi";
 
 /**
  * Connecting a mail account (docs/mail.md, Connecting accounts): the address and its password, and
@@ -221,8 +221,156 @@ export function ConnectForm({
 }
 
 /**
- * The person's mail accounts, in a sheet beside the page: how far each copy has got, connecting
- * another, and disconnecting one, with or without its copy.
+ * The other addresses an account sends as (docs/mail.md, Sending as an alias): each with what
+ * checking it found, checked again or removed; and a form to add one, which Uncloud checks at once
+ * by sending the account a message from it, deleted once it's seen who it arrived from.
+ */
+function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (notice: string) => void }) {
+  const [adding, setAdding] = useState(false);
+  const [address, setAddress] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const id = (field: string) => `alias-${account.id}-${field}`;
+  const path = (alias: MailAlias) => `/mail/accounts/${account.id}/aliases/${encodeURIComponent(alias.address)}`;
+
+  async function run(key: string, work: () => Promise<string>) {
+    setBusy(key);
+    setError("");
+    try {
+      onChanged(await work());
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "That didn’t work. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function add(event: FormEvent) {
+    event.preventDefault();
+    void run("add", async () => {
+      const added = await api<MailAlias>(`/mail/accounts/${account.id}/aliases`, {
+        method: "POST",
+        body: JSON.stringify({ address: address.trim(), name: name.trim() || undefined }),
+      });
+      setAdding(false);
+      setAddress("");
+      setName("");
+      return `Uncloud is checking it can send as ${added.address}. It sends ${account.address} a message from it, then deletes it.`;
+    });
+  }
+
+  return (
+    <div className="mail-aliases">
+      {account.aliases.length > 0 && (
+        <ul aria-label={`Addresses ${account.address} also sends as`}>
+          {account.aliases.map((alias) => (
+            <li key={alias.address}>
+              <div className="mail-alias-text">
+                <span>{alias.name ? `${alias.name} <${alias.address}>` : alias.address}</span>
+                <span className={alias.state === "refused" || alias.state === "rewritten" ? "mail-copy-problem" : "muted"}>
+                  {alias.state === "checking" && <LoaderCircle className="spin" size={14} aria-hidden="true" />}
+                  {aliasState(alias, account)}
+                </span>
+                {alias.detail && <span className="muted">{alias.detail}</span>}
+              </div>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="row-action"
+                  disabled={busy !== null || alias.state === "checking"}
+                  aria-label={`Check ${alias.address} again`}
+                  onClick={() =>
+                    void run(alias.address, async () => {
+                      await api(`${path(alias)}/check`, { method: "POST" });
+                      return `Checking ${alias.address} again.`;
+                    })
+                  }
+                >
+                  Check again
+                </button>
+                <button
+                  type="button"
+                  className="row-action danger"
+                  disabled={busy !== null}
+                  aria-label={`Stop sending as ${alias.address}`}
+                  onClick={() =>
+                    void run(alias.address, async () => {
+                      await api(path(alias), { method: "DELETE" });
+                      return `${account.address} no longer sends as ${alias.address} here.`;
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding ? (
+        <form className="mail-alias-form" onSubmit={add} aria-label={`Another address for ${account.address} to send as`}>
+          <div className="field">
+            <label htmlFor={id("address")}>Address to send as</label>
+            <input
+              id={id("address")}
+              className="path-input"
+              type="email"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              autoCapitalize="none"
+              spellCheck={false}
+              autoComplete="off"
+              required
+              aria-describedby={id("address-help")}
+            />
+            <p id={id("address-help")} className="field-help">
+              One {account.providerName} lets this account send as. Uncloud checks it by sending {account.address} a
+              message from it, then deletes that message.
+            </p>
+          </div>
+          <div className="field">
+            <label htmlFor={id("name")}>Name to send it under</label>
+            <input
+              id={id("name")}
+              className="path-input"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={100}
+              autoComplete="off"
+              aria-describedby={id("name-help")}
+            />
+            <p id={id("name-help")} className="field-help">
+              Leave it empty to use your own.
+            </p>
+          </div>
+          <div className="mail-connect-actions">
+            <button type="button" className="button" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+            <button className="button primary" disabled={busy !== null}>
+              {busy === "add" && <LoaderCircle className="spin" size={16} />}
+              Add
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="row-action mail-alias-add" onClick={() => setAdding(true)}>
+          Send as another address…
+        </button>
+      )}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The person's mail accounts, in a sheet beside the page: how far each copy has got, the other
+ * addresses each sends as, connecting another, and disconnecting one, with or without its copy.
  */
 export function MailAccountsSheet({
   open,
@@ -230,12 +378,15 @@ export function MailAccountsSheet({
   marks,
   onClose,
   onChanged,
+  onAliasesChanged,
 }: {
   open: boolean;
   accounts: MailAccount[];
   marks: Map<string, number>;
   onClose: () => void;
   onChanged: (notice: string) => void;
+  /** An alias added, checked again or removed: only the accounts need reading again. */
+  onAliasesChanged: (notice: string) => void;
 }) {
   const sheet = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -287,13 +438,14 @@ export function MailAccountsSheet({
             {accounts.map((account) => (
               <li key={account.id}>
                 <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
-                <span className="mail-account-text">
+                <div className="mail-account-text">
                   <strong>{account.address}</strong>
                   <span className="muted">{account.providerName}</span>
                   <span className={account.copy.state === "failed" ? "mail-copy-problem" : "muted"}>
                     {copyState(account.copy)}
                   </span>
-                </span>
+                  <Aliases account={account} onChanged={onAliasesChanged} />
+                </div>
                 <button
                   type="button"
                   className="row-action danger"

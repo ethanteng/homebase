@@ -77,6 +77,12 @@ public sealed class MailOptions
     /// </summary>
     public TimeSpan SentSettle { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a check of an address to send as waits for the message it sent the account to arrive.</summary>
+    public TimeSpan AliasCheckWait { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>How often that check looks whether it has arrived.</summary>
+    public TimeSpan AliasCheckEvery { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>The most one message may be, attachments and all, as most mail services take.</summary>
     public long LargestSend { get; init; } = 25L * 1024 * 1024;
 

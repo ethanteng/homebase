@@ -552,8 +552,29 @@ nobody would have said.
 3. **Replies go from the address a message was sent to by themselves**, when that's one of the
    account's aliases that works, with From showing it before it goes, where it can be changed.
 
-**Built in:** nothing yet. In the order it will be built: the aliases kept and checked, with
-Accounts showing them; then From and replies; then addresses offered.
+**Built:** the aliases kept and checked, with Accounts showing them. Still to come, in order: From
+and replies; then addresses offered.
+
+How the check goes, as built:
+
+- **The message** is from the alias, under its name (or the person's own), to the account's own
+  address, with `Auto-Submitted: auto-generated` so nobody's away message answers it. It goes the
+  way every message does now: through the account's own server, with the account's own address as
+  the envelope's sender, whatever the From says.
+- **The copy never keeps it.** Its Message-ID is named to the index before it's sent (a `discarded`
+  table), and a message with that Message-ID isn't recorded, wherever the copy reads it. A name is
+  forgotten after 30 days.
+- **It's looked for** every 5 seconds for up to two minutes, by its Message-ID: in the inbox and
+  Junk, or on Gmail in All Mail and Spam. The From it arrived with is the verdict: the alias is
+  *works* (said, too, if it arrived in Junk); another address is *rewritten*, with Gmail's settings
+  named on Gmail; nothing by the end is *not checked yet*, in words. A refusal at sending is
+  *refused*, in the server's words.
+- **Then it's deleted for good:** on Gmail, moved to Trash and deleted there, as Gmail has it done;
+  elsewhere, deleted (`\Deleted` and `UID EXPUNGE`) where it arrived and in Sent, where some
+  providers keep a copy of what's sent. If that fails, the verdict stands and the host logs it.
+- **One check of an alias runs at a time**, in the background; the app asks for the accounts every
+  few seconds while one runs. A check the host stopped partway shows as *not checked yet*. An account
+  has at most 20 aliases.
 
 ## Search
 
@@ -608,6 +629,7 @@ a copy kept after its account was disconnected is read like any other.
 | `POST /messages/actions` | `{ action, messages, conversations, folder, label }`: read, unread, flag, unflag, archive, delete, restore, forget (delete forever), spam, notspam, move, label, unlabel, for up to 1,000 messages at once. Built. |
 | `POST /uploads?name=` | A file to attach, as the request body. Built. |
 | `POST /send` | `{ account, to, cc, bcc, subject, text, html, inReplyTo, forward, attachments, draft }`: a new message, a reply or a forward; the draft it was written in goes once it's sent. Built. |
+| `POST /accounts/{id}/aliases`, `POST /accounts/{id}/aliases/{address}/check`, `DELETE /accounts/{id}/aliases/{address}` | Another address an account may send as (`{ address, name }`), checked as it's added and again when asked; and taken away. `GET /accounts` gives each account's `aliases`, with how each stands. Built; sending as one comes next. |
 | `GET /drafts`, `GET /drafts/{id}` | Drafts kept on the host, the one saved last first; one draft whole, with what it answers found again if the index has been rebuilt. Built. |
 | `POST /drafts`, `PUT /drafts/{id}`, `DELETE /drafts/{id}` | Keeping a message being written, changing it, and throwing it away. Built. |
 
@@ -713,7 +735,13 @@ only when Mail is opened):
   the sheet as they were, attachments included. **Send** ends the draft: the host deletes it once
   the message is sent. A reply nothing's been written in isn't kept.
 
-Not yet: sending as an alias, and drafts kept in the provider's Drafts too.
+- **Sending as another address** (phase 4): under **Accounts**, each account lists the other
+  addresses it sends as, each with what checking it found (*Sends as this*, *won't send as this*,
+  *sends as your own address instead*, *Couldn't tell yet*, or *Checking…*) and the server's words,
+  with **Check again** and **Remove**. **Send as another address…** adds one, with the name to send
+  it under.
+
+Not yet: choosing one of those addresses to send from, and drafts kept in the provider's Drafts too.
 
 ## The iPhone app
 
@@ -776,7 +804,8 @@ notices.
    **People** is built too, so the apps' Mail is shown only to whoever has it.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions. Built,
-   with drafts kept on the host; sending as an alias is still to come.
+   with drafts kept on the host. Sending as an alias: its aliases are kept and checked; From and
+   replies are next.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).
 6. **The iPhone app:** the same, then notifications through the relay.

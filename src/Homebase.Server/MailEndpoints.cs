@@ -22,8 +22,12 @@ internal static class MailEndpoints
         })));
 
         // The person's accounts, each with how far its copy has got.
+        // With the other addresses each may send as, and what checking them found.
         app.MapGet("/api/mail/accounts", (CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
-            Results.Ok(accounts.For(user.Id).Select(account => Describe(account, engine))));
+        {
+            var aliases = engine.AliasesFor(user.Id);
+            return Results.Ok(accounts.For(user.Id).Select(account => Describe(account, engine, aliases[account.Id])));
+        });
 
         // Signs in to both servers before anything is kept, and says what went wrong in words if it can't. Copying
         // starts at once.
@@ -33,7 +37,34 @@ internal static class MailEndpoints
             var (account, check) = await connector.ConnectAsync(user.Id, request.ToConnection(), cancellationToken);
             // As their accounts start when mail is turned on for them: one turned off meanwhile doesn't start.
             engine.StartFor(user.Id);
-            return Results.Ok(new { account = Describe(account, engine), gmail = check.IsGmail, folders = check.Folders });
+            return Results.Ok(new { account = Describe(account, engine, []), gmail = check.IsGmail, folders = check.Folders });
+        });
+
+        // Another address the account may send as (docs/mail.md, Sending as an alias), with a name to send it under if
+        // it isn't the person's own. Checked at once, in the background, by sending the account a message from it.
+        app.MapPost("/api/mail/accounts/{id}/aliases", (string id, AddMailAlias request, CurrentUser user, MailAccountStore accounts,
+            MailEngine engine, MailOptions options) =>
+        {
+            var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
+            var alias = accounts.AddAlias(account, request.Address, request.Name, options.Clock.GetUtcNow());
+            engine.CheckAlias(account, alias.Address, user.Account.DisplayName);
+            return Results.Ok(Describe(engine.Aliases(account).First(each => each.Address == alias.Address)));
+        });
+
+        // Checks again whether the account can send as one of its aliases. Nothing more while it's being checked already.
+        app.MapPost("/api/mail/accounts/{id}/aliases/{address}/check", (string id, string address, CurrentUser user,
+            MailAccountStore accounts, MailEngine engine) =>
+        {
+            var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
+            engine.CheckAlias(account, address, user.Account.DisplayName);
+            return Results.Ok(Describe(engine.Aliases(account).First(each => each.Address.Equals(address.Trim(), StringComparison.OrdinalIgnoreCase))));
+        });
+
+        app.MapDelete("/api/mail/accounts/{id}/aliases/{address}", (string id, string address, CurrentUser user, MailAccountStore accounts) =>
+        {
+            if (accounts.Find(user.Id, id) is null || !accounts.RemoveAlias(id, address))
+                throw new LibraryException("That account doesn’t send as that address.", "not_found");
+            return Results.Ok(new { removed = true });
         });
 
         // Disconnecting stops the account and forgets its password. Its copy stays unless keep=false says to delete it.
@@ -193,13 +224,23 @@ internal static class MailEndpoints
 
     private static TimeSpan Shortest(TimeSpan one, TimeSpan other) => one < other ? one : other;
 
-    private static object Describe(MailAccount account, MailEngine engine)
+    private static object Describe(MailAlias alias) => new
+    {
+        alias.Address,
+        alias.Name,
+        alias.State,
+        alias.Detail,
+        alias.CheckedAt,
+    };
+
+    private static object Describe(MailAccount account, MailEngine engine, IEnumerable<MailAlias> aliases)
     {
         var progress = engine.Progress(account);
         return new
         {
             account.Id,
             account.Address,
+            aliases = aliases.Select(Describe),
             provider = account.ProviderId,
             providerName = account.ProviderName,
             imap = Describe(account.Imap),
@@ -224,6 +265,9 @@ internal static class MailEndpoints
         ? null
         : new { server.Host, server.Port, security = server.Security == MailSecurity.Tls ? "tls" : "starttls" };
 }
+
+/// <summary>Another address a mail account may send as, and the name to send it under, if not the person's own.</summary>
+public sealed record AddMailAlias(string? Address, string? Name = null);
 
 /// <summary>Something to do to messages, and to every message of the conversations named.</summary>
 /// <param name="Folder">Where to move them, for move.</param>
