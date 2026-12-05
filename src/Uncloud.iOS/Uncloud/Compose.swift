@@ -334,7 +334,16 @@ final class Compose: Identifiable {
     // MARK: Sending
 
     func send(answered: Set<Question> = []) async -> Sending {
-        guard !busy else { return .stayed }
+        // Taken at once, before anything is waited for: a second tap while a save finishes finds it taken, and the
+        // message goes once. Once it's gone, or thrown away, there's nothing more to send.
+        guard !busy, !finished else { return .stayed }
+        busy = true
+        let outcome = await sendOnce(answered: answered)
+        busy = false
+        return outcome
+    }
+
+    private func sendOnce(answered: Set<Question>) async -> Sending {
         failure = nil
         // A save on its way may find the message this answers again: waited for before deciding it's lost.
         _ = await saving?.value
@@ -350,7 +359,6 @@ final class Compose: Identifiable {
         }
         if write.subject.isEmpty && !answered.contains(.noSubject) { return .asking(.noSubject) }
 
-        busy = true
         // Nothing more kept while it goes; what was being kept finishes first, so the draft that goes is the one the
         // host has.
         finished = true
@@ -363,17 +371,14 @@ final class Compose: Identifiable {
             from: write.from, draft: draftID)
         do {
             let sent = try await mail.ask { try await $0.sendMail(message) }
-            busy = false
             mail.notice = sent.recipients.count == 1 ? "Sent to \(sent.recipients[0])." : "Sent to \(sent.recipients.count) people."
             await mail.loadDrafts()
             return .sent
         } catch is CancellationError {
-            busy = false
             return .stayed
         } catch {
             // Not sent: it's still being written, and kept as it was.
             finished = false
-            busy = false
             changed()
             failure = MailModel.words(error)
             return .stayed
