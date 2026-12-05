@@ -278,25 +278,47 @@ describe("adding files from this device", () => {
         onSetUpDropbox={() => {}}
       />
     );
-    // Somebody who went to the host's folders last time, now sitting at the host: they start from
-    // the list of places, not inside one they can no longer see the way back to.
-    window.localStorage.setItem("uncloud.add-files.source", "computer");
-    try {
-      answer = () => sources(true);
-      const here = render(dialog());
-      expect(await screen.findByText("Where are your files?")).toBeInTheDocument();
-      expect(screen.getByText("This device")).toBeInTheDocument();
-      expect(screen.queryByText("Uncloud computer")).not.toBeInTheDocument();
-      here.unmount();
-    } finally {
-      window.localStorage.removeItem("uncloud.add-files.source");
-    }
+    // Sitting at the host, the computer in front of them is "This device" already.
+    answer = () => sources(true);
+    const here = render(dialog());
+    expect(await screen.findByText("Where are your files?")).toBeInTheDocument();
+    expect(screen.getByText("This device")).toBeInTheDocument();
+    expect(screen.queryByText("Uncloud computer")).not.toBeInTheDocument();
+    here.unmount();
 
     // From anywhere else the host is somewhere different, so it is offered as well.
     answer = () => sources(false);
     render(dialog());
     expect(await screen.findByText("Uncloud computer")).toBeInTheDocument();
     expect(screen.getByText("This device")).toBeInTheDocument();
+  });
+
+  it("opens on the list of places every time, not the one used last", async () => {
+    answer = () =>
+      json({ accounts: [], places: [], suggestions: [], canAddFolders: true, canPickFolder: true, atTheComputer: true });
+    const dialog = () => (
+      <AddFiles
+        importing={false}
+        uploading={false}
+        isAdmin
+        folder=""
+        storage={null}
+        arrivedFromDropbox={null}
+        onStarted={() => {}}
+        onUpload={async () => {}}
+        onUploadEvernote={async () => {}}
+        onUploadExport={async () => {}}
+        onSetUpDropbox={() => {}}
+      />
+    );
+    const first = render(dialog());
+    fireEvent.click(await screen.findByText("This device"));
+    expect(await screen.findByText("All places")).toBeInTheDocument();
+    first.unmount();
+
+    render(dialog());
+    expect(await screen.findByText("Where are your files?")).toBeInTheDocument();
+    expect(screen.queryByText("All places")).not.toBeInTheDocument();
   });
 
   it("says why, in the dialog, when Uncloud won't take them", async () => {

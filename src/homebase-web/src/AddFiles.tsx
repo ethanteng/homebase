@@ -51,8 +51,6 @@ const EXPORTS: Record<string, { detail: string }> = {
   [NOTION]: { detail: "Pages you export from Notion" },
 };
 
-const LAST_SOURCE = "uncloud.add-files.source";
-
 /** Somewhere the dialog can be looking. */
 type Where =
   | { at: "start" }
@@ -170,22 +168,6 @@ function hostOffered(sources: ImportSources): boolean {
   return sources.canAddFolders && !sources.atTheComputer;
 }
 
-function readLastSource(): string | null {
-  try {
-    return window.localStorage.getItem(LAST_SOURCE);
-  } catch {
-    return null;
-  }
-}
-
-function rememberSource(id: string) {
-  try {
-    window.localStorage.setItem(LAST_SOURCE, id);
-  } catch {
-    // Starting from the beginning next time is fine.
-  }
-}
-
 /**
  * The one way files get into somebody's space. Every source — the computer Uncloud runs on, an
  * online account, a folder somebody shared — is browsed the same way and added the same way; the
@@ -257,17 +239,10 @@ export default function AddFiles({
       );
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
+    // Otherwise it always opens on the list of places, never the one used last time: Add files is
+    // a question of where the files are, and the answer differs from one time to the next.
     void load().then((latest) => {
-      if (!latest) return;
-      if (outcome) return setWhere({ at: "account", id: "dropbox" });
-      // Picking up where they left off saves a click for the common case of one favourite place.
-      const last = readLastSource();
-      if (last === "computer" && hostOffered(latest)) setWhere({ at: "computer" });
-      else if (last === "device") setWhere({ at: "device" });
-      else if (last === EVERNOTE && latest.evernote) setWhere({ at: "evernote" });
-      else if (last && latest.exports?.some((candidate) => candidate.id === last)) setWhere({ at: "export", id: last });
-      else if (last && latest.accounts.some((account) => account.id === last))
-        setWhere({ at: "account", id: last });
+      if (latest && outcome) setWhere({ at: "account", id: "dropbox" });
     });
   }, [load]);
 
@@ -336,11 +311,6 @@ export default function AddFiles({
     setError("");
     setNotice("");
     setTyping(false);
-    if (next.at === "computer") rememberSource("computer");
-    if (next.at === "device") rememberSource("device");
-    if (next.at === "evernote") rememberSource(EVERNOTE);
-    if (next.at === "export") rememberSource(next.id);
-    if (next.at === "account") rememberSource(next.id);
   }
 
   async function run(label: string, action: () => Promise<void>) {
