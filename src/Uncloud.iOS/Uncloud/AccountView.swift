@@ -28,7 +28,7 @@ struct AccountView: View {
                         } else {
                             Toggle("New Mail Notifications", isOn: Binding(
                                 get: { notifications.wanted },
-                                set: { on in Task { await notifications.want(on) } }))
+                                set: { notifications.want($0) }))
                         }
                     } footer: {
                         Text(notifications.permission == .denied

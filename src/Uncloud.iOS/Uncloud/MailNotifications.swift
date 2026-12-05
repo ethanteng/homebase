@@ -26,6 +26,8 @@ final class MailNotifications {
     @ObservationIgnored private var token: String?
     /// What was last registered, and with which sign-in, so it's said once and not each time the app comes to the front.
     @ObservationIgnored private var registered: String?
+    /// Registrations and removals, one at a time, in the order they were asked for.
+    @ObservationIgnored private var hostSync: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
 
     private static let wantedKey = "mail.notifications"
@@ -56,16 +58,16 @@ final class MailNotifications {
     }
 
     /// Signed in, with mail on for the person. Asked each time the app comes to the front: what iOS allows is read
-    /// again, and Apple asked for the push address, which it can change, if they're wanted and allowed.
+    /// again, and Apple asked for the push address, which it can change, if they're wanted and allowed. A registration
+    /// the host didn't hear, or a removal it didn't, is said again.
     func begin(_ client: UncloudClient) async {
         if self.client?.address != client.address || self.client?.token != client.token { registered = nil }
         self.client = client
         permission = await Self.currentPermission()
         if wanted {
             if allowed { UIApplication.shared.registerForRemoteNotifications() }
-        } else if forgetting {
-            await forget()
         }
+        if (wanted && allowed) || (!wanted && forgetting) { enqueueHostSync() }
     }
 
     /// Reads again what iOS lets the app do, which the person can change in Settings at any time.
@@ -89,50 +91,79 @@ final class MailNotifications {
         if granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
-    /// Turned on or off under Account. Off, the host is told to stop at once.
-    func want(_ on: Bool) async {
+    /// Turned on or off under Account. The switch moves at once. Off, the host is told to stop, now or the next time
+    /// the app comes to the front if it can't be reached.
+    func want(_ on: Bool) {
         wanted = on
         defaults.set(on, forKey: Self.wantedKey)
         if on {
             // Registering again takes the place of whatever the host still has.
             forgetting = false
-            await askFirstTime()
-            if allowed { UIApplication.shared.registerForRemoteNotifications() }
         } else {
             registered = nil
-            await forget()
+            // Until the host has heard, including if the app is closed before it can be told.
+            forgetting = true
         }
+        Task { await finishWanting() }
     }
 
-    /// Tells the host to stop telling this phone of new mail. If it can't be told now, it's told next time.
-    private func forget() async {
-        guard let client else {
-            forgetting = true
-            return
+    /// Asks iOS the first time they're turned on, then tells the host what the switch says.
+    private func finishWanting() async {
+        if wanted {
+            await askFirstTime()
+            if wanted, allowed { UIApplication.shared.registerForRemoteNotifications() }
         }
-        do {
-            try await client.forgetMailDevice()
-            forgetting = false
-        } catch {
-            forgetting = true
-        }
+        enqueueHostSync()
     }
 
     /// The push address Apple gave the app on this phone, given again each time it's asked for.
     func received(_ deviceToken: Data) {
         token = UncloudClient.pushAddress(deviceToken)
-        Task { await register() }
+        enqueueHostSync()
     }
 
-    private func register() async {
-        guard wanted, allowed, let client, let token else { return }
-        let key = "\(client.address) \(client.token ?? "") \(token)"
-        guard registered != key else { return }
-        do {
-            try await client.registerMailDevice(token: token, sandbox: Self.sandbox)
-            registered = key
-        } catch {
-            // Said again the next time the app comes to the front.
+    /// Tells the host what the switch says, after any tell already on its way. One already on its way can't leave
+    /// the host telling this phone after they're turned off, or silent after they're turned back on: the next tell
+    /// runs only once that one has finished, and does what the switch says then.
+    private func enqueueHostSync() {
+        let previous = hostSync
+        hostSync = Task {
+            await previous?.value
+            await applyHost()
+        }
+    }
+
+    private func applyHost() async {
+        if wanted {
+            guard allowed, let client, let token else { return }
+            let key = "\(client.address) \(client.token ?? "") \(token)"
+            guard registered != key else { return }
+            do {
+                try await client.registerMailDevice(token: token, sandbox: Self.sandbox)
+                // Turned off, signed out, or given a new address while this was being said, so it isn't remembered
+                // as told. The tell already queued for that change is what the switch says now.
+                guard wanted, self.client?.address == client.address, self.client?.token == client.token,
+                      self.token == token else { return }
+                registered = key
+                forgetting = false
+            } catch {
+                // Said again the next time the app comes to the front.
+            }
+        } else {
+            registered = nil
+            guard let client else {
+                forgetting = true
+                return
+            }
+            do {
+                try await client.forgetMailDevice()
+                // Turned back on while the host was being told to stop: the next one registers again.
+                guard !wanted else { return }
+                forgetting = false
+            } catch {
+                guard !wanted else { return }
+                forgetting = true
+            }
         }
     }
 
