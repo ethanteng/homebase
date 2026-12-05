@@ -34,6 +34,12 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private Task _rebuilding = Task.CompletedTask;
     /// <summary>The checks of addresses to send as running now, by account and address.</summary>
     private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How many checks of addresses to send as are running now: for tests, which wait for them to be done.</summary>
+    internal int ChecksRunning
+    {
+        get { lock (_lock) return _checks.Count; }
+    }
     private bool _disposed;
 
     /// <summary>
