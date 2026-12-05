@@ -306,8 +306,14 @@ struct MessageView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Show", action: showPictures)
-                        .font(.footnote)
+                    Button("Show") {
+                        // A different page from the one kept. Offline it was never fetched, and loading it
+                        // would replace the page that can still be read.
+                        guard !mail.unreachable else { return }
+                        showPictures()
+                    }
+                    .disabled(mail.unreachable)
+                    .font(.footnote)
                 }
                 .padding(10)
                 .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
