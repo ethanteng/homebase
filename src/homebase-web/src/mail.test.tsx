@@ -2714,4 +2714,132 @@ describe("Mail in the sidebar", () => {
     });
     expect(await screen.findByRole("button", { name: "Mail" })).toBeInTheDocument();
   });
+
+  it("counts what's unread in the inboxes, and keeps counting as the copy changes", async () => {
+    const user = {
+      id: "u1",
+      username: "ada",
+      displayName: "Ada",
+      isAdmin: false,
+      createdAt: "2026-01-01T00:00:00Z",
+      disabledAt: null,
+    };
+    let unread = 0;
+    let answer: ((body: unknown) => void) | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/session"))
+        return Promise.resolve(json({ setupNeeded: false, hostConfigured: true, user, mail: true }));
+      if (path.startsWith("/library"))
+        return Promise.resolve(json({ rootPath: "/Uncloud", name: "Uncloud", hostRoot: null, canPickFolder: false }));
+      if (path.startsWith("/imports/job")) return Promise.resolve(json({ job: null }));
+      if (path === "/uploads") return Promise.resolve(json([]));
+      if (path.startsWith("/files")) return Promise.resolve(json({ path: "", entries: [], parent: null }));
+      if (path === "/mail/mailboxes") {
+        const counted = structuredClone(BOXES);
+        counted.together[0].unread = unread;
+        return Promise.resolve(json(counted));
+      }
+      if (path.startsWith("/mail/changes"))
+        return new Promise<Response>((resolve) => {
+          answer = (body) => resolve(json(body));
+        });
+      return Promise.resolve(json({ detail: "Not here." }, 404));
+    });
+    render(<App />);
+    await waitForElementToBeRemoved(() => screen.queryByText(/Opening Uncloud/i), { timeout: 4000 });
+
+    // Read, and nothing unread: no badge.
+    await waitFor(() => expect(answer).not.toBeNull());
+    const mail = screen.getByRole("button", { name: "Mail" });
+    expect(mail.querySelector(".nav-count")).toBeNull();
+
+    // Mail arrives: counted again, kept short on the badge and said in full.
+    unread = 120;
+    await act(async () => {
+      answer!({ cursor: 9, conversations: [3], many: false, reset: false });
+    });
+    expect(await screen.findByRole("button", { name: "Mail, 120 unread" })).toBeInTheDocument();
+    expect(mail.querySelector(".nav-count")).toHaveTextContent("99+");
+  });
+
+  it("asks again for a count it couldn't read, instead of leaving it behind", async () => {
+    const user = {
+      id: "u1",
+      username: "ada",
+      displayName: "Ada",
+      isAdmin: false,
+      createdAt: "2026-01-01T00:00:00Z",
+      disabledAt: null,
+    };
+    let mailboxReads = 0;
+    const changes: string[] = [];
+    const pending: ((body: unknown) => void)[] = [];
+    const realTimeout = window.setTimeout.bind(window);
+    // The retry waits half a minute. This test doesn't: that wait is skipped, and every shorter one is left alone.
+    vi.spyOn(window, "setTimeout").mockImplementation(((handler: TimerHandler, timeout?: number) => {
+      const ms = typeof timeout === "number" ? timeout : 0;
+      return realTimeout(handler, ms >= 30000 ? 0 : ms);
+    }) as typeof window.setTimeout);
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/session"))
+        return Promise.resolve(json({ setupNeeded: false, hostConfigured: true, user, mail: true }));
+      if (path.startsWith("/library"))
+        return Promise.resolve(json({ rootPath: "/Uncloud", name: "Uncloud", hostRoot: null, canPickFolder: false }));
+      if (path.startsWith("/imports/job")) return Promise.resolve(json({ job: null }));
+      if (path === "/uploads") return Promise.resolve(json([]));
+      if (path.startsWith("/files")) return Promise.resolve(json({ path: "", entries: [], parent: null }));
+      if (path === "/mail/mailboxes") {
+        mailboxReads += 1;
+        if (mailboxReads === 2) return Promise.resolve(json({ detail: "Busy." }, 500));
+        const counted = structuredClone(BOXES);
+        counted.cursor = mailboxReads === 1 ? 5 : 12;
+        counted.together[0].unread = mailboxReads === 1 ? 1 : 4;
+        return Promise.resolve(json(counted));
+      }
+      if (path.startsWith("/mail/changes")) {
+        changes.push(path);
+        return new Promise<Response>((resolve) => {
+          pending.push((body) => resolve(json(body)));
+        });
+      }
+      return Promise.resolve(json({ detail: "Not here." }, 404));
+    });
+    render(<App />);
+    await waitForElementToBeRemoved(() => screen.queryByText(/Opening Uncloud/i), { timeout: 4000 });
+    await waitFor(() => expect(changes).toEqual(["/mail/changes?since=5&wait=25"]));
+    expect(screen.getByRole("button", { name: "Mail, 1 unread" })).toBeInTheDocument();
+
+    // The copy changed, but counting it failed. The next wait is still from before that change.
+    await act(async () => {
+      pending[0]!({ cursor: 9, conversations: [3], many: false, reset: false });
+    });
+    await waitFor(() => expect(changes).toHaveLength(2));
+    expect(changes[1]).toBe("/mail/changes?since=5&wait=25");
+    expect(screen.getByRole("button", { name: "Mail, 1 unread" })).toBeInTheDocument();
+
+    await act(async () => {
+      pending[1]!({ cursor: 9, conversations: [3], many: false, reset: false });
+    });
+    expect(await screen.findByRole("button", { name: "Mail, 4 unread" })).toBeInTheDocument();
+  });
+});
+
+describe("Mail's count for the sidebar", () => {
+  it("is handed over each time the mailboxes are read", async () => {
+    const counts: number[] = [];
+    await act(async () => {
+      render(<Mail onSignedOut={() => {}} onUnread={(count) => counts.push(count)} />);
+    });
+    await screen.findByRole("navigation", { name: "Mailboxes" });
+    expect(counts.at(-1)).toBe(1);
+
+    boxes.together[0].unread = 0;
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [1], many: false, reset: false });
+    });
+    await waitFor(() => expect(counts.at(-1)).toBe(0));
+  });
 });

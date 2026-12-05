@@ -39,6 +39,7 @@ import type { ComposeStart } from "./MailCompose";
 import MailRows from "./MailRows";
 import type { ListPlace, MailRowsHandle, RowPick } from "./MailRows";
 import MailTools, { MailManyTools } from "./MailTools";
+import { inboxUnread } from "./mailUnread";
 import Notice from "./Notice";
 import type { MailAction } from "./MailTools";
 
@@ -130,9 +131,19 @@ function savedFolded(): Set<string> {
  * its folders and labels beside the list, and the conversation open beside that. Everything is read
  * from the copy on this Uncloud, which /changes keeps the page in step with as it fills and changes.
  */
-export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
+export default function Mail({
+  onSignedOut,
+  onUnread,
+}: {
+  onSignedOut: () => void;
+  /** How many conversations in the inboxes have something unread, each time it's read, for the sidebar. */
+  onUnread?: (count: number) => void;
+}) {
   const [accounts, setAccounts] = useState<MailAccount[] | null>(null);
   const [boxes, setBoxes] = useState<MailMailboxes | null>(null);
+  useEffect(() => {
+    if (boxes) onUnread?.(inboxUnread(boxes));
+  }, [boxes, onUnread]);
   const [mailbox, setMailbox] = useState("inbox");
   // What's being searched for, once asked; and what's typed in the box meanwhile.
   const [query, setQuery] = useState("");
