@@ -46,6 +46,17 @@ final class MailModel {
     var preview: URL?
     /// Why the last thing done to a conversation, or the last attachment opened, didn't work.
     var failure: String?
+    /// Drafts kept on the host, newest first: shown at the top of Drafts.
+    private(set) var drafts: [MailDraftSummary]?
+    /// The message being written, in the sheet over the tab.
+    var composing: Compose?
+    /// A line said for a moment over the tab: what was sent, or kept.
+    var notice: String?
+    /// A conversation is on screen, with its own bar along the bottom in place of the tab bar.
+    var conversationShown = false
+    /// How many times the copy's index has been rebuilt while the tab was open, which numbers messages
+    /// afresh: a reply being written can't trust the number of the message it answers after that.
+    @ObservationIgnored private(set) var rebuilds = 0
 
     var showingFailure: Bool {
         get { failure != nil }
@@ -87,6 +98,7 @@ final class MailModel {
             mailboxesFailure = nil
             if cursor == nil { cursor = boxes.cursor }
             updatedAt = .now
+            await loadDrafts()
             return true
         } catch is CancellationError {
             // Leaving the screen, or the host ending the session, isn't the mailboxes failing.
@@ -98,7 +110,18 @@ final class MailModel {
     }
 
     func loadAccounts() async {
-        accounts = try? await ask { try await $0.mailAccounts() }
+        if let fresh = try? await ask({ try await $0.mailAccounts() }) { accounts = fresh }
+    }
+
+    func loadDrafts() async {
+        if let fresh = try? await ask({ try await $0.mailDrafts() }) { drafts = fresh }
+    }
+
+    /// The person's own addresses, their aliases among them, which a reply never goes back to: from the
+    /// accounts once they're read, from the mailboxes until then.
+    var ours: Set<String> {
+        if let accounts { return MailWriting.ownAddresses(accounts) }
+        return Set((mailboxes?.accounts ?? []).compactMap { $0.address?.lowercased() })
     }
 
     /// The account a mailbox or conversation belongs to, as the mailboxes have it.
@@ -500,6 +523,7 @@ final class MailModel {
                 let changes = try await ask { try await $0.mailChanges(since: since) }
                 waitBeforeAsking = .zero
                 updatedAt = .now
+                if changes.reset { rebuilds += 1 }
                 let complete = if changes.reset || changes.many {
                     await readEverythingAgain()
                 } else if !changes.conversations.isEmpty {
@@ -616,10 +640,56 @@ final class MailModel {
         }
     }
 
+    // MARK: Writing
+
+    /// Opens the sheet to write a message, with the accounts as they are now, aliases and all.
+    func write(_ start: Compose.Start) async {
+        // Already writing one: a second tap doesn't put another in its place.
+        guard composing == nil else { return }
+        await loadAccounts()
+        guard composing == nil else { return }
+        guard let accounts else {
+            failure = "Uncloud couldn’t read your mail accounts just now. Try again."
+            return
+        }
+        guard !accounts.isEmpty else {
+            failure = "Connect a mail account in Uncloud in your browser first, then write from here."
+            return
+        }
+        composing = Compose(start: start, accounts: accounts, mail: self)
+    }
+
+    /// A kept draft, opened again where it was written. The host finds what it answers again if need be.
+    func openDraft(_ id: String) async {
+        do {
+            let draft = try await ask { try await $0.mailDraft(id) }
+            await write(.draft(draft))
+        } catch UncloudError.refused(status: 404, _) {
+            await loadDrafts()
+            failure = "That draft isn’t here any more."
+        } catch is CancellationError {
+        } catch {
+            failure = Self.words(error)
+        }
+    }
+
+    /// Throws a kept draft away, from the list.
+    func deleteDraft(_ id: String) async {
+        drafts?.removeAll { $0.id == id }
+        do {
+            try await ask { try await $0.deleteMailDraft(id) }
+        } catch UncloudError.refused(status: 404, _) {
+        } catch is CancellationError {
+        } catch {
+            failure = Self.words(error)
+        }
+        await loadDrafts()
+    }
+
     // MARK: Asking the host
 
     /// Asks the host something, and ends the session here if the host has ended it.
-    private func ask<Value: Sendable>(_ question: @Sendable (UncloudClient) async throws -> Value) async throws -> Value {
+    func ask<Value: Sendable>(_ question: @Sendable (UncloudClient) async throws -> Value) async throws -> Value {
         do {
             return try await question(client)
         } catch UncloudError.signedOut(let message) {

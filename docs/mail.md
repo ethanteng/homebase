@@ -448,7 +448,9 @@ only what says it's a picture.
   out for each account the first time it sends, by looking in Sent for what it sent.
 - **Replies come from the account the message came to**, unless the person picks another.
 - **Writing** uses ProseMirror in the web app, which it already uses for pages, with a small schema:
-  paragraphs, bold, italics, links, lists, quotes. The iPhone app starts with plain text.
+  paragraphs, bold, italics, links, lists, quotes. The iPhone app writes plain text, quotes marked
+  with `>` as the web marks them in text, so a draft goes back and forth between the two. A draft
+  from the web keeps its formatting on the phone until its words are changed there.
 - **Drafts** are kept on the host. Keeping them in the provider's Drafts too comes later.
 
 What's built of drafts: each is a file of its own beside the copy, `.mail/drafts/<id>.json`, written
@@ -871,7 +873,7 @@ third-party packages ([`ios.md`](ios.md)):
   They come later, through a small relay at uncloud.life like the Dropbox one, sending nothing but
   *new mail* to the phone.
 
-What's built is reading and acting. The **Mail** tab is beside **Files** when mail is on for the
+What's built is reading, acting and writing. The **Mail** tab is beside **Files** when mail is on for the
 person under **People**; the app asks again each time it comes to the front, so turning it off
 there takes the tab away. It has:
 
@@ -892,10 +894,19 @@ there takes the tab away. It has:
   lists and an open conversation are read again when something in them changed, as far down as
   they were shown. Something the host refuses is undone for that conversation alone, so whatever
   else was read meanwhile stays.
+- **Writing**, by the web's rules (`MailCompose.tsx`, `mailApi.ts`): a new message, or **Reply**,
+  **Reply All** (when it reaches somebody a reply doesn't) and **Forward**, from the bottom bar for
+  the newest message or from any open one. Who a reply goes to, the alias it goes from, `Re:` and
+  `Fwd:`, and the quote below where it's written, are worked out as the web does. From lists each
+  account's address and its aliases that work. People from the person's own mail are offered as an
+  address is typed (`/people`). What a forward passes on is listed, and the host attaches it.
+- **Drafts** are kept on the host a moment after each change, as the web keeps them, so either can
+  carry on with one. Cancel asks to save or delete it; Drafts lists them at the top, with how many
+  there are. A reply whose message the copy renumbered while it was open (an index rebuilt) is found
+  again by its Message-ID, or asks to go as a message of its own; a forward says to start again.
 
-Next is writing: replies, forwards and new messages in plain text, From with the aliases, addresses
-offered as they're typed, and drafts. Then lists kept on the phone, then notifications. The code is
-in [`ios.md`](ios.md#the-code).
+Next are lists kept on the phone, then notifications. Attaching files from the phone comes later.
+The code is in [`ios.md`](ios.md#the-code).
 
 ## Licences
 
@@ -951,8 +962,8 @@ notices.
    aliases is next.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).
-6. **The iPhone app:** the same, then notifications through the relay. Reading and acting are built;
-   writing is next.
+6. **The iPhone app:** the same, then notifications through the relay. Reading, acting and writing
+   are built; lists kept on the phone are next.
 7. **Proton**, through Bridge on the host.
 8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,
    searching attachments.
