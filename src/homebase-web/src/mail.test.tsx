@@ -1445,6 +1445,9 @@ describe("Writing", () => {
 
       fireEvent.keyDown(to, { key: "ArrowDown" });
       expect(within(people).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+      // Shift+Tab goes back a field, as it does anywhere: it takes nobody.
+      fireEvent.keyDown(to, { key: "Tab", shiftKey: true });
+      expect(to).toHaveValue("ad");
       fireEvent.keyDown(to, { key: "Enter" });
       expect(to).toHaveValue("adam@smith.test, ");
       expect(within(sheet).queryByRole("listbox")).not.toBeInTheDocument();

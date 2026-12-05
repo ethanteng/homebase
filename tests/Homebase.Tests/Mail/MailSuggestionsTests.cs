@@ -70,6 +70,18 @@ public sealed class MailSuggestionsTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Somebody_written_to_once_comes_before_any_number_of_messages_from_somebody_else()
+    {
+        const string me = "me@example.test";
+        // Bea has written 1,999 times, Ben has only been written to once; Bo was only ever copied in.
+        var messages = Enumerable.Range(0, 1999).Select(_ => ((string?)"Bea <bea@example.test>", (string?)me, (string?)"Bo <bo@example.test>"))
+            .Append(((string?)me, (string?)"Ben <ben@example.test>", (string?)null))
+            .ToList();
+        var offered = MailSuggestions.Rank(messages, MailSuggestions.Words("b"), new HashSet<string>([me], StringComparer.OrdinalIgnoreCase), 8);
+        Assert.Equal(["ben@example.test", "bea@example.test", "bo@example.test"], offered.Select(person => person.Address));
+    }
+
+    [Fact]
     public async Task People_are_offered_from_ones_own_mail_those_written_to_first()
     {
         _server.AddFolder("Sent", "\\Sent");

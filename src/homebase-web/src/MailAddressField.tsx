@@ -162,7 +162,7 @@ export default function MailAddressField({
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       setActive((current) => (current + step + people.length) % people.length);
-    } else if ((event.key === "Enter" && !event.metaKey && !event.ctrlKey) || event.key === "Tab") {
+    } else if ((event.key === "Enter" && !event.metaKey && !event.ctrlKey) || (event.key === "Tab" && !event.shiftKey)) {
       event.preventDefault();
       take(people[active]);
     } else if (event.key === "Escape") {

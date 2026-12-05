@@ -41,10 +41,6 @@ internal static partial class MailSuggestions
     /// <summary>How many of the newest matching messages are read. Enough for anybody written to in years.</summary>
     public const int Scanned = 2000;
 
-    // What each message counts for. Far apart, so one message written to somebody outweighs any number they sent, as
-    // long as fewer than a thousand of the messages read are theirs.
-    private const int Wrote = 1_000_000, WroteHere = 1_000, Copied = 1;
-
     /// <summary>
     /// The people to offer, best first: those the person has written to before anybody who has only written to them,
     /// and those before anybody only copied alongside; within each, by how many messages. Ties go to whoever was in the
@@ -54,7 +50,10 @@ internal static partial class MailSuggestions
     public static IReadOnlyList<MailPerson> Rank(IReadOnlyList<(string? From, string? To, string? Cc)> messages,
         IReadOnlyList<string> words, IReadOnlySet<string> own, int limit)
     {
-        var people = new Dictionary<string, (string Address, string? Name, int Score, int First)>(StringComparer.OrdinalIgnoreCase);
+        // How many messages the person wrote to each, how many each wrote to them, and how many each was copied on: kept
+        // apart, and compared in that order, so one message written to somebody comes before any number they sent.
+        var people = new Dictionary<string, (string Address, string? Name, int Wrote, int WroteHere, int Copied, int First)>(
+            StringComparer.OrdinalIgnoreCase);
         for (var at = 0; at < messages.Count; at++)
         {
             var (from, to, cc) = messages[at];
@@ -62,7 +61,7 @@ internal static partial class MailSuggestions
             var recipients = Parse(to).Concat(Parse(cc)).ToList();
             var mine = senders.Any(sender => own.Contains(sender.Address));
             var counted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            void Count(MailboxAddress mailbox, int weight)
+            void Count(MailboxAddress mailbox, int wrote, int wroteHere, int copied)
             {
                 var address = mailbox.Address;
                 if (own.Contains(address) || !address.Contains('@') || !counted.Add(address) || !Matches(mailbox, words)) return;
@@ -74,21 +73,25 @@ internal static partial class MailSuggestions
                     {
                         Address = address == address.ToLowerInvariant() ? address : known.Address,
                         Name = known.Name ?? name,
-                        Score = known.Score + weight,
+                        Wrote = known.Wrote + wrote,
+                        WroteHere = known.WroteHere + wroteHere,
+                        Copied = known.Copied + copied,
                     }
-                    : (address, name, weight, at);
+                    : (address, name, wrote, wroteHere, copied, at);
             }
             if (mine)
             {
-                foreach (var recipient in recipients) Count(recipient, Wrote);
+                foreach (var recipient in recipients) Count(recipient, 1, 0, 0);
             }
             else
             {
-                foreach (var sender in senders) Count(sender, WroteHere);
-                foreach (var recipient in recipients) Count(recipient, Copied);
+                foreach (var sender in senders) Count(sender, 0, 1, 0);
+                foreach (var recipient in recipients) Count(recipient, 0, 0, 1);
             }
         }
-        return [.. people.Values.OrderByDescending(person => person.Score).ThenBy(person => person.First).Take(limit)
+        return [.. people.Values
+            .OrderByDescending(person => person.Wrote).ThenByDescending(person => person.WroteHere).ThenByDescending(person => person.Copied)
+            .ThenBy(person => person.First).Take(limit)
             .Select(person => new MailPerson(person.Name, person.Address))];
     }
 
