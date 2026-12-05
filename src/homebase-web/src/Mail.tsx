@@ -380,7 +380,11 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     void loadAccounts().catch(() => {});
     // A rebuilt index numbers conversations afresh, so what's loaded means nothing and the first page
     // replaces it. More changed than are named: read again what's shown, as far as it went.
-    if (changes.reset) void refreshList(true).catch(() => {});
+    if (changes.reset) {
+      void refreshList(true).catch(() => {});
+      // A message being answered or passed on is named by its number, which a rebuilt index changes.
+      setCompose((current) => (current && current.kind !== "new" ? { ...current, lost: true } : current));
+    }
     else if (changes.many) void reloadShown().catch(() => {});
     else void refreshList(false, changes.conversations).catch(() => {});
     if (openId !== null && (changes.reset || changes.many || changes.conversations.includes(openId)))
@@ -727,6 +731,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               <MailConversationView
                 key={conversation.id}
                 conversation={conversation}
+                ours={new Set(accounts.map((account) => account.address.toLowerCase()))}
                 onWrite={
                   accounts.length > 0
                     ? (answer, message) => setCompose({ kind: answer, message, subject: conversation.subject })

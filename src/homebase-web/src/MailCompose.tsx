@@ -2,15 +2,22 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { LoaderCircle, Paperclip, Send, X } from "lucide-react";
 import { api, formatSize, SignedOutError } from "./api";
-import { addresses, longDate, personName, prefixed, uploadAttachment, written } from "./mailApi";
+import { addresses, answerRecipients, longDate, personName, prefixed, uploadAttachment, written } from "./mailApi";
 import type { MailAccount, MailDraft, MailMessage, MailUpload } from "./mailApi";
 import MailEditor from "./MailEditor";
 import type { Block, MailEditorHandle } from "./MailEditor";
 
-/** What's being written: a new message, or an answer to one, or one passed on. */
+/**
+ * What's being written: a new message, or an answer to one, or one passed on. `lost` says the copy's
+ * index was rebuilt while it was open, which numbers messages afresh, so the one it answers or
+ * passes on can't be named by its number any more.
+ */
 export type ComposeStart =
   | { kind: "new" }
-  | { kind: "reply" | "replyAll" | "forward"; message: MailMessage; subject: string | null };
+  | { kind: "reply" | "replyAll" | "forward"; message: MailMessage; subject: string | null; lost?: boolean };
+
+/** As much of a message as a reply quotes: more than anybody reads below a reply, and said where it stops. */
+const QUOTED_MOST = 20_000;
 
 interface Attached {
   key: number;
@@ -23,11 +30,6 @@ interface Attached {
 
 const TITLES = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward" } as const;
 
-/** Who a reply goes to: whoever the message asks replies to go to, or else who it's from. */
-function answering(message: MailMessage) {
-  return message.replyTo.length > 0 ? message.replyTo : message.from;
-}
-
 /**
  * How a message starts: empty, or with what it answers quoted below, or what it passes on. Quoted
  * as text in the editor, so it can be trimmed or taken out before it goes.
@@ -36,7 +38,11 @@ function startingWith(start: ComposeStart): Block[] {
   if (start.kind === "new") return [{ kind: "paragraph", text: "" }];
   const { message } = start;
   const sender = message.from[0] ? personName(message.from[0]) : "Somebody";
-  const quoted: Block[] = message.text ? [{ kind: "quote", text: message.text }] : [];
+  const text =
+    message.text && message.text.length > QUOTED_MOST
+      ? `${message.text.slice(0, QUOTED_MOST).replace(/[\uD800-\uDBFF]$/, "")}\n\n[The rest of this message isn’t quoted.]`
+      : message.text;
+  const quoted: Block[] = text ? [{ kind: "quote", text }] : [];
   if (start.kind === "forward")
     return [
       { kind: "paragraph", text: "" },
@@ -92,24 +98,10 @@ export default function MailCompose({
     const wanted = answered?.account ?? preferred;
     return accounts.find((each) => each.id === wanted)?.id ?? accounts[0]?.id ?? "";
   });
-  const [to, setTo] = useState(() =>
-    answered && start.kind !== "forward" ? answering(answered).map(written).join(", ") : "",
-  );
-  const [cc, setCc] = useState(() => {
-    if (!answered || start.kind !== "replyAll") return "";
-    // Everybody else it went to, but not whoever it's going to already, and not the person's own addresses.
-    const already = new Set(answering(answered).map((person) => person.address.toLowerCase()));
-    const seen = new Set<string>();
-    return [...answered.to, ...answered.cc]
-      .filter((person) => {
-        const address = person.address.toLowerCase();
-        if (already.has(address) || ours.has(address) || seen.has(address)) return false;
-        seen.add(address);
-        return true;
-      })
-      .map(written)
-      .join(", ");
-  });
+  const recipients =
+    answered && start.kind !== "forward" ? answerRecipients(answered, ours, start.kind === "replyAll") : null;
+  const [to, setTo] = useState(() => recipients?.to.map(written).join(", ") ?? "");
+  const [cc, setCc] = useState(() => recipients?.cc.map(written).join(", ") ?? "");
   const [bcc, setBcc] = useState("");
   const [copies, setCopies] = useState(() => cc !== "");
   const [subject, setSubject] = useState(() =>
@@ -188,9 +180,24 @@ export default function MailCompose({
       text: body.text,
       html: body.html,
       attachments: attached.flatMap((each) => (each.upload ? [each.upload.id] : [])),
-      ...(start.kind === "forward" ? { forward: start.message.id } : {}),
-      ...(start.kind === "reply" || start.kind === "replyAll" ? { inReplyTo: start.message.id } : {}),
+      ...(start.kind === "forward" && !start.lost ? { forward: start.message.id } : {}),
+      ...((start.kind === "reply" || start.kind === "replyAll") && !start.lost ? { inReplyTo: start.message.id } : {}),
     };
+    // The message it answers or passes on can't be named any more (see ComposeStart).
+    if (start.kind === "forward" && start.lost) {
+      setError(
+        "Uncloud read your mail again from the start while this was open, and can’t find the message being passed on by it now. Copy what you’ve written, close this, and forward the message again.",
+      );
+      return;
+    }
+    if (
+      (start.kind === "reply" || start.kind === "replyAll") &&
+      start.lost &&
+      !window.confirm(
+        "Uncloud read your mail again from the start while this was open, so this can’t be joined to the conversation it answers. Send it anyway, as a message of its own?",
+      )
+    )
+      return;
     if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
       setError("Say who it’s to.");
       return;
@@ -298,7 +305,12 @@ export default function MailCompose({
         {copies && field("mail-compose-cc", "Cc", cc, setCc)}
         {copies && field("mail-compose-bcc", "Bcc", bcc, setBcc)}
         {field("mail-compose-subject", "Subject", subject, setSubject)}
-        <MailEditor ref={editor} initial={startingWith(start)} label="Message" />
+        {start.kind !== "new" && start.lost && (
+          <p className="field-help" role="status">
+            Uncloud read your mail again from the start while this was open. What you’ve written is still here.
+          </p>
+        )}
+        <MailEditor ref={editor} initial={startingWith(start)} label="Message" onFiles={attach} />
         {start.kind === "forward" && start.message.attachments.length > 0 && (
           <p className="field-help">
             Its attachments go with it: {start.message.attachments.map((each) => each.name ?? "an attachment").join(", ")}.

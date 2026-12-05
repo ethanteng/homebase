@@ -6,7 +6,8 @@ import type { DOMOutputSpec, Node as ProseNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import type { Command } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { baseKeymap, lift, toggleMark, wrapIn } from "prosemirror-commands";
+import { baseKeymap, toggleMark, wrapIn } from "prosemirror-commands";
+import { findWrapping, liftTarget } from "prosemirror-transform";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
@@ -158,6 +159,33 @@ function textOf(node: ProseNode): string {
   return blocks.join("\n\n");
 }
 
+/**
+ * Quotes what's selected, or, inside a quote, takes the quote off: only the quote, never a list it's
+ * in. A list's item starts with a paragraph, so a paragraph in a list is quoted with its whole list.
+ */
+export const toggleQuote: Command = (state, dispatch) => {
+  const { $from, $to } = state.selection;
+  const quoted = $from.blockRange($to, (parent) => parent.type === nodes.blockquote);
+  if (quoted) {
+    const target = liftTarget(quoted);
+    if (target === null) return false;
+    if (dispatch) dispatch(state.tr.lift(quoted, target).scrollIntoView());
+    return true;
+  }
+  if (wrapIn(nodes.blockquote)(state, dispatch)) return true;
+  const outside = $from.blockRange(
+    $to,
+    (parent) => parent.type !== nodes.list_item && parent.type !== nodes.bullet_list && parent.type !== nodes.ordered_list,
+  );
+  const wrapping = outside && findWrapping(outside, nodes.blockquote);
+  if (!outside || !wrapping) return false;
+  if (dispatch) dispatch(state.tr.wrap(outside, wrapping).scrollIntoView());
+  return true;
+};
+
+/** The editor's schema, for tests that build a message to work on. */
+export const mailSchema = schema;
+
 export interface MailEditorHandle {
   /** What's written, as HTML and as text, and whether anything is. */
   value: () => { html: string; text: string; empty: boolean };
@@ -193,14 +221,19 @@ function addLink(view: EditorView | null) {
 export default function MailEditor({
   initial,
   label,
+  onFiles,
   ref,
 }: {
   initial: Block[];
   label: string;
+  /** Files dropped on what's being written, to attach. */
+  onFiles?: (files: FileList) => void;
   ref?: Ref<MailEditorHandle>;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const dropped = useRef(onFiles);
+  dropped.current = onFiles;
 
   useEffect(() => {
     if (!mount.current) return;
@@ -227,7 +260,7 @@ export default function MailEditor({
         ],
       }),
       attributes: { class: "mail-editor-text", role: "textbox", "aria-multiline": "true", "aria-label": label },
-      // Files dropped on the text would be opened by the browser; attachments are added below.
+      // Files are taken as they're dropped, below; none reach the text to be opened by the browser.
       handleDrop: (_view, event) => ((event as DragEvent).dataTransfer?.files.length ?? 0) > 0,
     });
     view.current = editor;
@@ -264,16 +297,25 @@ export default function MailEditor({
   );
 
   return (
-    <div className="mail-editor">
+    <div
+      className="mail-editor"
+      // Files dropped on what's being written are attached, as Attach does: taken before the editor
+      // would make them part of the text, or the browser would open them.
+      onDropCapture={(event) => {
+        const files = event.dataTransfer?.files;
+        if (!files || files.length === 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        dropped.current?.(files);
+      }}
+    >
       <div className="mail-editor-tools" role="toolbar" aria-label="Formatting">
         {button("Bold", <Bold size={16} />, () => run(view.current, toggleMark(marks.strong)))}
         {button("Italic", <Italic size={16} />, () => run(view.current, toggleMark(marks.em)))}
         {button("Link", <Link2 size={16} />, () => addLink(view.current))}
         {button("Bulleted list", <List size={16} />, () => run(view.current, wrapInList(nodes.bullet_list)))}
         {button("Numbered list", <ListOrdered size={16} />, () => run(view.current, wrapInList(nodes.ordered_list)))}
-        {button("Quote", <Quote size={16} />, () =>
-          run(view.current, (state, dispatch) => lift(state, dispatch) || wrapIn(nodes.blockquote)(state, dispatch)),
-        )}
+        {button("Quote", <Quote size={16} />, () => run(view.current, toggleQuote))}
       </div>
       <div ref={mount} />
     </div>

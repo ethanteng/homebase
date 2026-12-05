@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Flag, Forward, ImageOff, Paperclip, Reply, ReplyAll } from "lucide-react";
 import { formatSize } from "./api";
-import { attachmentUrl, bodyUrl, longDate, personName, shortDate } from "./mailApi";
+import { answerRecipients, attachmentUrl, bodyUrl, longDate, personName, shortDate } from "./mailApi";
 import type { MailConversation, MailMessage, MailPerson } from "./mailApi";
 
 /**
@@ -65,11 +65,13 @@ function Message({
   expanded,
   onToggle,
   onWrite,
+  ours,
 }: {
   message: MailMessage;
   expanded: boolean;
   onToggle: () => void;
   onWrite?: (answer: Answer, message: MailMessage) => void;
+  ours: ReadonlySet<string>;
 }) {
   const [pictures, setPictures] = useState(false);
   const from = message.from[0];
@@ -149,7 +151,11 @@ function Message({
             <Reply size={16} />
             Reply
           </button>
-          {message.to.length + message.cc.length > 1 && (
+          {/* Offered when it would reach somebody a reply doesn't, other than the person themselves. */}
+          {(() => {
+            const all = answerRecipients(message, ours, true);
+            return all.to.length + all.cc.length > answerRecipients(message, ours, false).to.length;
+          })() && (
             <button type="button" className="button secondary" onClick={() => onWrite("replyAll", message)}>
               <ReplyAll size={16} />
               Reply all
@@ -172,10 +178,13 @@ function Message({
 export default function MailConversationView({
   conversation,
   onWrite,
+  ours = NOBODY,
 }: {
   conversation: MailConversation;
   /** Writing a reply to a message, or passing it on; left out where nothing can be sent from. */
   onWrite?: (answer: Answer, message: MailMessage) => void;
+  /** The person's own addresses, lower-cased, which a reply never goes to. */
+  ours?: ReadonlySet<string>;
 }) {
   const [open, setOpen] = useState<Set<number>>(() => opened(conversation));
 
@@ -198,6 +207,7 @@ export default function MailConversationView({
             message={message}
             expanded={open.has(message.id)}
             onWrite={onWrite}
+            ours={ours}
             onToggle={() =>
               setOpen((current) => {
                 const next = new Set(current);
@@ -211,6 +221,8 @@ export default function MailConversationView({
     </article>
   );
 }
+
+const NOBODY: ReadonlySet<string> = new Set();
 
 /** The messages to show open: the newest, and any not read yet. */
 function opened(conversation: MailConversation) {

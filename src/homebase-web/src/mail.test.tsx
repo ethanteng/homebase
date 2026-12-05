@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import App from "./App";
 import Mail from "./Mail";
+import { EditorState, TextSelection } from "prosemirror-state";
+import { mailSchema, toggleQuote } from "./MailEditor";
 import type { MailAccount, MailConversation, MailConversationSummary, MailMailboxes } from "./mailApi";
 
 /**
@@ -1284,6 +1286,100 @@ describe("Writing", () => {
     expect(onSignedOut).toHaveBeenCalledTimes(1);
   });
 
+  it("replies to a message the person sent themselves by writing to whoever they sent it to", async () => {
+    const own = {
+      ...CONVERSATION.messages[0],
+      from: [{ name: "Ada", address: "ada@gmail.com" }],
+      to: [{ name: "Cy", address: "cy@example.test" }],
+      cc: [{ name: "Di", address: "di@example.test" }],
+    };
+    let sheet = await answer("Reply", own);
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Cy <cy@example.test>");
+    cleanup();
+    sent = [];
+    sheet = await answer("Reply all", own);
+    expect(within(sheet).getByLabelText("To")).toHaveValue("Cy <cy@example.test>");
+    expect(within(sheet).getByLabelText("Cc")).toHaveValue("Di <di@example.test>");
+  });
+
+  it("doesn't offer reply all when it would only reach the person themselves", async () => {
+    const base = globalThis.fetch;
+    const message = {
+      ...CONVERSATION.messages[0],
+      to: [{ name: null, address: "ada@gmail.com" }],
+      cc: [{ name: null, address: "ADA@gmail.com" }],
+    };
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1") return Promise.resolve(json({ ...CONVERSATION, messages: [message] }));
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await within(reader).findByRole("button", { name: "Reply" })).toBeInTheDocument();
+    expect(within(reader).queryByRole("button", { name: "Reply all" })).not.toBeInTheDocument();
+  });
+
+  it("quotes as much of a long message as anybody reads, and says where it stops", async () => {
+    const sheet = await answer("Reply", { ...CONVERSATION.messages[0], text: "word ".repeat(10_000) });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    const reply = sends()[0];
+    expect(reply.text).toContain("[The rest of this message isn’t quoted.]");
+    expect((reply.text as string).length).toBeLessThan(25_000);
+  });
+
+  it("can't name what it answers once the copy's index is rebuilt, and says so", async () => {
+    let sheet = await answer("Reply");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument();
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(sends()[0].inReplyTo).toBeUndefined();
+    expect(sends()[0].to).toEqual(["Bo <bo@example.test>"]);
+
+    cleanup();
+    sent = [];
+    answerChanges = null;
+    sheet = await answer("Forward");
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "cy@example.test" } });
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("can’t find the message being passed on");
+    expect(sends()).toEqual([]);
+  });
+
+  it("attaches files dropped on what's being written", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    const text = within(sheet).getByRole("textbox", { name: "Message" });
+    document.elementFromPoint ??= () => null;
+    await act(async () => {
+      fireEvent.drop(text, { dataTransfer: { files: [file], types: ["Files"], getData: () => "" } });
+    });
+    expect(sent.find((request) => request.path.startsWith("/mail/uploads"))?.body).toBe(file);
+  });
+
   it("asks before throwing away what's written", async () => {
     await show();
     await act(async () => {
@@ -1302,6 +1398,28 @@ describe("Writing", () => {
       within(sheet).getByRole("button", { name: "Close" }).click();
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("The editor's Quote", () => {
+  it("quotes a list without taking its item out of it, and takes only the quote off again", () => {
+    const { nodes } = mailSchema;
+    const doc = nodes.doc.create(null, [
+      nodes.bullet_list.create(null, [nodes.list_item.create(null, [nodes.paragraph.create(null, [mailSchema.text("one")])])]),
+    ]);
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, 4) });
+    const apply = () => toggleQuote(state, (tr) => (state = state.apply(tr)));
+    expect(apply()).toBe(true);
+    expect(state.doc.toString()).toBe('doc(blockquote(bullet_list(list_item(paragraph("one")))))');
+    expect(apply()).toBe(true);
+    expect(state.doc.toString()).toBe('doc(bullet_list(list_item(paragraph("one"))))');
+
+    const plain = nodes.doc.create(null, [nodes.paragraph.create(null, [mailSchema.text("two")])]);
+    state = EditorState.create({ doc: plain, selection: TextSelection.create(plain, 2) });
+    apply();
+    expect(state.doc.toString()).toBe('doc(blockquote(paragraph("two")))');
+    apply();
+    expect(state.doc.toString()).toBe('doc(paragraph("two"))');
   });
 });
 

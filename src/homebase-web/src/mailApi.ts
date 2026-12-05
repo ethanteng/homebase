@@ -314,6 +314,27 @@ export function addresses(typed: string) {
   return found.map((part) => part.trim()).filter((part) => part.length > 0);
 }
 
+/**
+ * Who a reply goes to: whoever the message asks replies to go to, or else who it's from; and for
+ * reply all, everybody else it went to as well. Never the person's own addresses: a reply to what
+ * they sent themselves goes on to whoever they sent it to.
+ */
+export function answerRecipients(message: MailMessage, ours: ReadonlySet<string>, everybody: boolean) {
+  const seen = new Set<string>();
+  const others = (people: MailPerson[]) =>
+    people.filter((person) => {
+      const address = person.address.toLowerCase();
+      if (ours.has(address) || seen.has(address)) return false;
+      seen.add(address);
+      return true;
+    });
+  let to = others(message.replyTo.length > 0 ? message.replyTo : message.from);
+  const theirOwn = to.length === 0;
+  if (theirOwn) to = others(message.to);
+  const cc = everybody ? others([...message.to, ...message.cc]) : [];
+  return { to, cc };
+}
+
 /** Somebody as they're written to: "Name <address>", or just the address. */
 export function written(person: MailPerson) {
   const name = person.name?.trim();

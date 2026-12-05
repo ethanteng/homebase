@@ -602,10 +602,15 @@ only when Mail is opened):
   message from the account being looked at), **To**, **Cc** and **Bcc** (addresses with a comma or
   a semicolon between), the subject, what it says, and attachments. A reply goes to whoever its
   message asks replies to go to (`replyTo` on each message of a conversation), or else who it's
-  from; reply all adds everybody else it went to, but not the person's own addresses. The subject
+  from; reply all adds everybody else it went to. Never to the person's own addresses: a reply to
+  what they sent themselves goes on to whoever they sent it to, and reply all is offered only when it
+  would reach somebody a reply doesn't. The subject
   gets `Re:` or `Fwd:` unless it has one. What's answered is quoted below the cursor, and what's
-  passed on below a "Forwarded message" line, both in the editor, so they can be trimmed; a message
-  passed on says which of its attachments go with it. The editor is ProseMirror with a small schema
+  passed on below a "Forwarded message" line, both in the editor, so they can be trimmed (a quote
+  stops at 20,000 characters, and says so); a message passed on says which of its attachments go
+  with it. Files dropped on what's being written are attached. If the copy's index is rebuilt while
+  a reply or forward is open, its message can't be named by its number any more: a reply asks
+  before going as a message of its own, and a forward says to start it again. The editor is ProseMirror with a small schema
   of its own (paragraphs, bold, italics, links, lists and quotes; anything else pasted is left
   out), and what's written is sent as HTML and as text, with quotes marked `>`. Attachments upload
   as they're added (`POST /uploads`), and can be taken off. **Send** (or ⌘↩) asks first for a
