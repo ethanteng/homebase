@@ -156,6 +156,31 @@ export function conversations(
   return api<MailConversationPage>(`/mail/${query ? "search" : "conversations"}?${params}`, { signal });
 }
 
+/** How many conversations can be asked about by id at once. */
+export const MOST_ASKED_ABOUT = 100;
+
+/**
+ * Of these conversations, those still in the mailbox (or, given a search, still matching it), as they
+ * are now: how a list catches up on what changed further down than the page it reads again.
+ */
+export async function conversationsAmong(mailbox: string, query: string, ids: number[]): Promise<MailConversationSummary[]> {
+  const found: MailConversationSummary[] = [];
+  for (let start = 0; start < ids.length; start += MOST_ASKED_ABOUT) {
+    const params = query ? new URLSearchParams({ q: query }) : new URLSearchParams({ mailbox });
+    params.set("ids", ids.slice(start, start + MOST_ASKED_ABOUT).join(","));
+    const page = await api<MailConversationPage>(`/mail/${query ? "search" : "conversations"}?${params}`);
+    found.push(...page.conversations);
+  }
+  return found;
+}
+
+/** Whether one conversation comes before another in a list, as the host orders them: newest first, then by id. */
+export function comesBefore(one: MailConversationSummary, other: MailConversationSummary) {
+  const a = Date.parse(one.latest);
+  const b = Date.parse(other.latest);
+  return a > b || (a === b && one.id > other.id);
+}
+
 /** The page a message is shown in, cleaned on the host, with the pictures it asks for or without. */
 export function bodyUrl(message: number, pictures: boolean) {
   return `/api/mail/messages/${message}/body${pictures ? "?pictures=true" : ""}`;

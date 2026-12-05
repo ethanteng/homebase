@@ -385,6 +385,77 @@ describe("Mail", () => {
     expect(asked.filter((path) => path.endsWith("before=p2"))).toHaveLength(1);
   });
 
+  it("catches up on what changed further down than the first page", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/conversations?")) asked.push(path);
+      if (path === "/mail/conversations?mailbox=inbox")
+        return Promise.resolve(
+          json({ cursor: 5, conversations: [summary(5, "Five", { latest: "2026-12-05T09:00:00+00:00" })], next: "p2" }),
+        );
+      if (path === "/mail/conversations?mailbox=inbox&before=p2")
+        return Promise.resolve(
+          json({
+            cursor: 5,
+            conversations: [
+              summary(3, "Three", { unread: true, latest: "2026-12-03T09:00:00+00:00" }),
+              summary(2, "Two", { latest: "2026-12-02T09:00:00+00:00" }),
+            ],
+            next: null,
+          }),
+        );
+      // Of what changed: Three is read now, Two was archived elsewhere, and Four came into the inbox.
+      if (path.startsWith("/mail/conversations?mailbox=inbox&ids="))
+        return Promise.resolve(
+          json({
+            cursor: 9,
+            conversations: [
+              summary(4, "Four", { latest: "2026-12-04T09:00:00+00:00" }),
+              summary(3, "Three", { unread: false, latest: "2026-12-03T09:00:00+00:00" }),
+            ],
+            next: null,
+          }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    expect(await within(list).findByText("Two")).toBeInTheDocument();
+    expect(within(list).getByText("Three").closest("button")).toHaveClass("unread");
+
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    await act(async () => {
+      answerChanges!({ cursor: 9, conversations: [4, 3, 2], many: false, reset: false });
+    });
+    await waitFor(() => expect(within(list).queryByText("Two")).not.toBeInTheDocument());
+    expect(asked).toContain("/mail/conversations?mailbox=inbox&ids=4%2C3%2C2");
+    expect(within(list).getByText("Three").closest("button")).not.toHaveClass("unread");
+    const order = within(list).getAllByRole("button").map((row) => row.querySelector(".mail-row-subject")?.textContent);
+    expect(order).toEqual(["Five", "Four", "Three"]);
+  });
+
+  it("has a way back from a conversation that didn't open", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/2")
+        return Promise.resolve(json({ detail: "Uncloud couldn’t read that conversation just now." }, 500));
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Tickets")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uncloud couldn’t read that conversation just now.");
+    await act(async () => {
+      within(reader).getByRole("button", { name: "Back" }).click();
+    });
+    expect(within(reader).getByText("Choose a conversation to read it.")).toBeInTheDocument();
+  });
+
   it("asks again for a page that didn't come only when told to", async () => {
     const base = globalThis.fetch;
     let broken = true;

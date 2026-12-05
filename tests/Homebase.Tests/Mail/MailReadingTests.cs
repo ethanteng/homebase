@@ -173,6 +173,30 @@ public sealed class MailReadingTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Conversations_asked_about_by_id_are_those_still_in_the_mailbox()
+    {
+        var store = Store();
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(Account, [("INBOX", MailRoles.Inbox), ("Archive", MailRoles.Archive)]);
+            index.Record(Account, "INBOX", 1, Details(1, "one@elsewhere.test", received: Monday, subject: "Still here"));
+            index.Record(Account, "INBOX", 1, Details(2, "two@elsewhere.test", received: Monday.AddHours(-1), subject: "Also here"));
+            index.Record(Account, "Archive", 1, Details(3, "three@elsewhere.test", received: Monday.AddHours(-2), subject: "Archived"));
+        }
+
+        var reader = new MailReader(store);
+        var ids = reader.Conversations(null, null, null, 10).Conversations.ToDictionary(conversation => conversation.Subject!, conversation => conversation.Id);
+        var asked = reader.Conversations("inbox", null, null, 50, [ids["Also here"], ids["Archived"], 999_999]);
+        Assert.Equal(["Also here"], asked.Conversations.Select(conversation => conversation.Subject));
+        Assert.Null(asked.Next);
+        // A search asks the same way: only those that still match.
+        Assert.Empty(reader.Conversations(null, "nothing-like-this", null, 50, [ids["Still here"]]).Conversations);
+        Assert.Equal(["Still here"], reader.Conversations(null, "still", null, 50, [ids["Still here"], ids["Also here"]])
+            .Conversations.Select(conversation => conversation.Subject));
+        Assert.Throws<LibraryException>(() => reader.Conversations("inbox", null, null, 50, Enumerable.Range(1, 101).Select(id => (long)id).ToList()));
+    }
+
+    [Fact]
     public void Only_what_really_changed_is_counted_as_changed()
     {
         var store = Store();

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Download, Flag, ImageOff, Paperclip } from "lucide-react";
+import { Download, Flag, ImageOff, Paperclip } from "lucide-react";
 import { formatSize } from "./api";
 import { attachmentUrl, bodyUrl, longDate, personName, shortDate } from "./mailApi";
 import type { MailConversation, MailMessage, MailPerson } from "./mailApi";
@@ -145,13 +145,7 @@ function Message({
  * A conversation, its messages oldest first. The newest is open, and so is any that hadn't been
  * read; the rest fold to a line each, to open when wanted.
  */
-export default function MailConversationView({
-  conversation,
-  onBack,
-}: {
-  conversation: MailConversation;
-  onBack: () => void;
-}) {
+export default function MailConversationView({ conversation }: { conversation: MailConversation }) {
   const [open, setOpen] = useState<Set<number>>(() => opened(conversation));
 
   // Another conversation, or new messages in this one, open as they would have to start with.
@@ -165,10 +159,6 @@ export default function MailConversationView({
 
   return (
     <article className="mail-conversation" aria-label={conversation.subject ?? "Conversation"}>
-      <button type="button" className="button secondary mail-back" onClick={onBack}>
-        <ArrowLeft size={16} />
-        Back
-      </button>
       <h2>{conversation.subject || "(no subject)"}</h2>
       <ol className="mail-messages">
         {conversation.messages.map((message) => (

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   Archive,
+  ArrowLeft,
   AtSign,
   FileText,
   Folder,
@@ -18,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { ACCOUNT_MARKS, conversations } from "./mailApi";
+import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong } from "./mailApi";
 import type {
   MailAccount,
   MailChanges,
@@ -131,22 +132,32 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
    * a message arrived.
    */
   const refreshList = useCallback(
-    async (everything: boolean) => {
+    async (everything: boolean, changed: readonly number[] = []) => {
       const asked = where.current;
-      const page = await conversations(asked.mailbox, asked.query, null);
+      // What changed is asked about on its own, so what's shown further down is caught up too: gone
+      // from the mailbox, read, labelled, or come into it within what's loaded.
+      const [page, among] = await Promise.all([
+        conversations(asked.mailbox, asked.query, null),
+        everything || changed.length === 0 ? [] : conversationsAmong(asked.mailbox, asked.query, [...changed]),
+      ]);
       if (where.current.mailbox !== asked.mailbox || where.current.query !== asked.query) return;
       setList((current) => {
         const last = page.conversations.at(-1);
         if (!current || everything || !last || page.next === null)
           return { items: page.conversations, next: page.next };
         const first = new Set(page.conversations.map((item) => item.id));
-        // In the host's own order, newest first and then by id, so a tie that runs across pages stays.
-        const after = Date.parse(last.latest);
-        const later = (item: MailConversationSummary) => {
-          const latest = Date.parse(item.latest);
-          return latest < after || (latest === after && item.id < last.id);
-        };
-        const rest = current.items.filter((item) => !first.has(item.id) && later(item));
+        const asked = new Set(changed);
+        const shownLast = current.items.at(-1);
+        // One that came into the mailbox further down than what's loaded comes with its page.
+        const within = (item: MailConversationSummary) =>
+          current.next === null || !shownLast || !comesBefore(shownLast, item);
+        const rest = [
+          ...current.items.filter((item) => !asked.has(item.id)),
+          ...among.filter(within),
+        ]
+          // In the host's own order, newest first and then by id, so a tie that runs across pages stays.
+          .filter((item) => !first.has(item.id) && comesBefore(last, item))
+          .sort((one, other) => (comesBefore(one, other) ? -1 : 1));
         return { items: [...page.conversations, ...rest], next: rest.length > 0 ? current.next : page.next };
       });
     },
@@ -249,7 +260,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
     const everything = changes.many || changes.reset;
     void loadBoxes().catch(() => {});
     void loadAccounts().catch(() => {});
-    void refreshList(everything).catch(() => {});
+    void refreshList(everything, changes.conversations).catch(() => {});
     if (openId !== null && (everything || changes.conversations.includes(openId))) void readConversation(openId);
   };
 
@@ -541,6 +552,13 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
           )}
         </section>
         <section className="mail-reader" aria-label="Conversation">
+          {/* On a phone the conversation takes the list's place: the way back is there whatever becomes of it. */}
+          {openId !== null && (
+            <button type="button" className="button secondary mail-back" onClick={back}>
+              <ArrowLeft size={16} />
+              Back
+            </button>
+          )}
           {openId === null ? (
             <p className="mail-empty muted">Choose a conversation to read it.</p>
           ) : conversation === null || conversation.id !== openId ? (
@@ -549,7 +567,7 @@ export default function Mail({ onSignedOut }: { onSignedOut: () => void }) {
               Loading…
             </div>
           ) : (
-            <MailConversationView key={conversation.id} conversation={conversation} onBack={back} />
+            <MailConversationView key={conversation.id} conversation={conversation} />
           )}
         </section>
       </div>

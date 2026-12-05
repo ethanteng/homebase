@@ -512,9 +512,9 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /providers` | The services Uncloud knows the servers of. Built. |
 | `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Built. |
 | `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, Junk and Trash likewise, then each account's own: its inbox, Sent, Drafts, Archive, All Mail and Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing. Built. |
-| `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. Built. |
+| `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
 | `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
-| `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches. Built. |
+| `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches, `ids=` included. Built. |
 | `GET /changes?since=&wait=` | The conversations changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. `wait` (up to 30 seconds) holds the answer until something changes. Built. |
 | `GET /messages/{id}/body?pictures=` | The page to show a message in, cleaned, with its own policy, for the web app's frame. Built. |
 | `GET /messages/{id}/attachments/{part}` | One of its parts by its number among them all: an attachment (`/conversations/{id}` gives each one's), or a picture it was sent with. Built. |
@@ -575,7 +575,9 @@ only when Mail is opened):
 - **Search** across every mailbox, at the top.
 - **Staying current**: one `/changes?wait=25` request waits at a time; when it answers, the
   mailboxes, the accounts, the top of the list and the open conversation are read again, at most
-  every two seconds while a copy is filling.
+  every two seconds while a copy is filling. The conversations that changed are asked about by id
+  too, so what's loaded further down is caught up: gone from the mailbox, read or labelled, or
+  come into it within what's loaded.
 - **One column at a time on a phone**: the list, or the conversation with a way back to where the
   list was.
 
