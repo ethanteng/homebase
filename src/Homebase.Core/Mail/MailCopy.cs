@@ -250,6 +250,7 @@ internal sealed class MailCopy : IAsyncDisposable
         index.Settle(_account.Id, Now, file => DeleteFile(store, file));
         index.Expire(_account.Id, Now - _options.KeepDeleted, file => DeleteFile(store, file));
         _changed();
+        NoticeSentAs(index, gmail);
 
         Status.State = MailCopyState.Downloading;
         var more = await DownloadAsync(store, index, imap, folders.Where(folder => folder.Copied).Select(folder => folder.Folder).ToList(),
@@ -588,6 +589,28 @@ internal sealed class MailCopy : IAsyncDisposable
             var watcher = new MailWatcher(_account, folder, () => _accounts.Password(_account), _options, Poke, _logger);
             _watchers[folder] = watcher;
             watcher.Start();
+        }
+    }
+
+    /// <summary>
+    /// Messages sent as an alias that the copy now has the provider's own copy of: one from another address means the
+    /// provider stopped sending as the alias (Gmail does so without a word when its Send mail as is taken away), so the
+    /// alias is marked as sent from the account's own address instead, and isn't sent from until it's checked again.
+    /// Only an alias still said to work is changed: one checked again meanwhile has newer news.
+    /// </summary>
+    private void NoticeSentAs(MailIndex index, bool gmail)
+    {
+        foreach (var (alias, from) in index.SentAsSeen(_account.Id, Now, TimeSpan.FromDays(7)))
+        {
+            var address = MimeKit.InternetAddressList.TryParse(from ?? "", out var list)
+                ? list.Mailboxes.FirstOrDefault()?.Address
+                : null;
+            if (address is null || address.Equals(alias, StringComparison.OrdinalIgnoreCase)) continue;
+            var detail = gmail
+                ? $"Gmail sent a message from {address} instead, so it no longer sends as {alias}. Add {alias} in Gmail’s settings, " +
+                  "under Accounts, “Send mail as”, then check again."
+                : $"{Provider.Name} sent a message from {address} instead, so it no longer sends as {alias}.";
+            _accounts.SetAlias(_account.Id, alias, MailAliasStates.Rewritten, detail, Now, was: MailAliasStates.Works);
         }
     }
 

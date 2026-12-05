@@ -323,8 +323,9 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             if (attached > options.LargestSend)
                 throw new LibraryException(
                     $"That message is more than the {Storage.Describe(options.LargestSend)} most mail services take.", "too_large");
+            var sender = Sender(account, draft.From, name);
             var now = options.Clock.GetUtcNow();
-            using var message = MailComposer.Compose(account, name, draft, original, originalId, originalSubject, uploads, now);
+            using var message = MailComposer.Compose(account, sender, draft, original, originalId, originalSubject, uploads, now);
             if (MailComposer.SizeOf(message) is var size && size > options.LargestSend)
                 throw new LibraryException($"That message is {Storage.Describe(size)}, more than the {Storage.Describe(options.LargestSend)} " +
                                            "most mail services take.", "too_large");
@@ -337,6 +338,10 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             {
                 using (var index = store.OpenIndex())
                 {
+                    // Sent as an alias, it's looked at once the copy has the provider's own copy of it, for a From the
+                    // provider changed: an alias that worked can stop, and Gmail says nothing when it does.
+                    if (!sender.Address.Equals(account.Address, StringComparison.OrdinalIgnoreCase))
+                        index.SentAs(account.Id, message.MessageId!, sender.Address, now);
                     if (!index.IsGmail(account.Id) && index.KeepsSent(account.Id) != true)
                     {
                         var file = System.Security.Cryptography.RandomNumberGenerator.GetHexString(32, lowercase: true);
@@ -368,6 +373,31 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             return new MailSent(account.Id, message.MessageId!,
                 [.. message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes).Select(mailbox => mailbox.Address)]);
         }
+    }
+
+    /// <summary>
+    /// Who a message goes from: the account's own address, under the person's name, unless another is asked for; and
+    /// then only one of its aliases that works, under its own name if it has one. Any other is refused in words, so an
+    /// app can't send as an address nobody added, or one the provider refused, rewrote, or hasn't been seen to send as.
+    /// </summary>
+    private MimeKit.MailboxAddress Sender(MailAccount account, string? from, string? name)
+    {
+        var own = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        var asked = from?.Trim();
+        if (string.IsNullOrEmpty(asked) || asked.Equals(account.Address, StringComparison.OrdinalIgnoreCase))
+            return new MimeKit.MailboxAddress(own, account.Address);
+        var alias = Aliases(account).FirstOrDefault(each => each.Address.Equals(asked, StringComparison.OrdinalIgnoreCase))
+            ?? throw new LibraryException($"{account.Address} doesn’t send as {asked}. Add it under Accounts first.", "invalid");
+        if (alias.State != MailAliasStates.Works)
+            throw new LibraryException(alias.State switch
+            {
+                MailAliasStates.Checking => $"{alias.Address} is still being checked. Send it once the check finds it works.",
+                MailAliasStates.Refused => $"{account.ProviderName} won’t send as {alias.Address}. Set it up there, then check it again under Accounts.",
+                MailAliasStates.Rewritten => $"{account.ProviderName} would send it from {account.Address} instead of {alias.Address}. " +
+                                             "Set it up there, then check it again under Accounts.",
+                _ => $"{alias.Address} hasn’t been seen to work yet. Check it again under Accounts.",
+            }, "conflict");
+        return new MimeKit.MailboxAddress(alias.Name ?? own, alias.Address);
     }
 
     /// <summary>
@@ -424,17 +454,20 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// <summary>
     /// Checks in the background whether the account can send as one of its aliases, by sending itself a message from it
     /// (<see cref="MailAliasCheck"/>). Nothing more, while that alias is being checked already. The message is signed
-    /// with <paramref name="name"/>, or the alias's own name.
+    /// with <paramref name="name"/>, or the alias's own name. Gives back the alias as the check starts: a quick one may
+    /// have finished by the time it's read again.
     /// </summary>
-    public void CheckAlias(MailAccount account, string address, string? name)
+    public MailAlias CheckAlias(MailAccount account, string address, string? name)
     {
         var key = CheckKey(account.Id, address);
         lock (_lock)
         {
-            if (_disposed || _checks.ContainsKey(key)) return;
             if (accounts.Alias(account.Id, address) is not { } alias) throw new LibraryException("That account doesn’t send as that address.", "not_found");
-            accounts.SetAlias(account.Id, alias.Address, MailAliasStates.Checking, null, options.Clock.GetUtcNow());
+            if (_disposed || _checks.ContainsKey(key)) return Current(alias);
+            var now = options.Clock.GetUtcNow();
+            accounts.SetAlias(account.Id, alias.Address, MailAliasStates.Checking, null, now);
             _checks[key] = Task.Run(() => CheckAliasAsync(account, alias, alias.Name ?? name, key));
+            return alias with { State = MailAliasStates.Checking, Detail = null, CheckedAt = now };
         }
     }
 

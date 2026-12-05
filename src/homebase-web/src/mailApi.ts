@@ -126,6 +126,8 @@ export interface MailMessage {
   cc: MailPerson[];
   /** Who it asks replies to go to, where that isn't who it's from. */
   replyTo: MailPerson[];
+  /** The addresses the provider delivered it to (Delivered-To), which say which alias it came to. */
+  deliveredTo: string[];
   subject: string | null;
   date: string;
   unread: boolean;
@@ -288,6 +290,8 @@ export interface MailDraft {
   inReplyTo?: number;
   forward?: number;
   attachments: string[];
+  /** The address to send it as, when it isn't the account's own: one of its aliases that works. */
+  from?: string;
 }
 
 /** A file uploaded to go with a message, named by its id when it's sent. */
@@ -366,6 +370,28 @@ export function answerRecipients(message: MailMessage, ours: ReadonlySet<string>
   return { to, cc };
 }
 
+/** The addresses an account can send from: its own, then its aliases that work. */
+export function sendsFrom(account: MailAccount) {
+  return [account.address, ...account.aliases.filter((alias) => alias.state === "works").map((alias) => alias.address)];
+}
+
+/**
+ * The address a reply goes from (docs/mail.md, Sending as an alias): the one the message was sent to,
+ * when that's one of the account's aliases that works, To before Cc before Delivered-To, the first
+ * in each; otherwise the account's own.
+ */
+export function replyFrom(message: MailMessage, account: MailAccount) {
+  const working = new Map(
+    account.aliases.filter((alias) => alias.state === "works").map((alias) => [alias.address.toLowerCase(), alias.address]),
+  );
+  const named = [...message.to.map((person) => person.address), ...message.cc.map((person) => person.address), ...message.deliveredTo];
+  for (const address of named) {
+    const alias = working.get(address.toLowerCase());
+    if (alias) return alias;
+  }
+  return account.address;
+}
+
 /** Somebody as they're written to: "Name <address>", or just the address. */
 export function written(person: MailPerson) {
   const name = person.name?.trim();
@@ -403,6 +429,8 @@ export interface MailKeptDraft {
   lost: boolean;
   /** Where that message is kept in the copy, which names it when it has no Message-ID. */
   source?: string | null;
+  /** The address it's to go from, when it isn't the account's own. */
+  from?: string | null;
 }
 
 /** A kept draft as the list shows it. */
@@ -432,4 +460,5 @@ export interface MailDraftWrite {
   /** The Message-ID of the message it answers or passes on, as the copy stores it. */
   answers?: string;
   attachments: string[];
+  from?: string;
 }

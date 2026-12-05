@@ -289,6 +289,12 @@ internal sealed partial class MailIndex : IDisposable
             account TEXT NOT NULL, message_id TEXT NOT NULL, at TEXT NOT NULL,
             PRIMARY KEY (account, message_id)
         );
+        -- Messages sent as an alias, until the copy has the provider's own copy of each, whose From says whether the
+        -- provider still sends as it.
+        CREATE TABLE IF NOT EXISTS sent_as (
+            account TEXT NOT NULL, message_id TEXT NOT NULL, address TEXT NOT NULL, at TEXT NOT NULL,
+            PRIMARY KEY (account, message_id)
+        );
         -- What has been downloaded from each Gmail account today, and when copying may carry on.
         CREATE TABLE IF NOT EXISTS allowance (
             account TEXT PRIMARY KEY, day TEXT NOT NULL, bytes INTEGER NOT NULL, paused_until TEXT
@@ -950,6 +956,34 @@ internal sealed partial class MailIndex : IDisposable
         transaction.Commit();
     }
 
+    /// <summary>A message was sent as this alias: to be looked at once the copy has it.</summary>
+    public void SentAs(string account, string messageId, string address, DateTimeOffset now) =>
+        Execute("INSERT OR REPLACE INTO sent_as(account, message_id, address, at) VALUES ($account, $mid, $address, $now)",
+            ("$account", account), ("$mid", messageId), ("$address", address), ("$now", now.ToString("O")));
+
+    /// <summary>
+    /// The messages sent as an alias that the copy has now, each with the alias and who the provider's copy is from; and
+    /// done with, as are those it hasn't had in <paramref name="keep"/>.
+    /// </summary>
+    public IReadOnlyList<(string Alias, string? From)> SentAsSeen(string account, DateTimeOffset now, TimeSpan keep)
+    {
+        using var transaction = Begin();
+        var seen = new List<(string Alias, string? From, string MessageId)>();
+        using (var command = Command("""
+            SELECT s.address, m.sender, s.message_id FROM sent_as s
+            JOIN messages m ON m.id = (SELECT id FROM messages WHERE account = s.account AND message_id = s.message_id ORDER BY id LIMIT 1)
+            WHERE s.account = $account
+            """, ("$account", account)))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                seen.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2)));
+        foreach (var each in seen)
+            Execute("DELETE FROM sent_as WHERE account = $account AND message_id = $mid", ("$account", account), ("$mid", each.MessageId));
+        Execute("DELETE FROM sent_as WHERE account = $account AND at < $before", ("$account", account), ("$before", (now - keep).ToString("O")));
+        transaction.Commit();
+        return [.. seen.Select(each => (each.Alias, each.From))];
+    }
+
     /// <summary>Everything the index says about one account.</summary>
     public void Forget(string account)
     {
@@ -963,6 +997,7 @@ internal sealed partial class MailIndex : IDisposable
         Execute("DELETE FROM actions WHERE account = $account", ("$account", account));
         Execute("DELETE FROM sending WHERE account = $account", ("$account", account));
         Execute("DELETE FROM discarded WHERE account = $account", ("$account", account));
+        Execute("DELETE FROM sent_as WHERE account = $account", ("$account", account));
         transaction.Commit();
     }
 

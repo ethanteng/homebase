@@ -1,8 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { LoaderCircle, Paperclip, Send, Trash2, X } from "lucide-react";
 import { api, formatSize, ProblemError, SignedOutError } from "./api";
-import { addresses, answerRecipients, longDate, personName, prefixed, uploadAttachment, written } from "./mailApi";
+import {
+  addresses,
+  answerRecipients,
+  longDate,
+  personName,
+  prefixed,
+  replyFrom,
+  sendsFrom,
+  uploadAttachment,
+  written,
+} from "./mailApi";
 import type { MailAccount, MailDraft, MailDraftWrite, MailKeptDraft, MailMessage, MailUpload } from "./mailApi";
 import MailEditor from "./MailEditor";
 import type { Block, MailEditorHandle } from "./MailEditor";
@@ -109,12 +119,31 @@ export default function MailCompose({
   const forward = lost ? undefined : (kept?.forward ?? (answered && kind === "forward" ? answered.id : undefined));
   // The Message-ID, which still names that message after the copy's index numbers it afresh. The number above may not.
   const answers = kept?.answers ?? answered?.messageId ?? null;
-  const ours = new Set(accounts.map((account) => account.address.toLowerCase()));
+  // The person's own addresses, their aliases among them, which a reply all leaves out.
+  const ours = new Set(
+    accounts.flatMap((account) => [account.address, ...account.aliases.map((alias) => alias.address)]).map((address) =>
+      address.toLowerCase(),
+    ),
+  );
 
-  const [account, setAccount] = useState(() => {
+  // Which account it goes through, and the address it goes from: the account's own, or one of its
+  // aliases that works. A reply goes from the alias its message was sent to; a draft from where it
+  // was to go from, while that still works.
+  const [sender, setSender] = useState(() => {
     const wanted = kept?.account ?? answered?.account ?? preferred;
-    return accounts.find((each) => each.id === wanted)?.id ?? accounts[0]?.id ?? "";
+    const chosen = accounts.find((each) => each.id === wanted) ?? accounts[0];
+    if (!chosen) return { account: "", from: "" };
+    const asked = kept ? kept.from : answered && kind !== "forward" ? replyFrom(answered, chosen) : null;
+    const from = sendsFrom(chosen).find((address) => address.toLowerCase() === asked?.toLowerCase()) ?? chosen.address;
+    return { account: chosen.id, from };
   });
+  const { account, from } = sender;
+  // Named only when it isn't the account's own.
+  const fromAlias = accounts.some((each) => each.id === account && each.address.toLowerCase() !== from.toLowerCase())
+    ? from
+    : undefined;
+  // Several accounts, or aliases, need saying which account each address goes through.
+  const grouped = accounts.length > 1 && accounts.some((each) => sendsFrom(each).length > 1);
   const recipients = answered && kind !== "forward" ? answerRecipients(answered, ours, kind === "replyAll") : null;
   const [to, setTo] = useState(() => kept?.to.join(", ") ?? recipients?.to.map(written).join(", ") ?? "");
   const [cc, setCc] = useState(() => kept?.cc.join(", ") ?? recipients?.cc.map(written).join(", ") ?? "");
@@ -166,6 +195,7 @@ export default function MailCompose({
       ...(forward !== undefined && forward !== null ? { forward } : {}),
       ...(answers ? { answers } : {}),
       attachments: attached.flatMap((each) => (each.upload ? [each.upload.id] : [])),
+      ...(fromAlias ? { from: fromAlias } : {}),
     };
   }
 
@@ -235,7 +265,7 @@ export default function MailCompose({
       return;
     }
     changed();
-  }, [fields, account, attached]);
+  }, [fields, account, from, attached]);
 
   async function close() {
     if (busy) return;
@@ -331,6 +361,7 @@ export default function MailCompose({
       attachments: attached.flatMap((each) => (each.upload ? [each.upload.id] : [])),
       ...(forward !== undefined && forward !== null ? { forward } : {}),
       ...(inReplyTo !== undefined && inReplyTo !== null ? { inReplyTo } : {}),
+      ...(fromAlias ? { from: fromAlias } : {}),
     };
     // The message it answers or passes on can't be named any more (see ComposeStart).
     if (kind === "forward" && lost) {
@@ -443,14 +474,27 @@ export default function MailCompose({
           <select
             id="mail-compose-from"
             className="path-input"
-            value={account}
-            onChange={(event) => setAccount(event.target.value)}
+            value={`${account} ${from}`}
+            onChange={(event) => {
+              // An account's id, then the address: an address has no spaces in it.
+              const [id, ...rest] = event.target.value.split(" ");
+              setSender({ account: id, from: rest.join(" ") });
+            }}
           >
-            {accounts.map((each) => (
-              <option key={each.id} value={each.id}>
-                {each.address}
-              </option>
-            ))}
+            {accounts.map((each) => {
+              const options = sendsFrom(each).map((address) => (
+                <option key={address} value={`${each.id} ${address}`}>
+                  {address}
+                </option>
+              ));
+              return grouped ? (
+                <optgroup key={each.id} label={each.address}>
+                  {options}
+                </optgroup>
+              ) : (
+                <Fragment key={each.id}>{options}</Fragment>
+              );
+            })}
           </select>
         </div>
         {field(

@@ -6,6 +6,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
 import type {
   MailAccount,
+  MailAlias,
   MailConversation,
   MailConversationSummary,
   MailDraftSummary,
@@ -104,6 +105,7 @@ const CONVERSATION: MailConversation = {
       to: [{ name: null, address: "ada@gmail.com" }],
       cc: [],
       replyTo: [],
+      deliveredTo: [],
       subject: "Lunch",
       date: "2026-12-03T09:00:00+00:00",
       unread: true,
@@ -1400,7 +1402,7 @@ describe("Writing", () => {
       screen.getByRole("button", { name: "Write" }).click();
     });
     const sheet = screen.getByRole("dialog", { name: "New message" });
-    expect(within(sheet).getByLabelText("From")).toHaveValue("a1");
+    expect(within(sheet).getByLabelText("From")).toHaveValue("a1 ada@gmail.com");
 
     // Nobody to send it to: said, and nothing sent.
     await act(async () => {
@@ -1426,6 +1428,76 @@ describe("Writing", () => {
     ]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Sent to bo@example.test.");
+  });
+
+  describe("as an alias", () => {
+    const alias = (address: string, state: MailAlias["state"] = "works"): MailAlias => ({
+      address,
+      name: null,
+      state,
+      detail: null,
+      checkedAt: "2026-12-04T10:00:00Z",
+    });
+    beforeEach(() => {
+      accounts = [
+        account("a1", "ada@gmail.com", {
+          aliases: [alias("desk@ada.example"), alias("shop@ada.example"), alias("old@ada.example", "rewritten")],
+        }),
+      ];
+    });
+    const options = (sheet: HTMLElement) =>
+      [...(within(sheet).getByLabelText("From") as HTMLSelectElement).options].map((option) => option.textContent);
+
+    it("replies from the alias it was sent to, and leaves it out of a reply all", async () => {
+      const sheet = await answer("Reply all", {
+        ...CONVERSATION.messages[0],
+        to: [
+          { name: "Shop", address: "shop@ada.example" },
+          { name: "Desk", address: "DESK@ada.example" },
+        ],
+        cc: [{ name: "Cy", address: "cy@example.test" }],
+      });
+      // Only addresses that work are offered; of those the message was sent to, the first in To.
+      expect(options(sheet)).toEqual(["ada@gmail.com", "desk@ada.example", "shop@ada.example"]);
+      expect(within(sheet).getByLabelText("From")).toHaveValue("a1 shop@ada.example");
+      expect(within(sheet).getByLabelText("Cc")).toHaveValue("Cy <cy@example.test>");
+      await act(async () => {
+        fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+      });
+      expect(sends()[0]).toEqual(expect.objectContaining({ account: "a1", from: "shop@ada.example", inReplyTo: 11 }));
+    });
+
+    it("replies from the alias it was delivered to when To and Cc don't say, and from the account otherwise", async () => {
+      const sheet = await answer("Reply", {
+        ...CONVERSATION.messages[0],
+        to: [{ name: "Club", address: "club@lists.example" }],
+        deliveredTo: ["desk@ada.example", "ada@gmail.com"],
+      });
+      expect(within(sheet).getByLabelText("From")).toHaveValue("a1 desk@ada.example");
+
+      // Back to the account's own address: nothing named, as for any message from it.
+      fireEvent.change(within(sheet).getByLabelText("From"), { target: { value: "a1 ada@gmail.com" } });
+      await act(async () => {
+        fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+      });
+      expect(sends()[0]).not.toHaveProperty("from");
+    });
+
+    it("writes a new message from an alias, and keeps it as a draft from there", async () => {
+      await show();
+      await act(async () => {
+        screen.getByRole("button", { name: "Write" }).click();
+      });
+      const sheet = screen.getByRole("dialog", { name: "New message" });
+      expect(within(sheet).getByLabelText("From")).toHaveValue("a1 ada@gmail.com");
+      fireEvent.change(within(sheet).getByLabelText("From"), { target: { value: "a1 desk@ada.example" } });
+      fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "From the desk" } });
+      await act(async () => {
+        within(sheet).getByRole("button", { name: "Close" }).click();
+      });
+      const saved = sent.find((request) => request.path === "/mail/drafts" && request.method === "POST");
+      expect(saved?.body).toEqual(expect.objectContaining({ account: "a1", from: "desk@ada.example", subject: "From the desk" }));
+    });
   });
 
   it("replies to who wrote it, quoting it, and joins its conversation", async () => {
@@ -1846,6 +1918,44 @@ describe("Drafts kept here", () => {
     expect(sending.html).toContain("<p>Friday works.</p>");
     // Nothing kept after it went.
     expect(sent.filter((request) => request.path.startsWith("/mail/drafts/"))).toEqual([]);
+  });
+
+  it("open from the alias they were to go from, while it still works", async () => {
+    accounts = [
+      account("a1", "ada@gmail.com", {
+        aliases: [
+          { address: "desk@ada.example", name: null, state: "works", detail: null, checkedAt: null },
+          { address: "old@ada.example", name: null, state: "rewritten", detail: null, checkedAt: null },
+        ],
+      }),
+    ];
+    let from = "desk@ada.example";
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/drafts/d1") return Promise.resolve(json({ ...KEPT, from }));
+      return base(input, init);
+    });
+    const open = async () => {
+      await act(async () => {
+        within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
+      });
+      await act(async () => {
+        within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+      });
+      return screen.findByRole("dialog", { name: "Reply" });
+    };
+    await show();
+    let sheet = await open();
+    expect(within(sheet).getByLabelText("From")).toHaveValue("a1 desk@ada.example");
+    await act(async () => {
+      within(sheet).getByRole("button", { name: "Close" }).click();
+    });
+
+    // One that stopped working since isn't offered, so the draft goes from the account until another is chosen.
+    from = "old@ada.example";
+    sheet = await open();
+    expect(within(sheet).getByLabelText("From")).toHaveValue("a1 ada@gmail.com");
   });
 });
 

@@ -102,14 +102,19 @@ public sealed partial class MailAccountStore
         return alias;
     }
 
-    /// <summary>What a check found. Nothing, for an alias removed meanwhile.</summary>
-    public void SetAlias(string accountId, string address, string state, string? detail, DateTimeOffset at)
+    /// <summary>
+    /// What a check found. Nothing, for an alias removed meanwhile, or, given <paramref name="was"/>, for one that isn't
+    /// in that state any more: checked again meanwhile, say.
+    /// </summary>
+    public void SetAlias(string accountId, string address, string state, string? detail, DateTimeOffset at, string? was = null)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE mail_aliases SET state = $state, detail = $detail, checked_at = $at WHERE account_id = $account AND address = $address
+            UPDATE mail_aliases SET state = $state, detail = $detail, checked_at = $at
+            WHERE account_id = $account AND address = $address AND ($was IS NULL OR state = $was)
             """;
+        command.Parameters.AddWithValue("$was", (object?)was ?? DBNull.Value);
         command.Parameters.AddWithValue("$account", accountId);
         command.Parameters.AddWithValue("$address", address);
         command.Parameters.AddWithValue("$state", state);

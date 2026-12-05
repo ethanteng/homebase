@@ -17,6 +17,7 @@ namespace Homebase.Core.Mail;
 /// <param name="InReplyTo">The message, by its id in the copy, that this answers.</param>
 /// <param name="Forward">The message, by its id in the copy, that this passes on with its attachments.</param>
 /// <param name="Draft">The kept draft this was written in, which goes once it's sent.</param>
+/// <param name="From">The address to send it as: the account's own, when left out, or one of its aliases that works.</param>
 public sealed record MailDraft(
     string? Account = null,
     IReadOnlyList<string>? To = null,
@@ -28,7 +29,8 @@ public sealed record MailDraft(
     long? InReplyTo = null,
     long? Forward = null,
     IReadOnlyList<string>? Attachments = null,
-    string? Draft = null);
+    string? Draft = null,
+    string? From = null);
 
 /// <summary>What was sent: from which account, under which Message-ID, and to whom.</summary>
 public sealed record MailSent(string Account, string MessageId, IReadOnlyList<string> Recipients);
@@ -164,7 +166,8 @@ public sealed partial class MailStore
 }
 
 /// <summary>
-/// Builds the message to send, as the account's own: from its address, with a Message-ID in its domain; its text, and
+/// Builds the message to send, as the account's own: from its address or an alias of it that works, with a Message-ID
+/// in the account's domain; its text, and
 /// HTML beside it when there is some; for a reply, In-Reply-To and References, so it joins the conversation wherever it
 /// arrives; for a forward, the attachments of what it passes on.
 /// </summary>
@@ -172,11 +175,11 @@ internal static class MailComposer
 {
     public const int MostRecipients = 100;
 
-    public static MimeMessage Compose(MailAccount account, string? name, MailDraft draft, MimeMessage? original, string? originalId,
+    public static MimeMessage Compose(MailAccount account, MailboxAddress from, MailDraft draft, MimeMessage? original, string? originalId,
         string? originalSubject, IReadOnlyList<(string Path, MailUpload Upload)> uploads, DateTimeOffset now)
     {
         var message = new MimeMessage();
-        message.From.Add(new MailboxAddress(string.IsNullOrWhiteSpace(name) ? null : name.Trim(), account.Address));
+        message.From.Add(from);
         message.To.AddRange(Addresses(draft.To));
         message.Cc.AddRange(Addresses(draft.Cc));
         message.Bcc.AddRange(Addresses(draft.Bcc));

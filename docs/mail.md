@@ -469,8 +469,9 @@ forward's `Fwd:` unless one is given, and a forward carries what its message had
 answers one or passes one on, not both. Bcc goes in the envelope, not the headers, so the copy a
 provider files in Sent itself (Gmail's, say) doesn't show who was Bcc'd, though one the copy files does. Up to 100 people, and 25 MB, attachments and all. It's sent through the account's own SMTP
 server there and then, with the sign-in check's certificate rules, and a refusal (a recipient the
-server won't take, a message too big) is said in words. Aliases aren't offered yet: an account sends
-only as its own address.
+server won't take, a message too big) is said in words. A message goes from the account's own
+address, or from one of its aliases that works, when `from` names it
+([Sending as an alias](#sending-as-an-alias)).
 
 A copy in Sent is the account's copy's to file, as what people do is
 ([What people do in Uncloud](#keeping-a-copy)). Gmail always keeps its own, so nothing is filed.
@@ -579,8 +580,29 @@ is too long to hold the request, and the account shows how the alias stands the 
 3. **Replies go from the address a message was sent to by themselves**, when that's one of the
    account's aliases that works, with From showing it before it goes, where it can be changed.
 
-**Built:** the aliases kept and checked, with Accounts showing them. Still to come, in order: From
-and replies; then addresses offered.
+**Built:** the aliases kept and checked, with Accounts showing them; then From and replies. Still to
+come: addresses offered.
+
+How sending as one goes, as built:
+
+- **`POST /send` takes `from`.** The account's own address, or nothing, is the account's own; an
+  alias of it that *works* goes under the alias's name, or the person's. Anything else is refused in
+  words: an address the account doesn't send as (*Add it under Accounts first*), or an alias that's
+  being checked, refused, rewritten or not seen to work yet, each said as it stands. Nothing is sent.
+- **The From is the alias; the envelope's sender is the account's own address**, and the copy filed
+  in Sent, where Uncloud files one, is the message as sent.
+- **A draft keeps `from`**, and opens from it again while it still works; otherwise from the
+  account's own address, until another is chosen.
+- **The app's From** lists each account's own address and its aliases that work, grouped by account
+  when there's more than one account to choose from. A reply, or reply all, starts from the alias the
+  message was sent to: To before Cc before `Delivered-To` (now given with each message, as
+  `deliveredTo`), the first in each. A reply all leaves the person's own addresses out, their aliases
+  included. A forward starts from the account's own address.
+- **An alias that stops working is noticed.** A message sent as an alias is named in the index
+  (`sent_as`), and once the copy has the provider's own copy of it, its From is read: another address
+  marks the alias *sent as your own address instead*, with the words to put it right, unless it's been
+  checked again meanwhile. On Gmail that's the All Mail copy labelled Sent, from the address Gmail
+  really sent it from. One the copy hasn't seen in a week is let go of.
 
 How the check goes, as built:
 
@@ -647,7 +669,7 @@ a copy kept after its account was disconnected is read like any other.
 | `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Built. |
 | `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, Junk and Trash likewise, then each account's own: its inbox, Sent, Drafts, Archive, All Mail and Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing. Built. |
 | `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
-| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
+| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, who the provider delivered it to (`deliveredTo`), flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
 | `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches, `ids=` included. Built. |
 | `GET /changes?since=&wait=` | The conversations changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. `wait` (up to 30 seconds) holds the answer until something changes. Built. |
 | `GET /messages/{id}/body?pictures=` | The page to show a message in, cleaned, with its own policy, for the web app's frame. Built. |
@@ -655,8 +677,8 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /messages/{id}/pictures/{n}` | One of the pictures from the internet the message asks for, fetched by the host now. Built. |
 | `POST /messages/actions` | `{ action, messages, conversations, folder, label }`: read, unread, flag, unflag, archive, delete, restore, forget (delete forever), spam, notspam, move, label, unlabel, for up to 1,000 messages at once. Built. |
 | `POST /uploads?name=` | A file to attach, as the request body. Built. |
-| `POST /send` | `{ account, to, cc, bcc, subject, text, html, inReplyTo, forward, attachments, draft }`: a new message, a reply or a forward; the draft it was written in goes once it's sent. Built. |
-| `POST /accounts/{id}/aliases`, `POST /accounts/{id}/aliases/{address}/check`, `DELETE /accounts/{id}/aliases/{address}` | Another address an account may send as (`{ address, name }`), checked as it's added and again when asked; and taken away. `GET /accounts` gives each account's `aliases`, with how each stands. Built; sending as one comes next. |
+| `POST /send` | `{ account, from, to, cc, bcc, subject, text, html, inReplyTo, forward, attachments, draft }`: a new message, a reply or a forward, from the account's own address or `from`, one of its aliases that works; the draft it was written in goes once it's sent. Built. |
+| `POST /accounts/{id}/aliases`, `POST /accounts/{id}/aliases/{address}/check`, `DELETE /accounts/{id}/aliases/{address}` | Another address an account may send as (`{ address, name }`), checked as it's added and again when asked; and taken away. `GET /accounts` gives each account's `aliases`, with how each stands. Built. |
 | `GET /drafts`, `GET /drafts/{id}` | Drafts kept on the host, the one saved last first; one draft whole, with what it answers found again if the index has been rebuilt. Built. |
 | `POST /drafts`, `PUT /drafts/{id}`, `DELETE /drafts/{id}` | Keeping a message being written, changing it, and throwing it away. Built. |
 
@@ -766,9 +788,10 @@ only when Mail is opened):
   addresses it sends as, each with what checking it found (*Sends as this*, *won't send as this*,
   *sends as your own address instead*, *Couldn't tell yet*, or *Checking…*) and the server's words,
   with **Check again** and **Remove**. **Send as another address…** adds one, with the name to send
-  it under.
+  it under. **From**, when writing, offers each account's address and its aliases that work, and a
+  reply starts from the alias its message was sent to.
 
-Not yet: choosing one of those addresses to send from, and drafts kept in the provider's Drafts too.
+Not yet: drafts kept in the provider's Drafts too, and addresses mail arrives for offered as aliases.
 
 ## The iPhone app
 
@@ -827,13 +850,13 @@ notices.
    connecting, the first copy, staying current, deleted mail, the index, conversations, and reading
    through the API (mailboxes, conversations, search, changes), messages shown safely (cleaned
    HTML, attachments, pictures on request), actions written back, and sending. Drafts kept on the
-   host are built with the web app's writing (phase 4); sending as an alias comes with it, and is
-   half built: aliases are kept and checked, and sending as one is next. Phase 5's switch under
+   host are built with the web app's writing (phase 4), and so is sending as an alias: aliases kept
+   and checked, and sent from. Phase 5's switch under
    **People** is built too, so the apps' Mail is shown only to whoever has it.
 3. **The web app, reading:** one inbox, conversations, pictures on request, search. Built.
 4. **The web app, writing:** replies, new messages, forwarding, attachments, and the actions. Built,
-   with drafts kept on the host. Sending as an alias: its aliases are kept and checked; From and
-   replies are next.
+   with drafts kept on the host and sending as an alias. Offering the addresses mail arrives for as
+   aliases is next.
 5. **Everybody's own:** mail per person, turned on under **People** (built), storage counted (mail
    is in each person's folder, so it counts already).
 6. **The iPhone app:** the same, then notifications through the relay.

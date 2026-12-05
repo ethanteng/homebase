@@ -13,6 +13,7 @@ internal sealed record MailView(
     IReadOnlyList<MailPerson> To,
     IReadOnlyList<MailPerson> Cc,
     IReadOnlyList<MailPerson> ReplyTo,
+    IReadOnlyList<string> DeliveredTo,
     string? Subject,
     DateTimeOffset? Date,
     string Text,
@@ -69,7 +70,7 @@ internal static partial class MailText
             var html = message.HtmlBody;
             var pictures = html is null ? 0 : MailHtml.Clean(0, html, new Dictionary<string, int>(), pictures: false).Pictures.Count;
             return new MailView(People(message.From), People(message.To), People(message.Cc), People(message.ReplyTo),
-                message.Subject,
+                DeliveredTo(message), message.Subject,
                 message.Headers.Contains(HeaderId.Date) ? message.Date : null,
                 (text.Length > LongestShown ? text[..LongestShown] : text).TrimEnd(), html is not null, attachments, pictures);
         }
@@ -80,6 +81,18 @@ internal static partial class MailText
     }
 
     /// <summary>People from the joined addresses the index keeps, for a message not downloaded yet.</summary>
+    /// <summary>
+    /// The addresses the provider says it delivered the message to (Delivered-To, which Gmail, Fastmail and others add
+    /// as it arrives): the one sign of which alias it came to when it was Bcc'd or came through a list.
+    /// </summary>
+    private static List<string> DeliveredTo(MimeMessage message) =>
+        [.. message.Headers.Where(header => header.Field.Equals("Delivered-To", StringComparison.OrdinalIgnoreCase))
+            .Select(header => MailboxAddress.TryParse(header.Value.Trim(), out var mailbox) ? mailbox.Address : null)
+            .OfType<string>()
+            .Where(address => address.Contains('@'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(10)];
+
     public static IReadOnlyList<MailPerson> People(string? joined) =>
         joined is not null && InternetAddressList.TryParse(joined, out var list) ? People(list)
         : joined is null ? [] : [new MailPerson(null, joined)];
