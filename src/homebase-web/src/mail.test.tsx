@@ -1396,6 +1396,141 @@ describe("Writing", () => {
     return screen.getByRole("dialog");
   }
 
+  describe("addresses offered as they're typed", () => {
+    let asked: string[];
+    beforeEach(() => {
+      asked = [];
+      const base = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).replace(/^.*\/api/, "");
+        if (path.startsWith("/mail/people?")) {
+          const typed = new URLSearchParams(path.slice(path.indexOf("?"))).get("q") ?? "";
+          asked.push(typed);
+          const everybody = [
+            { name: "Ada Lovelace", address: "ada@lovelace.test" },
+            { name: null, address: "adam@smith.test" },
+            { name: "Bo", address: "bo@example.test" },
+            { name: "Doe, Jane", address: "jane@example.test" },
+          ];
+          // As the host matches: what's typed starts a word of the name or address.
+          const starts = (person: { name: string | null; address: string }) =>
+            `${person.name ?? ""} ${person.address}`
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+              .some((word) => word.startsWith(typed.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] ?? ""));
+          return Promise.resolve(json(everybody.filter(starts)));
+        }
+        return base(input, init);
+      });
+    });
+
+    async function write() {
+      await show();
+      await act(async () => {
+        screen.getByRole("button", { name: "Write" }).click();
+      });
+      return screen.getByRole("dialog", { name: "New message" });
+    }
+
+    it("offers people from one's own mail and takes one with the keyboard", async () => {
+      const sheet = await write();
+      const to = within(sheet).getByRole("combobox", { name: "To" });
+      fireEvent.change(to, { target: { value: "ad", selectionStart: 2 } });
+      const people = await within(sheet).findByRole("listbox");
+      expect(asked).toEqual(["ad"]);
+      expect(to).toHaveAttribute("aria-expanded", "true");
+      const offered = within(people).getAllByRole("option");
+      expect(offered.map((option) => option.textContent)).toEqual(["Ada Lovelaceada@lovelace.test", "adam@smith.test"]);
+      expect(offered[0]).toHaveAttribute("aria-selected", "true");
+
+      fireEvent.keyDown(to, { key: "ArrowDown" });
+      expect(within(people).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+      // Shift+Tab goes back a field, as it does anywhere: it takes nobody.
+      fireEvent.keyDown(to, { key: "Tab", shiftKey: true });
+      expect(to).toHaveValue("ad");
+      fireEvent.keyDown(to, { key: "Enter" });
+      expect(to).toHaveValue("adam@smith.test, ");
+      expect(within(sheet).queryByRole("listbox")).not.toBeInTheDocument();
+      // Enter took somebody, and sent nothing.
+      expect(sent.filter((request) => request.path === "/mail/send")).toEqual([]);
+
+      // The next address, after the comma: only it is looked for, and somebody already there isn't offered again.
+      fireEvent.change(to, { target: { value: "adam@smith.test, a", selectionStart: 18 } });
+      await waitFor(() => expect(asked).toContain("a"));
+      const next = await within(sheet).findByRole("listbox");
+      expect(within(next).getAllByRole("option").map((option) => option.textContent)).toEqual(["Ada Lovelaceada@lovelace.test"]);
+      fireEvent.mouseDown(within(next).getByRole("option"));
+      expect(to).toHaveValue("adam@smith.test, Ada Lovelace <ada@lovelace.test>, ");
+    });
+
+    it("offers nobody for an address typed over, while it's asked about afresh", async () => {
+      const sheet = await write();
+      const to = within(sheet).getByRole("combobox", { name: "To" });
+      fireEvent.change(to, { target: { value: "ad", selectionStart: 2 } });
+      const people = await within(sheet).findByRole("listbox");
+      expect(within(people).getAllByRole("option")).toHaveLength(2);
+
+      // Typed on: at once, only those who still match, before the host is asked again.
+      fireEvent.change(to, { target: { value: "adam", selectionStart: 4 } });
+      expect(within(people).getAllByRole("option").map((option) => option.textContent)).toEqual(["adam@smith.test"]);
+
+      // Typed over with something else: nobody, so Tab can't put Adam in place of it.
+      fireEvent.change(to, { target: { value: "bo", selectionStart: 2 } });
+      expect(within(sheet).queryByRole("listbox")).not.toBeInTheDocument();
+      fireEvent.keyDown(to, { key: "Tab" });
+      expect(to).toHaveValue("bo");
+    });
+
+    it("doesn't replace a different address when the caret has moved", async () => {
+      const sheet = await write();
+      const to = within(sheet).getByRole("combobox", { name: "To" }) as HTMLInputElement;
+      const typed = "ada@lovelace.test, ad";
+      fireEvent.change(to, { target: { value: typed, selectionStart: typed.length } });
+      await within(sheet).findByRole("listbox");
+
+      // The caret is back in the first address, which begins with the same letters. Enter must not
+      // rewrite it as Ada, whom those letters were finding.
+      to.setSelectionRange(0, 0);
+      fireEvent.keyDown(to, { key: "Enter" });
+      expect(to).toHaveValue(typed);
+
+      const more = `${typed}a`;
+      fireEvent.change(to, { target: { value: more, selectionStart: more.length } });
+      await within(sheet).findByRole("listbox");
+      to.setSelectionRange(0, 0);
+      fireEvent.keyUp(to, { key: "ArrowLeft" });
+      expect(within(sheet).queryByRole("listbox")).not.toBeInTheDocument();
+      fireEvent.keyDown(to, { key: "Enter" });
+      expect(to).toHaveValue(more);
+    });
+
+    it("takes a person whose name has a comma in it whole", async () => {
+      const sheet = await write();
+      const to = within(sheet).getByRole("combobox", { name: "To" });
+      fireEvent.change(to, { target: { value: 'bo@example.test, "Doe, Ja', selectionStart: 25 } });
+      const people = await within(sheet).findByRole("listbox");
+      expect(asked).toContain('"Doe, Ja');
+      fireEvent.mouseDown(within(people).getByRole("option", { name: /Doe, Jane/ }));
+      expect(to).toHaveValue('bo@example.test, "Doe, Jane" <jane@example.test>, ');
+    });
+
+    it("puts the people away with Escape, and keeps the sheet open", async () => {
+      const sheet = await write();
+      const to = within(sheet).getByRole("combobox", { name: "To" });
+      fireEvent.change(to, { target: { value: "bo", selectionStart: 2 } });
+      await within(sheet).findByRole("listbox");
+      fireEvent.keyDown(to, { key: "Escape" });
+      expect(within(sheet).queryByRole("listbox")).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "New message" })).toBeInTheDocument();
+      expect(to).toHaveValue("bo");
+
+      // Nobody who matches: nothing offered, and the address typed is left as it is.
+      fireEvent.change(to, { target: { value: "zed@nowhere.test", selectionStart: 16 } });
+      await waitFor(() => expect(asked).toContain("zed@nowhere.test"));
+      expect(within(sheet).queryByRole("listbox")).not.toBeInTheDocument();
+    });
+  });
+
   it("writes a new message from the account, to whom it says", async () => {
     await show();
     await act(async () => {
@@ -1513,6 +1648,17 @@ describe("Writing", () => {
         fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
       });
       expect(sends()[0]).not.toHaveProperty("from");
+    });
+
+    it("keeps a reply as a draft when only its From was changed", async () => {
+      const sheet = await answer("Reply");
+      fireEvent.change(within(sheet).getByLabelText("From"), { target: { value: "a1 desk@ada.example" } });
+      await act(async () => {
+        within(sheet).getByRole("button", { name: "Close" }).click();
+      });
+      const saved = sent.find((request) => request.path === "/mail/drafts" && request.method === "POST");
+      expect(saved?.body).toEqual(expect.objectContaining({ from: "desk@ada.example", inReplyTo: 11 }));
+      expect(screen.getByRole("status")).toHaveTextContent("Kept in Drafts.");
     });
 
     it("writes a new message from an alias, and keeps it as a draft from there", async () => {
@@ -2103,6 +2249,28 @@ describe("Drafts kept here", () => {
     from = "old@ada.example";
     sheet = await open();
     expect(within(sheet).getByLabelText("From")).toHaveValue("a1 ada@gmail.com");
+  });
+
+  it("say what a forward passes on, as it did when it was started", async () => {
+    kept = [{ ...kept[0], kind: "forward", subject: "Fwd: Lunch" }];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/drafts/d1")
+        return Promise.resolve(
+          json({ ...KEPT, kind: "forward", inReplyTo: null, forward: 11, subject: "Fwd: Lunch", passing: ["menu.pdf", null] }),
+        );
+      return base(input, init);
+    });
+    await show();
+    await act(async () => {
+      within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
+    });
+    await act(async () => {
+      within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+    });
+    const sheet = await screen.findByRole("dialog", { name: "Forward" });
+    expect(within(sheet).getByText("Its attachments go with it: menu.pdf, an attachment.")).toBeInTheDocument();
   });
 
   it("open from their text when they were kept without HTML", async () => {

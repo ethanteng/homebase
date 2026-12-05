@@ -268,22 +268,23 @@ public sealed class MailAliasesTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task An_alias_the_provider_starts_refusing_is_marked_refused_as_its_sent()
+    public async Task An_alias_the_provider_starts_refusing_is_checked_again_and_found_refused()
     {
         _server.SendsAs = [Alias];
+        _server.DeliversToSelf = true;
         await using var app = CreateApp();
         var (client, id, root) = await ConnectAsync(app);
         var store = Working(app, root, id);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "One" })).Status);
 
-        // Taken away at the provider, which refuses rather than rewrites: said, and the alias is refused from then on.
+        // Taken away at the provider, which refuses rather than rewrites: said, and a check of its own confirms it.
         _server.SendsAs = [];
         var refused = await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "Two" });
         Assert.Equal(HttpStatusCode.BadRequest, refused.Status);
         Assert.Contains("Not authorised to send from this header address", refused.Detail);
-        var alias = store.Alias(id, Alias)!;
-        Assert.Equal(MailAliasStates.Refused, alias.State);
-        Assert.Contains("Not authorised to send from this header address", alias.Detail);
+        var alias = (await CheckedAsync(client, id)).GetProperty("state").GetString();
+        Assert.Equal(MailAliasStates.Refused, alias);
+        Assert.Contains("Not authorised to send from this header address", store.Alias(id, Alias)!.Detail);
         Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "Three" })).Status);
 
         // Refused for somebody it's to, the alias isn't to blame.
@@ -292,6 +293,31 @@ public sealed class MailAliasesTests : IAsyncDisposable
         _server.RefuseRecipient = "nobody@elsewhere.test";
         Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(client, new { account = id, from = Alias, to = new[] { "nobody@elsewhere.test" }, text = "Four" })).Status);
         Assert.Equal(MailAliasStates.Works, store.Alias(id, Alias)!.State);
+    }
+
+    [Fact]
+    public async Task A_message_refused_for_what_it_says_leaves_its_alias_working()
+    {
+        _server.SendsAs = [Alias];
+        _server.DeliversToSelf = true;
+        _server.RefuseMessagesWith = "a sure thing";
+        _server.DeferMessagesWith = "later please";
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var store = Working(app, root, id);
+
+        // Refused for what it says: the alias is checked again with a message of its own, which goes, so it still works.
+        var refused = await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "It's a sure thing" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.Status);
+        Assert.Contains("rejected as spam", refused.Detail);
+        Assert.Equal(MailAliasStates.Works, (await CheckedAsync(client, id)).GetProperty("state").GetString());
+
+        // Only asked to try later: said so, and the alias isn't touched.
+        var deferred = await SendAsync(client, new { account = id, from = Alias, to = new[] { "ada@elsewhere.test" }, text = "later please" });
+        Assert.Equal(HttpStatusCode.BadRequest, deferred.Status);
+        Assert.Contains("couldn’t send it just now", deferred.Detail);
+        Assert.Equal(MailAliasStates.Works, store.Alias(id, Alias)!.State);
+        Assert.Single(_server.Sent);
     }
 
     [Fact]

@@ -15,6 +15,7 @@ import {
   written,
 } from "./mailApi";
 import type { MailAccount, MailDraft, MailDraftWrite, MailKeptDraft, MailMessage, MailUpload } from "./mailApi";
+import MailAddressField from "./MailAddressField";
 import MailEditor from "./MailEditor";
 import type { Block, MailEditorHandle } from "./MailEditor";
 
@@ -224,7 +225,7 @@ export default function MailCompose({
   // How it started, so closing asks first only when something's been written since: a reply starts
   // with its recipients, subject and quote, which aren't anything of the person's own yet. Bold,
   // italics and links change the HTML without changing the words, and those are written too.
-  const started = useRef<{ fields: string; text: string; html: string } | null>(null);
+  const started = useRef<{ fields: string; sender: string; text: string; html: string } | null>(null);
   const fields = JSON.stringify([to, cc, bcc, subject]);
 
   // The draft it's kept as, once it is; what was kept last, so the same isn't kept twice; and the
@@ -259,7 +260,7 @@ export default function MailCompose({
   useEffect(() => {
     if (!sheet.current?.open) sheet.current?.showModal();
     const value = editor.current?.value();
-    started.current = { fields, text: value?.text ?? "", html: value?.html ?? "" };
+    started.current = { fields, sender: `${account} ${from}`, text: value?.text ?? "", html: value?.html ?? "" };
     if (kept) lastKept.current = JSON.stringify(snapshot());
     // A reply starts where it's written, above what it quotes.
     editor.current?.focus();
@@ -271,6 +272,8 @@ export default function MailCompose({
     const value = editor.current?.value();
     return (
       fields !== started.current?.fields ||
+      // A reply moved to another address is something of the person's own, as anything typed is.
+      `${account} ${from}` !== started.current?.sender ||
       attached.length !== (kept?.attachments.length ?? 0) ||
       (value?.text ?? "") !== started.current?.text ||
       (value?.html ?? "") !== started.current?.html
@@ -501,6 +504,10 @@ export default function MailCompose({
       event.preventDefault();
   }
 
+  // What a forward passes on, as it was started, or as its draft was opened again: the host reads them then.
+  const passing =
+    kind !== "forward" ? [] : answered ? answered.attachments.map((each) => each.name) : (kept?.passing ?? []);
+
   const field = (id: string, label: string, value: string, set: (value: string) => void, extra?: ReactNode) => (
     <div className="mail-compose-field">
       <label htmlFor={id}>{label}</label>
@@ -562,19 +569,22 @@ export default function MailCompose({
             })}
           </select>
         </div>
-        {field(
-          "mail-compose-to",
-          "To",
-          to,
-          setTo,
-          !copies && (
-            <button type="button" className="link-button" onClick={() => setCopies(true)}>
-              Cc, Bcc
-            </button>
-          ),
-        )}
-        {copies && field("mail-compose-cc", "Cc", cc, setCc)}
-        {copies && field("mail-compose-bcc", "Bcc", bcc, setBcc)}
+        <MailAddressField
+          id="mail-compose-to"
+          label="To"
+          value={to}
+          onChange={setTo}
+          onSignedOut={onSignedOut}
+          extra={
+            !copies && (
+              <button type="button" className="link-button" onClick={() => setCopies(true)}>
+                Cc, Bcc
+              </button>
+            )
+          }
+        />
+        {copies && <MailAddressField id="mail-compose-cc" label="Cc" value={cc} onChange={setCc} onSignedOut={onSignedOut} />}
+        {copies && <MailAddressField id="mail-compose-bcc" label="Bcc" value={bcc} onChange={setBcc} onSignedOut={onSignedOut} />}
         {field("mail-compose-subject", "Subject", subject, setSubject)}
         {lost && (
           <p className="field-help" role="status">
@@ -590,9 +600,9 @@ export default function MailCompose({
           onFiles={attach}
           onChange={changed}
         />
-        {answered && kind === "forward" && answered.attachments.length > 0 && (
+        {passing.length > 0 && (
           <p className="field-help">
-            Its attachments go with it: {answered.attachments.map((each) => each.name ?? "an attachment").join(", ")}.
+            Its attachments go with it: {passing.map((name) => name ?? "an attachment").join(", ")}.
           </p>
         )}
         {attached.length > 0 && (

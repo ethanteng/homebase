@@ -347,10 +347,15 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                 if (asAlias)
                 {
                     using (var index = store.OpenIndex()) index.NotSentAs(account.Id, message.MessageId!);
-                    // A provider that won't send as an alias any more says so as it's sent: the alias is marked refused, in
-                    // the server's words, so From stops offering it until it's checked again. Only one still said to work.
+                    // Refused outright, it may be that the provider won't send as the alias any more, or only that it won't
+                    // take this message: what it says, its size. The alias is checked again with a message of its own,
+                    // which says which, and From stops offering it until that check finds it works. A server that only
+                    // asks to try later changes nothing.
                     if (error is LibraryException { Code: "mail_refused" })
-                        accounts.SetAlias(account.Id, sender.Address, MailAliasStates.Refused, error.Message, now, was: MailAliasStates.Works);
+                    {
+                        try { CheckAlias(account, sender.Address, name); }
+                        catch (LibraryException) { /* Removed meanwhile: there's nothing to check. */ }
+                    }
                 }
                 throw;
             }
@@ -446,6 +451,9 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode is MailKit.Net.Smtp.SmtpErrorCode.MessageNotAccepted
                                                                       or MailKit.Net.Smtp.SmtpErrorCode.SenderNotAccepted)
         {
+            // A 4xx answer only asks for it again later; a 5xx refuses it.
+            if ((int)error.StatusCode is >= 400 and < 500)
+                throw new LibraryException($"{account.Smtp.Host} couldn’t send it just now: {error.Message} Try again in a while.", "mail_deferred");
             throw new LibraryException($"{account.Smtp.Host} wouldn’t send it: {error.Message}", "mail_refused");
         }
         catch (Exception error) when (error is not LibraryException && !cancellationToken.IsCancellationRequested)

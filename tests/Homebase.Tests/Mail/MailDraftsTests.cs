@@ -156,6 +156,36 @@ public sealed class MailDraftsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_forward_opened_again_says_what_it_passes_on()
+    {
+        var invoice = TestMailServer.Message("Your invoice", Monday, from: "Shop <shop@elsewhere.test>");
+        var body = new MimeKit.BodyBuilder { TextBody = "Attached." };
+        body.Attachments.Add("invoice.pdf", "%PDF-1.4 a pretend invoice"u8.ToArray(), new MimeKit.ContentType("application", "pdf"));
+        invoice.Body = body.ToMessageBody();
+        _server.Deliver("INBOX", invoice);
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var conversation = (await client.GetFromJsonAsync<JsonElement>("/api/mail/conversations")).GetProperty("conversations")[0];
+        var forwarded = (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation.GetProperty("id").GetInt64()}"))
+            .GetProperty("messages")[0].GetProperty("id").GetInt64();
+
+        var saved = await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, kind = "forward", forward = forwarded, subject = "Fwd: Your invoice" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var draft = saved.GetProperty("id").GetString();
+        var opened = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}");
+        Assert.Equal(["invoice.pdf"], opened.GetProperty("passing").EnumerateArray().Select(name => name.GetString()));
+
+        // Read from the message as it's opened, not kept with the draft.
+        var kept = File.ReadAllText(Directory.GetFiles(_host, $"{draft}.json", SearchOption.AllDirectories).Single());
+        Assert.DoesNotContain("invoice.pdf", kept);
+        // Not a forward, nothing passed on.
+        var reply = await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, inReplyTo = forwarded, subject = "Re: Your invoice" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var replied = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{reply.GetProperty("id").GetString()}");
+        Assert.Equal(JsonValueKind.Null, replied.GetProperty("passing").ValueKind);
+    }
+
+    [Fact]
     public async Task A_draft_keeps_everybody_named_though_sending_takes_100_at_most()
     {
         await using var app = CreateApp();

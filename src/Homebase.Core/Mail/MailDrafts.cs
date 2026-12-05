@@ -17,6 +17,8 @@ namespace Homebase.Core.Mail;
 /// <param name="Source">Where that message is kept in the copy, its account and file, which names it when it has no
 /// Message-ID: a rebuilt index reads the files back under the same names.</param>
 /// <param name="From">The address it's to go from, when it isn't the account's own: one of its aliases.</param>
+/// <param name="Passing">For a forward, the names of what's attached to the message it passes on, which go with it:
+/// read from that message when the draft is opened, and not kept. Null until that message is copied whole.</param>
 public sealed record MailKeptDraft(
     string Id,
     string Kind,
@@ -34,7 +36,8 @@ public sealed record MailKeptDraft(
     DateTimeOffset Saved,
     bool Lost = false,
     string? Source = null,
-    string? From = null);
+    string? From = null,
+    IReadOnlyList<string?>? Passing = null);
 
 /// <summary>A kept draft as a list shows it.</summary>
 public sealed record MailDraftSummary(
@@ -92,7 +95,30 @@ public sealed partial class MailStore
     /// </summary>
     public MailKeptDraft Draft(string id)
     {
-        var draft = ReadDraft(id) ?? throw new LibraryException("That draft isn’t here any more.", "not_found");
+        var draft = Resolved(ReadDraft(id) ?? throw new LibraryException("That draft isn’t here any more.", "not_found"));
+        // A forward opened again lists what it passes on, as it did when it was started.
+        return draft.Forward is { } forward ? draft with { Passing = PassingOn(forward) } : draft;
+    }
+
+    /// <summary>The names of what's attached to a message, or null when it isn't copied whole.</summary>
+    private IReadOnlyList<string?>? PassingOn(long id)
+    {
+        StoredMessage? stored;
+        using (var index = OpenIndex()) stored = index.Message(id);
+        if (stored is not { Downloaded: true }) return null;
+        var path = FileOf(stored.Account, stored.File);
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var message = MimeKit.MimeMessage.Load(path);
+            return [.. message.Attachments.Select(MailText.NameOf)];
+        }
+        catch (Exception error) when (error is FormatException or IOException) { return null; }
+    }
+
+    /// <summary>A draft as it's kept, with what it answers or passes on found again if need be (see <see cref="Draft"/>).</summary>
+    private MailKeptDraft Resolved(MailKeptDraft draft)
+    {
         if (draft.Answers is null && draft.Source is null) return draft;
         using var index = OpenIndex();
         if ((draft.InReplyTo ?? draft.Forward) is { } answered && Names(index, answered, draft.Answers, draft.Source)) return draft;
@@ -139,7 +165,7 @@ public sealed partial class MailStore
     {
         if (string.IsNullOrEmpty(sending.Draft) || (sending.InReplyTo ?? sending.Forward) is not { } named) return sending;
         if (!DraftId().IsMatch(sending.Draft) || ReadDraft(sending.Draft) is null) return sending;
-        var resolved = Draft(sending.Draft);
+        var resolved = Resolved(ReadDraft(sending.Draft)!);
         if (resolved.Lost) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
         var found = resolved.Forward ?? resolved.InReplyTo;
         // The number still names it, so what the sheet asked (a reply, or a forward) stands.
@@ -239,7 +265,7 @@ public sealed partial class MailStore
 
     private void WriteDraft(MailKeptDraft draft)
     {
-        var json = JsonSerializer.Serialize(draft with { Lost = false });
+        var json = JsonSerializer.Serialize(draft with { Lost = false, Passing = null });
         if (json.Length > LongestDraft) throw new LibraryException("That draft is too long to keep.", "too_large");
         var directory = DraftsDirectory();
         var path = Path.Combine(directory, draft.Id + ".json");

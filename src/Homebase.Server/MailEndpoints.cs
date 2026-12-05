@@ -97,6 +97,17 @@ internal static class MailEndpoints
             MailEngine engine) =>
             Results.Ok(engine.ReaderFor(user.Id).Conversations(mailbox, Query(q) ?? "", before, limit ?? 50, Ids(ids))));
 
+        // People to offer while an address is typed in To, Cc or Bcc: from the person's own mail, whose name or address
+        // starts with each word of q, those they've written to first. Never their own addresses.
+        app.MapGet("/api/mail/people", (string? q, int? limit, CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
+        {
+            var mine = accounts.For(user.Id);
+            var own = mine.Select(account => account.Address)
+                .Concat(engine.AliasesFor(user.Id).SelectMany(group => group).Select(alias => alias.Address))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return Results.Ok(engine.ReaderFor(user.Id).People(q, own, limit ?? MailReader.MostSuggested));
+        });
+
         // A message to show, for the web app's frame: its HTML cleaned, or its text. With pictures=true, the pictures it
         // asks for from the internet are shown, as the host's own copies. The page gets a policy of its own in place of
         // the app's: framed by the app alone, no scripts, its own inline styles, and nothing loaded from anywhere but

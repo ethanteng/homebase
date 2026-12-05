@@ -155,6 +155,10 @@ public sealed class TestMailServer : IAsyncDisposable
     /// </summary>
     public HashSet<string>? SendsAs { get; set; }
     public bool RewritesFrom { get; set; }
+    /// <summary>A message whose text holds this is refused for what it says, as a spam filter refuses it.</summary>
+    public string? RefuseMessagesWith { get; set; }
+    /// <summary>A message whose text holds this is turned away for now, to be tried again later.</summary>
+    public string? DeferMessagesWith { get; set; }
     /// <summary>Takes the From off every message sent, as a broken server might, so nobody can say who it's from.</summary>
     public bool StripsFrom { get; set; }
     /// <summary>A message sent to <see cref="Address"/> arrives in the inbox; on Gmail, in All Mail labelled \Inbox.</summary>
@@ -1201,6 +1205,17 @@ public sealed class TestMailServer : IAsyncDisposable
                         if (server.Allowed(message.ToArray()) is not { } sending)
                         {
                             await _wire.WriteAsync("550 5.7.1 Not authorised to send from this header address\r\n", stop);
+                            break;
+                        }
+                        var text = Encoding.UTF8.GetString(sending);
+                        if (server.RefuseMessagesWith is { } refusing && text.Contains(refusing, StringComparison.Ordinal))
+                        {
+                            await _wire.WriteAsync("554 5.7.1 Message rejected as spam\r\n", stop);
+                            break;
+                        }
+                        if (server.DeferMessagesWith is { } deferring && text.Contains(deferring, StringComparison.Ordinal))
+                        {
+                            await _wire.WriteAsync("451 4.7.1 Try again later\r\n", stop);
                             break;
                         }
                         server.Sent.Enqueue(sending);
