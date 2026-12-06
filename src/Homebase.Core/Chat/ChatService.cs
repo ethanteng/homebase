@@ -1230,11 +1230,15 @@ public sealed partial class ChatService(
     /// of what they wrote on one line, and how many files came with it.
     /// </summary>
     private static Dictionary<string, ChatPreview> Previews(SqliteConnection connection, string? only = null) =>
+        // Found once for each conversation, from its newest message back to the first that's still there, along the
+        // (conversation, id) index: never once for every message, which a long run of deleted ones would make slow for
+        // everybody's list.
         Sql.Rows(connection, null, $"""
-            SELECT m.conversation, m.author, m.body, (SELECT COUNT(*) FROM attachments a WHERE a.message = m.id)
-            FROM messages m
-            WHERE m.id = (SELECT MAX(x.id) FROM messages x WHERE x.conversation = m.conversation AND x.deleted_at IS NULL)
-            {(only is null ? "" : "AND m.conversation = $only")}
+            SELECT c.id, m.author, m.body, (SELECT COUNT(*) FROM attachments a WHERE a.message = m.id)
+            FROM conversations c
+            JOIN messages m ON m.id = (
+                SELECT x.id FROM messages x WHERE x.conversation = c.id AND x.deleted_at IS NULL ORDER BY x.id DESC LIMIT 1)
+            {(only is null ? "" : "WHERE c.id = $only")}
             """, reader => (Conversation: reader.GetString(0),
                 Preview: new ChatPreview(reader.GetString(1), Excerpt(reader.GetString(2)), reader.GetInt32(3))),
             ("$only", only))
