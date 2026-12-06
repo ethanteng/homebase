@@ -35,6 +35,9 @@ import { ChatText, mentionsAsNames, namesAsMentions } from "./chatText";
 /** Messages by the same person this close together are drawn as one, with their name once. */
 const TOGETHER_MS = 5 * 60 * 1000;
 
+/** How many pages of a hundred a conversation is read again through to catch up, before it's opened afresh. */
+const MOST_PAGES = 10;
+
 /** What's being written in each conversation, kept while somebody looks at another. */
 const drafts = new Map<string, string>();
 
@@ -59,6 +62,8 @@ interface Props {
   people: ReadonlyMap<string, ChatPerson>;
   /** Moves on whenever /changes says this conversation's messages changed. */
   revision: number;
+  /** Whether it's on screen at all: on a narrow window, the list can be showing instead. */
+  onScreen: boolean;
   onRead: (id: string, to: number) => void;
   onJoin: () => void;
   onDetails: () => void;
@@ -76,6 +81,7 @@ export default function ChatConversationView({
   me,
   people,
   revision,
+  onScreen,
   onRead,
   onJoin,
   onDetails,
@@ -91,6 +97,8 @@ export default function ChatConversationView({
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [visible, setVisible] = useState(!document.hidden);
+  // Whether the newest message is in view, which is when it counts as read.
+  const [atNewest, setAtNewest] = useState(true);
   // Where the person had read to when they opened it: the line stays there while they're here.
   const newFrom = useRef(conversation.readTo);
   const scroller = useRef<HTMLDivElement>(null);
@@ -136,60 +144,98 @@ export default function ChatConversationView({
     return () => controller.abort();
   }, [id, failed]);
 
-  // Told something changed: the newest hundred again, which brings what's new and what was edited or
-  // deleted among those shown.
+  // Told something changed: everything shown is read again, from the oldest on, a hundred at a time until
+  // it's caught up. That brings what's new however much there is, and what was edited or deleted anywhere
+  // among what's shown. Further behind than that (away a long while, or a long way back through the
+  // history), the newest are read afresh, as if it were opened again.
   useEffect(() => {
     if (revision === 0 || shown.current === null) return;
     const controller = new AbortController();
-    api<ChatMessages>(`/chat/conversations/${id}/messages?limit=100`, { signal: controller.signal })
-      .then((page) => {
-        setMessages((current) => merge(current ?? [], page.messages));
-        setNamed((current) => ({ ...current, ...page.people }));
-      })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted) failed(failure);
-      });
+    const { signal } = controller;
+    const from = shown.current[0]?.id ?? 1;
+    void (async () => {
+      try {
+        let after = from - 1;
+        const read: ChatMessage[] = [];
+        const people: Record<string, ChatPerson> = {};
+        for (let pages = 0; pages < MOST_PAGES; pages++) {
+          const page = await api<ChatMessages>(`/chat/conversations/${id}/messages?after=${after}&limit=100`, { signal });
+          read.push(...page.messages);
+          Object.assign(people, page.people);
+          if (!page.more || page.messages.length === 0) {
+            const last = read.at(-1)?.id ?? after;
+            // Anything shown that wasn't in what was read again, earlier ones looked back for or one just
+            // sent, stays.
+            setMessages((current) =>
+              merge(
+                (current ?? []).filter((message) => message.id < from || message.id > last),
+                read,
+              ),
+            );
+            setNamed((current) => ({ ...current, ...people }));
+            return;
+          }
+          after = page.messages.at(-1)!.id;
+        }
+        const latest = await api<ChatMessages>(`/chat/conversations/${id}/messages?limit=50`, { signal });
+        atBottom.current = true;
+        setMessages(latest.messages);
+        setNamed((current) => ({ ...current, ...latest.people }));
+        setMore(latest.more);
+      } catch (failure) {
+        if (!signal.aborted) failed(failure);
+      }
+    })();
     return () => controller.abort();
   }, [revision, id, failed]);
 
+  /** Whether the newest message is in view, kept for when it's read and for staying there as more come. */
+  const measure = useCallback(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const at = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    atBottom.current = at;
+    setAtNewest(at);
+  }, []);
+
   // Opened, it shows where they'd read to, or the newest; after that it stays at the newest while
   // they're there, and stays put while they read further up.
+  // Not until it's on screen: hidden, as it is behind the list on a narrow window, it has no size to go by.
   useLayoutEffect(() => {
     const box = scroller.current;
     if (!box || messages === null) return;
     if (keepPlace.current !== null) {
       box.scrollTop += box.scrollHeight - keepPlace.current;
       keepPlace.current = null;
-      return;
-    }
-    if (!firstShown.current) {
+    } else if (!firstShown.current) {
+      if (!onScreen) return;
       firstShown.current = true;
       const line = box.querySelector<HTMLElement>(".chat-new-line");
-      if (line && typeof line.scrollIntoView === "function") {
-        line.scrollIntoView({ block: "center" });
-        return;
-      }
-    } else if (!atBottom.current) return;
-    box.scrollTop = box.scrollHeight;
-  }, [messages]);
+      if (line && typeof line.scrollIntoView === "function") line.scrollIntoView({ block: "center" });
+      else box.scrollTop = box.scrollHeight;
+    } else if (atBottom.current) box.scrollTop = box.scrollHeight;
+    measure();
+  }, [messages, onScreen, measure]);
 
   // A picture or video that arrives after the jump to the newest pushes it up: while the person is at
   // the newest, they stay there.
   const settle = useCallback(() => {
     const box = scroller.current;
     if (box && atBottom.current) box.scrollTop = box.scrollHeight;
-  }, []);
+    measure();
+  }, [measure]);
 
-  // Read as far as the newest message, once it's on screen and the page is in sight.
+  // Read as far as the newest message once it's in view: the conversation on screen, the page in sight,
+  // and the person not scrolled up through what came before. Scrolling down to it reads it then.
   const last = messages?.at(-1)?.id ?? 0;
   useEffect(() => {
-    if (!conversation.joined || !visible || last <= conversation.readTo) return;
+    if (!conversation.joined || !visible || !onScreen || !atNewest || last <= conversation.readTo) return;
     api(`/chat/conversations/${id}/read`, { method: "POST", body: JSON.stringify({ to: last }) })
       .then(() => onRead(id, last))
       .catch(() => {
         // Read again next time something changes; nothing is lost meanwhile.
       });
-  }, [id, last, conversation.joined, conversation.readTo, visible, onRead]);
+  }, [id, last, conversation.joined, conversation.readTo, visible, onScreen, atNewest, onRead]);
 
   async function showEarlier() {
     if (!messages || messages.length === 0) return;
@@ -319,10 +365,7 @@ export default function ChatConversationView({
       <div
         className="chat-messages"
         ref={scroller}
-        onScroll={(event) => {
-          const box = event.currentTarget;
-          atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-        }}
+        onScroll={measure}
         role="log"
         aria-label="Messages"
         aria-busy={messages === null}
@@ -675,6 +718,8 @@ function Composer({
   const mentioned = useRef(new Map<string, string>());
   const field = useRef<HTMLTextAreaElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
+  const typed = useRef(text);
+  typed.current = text;
   const picker = useMentions(field, text, setText, candidates, mentioned.current);
 
   useEffect(() => {
@@ -722,15 +767,20 @@ function Composer({
   async function send() {
     if (sending || uploading || empty) return;
     setSending(true);
+    const sentText = text;
+    const sentFiles = new Set(ready.map((item) => item.key));
     const sent = await onSend(
-      namesAsMentions(text.trim(), mentioned.current),
+      namesAsMentions(sentText.trim(), mentioned.current),
       ready.map((item) => item.upload!.id),
     );
     setSending(false);
     if (!sent) return;
-    setText("");
-    setWaiting((current) => current.filter((item) => item.problem !== null));
-    mentioned.current.clear();
+    // Only what was sent goes: anything typed or attached while it was on its way stays, to send next.
+    const now = typed.current;
+    const left = now === sentText ? "" : now.startsWith(sentText) ? now.slice(sentText.length).trimStart() : now;
+    setText(left);
+    setWaiting((current) => current.filter((item) => !sentFiles.has(item.key)));
+    if (left === "") mentioned.current.clear();
     field.current?.focus();
   }
 

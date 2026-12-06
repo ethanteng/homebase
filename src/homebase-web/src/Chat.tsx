@@ -16,6 +16,21 @@ const pause = (ms: number, signal: AbortSignal) =>
     });
   });
 
+/** Whether the window is narrow enough to show the list or the conversation, not both (styles.css). */
+function useNarrow() {
+  const query = "(max-width: 820px)";
+  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === "function" && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const list = window.matchMedia(query);
+    const changed = () => setNarrow(list.matches);
+    changed();
+    list.addEventListener("change", changed);
+    return () => list.removeEventListener("change", changed);
+  }, []);
+  return narrow;
+}
+
 /** The conversation this browser was last left on, opened again next time. */
 const LAST_OPEN = "uncloud.chat.open";
 
@@ -46,6 +61,7 @@ export default function Chat({ onSignedOut, onAttention }: Props) {
   // On a narrow window, the list or the conversation: this says which.
   const [reading, setReading] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const narrow = useNarrow();
   const [revisions, setRevisions] = useState<Record<string, number>>({});
   const [everything, setEverything] = useState(0);
   const dismissNotice = useCallback(() => setNotice(""), []);
@@ -278,6 +294,7 @@ export default function Chat({ onSignedOut, onAttention }: Props) {
             me={me}
             people={people}
             revision={(revisions[open.id] ?? 0) + everything}
+            onScreen={!narrow || reading}
             onRead={read}
             onJoin={() => void join(open)}
             onDetails={() => setDialog("details")}

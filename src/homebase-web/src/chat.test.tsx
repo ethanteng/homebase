@@ -71,6 +71,9 @@ let overview: ChatOverview;
 let pages: Record<string, ChatMessage[]>;
 let sent: { method: string; path: string; body?: unknown }[];
 let answerChanges: ((body: unknown) => void) | null;
+// Set, a message sent waits for the test to let it through.
+let holdSending: boolean;
+let letSendingThrough: (() => void) | null;
 
 beforeEach(() => {
   // What a test before left open, even from work that finished after it.
@@ -95,6 +98,8 @@ beforeEach(() => {
   };
   sent = [];
   answerChanges = null;
+  holdSending = false;
+  letSendingThrough = null;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
@@ -107,19 +112,33 @@ beforeEach(() => {
     if (path === "/chat") return Promise.resolve(json(overview));
     const messages = /^\/chat\/conversations\/([0-9a-f]{32})\/messages/.exec(path);
     if (messages && method === "GET") {
-      const list = pages[messages[1]] ?? [];
+      // As the host pages them: after a message, the next ones; otherwise the newest, or those before one.
+      const all = pages[messages[1]] ?? [];
+      const query = new URLSearchParams(path.split("?")[1] ?? "");
+      const limit = Number(query.get("limit") ?? 50);
+      const after = query.get("after");
+      const before = query.get("before");
+      const rest =
+        after !== null
+          ? all.filter((one) => one.id > Number(after))
+          : all.filter((one) => before === null || one.id < Number(before));
       return Promise.resolve(
         json({
-          messages: list,
+          messages: after !== null ? rest.slice(0, limit) : rest.slice(-limit),
           people: Object.fromEntries(overview.people.map((one) => [one.id, one])),
-          more: false,
+          more: rest.length > limit,
           readTo: 0,
         }),
       );
     }
     if (messages && method === "POST") {
       const posted = body as { body: string; attachments: string[] };
-      return Promise.resolve(json(message(9, ME, posted.body, { conversation: messages[1] })));
+      const answer = () => json(message(900, ME, posted.body, { conversation: messages[1] }));
+      if (holdSending)
+        return new Promise<Response>((resolve) => {
+          letSendingThrough = () => resolve(answer());
+        });
+      return Promise.resolve(answer());
     }
     if (path.endsWith("/read")) return Promise.resolve(json({ read: true }));
     if (path.startsWith("/chat/uploads"))
@@ -268,6 +287,67 @@ describe("Chat", () => {
         body: { name: "trip", topic: "", private: true, people: [ALEX] },
       }),
     );
+  });
+});
+
+describe("Keeping up", () => {
+  const notes = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, at) => message(from + at, ALEX, `Note ${from + at}`));
+
+  async function changed() {
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    const answer = answerChanges!;
+    answerChanges = null;
+    await act(async () => answer({ cursor: 11, conversations: [GENERAL], list: false, many: false, reset: false }));
+  }
+
+  it("doesn't count what's new as read while the list is showing instead, on a narrow window", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    const list = await show();
+    await screen.findByText("Dinner at seven");
+    await act(async () => {});
+    expect(sent.some((request) => request.path.endsWith("/read"))).toBe(false);
+    fireEvent.click(within(list).getByRole("button", { name: /general/ }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({ method: "POST", path: `/chat/conversations/${GENERAL}/read`, body: { to: 3 } }),
+    );
+  });
+
+  it("catches up on everything that came while it was away, however much", async () => {
+    await show();
+    await screen.findByText("Dinner at seven");
+    pages[GENERAL] = [...pages[GENERAL], ...notes(4, 153)];
+    await changed();
+    // The middle as well as the newest, not only the newest hundred.
+    expect(await screen.findByText("Note 153")).toBeInTheDocument();
+    expect(screen.getByText("Note 40")).toBeInTheDocument();
+    expect(screen.getByText("Dinner at seven")).toBeInTheDocument();
+  });
+
+  it("shows an edit to a message far back in what's been looked through", async () => {
+    pages[GENERAL] = notes(1, 160);
+    await show();
+    await screen.findByText("Note 160");
+    for (const shown of ["Note 61", "Note 11"]) {
+      fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+      await screen.findByText(shown);
+    }
+    pages[GENERAL] = pages[GENERAL].map((one) => (one.id === 20 ? { ...one, body: "Changed twenty", editedAt: one.createdAt } : one));
+    await changed();
+    expect(await screen.findByText("Changed twenty")).toBeInTheDocument();
+    expect(screen.queryByText("Note 20")).not.toBeInTheDocument();
+  });
+
+  it("keeps what's typed while a message is on its way", async () => {
+    holdSending = true;
+    await show();
+    const box = await screen.findByRole("textbox", { name: "Message #general" });
+    fireEvent.change(box, { target: { value: "First" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(letSendingThrough).not.toBeNull());
+    fireEvent.change(box, { target: { value: "First\nSecond" } });
+    await act(async () => letSendingThrough!());
+    await waitFor(() => expect(box).toHaveValue("Second"));
   });
 });
 
