@@ -854,6 +854,17 @@ describe("bringing everything home from an iCloud, Google or Notion export", () 
   });
 
   it("says when what came in from Notion has been deleted since, and includes it next time if asked", async () => {
+    const folder = (path: string) => ({
+      id: path,
+      name: path.split("/").at(-1),
+      path,
+      displayPath: path,
+      isFolder: true,
+      size: null,
+      rev: null,
+      modified: null,
+    });
+    const teamspace = "/Home/2110080aa5a3813699ec00427135e661";
     let gone = { bytes: 3 * 1024 ** 2, files: 312 };
     answer = (path, method) => {
       if (path === "/imports/sources/notion/gone/forget" && method === "POST") {
@@ -863,10 +874,21 @@ describe("bringing everything home from an iCloud, Google or Notion export", () 
       }
       if (path === "/imports/sources/notion/gone") return json(gone);
       if (path === "/imports/sources/google/gone") return json({ bytes: 0, files: 0 });
+      if (path === "/imports" && method === "POST") return json({ job: { id: "job-1" } });
+      if (path.startsWith("/imports/sources/notion/files")) {
+        const at = new URLSearchParams(path.split("?")[1]).get("path");
+        // A teamspace's id folder is kept only while what came in is inside it: once that's
+        // forgotten, the export is laid out without it.
+        if (at === "") return json([folder("/Home")]);
+        if (at === "/Home") return json(gone.files > 0 ? [folder(teamspace)] : []);
+        return json([]);
+      }
+      if (path.includes("/size")) return json({ bytes: 1024, files: 1 });
       if (path.startsWith("/imports/sources/")) return json([]);
       return sources();
     };
-    renderAddFiles(vi.fn(async () => {}));
+    const onStarted = vi.fn();
+    renderAddFiles(vi.fn(async () => {}), onStarted);
 
     // Nothing to say about a place where everything that came in is still where it arrived.
     await click(await screen.findByRole("button", { name: /Google/ }));
@@ -881,12 +903,29 @@ describe("bringing everything home from an iCloud, Google or Notion export", () 
         "312 files (3 MB) that came in from Notion have been deleted or moved since, so adding from Notion again leaves them out.",
       ),
     ).toBeInTheDocument();
+    await click(await screen.findByRole("button", { name: /^Home/ }));
+    await click(await screen.findByRole("button", { name: /^2110080aa5a3813699ec00427135e661/ }));
     await click(screen.getByRole("button", { name: "Include them next time" }));
 
     expect(await screen.findByText("Adding from Notion again will bring those 312 files back in.")).toBeInTheDocument();
     expect(asked.filter((request) => request.path === "/imports/sources/notion/gone/forget")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Include them next time" })).not.toBeInTheDocument();
     expect(screen.queryByText(/deleted or moved since/)).not.toBeInTheDocument();
+
+    // The folder that was on screen may not be in the export any more, so it starts again from the
+    // top, listed afresh, and Add all names the whole export rather than a folder that's gone.
+    expect(await screen.findByText("Everything in Notion")).toBeInTheDocument();
+    const forgetting = asked.findIndex((request) => request.path === "/imports/sources/notion/gone/forget");
+    expect(
+      asked.slice(forgetting).some((request) => request.path === "/imports/sources/notion/files?path="),
+    ).toBe(true);
+    await click(screen.getByRole("button", { name: "Add all" }));
+    await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
+    expect(asked.find((request) => request.path === "/imports" && request.method === "POST")?.body).toEqual({
+      source: "notion",
+      remotePaths: ["/"],
+      label: "Notion",
+    });
   });
 });
 

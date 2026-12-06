@@ -271,8 +271,10 @@ export default function AddFiles({
             ? where.id
             : null;
 
-  // Listing whatever folder is being looked at, whenever that changes.
+  // Listing whatever folder is being looked at, whenever that changes — or when what the place holds
+  // may have been laid out afresh, which `relist` asks for.
   const folder = trail.at(-1)?.path ?? "";
+  const [listing, relist] = useState(0);
   useEffect(() => {
     setTicked(new Set());
     if (!sourceId) return;
@@ -292,7 +294,7 @@ export default function AddFiles({
           setError(problem instanceof Error ? problem.message : "Couldn’t open this folder.");
       });
     return () => controller.abort();
-  }, [sourceId, folder, where.at, place]);
+  }, [sourceId, folder, where.at, place, listing]);
 
   // What came in from here and has been deleted or moved since. Uncloud still remembers bringing it,
   // so adding again leaves it out — which somebody who deleted it to start over needs to be told.
@@ -363,6 +365,14 @@ export default function AddFiles({
         method: "POST",
       });
       setGone({ bytes: 0, files: 0, source });
+      // What's forgotten no longer decides where things land, so an export can be laid out afresh
+      // and the folder on screen may not be in it any more. Back to the top, listed and measured
+      // again, so Add never names a folder that's gone.
+      if (forgotten.files > 0) {
+        setTrail([]);
+        setEntries(null);
+        relist((count) => count + 1);
+      }
       setNotice(
         forgotten.files === 0
           ? `Everything that came in from ${name} is back where it arrived, so there was nothing to forget.`
