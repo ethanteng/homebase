@@ -250,8 +250,16 @@ public sealed partial class BackupService
         {
             if (restoredChat is null || !Directory.Exists(restoredChat))
                 restoredChat = Directory.CreateDirectory(Path.Combine(target, "chat-from-backup")).FullName;
-            File.Copy(stagedChat, Path.Combine(restoredChat, Chat.ChatStore.DatabaseName), overwrite: true);
-            Private(Path.Combine(restoredChat, Chat.ChatStore.DatabaseName));
+            var database = Path.Combine(restoredChat, Chat.ChatStore.DatabaseName);
+            File.Copy(stagedChat, database, overwrite: true);
+            Private(database);
+            // The copy is a whole database on its own. A write-ahead log restored beside the live one
+            // belongs to that other file: opened with this copy, SQLite would replay it over the snapshot.
+            foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+            {
+                var sidecar = database + suffix;
+                if (File.Exists(sidecar)) File.Delete(sidecar);
+            }
         }
         HostRebuild.MarkReady(_configDirectory, new PendingRebuild(
             root, restoredUsers is not null && Directory.Exists(restoredUsers) ? restoredUsers : null, staging,
