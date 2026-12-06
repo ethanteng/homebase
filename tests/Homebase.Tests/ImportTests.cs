@@ -89,6 +89,73 @@ public sealed class ImportTests : IDisposable
     }
 
     [Fact]
+    public async Task Something_deleted_after_it_came_in_is_left_out_until_forgotten_then_comes_as_the_place_has_it_now()
+    {
+        _dropbox.AddFolder("/notes");
+        _dropbox.AddFile("/notes/one.txt", "rev1", "One.");
+        _dropbox.AddFile("/notes/two.txt", "rev1", "Two.");
+        await _imports.ImportAsync(_dropbox, "/notes", CancellationToken.None);
+        // One deleted into the bin, to start again; the other changed here, so it's somebody's own.
+        await _library.DeleteAsync(["Dropbox/notes/one.txt"], [], CancellationToken.None);
+        await File.WriteAllTextAsync(LocalPath("Dropbox/notes/two.txt"), "Mine.");
+        _dropbox.AddFile("/notes/one.txt", "rev2", "One, again.");
+        _dropbox.AddFile("/notes/two.txt", "rev2", "Two, changed.");
+
+        // Remembered all the same, so adding again leaves it out, and says so.
+        Assert.Empty((await _imports.ImportAsync(_dropbox, "/notes", CancellationToken.None)).Imported);
+        Assert.Equal(new FolderSize(4, 1), _imports.Gone(_dropbox));
+
+        Assert.Equal(new FolderSize(4, 1), await _imports.ForgetGoneAsync(_dropbox, CancellationToken.None));
+        Assert.Equal(new FolderSize(0, 0), _imports.Gone(_dropbox));
+        var again = await _imports.ImportAsync(_dropbox, "/notes", CancellationToken.None);
+
+        Assert.Equal("Dropbox/notes/one.txt", Assert.Single(again.Imported).LocalPath);
+        Assert.Equal("One, again.", await File.ReadAllTextAsync(LocalPath("Dropbox/notes/one.txt")));
+        Assert.Equal("Mine.", await File.ReadAllTextAsync(LocalPath("Dropbox/notes/two.txt")));
+        Assert.Equal(2, _imports.Imported().Count);
+    }
+
+    [Fact]
+    public async Task Forgetting_leaves_alone_what_is_still_where_it_came_in_and_what_came_from_elsewhere()
+    {
+        _dropbox.AddFolder("/notes");
+        _dropbox.AddFile("/notes/one.txt", "rev1", "One.");
+        _dropbox.AddFile("/notes/two.txt", "rev1", "Two.");
+        await _imports.ImportAsync(_dropbox, "/notes", CancellationToken.None);
+        var camera = new CaseKeepingSource();
+        camera.Add("/IMG_0001.jpg", "A photo.");
+        await _imports.ImportAsync(camera, "/", CancellationToken.None);
+        File.Delete(LocalPath("Camera/IMG_0001.jpg"));
+        // Moved isn't told apart from deleted: it isn't where it came in, so it comes in again.
+        Directory.CreateDirectory(LocalPath("Kept"));
+        await _library.MoveAsync(["Dropbox/notes/two.txt"], "Kept", [], CancellationToken.None);
+
+        Assert.Equal(1, (await _imports.ForgetGoneAsync(_dropbox, CancellationToken.None)).Files);
+
+        Assert.Equal(1, _imports.Gone(camera).Files);
+        var again = await _imports.ImportAsync(_dropbox, "/notes", CancellationToken.None);
+        Assert.Equal("Dropbox/notes/two.txt", Assert.Single(again.Imported).LocalPath);
+        Assert.Equal(1, again.AlreadyHere);
+        Assert.Equal("Two.", await File.ReadAllTextAsync(LocalPath("Kept/two.txt")));
+    }
+
+    [Fact]
+    public async Task Nothing_is_forgotten_while_an_import_is_writing_down_what_arrives()
+    {
+        _dropbox.AddFile("/notes/one.txt", "rev1", "One.");
+        _dropbox.Hold = new TaskCompletionSource();
+        var running = _imports.ImportAsync(_dropbox, "/notes/one.txt", CancellationToken.None);
+
+        var refused = await Assert.ThrowsAsync<LibraryException>(
+            () => _imports.ForgetGoneAsync(_dropbox, CancellationToken.None));
+
+        Assert.Equal("busy", refused.Code);
+        _dropbox.Hold.SetResult();
+        Assert.Single((await running).Imported);
+        Assert.Equal(0, (await _imports.ForgetGoneAsync(_dropbox, CancellationToken.None)).Files);
+    }
+
+    [Fact]
     public async Task Homebase_refuses_to_take_over_a_file_it_did_not_write()
     {
         var destination = LocalPath("Dropbox/notes");

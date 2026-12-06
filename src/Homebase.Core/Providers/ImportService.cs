@@ -113,6 +113,60 @@ public sealed class ImportService(LibraryService library, ImportLog log, ILogger
     }
 
     /// <summary>
+    /// What came in from a place and isn't where it landed any more: deleted, in the bin, moved or
+    /// renamed. The log still has it, so adding the place again leaves it out — which is right for
+    /// something somebody deleted on purpose, and baffling for somebody who deleted it to start again.
+    /// </summary>
+    public FolderSize Gone(IImportSource source)
+    {
+        var gone = GoneFrom(source, RequireRoot());
+        return new FolderSize(gone.Sum(file => file.Size), gone.Count);
+    }
+
+    /// <summary>
+    /// Forgets what came in from a place and isn't where it landed any more, so adding the place
+    /// again brings it in afresh: as the place has it now, and wherever it would land now. What is
+    /// still where it landed is remembered as before, so it's never brought twice. Nothing in the
+    /// library is touched. Not while an import is running, which writes the log as it goes.
+    /// </summary>
+    public async Task<FolderSize> ForgetGoneAsync(IImportSource source, CancellationToken cancellationToken)
+    {
+        if (!await _gate.WaitAsync(0, cancellationToken))
+            throw new LibraryException("Uncloud is importing. Let that finish first.", "busy");
+        try
+        {
+            var root = RequireRoot();
+            var gone = GoneFrom(source, root);
+            log.Forget(root, source.ProviderId, gone.Select(file => file.RemotePath).ToArray());
+            source.Forgot();
+            return new FolderSize(gone.Sum(file => file.Size), gone.Count);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private IReadOnlyList<ImportedFile> GoneFrom(IImportSource source, string root) =>
+        log.List(root).Where(file => file.Provider == source.ProviderId && !StillThere(root, file.LocalPath)).ToArray();
+
+    /// <summary>
+    /// Whether something is still where it arrived. A file there counts whoever has changed it since.
+    /// One that can't be looked for counts as there, rather than being guessed gone.
+    /// </summary>
+    private static bool StillThere(string root, string localPath)
+    {
+        try
+        {
+            return File.Exists(PathPolicy.Resolve(root, localPath));
+        }
+        catch (Exception failure) when (failure is LibraryException or IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
     /// What this file or folder would bring home, measured without downloading anything. The walk
     /// is the same one an import does, so the answer is the one the import will act on.
     /// </summary>

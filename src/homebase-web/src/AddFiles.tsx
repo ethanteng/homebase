@@ -18,6 +18,7 @@ import {
   MonitorSmartphone,
   NotebookPen,
   Plus,
+  RotateCcw,
   Upload,
   Usb,
   Users,
@@ -269,9 +270,14 @@ export default function AddFiles({
           : where.at === "export" && exported
             ? where.id
             : null;
+  // Read after an await, so a forget that returns once this place is no longer on screen can tell.
+  const sourceNow = useRef(sourceId);
+  sourceNow.current = sourceId;
 
-  // Listing whatever folder is being looked at, whenever that changes.
+  // Listing whatever folder is being looked at, whenever that changes — or when what the place holds
+  // may have been laid out afresh, which `relist` asks for.
   const folder = trail.at(-1)?.path ?? "";
+  const [listing, relist] = useState(0);
   useEffect(() => {
     setTicked(new Set());
     if (!sourceId) return;
@@ -291,7 +297,24 @@ export default function AddFiles({
           setError(problem instanceof Error ? problem.message : "Couldn’t open this folder.");
       });
     return () => controller.abort();
-  }, [sourceId, folder, where.at, place]);
+  }, [sourceId, folder, where.at, place, listing]);
+
+  // What came in from here and has been deleted or moved since. Uncloud still remembers bringing it,
+  // so adding again leaves it out — which somebody who deleted it to start over needs to be told.
+  const [gone, setGone] = useState<(FolderSize & { source: string }) | null>(null);
+  useEffect(() => {
+    setGone(null);
+    if (!sourceId) return;
+    if (where.at === "place" && place && !place.available) return;
+    const controller = new AbortController();
+    api<FolderSize>(`/imports/sources/${encodeURIComponent(sourceId)}/gone`, { signal: controller.signal })
+      .then((size) => {
+        if (!controller.signal.aborted) setGone({ ...size, source: sourceId });
+      })
+      // Only ever something extra to say: the place lists and adds the same without it.
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [sourceId, where.at, place]);
 
   // Online, measuring a folder is a listing of everything under it, so fewer at once. The folder
   // being looked at goes first, since its total is what adding all of it would bring; inside a
@@ -333,6 +356,34 @@ export default function AddFiles({
         body: JSON.stringify({ source, remotePaths: paths, label }),
       });
       onStarted(job);
+    });
+
+  /**
+   * Forgets what came in from a place and has been deleted or moved since, so adding from there
+   * again brings it back in. Nothing in My files changes.
+   */
+  const forgetGone = (source: string, name: string) =>
+    run("forget-gone", async () => {
+      const forgotten = await api<FolderSize>(`/imports/sources/${encodeURIComponent(source)}/gone/forget`, {
+        method: "POST",
+      });
+      // The record is already gone. If they opened another place while this was asked, that place
+      // asks for itself: putting this answer on screen would clear its note or send it back to the top.
+      if (sourceNow.current !== source) return;
+      setGone({ bytes: 0, files: 0, source });
+      // What's forgotten no longer decides where things land, so an export can be laid out afresh
+      // and the folder on screen may not be in it any more. Back to the top, listed and measured
+      // again, so Add never names a folder that's gone.
+      if (forgotten.files > 0) {
+        setTrail([]);
+        setEntries(null);
+        relist((count) => count + 1);
+      }
+      setNotice(
+        forgotten.files === 0
+          ? `Everything that came in from ${name} is back where it arrived, so there was nothing to forget.`
+          : `Adding from ${name} again will bring ${forgotten.files === 1 ? "that file" : `those ${forgotten.files.toLocaleString()} files`} back in.`,
+      );
     });
 
   /** A folder on this computer becomes this account's own the first time it is used. */
@@ -1175,6 +1226,23 @@ export default function AddFiles({
               <strong>{source.destination}</strong>. Nothing in {sourceName} is moved or changed,
               and adding something twice only brings what’s new.
             </p>
+          )}
+          {sourceId && gone?.source === sourceId && gone.files > 0 && (
+            <div className="add-gone">
+              <p className="field-help">
+                {gone.files === 1 ? "1 file" : `${gone.files.toLocaleString()} files`} ({formatSize(gone.bytes)})
+                that came in from {sourceName} {gone.files === 1 ? "has" : "have"} been deleted or moved since, so
+                adding from {sourceName} again leaves {gone.files === 1 ? "it" : "them"} out.
+              </p>
+              <button
+                className="link-button"
+                onClick={() => void forgetGone(sourceId, sourceName)}
+                disabled={disabled}
+              >
+                {busy === "forget-gone" ? <LoaderCircle className="spin" size={14} /> : <RotateCcw size={14} />}
+                Include {gone.files === 1 ? "it" : "them"} next time
+              </button>
+            </div>
           )}
           {where.at === "account" && account && (
             <button className="link-button" onClick={() => void disconnect(account)} disabled={busy !== ""}>

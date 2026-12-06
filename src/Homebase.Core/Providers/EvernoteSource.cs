@@ -93,6 +93,23 @@ public sealed partial class EvernoteSource(string libraryRoot, ImportLog log) : 
     // listed, which every import does before it opens anything, and kept for the opening: asking the
     // log once per note would make a large notebook take as long as the square of its size.
     private readonly ConcurrentDictionary<string, IReadOnlyList<NamedNote>> _named = new(StringComparer.Ordinal);
+    private readonly Lock _names = new();
+
+    /// <summary>
+    /// Bumped when arrived notes are forgotten. A naming already under way read the log as it was,
+    /// and must not put those names back afterwards.
+    /// </summary>
+    private int _epoch;
+
+    /// <summary>Some of what arrived has been forgotten, so the names worked out from it are let go.</summary>
+    public void Forgot()
+    {
+        lock (_names)
+        {
+            _epoch++;
+            _named.Clear();
+        }
+    }
 
     /// <summary>The notebooks in the Evernote folder: one for each export file there.</summary>
     public async Task<IReadOnlyList<EvernoteNotebook>> NotebooksAsync(CancellationToken cancellationToken)
@@ -279,13 +296,27 @@ public sealed partial class EvernoteSource(string libraryRoot, ImportLog log) : 
     private IReadOnlyList<NamedNote> Named(EvernoteNotebook notebook, bool afresh)
     {
         var key = $"{notebook.File}\n{notebook.Rev}\n{notebook.Name}";
-        if (!afresh && _named.TryGetValue(key, out var kept)) return kept;
-        foreach (var stale in _named.Keys)
-            if (stale.StartsWith(notebook.File + "\n", StringComparison.Ordinal) && stale != key)
-                _named.TryRemove(stale, out _);
-        var named = Name(notebook, log.Arrived(libraryRoot, ProviderName));
-        _named[key] = named;
-        return named;
+        while (true)
+        {
+            // Taken before the log is read, so a forget that lands while the names are worked out
+            // makes this throw them away instead of putting them back over the new ones.
+            int epoch;
+            lock (_names)
+            {
+                epoch = _epoch;
+                if (!afresh && _named.TryGetValue(key, out var kept)) return kept;
+            }
+            foreach (var stale in _named.Keys)
+                if (stale.StartsWith(notebook.File + "\n", StringComparison.Ordinal) && stale != key)
+                    _named.TryRemove(stale, out _);
+            var named = Name(notebook, log.Arrived(libraryRoot, ProviderName));
+            lock (_names)
+            {
+                if (epoch != _epoch) continue;
+                _named[key] = named;
+                return named;
+            }
+        }
     }
 
     /// <summary>

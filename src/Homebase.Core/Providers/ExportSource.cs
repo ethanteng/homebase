@@ -145,6 +145,12 @@ public sealed class ExportSource(
     private (ExportReading Reading, Tree Tree)? _named;
 
     /// <summary>
+    /// Bumped when arrived files are forgotten. Naming that was already under way read the log as it
+    /// was, and must not put that layout back afterwards: the next look would keep it.
+    /// </summary>
+    private int _epoch;
+
+    /// <summary>
     /// A file with where it lands, relative to the export's folder: one of the export's own, or the
     /// page an album becomes.
     /// </summary>
@@ -208,6 +214,20 @@ public sealed class ExportSource(
                 if (_reading is { } failed && ReferenceEquals(failed.Reading, reading))
                     _reading = null;
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Some of what arrived has been forgotten. How the zips are read, and every name, depend on what
+    /// has arrived, so both are worked out again rather than kept from before.
+    /// </summary>
+    public void Forgot()
+    {
+        lock (_lock)
+        {
+            _reading = null;
+            _named = null;
+            _epoch++;
         }
     }
 
@@ -338,13 +358,31 @@ public sealed class ExportSource(
     /// </summary>
     private async Task<(ExportReading Reading, Tree Tree)> NamedAsync(bool afresh, CancellationToken cancellationToken)
     {
-        var reading = await ReadAsync(cancellationToken);
-        lock (_lock)
-            if (!afresh && _named is { } kept && ReferenceEquals(kept.Reading, reading))
-                return kept;
-        var tree = Name(reading, log.Arrived(libraryRoot, ProviderId), layout.FolderName, ShownBefore);
-        lock (_lock) _named = (reading, tree);
-        return (reading, tree);
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Taken before the log is read. A forget that lands while this is working changes it,
+            // and the layout this worked out is then thrown away rather than kept.
+            int epoch;
+            lock (_lock)
+                epoch = _epoch;
+            var reading = await ReadAsync(cancellationToken);
+            lock (_lock)
+            {
+                // Forgotten while the zips were being read: that reading still describes where
+                // things used to land. Start over rather than naming from it.
+                if (epoch != _epoch) continue;
+                if (!afresh && _named is { } kept && ReferenceEquals(kept.Reading, reading))
+                    return kept;
+            }
+            var tree = Name(reading, log.Arrived(libraryRoot, ProviderId), layout.FolderName, ShownBefore);
+            lock (_lock)
+            {
+                if (epoch != _epoch) continue;
+                _named = (reading, tree);
+                return (reading, tree);
+            }
+        }
     }
 
     /// <summary>
