@@ -44,6 +44,8 @@ struct ChatTests {
         #expect(direct.title(me: Self.me, people: people) == "Alex Ng")
         let three = ChatConversation(id: "t", kind: "direct", people: [Self.me, Self.alex, Self.jo, "d"])
         #expect(three.title(me: Self.me, people: people) == "Alex Ng, Jo Ann and Somebody")
+        let five = ChatConversation(id: "f", kind: "direct", people: [Self.me, Self.alex, Self.jo, "d", "e"])
+        #expect(five.title(me: Self.me, people: people) == "Alex Ng, Jo Ann and 2 more")
         #expect(host.requests.first?.url?.path == "/api/chat")
     }
 
