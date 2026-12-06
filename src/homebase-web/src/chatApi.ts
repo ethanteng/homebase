@@ -97,12 +97,15 @@ export function conversationTitle(
 
 /**
  * What needs the person's attention, for Chat in the sidebar: new direct messages, and mentions in
- * channels. Everything else new in a channel shows only as bold in the list.
+ * channels. Everything else new in a channel shows only as bold in the list. Direct messages they've
+ * closed are out of the list until somebody writes in them again, so they don't count until then:
+ * the number would otherwise point at a conversation they can't open.
  */
 export function needsAttention(overview: ChatOverview): number {
   return overview.conversations.reduce(
     (total, conversation) =>
-      total + (conversation.kind === "direct" ? conversation.unread : conversation.mentions),
+      total +
+      (conversation.closed ? 0 : conversation.kind === "direct" ? conversation.unread : conversation.mentions),
     0,
   );
 }

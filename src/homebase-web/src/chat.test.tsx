@@ -387,5 +387,8 @@ describe("What a message says", () => {
 
   it("counts new direct messages and mentions for the sidebar", () => {
     expect(needsAttention(overview)).toBe(6);
+    // Closed until somebody writes: nothing to open, so nothing to count.
+    const closed = conversation("6".repeat(32), { kind: "direct", name: null, people: [ME, ALEX], closed: true, unread: 9 });
+    expect(needsAttention({ ...overview, conversations: [...overview.conversations, closed] })).toBe(6);
   });
 });
