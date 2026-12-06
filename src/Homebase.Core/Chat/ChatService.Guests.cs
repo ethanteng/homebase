@@ -16,8 +16,11 @@ public sealed partial class ChatService
 {
     /// <summary>How many messages a guest can send in a minute (docs/chat.md, Keeping it from being abused).</summary>
     public const int GuestMessagesAMinute = 30;
-    /// <summary>How much a guest can attach in a day.</summary>
-    public const long GuestBytesADay = 1024L * 1024 * 1024;
+    /// <summary>How much of a guest's day's allowance an upload takes at a time, as it arrives.</summary>
+    private const long GuestHoldStep = 1024L * 1024;
+
+    /// <summary>What guests' uploads under way have taken of their allowance for the day, by guest.</summary>
+    private readonly Dictionary<string, long> _guestHeld = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The channel an invitation is to, if people can still be asked into it: a channel, not #general, not archived.
@@ -154,17 +157,45 @@ public sealed partial class ChatService
         }
     }
 
-    /// <summary>What a guest can still attach today: a day's worth, less what they've sent or are about to.</summary>
-    private long GuestAllowance(ChatStore store, string guestId)
+    /// <summary>
+    /// Takes at least <paramref name="needed"/> more bytes of a guest's allowance for the day for an upload under way, and
+    /// up to <see cref="GuestHoldStep"/>, so the database isn't asked at every read; or nothing, when it doesn't fit. What
+    /// fits is a day's worth, less what they've sent or are about to and what their other uploads under way hold, asked
+    /// all at once under one lock, so uploads started together can't each be given the whole of it.
+    /// </summary>
+    private long HoldGuestBytes(ChatStore store, string guestId, long needed)
+    {
+        lock (_guestHeld)
+        {
+            var left = options.GuestBytesADay - GuestUsed(store, guestId) - _guestHeld.GetValueOrDefault(guestId);
+            if (needed > left) return 0;
+            var take = Math.Min(Math.Max(needed, GuestHoldStep), left);
+            _guestHeld[guestId] = _guestHeld.GetValueOrDefault(guestId) + take;
+            return take;
+        }
+    }
+
+    private void LetGoGuestBytes(string guestId, long held)
+    {
+        if (held == 0) return;
+        lock (_guestHeld)
+        {
+            var still = _guestHeld.GetValueOrDefault(guestId) - held;
+            if (still > 0) _guestHeld[guestId] = still;
+            else _guestHeld.Remove(guestId);
+        }
+    }
+
+    /// <summary>What a guest has attached in the last day: sent, or waiting to be.</summary>
+    private long GuestUsed(ChatStore store, string guestId)
     {
         using var connection = store.Open();
         var since = Sql.Time(options.Clock.GetUtcNow().AddDays(-1));
-        var used = Sql.Number(connection, null, """
+        return Sql.Number(connection, null, """
             SELECT (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE person = $me AND created_at > $since)
                  + (SELECT COALESCE(SUM(a.size), 0) FROM attachments a JOIN messages m ON m.id = a.message
                     WHERE m.author = $me AND m.created_at > $since)
             """, ("$me", guestId), ("$since", since));
-        return Math.Max(0, GuestBytesADay - used);
     }
 
     private static LibraryException NotOpen() =>

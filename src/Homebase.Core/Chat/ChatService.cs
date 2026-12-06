@@ -15,6 +15,10 @@ namespace Homebase.Core.Chat;
 public sealed record ChatOptions(long LargestAttachment = ChatOptions.DefaultLargestAttachment)
 {
     public const long DefaultLargestAttachment = 100L * 1024 * 1024;
+    public const long DefaultGuestBytesADay = 1024L * 1024 * 1024;
+
+    /// <summary>How much a guest can attach in a day (docs/chat.md, Keeping it from being abused).</summary>
+    public long GuestBytesADay { get; init; } = DefaultGuestBytesADay;
 
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -571,8 +575,9 @@ public sealed partial class ChatService(
         var id = Ids.New();
         var path = store.UploadOf(id);
         var called = FileName(name);
-        var allowance = caller.Guest ? GuestAllowance(store, caller.Id) : (long?)null;
         long size = 0;
+        // What this upload has taken of a guest's allowance for the day, as it arrives, so their uploads at once share one.
+        long taken = 0;
         try
         {
             await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
@@ -590,9 +595,15 @@ public sealed partial class ChatService(
                     if (size > options.LargestAttachment)
                         throw new LibraryException(
                             $"That file is bigger than {Storage.Describe(options.LargestAttachment)}, the most one attachment can be.", "too_large");
-                    if (size > allowance)
-                        throw new LibraryException(
-                            $"A guest can attach up to {Storage.Describe(GuestBytesADay)} a day. Try again tomorrow, or send a link to it instead.", "too_large");
+                    if (caller.Guest && size > taken)
+                    {
+                        var more = HoldGuestBytes(store, caller.Id, size - taken);
+                        if (more == 0)
+                            throw new LibraryException(
+                                $"A guest can attach up to {Storage.Describe(options.GuestBytesADay)} a day. Try again tomorrow, or send a link to it instead.",
+                                "too_large");
+                        taken += more;
+                    }
                     var full = room is { } left && size > left;
                     if (sinceAsked >= 1024 * 1024)
                     {
@@ -613,6 +624,11 @@ public sealed partial class ChatService(
         {
             File.Delete(path);
             throw;
+        }
+        finally
+        {
+            // Let go only once it's counted among the uploads, or isn't there at all, so it's never counted as neither.
+            LetGoGuestBytes(caller.Id, taken);
         }
         return new ChatUpload(id, called, size, ShownAs(called));
     }

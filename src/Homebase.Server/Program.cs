@@ -130,7 +130,9 @@ builder.Services.AddSingleton<Homebase.Core.Chat.ChatDeletions>();
 builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatOptions(provider.GetRequiredService<IConfiguration>()
     .GetValue("Homebase:Chat:MaxAttachmentBytes", Homebase.Core.Chat.ChatOptions.DefaultLargestAttachment))
 {
-    Space = provider.GetRequiredService<StorageAllotment>().Space
+    Space = provider.GetRequiredService<StorageAllotment>().Space,
+    GuestBytesADay = provider.GetRequiredService<IConfiguration>()
+        .GetValue("Homebase:Chat:GuestBytesADay", Homebase.Core.Chat.ChatOptions.DefaultGuestBytesADay)
 });
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatGuests>();
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatService>();

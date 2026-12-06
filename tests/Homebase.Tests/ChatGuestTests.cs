@@ -348,6 +348,74 @@ public sealed class ChatGuestTests : IDisposable
         await PostAsync(owner, trip, "Not me");
     }
 
+    [Fact]
+    public async Task A_guest_s_uploads_at_once_share_one_day_s_allowance()
+    {
+        const long megabyte = 1024 * 1024;
+        var app = new TestHost(_config, settings: new Dictionary<string, string?> { ["Homebase:Chat:GuestBytesADay"] = $"{10 * megabyte}" });
+        using var _ = app;
+        var owner = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(owner, _host);
+        var trip = await ChannelAsync(owner, "trip");
+        var browser = app.Anonymous();
+        await JoinAsync(browser, await InviteAsync(owner, trip), "Pat");
+        var me = await OkAsync(browser.GetAsync("/api/chat/me"));
+        var guest = new Homebase.Core.Chat.ChatCaller(me.GetProperty("id").GetString()!, "Pat", IsAdmin: false, Guest: true);
+        var chat = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .GetRequiredService<Homebase.Core.Chat.ChatService>(app.Services);
+
+        // One upload has sent 6 MB and is still going; another, started meanwhile, can't have the 6 MB it held.
+        var gate = new TaskCompletionSource();
+        var first = new Arriving(6 * megabyte, gate.Task);
+        var going = chat.UploadAsync(guest, first, "one.bin", CancellationToken.None);
+        await first.Sent;
+        var refused = await Assert.ThrowsAsync<LibraryException>(() =>
+            chat.UploadAsync(guest, new Arriving(6 * megabyte, Task.CompletedTask), "two.bin", CancellationToken.None));
+        Assert.Equal("too_large", refused.Code);
+        gate.SetResult();
+        Assert.Equal(6 * megabyte, (await going).Size);
+
+        // Once it's in, what's left of the day is what it left: 3 MB fits, 2 MB more doesn't.
+        await chat.UploadAsync(guest, new Arriving(3 * megabyte, Task.CompletedTask), "three.bin", CancellationToken.None);
+        await Assert.ThrowsAsync<LibraryException>(() =>
+            chat.UploadAsync(guest, new Arriving(2 * megabyte, Task.CompletedTask), "four.bin", CancellationToken.None));
+    }
+
+    /// <summary>A file arriving: all its bytes, and then, before it ends, a wait for <paramref name="ends"/>.</summary>
+    private sealed class Arriving(long length, Task ends) : Stream
+    {
+        private long _left = length;
+        private readonly TaskCompletionSource _sent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Finishes once every byte has been read, while the end is still to come.</summary>
+        public Task Sent => _sent.Task;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_left == 0)
+            {
+                _sent.TrySetResult();
+                await ends;
+                return 0;
+            }
+            var count = (int)Math.Min(_left, buffer.Length);
+            buffer.Span[..count].Fill(7);
+            _left -= count;
+            return count;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().Result;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private static async Task<string> IdAsync(HttpClient client) =>
         (await OkAsync(client.GetAsync("/api/chat"))).GetProperty("me").GetProperty("id").GetString()!;
 }
