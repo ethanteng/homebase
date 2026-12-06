@@ -272,17 +272,23 @@ struct EntryRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name)
                     .lineLimit(2)
+                // Not a Label: a list lines a row's divider up with a label's title, and spaces its
+                // icon as if it led the row.
                 if let location {
-                    Label(location, systemImage: "folder")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.head)
+                    HStack(spacing: 4) {
+                        Image(systemName: "folder")
+                        Text(location)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .accessibilityElement(children: .combine)
     }
