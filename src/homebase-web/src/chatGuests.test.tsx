@@ -133,6 +133,12 @@ describe("Joining by invitation", () => {
     expect(screen.getByText(/Ask whoever sent it for another/)).toBeInTheDocument();
   });
 
+  it("sends somebody signed in to Uncloud to their own Chat, not the guest's", async () => {
+    answer = (path) => (path === `/chat/back/${TOKEN}` ? json({ name: null, account: "Alex" }) : undefined);
+    render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/?chat"));
+  });
+
   it("signs a guest back in by their own link, and takes it off the address", async () => {
     answer = (path) => (path === `/chat/back/${TOKEN}` ? json({ name: "Granny", account: null }) : undefined);
     render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);

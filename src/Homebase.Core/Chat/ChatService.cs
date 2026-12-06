@@ -412,10 +412,19 @@ public sealed partial class ChatService(
             message.Deleted ? "" : message.Body, message.CreatedAt, message.EditedAt, message.Deleted,
             message.Deleted ? [] : byMessage[message.Id].ToList())).ToList();
 
+        // A guest sees only the people in their own channels: anybody else a message names is somebody, unnamed, as an
+        // id nobody knows is. The people in it and whoever wrote what's shown, they can see already.
+        var known = caller.Guest
+            ? Sql.Rows(connection, null, "SELECT person FROM people WHERE conversation = $id", reader => reader.GetString(0), ("$id", row.Id))
+                .Concat(messages.Select(message => message.Author)).ToHashSet(StringComparer.Ordinal)
+            : null;
         var named = new Dictionary<string, ChatPerson>(StringComparer.Ordinal);
         foreach (var message in messages)
             foreach (var person in Mentioned(message.Body).Prepend(message.Author))
-                if (!named.ContainsKey(person)) named[person] = Person(connection, directory, person);
+                if (!named.ContainsKey(person))
+                    named[person] = known is null || known.Contains(person)
+                        ? Person(connection, directory, person)
+                        : new ChatPerson(person, "Somebody", Guest: false, Active: false);
         var readTo = standing == Standing.Member
             ? Sql.Number(connection, null, "SELECT read_to FROM people WHERE conversation = $id AND person = $me", ("$id", row.Id), ("$me", caller.Id))
             : 0;

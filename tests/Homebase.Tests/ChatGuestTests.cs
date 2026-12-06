@@ -261,6 +261,58 @@ public sealed class ChatGuestTests : IDisposable
     }
 
     [Fact]
+    public async Task A_guest_learns_no_name_of_anybody_outside_their_channel_from_a_mention()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var alexId = await IdAsync(alex);
+        var trip = await ChannelAsync(owner, "trip");
+        var guest = app.Anonymous();
+        await JoinAsync(guest, await InviteAsync(owner, trip), "Kit");
+        await PostAsync(owner, trip, $"Ask <@{alexId}> about the car");
+
+        var seen = await OkAsync(guest.GetAsync($"/api/chat/conversations/{trip}/messages"));
+        Assert.Equal("Somebody", seen.GetProperty("people").GetProperty(alexId).GetProperty("name").GetString());
+        Assert.Equal("owner", seen.GetProperty("people").GetProperty(await IdAsync(owner)).GetProperty("name").GetString());
+        // Somebody with an account sees who it is.
+        var shown = await OkAsync(owner.GetAsync($"/api/chat/conversations/{trip}/messages"));
+        Assert.Equal("alex", shown.GetProperty("people").GetProperty(alexId).GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task A_link_to_come_back_by_opened_while_signed_in_to_Uncloud_leaves_that_browser_as_it_was()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var guest = app.Anonymous();
+        await JoinAsync(guest, await InviteAsync(owner, trip), "Kit");
+        var link = (await OkAsync(guest.GetAsync("/api/chat/me"))).GetProperty("link").GetString()!;
+
+        var answer = await OkAsync(owner.PostAsync($"/api/chat/back/{Token(link)}", null));
+        Assert.Equal("owner", answer.GetProperty("account").GetString());
+        // Signed out of Uncloud, the browser is nobody, not the guest.
+        await OkAsync(owner.DeleteAsync("/api/session"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(owner.GetAsync("/api/chat")));
+    }
+
+    [Fact]
+    public async Task A_join_taken_back_gives_the_invitation_its_place_back()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var guests = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .GetRequiredService<Homebase.Core.Chat.ChatGuests>(app.Services);
+        var invitation = guests.Invite(trip, await IdAsync(owner), TimeSpan.FromDays(1), maxPeople: 1);
+        Assert.True(guests.Count(invitation));
+        guests.Uncount(invitation);
+        Assert.Equal(0, guests.Invitation(invitation.Id)!.Joined);
+        await JoinAsync(app.Anonymous(), invitation.Token!, "Kit");
+    }
+
+    [Fact]
     public async Task Somebody_signed_in_to_Uncloud_joins_by_invitation_as_themself()
     {
         var (app, owner) = await StartAsync();

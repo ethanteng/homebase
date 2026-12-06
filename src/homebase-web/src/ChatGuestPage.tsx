@@ -209,9 +209,10 @@ function Back({ token }: { token: string }) {
     document.title = "Chat · Uncloud";
     if (asked.current) return;
     asked.current = true;
-    api(`/chat/back/${encodeURIComponent(token)}`, { method: "POST" })
-      // The link is the whole of the key, so it doesn't stay in the address bar or the history.
-      .then(() => navigation.replace("/c"))
+    api<{ name: string | null; account: string | null }>(`/chat/back/${encodeURIComponent(token)}`, { method: "POST" })
+      // The link is the whole of the key, so it doesn't stay in the address bar or the history. Somebody signed in to
+      // Uncloud on this browser has their chat there, and isn't made the guest.
+      .then((back) => navigation.replace(back.account ? "/?chat" : "/c"))
       .catch((error: unknown) => setFailure(error instanceof Error ? error.message : "Uncloud didn’t answer."));
   }, [token]);
 
