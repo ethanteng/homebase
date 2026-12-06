@@ -38,7 +38,7 @@ settle, and [Phases](#phases) the order it's built in.
 | Threads and reactions | Later. The first version is conversations without threads. Decided December 2026. |
 | Screens | Uncloud's own, in the web app first and then the iPhone app, as with Mail. |
 | Staying current | One request kept waiting, as Mail's `/changes` does. No WebSockets, so it works through every tunnel Uncloud can open. |
-| Where it's kept | `chat/` under the host's folder: one database, and the attachments beside it. Not in anybody's own folder, since a channel is everybody's. |
+| Where it's kept | `.chat/` under the host's folder: one database, and the attachments beside it. Not in anybody's own folder, since a channel is everybody's. |
 | Encryption | Not end to end. Like files, it's readable by whoever can read the host's disk. |
 | Notifications | On the iPhone, for direct messages and mentions, through the relay Mail uses, which says **New message** and nothing more. |
 | Libraries | None new. |
@@ -65,8 +65,8 @@ those would be Uncloud's to build either way, to have chat in Uncloud's own app.
 
 ```text
  browser, signed in ─────┐
- iPhone app, signed in ──┼──▶ /api/chat ──▶ the chat (Homebase.Core) ──▶ <host root>/chat/chat.db
- browser, as a guest ────┘     │                                         <host root>/chat/files/
+ iPhone app, signed in ──┼──▶ /api/chat ──▶ the chat (Homebase.Core) ──▶ <host root>/.chat/chat.db
+ browser, as a guest ────┘     │                                         <host root>/.chat/files/
    (from /c/<invitation>)      │
                                └──▶ /changes, kept waiting ──▶ answers when anything changes
 
@@ -126,7 +126,7 @@ about a conversation checks that they're in it.
   same for everybody, so nobody's attachment works at home and fails from outside.
   `Homebase:Chat:MaxAttachmentBytes` changes it.
 - **Uploads** come the way Mail's do: `POST /api/chat/uploads?name=`, with the file as the body,
-  kept under `chat/uploads/` until the message is sent. An upload that isn't sent within a day is
+  kept under `.chat/uploads/` until the message is sent. An upload that isn't sent within a day is
   cleared away.
 - **Shown as shared links show files**, using the same kinds (`SharePreview`): pictures, video,
   audio, PDFs and text, with small previews of pictures made the same way. Anything else is a file to
@@ -292,7 +292,7 @@ they were.
 ```text
 <host root>/
   users/…            everybody's own folders, as now
-  chat/
+  .chat/
     chat.db          conversations, who's in them, messages, places, and the numbered changes
     files/           attachments, one file each, named by id
     uploads/         attachments still on their way, cleared after a day
@@ -300,13 +300,17 @@ they were.
 
 - **Not in anybody's folder**, because a channel is everybody's. That keeps it out of everybody's
   file listing and out of every synced folder too, since only folders under `users/` are synced.
+- **Hidden, as `.chat`**, not `chat`. A library from before accounts can have files of its own at the
+  top of the host's folder, which an administrator is offered to move into their own
+  (`UserPaths.Unclaimed`). A folder called `chat` could be one of those, or be offered as one. Nobody's
+  files can be called `.chat`, since Uncloud never makes or shows a name starting with a dot.
 - **Not in the control database**, which is about who people are and what unlocks things, and should
   stay small. Messages grow. Guests, their sessions and invitations *are* about who, so those are kept
   in the control database (below).
 - **In the nightly backup.** `chat.db` is where messages are kept, not an index made from something
   else, so it's copied with SQLite's online backup and staged with the host, as the control database
   is. `files/` is backed up as it is, and `uploads/` is left out.
-- **Wherever `users/` goes, `chat/` goes too**: when the Mac app moves a host into an account of its
+- **Wherever `users/` goes, `.chat/` goes too**: when the Mac app moves a host into an account of its
   own (`--legacy-config`), when a host is rebuilt from its backup (`HostRebuild`), and in what the
   host is counted as holding (`StorageAllotment`). Each of those names `users/` alone today.
 
@@ -349,7 +353,7 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `POST /conversations` | A channel, `{ name, private }`, or direct messages, `{ people }`. |
 | `PATCH /conversations/{id}` | `{ name, topic, archived }`. |
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave` | Joining an open channel, and leaving one. **G** can leave. |
-| `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking anybody out of it, guests included. |
+| `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. |
 | `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100. **G** |
 | `POST /conversations/{id}/messages` | `{ body, attachments }`. **G** |
 | `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G** |
@@ -417,13 +421,13 @@ has it.
 
 ## What changes elsewhere
 
-- **[multi-user.md](multi-user.md)**: members with Chat see each other's names (Roles), `chat/` in the
+- **[multi-user.md](multi-user.md)**: members with Chat see each other's names (Roles), `.chat/` in the
   storage layout, and the guest tables in the control database.
 - **The middleware**: the guest cookie, read only for `/api/chat` and `/c`. `/c`, `/api/chat/join` and
   `/api/chat/back` added to what needs no session, and `/c` given `noindex` as `/s` is.
-- **Backups**: `chat/`, with `chat.db` staged as the control database is, and `chat/uploads` left out.
-  Rebuilding a host from its backup puts `chat/` back beside `users/`.
-- **Moving and measuring the host**: the Mac app's move and `StorageAllotment` take in `chat/`.
+- **Backups**: `.chat/`, with `chat.db` staged as the control database is, and `.chat/uploads` left out.
+  Rebuilding a host from its backup puts `.chat/` back beside `users/`.
+- **Moving and measuring the host**: the Mac app's move and `StorageAllotment` take in `.chat/`.
 - **People**: a Chat switch for each person, on unless it's turned off.
 - **Settings**: Guests, with the switch for the host, every guest, every invitation, and the
   channels.
@@ -451,7 +455,7 @@ has it.
 ## Phases
 
 1. **The engine and API, for accounts**: conversations, people, messages, attachments, places and
-   `/changes`; the Chat switch under **People**; `chat/` in the backup. Tested in `Homebase.Tests`,
+   `/changes`; the Chat switch under **People**; `.chat/` in the backup. Tested in `Homebase.Tests`,
    including that a private channel or direct message is *not found* for anybody not in it, that
    deleting an account leaves its messages and nothing else behind, and that a restore brings
    everything back.
