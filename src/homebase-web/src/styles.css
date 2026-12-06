@@ -6454,6 +6454,16 @@ dialog.side-sheet.mail-compose {
   right: 4px;
   margin: 0;
 }
+.comments-rail-label {
+  display: none;
+}
+.shared-single .comments-rail {
+  margin: -16px -16px -16px 16px;
+  border-radius: 0 14px 14px 0;
+}
+.shared-single.shared-page .comments-rail {
+  margin: 0;
+}
 /* The words a comment is about, in the page, and the one picked most of all. */
 .page-content .comment-mark {
   background: rgba(255, 196, 0, 0.26);
@@ -6475,8 +6485,34 @@ dialog.side-sheet.mail-compose {
   box-shadow: 0 6px 20px var(--shadow-strong);
 }
 @media (max-width: 760px) {
-  .commented.open {
+  /* No room beside the file on a phone: the comments go under it, folded to a bar or open. */
+  .commented {
     flex-direction: column;
+  }
+  .comments-rail {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    font: inherit;
+    font-weight: 600;
+  }
+  .comments-rail-label {
+    display: inline;
+  }
+  .comments-rail .nav-count {
+    position: static;
+  }
+  .shared-single .comments-rail {
+    margin: 16px -16px -16px;
+    border-radius: 0 0 14px 14px;
+  }
+  .shared-single.shared-page .comments-rail {
+    margin: 0;
+    border-radius: 0 0 14px 14px;
   }
   .commented.open .comments-panel {
     flex: 0 0 auto;
@@ -6488,6 +6524,10 @@ dialog.side-sheet.mail-compose {
   .shared-single .commented.open .comments-panel {
     max-height: none;
     margin: 16px -16px -16px;
+    border-radius: 0 0 14px 14px;
+  }
+  .shared-single.shared-page .commented.open .comments-panel {
+    margin: 0;
   }
 }
 

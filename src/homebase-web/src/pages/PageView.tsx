@@ -303,6 +303,35 @@ export function PageView({
     told.current?.(value);
   }, []);
 
+  /** Finds each comment's passage in the page as it is now, highlights it, and says which were found. */
+  const paint = (editor: EditorView, reading: boolean) => {
+    const marks = notes.current?.marks;
+    if (!reading || !marks?.length) {
+      highlights.current = DecorationSet.empty;
+      editor.setProps({});
+      if (reading) notes.current?.onFound([]);
+      return;
+    }
+    const picked = notes.current?.active ?? null;
+    const text = pageText(editor.state.doc);
+    const found: string[] = [];
+    const decorations: Decoration[] = [];
+    for (const mark of marks) {
+      const where = findPassage(text, mark);
+      if (!where) continue;
+      found.push(mark.id);
+      decorations.push(
+        Decoration.inline(where.from, where.to, {
+          class: mark.id === picked ? "comment-mark active" : "comment-mark",
+          "data-comment": mark.id,
+        }),
+      );
+    }
+    highlights.current = DecorationSet.create(editor.state.doc, decorations);
+    editor.setProps({});
+    notes.current?.onFound(found);
+  };
+
   const shown = useRef(onPage);
   shown.current = onPage;
   useEffect(() => shown.current?.(current), [current]);
@@ -406,41 +435,19 @@ export function PageView({
       },
     });
     view.current = editor;
+    paint(editor, !editable);
     return () => {
       editor.destroy();
       if (view.current === editor) view.current = null;
     };
   }, [page, mode, host, current, follow, markDirty]);
 
-  // The passages comments are about, highlighted where they're found, and the one picked most of all.
+  // The passages comments are about, highlighted where they're found, and the one picked most of all:
+  // drawn whenever the comments change, and whenever the page is drawn afresh.
   const commentMarks = annotations?.marks;
   const active = annotations?.active ?? null;
   useEffect(() => {
-    const editor = view.current;
-    if (!editor || !page) return;
-    if (mode !== "read" || !commentMarks?.length) {
-      highlights.current = DecorationSet.empty;
-      editor.setProps({});
-      if (mode === "read") notes.current?.onFound([]);
-      return;
-    }
-    const text = pageText(editor.state.doc);
-    const found: string[] = [];
-    const decorations: Decoration[] = [];
-    for (const mark of commentMarks) {
-      const where = findPassage(text, mark);
-      if (!where) continue;
-      found.push(mark.id);
-      decorations.push(
-        Decoration.inline(where.from, where.to, {
-          class: mark.id === active ? "comment-mark active" : "comment-mark",
-          "data-comment": mark.id,
-        }),
-      );
-    }
-    highlights.current = DecorationSet.create(editor.state.doc, decorations);
-    editor.setProps({});
-    notes.current?.onFound(found);
+    if (view.current && page) paint(view.current, mode === "read");
   }, [page, mode, commentMarks, active, current]);
 
   // The passage of the comment picked in the list, brought into sight.
@@ -489,16 +496,33 @@ export function PageView({
     const area = scroller.current;
     area?.addEventListener("mouseup", settle);
     area?.addEventListener("keyup", settle);
-    const cleared = () => {
+    // On a touch screen words are picked by holding and dragging handles, which ends with no mouseup:
+    // the button follows the selection once it stops changing. With a mouse it waits for the button
+    // to be let go, so it doesn't chase the pointer.
+    const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+    let still = 0;
+    const changed = () => {
       if (window.getSelection()?.isCollapsed) setPicked(null);
+      else if (touch) {
+        window.clearTimeout(still);
+        still = window.setTimeout(pick, 350);
+      }
     };
-    document.addEventListener("selectionchange", cleared);
+    document.addEventListener("selectionchange", changed);
     return () => {
       area?.removeEventListener("mouseup", settle);
       area?.removeEventListener("keyup", settle);
-      document.removeEventListener("selectionchange", cleared);
+      document.removeEventListener("selectionchange", changed);
+      window.clearTimeout(still);
     };
   }, [canComment, page]);
+
+  const commentOnPicked = () => {
+    if (!picked) return;
+    annotations?.onComment?.(picked.passage);
+    window.getSelection()?.removeAllRanges();
+    setPicked(null);
+  };
 
   // Leaving the page with changes in it asks first.
   useEffect(() => {
@@ -777,13 +801,14 @@ export function PageView({
           <button
             className="button primary comment-on-passage"
             style={{ top: picked.top, left: picked.left }}
-            // Keeps the words picked while the button is pressed.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              annotations?.onComment?.(picked.passage);
-              window.getSelection()?.removeAllRanges();
-              setPicked(null);
+            // Taken as soon as it's pressed: a tap can let go of the words picked before a click
+            // arrives, which would take the button away first. Clicked from the keyboard, too.
+            onPointerDown={(event) => {
+              event.preventDefault();
+              commentOnPicked();
             }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={commentOnPicked}
           >
             <MessageSquarePlus size={15} />
             Comment

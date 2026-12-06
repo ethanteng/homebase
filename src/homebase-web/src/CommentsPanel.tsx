@@ -285,6 +285,10 @@ export function Commented({ host, path, page, children }: Props) {
             title="Comments"
           >
             <MessageSquare size={19} />
+            {/* Said on a phone, where this is a bar under the file rather than a strip beside it. */}
+            <span className="comments-rail-label" aria-hidden="true">
+              Comments
+            </span>
             {openThreads.length > 0 && <span className="nav-count">{openThreads.length > 99 ? "99+" : openThreads.length}</span>}
           </button>
         ))}
