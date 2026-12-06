@@ -95,9 +95,19 @@ internal static class ChatGuestEndpoints
             var invitation = Open(token, known, context, guests, chat, throttle);
             if (known is not null)
             {
-                if (!chat.IsIn(known.Id, invitation.Conversation) && !guests.Count(invitation)) throw NotOpen();
-                var (conversation, _) = chat.JoinByInvitation(known, invitation.Conversation);
-                return Results.Ok(new { conversation = conversation.Id, guest = known.Guest });
+                var counted = !chat.IsIn(known.Id, invitation.Conversation);
+                if (counted && !guests.Count(invitation)) throw NotOpen();
+                try
+                {
+                    var (conversation, _) = chat.JoinByInvitation(known, invitation.Conversation);
+                    return Results.Ok(new { conversation = conversation.Id, guest = known.Guest });
+                }
+                catch
+                {
+                    // Not in it after all: the place it took is given back.
+                    if (counted) guests.Uncount(invitation);
+                    throw;
+                }
             }
             var name = ChatGuests.Name(request.Name);
             if (!guests.Count(invitation)) throw NotOpen();
@@ -110,8 +120,9 @@ internal static class ChatGuestEndpoints
             }
             catch
             {
-                // The channel went in between: nobody to keep.
+                // The channel went in between: nobody to keep, and the place they took given back.
                 guests.Remove(session.Guest.Id);
+                guests.Uncount(invitation);
                 throw;
             }
         });
@@ -119,6 +130,10 @@ internal static class ChatGuestEndpoints
         // Coming back by a guest's own link, on another device or a browser that forgot them.
         app.MapPost("/api/chat/back/{token}", (string token, HttpContext context, ChatGuests guests, LoginThrottle throttle) =>
         {
+            // Somebody signed in to Uncloud on this browser has their chat there. A guest's cookie set now would sit
+            // unseen until they signed out, and then make this browser the guest without anybody choosing that.
+            if (context.Items[CurrentUser.Key] is CurrentUser signedIn)
+                return Results.Ok(new { name = (string?)null, account = signedIn.Account.DisplayName });
             var address = context.Connection.RemoteIpAddress?.ToString();
             throttle.RequireAllowed(null, address);
             if (guests.Back(token) is not { } session)
@@ -128,7 +143,7 @@ internal static class ChatGuestEndpoints
                     "This link doesn’t sign anybody in any more. Ask whoever asked you in for a new invitation.", "not_found");
             }
             Issue(context, session);
-            return Results.Ok(new { name = session.Guest.Name, account = (context.Items[CurrentUser.Key] as CurrentUser)?.Account.DisplayName });
+            return Results.Ok(new { name = (string?)session.Guest.Name, account = (string?)null });
         });
 
         // ───────────── A guest's own ─────────────

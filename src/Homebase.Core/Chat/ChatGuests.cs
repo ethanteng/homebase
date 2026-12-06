@@ -189,6 +189,16 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
         }
     }
 
+    /// <summary>
+    /// Takes back a join counted through an invitation when the person didn't end up in the channel after all, so a link
+    /// for a number of people doesn't lose a place.
+    /// </summary>
+    public void Uncount(ChatInvitation invitation)
+    {
+        using var connection = database.Open();
+        Run(connection, null, "UPDATE chat_invitations SET joined = joined - 1 WHERE id = $id AND joined > 0", ("$id", invitation.Id));
+    }
+
     // ───────────────────────────── Guests ─────────────────────────────
 
     /// <summary>A name a guest gives themself: 1 to 60 characters, nothing that can't be seen or that turns text around.</summary>

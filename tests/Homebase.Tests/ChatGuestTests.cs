@@ -261,6 +261,58 @@ public sealed class ChatGuestTests : IDisposable
     }
 
     [Fact]
+    public async Task A_guest_learns_no_name_of_anybody_outside_their_channel_from_a_mention()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var alexId = await IdAsync(alex);
+        var trip = await ChannelAsync(owner, "trip");
+        var guest = app.Anonymous();
+        await JoinAsync(guest, await InviteAsync(owner, trip), "Kit");
+        await PostAsync(owner, trip, $"Ask <@{alexId}> about the car");
+
+        var seen = await OkAsync(guest.GetAsync($"/api/chat/conversations/{trip}/messages"));
+        Assert.Equal("Somebody", seen.GetProperty("people").GetProperty(alexId).GetProperty("name").GetString());
+        Assert.Equal("owner", seen.GetProperty("people").GetProperty(await IdAsync(owner)).GetProperty("name").GetString());
+        // Somebody with an account sees who it is.
+        var shown = await OkAsync(owner.GetAsync($"/api/chat/conversations/{trip}/messages"));
+        Assert.Equal("alex", shown.GetProperty("people").GetProperty(alexId).GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task A_link_to_come_back_by_opened_while_signed_in_to_Uncloud_leaves_that_browser_as_it_was()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var guest = app.Anonymous();
+        await JoinAsync(guest, await InviteAsync(owner, trip), "Kit");
+        var link = (await OkAsync(guest.GetAsync("/api/chat/me"))).GetProperty("link").GetString()!;
+
+        var answer = await OkAsync(owner.PostAsync($"/api/chat/back/{Token(link)}", null));
+        Assert.Equal("owner", answer.GetProperty("account").GetString());
+        // Signed out of Uncloud, the browser is nobody, not the guest.
+        await OkAsync(owner.DeleteAsync("/api/session"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(owner.GetAsync("/api/chat")));
+    }
+
+    [Fact]
+    public async Task A_join_taken_back_gives_the_invitation_its_place_back()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var guests = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .GetRequiredService<Homebase.Core.Chat.ChatGuests>(app.Services);
+        var invitation = guests.Invite(trip, await IdAsync(owner), TimeSpan.FromDays(1), maxPeople: 1);
+        Assert.True(guests.Count(invitation));
+        guests.Uncount(invitation);
+        Assert.Equal(0, guests.Invitation(invitation.Id)!.Joined);
+        await JoinAsync(app.Anonymous(), invitation.Token!, "Kit");
+    }
+
+    [Fact]
     public async Task Somebody_signed_in_to_Uncloud_joins_by_invitation_as_themself()
     {
         var (app, owner) = await StartAsync();
@@ -346,6 +398,26 @@ public sealed class ChatGuestTests : IDisposable
             guest.PostAsJsonAsync($"/api/chat/conversations/{trip}/messages", new { body = "One too many" })));
         // Accounts aren't held to it.
         await PostAsync(owner, trip, "Not me");
+    }
+
+    [Fact]
+    public async Task Archiving_turns_an_invitation_off_only_once_the_archive_is_kept()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var kept = await InviteAsync(owner, trip);
+        var lost = await InviteAsync(owner, trip);
+
+        // Archiving and renaming arrive together. The rename is refused once this request has marked the channel
+        // archived, and that refusal rolls the archive back. The invitation has to survive with it.
+        var refused = await owner.PatchAsJsonAsync($"/api/chat/conversations/{trip}", new { archived = true, name = "general" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.False((await OkAsync(owner.GetAsync($"/api/chat/conversations/{trip}"))).GetProperty("archived").GetBoolean());
+        await JoinAsync(app.Anonymous(), kept, "Pat");
+
+        await OkAsync(owner.PatchAsJsonAsync($"/api/chat/conversations/{trip}", new { archived = true }));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().GetAsync($"/api/chat/join/{lost}")));
     }
 
     [Fact]

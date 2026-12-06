@@ -223,6 +223,11 @@ public sealed partial class ChatService(
     public ChatConversation Change(ChatCaller caller, string id, string? name, string? topic, bool? archived)
     {
         RequireAccount(caller);
+        // Invitations live in the other database, so turning them off can't share this transaction. It happens only
+        // once the archive is kept: doing it sooner would leave them off when a later part of the request fails and
+        // the archive is rolled back. Bringing a channel back doesn't open them again: they may have travelled since,
+        // and new ones are a click away.
+        var turnInvitationsOff = false;
         using var connection = Store().Open();
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
@@ -240,9 +245,7 @@ public sealed partial class ChatService(
                         : "Only whoever made this channel, or an administrator, can archive it or bring it back.", "forbidden");
                 Sql.Run(connection, transaction, "UPDATE conversations SET archived_at = $at WHERE id = $id",
                     ("$id", row.Id), ("$at", archive ? Sql.Time(options.Clock.GetUtcNow()) : null));
-                // Nobody joins a channel that can't be written in. Bringing it back doesn't open them again: they may
-                // have travelled since, and new ones are a click away.
-                if (archive) guests.TurnOffFor(row.Id);
+                if (archive) turnInvitationsOff = true;
                 row = row with { ArchivedAt = archive ? options.Clock.GetUtcNow() : null };
             }
             if (name is not null || topic is not null)
@@ -263,6 +266,7 @@ public sealed partial class ChatService(
             if (!row.Private) Change(connection, transaction, null, null, "channels");
             transaction.Commit();
         }
+        if (turnInvitationsOff) guests.TurnOffFor(id);
         Changed();
         return Describe(connection, caller, id);
     }
@@ -409,10 +413,19 @@ public sealed partial class ChatService(
             message.Deleted ? "" : message.Body, message.CreatedAt, message.EditedAt, message.Deleted,
             message.Deleted ? [] : byMessage[message.Id].ToList())).ToList();
 
+        // A guest sees only the people in their own channels: anybody else a message names is somebody, unnamed, as an
+        // id nobody knows is. The people in it and whoever wrote what's shown, they can see already.
+        var known = caller.Guest
+            ? Sql.Rows(connection, null, "SELECT person FROM people WHERE conversation = $id", reader => reader.GetString(0), ("$id", row.Id))
+                .Concat(messages.Select(message => message.Author)).ToHashSet(StringComparer.Ordinal)
+            : null;
         var named = new Dictionary<string, ChatPerson>(StringComparer.Ordinal);
         foreach (var message in messages)
             foreach (var person in Mentioned(message.Body).Prepend(message.Author))
-                if (!named.ContainsKey(person)) named[person] = Person(connection, directory, person);
+                if (!named.ContainsKey(person))
+                    named[person] = known is null || known.Contains(person)
+                        ? Person(connection, directory, person)
+                        : new ChatPerson(person, "Somebody", Guest: false, Active: false);
         var readTo = standing == Standing.Member
             ? Sql.Number(connection, null, "SELECT read_to FROM people WHERE conversation = $id AND person = $me", ("$id", row.Id), ("$me", caller.Id))
             : 0;
