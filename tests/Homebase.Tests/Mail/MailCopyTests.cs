@@ -481,6 +481,70 @@ public sealed class MailCopyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_opened_message_bigger_than_the_drive_doesnt_hold_up_mail_that_fits()
+    {
+        // One large old letter, and a small one new enough to be copied from what's left of the day's allowance.
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        var large = _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Big letter", Monday, body: new string('L', 80_000),
+            messageId: "big@elsewhere.test"), gmailId: 1);
+        var small = _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Small letter", Monday.AddHours(3), body: new string('s', 2000),
+            messageId: "small@elsewhere.test"), gmailId: 2);
+        var largeSize = _server.Raw("[Gmail]/All Mail", large).Length;
+        var smallSize = _server.Raw("[Gmail]/All Mail", small).Length;
+
+        // Room for the large letter when it's opened, and afterwards only for a small one. The copy is held at its
+        // next command, which the open asks for, until the drive has shrunk: the open itself has already seen the room.
+        long FreeFor(long room) => (room * 10 + 8) / 9;
+        var plenty = FreeFor(largeSize + 1024);
+        var tight = FreeFor(smallSize * 2);
+        Assert.True(Storage.Room(plenty) >= largeSize);
+        Assert.True(Storage.Room(tight) >= smallSize * 2);
+        Assert.True(Storage.Room(tight) < largeSize);
+        var free = new long[1];
+        free[0] = plenty;
+
+        // The small letter uses the day's allowance. The large one is left, and may still be opened past it.
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: smallSize * 4, gmailOpened: largeSize * 2,
+            space: _ => new StorageReport(Volatile.Read(ref free[0]), 1L << 40)));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal(1, index.Counts(id).Downloaded);
+
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _server.HoldCommands = hold.Task;
+        try
+        {
+            var waiting = await OpenAsync(client, ConversationOf(root, "Big letter"));
+            Assert.False(waiting.GetProperty("downloaded").GetBoolean());
+            Assert.Equal(MailCopy.OnItsWay, waiting.GetProperty("waiting").GetString());
+            Volatile.Write(ref free[0], tight);
+        }
+        finally
+        {
+            _server.HoldCommands = null;
+            hold.TrySetResult();
+        }
+
+        // Mail that fits what's left of the drive and the day is still copied. The large letter says why it isn't,
+        // rather than staying at the head of every look and stopping the copy for want of room.
+        var arrived = _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Arrived later", DateTimeOffset.UtcNow,
+            body: "zinnia " + new string('z', 1993), messageId: "later@elsewhere.test"), gmailId: 3);
+        await Until(() =>
+        {
+            using var index = Store(root).OpenIndex();
+            return index.Search("zinnia").Count == 1;
+        }, () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+        Assert.DoesNotContain(BodyFetches(), fetch => fetch.Uids.Contains(large));
+        Assert.Contains(arrived, BodyFetches().SelectMany(fetch => fetch.Uids));
+        var blocked = await OpenAsync(client, ConversationOf(root, "Big letter"));
+        Assert.False(blocked.GetProperty("downloaded").GetBoolean());
+        Assert.Equal(MailCopy.NoRoomForIt, blocked.GetProperty("waiting").GetString());
+    }
+
+    [Fact]
     public async Task Copying_stops_when_Gmail_says_the_allowance_is_used_up()
     {
         FourGmailMessages();

@@ -259,7 +259,9 @@ mail waits for tomorrow, new mail is still downloaded as it comes. If Gmail answ
 is used up, it stops for 24 hours. Either way, new mail's details are still read, and the account says
 why and until when. Opening a conversation asks its account's copy for any of its messages not yet
 downloaded: they go before everything else, a batch at a time in the order they were opened, and past the
-1.5 GB by up to 256 MB more that day, but not once Gmail has refused, nor past the room on the drive. Each
+1.5 GB by up to 256 MB more that day, but not once Gmail has refused, nor past the room on the drive. One
+that no longer fits on its own goes back with the rest, so it doesn't stand in front of mail that does,
+and whoever has it open is told why. Each
 message still to download says what's happening to it (`waiting`): on its way, or why not just now, so
 the person can read it at the provider meanwhile. When that changes without the message changing (Gmail
 refuses, one is too big for what's left, the account can't be reached), its conversation is marked changed

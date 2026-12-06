@@ -1026,6 +1026,9 @@ internal sealed class MailCopy : IAsyncDisposable
             var batch = new List<WaitingMessage>();
             long bytes = 0;
             var full = false;
+            // Set aside, because it was opened and no longer fits even alone. The rest of this look is asked again,
+            // so it doesn't stay in front of mail that does fit, and this look doesn't pause for the wrong reason.
+            var deferred = false;
             foreach (var message in waiting)
             {
                 var size = message.Size > 0 ? message.Size : _options.BatchBytes;
@@ -1039,12 +1042,23 @@ internal sealed class MailCopy : IAsyncDisposable
                     {
                         lock (_opened) _opened.Remove(message.Id);
                         Retell(index, [message.Id]);
+                        deferred = true;
                         if (batch.Count == 0) continue;
                     }
                     break;
                 }
                 if (bytes + size > room)
                 {
+                    // Likewise for the drive. Opened messages are asked for before everything else, so one that no
+                    // longer fits on its own would stand in front of every look until it did, including new mail
+                    // that does fit. It goes back to the ordinary queue and whoever has it open is told why.
+                    if (isOpened && size > room)
+                    {
+                        lock (_opened) _opened.Remove(message.Id);
+                        Retell(index, [message.Id]);
+                        deferred = true;
+                        if (batch.Count == 0) continue;
+                    }
                     full = true;
                     break;
                 }
@@ -1054,6 +1068,7 @@ internal sealed class MailCopy : IAsyncDisposable
             }
             if (batch.Count == 0)
             {
+                if (deferred) continue;
                 if (full)
                     NoRoom(waiting[0].Size > 0 ? waiting[0].Size : _options.BatchBytes, free);
                 else if (waiting[0].Received < newSince && allowance > 0 && allowance > older)
