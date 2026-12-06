@@ -131,6 +131,11 @@ public sealed partial class ChatService(
             foreach (var person in directory.Values.Where(person => person.Active)) seen[person.Id] = person;
         foreach (var id in people.Values.SelectMany(ids => ids))
             if (!seen.ContainsKey(id)) seen[id] = Person(connection, directory, id);
+        // Who last wrote may have left since. The list still names them, as their message does, and only for a
+        // conversation this answer already includes.
+        foreach (var last in conversations.Select(conversation => conversation.Last).Concat(channels.Select(conversation => conversation.Last)))
+            if (last is { } preview && !seen.ContainsKey(preview.Author))
+                seen[preview.Author] = Person(connection, directory, preview.Author);
 
         return new ChatOverview(cursor, Person(connection, directory, caller.Id), conversations, channels,
             seen.Values.OrderBy(person => person.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
