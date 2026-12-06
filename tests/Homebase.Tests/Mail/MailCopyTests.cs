@@ -34,8 +34,12 @@ public sealed class MailCopyTests : IAsyncDisposable
 
     private string Config => Path.Combine(_temporary, "Config");
 
+    /// <summary>
+    /// Options for a test. Nothing of the allowance is kept back for new mail unless asked: the tests' messages are
+    /// days old, and their allowances a few messages, which what's kept back by default would leave nothing of.
+    /// </summary>
     private MailOptions Options(int batch = 25, long? gmailAllowance = null, long? batchBytes = null,
-        Func<string, StorageReport?>? space = null, TimeSpan? lookLimit = null) => new()
+        Func<string, StorageReport?>? space = null, TimeSpan? lookLimit = null, long gmailNewMail = 0) => new()
     {
         LookLimit = lookLimit ?? TimeSpan.FromMinutes(30),
         BatchBytes = batchBytes ?? 16L * 1024 * 1024,
@@ -46,6 +50,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         Timeout = TimeSpan.FromSeconds(10),
         BatchMessages = batch,
         GmailAllowance = gmailAllowance ?? MailOptions.GmailBytesPerDay,
+        GmailNewMailReserve = gmailNewMail,
     };
 
     private TestHost CreateApp(MailOptions? options = null) => new(Config, mail: options ?? Options());
@@ -301,6 +306,47 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal(5, copy.GetProperty("messages").GetInt64());
         Assert.Equal(2, copy.GetProperty("downloaded").GetInt64());
         Assert.NotEqual(JsonValueKind.Null, copy.GetProperty("pausedUntil").ValueKind);
+    }
+
+    [Fact]
+    public async Task New_mail_is_copied_from_what_is_kept_back_once_the_past_has_used_its_share()
+    {
+        FourGmailMessages();
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+
+        // A day's allowance of two and a half messages, one of which is kept back for new mail.
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: size * 5 / 2, gmailNewMail: size));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+
+        // The past has a message and a half of it: the newest, and then it waits for tomorrow.
+        await SettledAsync(app, id, MailCopyState.Paused);
+        var status = engine.Status(id)!;
+        Assert.Equal(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero), status.PausedUntil);
+        Assert.Contains("as much of this Gmail account's older mail today", status.Problem);
+        Assert.Contains("new mail is still copied as it comes", status.Problem);
+        Assert.Equal([4u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
+
+        // Mail that arrives now is still copied today, from what was kept back for it.
+        var uid = _server.Deliver("[Gmail]/All Mail",
+            TestMailServer.Message("Sent today", DateTimeOffset.UtcNow, body: "zinnia " + new string('z', 3993),
+                messageId: "today@elsewhere.test"),
+            gmailId: 300);
+        await Until(() =>
+        {
+            using var index = Store(root).OpenIndex();
+            return index.Counts(id).Downloaded == 2;
+        }, () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+        using (var index = Store(root).OpenIndex())
+            Assert.Single(index.Search("zinnia"));
+
+        // The past still waits for tomorrow, and nothing older was asked for.
+        await SettledAsync(app, id, MailCopyState.Paused);
+        Assert.Contains("older mail", engine.Status(id)!.Problem);
+        Assert.Equal([4u, uid], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
+        var copy = await CopyAsync(client, "paused");
+        Assert.Equal(5, copy.GetProperty("messages").GetInt64());
+        Assert.Equal(2, copy.GetProperty("downloaded").GetInt64());
     }
 
     [Fact]
