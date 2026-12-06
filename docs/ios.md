@@ -358,6 +358,10 @@ Once, in this order:
 5. Run **CI** by hand from the Actions tab to upload the first build, then add the household as
    internal testers in App Store Connect under **TestFlight**. After that every push to `main`
    uploads a build, numbered by the run.
+   Each build carries `MARKETING_VERSION` from the Xcode project as its version. Once App Review
+   approves a version, App Store Connect takes no more builds of it ("the train version is closed"),
+   so raise `MARKETING_VERSION` then, and give the store's next version the same number; until it's
+   raised, every upload from `main` fails. 0.1 has been approved, so the app is at 0.2.
 6. For new-mail notifications, once Push Notifications is ticked on `life.uncloud.ios` and the relay
    has its key ([`mail-push.md`](mail-push.md)), add the variable `IOS_PUSH` set to `true`. The archive
    is unsigned, so without it the build carries no `aps-environment`: the app works, but iOS never
