@@ -61,7 +61,7 @@ final class ChatModel {
     /// How far each conversation has been told it was read, so the same isn't said twice.
     @ObservationIgnored private var toldRead: [String: Int64] = [:]
     /// Conversations whose first page is on its way.
-    @ObservationIgnored private var opening: Set<String> = []
+    @ObservationIgnored private var firstPages: Set<String> = []
     /// A change named one of those before its page had landed, so it has to be read again once the page is here.
     /// Otherwise that change is the one nobody reads: the cursor moves on, and the page was asked for before it.
     @ObservationIgnored private var pending: Set<String> = []
@@ -150,12 +150,12 @@ final class ChatModel {
                         complete = false
                     }
                 }
-                var again = Set(afresh ? threads.keys : changes.conversations)
-                if afresh { again.formUnion(opening) }
+                var again: Set<String> = afresh ? Set(threads.keys) : Set(changes.conversations)
+                if afresh { again.formUnion(firstPages) }
                 for id in again {
                     if threads[id]?.loaded == true {
                         if !(await refresh(id, afresh: afresh)) { complete = false }
-                    } else if opening.contains(id) {
+                    } else if firstPages.contains(id) {
                         pending.insert(id)
                         if afresh { pendingAfresh.insert(id) }
                     }
@@ -187,8 +187,8 @@ final class ChatModel {
             }
             return
         }
-        opening.insert(id)
-        defer { opening.remove(id) }
+        firstPages.insert(id)
+        defer { firstPages.remove(id) }
         do {
             let page = try await ask { try await $0.chatMessages(in: id, limit: 50) }
             var thread = threads[id] ?? Thread()
