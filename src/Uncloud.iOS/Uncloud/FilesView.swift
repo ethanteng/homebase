@@ -60,6 +60,8 @@ struct FolderView: View {
     /// What searching this folder and every folder under it last found, which stays on screen while
     /// the next search, for more or less of the name, is on its way.
     @State private var found: SearchResults?
+    /// What `found` was found for: until it's what's typed, it's narrowed here as typing goes on.
+    @State private var foundFor = ""
     @State private var searching = false
     @State private var searchFailure: String?
     @AppStorage("sort") private var sort: Sort = .name
@@ -163,9 +165,12 @@ struct FolderView: View {
         }
     }
 
-    /// While searching, what was found; until the first search answers, what's in this folder.
-    /// Either way, only what has every word typed in its name, so it narrows as soon as it's typed.
+    /// What the host found for exactly what's typed, whole: it sets aside more than this phone's
+    /// comparison does, such as hiragana against katakana. Anything else — what an earlier search
+    /// found, or until the first one answers, what's in this folder — keeps only what has every word
+    /// typed in its name, so it narrows as soon as it's typed.
     private var shown: [LibraryEntry] {
+        if !term.isEmpty, let found, foundFor == term { return found.entries.sorted(by: sort.ordersBefore) }
         let words = term.split(whereSeparator: \.isWhitespace).map(String.init)
         return ((term.isEmpty ? nil : found?.entries) ?? listing?.entries ?? [])
             .filter { entry in words.allSatisfy { entry.name.localizedStandardContains($0) } }
@@ -187,6 +192,7 @@ struct FolderView: View {
         searchFailure = nil
         guard !term.isEmpty else {
             found = nil
+            foundFor = ""
             searching = false
             return
         }
@@ -195,7 +201,9 @@ struct FolderView: View {
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
         }
         do {
-            found = try await model.search(folder.path, for: term)
+            let searched = term
+            found = try await model.search(folder.path, for: searched)
+            foundFor = searched
         } catch is CancellationError {
             return
         } catch {

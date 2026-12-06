@@ -77,9 +77,16 @@ interface Target {
   name: string;
 }
 const nameOf = (folder: string) => (folder ? folder.split("/").at(-1)! : "My files");
-/** Text as search compares it, as the host does: case, accents and full-width forms set aside. */
+/**
+ * Text as search compares it, as near as a browser comes to the host: case, accents, full-width
+ * forms and hiragana against katakana set aside.
+ */
 const loose = (text: string) =>
-  text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[\u3041-\u3096]/g, (kana) => String.fromCharCode(kana.charCodeAt(0) + 0x60))
+    .toLocaleLowerCase();
 /** The words typed, each of which a name has to hold somewhere for search to find it. */
 const wordsOf = (query: string) => loose(query).split(/\s+/).filter(Boolean);
 const dateFormat = new Intl.DateTimeFormat(undefined, {
@@ -130,7 +137,7 @@ export default function FileBrowser({
   const [query, setQuery] = useState("");
   // What searching this folder and every folder under it last found, which stays on screen while
   // the next search, for more or less of the name, is on its way.
-  const [found, setFound] = useState<SearchResults | null>(null);
+  const [found, setFound] = useState<{ term: string; results: SearchResults } | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [sort, setSort] = useState<Sort>("name");
@@ -271,7 +278,7 @@ export default function FileBrowser({
         signal: controller.signal,
       })
         .then((result) => {
-          if (!controller.signal.aborted) setFound(result);
+          if (!controller.signal.aborted) setFound({ term, results: result });
         })
         .catch((error: unknown) => {
           if (!controller.signal.aborted)
@@ -298,7 +305,7 @@ export default function FileBrowser({
   // Folders search found further down are measured too, apart from the ones on screen, so that
   // searching and clearing the search again doesn't start those over.
   const foundSizes = useFolderSizes(
-    (term ? (found?.entries ?? []) : [])
+    (term ? (found?.results.entries ?? []) : [])
       .filter((entry) => entry.isDirectory)
       .map((entry) => entry.path),
     (folder) => `/files/size?${new URLSearchParams({ path: folder })}`,
@@ -316,11 +323,14 @@ export default function FileBrowser({
       setDescending(false);
     }
   }
-  // While searching, what was found; until the first search answers, what's in this folder. Either
-  // way, only what holds every word typed, so a name narrows as soon as it's typed.
+  // What the host found for exactly what's typed is shown whole: it compares more loosely than a
+  // browser can. Anything else — what an earlier search found, or until the first one answers, what's
+  // in this folder — keeps only what holds every word typed, so a name narrows as soon as it's typed.
+  const settled = term && found?.term === term ? found.results.entries : null;
   const words = wordsOf(term);
-  const entries = (((term ? found : null) ?? listing)?.entries ?? [])
+  const entries = (settled ?? ((term ? found?.results : null) ?? listing)?.entries ?? [])
     .filter((entry) => {
+      if (settled) return true;
       const name = loose(entry.name);
       return words.every((word) => name.includes(word));
     })
@@ -1018,8 +1028,8 @@ export default function FileBrowser({
             </span>
             <span>
               {term
-                ? !searching && found && !found.complete
-                  ? `Showing the first ${found.entries.length}. Type more of the name to narrow it down.`
+                ? !searching && found && !found.results.complete
+                  ? `Showing the first ${found.results.entries.length}. Type more of the name to narrow it down.`
                   : ""
                 : listing?.skippedCount
                   ? `${listing.skippedCount} item${listing.skippedCount === 1 ? "" : "s"} can’t be shown here`

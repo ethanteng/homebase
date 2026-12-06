@@ -35,7 +35,13 @@ public sealed partial class LibraryService
         var found = new List<LibraryEntry>();
         var folders = new Queue<DirectoryInfo>([new DirectoryInfo(fullPath)]);
         while (folders.TryDequeue(out var folder))
-            foreach (var entry in folder.EnumerateFileSystemInfos("*", Countable))
+        {
+            FileSystemInfo[] children;
+            // Moved, deleted or shut away since it was found, by a sync or an edit: skipped, as if it
+            // weren't there, rather than losing everything found elsewhere.
+            try { children = folder.GetFileSystemInfos("*", Countable); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var entry in children)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
@@ -52,6 +58,7 @@ public sealed partial class LibraryService
                 // text: as if it weren't there.
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
             }
+        }
         return new SearchResults(Relative(fullPath), found, Complete: true);
     }
 

@@ -136,6 +136,23 @@ describe("searching My files", () => {
     expect(screen.getByText("3 items")).toBeInTheDocument();
   });
 
+  it("shows everything the host found for what's typed, however it matched", async () => {
+    await open();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The host sets more aside than a browser can, such as hiragana against katakana.
+    found = { entries: [entry("Work/カタカナ.txt"), entry("Work/ﾒﾓ.txt")], complete: true };
+    await type("かたかな");
+    await pause();
+    expect(screen.getByRole("button", { name: "Details for カタカナ.txt" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Details for ﾒﾓ.txt" })).toBeInTheDocument();
+
+    // Until the next search answers, what's on screen narrows by what the browser can tell.
+    await type("かたかなx");
+    expect(screen.queryByRole("button", { name: "Details for カタカナ.txt" })).toBeNull();
+    await type("かたか");
+    expect(screen.getByRole("button", { name: "Details for カタカナ.txt" })).toBeInTheDocument();
+  });
+
   it("moves what it found further down into the folder on screen", async () => {
     await open();
     vi.useFakeTimers({ shouldAdvanceTime: true });
