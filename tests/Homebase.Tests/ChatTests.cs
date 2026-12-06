@@ -512,6 +512,46 @@ public sealed class ChatTests : IDisposable
     }
 
     [Fact]
+    public async Task The_list_says_what_each_conversation_last_said()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var alexId = await MyIdAsync(alex);
+        var general = await GeneralAsync(owner);
+        Assert.Equal(JsonValueKind.Null, (await ConversationIn(owner, general)).GetProperty("last").ValueKind);
+
+        var first = await PostAsync(alex, general, "First");
+        var upload = await OkAsync(owner.PostAsync("/api/chat/uploads?name=list.txt", new StringContent("milk")));
+        var newest = await PostAsync(owner, general, $"Thanks <@{alexId}>,\n\ngot it", upload.GetProperty("id").GetString()!);
+        var last = (await ConversationIn(alex, general)).GetProperty("last");
+        Assert.Equal(await MyIdAsync(owner), last.GetProperty("author").GetString());
+        Assert.Equal($"Thanks <@{alexId}>, got it", last.GetProperty("text").GetString());
+        Assert.Equal(1, last.GetProperty("attachments").GetInt32());
+
+        Assert.Equal(newest.GetProperty("createdAt").GetDateTimeOffset(),
+            (await ConversationIn(alex, general)).GetProperty("lastMessageAt").GetDateTimeOffset());
+
+        // Deleted, the one before it is what was last said, and when.
+        await OkAsync(owner.DeleteAsync($"/api/chat/messages/{newest.GetProperty("id").GetInt64()}"));
+        foreach (var conversation in new[] { await ConversationIn(alex, general), await OkAsync(alex.GetAsync($"/api/chat/conversations/{general}")) })
+        {
+            Assert.Equal("First", conversation.GetProperty("last").GetProperty("text").GetString());
+            Assert.Equal(first.GetProperty("createdAt").GetDateTimeOffset(), conversation.GetProperty("lastMessageAt").GetDateTimeOffset());
+        }
+
+        // With nothing left, nothing was said, at no time.
+        await OkAsync(alex.DeleteAsync($"/api/chat/messages/{first.GetProperty("id").GetInt64()}"));
+        var empty = await ConversationIn(alex, general);
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("last").ValueKind);
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("lastMessageAt").ValueKind);
+
+        // A long one is cut short, and never partway through a mention.
+        var excerpt = Homebase.Core.Chat.ChatService.Excerpt(new string('x', 150) + $" <@{alexId}> and more");
+        Assert.Equal(new string('x', 150) + "…", excerpt);
+    }
+
+    [Fact]
     public async Task Nothing_under_chat_answers_anybody_not_signed_in()
     {
         var (app, owner) = await StartAsync();

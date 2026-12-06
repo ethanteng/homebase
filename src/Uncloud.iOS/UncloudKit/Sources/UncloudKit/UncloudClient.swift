@@ -151,6 +151,12 @@ public struct UncloudClient: Sendable {
         return try decode(data, response)
     }
 
+    /// A request made up elsewhere, sent, and its answer read.
+    func get<Value: Decodable>(_ request: URLRequest) async throws -> Value {
+        let (data, response) = try await send(request)
+        return try decode(data, response)
+    }
+
     func decode<Value: Decodable>(_ data: Data, _ response: HTTPURLResponse) throws -> Value {
         guard (200..<300).contains(response.statusCode) else {
             throw UncloudError.from(status: response.statusCode, body: data)

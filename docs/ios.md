@@ -229,6 +229,9 @@ src/Uncloud.iOS/
     Compose.swift            a message being written: who it goes to and from, drafts, sending
     ComposeView.swift        the sheet it's written in
     MailNotifications.swift  new-mail notifications: asking, the push address, a tap opening the Inbox
+    ChatModel.swift          the Chat tab's state: the list, conversations opened, writing, staying current
+    ChatView.swift           the tab, its list of conversations, and starting or finding them
+    ChatConversationScreen.swift  a conversation, writing in it, and its details
   UncloudKit/         a Swift package: everything that talks to the host, and none of UIKit
     Sources/UncloudKit/
       UncloudClient.swift    one method per endpoint, async
@@ -236,6 +239,8 @@ src/Uncloud.iOS/
       MailWriting.swift      drafts, sending, people to offer, and the web's rules for replies
       MailCache.swift        mail kept on the phone, to read without the host
       MailDevice.swift       this iPhone registered with the host to be told of new mail
+      Chat.swift             the chat endpoints and their types (docs/chat.md)
+      ChatMarkup.swift       a message's formatting and mentions, by the web app's rules
       UncloudError.swift     every refusal, worded for the person holding the device
       Models.swift           User, SessionState, DirectoryListing, LibraryEntry
       Timestamp.swift        the host's dates

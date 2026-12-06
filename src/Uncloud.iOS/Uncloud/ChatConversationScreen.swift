@@ -1,0 +1,814 @@
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+import UncloudKit
+
+/// One conversation (docs/chat.md, The iPhone app): oldest at the top and newest at the bottom, each person's messages
+/// together, the day between days, and a line where the person had read to, as the web app draws it.
+struct ChatConversationScreen: View {
+    let id: String
+    @Environment(ChatModel.self) private var chat
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showingDetails = false
+    @State private var editing: ChatMessage?
+    /// Where the person had read to when they opened it, for the line above what's new.
+    @State private var newFrom: Int64?
+    /// Whether the newest message is on screen: what's read, and what's followed as more come.
+    @State private var atNewest = false
+    /// Placed where it opens, at the line above what's new or at the newest; nothing's read before that.
+    @State private var positioned = false
+
+    /// The line above what's new, to open at.
+    private static let newLine = "new-line"
+
+    /// Messages by the same person this close together are drawn as one, with their name once.
+    private static let together: TimeInterval = 5 * 60
+
+    var body: some View {
+        let conversation = chat.conversation(id)
+        let thread = chat.threads[id]
+        let me = chat.me?.id ?? ""
+        let people = chat.people
+        Group {
+            if let thread, thread.loaded {
+                messages(thread, conversation: conversation, me: me, people: people)
+            } else if let failure = thread?.failure {
+                ContentUnavailableView {
+                    Label("Can’t Show This Conversation", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                } description: {
+                    Text(failure)
+                } actions: {
+                    Button("Try Again") { Task { await chat.open(id) } }
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle(conversation.map { title($0, me: me, people: people) } ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Details", systemImage: "info.circle") { showingDetails = true }
+                    .disabled(conversation == nil)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let conversation {
+                if conversation.archived {
+                    Text("This channel is archived, so nothing in it can change.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(.bar)
+                } else if !conversation.joined {
+                    Button {
+                        Task { await chat.act("You joined #\(conversation.name ?? "")") { try await $0.joinChannel(conversation.id) } }
+                    } label: {
+                        Text("Join #\(conversation.name ?? "channel")").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .padding()
+                    .background(.bar)
+                } else {
+                    ChatComposer(conversation: conversation, editing: $editing)
+                }
+            }
+        }
+        .sheet(isPresented: $showingDetails) {
+            if let conversation { ChatDetailsSheet(conversation: conversation) }
+        }
+        .task {
+            newFrom = conversation?.readTo
+            await chat.open(id)
+        }
+    }
+
+    private func title(_ conversation: ChatConversation, me: String, people: [String: ChatPerson]) -> String {
+        let name = conversation.title(me: me, people: people)
+        return conversation.isChannel ? "#\(name)" : name
+    }
+
+    @ViewBuilder
+    private func messages(_ thread: ChatModel.Thread, conversation: ChatConversation?, me: String,
+                          people: [String: ChatPerson]) -> some View {
+        let shown = thread.messages
+        let firstNew = shown.first { $0.id > (newFrom ?? .max) && $0.author != me }?.id
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if thread.more {
+                        Button(thread.loadingEarlier ? "Loading…" : "Show Earlier") {
+                            let first = shown.first?.id
+                            Task {
+                                await chat.earlier(id)
+                                if let first { proxy.scrollTo(first, anchor: .top) }
+                            }
+                        }
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .disabled(thread.loadingEarlier)
+                    } else if let conversation, shown.count < 50 {
+                        Text(conversation.isChannel
+                             ? "This is the start of #\(conversation.name ?? "")."
+                             : "This is the start of your messages.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                    }
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, message in
+                        let before = index > 0 ? shown[index - 1] : nil
+                        let newDay = before.map { !Calendar.current.isDate($0.createdAt, inSameDayAs: message.createdAt) } ?? true
+                        if newDay {
+                            Text(ChatTime.day(message.createdAt))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                        }
+                        if message.id == firstNew {
+                            HStack {
+                                Rectangle().fill(.red).frame(height: 1)
+                                Text("New").font(.caption.weight(.semibold)).foregroundStyle(.red)
+                            }
+                            .padding(.horizontal)
+                            .padding(.vertical, 4)
+                            .id(Self.newLine)
+                        }
+                        let together = !newDay && message.id != firstNew && before.map {
+                            $0.author == message.author && !$0.deleted
+                                && message.createdAt.timeIntervalSince($0.createdAt) < Self.together
+                        } ?? false
+                        ChatMessageRow(message: message, author: people[message.author], people: people, me: me,
+                                       together: together,
+                                       canChange: message.author == me && conversation?.joined == true
+                                           && conversation?.archived == false && !message.deleted,
+                                       onEdit: { editing = message })
+                            .id(message.id)
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+            .defaultScrollAnchor(.bottom)
+            // Whether it's scrolled to the end, where the newest is: from where the scroll view is, not from which rows
+            // are drawn, since a lazy stack keeps those just past the edge drawn too, and those under the composer and
+            // tab bar, which the scroll view runs beneath, aren't seen.
+            .onScrollGeometryChange(for: Bool.self) { scroll in
+                scroll.visibleRect.maxY - scroll.contentInsets.bottom >= scroll.contentSize.height - 24
+            } action: { _, atEnd in
+                atNewest = atEnd
+            }
+            // Opened with something new, as the web does: at the line above it, so it's seen from the start, rather
+            // than at the newest with everything before it counted as read.
+            .task {
+                guard !positioned else { return }
+                if newFrom == nil { newFrom = conversation?.readTo }
+                let from = newFrom ?? .max
+                if shown.contains(where: { $0.id > from && $0.author != me }) {
+                    // A moment for the line to be drawn, then there.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    proxy.scrollTo(Self.newLine, anchor: .top)
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                positioned = true
+            }
+            // More coming: followed only while the newest is in view, or when it's what the person sent. Scrolled up to
+            // read back, they stay where they are.
+            .onChange(of: shown.last?.id) { _, last in
+                guard let last, atNewest || shown.last?.author == me else { return }
+                withAnimation { proxy.scrollTo(last, anchor: .bottom) }
+            }
+            // Read as far as the newest once it's on screen, and only then.
+            .onChange(of: positioned && atNewest && scenePhase == .active ? shown.last?.id : nil, initial: true) { _, last in
+                if let last { chat.read(id, to: last) }
+            }
+        }
+    }
+}
+
+/// One message: who and when, unless it's with the one before; what it says; and what came with it.
+struct ChatMessageRow: View {
+    let message: ChatMessage
+    let author: ChatPerson?
+    let people: [String: ChatPerson]
+    let me: String
+    let together: Bool
+    let canChange: Bool
+    let onEdit: () -> Void
+    @Environment(ChatModel.self) private var chat
+    @State private var confirmingDelete = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            if together {
+                Color.clear.frame(width: 36, height: 1)
+            } else {
+                ChatAvatar(person: author, size: 36)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                if !together {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(author?.name ?? "Somebody").font(.subheadline.weight(.semibold))
+                        if author?.guest == true { GuestTag() }
+                        if let author, !author.active, !author.guest {
+                            Text("no longer here").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(message.createdAt.formatted(date: .omitted, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if message.deleted {
+                    Text("This message was deleted.").italic().foregroundStyle(.secondary)
+                } else {
+                    if !message.body.isEmpty { ChatTextView(markup: message.body, people: people, me: me) }
+                    ForEach(message.attachments) { attachment in
+                        ChatAttachmentView(attachment: attachment)
+                    }
+                    if message.editedAt != nil {
+                        Text("(edited)").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal)
+        .padding(.top, together ? 2 : 10)
+        .contentShape(.rect)
+        .contextMenu {
+            if !message.deleted {
+                Button("Copy", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = ChatMarkup.plain(message.body, people: people)
+                }
+                if canChange {
+                    Button("Edit", systemImage: "pencil", action: onEdit)
+                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                }
+            }
+        }
+        .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { Task { await chat.delete(message) } }
+        } message: {
+            Text("Everybody in the conversation sees that it was deleted.")
+        }
+    }
+}
+
+struct GuestTag: View {
+    var body: some View {
+        Text("Guest")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.orange)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(.orange.opacity(0.15), in: .rect(cornerRadius: 4))
+    }
+}
+
+/// A message's text with the little formatting chat allows, drawn as the web app draws it.
+struct ChatTextView: View {
+    let markup: String
+    let people: [String: ChatPerson]
+    let me: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(ChatMarkup.blocks(markup).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .paragraph(let lines):
+                    Text(text(lines))
+                case .quote(let lines):
+                    HStack(alignment: .top, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(.quaternary).frame(width: 3)
+                        Text(text(lines)).foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                case .code(let code):
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(code).font(.system(.callout, design: .monospaced)).padding(8)
+                    }
+                    .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 6))
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    private func text(_ lines: [[ChatSpan]]) -> AttributedString {
+        var result = AttributedString()
+        for (index, line) in lines.enumerated() {
+            if index > 0 { result += AttributedString("\n") }
+            result += attributed(line)
+        }
+        return result
+    }
+
+    private func attributed(_ spans: [ChatSpan]) -> AttributedString {
+        var result = AttributedString()
+        for span in spans {
+            switch span {
+            case .text(let text):
+                result += AttributedString(text)
+            case .bold(let inner):
+                var part = attributed(inner)
+                part.inlinePresentationIntent = .stronglyEmphasized
+                result += part
+            case .italic(let inner):
+                var part = attributed(inner)
+                part.inlinePresentationIntent = .emphasized
+                result += part
+            case .code(let code):
+                var part = AttributedString(code)
+                part.font = .system(.body, design: .monospaced)
+                part.backgroundColor = Color(.secondarySystemFill)
+                result += part
+            case .mention(let id):
+                var part = AttributedString("@\(people[id]?.name ?? "somebody")")
+                part.foregroundColor = .accentColor
+                part.inlinePresentationIntent = .stronglyEmphasized
+                if id == me { part.backgroundColor = Color.accentColor.opacity(0.15) }
+                result += part
+            case .link(let address):
+                var part = AttributedString(address)
+                part.link = URL(string: address)
+                result += part
+            }
+        }
+        return result
+    }
+}
+
+/// A file that came with a message: a picture shown in place, anything else as a card. Either opens in Quick Look.
+struct ChatAttachmentView: View {
+    let attachment: ChatAttachment
+    @Environment(ChatModel.self) private var chat
+    @State private var picture: UIImage?
+
+    var body: some View {
+        Button { chat.open(attachment) } label: {
+            if attachment.kind == "image", let picture {
+                Image(uiImage: picture)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 260, maxHeight: 260, alignment: .leading)
+                    .clipShape(.rect(cornerRadius: 10))
+            } else if attachment.kind == "image" {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color(.secondarySystemFill))
+                    .frame(width: 200, height: 140)
+                    .overlay { ProgressView() }
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: icon).font(.title2).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(attachment.name).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                        Text(attachment.size.formatted(.byteCount(style: .file))).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(10)
+                .frame(maxWidth: 280)
+                .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 10))
+                .foregroundStyle(.primary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(attachment.name)")
+        .task(id: attachment.id) {
+            if attachment.kind == "image", picture == nil { picture = await chat.picture(attachment) }
+        }
+    }
+
+    private var icon: String {
+        switch attachment.kind {
+        case "video": "film"
+        case "audio": "waveform"
+        case "pdf": "doc.richtext"
+        case "text": "doc.text"
+        default: "doc"
+        }
+    }
+}
+
+// MARK: Writing
+
+/// Where a message is written: text, @ to mention somebody in the conversation, and pictures or files, each sent to the
+/// host as it's added so sending waits only for what's still on its way. Editing a message of the person's own happens
+/// here too.
+struct ChatComposer: View {
+    let conversation: ChatConversation
+    @Binding var editing: ChatMessage?
+    @Environment(ChatModel.self) private var chat
+    @State private var text = ""
+    @State private var chosen: [ChatChosen] = []
+    @State private var waiting: [Waiting] = []
+    @State private var sending = false
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var choosingFiles = false
+    @State private var choosingPhotos = false
+    /// Set while text is changed here, so what's chosen isn't moved for it twice.
+    @State private var inserting = false
+    /// Where the caret is, for an @ typed before it, as the web app asks: nil when nothing's said, taken as the end.
+    @State private var selection: TextSelection?
+    @FocusState private var focused: Bool
+
+    struct Waiting: Identifiable {
+        let id = UUID()
+        let name: String
+        var upload: ChatUpload?
+        var problem: String?
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if editing != nil {
+                HStack {
+                    Label("Editing your message", systemImage: "pencil").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Cancel") { stopEditing() }.font(.footnote)
+                }
+                .padding(.horizontal)
+            }
+            if !suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions) { person in
+                            Button { choose(person) } label: {
+                                HStack(spacing: 6) {
+                                    ChatAvatar(person: person, size: 22)
+                                    Text(person.name).font(.subheadline)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color(.secondarySystemFill), in: .capsule)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+            }
+            if !waiting.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(waiting) { item in
+                            HStack(spacing: 6) {
+                                if item.upload == nil && item.problem == nil {
+                                    ProgressView().controlSize(.mini)
+                                } else if item.problem != nil {
+                                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                                } else {
+                                    Image(systemName: "doc").foregroundStyle(.secondary)
+                                }
+                                Text(item.problem ?? item.name).font(.caption).lineLimit(1).frame(maxWidth: 160)
+                                Button("Take \(item.name) off", systemImage: "xmark.circle.fill") {
+                                    waiting.removeAll { $0.id == item.id }
+                                }
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color(.secondarySystemFill), in: .capsule)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                if editing == nil {
+                    Menu {
+                        // Opened from here rather than put in the menu itself, which closes before it can show.
+                        Button("Photos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
+                        Button("Files", systemImage: "folder") { choosingFiles = true }
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 36, height: 36)
+                    }
+                    .accessibilityLabel("Attach")
+                }
+                TextField(placeholder, text: $text, selection: $selection, axis: .vertical)
+                    .lineLimit(1...6)
+                    .focused($focused)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 18))
+                Button { Task { await send() } } label: {
+                    Image(systemName: editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill")
+                        .font(.title)
+                        .frame(width: 36, height: 36)
+                }
+                .disabled(!canSend)
+                .accessibilityLabel(editing == nil ? "Send" : "Save")
+            }
+            .padding(.horizontal)
+        }
+        .padding(.vertical, 8)
+        .background(.bar)
+        .onAppear {
+            let draft = chat.drafts[conversation.id] ?? ChatModel.Draft()
+            text = draft.text
+            chosen = draft.chosen
+        }
+        .onDisappear {
+            if editing == nil { chat.drafts[conversation.id] = ChatModel.Draft(text: text, chosen: chosen) }
+        }
+        // Each message chosen to edit puts its own text here, one straight after another included. The draft that was
+        // being written is kept from before the first, to come back to when editing's done.
+        .onChange(of: editing?.id) { old, _ in
+            guard let editing else { return }
+            startEditing(editing, keepingDraft: old == nil)
+        }
+        .onChange(of: text) { old, new in
+            if inserting { inserting = false } else { chosen = ChatMentions.keep(chosen, from: old, to: new) }
+        }
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            for item in items { add(item) }
+        }
+        .photosPicker(isPresented: $choosingPhotos, selection: $picked, maxSelectionCount: 10,
+                      matching: .any(of: [.images, .videos]))
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            for url in urls { add(url) }
+        }
+    }
+
+    private var placeholder: String {
+        conversation.isChannel ? "Message #\(conversation.name ?? "")" : "Message"
+    }
+
+    private var uploading: Bool { waiting.contains { $0.upload == nil && $0.problem == nil } }
+    private var ready: [ChatUpload] { waiting.compactMap(\.upload) }
+
+    private var canSend: Bool {
+        !sending && !uploading && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (editing == nil && !ready.isEmpty))
+    }
+
+    /// How far into the text the caret is, in characters: where the selection starts, or the end. The selection can be
+    /// a step ahead of the text or behind it while it changes, so its position is only compared with the text's own,
+    /// never used to look into the text, which stops the app when it's past the end.
+    private var caret: Int {
+        guard case .selection(let range)? = selection?.indices else { return text.count }
+        return text.indices.prefix { $0 < range.lowerBound }.count
+    }
+
+    /// The people in it who could be mentioned, for what's typed after an @ just before the caret, wherever that is.
+    private var suggestions: [ChatPerson] {
+        guard let asking = ChatMentions.asking(in: String(text.prefix(caret))) else { return [] }
+        let people = chat.people
+        let candidates = conversation.everyone
+            ? chat.others
+            : conversation.people.compactMap { people[$0] }.filter { $0.active && $0.id != chat.me?.id }
+        return ChatMentions.suggestions(for: asking.query, among: candidates)
+    }
+
+    /// What was typed to ask, from the @ to the caret, gives way to the name, and the caret goes on after it; what was
+    /// after the caret stays.
+    private func choose(_ person: ChatPerson) {
+        let caret = caret
+        guard let asking = ChatMentions.asking(in: String(text.prefix(caret))) else { return }
+        let inserted = "@\(person.name) "
+        let next = String(text.prefix(asking.at)) + inserted + String(text.dropFirst(caret))
+        chosen = ChatMentions.keep(chosen, from: text, to: next) + [ChatChosen(at: asking.at, name: person.name, id: person.id)]
+        inserting = true
+        text = next
+        selection = TextSelection(insertionPoint: next.index(next.startIndex, offsetBy: asking.at + inserted.count))
+    }
+
+    private func startEditing(_ message: ChatMessage, keepingDraft: Bool) {
+        let (written, mentions) = ChatMentions.names(message.body, people: chat.people)
+        if keepingDraft { chat.drafts[conversation.id] = ChatModel.Draft(text: text, chosen: chosen) }
+        inserting = true
+        text = written
+        chosen = mentions
+        selection = TextSelection(insertionPoint: written.endIndex)
+        focused = true
+    }
+
+    private func stopEditing() {
+        editing = nil
+        let draft = chat.drafts[conversation.id] ?? ChatModel.Draft()
+        inserting = true
+        text = draft.text
+        chosen = draft.chosen
+        selection = nil
+    }
+
+    private func send() async {
+        guard canSend else { return }
+        sending = true
+        defer { sending = false }
+        let body = ChatMentions.body(text, chosen: chosen).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let editing {
+            if await chat.edit(editing, body: body) { stopEditing() }
+            return
+        }
+        let files = ready
+        let sentText = text
+        if await chat.send(body, attachments: files.map(\.id), in: conversation.id) {
+            // Only what was sent goes: anything typed while it was on its way stays, to send next.
+            let now = text
+            let left = now == sentText ? "" : now.hasPrefix(sentText)
+                ? String(now.dropFirst(sentText.count).drop(while: \.isWhitespace)) : now
+            let gone = now.count - left.count
+            chosen = chosen.compactMap { $0.at >= gone ? ChatChosen(at: $0.at - gone, name: $0.name, id: $0.id) : nil }
+            if left != now {
+                inserting = true
+                text = left
+                selection = nil
+            }
+            waiting.removeAll { item in files.contains { $0.id == item.upload?.id } }
+            chat.drafts[conversation.id] = left.isEmpty ? nil : ChatModel.Draft(text: left, chosen: chosen)
+        }
+    }
+
+    // MARK: Attaching
+
+    private func add(_ item: PhotosPickerItem) {
+        let video = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+        let type = item.supportedContentTypes.first
+        let name = video ? "Video.\(type?.preferredFilenameExtension ?? "mov")" : "Photo.jpg"
+        upload(named: name) {
+            guard let data = try await item.loadTransferable(type: Data.self) else { throw Refusal("That couldn’t be read.") }
+            if video { return try await Self.withoutLocation(data, type: type) }
+            // Pictures go as JPEG, which every browser shows; a phone's own HEIC isn't. Drawn again, it keeps nothing of
+            // where it was taken, either.
+            if let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85) { return jpeg }
+            return data
+        }
+    }
+
+    /// A video as it's sent: as it was, not encoded again, but without where it was filmed or anything else that says
+    /// who took it, as a picture drawn again into JPEG has none.
+    nonisolated private static func withoutLocation(_ data: Data, type: UTType?) async throws -> Data {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = folder.appending(path: "original.\(type?.preferredFilenameExtension ?? "mov")")
+        let kept = folder.appending(path: "kept.\(type?.preferredFilenameExtension ?? "mov")")
+        try data.write(to: original)
+        guard let export = AVAssetExportSession(asset: AVURLAsset(url: original), presetName: AVAssetExportPresetPassthrough)
+        else { throw Refusal("That video couldn’t be read.") }
+        export.metadataItemFilter = .forSharing()
+        let wanted = AVFileType((type ?? .quickTimeMovie).identifier)
+        try await export.export(to: kept, as: export.supportedFileTypes.contains(wanted) ? wanted : .mov)
+        return try Data(contentsOf: kept)
+    }
+
+    private func add(_ url: URL) {
+        upload(named: url.lastPathComponent) {
+            let allowed = url.startAccessingSecurityScopedResource()
+            defer { if allowed { url.stopAccessingSecurityScopedResource() } }
+            return try Data(contentsOf: url)
+        }
+    }
+
+    private func upload(named name: String, _ read: @escaping @MainActor () async throws -> Data) {
+        let item = Waiting(name: name)
+        waiting.append(item)
+        Task {
+            do {
+                let data = try await read()
+                let upload = try await chat.upload(data, name: name)
+                if let index = waiting.firstIndex(where: { $0.id == item.id }) { waiting[index].upload = upload }
+            } catch {
+                if let index = waiting.firstIndex(where: { $0.id == item.id }) { waiting[index].problem = ChatModel.words(error) }
+            }
+        }
+    }
+}
+
+// MARK: Details
+
+/// A conversation's details: its name and what it's for, who's in it, adding people, and leaving, closing or archiving.
+struct ChatDetailsSheet: View {
+    let conversation: ChatConversation
+    @Environment(ChatModel.self) private var chat
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var topic = ""
+    @State private var adding: Set<String> = []
+    @State private var choosing = false
+    @State private var confirmingLeave = false
+
+    var body: some View {
+        let people = chat.people
+        let me = chat.me?.id ?? ""
+        let current = chat.conversation(conversation.id) ?? conversation
+        let inIt = current.everyone
+            ? chat.others + (chat.me.map { [$0] } ?? [])
+            : current.people.map { people[$0] ?? ChatPerson(id: $0, name: "Somebody who’s gone", active: false) }
+        let changeable = current.isChannel && current.joined && !current.archived
+        let addable = chat.others.filter { !current.people.contains($0.id) }
+        NavigationStack {
+            Form {
+                if changeable {
+                    Section {
+                        TextField("Name", text: $name).textInputAutocapitalization(.never)
+                        TextField("What it’s for", text: $topic)
+                        Button("Save") {
+                            let (called, about) = (name, topic)
+                            Task {
+                                await chat.act("Saved.") {
+                                    try await $0.changeChannel(current.id, name: called == (current.name ?? "") ? nil : called,
+                                                               topic: about == (current.topic ?? "") ? nil : about)
+                                }
+                            }
+                        }
+                        .disabled(name == (current.name ?? "") && topic == (current.topic ?? ""))
+                    }
+                }
+                Section(current.everyone ? "Everybody with Chat" : "\(inIt.count) \(inIt.count == 1 ? "Person" : "People")") {
+                    ForEach(inIt) { person in
+                        HStack(spacing: 12) {
+                            ChatAvatar(person: person)
+                            Text(person.id == me ? "\(person.name) (you)" : person.name)
+                            if person.guest { GuestTag() }
+                            if !person.active && !person.guest {
+                                Text("no longer here").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if changeable && !current.everyone && !addable.isEmpty {
+                        Button("Add People", systemImage: "person.badge.plus") { choosing = true }
+                    }
+                }
+                Section {
+                    if current.canArchive {
+                        Button(current.archived ? "Bring Back" : "Archive", systemImage: current.archived ? "tray.and.arrow.up" : "archivebox") {
+                            let archive = !current.archived
+                            Task {
+                                await chat.act(archive ? "Archived." : "It’s back.") { try await $0.changeChannel(current.id, archived: archive) }
+                            }
+                        }
+                    }
+                    if current.isChannel && current.joined && !current.everyone {
+                        Button("Leave Channel", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                            confirmingLeave = true
+                        }
+                    }
+                    if !current.isChannel {
+                        Button("Close", systemImage: "xmark") {
+                            Task {
+                                if await chat.act("Closed. It comes back when somebody writes in it.", { try await $0.closeDirect(current.id) }) != nil {
+                                    dismiss()
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    if !current.isChannel { Text("Closing takes it out of your list until somebody writes in it again.") }
+                }
+            }
+            .navigationTitle(current.isChannel ? "#\(current.title(me: me, people: people))" : current.title(me: me, people: people))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .confirmationDialog("Leave #\(current.name ?? "")?", isPresented: $confirmingLeave, titleVisibility: .visible) {
+                Button("Leave", role: .destructive) {
+                    Task {
+                        if await chat.act("You left #\(current.name ?? "").", { try await $0.leaveChannel(current.id) }) != nil {
+                            dismiss()
+                        }
+                    }
+                }
+            } message: {
+                Text(current.isPrivate ? "It’s private, so somebody in it would have to add you again." : "You can join it again from Find Channels.")
+            }
+            .sheet(isPresented: $choosing) {
+                NavigationStack {
+                    List { ChoosePeople(people: addable, chosen: $adding) }
+                        .navigationTitle("Add People")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosing = false } }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Add") {
+                                    let people = Array(adding)
+                                    Task {
+                                        if await chat.act("Added.", { try await $0.addToChannel(current.id, people: people) }) != nil {
+                                            adding = []
+                                            choosing = false
+                                        }
+                                    }
+                                }
+                                .disabled(adding.isEmpty)
+                            }
+                        }
+                }
+            }
+        }
+        .onAppear {
+            name = conversation.name ?? ""
+            topic = conversation.topic ?? ""
+        }
+    }
+}

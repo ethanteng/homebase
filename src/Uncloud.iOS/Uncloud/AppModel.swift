@@ -35,6 +35,8 @@ final class AppModel {
     var openingFailure: String?
     /// The person's mail, when mail is turned on for them here (docs/mail.md, The iPhone app).
     private(set) var mail: MailModel?
+    /// The household's chat, for whoever has it here (docs/chat.md, The iPhone app).
+    private(set) var chat: ChatModel?
 
     var showingOpeningFailure: Bool {
         get { openingFailure != nil }
@@ -53,6 +55,7 @@ final class AppModel {
         static let username = "host.username"
         static let user = "host.user"
         static let mail = "host.mail"
+        static let chat = "host.chat"
     }
 
     init(tokens: any TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard) {
@@ -69,6 +72,7 @@ final class AppModel {
             phase = .files(account)
             // Shown at once as it was last time; the host says again when the app comes to the front.
             if defaults.bool(forKey: Key.mail) { mail = makeMail(for: account, client: client) }
+            if defaults.bool(forKey: Key.chat) { chat = makeChat(for: account, client: client) }
         } else if let address {
             phase = .signIn(address)
         } else {
@@ -128,6 +132,18 @@ final class AppModel {
             } else if !mailOn {
                 mail = nil
             }
+            // Chat is on unless an administrator turned it off; a host from before Chat has none.
+            let chatOn = state.chat ?? false
+            defaults.set(chatOn, forKey: Key.chat)
+            if chatOn, chat == nil {
+                chat = makeChat(for: account, client: client)
+            } else if !chatOn {
+                chat?.forget()
+                chat = nil
+            }
+            // The list, for the badge on the Chat tab, read again each time the app comes to the front: the tab may not
+            // be staying current while another is showing.
+            if let chat { await chat.load() }
             // New-mail notifications, for whoever has mail: registered again with each look, as Apple can change
             // the address it gives.
             if mailOn {
@@ -151,11 +167,22 @@ final class AppModel {
     /// Where attachments opened are kept, beside the account's files in Caches (Mail/host/user for
     /// Files/host/user), one account apart from another, until signing out.
     private func mailAttachments(for account: Account) -> URL {
+        beside(account, named: "Mail")
+    }
+
+    private func makeChat(for account: Account, client: UncloudClient) -> ChatModel {
+        ChatModel(client: client, attachments: beside(account, named: "Chat")) { [weak self] message in
+            self?.sessionEnded(message)
+        }
+    }
+
+    /// A folder in Caches beside the account's files (Name/host/user for Files/host/user).
+    private func beside(_ account: Account, named name: String) -> URL {
         let files = cache(for: account).root
         let user = files.lastPathComponent
         let host = files.deletingLastPathComponent().lastPathComponent
         let caches = files.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        return caches.appending(components: "Mail", host, user, directoryHint: .isDirectory)
+        return caches.appending(components: name, host, user, directoryHint: .isDirectory)
     }
 
     func useAnotherHost() {
@@ -193,8 +220,12 @@ final class AppModel {
         // The host forgets this phone with the session; nothing more is registered here.
         MailNotifications.shared.end()
         try? FileManager.default.removeItem(at: mailAttachments(for: account))
+        chat?.forget()
+        chat = nil
+        try? FileManager.default.removeItem(at: beside(account, named: "Chat"))
         defaults.removeObject(forKey: Key.user)
         defaults.removeObject(forKey: Key.mail)
+        defaults.removeObject(forKey: Key.chat)
         client = nil
         listings = [:]
         signInNotice = notice

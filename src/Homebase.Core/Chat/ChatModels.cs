@@ -20,8 +20,13 @@ public sealed record ChatPerson(string Id, string Name, bool Guest, bool Active)
 /// <param name="Unread">Messages from others they haven't seen.</param>
 /// <param name="Mentions">Of those, the ones that mention them.</param>
 /// <param name="LastMessage">The newest message's id, which orders conversations by how recently they were used.</param>
+/// <param name="LastMessageAt">When the message <paramref name="Last"/> shows was sent: not one deleted since.</param>
 /// <param name="Closed">Direct messages they've taken out of their list, until somebody writes in them again.</param>
 /// <param name="CanArchive">Whether they may archive it, or bring it back: whoever made it, or an administrator.</param>
+/// <param name="Last">
+/// The newest message that's still there, for a list that shows what each conversation last said, as the iPhone app's
+/// does (docs/chat.md, The iPhone app). Null when nothing has been said, or everything said has been deleted.
+/// </param>
 public sealed record ChatConversation(
     string Id,
     string Kind,
@@ -38,7 +43,14 @@ public sealed record ChatConversation(
     long LastMessage,
     DateTimeOffset? LastMessageAt,
     bool Closed,
-    bool CanArchive);
+    bool CanArchive,
+    ChatPreview? Last = null);
+
+/// <summary>
+/// What a conversation last said: who, the start of it, with mentions kept as &lt;@id&gt; for the app to name, and how
+/// many files came with it.
+/// </summary>
+public sealed record ChatPreview(string Author, string Text, int Attachments);
 
 /// <summary>
 /// Everything the list beside the conversation needs at once: the person's own conversations, the open channels they

@@ -28,11 +28,12 @@ struct RootView: View {
     }
 }
 
-/// Files, and Mail beside it for whoever has mail turned on.
+/// Files, and Mail and Chat beside it for whoever has each turned on.
 struct SignedInView: View {
     enum Shown: Hashable {
         case files
         case mail
+        case chat
     }
 
     let account: AppModel.Account
@@ -43,13 +44,22 @@ struct SignedInView: View {
 
     var body: some View {
         Group {
-            if let mail = model.mail {
+            if model.mail != nil || model.chat != nil {
                 TabView(selection: $shown) {
                     Tab("Files", systemImage: "folder", value: Shown.files) {
                         FilesView(account: account)
                     }
-                    Tab("Mail", systemImage: "envelope", value: Shown.mail) {
-                        MailView(account: account, mail: mail)
+                    if let mail = model.mail {
+                        Tab("Mail", systemImage: "envelope", value: Shown.mail) {
+                            MailView(account: account, mail: mail)
+                        }
+                    }
+                    if let chat = model.chat {
+                        Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: Shown.chat) {
+                            ChatView(chat: chat)
+                        }
+                        // New direct messages, and mentions in channels.
+                        .badge(chat.overview?.attention ?? 0)
                     }
                 }
             } else {
