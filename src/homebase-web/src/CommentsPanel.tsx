@@ -40,6 +40,9 @@ export function Commented({ host, path, page, children }: Props) {
   // Asking for a name: until one is given, and whenever somebody chooses to change it.
   const [naming, setNaming] = useState(() => !rememberedName());
   const [refresh, setRefresh] = useState(0);
+  // A read already on its way when a comment is sent, resolved or deleted still has the file as it
+  // was. It must not replace what the page just showed.
+  const listEpoch = useRef(0);
   const visitor = host.signer === "visitor";
   const nameId = useId();
 
@@ -53,10 +56,11 @@ export function Commented({ host, path, page, children }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const epoch = listEpoch.current;
     host
       .list(path, controller.signal)
       .then((answer) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || epoch !== listEpoch.current) return;
         const result = { comments: answer.comments ?? [], commenting: !!answer.commenting };
         setList(result);
         setFailure("");
@@ -67,7 +71,8 @@ export function Commented({ host, path, page, children }: Props) {
         );
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setFailure(error instanceof Error ? error.message : "Couldn’t read the comments.");
+        if (controller.signal.aborted || epoch !== listEpoch.current) return;
+        setFailure(error instanceof Error ? error.message : "Couldn’t read the comments.");
       });
     return () => controller.abort();
   }, [host, path, refresh, visitor]);
@@ -134,15 +139,18 @@ export function Commented({ host, path, page, children }: Props) {
       return false;
     }
   }
-  const replace = (changed: FileComment) =>
-    setList((before) => before && { ...before, comments: before.comments.map((comment) => (comment.id === changed.id ? changed : comment)) });
+  // Count this change before showing it, so a read that started earlier is left out.
+  const keep = (update: (before: CommentList) => CommentList) => {
+    listEpoch.current += 1;
+    setList((before) => (before ? update(before) : before));
+  };
 
   const add = (body: string, about: { passage?: Passage | null; replyTo?: string | null }) =>
     needName()
       ? Promise.resolve(false)
       : act(async () => {
           const comment = await host.add(path, body, signer, about);
-          setList((before) => before && { ...before, comments: [...before.comments, comment] });
+          keep((before) => ({ ...before, comments: [...before.comments, comment] }));
           if (about.passage) {
             setPassage(null);
             setActive(comment.id);
@@ -150,17 +158,23 @@ export function Commented({ host, path, page, children }: Props) {
         });
   const resolve = (thread: Thread, resolved: boolean) => {
     if (needName()) return;
-    void act(async () => replace(await host.resolve(path, thread.top.id, resolved, signer)));
+    void act(async () => {
+      const changed = await host.resolve(path, thread.top.id, resolved, signer);
+      keep((before) => ({
+        ...before,
+        comments: before.comments.map((comment) => (comment.id === changed.id ? changed : comment)),
+      }));
+    });
   };
   const remove = (comment: FileComment) => {
     const replies = comment.replyTo ? 0 : threads.find((thread) => thread.top.id === comment.id)?.replies.length ?? 0;
     if (!window.confirm(replies > 0 ? "Delete this comment and the replies to it?" : "Delete this comment?")) return;
     void act(async () => {
       await host.remove(path, comment.id);
-      setList((before) => before && {
+      keep((before) => ({
         ...before,
         comments: before.comments.filter((other) => other.id !== comment.id && other.replyTo !== comment.id),
-      });
+      }));
     });
   };
 
