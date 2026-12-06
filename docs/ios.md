@@ -228,7 +228,7 @@ src/Uncloud.iOS/
     MessagePage.swift        a message's page, in a web view locked to the app's own scheme
     Compose.swift            a message being written: who it goes to and from, drafts, sending
     ComposeView.swift        the sheet it's written in
-    MailNotifications.swift  new-mail notifications: asking, the push address, a tap opening the Inbox
+    PhoneNotifications.swift notifications of new mail and new messages: asking, the push address, a tap opening Mail or Chat
     ChatModel.swift          the Chat tab's state: the list, conversations opened, writing, staying current
     ChatView.swift           the tab, its list of conversations, and starting or finding them
     ChatConversationScreen.swift  a conversation, writing in it, and its details

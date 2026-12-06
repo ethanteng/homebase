@@ -191,6 +191,14 @@ public sealed class ControlDatabase(string directory)
                     joined INTEGER NOT NULL DEFAULT 0, turned_off_at TEXT
                 );
                 CREATE INDEX IF NOT EXISTS ix_chat_invitations_conversation ON chat_invitations(conversation_id);
+                -- The phones each person's chat notifications go to (docs/chat.md, Notifications): the push address Mail
+                -- registers, kept apart so each can be turned off on its own. One for each sign-in, and gone with it.
+                CREATE TABLE IF NOT EXISTS chat_devices (
+                    session TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_chat_devices_user ON chat_devices(user_id);
                 PRAGMA user_version = 11;
                 """;
             command.ExecuteNonQuery();

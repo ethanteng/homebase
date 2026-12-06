@@ -38,11 +38,11 @@ struct MailView: View {
             await mail.stayCurrent()
         }
         // The first time Mail opens, iOS asks whether the app may say when new mail comes.
-        .task { await MailNotifications.shared.askFirstTime() }
+        .task { await PhoneNotifications.mail.askFirstTime() }
         // One tapped: the Inbox, every account's together, from wherever Mail was.
-        .onChange(of: MailNotifications.shared.showInbox, initial: true) { _, show in
+        .onChange(of: PhoneNotifications.mail.opened, initial: true) { _, show in
             guard show else { return }
-            MailNotifications.shared.showInbox = false
+            PhoneNotifications.mail.opened = false
             let name = mail.mailboxes?.together.first { $0.id == "inbox" }?.name ?? "Inbox"
             path = NavigationPath([MailboxRoute(id: "inbox", name: name)])
         }

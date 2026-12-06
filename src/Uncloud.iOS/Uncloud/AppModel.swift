@@ -146,9 +146,15 @@ final class AppModel {
             // New-mail notifications, for whoever has mail: registered again with each look, as Apple can change
             // the address it gives.
             if mailOn {
-                await MailNotifications.shared.begin(client)
+                await PhoneNotifications.mail.begin(client)
             } else {
-                MailNotifications.shared.end()
+                PhoneNotifications.mail.end()
+            }
+            // And chat's, for whoever has Chat, each with its own switch.
+            if chatOn {
+                await PhoneNotifications.chat.begin(client)
+            } else {
+                PhoneNotifications.chat.end()
             }
         } catch {
             // Not reachable just now: what was shown stays, and the next time says.
@@ -217,7 +223,8 @@ final class AppModel {
         if let cache = mail?.cache { Task { await cache.removeAll() } }
         mail = nil
         // The host forgets this phone with the session; nothing more is registered here.
-        MailNotifications.shared.end()
+        PhoneNotifications.mail.end()
+        PhoneNotifications.chat.end()
         try? FileManager.default.removeItem(at: mailAttachments(for: account))
         chat?.forget()
         chat = nil

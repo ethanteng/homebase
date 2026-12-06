@@ -1,0 +1,140 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Homebase.Core;
+
+namespace Homebase.Tests;
+
+/// <summary>
+/// Chat notifications (docs/chat.md, Notifications): a phone registered for chat is told, through the relay with
+/// <c>kind: "chat"</c> and nothing about the message, of direct messages and of mentions in channels, as each person has
+/// it set for each conversation; never of what they wrote themselves; and of nothing once they've turned it off.
+/// </summary>
+public sealed class ChatPushTests : IDisposable
+{
+    private static readonly string AlexPhone = new('a', 64);
+    private static readonly string JoPhone = new('b', 64);
+
+    private readonly string _temporary = Path.Combine(Path.GetTempPath(), "homebase-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _host;
+    private readonly Relay _relay = new();
+
+    public ChatPushTests()
+    {
+        Directory.CreateDirectory(_temporary);
+        _host = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Host")).FullName);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_temporary, recursive: true); }
+        catch (IOException) { }
+    }
+
+    /// <summary>The relay at uncloud.life, as the host sees it: keeping what it's sent.</summary>
+    private sealed class Relay : HttpMessageHandler
+    {
+        private readonly Lock _lock = new();
+        private readonly List<JsonElement> _told = [];
+
+        public IReadOnlyList<JsonElement> Told
+        {
+            get { lock (_lock) return _told.ToList(); }
+        }
+
+        public void Clear()
+        {
+            lock (_lock) _told.Clear();
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement.Clone();
+            lock (_lock) _told.Add(body);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        }
+    }
+
+    private static async Task<JsonElement> OkAsync(Task<HttpResponseMessage> request)
+    {
+        var response = await request;
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<string> IdAsync(HttpClient client) =>
+        (await OkAsync(client.GetAsync("/api/chat"))).GetProperty("me").GetProperty("id").GetString()!;
+
+    private static Task<JsonElement> PostAsync(HttpClient client, string conversation, string body) =>
+        OkAsync(client.PostAsJsonAsync($"/api/chat/conversations/{conversation}/messages", new { body, attachments = Array.Empty<string>() }));
+
+    /// <summary>The phones told since the relay was last cleared, once whatever was sent has had time to arrive.</summary>
+    private async Task<string[]> ToldAsync(int expected)
+    {
+        for (var waited = 0; waited < 50 && _relay.Told.Count < expected; waited++) await Task.Delay(50);
+        // And a moment more, for anything that shouldn't have been sent.
+        await Task.Delay(200);
+        var told = _relay.Told;
+        Assert.All(told, body => Assert.Equal("chat", body.GetProperty("kind").GetString()));
+        _relay.Clear();
+        return told.Select(body => body.GetProperty("token").GetString()!).Order().ToArray();
+    }
+
+    [Fact]
+    public async Task Direct_messages_and_mentions_are_told_to_the_phones_of_whoever_has_them_on()
+    {
+        using var app = new TestHost(Path.Combine(_temporary, "Config"), mailPush: _relay,
+            settings: new Dictionary<string, string?> { ["Homebase:Chat:PushGapSeconds"] = "0" });
+        var owner = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(owner, _host);
+        var alex = await app.AddUserAsync(owner, "alex");
+        var jo = await app.AddUserAsync(owner, "jo");
+        var alexId = await IdAsync(alex);
+        var joId = await IdAsync(jo);
+        await OkAsync(alex.PutAsJsonAsync("/api/chat/device", new { token = AlexPhone, sandbox = true }));
+        await OkAsync(jo.PutAsJsonAsync("/api/chat/device", new { token = JoPhone }));
+        var overview = await OkAsync(owner.GetAsync("/api/chat"));
+        var general = overview.GetProperty("conversations").EnumerateArray()
+            .Single(conversation => conversation.GetProperty("everyone").GetBoolean()).GetProperty("id").GetString()!;
+        var direct = (await OkAsync(owner.PostAsJsonAsync("/api/chat/conversations", new { kind = "direct", people = new[] { alexId } })))
+            .GetProperty("id").GetString()!;
+
+        // A direct message: everything, to start with. Just the push address and the kind go to the relay.
+        await PostAsync(owner, direct, "Dinner at seven?");
+        Assert.Equal([AlexPhone], await ToldAsync(1));
+        // What somebody writes themself isn't news to them.
+        await PostAsync(alex, direct, "Yes!");
+        Assert.Empty(await ToldAsync(0));
+
+        // A channel: mentions only, to start with.
+        await PostAsync(owner, general, "Bins tonight");
+        Assert.Empty(await ToldAsync(0));
+        await PostAsync(owner, general, $"<@{joId}> it's your turn");
+        Assert.Equal([JoPhone], await ToldAsync(1));
+
+        // Each sets each conversation as they like.
+        var channelNow = await OkAsync(alex.PutAsJsonAsync($"/api/chat/conversations/{general}/notify", new { notify = "all" }));
+        Assert.Equal("all", channelNow.GetProperty("notify").GetString());
+        await OkAsync(alex.PutAsJsonAsync($"/api/chat/conversations/{direct}/notify", new { notify = "none" }));
+        await PostAsync(owner, general, "Anybody seen my keys?");
+        Assert.Equal([AlexPhone], await ToldAsync(1));
+        await PostAsync(owner, direct, "Bring wine");
+        Assert.Empty(await ToldAsync(0));
+        var alexList = (await OkAsync(alex.GetAsync("/api/chat"))).GetProperty("conversations").EnumerateArray()
+            .ToDictionary(conversation => conversation.GetProperty("id").GetString()!, conversation => conversation.GetProperty("notify").GetString());
+        Assert.Equal("all", alexList[general]);
+        Assert.Equal("none", alexList[direct]);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await alex.PutAsJsonAsync($"/api/chat/conversations/{general}/notify", new { notify = "sometimes" })).StatusCode);
+
+        // Turned off on the phone, it's told of nothing.
+        await OkAsync(alex.DeleteAsync("/api/chat/device"));
+        await PostAsync(owner, general, $"<@{alexId}> <@{joId}> meeting at noon");
+        Assert.Equal([JoPhone], await ToldAsync(1));
+
+        // Signed out, its session's phone goes with it.
+        await OkAsync(jo.DeleteAsync("/api/session"));
+        await PostAsync(owner, general, $"<@{joId}> are you there?");
+        Assert.Empty(await ToldAsync(0));
+    }
+}

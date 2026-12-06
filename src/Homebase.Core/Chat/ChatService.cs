@@ -22,6 +22,9 @@ public sealed record ChatOptions(long LargestAttachment = ChatOptions.DefaultLar
 
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
+    /// <summary>How often each person's phones may be told of new messages, as for mail (docs/chat.md, Notifications).</summary>
+    public TimeSpan PushGap { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How much room there is where attachments are kept: the host's share of its drive, where it has one.</summary>
     public Func<string, StorageReport?> Space { get; init; } = Storage.For;
 }
@@ -32,7 +35,8 @@ public sealed record ChatOptions(long LargestAttachment = ChatOptions.DefaultLar
 /// may see it. One they may not answers <em>not found</em>, so its existence isn't confirmed.
 /// </summary>
 public sealed partial class ChatService(
-    HostService host, UserStore users, ChatPeople chatPeople, ChatDeletions deletions, ChatOptions options, ChatGuests guests)
+    HostService host, UserStore users, ChatPeople chatPeople, ChatDeletions deletions, ChatOptions options, ChatGuests guests,
+    ChatPush? push = null)
 {
     public const string Channel = "channel";
     public const string Direct = "direct";
@@ -91,7 +95,7 @@ public sealed partial class ChatService(
         var cursor = Cursor(connection, null);
 
         var mine = Sql.Rows(connection, null, $"""
-            SELECT {Columns}, p.read_to, p.closed,
+            SELECT {Columns}, p.read_to, p.closed, p.notify,
                 (SELECT COUNT(*) FROM messages m
                     WHERE m.conversation = c.id AND m.id > p.read_to AND m.author <> $me AND m.deleted_at IS NULL),
                 (SELECT COUNT(*) FROM mentions n JOIN messages m ON m.id = n.message
@@ -100,7 +104,7 @@ public sealed partial class ChatService(
             FROM conversations c JOIN people p ON p.conversation = c.id AND p.person = $me
             ORDER BY c.last_message DESC, c.created_at DESC
             """, reader => (Row: ReadRow(reader), ReadTo: reader.GetInt64(10), Closed: reader.GetInt64(11) != 0,
-                Unread: reader.GetInt32(12), Mentions: reader.GetInt32(13), LastAt: reader.Time(14)),
+                Notify: reader.Text(12), Unread: reader.GetInt32(13), Mentions: reader.GetInt32(14), LastAt: reader.Time(15)),
             ("$me", caller.Id));
         var people = PeopleOf(connection, mine.Select(row => row.Row.Id));
         var said = Previews(connection);
@@ -122,7 +126,8 @@ public sealed partial class ChatService(
         }
 
         var conversations = mine.Select(row => View(caller, row.Row, joined: true, people.GetValueOrDefault(row.Row.Id) ?? [],
-            row.ReadTo, row.Unread, row.Mentions, row.LastAt, row.Closed, said.GetValueOrDefault(row.Row.Id))).ToList();
+            row.ReadTo, row.Unread, row.Mentions, row.LastAt, row.Closed, said.GetValueOrDefault(row.Row.Id),
+            Notifying(row.Row, row.Notify))).ToList();
 
         // Who they can see: everybody with Chat, for an account, and anybody in their conversations, who may have gone.
         // A guest sees only the people in their own channels.
@@ -449,6 +454,7 @@ public sealed partial class ChatService(
         var now = options.Clock.GetUtcNow();
         var moved = new List<string>();
         long messageId;
+        List<string> told;
         try
         {
             using var transaction = connection.BeginTransaction(deferred: false);
@@ -489,6 +495,7 @@ public sealed partial class ChatService(
                 Change(connection, transaction, row.Id, person, "opened");
             Sql.Run(connection, transaction, "UPDATE people SET closed = 0 WHERE conversation = $id", ("$id", row.Id));
             Change(connection, transaction, row.Id, null, "message");
+            told = ToTell(connection, transaction, row, caller.Id, messageId, directory);
             transaction.Commit();
             moved.Clear();
         }
@@ -500,6 +507,7 @@ public sealed partial class ChatService(
                 catch (IOException) { }
         }
         Changed();
+        foreach (var person in told) push?.Arrived(person);
         return Message(connection, messageId);
     }
 
@@ -1196,8 +1204,9 @@ public sealed partial class ChatService(
         var last = Previews(connection, row.Id).GetValueOrDefault(row.Id);
         if (standing != Standing.Member)
             return View(caller, row, joined: false, people, 0, 0, 0, lastAt, closed: false, last);
-        var (readTo, closed) = Sql.Rows(connection, null, "SELECT read_to, closed FROM people WHERE conversation = $id AND person = $me",
-            reader => (reader.GetInt64(0), reader.GetInt64(1) != 0), ("$id", row.Id), ("$me", caller.Id)).Single();
+        var (readTo, closed, notify) = Sql.Rows(connection, null,
+            "SELECT read_to, closed, notify FROM people WHERE conversation = $id AND person = $me",
+            reader => (reader.GetInt64(0), reader.GetInt64(1) != 0, reader.Text(2)), ("$id", row.Id), ("$me", caller.Id)).Single();
         var unread = (int)Sql.Number(connection, null,
             "SELECT COUNT(*) FROM messages WHERE conversation = $id AND id > $read AND author <> $me AND deleted_at IS NULL",
             ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
@@ -1205,13 +1214,13 @@ public sealed partial class ChatService(
             SELECT COUNT(*) FROM mentions n JOIN messages m ON m.id = n.message
             WHERE n.person = $me AND m.conversation = $id AND m.id > $read AND m.deleted_at IS NULL
             """, ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
-        return View(caller, row, joined: true, people, readTo, unread, mentions, lastAt, closed, last);
+        return View(caller, row, joined: true, people, readTo, unread, mentions, lastAt, closed, last, Notifying(row, notify));
     }
 
     private static ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
-        int mentions, DateTimeOffset? lastAt, bool closed, ChatPreview? last) =>
+        int mentions, DateTimeOffset? lastAt, bool closed, ChatPreview? last, string? notify = null) =>
         new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined, people, readTo, unread, mentions,
-            row.LastMessage, lastAt, closed, CanArchive(caller, row), last);
+            row.LastMessage, lastAt, closed, CanArchive(caller, row), last, notify);
 
     /// <summary>How much of a message a preview keeps: a line's worth on a phone, and then some.</summary>
     private const int PreviewLength = 160;

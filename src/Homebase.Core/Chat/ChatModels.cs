@@ -22,6 +22,10 @@ public sealed record ChatPerson(string Id, string Name, bool Guest, bool Active)
 /// <param name="LastMessage">The newest message's id, which orders conversations by how recently they were used.</param>
 /// <param name="Closed">Direct messages they've taken out of their list, until somebody writes in them again.</param>
 /// <param name="CanArchive">Whether they may archive it, or bring it back: whoever made it, or an administrator.</param>
+/// <param name="Notify">
+/// What the person's phone is told of here, for a conversation they're in: <c>all</c>, <c>mentions</c> or <c>none</c>
+/// (docs/chat.md, Notifications).
+/// </param>
 /// <param name="Last">
 /// The newest message that's still there, for a list that shows what each conversation last said, as the iPhone app's
 /// does (docs/chat.md, The iPhone app). Null when nothing has been said, or everything said has been deleted.
@@ -43,7 +47,8 @@ public sealed record ChatConversation(
     DateTimeOffset? LastMessageAt,
     bool Closed,
     bool CanArchive,
-    ChatPreview? Last = null);
+    ChatPreview? Last = null,
+    string? Notify = null);
 
 /// <summary>
 /// What a conversation last said: who, the start of it, with mentions kept as &lt;@id&gt; for the app to name, and how

@@ -3,22 +3,30 @@ import UIKit
 import UncloudKit
 import UserNotifications
 
-/// New-mail notifications on this iPhone (docs/mail.md, Notifications). iOS asks the person the first time Mail opens.
-/// The push address Apple then gives the app is registered with the host for this sign-in, and the host has the relay
-/// at uncloud.life tell the phone when mail comes. Every notification says "New mail", and tapping one opens the Inbox.
+/// Notifications on this iPhone, of new mail (docs/mail.md, Notifications) and of new messages in Chat (docs/chat.md,
+/// Notifications), each with its own switch under Account. iOS asks the person the first time Mail or Chat opens. The
+/// push address Apple then gives the app is registered with the host for this sign-in, once for each that's wanted, and
+/// the host has the relay at uncloud.life tell the phone. Every notification says "New mail" or "New message", and
+/// tapping one opens Mail's Inbox or Chat.
 @MainActor
 @Observable
-final class MailNotifications {
-    static let shared = MailNotifications()
+final class PhoneNotifications {
+    enum Kind {
+        case mail, chat
+    }
 
+    static let mail = PhoneNotifications(.mail)
+    static let chat = PhoneNotifications(.chat)
+
+    let kind: Kind
     /// What iOS lets the app do, as last asked.
     private(set) var permission: UNAuthorizationStatus = .notDetermined
     /// Whether they're wanted on this iPhone: on until turned off under Account.
     private(set) var wanted: Bool
-    /// A notification was tapped: the Mail tab shows the Inbox, and sets this back.
-    var showInbox = false
-    /// Whether the Mail tab is on screen, where a notification would say only what's being shown.
-    var mailShown = false
+    /// One was tapped: its tab shows (Mail's Inbox, or Chat), and sets this back.
+    var opened = false
+    /// Whether its tab is on screen, where a notification would say only what's being shown.
+    var shown = false
 
     /// Signed in, with mail on: where the push address is registered.
     @ObservationIgnored private var client: UncloudClient?
@@ -33,19 +41,22 @@ final class MailNotifications {
     @ObservationIgnored private var hostSync: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
 
-    private static let wantedKey = "mail.notifications"
-    private static let forgettingKey = "mail.notifications.forgetting"
+    /// What each is kept under, and the thread the relay puts its notifications in, which says which was tapped.
+    private var name: String { kind == .mail ? "mail" : "chat" }
+    private var wantedKey: String { "\(name).notifications" }
+    private var forgettingKey: String { "\(name).notifications.forgetting" }
 
     /// Turned off while the host couldn't be told, so it still tells this phone: it's told again each time the app
     /// comes to the front until it has heard.
     private var forgetting: Bool {
-        get { defaults.bool(forKey: Self.forgettingKey) }
-        set { defaults.set(newValue, forKey: Self.forgettingKey) }
+        get { defaults.bool(forKey: forgettingKey) }
+        set { defaults.set(newValue, forKey: forgettingKey) }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(_ kind: Kind, defaults: UserDefaults = .standard) {
+        self.kind = kind
         self.defaults = defaults
-        wanted = defaults.object(forKey: Self.wantedKey) as? Bool ?? true
+        wanted = defaults.object(forKey: "\(kind == .mail ? "mail" : "chat").notifications") as? Bool ?? true
     }
 
     /// Whether iOS shows them.
@@ -65,7 +76,7 @@ final class MailNotifications {
         #endif
     }()
 
-    /// Signed in, with mail on for the person. Asked each time the app comes to the front: what iOS allows is read
+    /// Signed in, with mail or Chat on for the person. Asked each time the app comes to the front: what iOS allows is read
     /// again, and Apple asked for the push address, which it can change, if they're wanted and allowed. A registration
     /// the host didn't hear, or a removal it didn't, is said again.
     func begin(_ client: UncloudClient) async {
@@ -87,14 +98,14 @@ final class MailNotifications {
         permission = await Self.currentPermission()
     }
 
-    /// Signed out, or mail turned off for the person. The host forgets this phone with the sign-in.
+    /// Signed out, or mail or Chat turned off for the person. The host forgets this phone with the sign-in.
     func end() {
         client = nil
         registered = nil
-        showInbox = false
+        opened = false
     }
 
-    /// Mail has opened: iOS asks the person, the first time, whether the app may tell them of new mail.
+    /// Mail or Chat has opened: iOS asks the person, the first time, whether the app may tell them of what's new.
     func askFirstTime() async {
         permission = await Self.currentPermission()
         guard wanted, permission == .notDetermined else { return }
@@ -107,7 +118,7 @@ final class MailNotifications {
     /// the app comes to the front if it can't be reached.
     func want(_ on: Bool) {
         wanted = on
-        defaults.set(on, forKey: Self.wantedKey)
+        defaults.set(on, forKey: wantedKey)
         if on {
             // Registering again takes the place of whatever the host still has.
             forgetting = false
@@ -155,7 +166,10 @@ final class MailNotifications {
             let key = "\(client.address) \(client.token ?? "") \(token)"
             guard registered != key else { return }
             do {
-                try await client.registerMailDevice(token: token, sandbox: Self.sandbox)
+                switch kind {
+                case .mail: try await client.registerMailDevice(token: token, sandbox: Self.sandbox)
+                case .chat: try await client.registerChatDevice(token: token, sandbox: Self.sandbox)
+                }
                 // Turned off, signed out, or given a new address while this was being said, so it isn't remembered
                 // as told. The tell already queued for that change is what the switch says now.
                 guard wanted, self.client?.address == client.address, self.client?.token == client.token,
@@ -176,7 +190,10 @@ final class MailNotifications {
             let session = "\(client.address) \(client.token ?? "")"
             guard forgetting || forgotten != session else { return }
             do {
-                try await client.forgetMailDevice()
+                switch kind {
+                case .mail: try await client.forgetMailDevice()
+                case .chat: try await client.forgetChatDevice()
+                }
                 // Turned back on, or allowed again, while the host was being told to stop: the next one registers.
                 guard !(wanted && allowed) else { return }
                 forgotten = session
@@ -187,15 +204,20 @@ final class MailNotifications {
         }
     }
 
-    /// A notification was tapped.
-    func tapped() {
-        showInbox = true
+    /// Which a notification is, by the thread the relay put it in: "chat", or else mail, as every one was before Chat.
+    static func of(thread: String) -> PhoneNotifications {
+        thread == "chat" ? chat : mail
     }
 
-    /// How a notification shows while the app is in front: not at all over the Mail tab, which shows the mail itself,
+    /// One was tapped.
+    func tapped() {
+        opened = true
+    }
+
+    /// How a notification shows while the app is in front: not at all over its own tab, which shows what's new itself,
     /// nor once they're turned off and the host hasn't heard yet.
-    static func presentation() -> UNNotificationPresentationOptions {
-        shared.mailShown || !shared.wanted ? [] : [.banner, .list, .sound]
+    var presentation: UNNotificationPresentationOptions {
+        shown || !wanted ? [] : [.banner, .list, .sound]
     }
 
     private nonisolated static func currentPermission() async -> UNAuthorizationStatus {
@@ -213,14 +235,14 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        await MailNotifications.presentation()
+        await PhoneNotifications.of(thread: notification.request.content.threadIdentifier).presentation
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        // Clearing one from the lock screen or Notification Center isn't asking to see it. Only a tap opens the Inbox,
-        // including a tap that launched the app.
+        // Clearing one from the lock screen or Notification Center isn't asking to see it. Only a tap opens the Inbox or
+        // Chat, including a tap that launched the app.
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        await MailNotifications.shared.tapped()
+        await PhoneNotifications.of(thread: response.notification.request.content.threadIdentifier).tapped()
     }
 }
 
@@ -234,7 +256,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        MailNotifications.shared.received(deviceToken)
+        // The same address for both: each registers it as its own switch says.
+        PhoneNotifications.mail.received(deviceToken)
+        PhoneNotifications.chat.received(deviceToken)
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {

@@ -27,6 +27,8 @@ struct ChatView: View {
             guard scenePhase == .active else { return }
             await chat.stayCurrent()
         }
+        // The first time Chat opens, iOS asks whether the app may say when a message comes, unless Mail asked already.
+        .task { await PhoneNotifications.chat.askFirstTime() }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
                 if let notice = chat.notice {

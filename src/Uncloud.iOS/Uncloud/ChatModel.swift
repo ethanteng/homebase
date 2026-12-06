@@ -422,6 +422,6 @@ extension ChatConversation {
         ChatConversation(id: id, kind: kind, name: name, topic: topic, isPrivate: isPrivate, everyone: everyone, archived: archived,
                          joined: joined, people: people, readTo: message, unread: 0, mentions: 0,
                          lastMessage: max(lastMessage, message), lastMessageAt: lastMessageAt, closed: closed,
-                         canArchive: canArchive, last: last)
+                         canArchive: canArchive, last: last, notify: notify)
     }
 }

@@ -40,7 +40,6 @@ struct SignedInView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown = Shown.files
-    private var notifications: MailNotifications { .shared }
 
     var body: some View {
         Group {
@@ -70,11 +69,20 @@ struct SignedInView: View {
             if scenePhase == .active { await model.refreshSession() }
         }
         // A new-mail notification tapped: Mail, which shows the Inbox.
-        .onChange(of: notifications.showInbox, initial: true) { _, show in
+        .onChange(of: PhoneNotifications.mail.opened, initial: true) { _, show in
             if show, model.mail != nil { shown = .mail }
         }
+        // A new-message one: Chat.
+        .onChange(of: PhoneNotifications.chat.opened, initial: true) { _, show in
+            guard show else { return }
+            PhoneNotifications.chat.opened = false
+            if model.chat != nil { shown = .chat }
+        }
         .onChange(of: shown == .mail && model.mail != nil, initial: true) { _, mail in
-            notifications.mailShown = mail
+            PhoneNotifications.mail.shown = mail
+        }
+        .onChange(of: shown == .chat && model.chat != nil, initial: true) { _, chat in
+            PhoneNotifications.chat.shown = chat
         }
     }
 }

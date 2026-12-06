@@ -16,10 +16,12 @@ asks there.
 - a phone's push address, which Apple made for the app on that phone
 - whether that phone runs a build from Xcode, which Apple's sandbox reaches
 
-It tells Apple to show **New mail** on that phone, and nothing else:
-- Every notification is the same. Nothing from the request ends up in it.
+It tells Apple to show **New mail** on that phone, or **New message** when the host says `kind: "chat"`
+([`chat.md`](chat.md#notifications)), and nothing else:
+- Every notification is one of those two. Nothing else from the request ends up in it. A host from
+  before Chat sends no kind, and anything but `chat` is mail.
 - No sender, subject, count or account ever reaches the relay, Vercel or Apple.
-- They learn that some phone had new mail at some time.
+- They learn that some phone had new mail, or a new message, at some time.
 
 A push address is known only to the phone and its own host. Apple makes it, it's too long to guess,
 and it's no good for any other app. Somebody who did get hold of one could send that one phone "New

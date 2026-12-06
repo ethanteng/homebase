@@ -670,6 +670,21 @@ struct ChatDetailsSheet: View {
                         Button("Add People", systemImage: "person.badge.plus") { choosing = true }
                     }
                 }
+                if current.joined, let notify = current.notify {
+                    Section {
+                        Picker("Notify Me", selection: Binding(
+                            get: { notify },
+                            set: { value in
+                                Task { await chat.act { try await $0.setChatNotify(current.id, to: value) } }
+                            })) {
+                            Text("Every Message").tag(ChatNotify.all)
+                            Text("Mentions Only").tag(ChatNotify.mentions)
+                            Text("Nothing").tag(ChatNotify.none)
+                        }
+                    } footer: {
+                        Text("What your phones are told of here, when notifications are on under Account. They only ever say “New message”.")
+                    }
+                }
                 Section {
                     if current.canArchive {
                         Button(current.archived ? "Bring Back" : "Archive", systemImage: current.archived ? "tray.and.arrow.up" : "archivebox") {
@@ -741,4 +756,11 @@ struct ChatDetailsSheet: View {
             topic = conversation.topic ?? ""
         }
     }
+}
+
+/// What a phone is told of in a conversation (docs/chat.md, Notifications), as the host names it.
+enum ChatNotify {
+    static let all = "all"
+    static let mentions = "mentions"
+    static let none = "none"
 }
