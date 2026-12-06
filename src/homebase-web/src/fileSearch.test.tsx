@@ -174,4 +174,57 @@ describe("searching My files", () => {
       { path: "/files/move", body: { paths: ["Work/2024/Q1/tax return.pdf"], destination: "Work" } },
     ]);
   });
+
+  it("does not drop a folder into itself, or a file into the folder it is already in", async () => {
+    vi.stubGlobal("DragEvent", MouseEvent);
+    found = {
+      entries: [
+        entry("Work/2024", true),
+        entry("Work/2024/Old taxes", true),
+        entry("Work/2024/notes.txt"),
+      ],
+      complete: true,
+    };
+    await open();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await type("notes");
+    await pause();
+
+    const carry = (altKey = false) => ({
+      altKey,
+      dataTransfer: {
+        types: ["application/x-uncloud-paths"],
+        items: [],
+        files: [],
+        dropEffect: "none",
+        effectAllowed: "all",
+        setData: vi.fn(),
+        setDragImage: vi.fn(),
+      },
+    });
+    const row = (name: string) => screen.getByRole("button", { name }).closest("tr")!;
+    const folder = row("Open 2024");
+    const nested = row("Open Old taxes");
+
+    fireEvent.dragStart(folder, carry());
+    fireEvent.dragOver(nested, carry());
+    await act(async () => {
+      fireEvent.drop(nested, carry());
+    });
+    // Copying into a folder inside it is how a second copy gets there.
+    fireEvent.dragStart(folder, carry(true));
+    fireEvent.dragOver(nested, carry(true));
+    await act(async () => {
+      fireEvent.drop(nested, carry(true));
+    });
+    fireEvent.dragStart(row("Details for notes.txt"), carry());
+    fireEvent.dragOver(folder, carry());
+    await act(async () => {
+      fireEvent.drop(folder, carry());
+    });
+
+    expect(sent).toEqual([
+      { path: "/files/copy", body: { paths: ["Work/2024"], destination: "Work/2024/Old taxes" } },
+    ]);
+  });
 });

@@ -433,15 +433,28 @@ export default function FileBrowser({
     const folder = (event.target as Element).closest?.("[data-folder]")?.getAttribute("data-folder");
     return folder == null ? null : { path: folder, name: nameOf(folder) };
   };
-  /** Where rows held here would go: a folder that isn't one of them, other than the one they're in. */
-  const rowsInto = (event: DragEvent) => {
-    const under = folderUnder(event);
-    return under && under.path !== path && !dragged?.some((entry) => entry.path === under.path)
-      ? under
-      : null;
-  };
   // As in Finder, holding Option copies rather than moves; Ctrl does it on Windows.
   const copies = (event: DragEvent) => event.altKey || event.ctrlKey;
+  /**
+   * Where rows held here would go. Not the folder on screen, and not one of the rows themselves.
+   * Search lists a folder and what is inside it together, so a move also refuses a folder inside
+   * one being carried, and a folder everything is already in — dropping there would say it moved.
+   */
+  const rowsInto = (event: DragEvent) => {
+    const under = folderUnder(event);
+    if (!under || under.path === path || !dragged?.length) return null;
+    if (dragged.some((entry) => entry.path === under.path)) return null;
+    if (copies(event)) return under;
+    if (
+      dragged.some(
+        (entry) => entry.isDirectory && under.path.startsWith(`${entry.path}/`),
+      )
+    )
+      return null;
+    const parents = dragged.map((entry) => entry.path.split("/").slice(0, -1).join("/"));
+    if (parents.every((parent) => parent === under.path)) return null;
+    return under;
+  };
 
   function pickUp(event: DragEvent, entry: LibraryEntry) {
     // A ticked row brings everything else ticked with it; any other comes alone.
