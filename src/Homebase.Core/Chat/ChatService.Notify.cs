@@ -47,14 +47,43 @@ public sealed partial class ChatService
         Dictionary<string, ChatPerson> directory)
     {
         if (push is null) return [];
-        var mentioned = Sql.Rows(connection, transaction, "SELECT person FROM mentions WHERE message = $message",
+        var mentioned = Mentioned(connection, transaction, messageId);
+        return Told(connection, transaction, row, author, directory,
+            notify => notify == NotifyAll, person => mentioned.Contains(person));
+    }
+
+    /// <summary>
+    /// Who an edit is to be told of: those it mentions that it didn't before, as a new message mentioning them would tell
+    /// them, unless they're told of nothing in it. Everybody else was told of the message when it came, or wasn't to be,
+    /// so a fixed typo tells nobody again.
+    /// </summary>
+    private List<string> ToTellOfEdit(SqliteConnection connection, SqliteTransaction transaction, Row row, string author,
+        long messageId, IReadOnlySet<string> mentionedBefore, Dictionary<string, ChatPerson> directory)
+    {
+        if (push is null) return [];
+        var mentioned = Mentioned(connection, transaction, messageId);
+        mentioned.ExceptWith(mentionedBefore);
+        if (mentioned.Count == 0) return [];
+        return Told(connection, transaction, row, author, directory,
+            _ => false, person => mentioned.Contains(person));
+    }
+
+    /// <summary>Who a message mentions, as it was recorded.</summary>
+    private static HashSet<string> Mentioned(SqliteConnection connection, SqliteTransaction transaction, long messageId) =>
+        Sql.Rows(connection, transaction, "SELECT person FROM mentions WHERE message = $message",
             reader => reader.GetString(0), ("$message", messageId)).ToHashSet(StringComparer.Ordinal);
-        return Sql.Rows(connection, transaction,
+
+    /// <summary>
+    /// The accounts in the conversation, other than its author and still here with Chat, that are told: by what they chose
+    /// alone, or for being mentioned unless they chose nothing.
+    /// </summary>
+    private static List<string> Told(SqliteConnection connection, SqliteTransaction transaction, Row row, string author,
+        Dictionary<string, ChatPerson> directory, Func<string, bool> byChoice, Func<string, bool> mentioned) =>
+        Sql.Rows(connection, transaction,
                 "SELECT person, notify FROM people WHERE conversation = $id AND person <> $author AND guest = 0",
                 reader => (Person: reader.GetString(0), Notify: Notifying(row, reader.Text(1))), ("$id", row.Id), ("$author", author))
-            .Where(one => one.Notify == NotifyAll || (one.Notify == NotifyMentions && mentioned.Contains(one.Person)))
+            .Where(one => byChoice(one.Notify) || (one.Notify != NotifyNone && mentioned(one.Person)))
             .Where(one => directory.TryGetValue(one.Person, out var person) && person.Active)
             .Select(one => one.Person)
             .ToList();
-    }
 }

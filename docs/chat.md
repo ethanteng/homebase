@@ -435,7 +435,8 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
   conversation can be set to everything, mentions only, or nothing, under **Notify Me** in its
   details (`PUT /conversations/{id}/notify`, and `notify` on each conversation). Direct messages start
   at everything, and channels at mentions only. What somebody writes themself never tells their own
-  phone, and guests, who use the browser, have no phone to tell. Built (`ChatService.Notify.cs`,
+  phone, and guests, who use the browser, have no phone to tell. An edit tells only whoever it newly
+  mentions, unless they chose nothing there, so a fixed typo tells nobody again. Built (`ChatService.Notify.cs`,
   `ChatPush.cs`, `PhoneNotifications.swift`).
 - **Through the relay Mail uses.** `api/mail-push.js` learns a second message to show, chosen by
   `kind: "chat"`. Still nothing from the request ends up in what the phone shows, so the relay, Vercel

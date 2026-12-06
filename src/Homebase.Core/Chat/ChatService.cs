@@ -520,6 +520,7 @@ public sealed partial class ChatService(
         var text = Body(body);
         var directory = Everybody();
         using var connection = Store().Open();
+        List<string> told;
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var row = Own(connection, transaction, caller, messageId);
@@ -528,12 +529,15 @@ public sealed partial class ChatService(
                 throw new LibraryException("A message needs something in it. Delete it instead.", "invalid");
             Sql.Run(connection, transaction, "UPDATE messages SET body = $body, edited_at = $at WHERE id = $message",
                 ("$message", messageId), ("$body", text), ("$at", Sql.Time(options.Clock.GetUtcNow())));
+            var before = Mentioned(connection, transaction, messageId);
             Sql.Run(connection, transaction, "DELETE FROM mentions WHERE message = $message", ("$message", messageId));
             Mention(connection, transaction, row, messageId, text, directory);
+            told = ToTellOfEdit(connection, transaction, row, caller.Id, messageId, before, directory);
             Change(connection, transaction, row.Id, null, "message");
             transaction.Commit();
         }
         Changed();
+        foreach (var person in told) push?.Arrived(person);
         return Message(connection, messageId);
     }
 

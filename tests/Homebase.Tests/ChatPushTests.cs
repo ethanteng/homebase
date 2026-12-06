@@ -140,4 +140,42 @@ public sealed class ChatPushTests : IDisposable
         await PostAsync(owner, general, $"<@{joId}> are you there?");
         Assert.Empty(await ToldAsync(0));
     }
+
+    [Fact]
+    public async Task An_edit_tells_only_whoever_it_newly_mentions()
+    {
+        using var app = new TestHost(Path.Combine(_temporary, "Config"), mailPush: _relay,
+            settings: new Dictionary<string, string?> { ["Homebase:Chat:PushGapSeconds"] = "0" });
+        var owner = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(owner, _host);
+        var alex = await app.AddUserAsync(owner, "alex");
+        var jo = await app.AddUserAsync(owner, "jo");
+        var alexId = await IdAsync(alex);
+        var joId = await IdAsync(jo);
+        await OkAsync(alex.PutAsJsonAsync("/api/chat/device", new { token = AlexPhone }));
+        await OkAsync(jo.PutAsJsonAsync("/api/chat/device", new { token = JoPhone }));
+        var general = (await OkAsync(owner.GetAsync("/api/chat"))).GetProperty("conversations").EnumerateArray()
+            .Single(conversation => conversation.GetProperty("everyone").GetBoolean()).GetProperty("id").GetString()!;
+        Task<JsonElement> EditAsync(long id, string body) =>
+            OkAsync(owner.PatchAsJsonAsync($"/api/chat/messages/{id}", new { body }));
+
+        var message = (await PostAsync(owner, general, "Bins tonight")).GetProperty("id").GetInt64();
+        Assert.Empty(await ToldAsync(0));
+
+        // Mentioned in an edit, as if the message had mentioned them when it came.
+        await EditAsync(message, $"<@{joId}> bins tonight");
+        Assert.Equal([JoPhone], await ToldAsync(1));
+        // Already mentioned, a fixed typo says nothing again; somebody added is told, and only they are.
+        await EditAsync(message, $"<@{joId}> bins tonight!");
+        Assert.Empty(await ToldAsync(0));
+        await EditAsync(message, $"<@{joId}> <@{alexId}> bins tonight!");
+        Assert.Equal([AlexPhone], await ToldAsync(1));
+
+        // Told of nothing in it, a mention added later tells them nothing either.
+        await OkAsync(jo.PutAsJsonAsync($"/api/chat/conversations/{general}/notify", new { notify = "none" }));
+        var another = (await PostAsync(owner, general, "Recycling too")).GetProperty("id").GetInt64();
+        Assert.Empty(await ToldAsync(0));
+        await EditAsync(another, $"<@{joId}> recycling too");
+        Assert.Empty(await ToldAsync(0));
+    }
 }
