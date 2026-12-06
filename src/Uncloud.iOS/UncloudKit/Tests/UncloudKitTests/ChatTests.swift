@@ -42,6 +42,8 @@ struct ChatTests {
         #expect(ChatMarkup.preview(general.last!, in: general, me: Self.me, people: people) == "Alex: Bins tonight @Sam")
         #expect(ChatMarkup.preview(direct.last!, in: direct, me: Self.me, people: people) == "2 files")
         #expect(direct.title(me: Self.me, people: people) == "Alex Ng")
+        let three = ChatConversation(id: "t", kind: "direct", people: [Self.me, Self.alex, Self.jo, "d"])
+        #expect(three.title(me: Self.me, people: people) == "Alex Ng, Jo Ann and Somebody")
         #expect(host.requests.first?.url?.path == "/api/chat")
     }
 
