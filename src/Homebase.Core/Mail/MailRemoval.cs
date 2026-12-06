@@ -337,6 +337,29 @@ internal sealed partial class MailIndex
     public long OnlyInUncloud(string account) =>
         Scalar("SELECT COUNT(*) FROM messages WHERE account = $account AND removed != 0", ("$account", account)) ?? 0;
 
+    /// <summary>
+    /// The account's folders as the server last listed them, and those that only mail Uncloud took off the server is in
+    /// still: the mailboxes to show. A copy of a disconnected account put back from a backup has no others.
+    /// </summary>
+    public IReadOnlyList<(string Name, string? Role)> MailboxFolders(string account)
+    {
+        using var command = Command("""
+            SELECT name, role, 0 FROM folders WHERE account = $account
+            UNION
+            SELECT DISTINCT k.folder, k.role, 1 FROM kept k JOIN messages m ON m.id = k.message WHERE m.account = $account
+            ORDER BY 3
+            """, ("$account", account));
+        using var reader = command.ExecuteReader();
+        var folders = new List<(string Name, string? Role)>();
+        while (reader.Read())
+        {
+            var name = reader.GetString(0);
+            // As the server lists it, where it still does.
+            if (folders.All(folder => folder.Name != name)) folders.Add((name, reader.IsDBNull(1) ? null : reader.GetString(1)));
+        }
+        return folders;
+    }
+
     /// <summary>Where a message Uncloud took off the server was: the mailboxes it's in.</summary>
     private List<MailPlace> KeptPlaces(long id)
     {

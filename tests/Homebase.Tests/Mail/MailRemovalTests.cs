@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Mail;
@@ -450,6 +451,87 @@ public sealed class MailRemovalTests : IAsyncDisposable
         await LookAsync(app, id);
         Assert.Empty(_server.Uids("INBOX"));
         Assert.True(File.Exists(file));
+    }
+
+    [Fact]
+    public async Task A_message_arriving_with_the_Message_ID_of_one_being_taken_off_is_copied_not_taken_off()
+    {
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("Plans", LongAgo, body: "the original", messageId: "same@elsewhere.test"));
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        (await ChooseAsync(client, id, "days", 7)).EnsureSuccessStatusCode();
+        await ListedAsync(app, root, id);
+        // The provider won't move it yet: it's marked to be taken off, and still there.
+        _server.RefuseChanges = true;
+        BackedUp();
+        await LookAsync(app, id);
+        Assert.Single(_server.Uids("INBOX"));
+
+        // A list sends it back, with the same Message-ID, before the provider lets it go.
+        _server.Deliver("INBOX", TestMailServer.Message("Plans", DateTimeOffset.UtcNow.AddMinutes(-1), body: "the echo",
+            messageId: "same@elsewhere.test"));
+        await LookAsync(app, id);
+        _server.RefuseChanges = false;
+        await LookAsync(app, id);
+
+        // Only the one Uncloud copied and meant to take off has gone; the other is copied in its own right.
+        var left = Assert.Single(_server.Uids("INBOX"));
+        Assert.Contains("the echo", Encoding.UTF8.GetString(_server.Raw("INBOX", left)));
+        await MailCopyTests.Until(() =>
+        {
+            using var index = new MailStore(root).OpenIndex();
+            return index.Search("echo").Count == 1;
+        }, () => "The message that came back wasn't copied.");
+        using (var index = new MailStore(root).OpenIndex())
+        {
+            Assert.Equal(2, index.Counts(id).Messages);
+            Assert.Equal(1, index.OnlyInUncloud(id));
+        }
+    }
+
+    [Fact]
+    public async Task A_disconnected_copy_put_back_from_a_backup_still_shows_the_folders_its_mail_was_in()
+    {
+        _server.AddFolder("Trash", "\\Trash");
+        _server.AddFolder("Archive", "\\Archive");
+        _server.AddFolder("Receipts");
+        _server.Deliver("Archive", TestMailServer.Message("Filed", LongAgo));
+        _server.Deliver("Receipts", TestMailServer.Message("Bakery", LongAgo));
+        string id, root;
+        await using (var app = CreateApp())
+        {
+            HttpClient client;
+            (client, id, root) = await ConnectAsync(app);
+            (await ChooseAsync(client, id, "hours")).EnsureSuccessStatusCode();
+            await ListedAsync(app, root, id);
+            BackedUp();
+            await LookAsync(app, id);
+            Assert.Empty(_server.Uids("Archive"));
+            Assert.Empty(_server.Uids("Receipts"));
+            // Disconnected, its copy kept.
+            (await client.DeleteAsync($"/api/mail/accounts/{id}")).EnsureSuccessStatusCode();
+        }
+        foreach (var file in Directory.GetFiles(Path.Combine(root, MailStore.DirectoryName), MailStore.IndexName + "*"))
+            File.Delete(file);
+
+        await using (var app = CreateApp())
+        {
+            _ = app.Server;
+            await MailCopyTests.Until(() =>
+            {
+                using var index = new MailStore(root).OpenIndex();
+                return index.Counts(id).Messages == 2;
+            }, () => "The kept copy wasn't put back in the index.");
+            var client = await app.SignInAsync("owner");
+            var boxes = await client.GetFromJsonAsync<JsonElement>("/api/mail/mailboxes");
+            var account = boxes.GetProperty("accounts").EnumerateArray().Single(each => each.GetProperty("id").GetString() == id);
+            var ids = account.GetProperty("mailboxes").EnumerateArray().Select(box => box.GetProperty("id").GetString()).ToList();
+            Assert.Contains($"{id}:archive", ids);
+            Assert.Contains($"{id}:folder:Receipts", ids);
+            Assert.Single(await ConversationsAsync(client, $"{id}:folder:Receipts"));
+            Assert.Single(await ConversationsAsync(client, $"{id}:archive"));
+        }
     }
 
     [Fact]

@@ -454,8 +454,10 @@ deleted mail settled, while the setting is on:
    they were listed in the storage backups go to now. Turned off, or made longer, meanwhile, those
    still in a folder at the provider follow it again.
 
-A message that arrives later with the Message-ID of one that left (a list sending it back, say) is
-copied as a message of its own, not taken for the one that left, and never taken off in its place. If
+A message that arrives with the Message-ID of one that left, or of one being taken off (a list sending
+it back, say), is copied as a message of its own, not taken for that one, and never taken off in its
+place. A folder numbered afresh while a message is being taken off shows it under a new UID, so it's
+copied again as another: a second copy, never a lost one. If
 a look stops between moving a message to the provider's Trash and deleting it there, or the server
 didn't say where it went and it can't be told apart, it waits in the provider's Trash for the provider
 to empty (Gmail does after 30 days), and is kept in Uncloud.
@@ -466,7 +468,9 @@ is beside the messages and in the backup with them, and since a message is named
 backup that lets it go, any backup holding a message that left holds its line too. A message put back
 from its file that the list names is kept, with the mailboxes, labels and flags the list gave, until
 the account's next look: found in a folder on the server, it follows the server again, and waits for a
-backup to leave like anything else; found nowhere, or only in the provider's Trash, Uncloud took it off. Flags changed after it left come back as
+backup to leave like anything else; found nowhere, or only in the provider's Trash, Uncloud took it off. A
+copy of a disconnected account put back this way still shows the folders and mailboxes its mail was
+kept in, though the server isn't there to list them. Flags changed after it left come back as
 they were when it left.
 
 ## Where it's kept

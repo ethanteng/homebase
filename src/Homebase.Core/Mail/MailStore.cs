@@ -583,11 +583,12 @@ internal sealed partial class MailIndex : IDisposable
             existing = Scalar("SELECT id FROM messages WHERE account = $account AND gmail_id = $gmail LIMIT 1",
                 ("$account", account), ("$gmail", (long)gmailId));
         else if (details.MessageId is { Length: > 0 } messageId)
-            // Not one Uncloud took off the server, which is nowhere there now: what arrives with its Message-ID (a list
-            // sending it back, say) is another message, to copy in its own right, never one to take off in its place.
+            // Not one Uncloud took off the server, or is taking off: what arrives with its Message-ID (a list sending it
+            // back, say) is another message, to copy in its own right, never one to take off in its place. The places
+            // such a message still has were known before, so they aren't recorded again; one found under a new UID (its
+            // folder numbered afresh while it was being taken off) is copied again, as another, which is the worst of it.
             existing = Scalar($"""
-                SELECT id FROM messages WHERE account = $account AND message_id = $mid
-                  AND (removed != {Kept} OR EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id))
+                SELECT id FROM messages WHERE account = $account AND message_id = $mid AND removed != {Kept}
                 ORDER BY id LIMIT 1
                 """, ("$account", account), ("$mid", messageId));
         var file = details.GmailId is { } gmail

@@ -590,7 +590,9 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
         foreach (var (id, address, isConnected) in all)
         {
             var gmail = known.TryGetValue(id, out var found) && found.Gmail;
-            var roles = index.Folders(id).Where(folder => folder.Role is not null).Select(folder => folder.Role!).ToHashSet();
+            // Those the server lists, and those mail Uncloud took off the server is still in.
+            var folders = index.MailboxFolders(id);
+            var roles = folders.Where(folder => folder.Role is not null).Select(folder => folder.Role!).ToHashSet();
             var boxes = new List<MailMailbox>
             {
                 Box(new MailboxKey(id, MailRoles.Inbox, null), "Inbox", counted: true),
@@ -606,7 +608,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
             if (gmail)
                 boxes.AddRange(index.UserLabels(id).Select(label => Box(new MailboxKey(id, MailboxKey.Label, label), label, counted: true)));
             else
-                boxes.AddRange(index.Folders(id).Where(folder => folder.Role is null)
+                boxes.AddRange(folders.Where(folder => folder.Role is null)
                     .OrderBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(folder => Box(new MailboxKey(id, MailboxKey.Folder, folder.Name), folder.Name, counted: true)));
             accounts.Add(new MailAccountMailboxes(id, address, isConnected, gmail, boxes));
