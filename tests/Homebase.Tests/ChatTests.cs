@@ -178,6 +178,10 @@ public sealed class ChatTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(
             alex.PostAsJsonAsync($"/api/chat/conversations/{id}/people", new { people = new[] { await MyIdAsync(owner) } })));
         Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(alex.PostAsync($"/api/chat/conversations/{id}/leave", null)));
+        // Nor archived, and asking to says that, not that they have no name.
+        var archiving = await alex.PatchAsJsonAsync($"/api/chat/conversations/{id}", new { archived = true });
+        Assert.Equal(HttpStatusCode.BadRequest, archiving.StatusCode);
+        Assert.Contains("can’t be archived", await archiving.Content.ReadAsStringAsync());
 
         // Closed, they come back when somebody writes in them.
         await OkAsync(alex.PostAsync($"/api/chat/conversations/{id}/close", null));
@@ -415,6 +419,59 @@ public sealed class ChatTests : IDisposable
         Assert.DoesNotContain(alexId, everyone);
         // What they were about to attach went with them.
         Assert.False(File.Exists(Path.Combine(_host, ".chat", "uploads", upload.GetProperty("id").GetString()!)));
+    }
+
+    [Fact]
+    public async Task What_the_chat_holds_for_what_is_already_gone_is_tidied_as_the_host_starts()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        await app.AddUserAsync(owner, "sam");
+        var alexId = await MyIdAsync(alex);
+        var general = await GeneralAsync(owner);
+        var sent = await OkAsync(alex.PostAsync("/api/chat/uploads?name=kept.txt", new StringContent("still in a message")));
+        var message = await PostAsync(alex, general, "Here it is", sent.GetProperty("id").GetString()!);
+        var attachment = message.GetProperty("attachments")[0].GetProperty("id").GetString()!;
+        var waiting = await OkAsync(alex.PostAsync("/api/chat/uploads?name=draft.txt", new StringContent("never sent")));
+        var files = Path.Combine(_host, ".chat", "files");
+        // An attachment whose message went while a backup held it back, and the host stopped before it let go.
+        var stray = Path.Combine(files, Guid.NewGuid().ToString("N"));
+        await File.WriteAllTextAsync(stray, "nobody's");
+
+        // Accounts gone with the chat not told: a delete that stopped partway, or the other database put back from a
+        // backup. Sam never opened Chat, and a request for him already under way doesn't put him in #general now.
+        var people = await owner.GetFromJsonAsync<JsonElement>("/api/users");
+        var samId = people.EnumerateArray()
+            .Single(person => person.GetProperty("username").GetString() == "sam").GetProperty("id").GetString()!;
+        var users = app.Services.GetRequiredService<Homebase.Core.Accounts.UserStore>();
+        users.Delete(alexId);
+        users.Delete(samId);
+        var chat = app.Services.GetRequiredService<Homebase.Core.Chat.ChatService>();
+        var asked = Assert.Throws<LibraryException>(() => chat.Messages(new Homebase.Core.Chat.ChatCaller(samId, "sam", false), general, null, null, null));
+        Assert.Equal("not_found", asked.Code);
+
+        chat.Tidy();
+
+        var everyone = (await ConversationIn(owner, general)).GetProperty("people").EnumerateArray().Select(id => id.GetString()).ToArray();
+        Assert.DoesNotContain(alexId, everyone);
+        Assert.DoesNotContain(samId, everyone);
+        // What Alex wrote stays, attachment and all; what was nobody's, or only about to be sent, doesn't.
+        Assert.Equal(["Here it is"], await BodiesAsync(owner, general));
+        Assert.True(File.Exists(Path.Combine(files, attachment)));
+        Assert.False(File.Exists(stray));
+        Assert.False(File.Exists(Path.Combine(_host, ".chat", "uploads", waiting.GetProperty("id").GetString()!)));
+    }
+
+    [Fact]
+    public async Task A_message_keeps_the_marks_writing_right_to_left_needs_but_nothing_that_turns_it_around()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var general = await GeneralAsync(owner);
+        // Right-to-left override: "https://example.com/\u202Emoc.elgoog" would be drawn ending in google.com.
+        await PostAsync(owner, general, "See https://example.com/\u202Emoc.elgoog\u202C and \u2067\u05E9\u05DC\u05D5\u05DD\u2069\u200F!");
+        Assert.Equal(["See https://example.com/moc.elgoog and \u05E9\u05DC\u05D5\u05DD\u200F!"], await BodiesAsync(owner, general));
     }
 
     [Fact]

@@ -108,7 +108,9 @@ about a conversation checks that they're in it.
 - **Text, up to 8,000 characters**, with a little formatting: `**bold**`, `_italics_`, `` `code` ``,
   blocks of code between three backticks, and `>` quotes. Addresses are made into links. What
   somebody typed is kept as typed, and the apps draw the formatting themselves. It never becomes
-  HTML, so a message can't run anything or load anything.
+  HTML, so a message can't run anything or load anything. Control characters are taken out, and
+  so are the ones that force text the other way round, so a message can't be drawn as something
+  it doesn't say; the marks that writing right to left can need stay.
 - **Links aren't fetched.** There are no previews of the pages messages link to, so nothing anybody
   writes, a guest included, makes the host fetch anything.
 - **Mentions.** Typing `@` offers the people in the conversation. A mention is kept as `<@id>` and

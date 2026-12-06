@@ -2128,11 +2128,14 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
         await vaultPeople.LeavingAsync(id, deleteVault: vault == "delete", CancellationToken.None);
         // Their mail stops copying before their accounts and passwords go with them. Their copy stays in their folder.
         await mail.StopForAsync(id);
+        // Signed out first, so nothing new starts as them, and the account gone before the chat
+        // follows it: a request already under way that would put them back in #general asks for
+        // the account as it writes, and finds it gone (ChatService.AddPerson).
+        sessions.DeleteAllFor(id);
+        users.Delete(id);
         // Out of every conversation. What they wrote stays, under the name they had.
         chat.Forget(id, leaving.DisplayName);
-        users.Delete(id);
     }, cancellationToken);
-    sessions.DeleteAllFor(id);
     workspaces.Forget(id);
     StopReadingFoldersOf(theirs, workspaces);
     flow.Forget(id);
@@ -2225,6 +2228,13 @@ app.UseStaticFiles();
 app.MapFallbackToFile("index.html");
 
 app.Services.GetRequiredService<SessionStore>().PruneExpired();
+// What the chat holds for accounts, messages and uploads that are gone, put right before anybody is
+// answered. A chat that can't be read is no reason not to start: it says why when it's opened.
+try { app.Services.GetRequiredService<Homebase.Core.Chat.ChatService>().Tidy(); }
+catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+{
+    app.Logger.LogWarning(error, "Couldn’t tidy the chat as the host started");
+}
 try { app.Run(); }
 finally
 {
