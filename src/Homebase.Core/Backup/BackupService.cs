@@ -306,8 +306,21 @@ public sealed partial class BackupService
             "--exclude", $"**/{MailStore.DirectoryName}/{MailStore.IndexName}", "--exclude", $"**/{MailStore.DirectoryName}/{MailStore.IndexName}-*",
             "--exclude", $"**/{MailStore.DirectoryName}/*/messages/*.part"
         ];
+        // The chat's attachments as they are, and its database as a consistent copy staged with the host's own, since
+        // somebody may be writing at any moment (docs/chat.md, Where it's kept). Attachments on their way are left out.
+        var chat = Path.Combine(root, Chat.ChatStore.DirectoryName);
+        var hasChat = Directory.Exists(chat) && new FileInfo(chat).LinkTarget is null;
+        if (hasChat)
+        {
+            StageChat(root, host);
+            arguments.AddRange([
+                "--exclude", Path.Combine(chat, Chat.ChatStore.DatabaseName),
+                "--exclude", Path.Combine(chat, Chat.ChatStore.DatabaseName + "-*"),
+                "--exclude", Path.Combine(chat, Chat.ChatStore.UploadsName)]);
+        }
         var users = Path.Combine(root, UserPaths.UsersDirectory);
         if (Directory.Exists(users)) arguments.Add(users);
+        if (hasChat) arguments.Add(chat);
         arguments.Add(host);
         var backup = await restic.RunAsync(arguments, _policy.BackupLimit, cancellationToken);
         // restic's 3 means it made a snapshot but couldn't read everything.
@@ -394,6 +407,23 @@ public sealed partial class BackupService
         }
         StageVault(Path.Combine(host, VaultFolder));
         return host;
+    }
+
+    /// <summary>
+    /// The chat's database, copied by SQLite as the control database is, beside it in what's staged of the host. A
+    /// rebuild puts it back in the chat's folder (<see cref="HostRebuild"/>).
+    /// </summary>
+    private static void StageChat(string root, string host)
+    {
+        var copy = Path.Combine(host, Chat.ChatStore.DatabaseName);
+        using (var source = new Chat.ChatStore(root).Open())
+        using (var destination = new SqliteConnection(
+                   new SqliteConnectionStringBuilder { DataSource = copy, Pooling = false }.ToString()))
+        {
+            destination.Open();
+            source.BackupDatabase(destination);
+        }
+        Private(copy);
     }
 
     /// <summary>The password vault's folder in the preference directory (docs/vault.md).</summary>
