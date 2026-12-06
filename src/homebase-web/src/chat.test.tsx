@@ -74,6 +74,9 @@ let answerChanges: ((body: unknown) => void) | null;
 // Set, a message sent waits for the test to let it through.
 let holdSending: boolean;
 let letSendingThrough: (() => void) | null;
+// Set, the first page of a conversation waits, so a test can send or hear a change before it lands.
+let holdMessages: boolean;
+let letMessagesThrough: (() => void) | null;
 
 beforeEach(() => {
   // What a test before left open, even from work that finished after it.
@@ -100,6 +103,8 @@ beforeEach(() => {
   answerChanges = null;
   holdSending = false;
   letSendingThrough = null;
+  holdMessages = false;
+  letMessagesThrough = null;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
@@ -122,14 +127,18 @@ beforeEach(() => {
         after !== null
           ? all.filter((one) => one.id > Number(after))
           : all.filter((one) => before === null || one.id < Number(before));
-      return Promise.resolve(
-        json({
-          messages: after !== null ? rest.slice(0, limit) : rest.slice(-limit),
-          people: Object.fromEntries(overview.people.map((one) => [one.id, one])),
-          more: rest.length > limit,
-          readTo: 0,
-        }),
-      );
+      const page = json({
+        messages: after !== null ? rest.slice(0, limit) : rest.slice(-limit),
+        people: Object.fromEntries(overview.people.map((one) => [one.id, one])),
+        more: rest.length > limit,
+        readTo: 0,
+      });
+      // The first page, as it was when it was asked for: a later message isn't in it.
+      if (holdMessages && after === null && before === null)
+        return new Promise<Response>((resolve) => {
+          letMessagesThrough = () => resolve(page);
+        });
+      return Promise.resolve(page);
     }
     if (messages && method === "POST") {
       const posted = body as { body: string; attachments: string[] };
@@ -336,6 +345,31 @@ describe("Keeping up", () => {
     await changed();
     expect(await screen.findByText("Changed twenty")).toBeInTheDocument();
     expect(screen.queryByText("Note 20")).not.toBeInTheDocument();
+  });
+
+  it("keeps a message sent while the first page is still on its way", async () => {
+    holdMessages = true;
+    await show();
+    const box = await screen.findByRole("textbox", { name: "Message #general" });
+    fireEvent.change(box, { target: { value: "On my way" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText("On my way")).toBeInTheDocument();
+    await act(async () => letMessagesThrough!());
+    expect(await screen.findByText("Dinner at seven")).toBeInTheDocument();
+    expect(screen.getByText("On my way")).toBeInTheDocument();
+  });
+
+  it("reads a message that arrived while the first page was still on its way", async () => {
+    holdMessages = true;
+    await show();
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    pages[GENERAL] = [...pages[GENERAL], message(4, ALEX, "Running late")];
+    const answer = answerChanges!;
+    answerChanges = null;
+    await act(async () => answer({ cursor: 11, conversations: [GENERAL], list: false, many: false, reset: false }));
+    await act(async () => letMessagesThrough!());
+    expect(await screen.findByText("Running late")).toBeInTheDocument();
+    expect(screen.getByText("Dinner at seven")).toBeInTheDocument();
   });
 
   it("keeps what's typed while a message is on its way", async () => {

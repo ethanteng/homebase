@@ -93,6 +93,8 @@ export default function ChatConversationView({
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [named, setNamed] = useState<Record<string, ChatPerson>>({});
   const [more, setMore] = useState(false);
+  // The first page has landed. A change that arrived before then is read once it has, rather than dropped.
+  const [loaded, setLoaded] = useState(false);
   const [earlier, setEarlier] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
@@ -132,14 +134,27 @@ export default function ChatConversationView({
 
   useEffect(() => {
     const controller = new AbortController();
-    api<ChatMessages>(`/chat/conversations/${id}/messages?limit=50`, { signal: controller.signal })
+    const { signal } = controller;
+    api<ChatMessages>(`/chat/conversations/${id}/messages?limit=50`, { signal })
       .then((page) => {
-        setMessages(page.messages);
-        setNamed(page.people);
+        if (signal.aborted) return;
+        // The page was asked for before it arrived. Anything that showed up meanwhile — a message just
+        // sent, whose answer came first — stays. The page covers the ids it holds; what's outside those stays.
+        setMessages((current) => {
+          if (current == null) return page.messages;
+          const first = page.messages[0]?.id ?? Number.POSITIVE_INFINITY;
+          const last = page.messages.at(-1)?.id ?? 0;
+          return merge(
+            current.filter((message) => message.id < first || message.id > last),
+            page.messages,
+          );
+        });
+        setNamed((current) => ({ ...current, ...page.people }));
         setMore(page.more);
+        setLoaded(true);
       })
       .catch((failure: unknown) => {
-        if (!controller.signal.aborted) failed(failure);
+        if (!signal.aborted) failed(failure);
       });
     return () => controller.abort();
   }, [id, failed]);
@@ -147,9 +162,10 @@ export default function ChatConversationView({
   // Told something changed: everything shown is read again, from the oldest on, a hundred at a time until
   // it's caught up. That brings what's new however much there is, and what was edited or deleted anywhere
   // among what's shown. Further behind than that (away a long while, or a long way back through the
-  // history), the newest are read afresh, as if it were opened again.
+  // history), the newest are read afresh, as if it were opened again. A change that arrived before the
+  // first page did waits for it, and is read then: otherwise it would be the one change nobody reads.
   useEffect(() => {
-    if (revision === 0 || shown.current === null) return;
+    if (revision === 0 || !loaded || shown.current === null) return;
     const controller = new AbortController();
     const { signal } = controller;
     const from = shown.current[0]?.id ?? 1;
@@ -187,7 +203,7 @@ export default function ChatConversationView({
       }
     })();
     return () => controller.abort();
-  }, [revision, id, failed]);
+  }, [revision, id, failed, loaded]);
 
   /** Whether the newest message is in view, kept for when it's read and for staying there as more come. */
   const measure = useCallback(() => {
