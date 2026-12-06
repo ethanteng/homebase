@@ -349,6 +349,26 @@ public sealed class ChatGuestTests : IDisposable
     }
 
     [Fact]
+    public async Task Archiving_turns_an_invitation_off_only_once_the_archive_is_kept()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var kept = await InviteAsync(owner, trip);
+        var lost = await InviteAsync(owner, trip);
+
+        // Archiving and renaming arrive together. The rename is refused once this request has marked the channel
+        // archived, and that refusal rolls the archive back. The invitation has to survive with it.
+        var refused = await owner.PatchAsJsonAsync($"/api/chat/conversations/{trip}", new { archived = true, name = "general" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.False((await OkAsync(owner.GetAsync($"/api/chat/conversations/{trip}"))).GetProperty("archived").GetBoolean());
+        await JoinAsync(app.Anonymous(), kept, "Pat");
+
+        await OkAsync(owner.PatchAsJsonAsync($"/api/chat/conversations/{trip}", new { archived = true }));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(app.Anonymous().GetAsync($"/api/chat/join/{lost}")));
+    }
+
+    [Fact]
     public async Task A_guest_s_uploads_at_once_share_one_day_s_allowance()
     {
         const long megabyte = 1024 * 1024;

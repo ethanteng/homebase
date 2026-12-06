@@ -222,6 +222,11 @@ public sealed partial class ChatService(
     public ChatConversation Change(ChatCaller caller, string id, string? name, string? topic, bool? archived)
     {
         RequireAccount(caller);
+        // Invitations live in the other database, so turning them off can't share this transaction. It happens only
+        // once the archive is kept: doing it sooner would leave them off when a later part of the request fails and
+        // the archive is rolled back. Bringing a channel back doesn't open them again: they may have travelled since,
+        // and new ones are a click away.
+        var turnInvitationsOff = false;
         using var connection = Store().Open();
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
@@ -239,9 +244,7 @@ public sealed partial class ChatService(
                         : "Only whoever made this channel, or an administrator, can archive it or bring it back.", "forbidden");
                 Sql.Run(connection, transaction, "UPDATE conversations SET archived_at = $at WHERE id = $id",
                     ("$id", row.Id), ("$at", archive ? Sql.Time(options.Clock.GetUtcNow()) : null));
-                // Nobody joins a channel that can't be written in. Bringing it back doesn't open them again: they may
-                // have travelled since, and new ones are a click away.
-                if (archive) guests.TurnOffFor(row.Id);
+                if (archive) turnInvitationsOff = true;
                 row = row with { ArchivedAt = archive ? options.Clock.GetUtcNow() : null };
             }
             if (name is not null || topic is not null)
@@ -262,6 +265,7 @@ public sealed partial class ChatService(
             if (!row.Private) Change(connection, transaction, null, null, "channels");
             transaction.Commit();
         }
+        if (turnInvitationsOff) guests.TurnOffFor(id);
         Changed();
         return Describe(connection, caller, id);
     }
