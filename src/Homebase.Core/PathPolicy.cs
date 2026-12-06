@@ -58,7 +58,7 @@ public static class PathPolicy
     {
         var entry = new FileInfo(path);
         if (entry.LinkTarget is not null || (entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-            throw new LibraryException("Symbolic links aren’t followed in Uncloud v0.");
+            throw new LibraryException("Uncloud doesn’t follow symbolic links.");
     }
 
     public static string PrepareMetadata(string root)

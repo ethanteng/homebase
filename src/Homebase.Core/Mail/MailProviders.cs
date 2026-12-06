@@ -61,10 +61,10 @@ public static partial class MailProviders
     private static MailServer StartTls(string host, int port) => new(host, port, MailSecurity.StartTls);
 
     private const string ZohoSignIn =
-        "Zoho wants the account's password, or an application-specific password if you sign in with two-factor " +
-        "authentication, made in Zoho's account settings under Security.";
+        "Zoho needs your account password, or an application-specific password if you use two-factor " +
+        "authentication. Make one in Zoho's account settings, under Security.";
     private const string ZohoImap =
-        "Turn IMAP on in Zoho Mail's settings, under Mail Accounts. Zoho's free plan reportedly has no IMAP at all; " +
+        "Turn IMAP on in Zoho Mail's settings, under Mail Accounts. Zoho's free plan may not include IMAP, but " +
         "its paid plans do.";
 
     public const string Gmail = "gmail";
@@ -75,15 +75,15 @@ public static partial class MailProviders
     public static readonly IReadOnlyList<MailProvider> All =
     [
         new(Gmail, "Gmail", Tls("imap.gmail.com", 993), Tls("smtp.gmail.com", 465),
-            "Gmail wants an app password, not your Google password: turn on 2-Step Verification, then make one at " +
+            "Gmail needs an app password, not your Google password. Turn on 2-Step Verification, then make one at " +
             "myaccount.google.com/apppasswords.",
             "Turn IMAP on in Gmail's settings, under Forwarding and POP/IMAP."),
         new("icloud", "iCloud Mail", Tls("imap.mail.me.com", 993), StartTls("smtp.mail.me.com", 587),
-            "iCloud wants an app-specific password, made at account.apple.com under Sign-In and Security."),
+            "iCloud needs an app-specific password. Make one at account.apple.com, under Sign-In and Security."),
         new("yahoo", "Yahoo Mail", Tls("imap.mail.yahoo.com", 993), Tls("smtp.mail.yahoo.com", 465),
-            "Yahoo wants an app password, made under Account Security in your Yahoo account."),
+            "Yahoo needs an app password. Make one under Account Security in your Yahoo account."),
         new("fastmail", "Fastmail", Tls("imap.fastmail.com", 993), Tls("smtp.fastmail.com", 465),
-            "Fastmail wants an app password, made in its Settings under Privacy & Security."),
+            "Fastmail needs an app password. Make one in Fastmail's Settings, under Privacy & Security."),
         new("zoho", "Zoho Mail", Tls("imap.zoho.com", 993), Tls("smtp.zoho.com", 465), ZohoSignIn, ZohoImap),
         // Addresses on somebody's own domain are served from other hosts, and other regions from other domains
         // (zoho.eu, zoho.in…), which are typed in as servers of their own.
@@ -92,8 +92,8 @@ public static partial class MailProviders
         // Proton has no IMAP of its own: Proton Mail Bridge, Proton's app, serves it on the host once an administrator
         // has installed it there and trusted it in Settings (MailBridge), which says where it is now.
         new(Proton, "Proton Mail", MailBridge.DefaultImap, MailBridge.DefaultSmtp,
-            "Use the password Proton Mail Bridge shows for this account, not your Proton password, and check the account " +
-            "is signed in to Bridge.",
+            "Use the password Proton Mail Bridge shows for this account, not your Proton password. Also check that the " +
+            "account is signed in to Bridge.",
             ServerName: "Proton Mail Bridge"),
         new(Custom, "Other", null, null, "Check the address, the password and the servers."),
     ];

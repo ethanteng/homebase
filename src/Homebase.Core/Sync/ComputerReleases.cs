@@ -64,7 +64,7 @@ public sealed class ComputerReleases(SyncService sync, SyncOwnership ownership, 
                 throw TooMany();
             if (_challenges.Count >= MostWaiting)
                 throw new LibraryException(
-                    "Too many computers are asking this Uncloud something right now. Wait a few minutes and try again.", "busy");
+                    "Too many computers are contacting this Uncloud right now. Wait a few minutes and try again.", "busy");
 
             var challenge = new ReleaseChallenge(Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32)), now + Lifetime);
             _challenges[challenge.Nonce] = new Waiting(device, address, challenge.ExpiresAt);
@@ -119,7 +119,7 @@ public sealed class ComputerReleases(SyncService sync, SyncOwnership ownership, 
             || ownership.FindDevice(signer.DeviceId) is not { } owned)
         {
             _throttle.RecordFailure(null, address);
-            throw new LibraryException("Uncloud doesn’t have this computer, or couldn’t tell that it’s this one asking.", "not_found");
+            throw new LibraryException("Uncloud doesn’t recognize this computer.", "not_found");
         }
         _throttle.RecordSuccess(null, address);
         return owned;
@@ -274,7 +274,7 @@ public sealed class ComputerReleases(SyncService sync, SyncOwnership ownership, 
     }
 
     private static LibraryException TooMany() => new(
-        "Too many computers have asked this Uncloud something from here. Wait a few minutes and try again.", "too_many_attempts");
+        "Too many requests have come from this network. Wait a few minutes and try again.", "too_many_attempts");
 
     private sealed record Waiting(string DeviceId, string? Address, DateTimeOffset ExpiresAt);
 

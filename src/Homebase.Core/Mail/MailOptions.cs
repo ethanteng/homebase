@@ -196,7 +196,7 @@ internal sealed class MailCertificateCheck(MailServer server, MailOptions option
             if (accepted) return true;
             Refusal = options.Bridge is { IsTrusted: true } bridge && bridge.IsBridge(server)
                 ? $"Proton Mail Bridge offered a different certificate from the one this Uncloud trusts (SHA-256 {fingerprint}). " +
-                  "Bridge makes a new one when it's reinstalled or reset; an administrator can trust it in Settings, under Proton Mail."
+                  "Bridge makes a new one when it's reinstalled or reset. An admin can trust it in Settings, under Proton Mail."
                 : $"The mail server on this computer offered a certificate this Uncloud hasn't been told to trust (SHA-256 {fingerprint}).";
             return false;
         }

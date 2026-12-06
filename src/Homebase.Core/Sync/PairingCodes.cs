@@ -106,7 +106,7 @@ public sealed class PairingCodes(
             {
                 _throttle.RecordFailure(null, address);
                 throw new LibraryException(
-                    "That pairing code isn’t valid. Codes last ten minutes and work once; ask Uncloud for a new one.", "invalid_code");
+                    "That pairing code isn’t valid. Codes work once and last ten minutes. Get a new one in Computers.", "invalid_code");
             }
 
             // The app retrying after a dropped connection finds its computer already paired

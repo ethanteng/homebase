@@ -140,14 +140,14 @@ internal sealed class MailCopy : IAsyncDisposable
     /// <summary>Asks the copy to look now rather than at its next turn.</summary>
     public void Poke() => _poked.TrySetResult();
 
-    internal const string OnItsWay = "Uncloud is downloading this message now. It shows here once it has.";
-    internal const string CantReachYet = "Uncloud can’t reach this account just now. This message is downloaded first once it can.";
-    internal const string GmailRefused = "Gmail won’t let Uncloud download any more from this account for now. Read it in Gmail " +
-                                         "meanwhile; it’s copied here once Gmail allows.";
-    internal const string TodaysUsedUp = "Uncloud has downloaded as much from this Gmail account today as it can without cutting " +
-                                         "off your phone and other mail apps. Read it in Gmail meanwhile; it’s copied here once " +
-                                         "the day’s allowance starts again.";
-    internal const string NoRoomForIt = "There isn’t room on your Uncloud drive for this message. Make some room, and it’s copied.";
+    internal const string OnItsWay = "Uncloud is downloading this message. It will show here once it’s done.";
+    internal const string CantReachYet = "Uncloud can’t reach this account right now. It will download this message first once it can.";
+    internal const string GmailRefused = "Gmail won’t let Uncloud download any more from this account right now. Read it in " +
+                                         "Gmail for now. It will be copied here once Gmail allows it.";
+    internal const string TodaysUsedUp = "Uncloud has reached today’s download limit for this Gmail account, so your phone and " +
+                                         "other mail apps keep working. Read it in Gmail for now. It will be copied here when " +
+                                         "the limit resets.";
+    internal const string NoRoomForIt = "There isn’t room on your Uncloud drive for this message. Make some room and it will be copied.";
 
     /// <summary>
     /// Asks for these messages, which somebody has opened, to be downloaded before anything else: past Uncloud's own
@@ -220,7 +220,7 @@ internal sealed class MailCopy : IAsyncDisposable
                     try { more = await PassAsync(look.Token); }
                     catch (OperationCanceledException) when (!stop.IsCancellationRequested)
                     {
-                        throw new TimeoutException($"{_account.Imap.Host} didn't answer in time.");
+                        throw new TimeoutException($"{_account.Imap.Host} didn't respond in time.");
                     }
                 }
                 // What the look had to say: why copying is paused, if it is. Anything that was wrong before has passed.
@@ -868,7 +868,7 @@ internal sealed class MailCopy : IAsyncDisposable
         await DisconnectAsync();
         var password = _accounts.Password(_account)
             ?? throw new LibraryException(
-                "Uncloud can no longer read the password it kept for this account. Disconnect it and connect it again.", "host_key");
+                "Uncloud can no longer read the password it saved for this account. Disconnect the account and connect it again.", "host_key");
         var imap = new ImapClient();
         try
         {
@@ -1160,7 +1160,7 @@ internal sealed class MailCopy : IAsyncDisposable
                 var (spent, paused) = index.Allowance(_account.Id, Today);
                 if (paused > Now)
                 {
-                    Pause(paused.Value, "Gmail said today's allowance for downloading is used up");
+                    Pause(paused.Value, "Gmail says today's download limit is used up");
                     return false;
                 }
                 allowance = _options.GmailAllowance - spent;
@@ -1242,11 +1242,11 @@ internal sealed class MailCopy : IAsyncDisposable
                     NoRoom(waiting[0].Size > 0 ? waiting[0].Size : _options.BatchBytes, free);
                 else if (waiting[0].Received < newSince && allowance > 0 && allowance > older)
                     // Only the past waits: new mail still comes, from what's kept back for it.
-                    Pause(Tomorrow, "Uncloud has downloaded as much of this Gmail account's older mail today as it keeps to, so " +
-                                    "your phone and other mail apps aren't cut off", olderOnly: true);
+                    Pause(Tomorrow, "Uncloud has reached its daily limit for downloading this Gmail account's older mail, so " +
+                                    "your phone and other mail apps keep working", olderOnly: true);
                 else
-                    Pause(Tomorrow, "Uncloud has downloaded as much from this Gmail account today as it keeps to, so your phone and " +
-                                    "other mail apps aren't cut off");
+                    Pause(Tomorrow, "Uncloud has reached its daily download limit for this Gmail account, so your phone and " +
+                                    "other mail apps keep working");
                 return false;
             }
 
@@ -1321,7 +1321,7 @@ internal sealed class MailCopy : IAsyncDisposable
         catch (Exception error) when (gmail && error is ImapCommandException or ImapProtocolException && OverAllowance(error))
         {
             index.Pause(_account.Id, Today, Now.AddDays(1));
-            Pause(Now.AddDays(1), "Gmail said today's allowance for downloading is used up");
+            Pause(Now.AddDays(1), "Gmail says today's download limit is used up");
             // What's been opened and was on its way now waits for Gmail, which whoever has it open is told.
             Retell(index, Opened());
             await DisconnectAsync();
@@ -1360,16 +1360,16 @@ internal sealed class MailCopy : IAsyncDisposable
     {
         Status.PausedUntil = until;
         Status.Problem = _note = olderOnly
-            ? $"{why}. Copying older mail carries on after {until:yyyy-MM-dd HH:mm} UTC; new mail is still copied as it comes."
-            : $"{why}. Copying messages carries on after {until:yyyy-MM-dd HH:mm} UTC; new mail's details are still read.";
+            ? $"{why}. Copying older mail resumes after {until:yyyy-MM-dd HH:mm} UTC. New mail is still copied as it arrives."
+            : $"{why}. Copying messages resumes after {until:yyyy-MM-dd HH:mm} UTC. You'll still see who new mail is from and its subject.";
     }
 
     /// <summary>Copying stops short of filling the drive, as uploads and imports do, and carries on when there's room.</summary>
     private void NoRoom(long needed, long? free) =>
         Status.Problem = _note =
-            $"There isn't room on your Uncloud drive for more of {_account.Address}'s mail: the next is {Storage.Describe(needed)}" +
+            $"There isn't room on your Uncloud drive for more of {_account.Address}'s mail. The next message is {Storage.Describe(needed)}" +
             (free is { } bytes ? $" and {Storage.Describe(bytes)} is free" : "") +
-            ". Make some room, and copying carries on by itself; new mail's details are still read.";
+            ". Make some room and copying resumes by itself. You'll still see who new mail is from and its subject.";
 
     private string Today => Now.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private DateTimeOffset Tomorrow => new(Now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
@@ -1380,7 +1380,7 @@ internal sealed class MailCopy : IAsyncDisposable
         List<string> alerts;
         lock (_alerts) alerts = [.. _alerts];
         if (error is AuthenticationException)
-            return $"{Provider.Named(_account.Imap)} no longer accepts the password Uncloud keeps for {_account.Address}, so copying has " +
+            return $"{Provider.Named(_account.Imap)} no longer accepts the password Uncloud saved for {_account.Address}, so copying has " +
                    $"stopped. {Provider.SignInHint} Then disconnect the account and connect it again.";
         return MailSignIn.Explain(error, Provider, _account.Imap, "reading", alerts).Message;
     }

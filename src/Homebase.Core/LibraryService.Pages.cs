@@ -59,7 +59,7 @@ public sealed partial class LibraryService
             var before = PageSource.Read(await ReadPage(fullPath, cancellationToken));
             if (!before.Editable)
                 throw new LibraryException(
-                    "Uncloud can only change the pages it brought in from Evernote or Notion, and pages saved here.", "forbidden");
+                    "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
             if (before.Tag != expected)
                 throw new LibraryException("This page changed since you opened it.", "stale");
 
@@ -67,7 +67,7 @@ public sealed partial class LibraryService
             var bin = BinFolder();
             Purge(bin);
             var keepBefore = !BinnedLately(bin, item.Relative);
-            NeedRoomFor(bytes.LongLength + (keepBefore ? new FileInfo(fullPath).Length : 0), "take something out of the page");
+            NeedRoomFor(bytes.LongLength + (keepBefore ? new FileInfo(fullPath).Length : 0), "remove something from the page");
 
             PathPolicy.RejectLink(temporary);
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
@@ -115,11 +115,11 @@ public sealed partial class LibraryService
             var before = PageSource.Read(await ReadPage(fullPath, cancellationToken));
             if (!before.Editable)
                 throw new LibraryException(
-                    "Uncloud can only change the pages it brought in from Evernote or Notion, and pages saved here.", "forbidden");
+                    "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
 
             var name = Path.GetFileName(fullPath);
             var bytes = new UTF8Encoding(false).GetBytes(PageDocument.Write(body, before.Html, name, DateTimeOffset.UtcNow));
-            NeedRoomFor(bytes.LongLength, "take something out of the page");
+            NeedRoomFor(bytes.LongLength, "remove something from the page");
             PathPolicy.RejectLink(temporary);
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, File.GetUnixFileMode(fullPath));
@@ -146,13 +146,13 @@ public sealed partial class LibraryService
         if (!PageSource.IsPage(fullPath))
             throw new LibraryException("Only web pages open here.", "unreadable");
         if (new FileInfo(fullPath).Length > PageSource.Largest)
-            throw new LibraryException("This page is too long to open here. Download it to open it.", "too_large");
+            throw new LibraryException("This page is too long to open here. Download it instead.", "too_large");
         await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.Asynchronous);
         var buffer = new MemoryStream();
         await stream.CopyToAsync(buffer, cancellationToken);
         if (buffer.Length > PageSource.Largest)
-            throw new LibraryException("This page is too long to open here. Download it to open it.", "too_large");
+            throw new LibraryException("This page is too long to open here. Download it instead.", "too_large");
         return buffer.ToArray();
     }
 }

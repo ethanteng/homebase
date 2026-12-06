@@ -35,7 +35,7 @@ public sealed partial class BackupService
             if (_rebuild.Running) return false;
             if (!IsConfigured) throw new LibraryException("Backups aren't set up on this Uncloud.", "backup_not_configured");
             if (!_gate.Wait(0))
-                throw new LibraryException("A backup is being made. Rebuild once it has finished.", "conflict");
+                throw new LibraryException("A backup is running. Rebuild once it finishes.", "conflict");
             _rebuild = new BackupRebuild { Running = true, Stage = "restoring", Started = _time.GetUtcNow() };
         }
         _ = RebuildInBackground(snapshot, restart, stopping);
@@ -53,7 +53,7 @@ public sealed partial class BackupService
                 Clear(Path.Combine(_configDirectory, HostRebuild.ReadyName));
                 if (_host.RootPath is { } root && Directory.Exists(Path.Combine(root, HostRebuild.StagingName))
                     && Directory.EnumerateFileSystemEntries(Path.Combine(root, HostRebuild.StagingName)).Any())
-                    message += " What came back so far is kept, so trying again carries on from there.";
+                    message += " What was restored so far is saved, so trying again picks up from there.";
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -157,8 +157,8 @@ public sealed partial class BackupService
             host = chosen.Paths.Select(path => path.TrimEnd('/')).FirstOrDefault(path =>
                     Path.GetFileName(path) == "host" && Path.GetFileName(Path.GetDirectoryName(path)) == "backup")
                 ?? throw new LibraryException(
-                    "This backup is from before Uncloud kept its accounts in its backups, so it can’t rebuild this Uncloud. "
-                    + "Get back what you need from Backups instead.", "not_found");
+                    "This backup is from before Uncloud included accounts in its backups, so it can’t rebuild this Uncloud. "
+                    + "Restore what you need from Backups instead.", "not_found");
             users = chosen.Paths.Select(path => path.TrimEnd('/')).FirstOrDefault(path => Path.GetFileName(path) == UserPaths.UsersDirectory);
             chat = chosen.Paths.Select(path => path.TrimEnd('/')).FirstOrDefault(path => Path.GetFileName(path) == Chat.ChatStore.DirectoryName);
 
@@ -184,8 +184,8 @@ public sealed partial class BackupService
                 var free = Storage.For(root)?.FreeBytes;
                 if (!Storage.Fits(Math.Max(0, bytes - back), free))
                     throw new LibraryException(
-                        $"There isn’t room for everything in the backup: it needs {Storage.Describe(bytes)}, and "
-                        + $"{Storage.Describe(Math.Max(0, Storage.Room(free) ?? 0))} is free on the drive this Uncloud keeps its files on.",
+                        $"There isn’t room to rebuild from this backup. It needs {Storage.Describe(bytes)}, but only "
+                        + $"{Storage.Describe(Math.Max(0, Storage.Room(free) ?? 0))} is free on this Uncloud’s drive.",
                         "insufficient_storage");
             }
 
@@ -211,7 +211,7 @@ public sealed partial class BackupService
         var key = Path.Combine(stagedHost, "host.key");
         if (!File.Exists(Path.Combine(stagedHost, "homebase.db")) || !File.Exists(key) || new FileInfo(key).Length != 32)
             throw new LibraryException(
-                "This backup doesn’t have everything a rebuild needs: the accounts or the key that opens them are missing from it.", "not_found");
+                "This backup is missing the accounts or the key that unlocks them, so it can’t rebuild this Uncloud.", "not_found");
 
         // Beside the database it replaces, so putting it in place is only a rename.
         var ready = Path.Combine(_configDirectory, HostRebuild.ReadyName);
@@ -232,7 +232,7 @@ public sealed partial class BackupService
         {
             command.CommandText = "SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled_at IS NULL";
             if (Convert.ToInt64(command.ExecuteScalar()) == 0)
-                throw new LibraryException("This backup has nobody in it who could look after this Uncloud, so it can’t rebuild it.", "not_found");
+                throw new LibraryException("This backup has no admin account, so it can’t rebuild this Uncloud.", "not_found");
             // Paired computers are paired with Syncthing on the lost host, which a backup doesn't hold:
             // each is paired again with this one. Codes made there for pairing go with them.
             command.CommandText = "DELETE FROM sync_folders; DELETE FROM sync_devices; DELETE FROM pairing_codes;";

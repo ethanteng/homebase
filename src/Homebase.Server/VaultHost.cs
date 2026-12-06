@@ -110,7 +110,7 @@ public sealed class VaultHost(
         {
             var on = IsOn;
             var process = _process;
-            var detail = !Carried ? "This build of Uncloud doesn’t carry the password vault."
+            var detail = !Carried ? "This version of Uncloud doesn’t include the password vault."
                 : !on ? null
                 : process?.Unavailable;
             return new VaultState(Carried, on, process?.IsReady == true, detail, remote.State.VaultUrl);
@@ -153,7 +153,7 @@ public sealed class VaultHost(
     public async Task TurnOnAsync(CancellationToken cancellationToken = default)
     {
         if (!Carried)
-            throw new LibraryException("This build of Uncloud doesn’t carry the password vault.", "unsupported");
+            throw new LibraryException("This version of Uncloud doesn’t include the password vault.", "unsupported");
         await _turning.WaitAsync(cancellationToken);
         try
         {
