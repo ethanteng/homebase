@@ -216,6 +216,26 @@ public sealed class BackupFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task Restoring_everything_again_finds_a_folder_it_put_beside_a_file_with_its_name()
+    {
+        using var app = Host();
+        var (admin, member, root, _) = await PeopleAsync(app);
+        Directory.CreateDirectory(Path.Combine(root, "Photos"));
+        File.WriteAllText(Path.Combine(root, "Photos", "beach.jpg"), "sand");
+        var backup = await BackUpAsync(admin);
+        Directory.Delete(Path.Combine(root, "Photos"), recursive: true);
+        File.WriteAllText(Path.Combine(root, "Photos"), "a file where the folder was");
+
+        Assert.Equal((0, 1, 0), await RestoreAllAsync(member, backup, ""));
+        Assert.Equal("sand", File.ReadAllText(Path.Combine(root, "Photos 2", "beach.jpg")));
+
+        // Again, and the folder beside the file is recognised rather than copied a second time.
+        Assert.Equal((0, 0, 1), await RestoreAllAsync(member, backup, ""));
+        Assert.False(Directory.Exists(Path.Combine(root, "Photos 3")));
+        Assert.Equal("a file where the folder was", File.ReadAllText(Path.Combine(root, "Photos")));
+    }
+
+    [Fact]
     public async Task Restoring_everything_in_a_folder_that_is_gone_makes_it_again()
     {
         using var app = Host();

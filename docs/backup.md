@@ -302,8 +302,8 @@ pinned binary comes from `scripts/fetch-restic.sh`.
   showing, but fills in rather than copies: what's gone comes back where it was, and a file that's
   changed since stays, with the backup's copy beside it as "name 2". A file that's here as the backup
   has it (the same size and modified time, as the check compares) is left alone and not fetched,
-  nor is one whose copy an earlier restore already put beside it, so running it twice brings nothing
-  the second time. A folder with nothing of it left here is fetched whole. Nothing hidden at the top
+  nor is a file or folder whose copy an earlier restore already put beside whatever has its name
+  now, so running it twice brings nothing the second time. A folder with nothing of it left here is fetched whole. Nothing hidden at the top
   of the folder comes back, as the page doesn't show it, which keeps the account's `.homebase` and
   `.mail` out; something hidden further in that's here already stays as it is, with nothing beside
   it. The answer is counts of files, not names: back where they were, beside a newer copy, and

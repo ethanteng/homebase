@@ -78,8 +78,8 @@ public sealed partial class LibraryService
     /// <summary>
     /// What of everything in <paramref name="folder"/> in a backup has to come back: what's gone
     /// from here, and what's changed here since, whose copy from the backup will come back beside
-    /// it. A file that's here as the backup has it stays, and isn't fetched, nor is one whose copy
-    /// from the backup an earlier restore already put beside it. Something hidden that's here
+    /// it. A file that's here as the backup has it stays, and isn't fetched, nor is a file or folder
+    /// whose copy from the backup an earlier restore already put beside it. Something hidden that's here
     /// already stays as it is too, however it differs: it's for the programs that keep it, and a
     /// second copy beside it would only be in their way. A folder with nothing of it staying here is
     /// fetched whole, one thing to ask for rather than every file in it.
@@ -117,6 +117,14 @@ public sealed partial class LibraryService
                     }
                     continue;
                 }
+                // Something else has its name here, and a copy of it an earlier restore put beside
+                // that is still as the backup has it: it's here already.
+                if (isHere && Taken(full) && !IsFolder(full) && HeldBeside(node.Path, full))
+                {
+                    kept += Shown(node.Path);
+                    stays = true;
+                    continue;
+                }
                 var start = paths.Count;
                 var inside = isHere && IsFolder(full);
                 var (k, n, s) = Visit(node.Path, inside);
@@ -131,6 +139,38 @@ public sealed partial class LibraryService
             }
             return (kept, needed, stays);
         }
+
+        // Whether everything in a folder of the backup's is in the folder at there as the backup
+        // has it, judged as above: something hidden that's there counts.
+        bool Holds(string backedUp, string there)
+        {
+            foreach (var child in children[backedUp])
+            {
+                var at = Path.Combine(there, NameOf(child.Path));
+                if (NameOf(child.Path).StartsWith('.') && Taken(at)) continue;
+                if (child.IsDirectory ? !IsFolder(at) || !Holds(child.Path, at) : !AlreadyHere(at, child.Size, child.Modified))
+                    return false;
+            }
+            return true;
+        }
+
+        // Whether a folder of the backup's came back beside whatever took its name, under one of the
+        // names a restore gives it, and is still all there.
+        bool HeldBeside(string backedUp, string full)
+        {
+            var parent = Path.GetDirectoryName(full)!;
+            var name = Path.GetFileName(full);
+            for (var attempt = 2; ; attempt++)
+            {
+                var candidate = Path.Combine(parent, Fit(name, $" {attempt}", ""));
+                if (!Taken(candidate)) return false;
+                if (IsFolder(candidate) && Holds(backedUp, candidate)) return true;
+            }
+        }
+
+        // How many files of a folder's in the backup My files would show: nothing hidden, nor in it.
+        int Shown(string backedUp) =>
+            children[backedUp].Where(child => !NameOf(child.Path).StartsWith('.')).Sum(child => child.IsDirectory ? Shown(child.Path) : 1);
 
         var here = true;
         var at = root;
