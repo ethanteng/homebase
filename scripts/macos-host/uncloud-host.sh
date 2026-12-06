@@ -478,8 +478,11 @@ undo() {
   if $had_service; then
     # The service that was running, running again from the copy it ran before.
     restore_payload
-    launchctl bootstrap system "$plist" 2>/dev/null || true
-    echo "Uncloud carries on as it was before." >&2
+    if bootstrap_service 2>/dev/null; then
+      echo "Uncloud carries on as it was before." >&2
+    else
+      echo "Uncloud is back as it was before, but macOS wouldn’t start it again. Restarting this Mac starts it." >&2
+    fi
   else
     rm -f "$plist" "$rotation"
     if [[ -n "$migrated_from" ]]; then
@@ -661,18 +664,37 @@ PLIST
   chmod 644 "$rotation"
 }
 
+service_loaded() { launchctl print "system/$label" >/dev/null 2>&1; }
+
+# Takes it out, and waits until launchd has let it go as well as its port: bootout returns before
+# either. The server stops answering first, then takes its time over Syncthing, the vault and mail,
+# and until it has gone, the same service started again fails — "Bootstrap failed: 5". launchd
+# kills a server still there after about 20 seconds, so 30 is enough.
 stop_service() {
   launchctl bootout "system/$label" 2>/dev/null || true
-  # bootout returns before the server has let go of its port.
-  for _ in $(seq 1 20); do
-    curl -fsS -m 1 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1 || return 0
+  for _ in $(seq 1 60); do
+    if ! service_loaded && ! curl -fsS -m 1 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
+      return 0
+    fi
     sleep 0.5
   done
 }
 
-start_service() {
+# A few tries, in case launchd is still letting go of the one before; only the last one's complaint
+# is said.
+bootstrap_service() {
+  local said="" try
   launchctl enable "system/$label"
-  if launchctl bootstrap system "$plist"; then
+  for try in 1 2 3; do
+    if ((try > 1)); then sleep 2; fi
+    if said="$(launchctl bootstrap system "$plist" 2>&1)"; then return 0; fi
+  done
+  if [[ -n "$said" ]]; then printf '%s\n' "$said" >&2; fi
+  return 1
+}
+
+start_service() {
+  if bootstrap_service; then
     for _ in $(seq 1 120); do
       if curl -fsS -m 2 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then return 0; fi
       sleep 1
