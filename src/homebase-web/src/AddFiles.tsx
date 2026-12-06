@@ -270,6 +270,9 @@ export default function AddFiles({
           : where.at === "export" && exported
             ? where.id
             : null;
+  // Read after an await, so a forget that returns once this place is no longer on screen can tell.
+  const sourceNow = useRef(sourceId);
+  sourceNow.current = sourceId;
 
   // Listing whatever folder is being looked at, whenever that changes — or when what the place holds
   // may have been laid out afresh, which `relist` asks for.
@@ -364,6 +367,9 @@ export default function AddFiles({
       const forgotten = await api<FolderSize>(`/imports/sources/${encodeURIComponent(source)}/gone/forget`, {
         method: "POST",
       });
+      // The record is already gone. If they opened another place while this was asked, that place
+      // asks for itself: putting this answer on screen would clear its note or send it back to the top.
+      if (sourceNow.current !== source) return;
       setGone({ bytes: 0, files: 0, source });
       // What's forgotten no longer decides where things land, so an export can be laid out afresh
       // and the folder on screen may not be in it any more. Back to the top, listed and measured
