@@ -103,7 +103,7 @@ describe("the storage limit", () => {
 
     fireEvent.change(amount, { target: { value: "1" } });
     fireEvent.change(screen.getByLabelText("Unit"), { target: { value: "TB" } });
-    expect(screen.getByText("That’s more than the drive can give, so there’s no real limit.")).toBeInTheDocument();
+    expect(screen.getByText("That’s more than the drive has free, so the drive is the limit.")).toBeInTheDocument();
 
     fireEvent.change(amount, { target: { value: "0.2" } });
     await click(screen.getByRole("button", { name: "Save" }));

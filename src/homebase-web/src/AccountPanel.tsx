@@ -52,7 +52,7 @@ export default function AccountPanel({ me, dropboxExpanded = false }: Props) {
         body: JSON.stringify({ appKey }),
       });
       const signedOut = result.disconnected
-        ? " You were signed out of Dropbox, because you’d connected through the old setup — connect again from Add files."
+        ? " You were signed out of Dropbox because you’d connected through the old setup. Connect again from Add files."
         : "";
       setKeyNotice(
         appKey.trim() === ""

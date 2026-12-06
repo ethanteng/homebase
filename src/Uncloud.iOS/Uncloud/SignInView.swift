@@ -55,7 +55,7 @@ struct SignInView: View {
                     }
                     .disabled(working || username.isEmpty || password.isEmpty)
                 } footer: {
-                    Text("Forgotten your password? Ask whoever looks after your Uncloud. They can give you a new one under People.")
+                    Text("Forgot your password? Ask whoever looks after your Uncloud to set a new one under People.")
                 }
                 Section {
                     Button("Use a Different Uncloud") { model.useAnotherHost() }

@@ -196,7 +196,7 @@ export default function UsersPanel({ me }: Props) {
 
   async function turnOnPasswords(user: ManagedUser) {
     const email = window.prompt(
-      `The email address ${user.displayName} will sign in to Bitwarden with. Nothing is ever sent to it.`,
+      `The email address ${user.displayName} will use to sign in to Bitwarden. Uncloud never sends anything to it.`,
     );
     if (!email?.trim()) return;
     await change(user.id, async () => {
@@ -204,7 +204,7 @@ export default function UsersPanel({ me }: Props) {
         method: "PUT",
         body: JSON.stringify({ on: true, email: email.trim() }),
       });
-      setNotice(`${user.displayName} can make their vault now, with ${email.trim().toLowerCase()}. Their Passwords page says how.`);
+      setNotice(`${user.displayName} can create their vault now, using ${email.trim().toLowerCase()}. Their Passwords page explains how.`);
     });
   }
 
@@ -218,7 +218,7 @@ export default function UsersPanel({ me }: Props) {
   async function turnOffPasswords(user: ManagedUser) {
     if (
       !window.confirm(
-        `Turn Passwords off for ${user.displayName}? They’ll be signed out of Bitwarden everywhere. Their vault is kept, to turn on again.`,
+        `Turn Passwords off for ${user.displayName}? They’ll be signed out of Bitwarden everywhere. Their vault is kept in case you turn it back on.`,
       )
     )
       return;
@@ -265,7 +265,7 @@ export default function UsersPanel({ me }: Props) {
     if (
       user.mail.accounts > 0 &&
       !window.confirm(
-        `Turn Mail off for ${user.displayName}? Their accounts stop copying and sending. What’s copied is kept, with the accounts, to turn on again.`,
+        `Turn Mail off for ${user.displayName}? Their accounts will stop copying and sending. Their accounts and mail are kept in case you turn it back on.`,
       )
     )
       return;
@@ -273,7 +273,7 @@ export default function UsersPanel({ me }: Props) {
       await api(`/users/${user.id}/mail`, { method: "PUT", body: JSON.stringify({ on: false }) });
       setNotice(
         user.mail.accounts > 0
-          ? `Mail is off for ${user.displayName}. Their accounts and what’s copied are kept.`
+          ? `Mail is off for ${user.displayName}. Their accounts and mail are kept.`
           : `Mail is off for ${user.displayName}.`,
       );
     });
@@ -287,7 +287,7 @@ export default function UsersPanel({ me }: Props) {
       setNotice(
         on
           ? `Chat is on again for ${user.displayName}.`
-          : `Chat is off for ${user.displayName}. What they’ve said and where is kept for when it’s on again.`,
+          : `Chat is off for ${user.displayName}. Their messages and channels are kept in case you turn it back on.`,
       );
     });
   }

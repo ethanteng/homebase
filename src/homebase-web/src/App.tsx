@@ -371,7 +371,7 @@ export default function App() {
         if (message) setBringProblem(problem(message));
       } catch (failure: unknown) {
         if (failure instanceof SignedOutError) return;
-        setBringProblem(problem(failure instanceof Error ? failure.message : "Uncloud didn’t answer."));
+        setBringProblem(problem(failure instanceof Error ? failure.message : "Uncloud didn’t respond."));
       }
     },
     [startImport],
@@ -603,7 +603,7 @@ export default function App() {
                 approving
                   ? {
                       title: "Sign in to add a computer",
-                      lead: "A computer is asking to sync with your files. Sign in, then say whether to add it.",
+                      lead: "A computer is asking to sync with your files. Sign in, then choose whether to add it.",
                     }
                   : undefined
               }

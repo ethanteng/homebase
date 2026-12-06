@@ -143,7 +143,7 @@ function Message({
         {message.onlyInUncloud && (
           <span
             className="mail-chip"
-            title="Uncloud removed it from the provider once it had a copy and a backup held it. It’s here alone, and what’s done to it is done here alone."
+            title="Uncloud removed it from your mail service after copying and backing it up. It’s only here now, so changes you make won’t reach your mail service."
           >
             Only in Uncloud
           </span>
@@ -151,10 +151,10 @@ function Message({
       </div>
       {!message.downloaded ? (
         <p className="mail-note">
-          {message.waiting ?? "This message isn’t copied yet."}
+          {message.waiting ?? "This message hasn’t been copied yet."}
           {message.deletedAt
             ? null
-            : " Reply and forward wait until it’s here, so it goes to whoever it asks replies to go to."}
+            : " You can reply or forward once it’s here, so your reply goes to the right address."}
         </p>
       ) : (
         <>
@@ -165,7 +165,7 @@ function Message({
                 {message.pictures === 1
                   ? "A picture from the internet isn’t shown."
                   : `${message.pictures} pictures from the internet aren’t shown.`}{" "}
-                Showing them tells the sender this message was opened, from this Uncloud’s address.
+                Showing them can tell the sender that you opened this message, and reveal this Uncloud’s internet address.
               </span>
               <button type="button" className="button secondary" onClick={() => setPictures(true)}>
                 Show pictures

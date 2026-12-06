@@ -134,11 +134,11 @@ struct ConversationListView: View {
                 }
             }
         }
-        .confirmationDialog("Throw this draft away?", isPresented: present($throwingAway), titleVisibility: .visible,
+        .confirmationDialog("Delete this draft?", isPresented: present($throwingAway), titleVisibility: .visible,
                             presenting: throwingAway) { draft in
             Button("Delete Draft", role: .destructive) { Task { await mail.deleteDraft(draft.id) } }
         } message: { _ in
-            Text("It won’t be kept, here or in the web app.")
+            Text("It’ll be deleted here and in Uncloud on the web.")
         }
         .confirmationDialog(acting?.subject ?? "Conversation", isPresented: present($acting), titleVisibility: .visible,
                             presenting: acting) { summary in

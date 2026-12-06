@@ -297,7 +297,7 @@ describe("Mail", () => {
     render(<Mail onSignedOut={() => {}} />);
     await screen.findByRole("heading", { name: "Bring your mail home" });
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "ada@proton.me" } });
-    await screen.findByText(/An admin sets it up in Settings/);
+    await screen.findByText(/An admin can set it up in Settings/);
     expect(screen.queryByRole("button", { name: "Set up Proton Mail Bridge" })).not.toBeInTheDocument();
   });
 
@@ -797,7 +797,7 @@ describe("Mail", () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
     });
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
-    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its copy is kept here.");
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its mail is still here.");
   });
 
   it("adds an address to send as, and shows it checked, checked again and removed", async () => {
@@ -838,7 +838,7 @@ describe("Mail", () => {
       body: { address: "desk@ada.example", name: "Ada's desk" },
     });
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Uncloud is checking it can send as desk@ada.example. It sends ada@gmail.com a message from it, then deletes it.",
+      "Checking that Uncloud can send as desk@ada.example. It’ll send a test message from it to ada@gmail.com, then delete it.",
     );
     const aliases = await screen.findByRole("list", { name: "Addresses ada@gmail.com also sends as" });
     expect(within(aliases).getByText("Ada's desk <desk@ada.example>")).toBeInTheDocument();
@@ -921,7 +921,7 @@ describe("Mail", () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
     });
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=false", body: undefined });
-    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected, and its copy deleted from here.");
+    expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected, and its mail was deleted from here.");
   });
 
   it("keeps a newer refresh when an older one answers afterwards", async () => {
@@ -1668,7 +1668,7 @@ describe("Choosing several conversations", () => {
     await act(async () => {
       fireEvent.click(row(list, "Tickets"), { metaKey: true });
     });
-    expect(within(reader).getByText(/These hold 1,100 messages, more than the 1,000/)).toBeInTheDocument();
+    expect(within(reader).getByText(/These have 1,100 messages, more than the 1,000/)).toBeInTheDocument();
     // The host still decides: what can be done is offered as ever.
     expect(within(reader).getByRole("toolbar", { name: "Selected conversations" })).toBeInTheDocument();
   });
@@ -1917,7 +1917,7 @@ describe("Writing", () => {
     await act(async () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
     });
-    expect(within(sheet).getByRole("alert")).toHaveTextContent("Say who it’s to.");
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("Add someone to send it to.");
     expect(sends()).toEqual([]);
 
     fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test; Cy <cy@example.test>" } });
@@ -2032,7 +2032,7 @@ describe("Writing", () => {
       });
       const saved = sent.find((request) => request.path === "/mail/drafts" && request.method === "POST");
       expect(saved?.body).toEqual(expect.objectContaining({ from: "desk@ada.example", inReplyTo: 11 }));
-      expect(screen.getByRole("status")).toHaveTextContent("Kept in Drafts.");
+      expect(screen.getByRole("status")).toHaveTextContent("Saved to Drafts.");
     });
 
     it("writes a new message from an alias, and keeps it as a draft from there", async () => {
@@ -2092,7 +2092,7 @@ describe("Writing", () => {
     const sheet = await answer("Forward");
     expect(within(sheet).getByLabelText("To")).toHaveValue("");
     expect(within(sheet).getByLabelText("Subject")).toHaveValue("Fwd: Lunch");
-    expect(within(sheet).getByText(/Its attachments go with it: menu\.pdf/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/Its attachments are included: menu\.pdf/)).toBeInTheDocument();
     fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "cy@example.test" } });
     await act(async () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
@@ -2116,7 +2116,7 @@ describe("Writing", () => {
     const upload = sent.find((request) => request.path.startsWith("/mail/uploads"));
     expect(upload?.path).toBe("/mail/uploads?name=notes.txt");
     expect(upload?.body).toBe(file);
-    await waitFor(() => expect(within(sheet).getByRole("button", { name: "Take off notes.txt" })).toBeInTheDocument());
+    await waitFor(() => expect(within(sheet).getByRole("button", { name: "Remove notes.txt" })).toBeInTheDocument());
     fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
     fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Notes" } });
     await act(async () => {
@@ -2158,7 +2158,7 @@ describe("Writing", () => {
       { method: "POST", path: "/mail/drafts", body: expect.objectContaining({ kind: "new", subject: "Plans" }) },
     ]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Kept in Drafts.");
+    expect(screen.getByRole("status")).toHaveTextContent("Saved to Drafts.");
 
     const reply = await (async () => {
       const reader = screen.getByRole("region", { name: "Conversation" });
@@ -2227,7 +2227,7 @@ describe("Writing", () => {
     // What the host says is happening to it, then why replying waits.
     expect(
       await within(reader).findByText(
-        /^Uncloud is downloading this message now\. It shows here once it has\. Reply and forward wait until it’s here,/,
+        /^Uncloud is downloading this message now\. It shows here once it has\. You can reply or forward once it’s here,/,
       ),
     ).toBeInTheDocument();
     expect(within(reader).queryByRole("button", { name: "Reply" })).not.toBeInTheDocument();
@@ -2267,7 +2267,7 @@ describe("Writing", () => {
         "This message went into Trash before it was copied, so there’s no more of it to show.",
       ),
     ).toBeInTheDocument();
-    expect(within(reader).queryByText(/Reply and forward wait/)).not.toBeInTheDocument();
+    expect(within(reader).queryByText(/You can reply or forward once/)).not.toBeInTheDocument();
   });
 
   it("signs out when sending is refused because the session has ended", async () => {
@@ -2348,7 +2348,7 @@ describe("Writing", () => {
     await act(async () => {
       answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
     });
-    expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/re-synced your mail/)).toBeInTheDocument();
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true);
     await act(async () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
@@ -2369,7 +2369,7 @@ describe("Writing", () => {
     await act(async () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
     });
-    expect(within(sheet).getByRole("alert")).toHaveTextContent("can’t find the message being passed on");
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("can’t find the message you’re forwarding");
     expect(sends()).toEqual([]);
   });
 
@@ -2379,7 +2379,7 @@ describe("Writing", () => {
     await act(async () => {
       answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
     });
-    expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/re-synced your mail/)).toBeInTheDocument();
 
     // Kept a moment after a change, without its number: the host finds the message by its Message-ID.
     fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
@@ -2387,7 +2387,7 @@ describe("Writing", () => {
     const saved = sent.find((request) => request.path === "/mail/drafts")!.body as Record<string, unknown>;
     expect(saved.inReplyTo).toBeUndefined();
     expect(saved.answers).toBe("<11@example.test>");
-    await waitFor(() => expect(within(sheet).queryByText(/read your mail again from the start/)).not.toBeInTheDocument());
+    await waitFor(() => expect(within(sheet).queryByText(/re-synced your mail/)).not.toBeInTheDocument());
 
     const asked = vi.spyOn(window, "confirm");
     await act(async () => {
@@ -2439,7 +2439,7 @@ describe("Writing", () => {
     // Answered: the next change comes on the next request.
     answerChanges = null;
     fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
-    await waitFor(() => expect(within(sheet).queryByText(/read your mail again from the start/)).not.toBeInTheDocument(), {
+    await waitFor(() => expect(within(sheet).queryByText(/re-synced your mail/)).not.toBeInTheDocument(), {
       timeout: 3000,
     });
 
@@ -2448,7 +2448,7 @@ describe("Writing", () => {
     await act(async () => {
       answerChanges!({ cursor: 1, conversations: [], many: false, reset: true });
     });
-    expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/re-synced your mail/)).toBeInTheDocument();
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true);
     await act(async () => {
       fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
@@ -2465,7 +2465,7 @@ describe("Writing", () => {
     });
     fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Friday" } });
     await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
-    await waitFor(() => expect(within(sheet).queryByText(/read your mail again from the start/)).not.toBeInTheDocument());
+    await waitFor(() => expect(within(sheet).queryByText(/re-synced your mail/)).not.toBeInTheDocument());
 
     const base = globalThis.fetch;
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
@@ -2478,7 +2478,7 @@ describe("Writing", () => {
       return base(input, init);
     });
     fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Re: Lunch on Monday" } });
-    await waitFor(() => expect(within(sheet).getByText(/read your mail again from the start/)).toBeInTheDocument(), { timeout: 3000 });
+    await waitFor(() => expect(within(sheet).getByText(/re-synced your mail/)).toBeInTheDocument(), { timeout: 3000 });
 
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await act(async () => {
@@ -2512,7 +2512,7 @@ describe("Writing", () => {
     fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
     // Kept a moment after the last change.
     await waitFor(() => expect(sent.some((request) => request.path === "/mail/drafts")).toBe(true), { timeout: 3000 });
-    expect(within(sheet).getByText("Kept in Drafts")).toBeInTheDocument();
+    expect(within(sheet).getByText("Saved to Drafts")).toBeInTheDocument();
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await act(async () => {
       within(sheet).getByRole("button", { name: "Discard" }).click();
@@ -2561,7 +2561,7 @@ describe("Writing", () => {
   });
 });
 
-describe("Drafts kept here", () => {
+describe("Drafts saved here", () => {
   beforeEach(() => {
     kept = [
       {
@@ -2583,11 +2583,11 @@ describe("Drafts kept here", () => {
     await show();
     const nav = screen.getByRole("navigation", { name: "Mailboxes" });
     const box = await within(nav).findByRole("button", { name: /Drafts/ });
-    await waitFor(() => expect(within(box).getByLabelText("1 kept here")).toBeInTheDocument());
+    await waitFor(() => expect(within(box).getByLabelText("1 saved here")).toBeInTheDocument());
     await act(async () => {
       box.click();
     });
-    const shown = await screen.findByRole("list", { name: "Drafts kept here" });
+    const shown = await screen.findByRole("list", { name: "Drafts saved here" });
     expect(within(shown).getByText("To Bo <bo@example.test>")).toBeInTheDocument();
     expect(within(shown).getByText("Re: Lunch")).toBeInTheDocument();
     expect(screen.queryByText("Nothing here.")).not.toBeInTheDocument();
@@ -2599,14 +2599,14 @@ describe("Drafts kept here", () => {
       within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
     });
     await act(async () => {
-      within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+      within(await screen.findByRole("list", { name: "Drafts saved here" })).getByRole("button").click();
     });
     const sheet = await screen.findByRole("dialog", { name: "Reply" });
     expect(within(sheet).getByLabelText("To")).toHaveValue("Bo <bo@example.test>");
     expect(within(sheet).getByLabelText("Subject")).toHaveValue("Re: Lunch");
     expect(within(sheet).getByRole("textbox", { name: "Message" })).toHaveTextContent("Friday works.");
-    expect(within(sheet).getByRole("button", { name: "Take off map.png" })).toBeInTheDocument();
-    expect(within(sheet).getByText("Kept in Drafts")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Remove map.png" })).toBeInTheDocument();
+    expect(within(sheet).getByText("Saved to Drafts")).toBeInTheDocument();
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await act(async () => {
       within(sheet).getByRole("button", { name: "Discard" }).click();
@@ -2649,7 +2649,7 @@ describe("Drafts kept here", () => {
         within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
       });
       await act(async () => {
-        within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+        within(await screen.findByRole("list", { name: "Drafts saved here" })).getByRole("button").click();
       });
       return screen.findByRole("dialog", { name: "Reply" });
     };
@@ -2682,10 +2682,10 @@ describe("Drafts kept here", () => {
       within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
     });
     await act(async () => {
-      within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+      within(await screen.findByRole("list", { name: "Drafts saved here" })).getByRole("button").click();
     });
     const sheet = await screen.findByRole("dialog", { name: "Forward" });
-    expect(within(sheet).getByText("Its attachments go with it: menu.pdf, an attachment.")).toBeInTheDocument();
+    expect(within(sheet).getByText("Its attachments are included: menu.pdf, an attachment.")).toBeInTheDocument();
   });
 
   it("open from their text when they were kept without HTML", async () => {
@@ -2700,7 +2700,7 @@ describe("Drafts kept here", () => {
       within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
     });
     await act(async () => {
-      within(await screen.findByRole("list", { name: "Drafts kept here" })).getByRole("button").click();
+      within(await screen.findByRole("list", { name: "Drafts saved here" })).getByRole("button").click();
     });
     const sheet = await screen.findByRole("dialog", { name: "Reply" });
     const message = within(sheet).getByRole("textbox", { name: "Message" });
@@ -2995,7 +2995,7 @@ describe("Removing mail from the provider", () => {
     });
     expect(patched).toEqual([{ unit: "weeks", amount: 3 }]);
     expect(screen.getByRole("status")).toHaveTextContent(
-      "ada@gmail.com: Mail leaves Gmail 3 weeks after it arrives, once it’s copied and backed up.",
+      "ada@gmail.com: Mail is removed from Gmail 3 weeks after it arrives, once it’s copied and backed up.",
     );
   });
 
@@ -3014,13 +3014,13 @@ describe("Removing mail from the provider", () => {
     });
     expect(asked).not.toHaveBeenCalled();
     expect(patched).toEqual([{ unit: "never", amount: 0 }]);
-    expect(screen.getByRole("status")).toHaveTextContent("What it removed stays here.");
+    expect(screen.getByRole("status")).toHaveTextContent("Mail it already removed stays here.");
   });
 
   it("isn't offered while backups are off", async () => {
     backupsOn = false;
     await openAccounts();
-    expect(await screen.findByText(/backups have to be on first/)).toBeInTheDocument();
+    expect(await screen.findByText(/backups need to be on first/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change when ada@gmail.com’s mail leaves Gmail" })).not.toBeInTheDocument();
   });
 
@@ -3029,7 +3029,7 @@ describe("Removing mail from the provider", () => {
     accounts = [account("a1", "ada@gmail.com", { removal: { unit: "days", amount: 30, since: "2026-12-01T00:00:00Z" } })];
     await openAccounts();
     expect(
-      await screen.findByText("Uncloud’s backups are off, so nothing more leaves Gmail until they’re back on.", { exact: false }),
+      await screen.findByText("Uncloud’s backups are off, so no more mail will be removed from Gmail until they’re back on.", { exact: false }),
     ).toBeInTheDocument();
     await act(async () => {
       screen.getByRole("button", { name: "Change when ada@gmail.com’s mail leaves Gmail" }).click();
@@ -3053,7 +3053,7 @@ describe("Removing mail from the provider", () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
     });
     expect(asked.mock.calls[1][0]).toContain(
-      "Uncloud has removed 41 messages from Gmail, or is partway through removing them, so they may be only here. OK deletes them for good;",
+      "Uncloud has removed (or is removing) 41 messages from Gmail, so they may only be here. OK deletes them for good,",
     );
   });
 

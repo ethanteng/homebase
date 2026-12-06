@@ -51,7 +51,7 @@ function pairs(fingerprint: string) {
 function notFound(look: BridgeLook) {
   const nothing = (found: BridgeFound) => found.problem?.startsWith("Nothing is answering") ?? false;
   if (nothing(look.imap) && nothing(look.smtp))
-    return `Nothing answered on ports ${look.imap.port} and ${look.smtp.port}.`;
+    return `Nothing responded on ports ${look.imap.port} and ${look.smtp.port}.`;
   return [look.imap.problem, look.smtp.problem].filter(Boolean).join(" ");
 }
 
@@ -169,7 +169,7 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
       )
     )
       return;
-    void change({ method: "DELETE" }, "stop", () => "Uncloud no longer uses Bridge. Proton accounts have stopped.");
+    void change({ method: "DELETE" }, "stop", () => "Uncloud no longer uses Bridge. Proton accounts have stopped syncing.");
   }
 
   function toggle() {
@@ -225,11 +225,11 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
   const found = (shown: BridgeLook) =>
     shown.answered ? (
       shown.trusted ? (
-        <StatusLine tone="ok">Bridge is answering there as Uncloud trusts it. Nothing has changed.</StatusLine>
+        <StatusLine tone="ok">Bridge is running there with the certificate Uncloud already trusts. Nothing changed.</StatusLine>
       ) : (
         <>
           <StatusLine tone="ok">
-            Bridge is answering: incoming mail on port {shown.imap.port}, outgoing on {shown.smtp.port}.
+            Bridge is running: incoming mail on port {shown.imap.port}, outgoing on {shown.smtp.port}.
           </StatusLine>
           <p className="field-help">Its certificate (SHA-256), which Uncloud will trust from now on:</p>
           {shown.certificates.map((print) => (
@@ -274,7 +274,7 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
           {bridge.trusted && !open && live && (
             live.trusted ? (
               <StatusLine tone="ok">
-                Bridge is answering. People choose Proton Mail when they connect an account in Mail.
+                Bridge is running. People choose Proton Mail when they connect an account in Mail.
               </StatusLine>
             ) : !live.answered ? (
               <StatusLine
@@ -285,7 +285,7 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
                   </button>
                 }
               >
-                Bridge isn’t answering, so Proton mail isn’t arriving or sending. Open Bridge on the Mac Uncloud
+                Bridge isn’t responding, so Proton mail can’t arrive or be sent. Open Bridge on the Mac Uncloud
                 runs on, and log in to that Mac if it restarted.
               </StatusLine>
             ) : (
@@ -300,8 +300,8 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
                   }
                 >
                   {certificateChanged
-                    ? "Bridge is answering with a different certificate, so Uncloud has stopped using it. That happens when Bridge is reinstalled. If it was, trust the new one."
-                    : "Bridge is answering, but its settings have changed since it was trusted, so Uncloud can’t reach it as it was told to."}
+                    ? "Bridge has a different certificate now, so Uncloud stopped using it. This happens when Bridge is reinstalled. If that’s what happened, trust the new one."
+                    : "Bridge is running, but its settings have changed since it was set up, so Uncloud can’t connect to it."}
                 </StatusLine>
                 {certificateChanged &&
                   live.certificates.map((print) => (

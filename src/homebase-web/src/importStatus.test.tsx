@@ -76,7 +76,7 @@ describe("an import stopped at the most one brings", () => {
     show({ ...job, result: { ...job.result!, importedCount: 19950 } });
 
     expect(screen.getByText(/Added 19,950 files from Dropbox/)).toBeTruthy();
-    expect(screen.getByText(/There’s more there than one go brings/)).toBeTruthy();
+    expect(screen.getByText(/There’s more than can be added in one go/)).toBeTruthy();
     expect(screen.queryByText(/as many as one go brings/)).toBeNull();
   });
 

@@ -304,13 +304,13 @@ final class Compose: Identifiable {
         busy = true
         defer { busy = false }
         guard await save() else {
-            failure = "Couldn’t keep this as a draft. Try again, or Delete Draft to throw it away."
+            failure = "Couldn’t save this draft. Try again, or tap Delete Draft to throw it away."
             return false
         }
         finished = true
         asking?.cancel()
         if draftID != nil {
-            mail.notice = "Kept in Drafts."
+            mail.notice = "Saved to Drafts."
             await mail.loadDrafts()
         }
         return true
@@ -339,7 +339,7 @@ final class Compose: Identifiable {
             failure = MailModel.words(error)
             return false
         }
-        mail.notice = "Draft thrown away."
+        mail.notice = "Draft deleted."
         await mail.loadDrafts()
         return true
     }
@@ -370,13 +370,13 @@ final class Compose: Identifiable {
             }
         }
         if kind == .forward && lost {
-            failure = "Uncloud read your mail again from the start while this was open, and can’t find the message being passed on by it now. Copy what you’ve written, close this, and forward the message again."
+            failure = "Uncloud re-synced your mail while you were writing and can’t find the message you’re forwarding. Copy what you’ve written, close this, and forward the message again."
             return .stayed
         }
         if (kind == .reply || kind == .replyAll) && lost && !answered.contains(.lostReply) { return .asking(.lostReply) }
         let write = snapshot()
         if write.to.isEmpty && write.cc.isEmpty && write.bcc.isEmpty {
-            failure = "Say who it’s to."
+            failure = "Add someone to send it to."
             return .stayed
         }
         if write.subject.isEmpty && !answered.contains(.noSubject) { return .asking(.noSubject) }

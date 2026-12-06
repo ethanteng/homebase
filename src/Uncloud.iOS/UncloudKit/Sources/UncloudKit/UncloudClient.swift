@@ -35,7 +35,7 @@ public struct UncloudClient: Sendable {
         // The host refuses a name it doesn't answer to before anything else, with no body at all.
         if response.statusCode == 403 && body.isEmpty {
             throw UncloudError.refused(status: 403, message:
-                "Uncloud doesn’t answer to \(address.displayHost). Use the address it shows under Access from anywhere.")
+                "Uncloud isn’t set up for \(address.displayHost). Use the address shown under Access from anywhere.")
         }
         struct Health: Decodable { let status: String }
         guard response.statusCode == 200,
@@ -61,7 +61,7 @@ public struct UncloudClient: Sendable {
               !cookie.value.isEmpty
         else {
             throw UncloudError.refused(status: response.statusCode, message:
-                "Uncloud signed you in but didn’t hand this app a session. Update Uncloud on its computer and try again.")
+                "You signed in, but this version of Uncloud can’t keep the app signed in. Update Uncloud on its computer and try again.")
         }
         return (signedIn.user, cookie.value)
     }
@@ -165,7 +165,7 @@ public struct UncloudClient: Sendable {
             return try JSONDecoder.uncloud().decode(Value.self, from: data)
         } catch {
             throw UncloudError.refused(status: response.statusCode, message:
-                "Uncloud answered with something this app doesn’t understand. Check for an update to the app.")
+                "Uncloud sent something this app doesn’t understand. Check the App Store for an update.")
         }
     }
 }

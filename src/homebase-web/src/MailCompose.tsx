@@ -341,7 +341,7 @@ export default function MailCompose({
       return;
     }
     if (attached.some((each) => each.problem)) {
-      setError("Take off the attachments that didn’t upload, or add them again.");
+      setError("Remove the attachments that didn’t upload, or add them again.");
       return;
     }
     if (!draftId.current && !anythingWritten()) {
@@ -353,17 +353,17 @@ export default function MailCompose({
     const ok = await save();
     setBusy(false);
     if (!ok) {
-      setError("Couldn’t keep this as a draft. Try closing again, or Discard to throw it away.");
+      setError("Couldn’t save this draft. Try closing again, or click Discard to throw it away.");
       return;
     }
     finished.current = true;
-    onClose("Kept in Drafts.");
+    onClose("Saved to Drafts.");
   }
 
   async function discard() {
     if (busy) return;
     // A draft already kept is thrown away too, so that asks even when this opening hasn't changed it.
-    if ((draftId.current || anythingWritten()) && !window.confirm("Throw this message away? It won’t be kept as a draft.")) return;
+    if ((draftId.current || anythingWritten()) && !window.confirm("Discard this message? It won’t be saved as a draft.")) return;
     finished.current = true;
     window.clearTimeout(timer.current);
     for (const each of attached) each.stop?.abort();
@@ -380,12 +380,12 @@ export default function MailCompose({
       if (!(failure instanceof ProblemError && failure.status === 404)) {
         finished.current = false;
         setBusy(false);
-        setError(failure instanceof Error ? failure.message : "Couldn’t throw that draft away.");
+        setError(failure instanceof Error ? failure.message : "Couldn’t delete that draft.");
         return;
       }
     }
     setBusy(false);
-    onClose(draftId.current ? "Draft thrown away." : undefined);
+    onClose(draftId.current ? "Draft deleted." : undefined);
   }
 
   function attach(files: FileList | null) {
@@ -434,7 +434,7 @@ export default function MailCompose({
     // The message it answers or passes on can't be named any more (see ComposeStart).
     if (kind === "forward" && lost) {
       setError(
-        "Uncloud read your mail again from the start while this was open, and can’t find the message being passed on by it now. Copy what you’ve written, close this, and forward the message again.",
+        "Uncloud re-synced your mail while you were writing and can’t find the message you’re forwarding. Copy what you’ve written, close this, and forward the message again.",
       );
       return;
     }
@@ -442,12 +442,12 @@ export default function MailCompose({
       (kind === "reply" || kind === "replyAll") &&
       lost &&
       !window.confirm(
-        "Uncloud read your mail again from the start while this was open, so this can’t be joined to the conversation it answers. Send it anyway, as a message of its own?",
+        "Uncloud re-synced your mail while you were writing, so this reply can’t be added to its conversation. Send it as a new message?",
       )
     )
       return;
     if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
-      setError("Say who it’s to.");
+      setError("Add someone to send it to.");
       return;
     }
     if (attached.some((each) => !each.upload && !each.problem)) {
@@ -455,7 +455,7 @@ export default function MailCompose({
       return;
     }
     if (attached.some((each) => each.problem)) {
-      setError("Take off the attachments that didn’t upload, or add them again.");
+      setError("Remove the attachments that didn’t upload, or add them again.");
       return;
     }
     if (!draft.subject && !window.confirm("Send it without a subject?")) return;
@@ -588,8 +588,8 @@ export default function MailCompose({
         {field("mail-compose-subject", "Subject", subject, setSubject)}
         {lost && (
           <p className="field-help" role="status">
-            Uncloud read your mail again from the start, so it can’t tell which message this answers. What you’ve
-            written is still here.
+            Uncloud re-synced your mail, so it can’t tell which message this replies to. What you’ve written is
+            still here.
           </p>
         )}
         <MailEditor
@@ -602,7 +602,7 @@ export default function MailCompose({
         />
         {passing.length > 0 && (
           <p className="field-help">
-            Its attachments go with it: {passing.map((name) => name ?? "an attachment").join(", ")}.
+            Its attachments are included: {passing.map((name) => name ?? "an attachment").join(", ")}.
           </p>
         )}
         {attached.length > 0 && (
@@ -615,7 +615,7 @@ export default function MailCompose({
                 <button
                   type="button"
                   className="icon-button"
-                  aria-label={`Take off ${each.name}`}
+                  aria-label={`Remove ${each.name}`}
                   onClick={() => {
                     each.stop?.abort();
                     setAttached((current) => current.filter((other) => other.key !== each.key));
@@ -647,11 +647,11 @@ export default function MailCompose({
           </button>
           <span className="mail-compose-kept muted" aria-live="polite">
             {keptState === "saving"
-              ? "Keeping…"
+              ? "Saving…"
               : keptState === "saved"
-                ? "Kept in Drafts"
+                ? "Saved to Drafts"
                 : keptState === "failed"
-                  ? "Not kept yet"
+                  ? "Not saved yet"
                   : ""}
           </span>
           <input

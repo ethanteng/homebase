@@ -88,7 +88,7 @@ struct ComposeView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { question in
                 if question == .lostReply {
-                    Text("Uncloud read your mail again from the start while this was open, so this can’t be joined to the conversation it answers. It goes as a message of its own.")
+                    Text("Uncloud re-synced your mail while you were writing, so this reply can’t be added to its conversation. It will be sent as a new message.")
                 }
             }
             .alert("Can’t Do That", isPresented: $compose.showingFailure, presenting: compose.failure) { _ in
@@ -234,7 +234,7 @@ struct ComposeView: View {
         let names = compose.passing + compose.attachments.map(\.name)
         if !names.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(compose.passing.isEmpty ? "Attached" : "Goes with it")
+                Text("Attachments")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 ForEach(Array(names.enumerated()), id: \.offset) { _, name in
@@ -253,8 +253,8 @@ struct ComposeView: View {
         let words: String? = switch compose.kept {
         case .nothing: nil
         case .saving: "Saving…"
-        case .saved: "Kept in Drafts"
-        case .failed: "Couldn’t keep this as a draft just now"
+        case .saved: "Saved to Drafts"
+        case .failed: "Couldn’t save the draft"
         }
         if let words {
             Text(words)

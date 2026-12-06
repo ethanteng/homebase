@@ -98,7 +98,7 @@ public sealed class HostFoldersBridge : IAsyncDisposable
             // link to one is refused as surely as its own name.
             var real = LocalHostFolders.Resolve(root, Rewrites, out var settled);
             if (!settled || refused.Any(folder => Nested(real, LocalHostFolders.Resolve(folder, Rewrites, out _))))
-                throw new LibraryException("That folder is Uncloud’s own, and isn’t read from here.", "forbidden");
+                throw new LibraryException("That’s Uncloud’s own folder, so it can’t be added from here.", "forbidden");
             return folders.Open(new ImportPlace("", string.IsNullOrWhiteSpace(name) ? Path.GetFileName(root) : name,
                 root, DateTimeOffset.UtcNow, "", Shared: false));
         }

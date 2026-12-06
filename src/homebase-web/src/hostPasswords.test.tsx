@@ -149,7 +149,7 @@ describe("the password vault in Settings", () => {
       render(<HostPasswords onOpenPeople={people} />);
     });
     expect(screen.getByText("Bo · Last used 2026-12-01 10:00:00")).toBeInTheDocument();
-    expect(screen.getByText("Cy · Invited · hasn’t made the account yet")).toBeInTheDocument();
+    expect(screen.getByText("Cy · Invited · hasn’t created an account yet")).toBeInTheDocument();
     // Theirs are looked after under People, and nothing here invites anybody.
     expect(screen.queryByRole("button", { name: "Take back" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Email address to invite")).not.toBeInTheDocument();
@@ -165,17 +165,17 @@ describe("the password vault in Settings", () => {
       accounts: [account({ id: "new", email: "cy@example.com", registered: false })],
     };
     await show();
-    expect(screen.getByText("Nobody here · Invited · hasn’t made the account yet")).toBeInTheDocument();
+    expect(screen.getByText("Nobody here · Invited · hasn’t created an account yet")).toBeInTheDocument();
 
     // Taken back, it's turned off rather than removed, and can be invited again.
     await click(screen.getByRole("button", { name: "Take back" }));
     expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/host/vault/invitations/new", body: undefined });
-    expect(screen.getByText("Nobody here · Taken back")).toBeInTheDocument();
-    expect(screen.getByText("Taken back. cy@example.com can’t use the vault now.")).toBeInTheDocument();
+    expect(screen.getByText("Nobody here · Invitation withdrawn")).toBeInTheDocument();
+    expect(screen.getByText("Invitation withdrawn. cy@example.com can’t use the vault now.")).toBeInTheDocument();
 
     await click(screen.getByRole("button", { name: "Invite again" }));
     expect(sent.at(-1)).toEqual({ method: "POST", path: "/host/vault/accounts/new/enable", body: undefined });
-    expect(screen.getByText("Nobody here · Invited · hasn’t made the account yet")).toBeInTheDocument();
+    expect(screen.getByText("Nobody here · Invited · hasn’t created an account yet")).toBeInTheDocument();
   });
 
   it("offers to turn on an account made just as its invitation was taken back", async () => {

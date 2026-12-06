@@ -49,7 +49,7 @@ struct MailView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
                 if mail.unreachable {
-                    Label("Can’t reach Uncloud just now. What this iPhone kept can still be read.", systemImage: "icloud.slash")
+                    Label("Can’t reach Uncloud right now. You can still read mail saved on this iPhone.", systemImage: "icloud.slash")
                         .font(.subheadline)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -110,7 +110,7 @@ struct MailboxesView: View {
                             Text(owner.address ?? "Disconnected account")
                         } footer: {
                             if !owner.connected {
-                                Text("This account is disconnected. Its copy can be read here, but not changed.")
+                                Text("This account is disconnected. You can still read its mail here, but not change it.")
                             }
                         }
                     }
@@ -172,7 +172,7 @@ struct MailboxesView: View {
                 ContentUnavailableView {
                     Label("Bring Your Mail Home", systemImage: "envelope")
                 } description: {
-                    Text("Connect a mail account in Uncloud in your browser, and its mail shows up here.")
+                    Text("Connect a mail account from Uncloud in your browser, and its mail will show up here.")
                 } actions: {
                     Link("Open Uncloud in Safari", destination: account.address.url)
                 }
@@ -205,7 +205,7 @@ struct MailboxRow: View {
                     Text(kept.formatted())
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
-                        .accessibilityLabel("\(kept) kept here")
+                        .accessibilityLabel("\(kept) saved here")
                 } else if let unread = mailbox.unread, unread > 0 {
                     Text(unread.formatted())
                         .foregroundStyle(.secondary)
@@ -276,7 +276,7 @@ struct MailAccountsSheet: View {
                         Label("Open Uncloud in Safari", systemImage: "safari")
                     }
                 } footer: {
-                    Text("Connecting accounts, disconnecting them and sending as another address are in Uncloud in your browser for now.")
+                    Text("For now, use Uncloud in your browser to connect or disconnect accounts, or to send from another address.")
                 }
             }
             .navigationTitle("Mail Accounts")

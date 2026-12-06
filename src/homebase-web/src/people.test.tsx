@@ -145,7 +145,7 @@ describe("Passwords under People", () => {
     expect(sheet.getByText("bo@example.com")).toBeInTheDocument();
     expect(sheet.getByText("Invited")).toBeInTheDocument();
     expect(sheet.getByRole("switch", { name: "Passwords for Bo" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("Bo can make their vault now, with bo@example.com.");
+    expect(screen.getByRole("status")).toHaveTextContent("Bo can create their vault now, using bo@example.com.");
   });
 
   it("turns it off keeping their vault, which is deleted only when asked twice", async () => {
@@ -232,7 +232,7 @@ describe("Mail under People", () => {
     await click(sheet.getByRole("switch", { name: "Mail for Bo" }));
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: false } }]);
     expect(sheet.getByText("Off · 2 accounts kept")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Their accounts and what’s copied are kept.");
+    expect(screen.getByRole("status")).toHaveTextContent("Their accounts and mail are kept.");
   });
 
   it("turns it off without asking for somebody with no accounts", async () => {

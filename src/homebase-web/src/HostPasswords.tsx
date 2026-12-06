@@ -127,7 +127,7 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
         )}
         {!vault.on && (
           <p className="field-help">
-            Turning it on starts the vault on this computer. Turning it off again keeps everything in it.
+            Turning it on starts the vault on this computer. Turning it off keeps everything in it.
           </p>
         )}
         {starting && (
@@ -142,8 +142,8 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
         )}
         {vault.on && vault.outside === "unsupported" && (
           <StatusLine tone="warn">
-            Only Uncloud’s own way of reaching it from anywhere carries the vault, and this Uncloud was set
-            up to use another. The vault can only be reached on this computer.
+            The vault only works with Uncloud’s built-in Access from anywhere, and this Uncloud was set up to
+            use a different one. For now, the vault can only be reached on this computer.
           </StatusLine>
         )}
         {vault.on && vault.address && (
@@ -159,7 +159,7 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
         )}
         {vault.on && (
           <StatusLine tone="info">
-            Passwords are the last thing to keep only one copy of. Set up Offsite backup below, which
+            Passwords are the last thing you want only one copy of. Set up Offsite backup below, which
             includes the vault.
           </StatusLine>
         )}
@@ -172,7 +172,7 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
             </p>
           )}
           <p className="field-help">
-            Give somebody Passwords under{" "}
+            Give someone Passwords under{" "}
             {onOpenPeople ? (
               <button type="button" className="link-button" onClick={onOpenPeople}>
                 People
@@ -180,7 +180,7 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
             ) : (
               "People"
             )}
-            , with the email address they’ll sign in to Bitwarden with. Nothing is ever sent to it.
+            , with the email address they’ll use to sign in to Bitwarden. Uncloud never sends anything to it.
           </p>
           {vault.accounts && vault.accounts.length > 0 && (
             <ul className="status-list vault-accounts">
@@ -193,7 +193,7 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
                     void change(
                       `/host/vault/invitations/${encodeURIComponent(account.id)}`,
                       { method: "DELETE" },
-                      `Taken back. ${account.email} can’t use the vault now.`,
+                      `Invitation withdrawn. ${account.email} can’t use the vault now.`,
                     )
                   }
                   onEnable={() =>
@@ -202,7 +202,7 @@ export function HostPasswords({ onOpenPeople }: { onOpenPeople?: () => void } = 
                       { method: "POST" },
                       account.registered
                         ? `Turned on. ${account.email} can sign in again.`
-                        : `Invited again. ${account.email} can make an account now.`,
+                        : `Invited again. ${account.email} can create an account now.`,
                     )
                   }
                   onDelete={() => remove(account)}
@@ -253,12 +253,12 @@ function Account({
   const stands = !account.enabled
     ? account.registered
       ? "Turned off"
-      : "Taken back"
+      : "Invitation withdrawn"
     : !account.registered
-      ? "Invited · hasn’t made the account yet"
+      ? "Invited · hasn’t created an account yet"
       : account.lastActive
         ? `Last used ${account.lastActive}`
-        : "Made";
+        : "Account created";
   const whose = owned
     ? account.person
     : account.formerly

@@ -28,7 +28,7 @@ export default function HostPower() {
   return (
     <SettingsGroup title="This Mac" note="Files are only available while it’s on.">
       {report.findings.length === 0 ? (
-        <StatusLine tone="ok">Nothing should stop it staying on.</StatusLine>
+        <StatusLine tone="ok">Nothing should stop it from staying on.</StatusLine>
       ) : (
         <ul className="status-list">
           {report.findings.map((finding) => (

@@ -755,7 +755,7 @@ administrators included, sees it or can read from it, and asking for it by id an
 rather than confirming it exists. Its owner can **Share this folder with everyone here**, after which
 every account sees it under **Shared with you** by name and by who shared it — never by where it sits
 on the disk — and can add from it into their own space. **Make private again** takes it back and stops
-anyone else's import already running from it; **Take off this list** stops every import from it.
+anyone else's import already running from it; **Remove from this list** stops every import from it.
 
 Being able to read and share this computer's folders comes with looking after it and goes with it: an
 administrator who is demoted, disabled or deleted stops being able to read their folders, and so does

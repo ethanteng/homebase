@@ -196,7 +196,7 @@ export function ConnectForm({
           }
         >
           Proton Mail works through Proton Mail Bridge on the Mac Uncloud runs on, and it isn’t set up
-          there yet. An admin sets it up in Settings.
+          there yet. An admin can set it up in Settings.
         </StatusLine>
       ) : (
         <div className="field">
@@ -254,7 +254,7 @@ export function ConnectForm({
         </button>
       </div>
       <p className="field-help">
-        Uncloud signs in to check, then keeps a copy of this account’s mail here, newest first. It stays
+        Uncloud signs in to check, then copies this account’s mail here, newest first. Your mail stays
         with your provider too.
       </p>
     </form>
@@ -297,7 +297,7 @@ function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (not
       setAdding(false);
       setAddress("");
       setName("");
-      return `Uncloud is checking it can send as ${added.address}. It sends ${account.address} a message from it, then deletes it.`;
+      return `Checking that Uncloud can send as ${added.address}. It’ll send a test message from it to ${account.address}, then delete it.`;
     });
   }
 
@@ -366,8 +366,8 @@ function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (not
               aria-describedby={id("address-help")}
             />
             <p id={id("address-help")} className="field-help">
-              One {account.providerName} lets this account send as. Uncloud checks it by sending {account.address} a
-              message from it, then deletes that message.
+              An address {account.providerName} lets this account send from. Uncloud checks it by sending a test
+              message from it to {account.address}, then deletes the message.
             </p>
           </div>
           <div className="field">
@@ -477,7 +477,7 @@ function RemovalSetting({
     event.preventDefault();
     const setting = chosen();
     if (!setting) {
-      setError("Say a whole number from 1 to 1,000.");
+      setError("Enter a whole number from 1 to 1,000.");
       return;
     }
     setBusy(true);
@@ -500,7 +500,7 @@ function RemovalSetting({
       setEditing(false);
       onChanged(
         setting.unit === "never"
-          ? `Uncloud won’t remove any more of ${account.address}’s mail from ${service}. What it removed stays here.`
+          ? `Uncloud won’t remove any more of ${account.address}’s mail from ${service}. Mail it already removed stays here.`
           : `${account.address}: ${removalWords(saved.removal, service)}`,
       );
     } catch (failure) {
@@ -579,8 +579,8 @@ function RemovalSetting({
               </div>
             )}
             <p id={id("help")} className="field-help">
-              Mail leaves {service} only once Uncloud has copied it and a nightly backup holds it, so the space
-              is free there. Drafts stay. It’s still here to read, search and reply to, and in Uncloud’s backups.
+              Uncloud only removes mail from {service} after it’s been copied here and backed up, which frees up
+              space there. Drafts are never removed. You can still read, search and reply to all of it here.
             </p>
           </div>
           <div className="mail-connect-actions">
@@ -615,11 +615,11 @@ function RemovalSetting({
 }
 
 const BACKUPS_FIRST =
-  "Uncloud’s backups have to be on first, so there’s always another copy of what leaves the provider. An administrator turns them on in Settings, under Backups.";
+  "Uncloud’s backups need to be on first, so there’s always a second copy of mail removed from your provider. An admin can turn them on in Settings, under Offsite backup.";
 
 /** With the setting on and backups off since, only Never can be chosen, which this says why. */
 function backupsOff(service: string) {
-  return `Uncloud’s backups are off, so nothing more leaves ${service} until they’re back on. An administrator turns them on in Settings, under Backups.`;
+  return `Uncloud’s backups are off, so no more mail will be removed from ${service} until they’re back on. An admin can turn them on in Settings, under Offsite backup.`;
 }
 
 /**
@@ -683,10 +683,10 @@ export function MailAccountsSheet({
     const them = only === 1 ? "it" : "them";
     const keep = !window.confirm(
       only > 0
-        ? `Delete the copy of ${account.address}’s mail on this Uncloud too? Uncloud has removed ${only.toLocaleString()} ${
+        ? `Also delete ${account.address}’s mail from this Uncloud? Uncloud has removed (or is removing) ${only.toLocaleString()} ${
             only === 1 ? "message" : "messages"
-          } from ${service}, or is partway through removing ${them}, so ${only === 1 ? "it" : "they"} may be only here. OK deletes ${them} for good; only a backup made before still has ${them}. Cancel keeps the copy to read.`
-        : `Delete the copy of ${account.address}’s mail on this Uncloud too? OK deletes it from here for good. Cancel keeps it to read.`,
+          } from ${service}, so ${only === 1 ? "it" : "they"} may only be here. OK deletes ${them} for good, and only an earlier backup will still have ${them}. Cancel keeps the mail here to read.`
+        : `Also delete ${account.address}’s mail from this Uncloud? OK deletes it for good. Cancel keeps it here to read.`,
     );
     setBusy(account.id);
     setError("");
@@ -694,8 +694,8 @@ export function MailAccountsSheet({
       await api(`/mail/accounts/${account.id}?keep=${keep}`, { method: "DELETE" });
       onChanged(
         keep
-          ? `${account.address} is disconnected. Its copy is kept here.`
-          : `${account.address} is disconnected, and its copy deleted from here.`,
+          ? `${account.address} is disconnected. Its mail is still here.`
+          : `${account.address} is disconnected, and its mail was deleted from here.`,
       );
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Couldn’t disconnect that account.");

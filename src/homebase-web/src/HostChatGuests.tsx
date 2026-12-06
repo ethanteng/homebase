@@ -49,11 +49,11 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
   if (state === null && !problem) return null;
 
   return (
-    <SettingsGroup title="Chat guests" note="People without an account, asked into a channel by link. They see that channel and nothing else.">
+    <SettingsGroup title="Chat guests" note="People without an account, invited to a channel by link. They only see that channel.">
       {state && (
         <SettingRow
           label="Guests"
-          value={state.on ? "Anybody in a channel can ask guests in" : "Off: nobody can be asked in, and guests can’t sign in"}
+          value={state.on ? "Anyone in a channel can invite guests" : "Off: nobody can be invited, and guests can’t sign in"}
           action={
             <button
               type="button"
@@ -76,8 +76,8 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
         >
           {!state.on && (
             <StatusLine tone="info">
-              Turned on again, guests can come back with their own links. Invitations stay off, since they may have been passed
-              on since.
+              If you turn guests back on, they can sign in again with their own links. Old invitations stay off, since they may
+              have been passed on.
             </StatusLine>
           )}
         </SettingRow>
@@ -90,7 +90,7 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
             <>
               {guest.channels.length > 0 ? guest.channels.map((channel) => `#${channel.name}`).join(", ") : "In no channel"}
               {" · "}
-              {guest.invitedBy ? `asked in by ${guest.invitedBy}` : "asked in by somebody who’s gone"}
+              {guest.invitedBy ? `invited by ${guest.invitedBy}` : "invited by someone who’s gone"}
               {" · last here "}
               {day.format(new Date(guest.seenAt))}
             </>
@@ -102,7 +102,7 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
               aria-label={`Remove ${guest.name}`}
               disabled={busy}
               onClick={() => {
-                if (!window.confirm(`Remove ${guest.name}? They’re taken out of every channel and can’t sign in again. Their messages stay.`))
+                if (!window.confirm(`Remove ${guest.name}? They’ll be removed from every channel and won’t be able to sign in again. Their messages stay.`))
                   return;
                 void act(() => api(`/host/chat/guests/${guest.id}`, { method: "DELETE" }));
               }}

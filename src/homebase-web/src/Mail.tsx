@@ -56,10 +56,10 @@ const DONE: Record<MailAction["action"], (change: MailAction) => string> = {
   read: () => "Marked read.",
   unread: () => "Marked unread.",
   flag: () => "Starred.",
-  unflag: () => "Star taken off.",
+  unflag: () => "Star removed.",
   move: (change) => `Moved to ${change.folder}.`,
   label: (change) => `Labelled ${change.label}.`,
-  unlabel: (change) => `${change.label} taken off.`,
+  unlabel: (change) => `${change.label} removed.`,
 };
 
 const counted = (count: number) => `${count.toLocaleString()} conversation${count === 1 ? "" : "s"}`;
@@ -75,7 +75,7 @@ const DONE_MANY: Record<MailAction["action"], (count: number, change: MailAction
   read: (count) => `Marked ${counted(count)} read.`,
   unread: (count) => `Marked ${counted(count)} unread.`,
   flag: (count) => `Starred ${counted(count)}.`,
-  unflag: (count) => `Took the star off ${counted(count)}.`,
+  unflag: (count) => `Removed the star from ${counted(count)}.`,
   move: (count, change) => `Moved ${counted(count)} to ${change.folder}.`,
   label: (count, change) => `Labelled ${counted(count)} ${change.label}.`,
   unlabel: (count, change) => `Took ${change.label} off ${counted(count)}.`,
@@ -432,7 +432,7 @@ export default function Mail({
     if (id === null || actingRef.current) return;
     if (
       change.action === "forget" &&
-      !window.confirm("Delete this conversation forever? It goes from here and from your provider’s Trash, and can’t be put back.")
+      !window.confirm("Delete this conversation forever? It’s deleted here and from your provider’s Trash. This can’t be undone.")
     )
       return;
     actingRef.current = true;
@@ -502,7 +502,7 @@ export default function Mail({
     if (
       change.action === "forget" &&
       !window.confirm(
-        `Delete ${counted(ids.length)} forever? They go from here and from your provider’s Trash, and can’t be put back.`,
+        `Delete ${counted(ids.length)} forever? They’re deleted here and from your provider’s Trash. This can’t be undone.`,
       )
     )
       return;
@@ -826,7 +826,7 @@ export default function Mail({
           <h2>Bring your mail home</h2>
           <p>
             Connect the mail you already have, from Gmail, iCloud, Yahoo, Fastmail, Zoho or anywhere with
-            IMAP. Uncloud keeps a copy of it here, where you read and search it.
+            IMAP. Uncloud keeps a copy here, where you can read and search it.
           </p>
           <ConnectForm
             onConnected={(account) => changedAccounts(`${account.address} is connected. Uncloud is copying its mail now, newest first.`)}
@@ -865,7 +865,7 @@ export default function Mail({
       {mailboxIcon(box)}
       <span className="mail-box-name">{box.name}</span>
       {box.id === "drafts" && drafts.length > 0 ? (
-        <span className="mail-box-count" aria-label={`${drafts.length} kept here`}>
+        <span className="mail-box-count" aria-label={`${drafts.length} saved here`}>
           {drafts.length.toLocaleString()}
         </span>
       ) : box.unread ? (
@@ -945,12 +945,12 @@ export default function Mail({
                     className="mail-boxes-fold"
                     aria-expanded={open}
                     aria-controls={`mail-boxes-${index}`}
-                    title={open ? "Fold away its folders" : "Show its folders"}
+                    title={open ? "Hide its folders" : "Show its folders"}
                     onClick={() => fold(account.id)}
                   >
                     <ChevronDown size={15} className="mail-boxes-chevron" aria-hidden="true" />
                     <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
-                    <span className="mail-boxes-address">{account.address ?? "A kept copy"}</span>
+                    <span className="mail-boxes-address">{account.address ?? "Disconnected account"}</span>
                     {unread ? (
                       <span className="mail-box-count" aria-label={`${unread.toLocaleString()} unread`}>
                         {unread.toLocaleString()}
@@ -959,7 +959,7 @@ export default function Mail({
                   </button>
                 </h2>
                 <div className="mail-boxes-own" id={`mail-boxes-${index}`} hidden={!open}>
-                  {!account.connected && <p className="muted mail-boxes-kept">Disconnected. Its copy is kept here.</p>}
+                  {!account.connected && <p className="muted mail-boxes-kept">Disconnected. Its mail is still saved here.</p>}
                   {own.map(mailboxButton)}
                 </div>
               </section>
@@ -979,7 +979,7 @@ export default function Mail({
             </option>
           ))}
           {boxes.accounts.map((account) => (
-            <optgroup key={account.id} label={account.address ?? "A kept copy"}>
+            <optgroup key={account.id} label={account.address ?? "Disconnected account"}>
               {account.mailboxes.map((box) => (
                 <option key={box.id} value={box.id}>
                   {box.name}
@@ -993,7 +993,7 @@ export default function Mail({
             <h2>{query ? `Results for “${query}”` : (current?.name ?? "Mail")}</h2>
           </div>
           {keptHere.length > 0 && (
-            <ul className="mail-kept" aria-label="Drafts kept here">
+            <ul className="mail-kept" aria-label="Drafts saved here">
               {keptHere.map((draft) => (
                 <li key={draft.id}>
                   <button type="button" className="mail-row" onClick={() => void openDraft(draft.id)}>
@@ -1073,8 +1073,8 @@ export default function Mail({
               />
               <h2 aria-live="polite">{counted(chosen.length)} selected</h2>
               <p className="muted mail-hint">
-                Shift-click another to choose every conversation from the last one clicked, or {TOGGLE_KEY}-click
-                to add one or take it away. Esc lets go of them.
+                Shift-click to select a range, or {TOGGLE_KEY}-click to add or remove one. Press Esc to clear the
+                selection.
               </p>
               <ul className="mail-chosen-list" aria-label="Selected">
                 {chosen.slice(0, SHOWN_CHOSEN).map((item) => (
@@ -1096,7 +1096,7 @@ export default function Mail({
             <>
               <p className="mail-empty muted">Choose a conversation to read it.</p>
               <p className="mail-hint muted mail-empty-hint">
-                Shift-click or {TOGGLE_KEY}-click to choose several, and do something to them all at once.
+                Shift-click or {TOGGLE_KEY}-click to select several and act on them together.
               </p>
             </>
           ) : conversation === null || conversation.id !== openId ? (

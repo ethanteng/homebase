@@ -39,7 +39,7 @@ public sealed record PairingLink(Uri Address, string Code)
         var text = (address ?? "").Trim().TrimEnd('/');
         if (text.Length > 0 && !text.Contains("://", StringComparison.Ordinal)) text = "https://" + text;
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-            throw new FormatException("Enter the address you open Uncloud at, such as https://uncloud.example.ts.net.");
+            throw new FormatException("Enter the address you use to open Uncloud, such as https://uncloud.example.ts.net.");
         return new Uri(uri.GetLeftPart(UriPartial.Authority));
     }
 

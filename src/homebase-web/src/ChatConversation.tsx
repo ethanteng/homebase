@@ -298,7 +298,7 @@ export default function ChatConversationView({
   }
 
   async function remove(message: ChatMessage) {
-    if (!window.confirm("Delete this message? It’s gone for everybody, with anything attached to it.")) return;
+    if (!window.confirm("Delete this message and its attachments for everyone?")) return;
     try {
       await api(`/chat/messages/${message.id}`, { method: "DELETE" });
       setMessages((current) =>
@@ -463,11 +463,11 @@ export default function ChatConversationView({
       {conversation.archived ? (
         <p className="chat-bar">
           <Archive size={17} aria-hidden="true" />
-          This channel is archived, so nothing in it can change.
+          This channel is archived, so it’s read-only.
         </p>
       ) : !conversation.joined ? (
         <div className="chat-bar">
-          <span>You’re looking in on #{title}.</span>
+          <span>You’re viewing #{title}.</span>
           <button type="button" className="button primary" onClick={onJoin}>
             Join #{title}
           </button>
@@ -770,7 +770,7 @@ function Composer({
           .catch((failure: unknown) => {
             if (entry.controller.signal.aborted) return;
             if (failure instanceof SignedOutError) return onSignedOut();
-            const problem = failure instanceof Error ? failure.message : `Uncloud couldn’t take “${entry.name}”.`;
+            const problem = failure instanceof Error ? failure.message : `Couldn’t attach “${entry.name}”.`;
             setWaiting((current) => current.map((item) => (item.key === entry.key ? { ...item, problem } : item)));
           });
       }

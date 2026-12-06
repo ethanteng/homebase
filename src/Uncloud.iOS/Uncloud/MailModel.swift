@@ -832,11 +832,11 @@ final class MailModel {
         await loadAccounts()
         guard composing == nil else { return }
         guard let accounts else {
-            failure = "Uncloud couldn’t read your mail accounts just now. Try again."
+            failure = "Couldn’t load your mail accounts. Try again."
             return
         }
         guard !accounts.isEmpty else {
-            failure = "Connect a mail account in Uncloud in your browser first, then write from here."
+            failure = "Connect a mail account from Uncloud in your browser first, then you can write from here."
             return
         }
         composing = Compose(start: start, accounts: accounts, mail: self)
@@ -888,7 +888,7 @@ final class MailModel {
     }
 
     /// Why nothing can be changed just now.
-    static let unreachableWords = "Uncloud can’t be reached just now, so nothing can be changed. Try again once it can."
+    static let unreachableWords = "Can’t reach Uncloud right now, so nothing can be changed. Try again in a moment."
 
     /// Whether a failure was the host not being reached, or not coping, which asking again later can mend: not an
     /// answer, as a refusal is.

@@ -448,7 +448,7 @@ export function PageView({
       const newer = !state.current.doc.eq(submitted);
       markDirty(newer);
       setPage({ ...page, data: { ...page.data, etag, kind: "uncloud" }, simplified: [] });
-      if (newer) setMessage("Saved, apart from what changed while it was saving.");
+      if (newer) setMessage("Saved, except for changes made while it was saving.");
       else {
         setMode("read");
         setMessage("Saved.");
@@ -598,9 +598,9 @@ export function PageView({
       )}
       {mode === "edit" && page && (page.data.kind === "evernote" || page.data.kind === "notion") && (
         <p className="page-notice">
-          Saving keeps this page in Uncloud’s simpler layout
+          Saving switches this page to Uncloud’s simpler layout
           {page.simplified.length > 0 && `, without its ${nameTogether(page.simplified.map((what) => SIMPLIFIED[what]))}`}.
-          The page as it is now goes to Trash, where you can get it back for 30 days.
+          The current version goes to Trash, where you can get it back for 30 days.
         </p>
       )}
       {conflict && (
