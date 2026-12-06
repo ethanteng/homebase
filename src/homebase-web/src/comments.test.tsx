@@ -158,6 +158,44 @@ describe("the comments beside a file", () => {
     await waitFor(() => expect(within(panel).queryByText("Rock salt")).toBeNull());
   });
 
+  it("keeps a comment just sent when an older read of the file comes back afterwards", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    try {
+      const original = comment({});
+      let calls = 0;
+      let releaseOlder: (value: { comments: FileComment[]; commenting: boolean }) => void = () => {};
+      const comments = host("owner", [original]);
+      comments.list.mockImplementation(() => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve({ comments: [original], commenting: true });
+        return new Promise((resolve) => {
+          releaseOlder = resolve;
+        });
+      });
+      render(
+        <Commented host={comments} path="notes.txt" page={false}>
+          {() => <p>Notes</p>}
+        </Commented>,
+      );
+      const panel = await screen.findByRole("complementary", { name: "Comments" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(calls).toBe(2);
+
+      fireEvent.change(within(panel).getByRole("textbox", { name: "Comment on this file" }), { target: { value: "Sea salt" } });
+      await click(within(panel).getByRole("button", { name: "Comment" }));
+      await within(panel).findByText("Sea salt");
+
+      await act(async () => {
+        releaseOlder({ comments: [original], commenting: true });
+      });
+      expect(within(panel).getByText("Sea salt")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends a link's comments with this browser's key and the name given", async () => {
     const sent: { url: string; headers: Record<string, string>; body: unknown }[] = [];
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
