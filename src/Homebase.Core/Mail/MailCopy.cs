@@ -18,7 +18,8 @@ public enum MailCopyState
     Current,
     /// <summary>
     /// Read through, but copying messages has stopped for now, said in <see cref="MailCopyStatus.Problem"/>: Gmail's
-    /// daily allowance is used up, or there isn't room on the drive. New mail's details are still read.
+    /// daily allowance is used up, or there isn't room on the drive. New mail's details are still read. When only the
+    /// part of the allowance for older mail is used up, new mail is still copied from the part kept back for it.
     /// </summary>
     Paused,
     /// <summary>Something went wrong, said in <see cref="MailCopyStatus.Problem"/>; it will try again.</summary>
@@ -898,7 +899,8 @@ internal sealed class MailCopy : IAsyncDisposable
     }
 
     /// <summary>
-    /// Downloads messages whole, newest first, several to a request, keeping within Gmail's daily allowance.
+    /// Downloads messages whole, newest first, several to a request, keeping within Gmail's daily allowance. The past
+    /// stops short of the part kept back for new mail, so what arrives later in the day is still copied that day.
     /// True when it stopped with bodies still waiting, so the next look can start at once.
     /// </summary>
     private async Task<bool> DownloadAsync(MailStore store, MailIndex index, ImapClient imap, IReadOnlyList<IMailFolder> folders,
@@ -912,7 +914,9 @@ internal sealed class MailCopy : IAsyncDisposable
         Status.PausedUntil = null;
         while (!stop.IsCancellationRequested)
         {
+            // What's left of the day's allowance for new mail, and for older mail, which leaves the part kept back.
             var allowance = long.MaxValue;
+            var older = long.MaxValue;
             if (gmail)
             {
                 var (spent, paused) = index.Allowance(_account.Id, Today);
@@ -922,13 +926,16 @@ internal sealed class MailCopy : IAsyncDisposable
                     return false;
                 }
                 allowance = _options.GmailAllowance - spent;
+                older = allowance - Math.Clamp(_options.GmailNewMailReserve, 0, _options.GmailAllowance);
             }
+            var newSince = (Now - _options.NewMailFor).ToUnixTimeMilliseconds();
 
             var waiting = index.Waiting(_account.Id, _options.BatchMessages, names, passedOver);
             if (waiting.Count == 0) return false;
 
-            // Several to a request, but not more than a batch's bytes, nor past what's left of the day's allowance, nor
-            // past the room left on the drive. A size the server didn't give is taken as the most a batch holds, alone.
+            // Several to a request, but not more than a batch's bytes, nor past what's left of the day's allowance (for
+            // older mail, short of what's kept back for new), nor past the room left on the drive. A size the server
+            // didn't give is taken as the most a batch holds, alone. Newest first, so new mail comes before older.
             var free = _space(store.Root)?.FreeBytes;
             var room = Storage.Room(free) ?? long.MaxValue;
             var batch = new List<WaitingMessage>();
@@ -938,7 +945,7 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 var size = message.Size > 0 ? message.Size : _options.BatchBytes;
                 if (batch.Count > 0 && (message.Size <= 0 || bytes + size > _options.BatchBytes)) break;
-                if (bytes + size > allowance) break;
+                if (bytes + size > (message.Received >= newSince ? allowance : older)) break;
                 if (bytes + size > room)
                 {
                     full = true;
@@ -952,6 +959,10 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 if (full)
                     NoRoom(waiting[0].Size > 0 ? waiting[0].Size : _options.BatchBytes, free);
+                else if (waiting[0].Received < newSince && allowance > 0 && allowance > older)
+                    // Only the past waits: new mail still comes, from what's kept back for it.
+                    Pause(Tomorrow, "Uncloud has downloaded as much of this Gmail account's older mail today as it keeps to, so " +
+                                    "your phone and other mail apps aren't cut off", olderOnly: true);
                 else
                     Pause(Tomorrow, "Uncloud has downloaded as much from this Gmail account today as it keeps to, so your phone and " +
                                     "other mail apps aren't cut off");
@@ -1045,11 +1056,12 @@ internal sealed class MailCopy : IAsyncDisposable
                || said.Contains("exceeded", StringComparison.OrdinalIgnoreCase);
     }
 
-    private void Pause(DateTimeOffset until, string why)
+    private void Pause(DateTimeOffset until, string why, bool olderOnly = false)
     {
         Status.PausedUntil = until;
-        Status.Problem = _note =
-            $"{why}. Copying messages carries on after {until:yyyy-MM-dd HH:mm} UTC; new mail's details are still read.";
+        Status.Problem = _note = olderOnly
+            ? $"{why}. Copying older mail carries on after {until:yyyy-MM-dd HH:mm} UTC; new mail is still copied as it comes."
+            : $"{why}. Copying messages carries on after {until:yyyy-MM-dd HH:mm} UTC; new mail's details are still read.";
     }
 
     /// <summary>Copying stops short of filling the drive, as uploads and imports do, and carries on when there's room.</summary>

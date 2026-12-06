@@ -73,8 +73,11 @@ internal sealed record MessageDetails(
     };
 }
 
-/// <summary>A message waiting for its body, and where it can be fetched from.</summary>
-internal sealed record WaitingMessage(long Id, string File, string Folder, uint Uid, long Size);
+/// <summary>
+/// A message waiting for its body, and where it can be fetched from. <paramref name="Received"/> is when it arrived, in
+/// milliseconds since 1970 in UTC.
+/// </summary>
+internal sealed record WaitingMessage(long Id, string File, string Folder, uint Uid, long Size, long Received);
 
 /// <summary>
 /// One person's copy of their mail, beside their files: every message exactly as it was downloaded, one .eml file
@@ -624,7 +627,7 @@ internal sealed partial class MailIndex : IDisposable
     {
         passedOver ??= new HashSet<long>();
         using var command = Command($"""
-            SELECT m.id, m.file, l.folder, l.uid, m.size FROM messages m
+            SELECT m.id, m.file, l.folder, l.uid, m.size, m.received FROM messages m
             JOIN locations l ON l.message = m.id AND l.account = m.account
             WHERE m.account = $account AND m.downloaded = 0 AND m.deleted_at IS NULL
               AND l.folder IN ({string.Join(", ", from.Select((_, index) => $"$f{index}"))})
@@ -638,7 +641,7 @@ internal sealed partial class MailIndex : IDisposable
         {
             if (passedOver.Contains(reader.GetInt64(0))) continue;
             waiting.Add(new WaitingMessage(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), (uint)reader.GetInt64(3),
-                reader.GetInt64(4)));
+                reader.GetInt64(4), reader.GetInt64(5)));
         }
         return waiting;
     }

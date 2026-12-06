@@ -15,6 +15,11 @@ public sealed class MailOptions
     public const long GmailBytesPerDay = 1536L * 1024 * 1024;
 
     /// <summary>
+    /// How much of that is kept back for new mail: about 3,000 messages of the usual size, more than a day brings.
+    /// </summary>
+    public const long GmailNewMailBytesPerDay = 256L * 1024 * 1024;
+
+    /// <summary>
     /// SHA-256 fingerprints of certificates accepted from servers on this computer, and only from there: Proton's
     /// Bridge makes its own, which nothing else vouches for. A server on loopback is refused without one, so nobody
     /// can point their mail account at another service the host runs. Pinned here, from the host's configuration,
@@ -33,6 +38,15 @@ public sealed class MailOptions
 
     /// <summary>How much may be downloaded from one Gmail account in a day.</summary>
     public long GmailAllowance { get; init; } = GmailBytesPerDay;
+
+    /// <summary>
+    /// How much of <see cref="GmailAllowance"/> only new mail may use. Copying the past stops short of it, so it can't
+    /// spend the whole day's allowance and leave mail that arrives later that day waiting until the next.
+    /// </summary>
+    public long GmailNewMailReserve { get; init; } = GmailNewMailBytesPerDay;
+
+    /// <summary>How recently a message must have arrived to count as new mail, which may use what's kept back for it.</summary>
+    public TimeSpan NewMailFor { get; init; } = TimeSpan.FromDays(1);
 
     /// <summary>
     /// The longest one look through an account may take before it's given up on and tried again. Downloading ends a

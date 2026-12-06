@@ -238,9 +238,11 @@ not one: the spike's one at a time was limited by waiting for each reply.
 
 **Within Gmail's allowance.** The engine counts what it downloads from each Gmail account and keeps
 to about 1.5 GB a day, so the person's phone and other mail apps, which share the same 2,500 MB, are
-never cut off. If Gmail says the allowance is used up anyway, the engine stops for that account until
-the next day and says so. A big mailbox can start from a Google Takeout download instead, matched to
-the copy by Message-ID, as a later choice.
+never cut off. 256 MB of that is kept back for new mail: copying the past stops short of it, so a first
+copy can't spend the whole day and leave mail that arrives that evening waiting until the next. If Gmail
+says the allowance is used up anyway, the engine stops for that account until the next day and says so.
+A big mailbox can start from a Google Takeout download instead, matched to the copy by Message-ID, as a
+later choice.
 
 What's built of this: the engine runs inside the server, one copy per connected account of everybody
 whose Uncloud account is turned on and who has mail turned on, each with one connection that does its work in turn. A folder's
@@ -249,9 +251,11 @@ where it left off; after that, `UID FETCH n:*` asks only for what's above the la
 remembering that `n:*` always answers with the newest message. Bodies come 25 to a request (or 16 MB,
 whichever is less), newest first across every folder, so this week's mail is readable before the past.
 Every 2 minutes, or when told to look, a pass goes back to reading details before downloading more.
-A Gmail account counts what it downloads each day and stops at 1.5 GB until the next day (UTC), and
-if Gmail answers that the allowance is used up it stops for 24 hours; either way, new mail's details
-are still read, and the account says why and until when. Copying also stops short of filling the drive,
+A Gmail account counts what it downloads each day and stops at 1.5 GB until the next day (UTC). Mail
+that arrived more than a day ago stops 256 MB short of that, which is kept for new mail, so while older
+mail waits for tomorrow, new mail is still downloaded as it comes. If Gmail answers that the allowance
+is used up, it stops for 24 hours. Either way, new mail's details are still read, and the account says
+why and until when. Copying also stops short of filling the drive,
 at the room the host's allotment leaves, as uploads and imports do, and carries on by itself when
 there's room again. An account stopped for either reason is `paused`, not `current`. However a server stalls, a
 look through an account ends within 30 minutes and is tried again, and reaching a server, with its
