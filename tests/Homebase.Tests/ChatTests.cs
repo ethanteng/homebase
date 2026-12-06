@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Homebase.Tests;
 
@@ -334,7 +335,10 @@ public sealed class ChatTests : IDisposable
         await PostAsync(alex, general, "Hello");
         Assert.True((await OkAsync(alex.GetAsync("/api/session"))).GetProperty("chat").GetBoolean());
 
+        var cursor = (await OverviewAsync(owner)).GetProperty("cursor").GetInt64();
         await OkAsync(owner.PutAsJsonAsync($"/api/users/{alexId}/chat", new { on = false }));
+        // Everybody else's list is read again, to show they can't be written to.
+        Assert.True((await OkAsync(owner.GetAsync($"/api/chat/changes?since={cursor}"))).GetProperty("list").GetBoolean());
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(alex.GetAsync("/api/chat")));
         Assert.False((await OkAsync(alex.GetAsync("/api/session"))).GetProperty("chat").GetBoolean());
         var people = await OkAsync(owner.GetAsync("/api/users"));
@@ -348,6 +352,34 @@ public sealed class ChatTests : IDisposable
 
         await OkAsync(owner.PutAsJsonAsync($"/api/users/{alexId}/chat", new { on = true }));
         Assert.Equal(["Hello"], await BodiesAsync(alex, general));
+
+        // And so is it when somebody is renamed.
+        cursor = (await OverviewAsync(owner)).GetProperty("cursor").GetInt64();
+        await OkAsync(owner.PatchAsJsonAsync($"/api/users/{alexId}", new { displayName = "Alexandra" }));
+        Assert.True((await OkAsync(owner.GetAsync($"/api/chat/changes?since={cursor}"))).GetProperty("list").GetBoolean());
+        Assert.Contains((await OverviewAsync(owner)).GetProperty("people").EnumerateArray(),
+            person => person.GetProperty("name").GetString() == "Alexandra");
+    }
+
+    [Fact]
+    public async Task An_attachment_deleted_while_a_backup_reads_them_goes_once_the_backup_is_done()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var general = await GeneralAsync(owner);
+        var upload = await OkAsync(owner.PostAsync("/api/chat/uploads?name=notes.txt", new StringContent("kept a moment")));
+        var message = await PostAsync(owner, general, "", upload.GetProperty("id").GetString()!);
+        var attachment = message.GetProperty("attachments")[0].GetProperty("id").GetString()!;
+        var file = Path.Combine(_host, ".chat", "files", attachment);
+
+        var deletions = app.Services.GetRequiredService<Homebase.Core.Chat.ChatDeletions>();
+        var backup = deletions.Hold();
+        await OkAsync(owner.DeleteAsync($"/api/chat/messages/{message.GetProperty("id").GetInt64()}"));
+        // Gone from the chat at once, but its file waits for the backup that may be reading it.
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(owner.GetAsync($"/api/chat/attachments/{attachment}")));
+        Assert.True(File.Exists(file));
+        backup.Dispose();
+        Assert.False(File.Exists(file));
     }
 
     [Fact]

@@ -126,6 +126,7 @@ builder.Services.AddSingleton<Homebase.Core.Mail.MailEngine>();
 builder.Services.AddHostedService<MailHost>();
 // The household's chat (docs/chat.md), kept under the host's folder and drawing on the same share of the drive.
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatPeople>();
+builder.Services.AddSingleton<Homebase.Core.Chat.ChatDeletions>();
 builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatOptions(provider.GetRequiredService<IConfiguration>()
     .GetValue("Homebase:Chat:MaxAttachmentBytes", Homebase.Core.Chat.ChatOptions.DefaultLargestAttachment))
 {
@@ -233,7 +234,10 @@ builder.Services.AddSingleton(provider =>
         provider.GetRequiredService<ControlDatabase>(), provider.GetRequiredService<HostService>(),
         ConfigDirectory(provider, defaultConfig), () => configured ?? account.Target,
         Restic.Binary(configuration["Homebase:Backup:Restic"], AppContext.BaseDirectory),
-        new BackupPolicy(), provider.GetRequiredService<ILogger<BackupService>>());
+        new BackupPolicy(), provider.GetRequiredService<ILogger<BackupService>>())
+    {
+        ChatDeletions = provider.GetRequiredService<Homebase.Core.Chat.ChatDeletions>()
+    };
 });
 builder.Services.AddHostedService<BackupHost>();
 builder.Services.AddSingleton<SyncOwnership>();
@@ -2006,10 +2010,13 @@ app.MapGet("/api/users", async (UserStore users, HostService host, UsageService 
 
 // Chat for one person (docs/chat.md): on, as it is for everybody to start with; or off, which keeps their conversations
 // and messages for when it's on again.
-app.MapPut("/api/users/{id}/chat", (string id, TurnPersonChat request, UserStore users, Homebase.Core.Chat.ChatPeople chatPeople) =>
+app.MapPut("/api/users/{id}/chat", (string id, TurnPersonChat request, UserStore users, Homebase.Core.Chat.ChatPeople chatPeople,
+    Homebase.Core.Chat.ChatService chat) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     chatPeople.Turn(id, request.On);
+    // Everybody else's list says whether they can be written to.
+    chat.PeopleChanged();
     return Results.Ok(new { on = request.On });
 });
 
@@ -2040,11 +2047,14 @@ app.MapDelete("/api/users/{id}/vault", async (string id, VaultPeople people, Can
     return Results.Ok(new { deleted = true });
 });
 
-app.MapPost("/api/users", (CreateUser request, UserStore users, UserWorkspaces workspaces, HostService host) =>
+app.MapPost("/api/users", (CreateUser request, UserStore users, UserWorkspaces workspaces, HostService host,
+    Homebase.Core.Chat.ChatService chat) =>
 {
     var account = users.Create(request.Username, request.DisplayName, request.Password ?? "", request.IsAdmin);
     // Made now so a new account's first sign-in finds a folder rather than an error.
     if (host.IsConfigured) workspaces.For(account);
+    // Somebody new to write to, for everybody with Chat.
+    chat.PeopleChanged();
     return Results.Ok(Describe(account));
 });
 
@@ -2056,7 +2066,7 @@ void StopReadingFoldersOf(IEnumerable<ImportPlace> theirs, UserWorkspaces worksp
     foreach (var place in theirs) workspaces.CancelImportsFrom(place.Id);
 }
 
-app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, CancellationToken cancellationToken) =>
+app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     if (request.DisplayName is not null) users.SetDisplayName(id, request.DisplayName);
@@ -2092,6 +2102,8 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
     // Whatever happens to a person here happens to their vault: turned off, they're signed out of
     // Bitwarden too; and only administrators may make the household's organization.
     if (request.Disabled is not null || request.IsAdmin is not null) await vaultPeople.ChangedAsync(cancellationToken);
+    // A new name, or somebody who can or can't be written to now, in everybody's Chat.
+    if (request.DisplayName is not null || request.Disabled is not null) chat.PeopleChanged();
     return Results.Ok(Describe(users.Find(id)!));
 });
 

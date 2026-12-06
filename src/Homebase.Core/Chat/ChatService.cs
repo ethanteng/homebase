@@ -27,7 +27,8 @@ public sealed record ChatOptions(long LargestAttachment = ChatOptions.DefaultLar
 /// starts from who's asking, which comes from their session, and every request about a conversation checks that they
 /// may see it. One they may not answers <em>not found</em>, so its existence isn't confirmed.
 /// </summary>
-public sealed partial class ChatService(HostService host, UserStore users, ChatPeople chatPeople, ChatOptions options)
+public sealed partial class ChatService(
+    HostService host, UserStore users, ChatPeople chatPeople, ChatDeletions deletions, ChatOptions options)
 {
     public const string Channel = "channel";
     public const string Direct = "direct";
@@ -657,6 +658,8 @@ public sealed partial class ChatService(HostService host, UserStore users, ChatP
             {
                 if (!caller.Guest) list = true;
             }
+            // Somebody's name, or whether they can be written to, changed: everybody's list is read again.
+            else if (row.Conversation is null) list = true;
             else if (row.Conversation is { } conversation && theirs.Contains(conversation))
             {
                 if (row.Kind == "message") conversations.Add(conversation);
@@ -735,11 +738,26 @@ public sealed partial class ChatService(HostService host, UserStore users, ChatP
                 RemovePerson(connection, transaction, conversation, userId);
             uploads = Sql.Rows(connection, transaction, "SELECT id FROM uploads WHERE person = $id", reader => reader.GetString(0), ("$id", userId));
             Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", userId));
+            Change(connection, transaction, null, null, "people");
             transaction.Commit();
         }
         foreach (var upload in uploads)
             try { File.Delete(store.UploadOf(upload)); }
             catch (IOException) { }
+        Changed();
+    }
+
+    /// <summary>
+    /// Somebody's name, or whether they can be written to, changed outside the chat: their account was renamed, turned
+    /// off or on, added, or had Chat turned off or on. Everybody's list is read again. Nothing to do for a host whose
+    /// chat nobody has opened yet.
+    /// </summary>
+    public void PeopleChanged()
+    {
+        if (host.RootPath is not { } root) return;
+        var store = new ChatStore(root);
+        if (!File.Exists(Path.Combine(store.Root, ChatStore.DatabaseName))) return;
+        using (var connection = store.Open()) Change(connection, null, null, null, "people");
         Changed();
     }
 
@@ -1099,10 +1117,6 @@ public sealed partial class ChatService(HostService host, UserStore users, ChatP
         }
     }
 
-    private static void DeleteFiles(ChatStore store, IEnumerable<string> ids)
-    {
-        foreach (var id in ids)
-            try { File.Delete(store.FileOf(id)); }
-            catch (IOException) { }
-    }
+    /// <summary>Attachments' files, deleted now or, while a backup is being taken, as soon as it's done.</summary>
+    private void DeleteFiles(ChatStore store, IEnumerable<string> ids) => deletions.Delete(ids.Select(store.FileOf).ToList());
 }
