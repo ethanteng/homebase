@@ -9,8 +9,10 @@ It's Uncloud's own, kept on the host beside everybody's files, and in the nightl
 It isn't a chat server that other apps connect to, and it doesn't talk to other hosts.
 [Why not a chat server](#why-not-a-chat-server) says why.
 
-This document is the design. Nothing is built yet. [Still open](#still-open) lists what's left to
-settle, and [Phases](#phases) the order it's built in.
+This document is the design. Phase 1 is built: the chat for accounts, in `src/Homebase.Core/Chat`,
+with [`/api/chat`](#the-api) to try it from, the Chat switch under **People**, and `.chat/` in the
+backup and in a host rebuilt from it. No screens use it yet, and guests aren't built.
+[Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
@@ -349,19 +351,20 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 
 | | |
 | --- | --- |
-| `GET /` | The caller's conversations with what's new in each, the open channels (accounts only), the people they can see, and a `cursor`. **G** |
-| `POST /conversations` | A channel, `{ name, private }`, or direct messages, `{ people }`. |
-| `PATCH /conversations/{id}` | `{ name, topic, archived }`. |
-| `POST /conversations/{id}/join`, `POST /conversations/{id}/leave` | Joining an open channel, and leaving one. **G** can leave. |
-| `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. |
-| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100. **G** |
-| `POST /conversations/{id}/messages` | `{ body, attachments }`. **G** |
-| `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G** |
-| `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G** |
-| `POST /uploads?name=` | A file to attach, as the request body. **G** |
-| `GET /attachments/{id}?preview=` | An attachment, or a small picture of it. **G** |
-| `POST /attachments/{id}/save` | `{ folder }`: a copy into the caller's own folder. |
-| `GET /changes?since=&wait=` | What changed since the cursor ([Staying current](#staying-current)). **G** |
+| `GET /` | The caller's conversations with what's new in each, the open channels (accounts only), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
+| `POST /conversations` | A channel, `{ name, topic, private, people }`, or direct messages, `{ kind: "direct", people }`. Built. |
+| `GET /conversations/{id}`, `PATCH /conversations/{id}` | One conversation as the caller sees it; and `{ name, topic, archived }`. Built. |
+| `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
+| `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
+| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote or is mentioned in them, and how far the caller has read. **G**. Built. |
+| `POST /conversations/{id}/messages` | `{ body, attachments }`. **G**. Built. |
+| `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G**. Built. |
+| `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G**. Built. |
+| `POST /uploads?name=` | A file to attach, as the request body. **G**. Built. |
+| `POST /uploads/from-files` | `{ path }`: a copy of a file in the caller's own folder, to attach. Built. |
+| `GET /attachments/{id}?download=` | An attachment, shown or, when asked, downloaded. **G**. Built. A small picture of it (`?preview=`) isn't yet. |
+| `POST /attachments/{id}/save` | `{ folder }`: a copy into the caller's own folder. Built. |
+| `GET /changes?since=&wait=` | What changed since the cursor ([Staying current](#staying-current)). **G**. Built. |
 | `GET`, `POST /conversations/{id}/invitations`, `DELETE /invitations/{id}` | A channel's invitations: listing them, making one (`{ expires, maxPeople }`), and turning one off. |
 | `PUT /device` | `{ token, sandbox, notify }`: notifications on this phone ([Notifications](#notifications)). |
 
@@ -378,7 +381,7 @@ For administrators, under `/api/host/chat`, which only an administrator reaches:
 much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /guests/{id}`, and
 `PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
 `chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
-has it.
+has it. Built: everything here but what's about guests.
 
 ## The web app
 
