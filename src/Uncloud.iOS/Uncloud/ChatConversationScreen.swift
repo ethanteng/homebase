@@ -389,14 +389,13 @@ struct ChatComposer: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            if let editing {
+            if editing != nil {
                 HStack {
                     Label("Editing your message", systemImage: "pencil").font(.footnote).foregroundStyle(.secondary)
                     Spacer()
                     Button("Cancel") { stopEditing() }.font(.footnote)
                 }
                 .padding(.horizontal)
-                .onAppear { startEditing(editing) }
             }
             if !suggestions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -484,6 +483,12 @@ struct ChatComposer: View {
         .onDisappear {
             if editing == nil { chat.drafts[conversation.id] = ChatModel.Draft(text: text, chosen: chosen) }
         }
+        // Each message chosen to edit puts its own text here, one straight after another included. The draft that was
+        // being written is kept from before the first, to come back to when editing's done.
+        .onChange(of: editing?.id) { old, _ in
+            guard let editing else { return }
+            startEditing(editing, keepingDraft: old == nil)
+        }
         .onChange(of: text) { old, new in
             if inserting { inserting = false } else { chosen = ChatMentions.keep(chosen, from: old, to: new) }
         }
@@ -529,9 +534,9 @@ struct ChatComposer: View {
         text = next
     }
 
-    private func startEditing(_ message: ChatMessage) {
+    private func startEditing(_ message: ChatMessage, keepingDraft: Bool) {
         let (written, mentions) = ChatMentions.names(message.body, people: chat.people)
-        chat.drafts[conversation.id] = ChatModel.Draft(text: text, chosen: chosen)
+        if keepingDraft { chat.drafts[conversation.id] = ChatModel.Draft(text: text, chosen: chosen) }
         inserting = true
         text = written
         chosen = mentions

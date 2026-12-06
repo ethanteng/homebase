@@ -128,12 +128,21 @@ final class ChatModel {
             do {
                 let changes = try await ask { try await $0.chatChanges(since: cursor) }
                 waitBeforeAsking = .zero
+                var complete = true
                 if changes.list || changes.many || changes.reset || !changes.conversations.isEmpty {
-                    await load()
+                    complete = await load()
                 }
                 let again = changes.many || changes.reset ? Array(threads.keys) : changes.conversations
-                for id in again where threads[id]?.loaded == true { await refresh(id, afresh: changes.many || changes.reset) }
-                since = changes.cursor
+                for id in again where threads[id]?.loaded == true {
+                    if !(await refresh(id, afresh: changes.many || changes.reset)) { complete = false }
+                }
+                // On from here only once what changed has been read again. Otherwise the same changes are asked for
+                // again in a little while, and what couldn't be read is tried again, as Mail does.
+                if complete {
+                    since = changes.cursor
+                } else {
+                    waitBeforeAsking = .seconds(10)
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -169,8 +178,9 @@ final class ChatModel {
     /// Everything shown, read again from the oldest on, a hundred at a time until it's caught up: what's new however much
     /// there is, and what was edited or deleted anywhere among what's shown. Further behind than that, the newest are
     /// read afresh, as if it were opened again.
-    func refresh(_ id: String, afresh: Bool = false) async {
-        guard let shown = threads[id], shown.loaded else { return }
+    @discardableResult
+    func refresh(_ id: String, afresh: Bool = false) async -> Bool {
+        guard let shown = threads[id], shown.loaded else { return true }
         let from = shown.messages.first?.id ?? 1
         var after = from - 1
         var read: [ChatMessage] = []
@@ -188,7 +198,7 @@ final class ChatModel {
                         thread.messages = Self.merge(thread.messages.filter { $0.id < from || $0.id > last }, read)
                         thread.people.merge(people) { _, new in new }
                         threads[id] = thread
-                        return
+                        return true
                     }
                     after = page.messages.last!.id
                 }
@@ -200,8 +210,10 @@ final class ChatModel {
             thread.more = latest.more
             thread.loaded = true
             threads[id] = thread
+            return true
         } catch {
-            // Asked again with the next change, or the next time it's opened.
+            // Read again when the same change is asked for again, or the next time it's opened.
+            return false
         }
     }
 
