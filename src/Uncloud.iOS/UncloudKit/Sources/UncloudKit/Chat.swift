@@ -102,7 +102,10 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
         if isChannel { return name ?? "channel" }
         let others = people.filter { $0 != me }.map { known[$0]?.name ?? "Somebody" }
         if others.isEmpty { return known[me].map { "\($0.name) (you)" } ?? "Just you" }
-        return ListFormatter.localizedString(byJoining: others)
+        // Joined by hand, as the web app's nameTogether does: Linux's Foundation, which builds this package too, has no
+        // ListFormatter.
+        guard let last = others.last, others.count > 1 else { return others[0] }
+        return others.dropLast().joined(separator: ", ") + " and " + last
     }
 
     /// What needs the person's attention in it: new direct messages, and in a channel what mentions them. A closed one
