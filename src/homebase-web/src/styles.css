@@ -3192,15 +3192,28 @@ tbody tr.drop-target,
   color: var(--danger-text);
 }
 
-/* Which backup, and where in it: the folders above, each a way back up. */
+/* Which backup, and where in it: the folders above, each a way back up, and restoring everything
+   in the folder showing, above the column of restores for each thing in it. */
+.backup-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
 .backup-crumbs {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
+  min-width: 0;
   font-size: 15px;
+}
+.backup-restore-all {
+  flex: none;
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 600;
 }
 .backup-crumbs span {
   display: inline-flex;

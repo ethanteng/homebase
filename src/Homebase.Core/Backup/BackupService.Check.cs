@@ -201,7 +201,7 @@ public sealed partial class BackupService
                         _logger.LogWarning("The backup check didn't get back {Path}", file.Path);
                     }
                     else if (!here.Exists) gone++;
-                    else if (here.Length != file.Size || (here.LastWriteTimeUtc - file.Modified.UtcDateTime).Duration() > TimeSpan.FromMilliseconds(1)) changed++;
+                    else if (!SameAsBackedUp(here, file.Size, file.Modified)) changed++;
                     else if (await SameAsync(back, here.FullName, cancellationToken)) matched++;
                     else
                     {

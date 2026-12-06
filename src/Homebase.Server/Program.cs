@@ -1240,6 +1240,33 @@ app.MapPost("/api/backups/{id}/restore", async (string id, RestoreFromBackup req
     }
 });
 
+// Everything in one folder of one's own, as it was in a backup. What's here as it was stays and
+// isn't fetched; what's gone comes back where it was; what's changed since stays, with the backup's
+// copy beside it. Folders here are filled in rather than copied. The answer is counts of files.
+app.MapPost("/api/backups/{id}/restore-all", async (string id, RestoreAllFromBackup request, CurrentUser user, UserWorkspaces workspaces, BackupService backups, UsageService usage, CancellationToken cancellationToken) =>
+{
+    var workspace = workspaces.For(user.Account);
+    var library = workspace.Library;
+    var arriving = library.RestoreFolder();
+    try
+    {
+        RestoreAllPlan? plan = null;
+        var restored = await backups.RestoreAllForAsync(id, user.Id, request.Path, arriving,
+            (folder, found) => (plan = library.PlanRestoreAll(folder, found)).Paths, library.NeedRoomForRestore, cancellationToken);
+        return Results.Ok(await library.MergeFromBackupAsync(plan!.Folder, restored, plan.Unchanged, cancellationToken));
+    }
+    finally
+    {
+        // Best effort, as for a restore of a few things.
+        try { LibraryService.ForgetRestoreFolder(arriving); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+        {
+            app.Logger.LogWarning(error, "Couldn’t remove the folder a restore arrived in");
+        }
+        usage.Invalidate(workspace.Root);
+    }
+});
+
 app.MapGet("/api/providers/dropbox", (CurrentUser user, UserWorkspaces workspaces) =>
 {
     var dropbox = workspaces.For(user.Account).Dropbox;
@@ -2204,6 +2231,7 @@ public sealed record JoinBackup(string? Invite, string? Name);
 public sealed record RecoverBackup(string? Recovery, string? Password, string? Name);
 public sealed record RebuildFromBackup(string? Snapshot, bool? Confirm);
 public sealed record RestoreFromBackup(IReadOnlyList<string>? Paths);
+public sealed record RestoreAllFromBackup(string? Path);
 public sealed record SharePlace(bool Shared);
 /// <param name="Paths">Files and folders in My files, shared together under one link.</param>
 /// <param name="CanDownload">Whether people with the link can download them, or only look.</param>

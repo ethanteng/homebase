@@ -16,6 +16,9 @@ public sealed record BackupFolder(string Snapshot, DateTimeOffset Time, string P
 /// </summary>
 public sealed record RestoredItem(string Path, string Restored, bool IsDirectory, long Size);
 
+/// <summary>A file or folder somewhere inside one folder of an account's, as a backup holds it.</summary>
+public sealed record BackedUpNode(string Path, bool IsDirectory, long Size, DateTimeOffset Modified);
+
 public sealed partial class BackupService
 {
     /// <summary>How many things one restore puts back at most.</summary>
@@ -111,6 +114,87 @@ public sealed partial class BackupService
             _maintenance.Release();
         }
     }
+
+    /// <summary>
+    /// Restores what's needed of everything in one folder of an account's from a backup into
+    /// <paramref name="target"/>, and says where that folder came back to there, or nothing if
+    /// nothing was needed. Everything in the folder in the backup, at any depth, but nothing hidden
+    /// directly in it (as the listing leaves out), goes to <paramref name="choose"/> with the folder
+    /// as tidied, and it says what to fetch: a folder named comes back whole. Only that is measured for <paramref name="room"/>
+    /// and fetched. Waits for any tidying of the backup, as every restore does.
+    /// </summary>
+    public async Task<string?> RestoreAllForAsync(
+        string snapshot, string userId, string? path, string target,
+        Func<string, IReadOnlyList<BackedUpNode>, IReadOnlyList<string>> choose, Action<long> room,
+        CancellationToken cancellationToken)
+    {
+        var relative = Relative(path);
+        var restic = Open();
+        await _maintenance.WaitAsync(cancellationToken);
+        var patterns = System.IO.Path.Combine(
+            System.IO.Path.GetDirectoryName(target)!, $"{System.IO.Path.GetFileName(target)}.patterns");
+        try
+        {
+            var (chosen, account) = await AccountInAsync(restic, snapshot, userId, cancellationToken);
+            var folder = relative.Length == 0 ? account : $"{account}/{relative}";
+            var listed = await restic.RunAsync(
+                ["--no-lock", "ls", "--json", "--recursive", chosen.Id, folder], _policy.ForgetLimit, cancellationToken);
+            if (!listed.Succeeded) throw Unreadable(listed, "read what's in the backup", _policy.ForgetLimit);
+            var all = Nodes(listed.Output);
+            if (!all.Any(node => node.Path == folder && node.IsDirectory))
+                throw new LibraryException("That folder isn’t in this backup.", "not_found");
+
+            // Named from the account's folder, as the files are here.
+            var start = account.Length + 1;
+            var inside = all
+                .Where(node => node.Path.StartsWith(folder + "/", StringComparison.Ordinal) && node.Path[folder.Length + 1] != '.')
+                .Select(node => new BackedUpNode(node.Path[start..], node.IsDirectory, node.Size, node.Modified))
+                .ToArray();
+            // What each is in bytes, a folder being everything in it.
+            var bytes = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var node in inside)
+            {
+                if (node.IsDirectory) { bytes.TryAdd(node.Path, 0); continue; }
+                for (var above = node.Path; above.Length > relative.Length; above = System.IO.Path.GetDirectoryName(above) ?? "")
+                    bytes[above] = bytes.GetValueOrDefault(above) + node.Size;
+            }
+
+            var wanted = choose(relative, inside).Distinct().ToArray();
+            if (wanted.Length == 0) return null;
+            // Only what the backup holds in the folder, never anything above or beside it.
+            if (wanted.Any(item => !bytes.ContainsKey(item)))
+                throw new ArgumentException("Only what's in the folder in the backup can be restored from it.", nameof(choose));
+            room(wanted.Sum(item => bytes[item]));
+
+            List<string> arguments = ["--no-lock", "restore", chosen.Id, "--target", target];
+            var full = wanted.Select(item => $"{account}/{item}").ToArray();
+            // A pattern file has no room for some names: restic takes a $ there for a variable, and
+            // trims each line. Those are named on the command line instead, where it does neither.
+            var askable = full.Where(Askable).ToArray();
+            if (askable.Length > 0)
+            {
+                File.WriteAllLines(patterns, askable.Select(Pattern));
+                arguments.AddRange(["--include-file", patterns]);
+            }
+            foreach (var other in full.Where(item => !Askable(item))) arguments.AddRange(["--include", Pattern(other)]);
+            var restored = await restic.RunAsync(arguments, _policy.RestoreLimit, cancellationToken);
+            if (!restored.Succeeded) throw Unreadable(restored, "restore from the backup", _policy.RestoreLimit);
+            return Restored(target, folder);
+        }
+        finally
+        {
+            _maintenance.Release();
+            if (File.Exists(patterns)) File.Delete(patterns);
+        }
+    }
+
+    /// <summary>
+    /// Whether a file here is the one a backup holds, as far as can be told without reading either:
+    /// the same size, and modified at the same moment, which restic keeps and puts back.
+    /// </summary>
+    public static bool SameAsBackedUp(FileInfo here, long size, DateTimeOffset modified) =>
+        here.Exists && here.Length == size
+        && (here.LastWriteTimeUtc - modified.UtcDateTime).Duration() <= TimeSpan.FromMilliseconds(1);
 
     /// <summary>
     /// One of this Uncloud's snapshots, named in full or by an unambiguous prefix of at least eight

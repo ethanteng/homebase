@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { api, formatSize } from "./api";
-import type { BackupFolderListing, BackupList, EditedEntry } from "./api";
+import type { BackupFolderListing, BackupList, EditedEntry, RestoredAll } from "./api";
 
 interface Props {
   /** After something came back, so the storage meter reads again. */
@@ -31,6 +31,30 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: 
 const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const nameOf = (path: string) => path.split("/").at(-1) || "My files";
 const listOf = new Intl.ListFormat(undefined, { style: "long", type: "conjunction" });
+const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+
+/** Whether restoring everything put anything in place. */
+const broughtBack = ({ back, beside, emptyFolders }: RestoredAll) => back + beside + emptyFolders > 0;
+
+/** What restoring everything in a folder did, in a sentence or three. */
+function restoredAll(result: RestoredAll) {
+  const { folder, back, beside, unchanged, emptyFolders } = result;
+  const place = nameOf(folder);
+  if (!broughtBack(result)) return `Everything in ${place} is already as it was in this backup.`;
+  const things = [
+    ...(back + beside > 0 ? [files(back + beside)] : []),
+    ...(emptyFolders > 0 ? [`${emptyFolders} empty ${emptyFolders === 1 ? "folder" : "folders"}`] : []),
+  ];
+  const said = [`Restored ${listOf.format(things)} to ${place}.`];
+  if (beside > 0)
+    said.push(
+      beside === 1
+        ? "1 of them had changed since, so the backup’s copy is beside the newer one, with a number added to its name."
+        : `${beside} of them had changed since, so the backup’s copies are beside the newer ones, with a number added to their names.`,
+    );
+  if (unchanged > 0) said.push(`${files(unchanged)} ${unchanged === 1 ? "was" : "were"} already as in the backup.`);
+  return said.join(" ");
+}
 
 /**
  * Your own files as they were in one of this Uncloud's nightly backups. Anything can be put back
@@ -48,6 +72,8 @@ export default function Backups({ onChanged, open }: Props) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
+  // The folder everything is being restored in, while it is.
+  const [restoringAll, setRestoringAll] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
@@ -117,6 +143,41 @@ export default function Backups({ onChanged, open }: Props) {
     }
   }
 
+  /**
+   * Everything in the folder showing, as it was in its backup: what's gone comes back, what's
+   * changed since stays with the backup's copy beside it, and what's unchanged is left alone.
+   */
+  async function restoreAll() {
+    if (!folder) return;
+    const { snapshot: from, path: where, time } = folder;
+    const place = where ? `“${nameOf(where)}”` : "My files";
+    if (
+      !window.confirm(
+        `Restore everything in ${place} from the backup of ${when.format(new Date(time))}?\n\n` +
+          "Files that are gone come back where they were. A file that’s changed since stays as it is, " +
+          "and the backup’s copy comes back beside it. Files that haven’t changed are left alone. " +
+          "This is your files only, not your mail or passwords.",
+      )
+    )
+      return;
+    setRestoringAll(where);
+    setError("");
+    setNotice(null);
+    try {
+      const result = await api<RestoredAll>(`/backups/${from}/restore-all`, {
+        method: "POST",
+        body: JSON.stringify({ path: where }),
+      });
+      setNotice({ text: restoredAll(result), folder: result.folder });
+      if (broughtBack(result)) onChanged();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Uncloud couldn’t restore everything here.");
+    } finally {
+      setRestoringAll(null);
+    }
+  }
+
+  const busy = restoring !== null || restoringAll !== null;
   const backups = list?.backups ?? [];
   const crumbs = path ? path.split("/") : [];
   // What else of one's own is in the backups. Only the files above can be put back from here.
@@ -184,24 +245,46 @@ export default function Backups({ onChanged, open }: Props) {
               </button>
             </div>
           )}
+          {restoringAll !== null && (
+            <div className="edit-notice" role="status">
+              <RefreshCw size={16} className="spin" />
+              <span>
+                Restoring everything in {nameOf(restoringAll)}. With a lot to bring back this can take a
+                while, so keep this page open.
+              </span>
+            </div>
+          )}
           {backup && (
-            <nav className="backup-crumbs" aria-label="Folder in the backup">
-              <button className="row-action" onClick={() => setPath("")} disabled={!path}>
-                My files
-              </button>
-              {crumbs.map((crumb, index) => (
-                <span key={crumbs.slice(0, index + 1).join("/")}>
-                  <ChevronRight size={14} />
-                  <button
-                    className="row-action"
-                    onClick={() => setPath(crumbs.slice(0, index + 1).join("/"))}
-                    disabled={index === crumbs.length - 1}
-                  >
-                    {crumb}
-                  </button>
-                </span>
-              ))}
-            </nav>
+            <div className="backup-toolbar">
+              <nav className="backup-crumbs" aria-label="Folder in the backup">
+                <button className="row-action" onClick={() => setPath("")} disabled={!path}>
+                  My files
+                </button>
+                {crumbs.map((crumb, index) => (
+                  <span key={crumbs.slice(0, index + 1).join("/")}>
+                    <ChevronRight size={14} />
+                    <button
+                      className="row-action"
+                      onClick={() => setPath(crumbs.slice(0, index + 1).join("/"))}
+                      disabled={index === crumbs.length - 1}
+                    >
+                      {crumb}
+                    </button>
+                  </span>
+                ))}
+              </nav>
+              {folder && folder.entries.length > 0 && (
+                <button
+                  className="row-action backup-restore-all"
+                  onClick={() => void restoreAll()}
+                  disabled={busy || loading}
+                  aria-label={`Restore all in ${nameOf(folder.path)}`}
+                >
+                  {restoringAll !== null ? <RefreshCw size={15} className="spin" /> : <RotateCcw size={15} />}
+                  {restoringAll !== null ? "Restoring…" : "Restore all"}
+                </button>
+              )}
+            </div>
           )}
           {listError ? (
             <div className="empty-state" role="alert">
@@ -290,7 +373,7 @@ export default function Backups({ onChanged, open }: Props) {
                           <button
                             className="row-action"
                             onClick={() => void restore(entry)}
-                            disabled={restoring !== null || loading}
+                            disabled={busy || loading}
                             aria-label={`Restore ${entry.name}`}
                           >
                             {restoring === entry.path ? (

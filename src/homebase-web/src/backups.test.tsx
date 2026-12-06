@@ -157,6 +157,96 @@ describe("backups in My files", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/restore less at once/);
   });
 
+  it("restores everything in the folder showing, once asked if that's meant, and says what came back", async () => {
+    const asked = host({
+      "GET /api/backups": () => json(two),
+      "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
+      "GET /api/backups/newest00/files?path=Photos": () => json(photos),
+      "POST /api/backups/newest00/restore-all": () => json({ folder: "Photos", back: 3, beside: 2, unchanged: 1, emptyFolders: 0 }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { open, onChanged } = await show();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Photos" }));
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restore all in Photos" }));
+    });
+
+    expect(confirm.mock.calls[0][0]).toMatch(/^Restore everything in “Photos” from the backup of Oct 17, 2026/);
+    expect(confirm.mock.calls[0][0]).toMatch(/not your mail or passwords/);
+    expect(asked.find((request) => request.route === "POST /api/backups/newest00/restore-all")?.body).toEqual({ path: "Photos" });
+    expect(screen.getByRole("status").textContent).toMatch(
+      /Restored 5 files to Photos\. 2 of them had changed since, so the backup’s copies are beside the newer ones, with a number added to their names\. 1 file was already as in the backup\./,
+    );
+    expect(onChanged).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open Photos" }));
+    expect(open).toHaveBeenCalledWith("Photos");
+  });
+
+  it("restores nothing when you think better of it, and says when everything is already as it was", async () => {
+    const asked = host({
+      "GET /api/backups": () => json(two),
+      "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
+      "POST /api/backups/newest00/restore-all": () => json({ folder: "", back: 0, beside: 0, unchanged: 12, emptyFolders: 0 }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { onChanged } = await show();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restore all in My files" }));
+    });
+    expect(asked.some((request) => request.route === "POST /api/backups/newest00/restore-all")).toBe(false);
+
+    confirm.mockReturnValue(true);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restore all in My files" }));
+    });
+    expect(asked.find((request) => request.route === "POST /api/backups/newest00/restore-all")?.body).toEqual({ path: "" });
+    expect(screen.getByRole("status").textContent).toMatch(/Everything in My files is already as it was in this backup\./);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("says when what came back was only empty folders, and that something did", async () => {
+    host({
+      "GET /api/backups": () => json(two),
+      "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
+      "POST /api/backups/newest00/restore-all": () => json({ folder: "", back: 0, beside: 0, unchanged: 4, emptyFolders: 1 }),
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { onChanged } = await show();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restore all in My files" }));
+    });
+
+    expect(screen.getByRole("status").textContent).toMatch(
+      /Restored 1 empty folder to My files\. 4 files were already as in the backup\./,
+    );
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("keeps everything else from being restored while everything is, and says it's under way", async () => {
+    host({
+      "GET /api/backups": () => json(two),
+      "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
+    });
+    const fetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url.endsWith("/restore-all") ? new Promise<Response>(() => {}) : fetch(url, init));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await show();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restore all in My files" }));
+    });
+
+    expect(screen.getByRole("status").textContent).toMatch(/Restoring everything in My files\./);
+    expect((screen.getByRole("button", { name: "Restore notes.txt" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Restore all in My files" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("says what else of yours the backups keep, and that it comes back only with the whole Uncloud", async () => {
     host({
       "GET /api/backups": () =>
