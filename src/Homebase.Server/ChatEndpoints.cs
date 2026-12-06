@@ -153,6 +153,21 @@ internal static class ChatEndpoints
             }
         });
 
+        // What the person's phone is told of in a conversation: every message, mentions only, or nothing.
+        app.MapPut("/api/chat/conversations/{id}/notify", (string id, ChatNotify request, CurrentUser user, ChatService chat) =>
+            Results.Ok(chat.SetNotify(Caller(user), id, request.Notify)));
+
+        // The phone this session is signed in on, to tell of new messages (docs/chat.md, Notifications): the push address
+        // Mail registers too, and whether Apple's sandbox reaches it. One for each session, gone with it, and removed by
+        // the app when chat notifications are turned off there.
+        app.MapPut("/api/chat/device", (ChatDeviceRequest request, CurrentUser user, ChatDevices devices, ChatOptions options) =>
+        {
+            devices.Register(user.Id, user.Token, request.Token ?? "", request.Sandbox == true, options.Clock.GetUtcNow());
+            return Results.Ok(new { registered = true });
+        });
+        app.MapDelete("/api/chat/device", (CurrentUser user, ChatDevices devices) =>
+            Results.Ok(new { removed = devices.Forget(user.Token) }));
+
         // For administrators, under /api/host, which only they reach: every channel and how much the chat holds, never
         // what anybody wrote; and deleting a channel.
         app.MapGet("/api/host/chat", (ChatService chat) => Results.Ok(chat.Summary()));
@@ -175,3 +190,5 @@ public sealed record EditChatMessage(string? Body);
 public sealed record ReadChat(long To);
 public sealed record SaveChatAttachment(string? Folder);
 public sealed record AttachFromFiles(string? Path);
+public sealed record ChatNotify(string? Notify);
+public sealed record ChatDeviceRequest(string? Token, bool? Sandbox = null);

@@ -1,8 +1,8 @@
 "use strict";
 
-// New-mail notifications for the iPhone app: an Uncloud host asks here, at POST /api/mail-push
+// New-mail and new-message notifications for the iPhone app: an Uncloud host asks here, at POST /api/mail-push
 // { "token": "<the phone's push address>", "sandbox": false }, and this tells Apple's push service to
-// show "New mail" on that phone.
+// show "New mail" on that phone; or, with "kind": "chat", "New message" (docs/chat.md, Notifications).
 //
 // It's here because a host can't do it itself. Apple only takes a push for the app from whoever holds
 // the app's push key, and that key can't be handed out to every household's host. So it's held once,
@@ -36,9 +36,13 @@ const MAX_BODY_BYTES = 1024;
 const PROVIDER_TOKEN_SECONDS = 50 * 60;
 const SEND_TIMEOUT_MS = 10_000;
 
-// What the phone shows. The same for every push: see above.
+// What the phone shows: one of two, chosen by the kind the host names, and nothing else from the request. The thread
+// is how the app tells which was tapped, to open Mail or Chat.
 const PAYLOAD = JSON.stringify({
   aps: { alert: { body: "New mail" }, sound: "default", "thread-id": "mail" }
+});
+const CHAT_PAYLOAD = JSON.stringify({
+  aps: { alert: { body: "New message" }, sound: "default", "thread-id": "chat" }
 });
 
 function text(value) {
@@ -149,6 +153,8 @@ async function handle(request, env, sendImpl, now = Date.now()) {
   const token = payload && typeof payload === "object" ? text(payload.token) : "";
   if (!TOKEN_PATTERN.test(token)) return reply(400, { error: "The request needs a JSON object with a token." });
   const sandbox = payload.sandbox === true;
+  // Anything but "chat", from a host from before it, is mail, as it always was.
+  const chat = payload.kind === "chat";
 
   let answer;
   try {
@@ -161,12 +167,12 @@ async function handle(request, env, sendImpl, now = Date.now()) {
         "apns-push-type": "alert",
         "apns-priority": "10",
         // Several before the phone looks are one: "New mail" once, not once for each.
-        "apns-collapse-id": "new-mail",
+        "apns-collapse-id": chat ? "new-chat" : "new-mail",
         // Kept a day for a phone that's off; after that it's old news.
         "apns-expiration": String(Math.floor(now / 1000) + 24 * 60 * 60),
         "content-type": "application/json"
       },
-      body: PAYLOAD
+      body: chat ? CHAT_PAYLOAD : PAYLOAD
     });
   } catch (failure) {
     console.error("Couldn't reach Apple's push service:", failure.message);
@@ -185,4 +191,4 @@ async function handle(request, env, sendImpl, now = Date.now()) {
 // event, never settings: the handler reads process.env itself and passes it on.
 const POST = (request) => handle(request, process.env, send);
 
-module.exports = { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, TOPIC, PRODUCTION, SANDBOX };
+module.exports = { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, TOPIC, PRODUCTION, SANDBOX };

@@ -274,12 +274,21 @@ final class ChatModel {
         guard let overview, let index = overview.conversations.firstIndex(where: { $0.id == id }) else { return }
         let conversation = overview.conversations[index]
         guard conversation.joined, message > max(conversation.readTo, toldRead[id] ?? 0) else { return }
+        let before = toldRead[id]
         toldRead[id] = message
         var conversations = overview.conversations
         conversations[index] = conversation.read(to: message)
         self.overview = ChatOverview(cursor: overview.cursor, me: overview.me, conversations: conversations,
                                      channels: overview.channels, people: overview.people)
-        Task { try? await ask { try await $0.readChat(id, to: message) } }
+        Task {
+            do {
+                try await ask { try await $0.readChat(id, to: message) }
+            } catch {
+                // Not heard: forgotten as told, so the next time it's on screen says it again. The list, read again,
+                // shows what the host still has as new.
+                if toldRead[id] == message { toldRead[id] = before }
+            }
+        }
     }
 
     // MARK: Writing
@@ -458,6 +467,6 @@ extension ChatConversation {
         ChatConversation(id: id, kind: kind, name: name, topic: topic, isPrivate: isPrivate, everyone: everyone, archived: archived,
                          joined: joined, people: people, readTo: message, unread: 0, mentions: 0,
                          lastMessage: max(lastMessage, message), lastMessageAt: lastMessageAt, closed: closed,
-                         canArchive: canArchive, last: last)
+                         canArchive: canArchive, last: last, notify: notify)
     }
 }

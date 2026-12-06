@@ -134,9 +134,19 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatOptions(pro
 {
     Space = provider.GetRequiredService<StorageAllotment>().Space,
     GuestBytesADay = provider.GetRequiredService<IConfiguration>()
-        .GetValue("Homebase:Chat:GuestBytesADay", Homebase.Core.Chat.ChatOptions.DefaultGuestBytesADay)
+        .GetValue("Homebase:Chat:GuestBytesADay", Homebase.Core.Chat.ChatOptions.DefaultGuestBytesADay),
+    PushGap = TimeSpan.FromSeconds(provider.GetRequiredService<IConfiguration>().GetValue("Homebase:Chat:PushGapSeconds", 30))
 });
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatGuests>();
+builder.Services.AddSingleton<Homebase.Core.Chat.ChatDevices>();
+// Chat notifications on people's phones, through the relay Mail uses (docs/chat.md, Notifications).
+builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatPush(
+    provider.GetRequiredService<Homebase.Core.Chat.ChatDevices>(), provider.GetRequiredService<HttpClient>(),
+    provider.GetRequiredService<IConfiguration>()["Homebase:Mail:PushRelay"] is { Length: > 0 } chatRelay
+        ? new Uri(chatRelay)
+        : Homebase.Core.Mail.MailPush.Relay,
+    provider.GetRequiredService<Homebase.Core.Chat.ChatOptions>(),
+    provider.GetRequiredService<ILogger<Homebase.Core.Chat.ChatPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatService>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();

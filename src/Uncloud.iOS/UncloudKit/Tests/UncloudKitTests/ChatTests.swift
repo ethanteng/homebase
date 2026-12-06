@@ -81,6 +81,26 @@ struct ChatTests {
         #expect(request.httpBody == Data([1, 2, 3, 4]))
     }
 
+    @Test func registersThisPhoneAndSaysWhatEachConversationTellsIt() async throws {
+        let host = StubHost { request in
+            if request.url?.path.hasSuffix("/notify") == true {
+                return .json(#"{"id":"g","kind":"channel","name":"general","topic":null,"private":false,"everyone":true,"archived":false,"joined":true,"people":[],"readTo":0,"unread":0,"mentions":0,"lastMessage":0,"lastMessageAt":null,"closed":false,"canArchive":false,"notify":"all"}"#)
+            }
+            return .json(#"{"registered":true,"removed":true}"#)
+        }
+        let client = host.client(token: "t")
+        try await client.registerChatDevice(token: String(repeating: "a", count: 64), sandbox: true)
+        try await client.forgetChatDevice()
+        let general = try await client.setChatNotify("g", to: "all")
+        #expect(general.notify == "all")
+        #expect(host.requests.map { "\($0.httpMethod!) \($0.url!.path)" }
+            == ["PUT /api/chat/device", "DELETE /api/chat/device", "PUT /api/chat/conversations/g/notify"])
+        let registered = try JSONSerialization.jsonObject(with: host.requests[0].httpBody!) as? [String: Any]
+        #expect(registered?["sandbox"] as? Bool == true)
+        let notify = try JSONSerialization.jsonObject(with: host.requests[2].httpBody!) as? [String: Any]
+        #expect(notify?["notify"] as? String == "all")
+    }
+
     @Test func asksForAnAttachmentToDownload() {
         let request = UncloudClient(address: try! HostAddress(parsing: "https://h.test"), token: "t")
             .chatAttachmentRequest("f", download: true)

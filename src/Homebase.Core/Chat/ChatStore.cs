@@ -47,6 +47,7 @@ public sealed class ChatStore
             using var command = connection.CreateCommand();
             command.CommandText = Schema;
             command.ExecuteNonQuery();
+            AddNotify(connection);
             return connection;
         }
         catch
@@ -54,6 +55,25 @@ public sealed class ChatStore
             connection.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// A chat from before notifications has no say in each conversation of what its phone is told of. Added once,
+    /// checked again under the write lock so two requests opening the database at once don't both add it.
+    /// </summary>
+    private static void AddNotify(SqliteConnection connection)
+    {
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('people') WHERE name = 'notify'";
+        if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) > 0) return;
+        using var transaction = connection.BeginTransaction(deferred: false);
+        columns.Transaction = transaction;
+        if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) > 0) return;
+        using var add = connection.CreateCommand();
+        add.Transaction = transaction;
+        add.CommandText = "ALTER TABLE people ADD COLUMN notify TEXT";
+        add.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     /// <summary>Where attachments are kept, made if need be.</summary>
@@ -130,6 +150,9 @@ public sealed class ChatStore
             read_to INTEGER NOT NULL DEFAULT 0,
             -- Direct messages taken out of their list until somebody writes in them again.
             closed INTEGER NOT NULL DEFAULT 0,
+            -- What their phone is told of here: all, mentions or none; nothing said is the conversation's own
+            -- (all for direct messages, mentions for a channel).
+            notify TEXT,
             PRIMARY KEY (conversation, person)
         );
         CREATE INDEX IF NOT EXISTS ix_people_person ON people(person);

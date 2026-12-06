@@ -61,19 +61,22 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
     public let canArchive: Bool
     /// Nil from a host from before it said, as well as for a conversation nothing's been said in.
     public let last: ChatPreview?
+    /// What this phone is told of here: `all`, `mentions` or `none`. Nil for a conversation the person isn't in, or
+    /// from a host from before notifications.
+    public let notify: String?
 
     public var isChannel: Bool { kind == "channel" }
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, topic, everyone, archived, joined, people, readTo, unread, mentions, lastMessage,
-             lastMessageAt, closed, canArchive, last
+             lastMessageAt, closed, canArchive, last, notify
         case isPrivate = "private"
     }
 
     public init(id: String, kind: String = "channel", name: String? = nil, topic: String? = nil, isPrivate: Bool = false,
                 everyone: Bool = false, archived: Bool = false, joined: Bool = true, people: [String] = [], readTo: Int64 = 0,
                 unread: Int = 0, mentions: Int = 0, lastMessage: Int64 = 0, lastMessageAt: Date? = nil, closed: Bool = false,
-                canArchive: Bool = false, last: ChatPreview? = nil) {
+                canArchive: Bool = false, last: ChatPreview? = nil, notify: String? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -91,6 +94,7 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
         self.closed = closed
         self.canArchive = canArchive
         self.last = last
+        self.notify = notify
     }
 
     /// What it's called: a channel's name, or for direct messages who else is in it.
@@ -321,6 +325,27 @@ extension UncloudClient {
             let archived: Bool?
         }
         return try await send(json: Change(name: name, topic: topic, archived: archived), "PATCH", "/api/chat/conversations/\(id)")
+    }
+
+    /// What this phone is told of in a conversation: `all`, `mentions` or `none`.
+    public func setChatNotify(_ id: String, to notify: String) async throws -> ChatConversation {
+        struct Notify: Encodable { let notify: String }
+        return try await send(json: Notify(notify: notify), "PUT", "/api/chat/conversations/\(id)/notify")
+    }
+
+    /// Says this iPhone is to be told of new messages: the push address Mail registers too, and whether Apple's sandbox
+    /// reaches it.
+    public func registerChatDevice(token: String, sandbox: Bool) async throws {
+        struct Device: Encodable {
+            let token: String
+            let sandbox: Bool
+        }
+        try await acknowledged(request("PUT", "/api/chat/device", body: try JSONEncoder().encode(Device(token: token, sandbox: sandbox))))
+    }
+
+    /// Says this iPhone is no longer to be told of new messages.
+    public func forgetChatDevice() async throws {
+        try await acknowledged(request("DELETE", "/api/chat/device"))
     }
 
     // MARK: Requests

@@ -7,7 +7,8 @@ struct AccountView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var confirmingSignOut = false
-    private var notifications: MailNotifications { .shared }
+    private var notifications: PhoneNotifications { .mail }
+    private var chatNotifications: PhoneNotifications { .chat }
 
     var body: some View {
         NavigationStack {
@@ -36,6 +37,25 @@ struct AccountView: View {
                             : "Says “New mail” when mail comes, and nothing more: not who it’s from, not the subject.")
                     }
                 }
+                if model.chat != nil {
+                    Section {
+                        if chatNotifications.permission == .denied {
+                            Button("Turn On in Settings") {
+                                if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                    openURL(settings)
+                                }
+                            }
+                        } else {
+                            Toggle("New Message Notifications", isOn: Binding(
+                                get: { chatNotifications.wanted },
+                                set: { chatNotifications.want($0) }))
+                        }
+                    } footer: {
+                        Text(chatNotifications.permission == .denied
+                            ? "Notifications are turned off for Uncloud in Settings."
+                            : "Says “New message” for direct messages and mentions, and nothing more: not who it’s from, not what it says. Each conversation’s details say what it tells you of.")
+                    }
+                }
                 Section {
                     Link(destination: account.address.url) {
                         Label("Open Uncloud in Safari", systemImage: "safari")
@@ -60,7 +80,10 @@ struct AccountView: View {
                 }
             }
             // Changed in Settings meanwhile, perhaps.
-            .task { await notifications.readPermission() }
+            .task {
+                await notifications.readPermission()
+                await chatNotifications.readPermission()
+            }
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

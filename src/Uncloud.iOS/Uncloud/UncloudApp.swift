@@ -40,7 +40,6 @@ struct SignedInView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown = Shown.files
-    private var notifications: MailNotifications { .shared }
 
     var body: some View {
         Group {
@@ -70,11 +69,30 @@ struct SignedInView: View {
             if scenePhase == .active { await model.refreshSession() }
         }
         // A new-mail notification tapped: Mail, which shows the Inbox.
-        .onChange(of: notifications.showInbox, initial: true) { _, show in
+        .onChange(of: PhoneNotifications.mail.opened, initial: true) { _, show in
             if show, model.mail != nil { shown = .mail }
         }
-        .onChange(of: shown == .mail && model.mail != nil, initial: true) { _, mail in
-            notifications.mailShown = mail
+        // A new-message one: Chat. Kept until Chat is here, including a tap that launched the app
+        // before the session had said Chat was on.
+        .onChange(of: PhoneNotifications.chat.opened, initial: true) { _, _ in
+            openChatFromNotification()
         }
+        .onChange(of: model.chat != nil) { _, _ in
+            openChatFromNotification()
+        }
+        .onChange(of: shown == .mail && model.mail != nil, initial: true) { _, mail in
+            PhoneNotifications.mail.shown = mail
+        }
+        .onChange(of: shown == .chat && model.chat != nil, initial: true) { _, chat in
+            PhoneNotifications.chat.shown = chat
+        }
+    }
+
+    /// Opens Chat for a tapped "New message", once Chat is on for this sign-in. Until then the tap stays,
+    /// so signing in after it doesn't throw it away.
+    private func openChatFromNotification() {
+        guard PhoneNotifications.chat.opened, model.chat != nil else { return }
+        PhoneNotifications.chat.opened = false
+        shown = .chat
     }
 }

@@ -12,7 +12,7 @@ It isn't a chat server that other apps connect to, and it doesn't talk to other 
 This document is the design. Phases 1 to 3 are built: the chat for accounts, in
 `src/Homebase.Core/Chat`, with [`/api/chat`](#the-api), the Chat switch under **People**, `.chat/` in
 the backup and in a host rebuilt from it, [the web app's screens](#the-web-app), and
-[guests](#guests) asked in by link. The iPhone app's Chat tab is built; its notifications aren't yet.
+[guests](#guests) asked in by link, and the iPhone app's Chat tab with its notifications.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
@@ -372,7 +372,8 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `POST /attachments/{id}/save` | `{ folder }`: a copy into the caller's own folder. Built. |
 | `GET /changes?since=&wait=` | What changed since the cursor ([Staying current](#staying-current)). **G**. Built. |
 | `GET`, `POST /conversations/{id}/invitations`, `DELETE /invitations/{id}` | A channel's invitations that still work: listing them, making one (`{ lasts, maxPeople }`, `lasts` one of `day`, `week`, `month` or `forever`), and turning one off. Built. |
-| `PUT /device` | `{ token, sandbox, notify }`: notifications on this phone ([Notifications](#notifications)). |
+| `PUT /device`, `DELETE /device` | `{ token, sandbox }`: this phone, to be told of new messages, or no longer ([Notifications](#notifications)). Built. |
+| `PUT /conversations/{id}/notify` | `{ notify }`: `all`, `mentions` or `none`, what the caller's phones are told of in a conversation they're in. Built. |
 
 For guests, with no session needed to start:
 
@@ -424,21 +425,27 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
   formatting, with pictures shown in place. Touch and hold your own message to edit or delete it.
 - **Writing**: `@` offers the people in the conversation, and **+** attaches photos, which are sent as
   JPEG without where they were taken, or files. Each is sent to the host as it's added.
-- **Current while it's open** through the same `/changes`. Notifications for when it isn't are next.
+- **Current while it's open** through the same `/changes`, and through [notifications](#notifications) when it
+  isn't.
 - **Guests use the browser.** The app signs in with an account.
 
 ## Notifications
 
 - **On the iPhone, New message**, and nothing more, for a direct message or a mention. Each
-  conversation can be set to everything, mentions only, or nothing. Direct messages start at
-  everything, and channels at mentions only.
+  conversation can be set to everything, mentions only, or nothing, under **Notify Me** in its
+  details (`PUT /conversations/{id}/notify`, and `notify` on each conversation). Direct messages start
+  at everything, and channels at mentions only. What somebody writes themself never tells their own
+  phone, and guests, who use the browser, have no phone to tell. An edit tells only whoever it newly
+  mentions, unless they chose nothing there, so a fixed typo tells nobody again. Built (`ChatService.Notify.cs`,
+  `ChatPush.cs`, `PhoneNotifications.swift`).
 - **Through the relay Mail uses.** `api/mail-push.js` learns a second message to show, chosen by
   `kind: "chat"`. Still nothing from the request ends up in what the phone shows, so the relay, Vercel
   and Apple learn that some phone had a message at some time, and nothing else
   ([`mail-push.md`](mail-push.md)).
-- **One registration for both.** The phone's push address is the one Mail registers. The app says
-  which of the two it wants, with a switch for each under **Account**, and the host tells each phone
-  at most once every 30 seconds for chat, as for mail.
+- **One push address for both.** The phone's push address is the one Mail registers, registered for
+  chat too (`PUT /api/chat/device`, kept in `chat_devices`, gone with the sign-in), so each can be
+  turned off on its own: a switch for each under **Account**. The host tells each person's phones at
+  most once every 30 seconds for chat, as for mail.
 - **Tapping one opens Chat.** Opening the conversation itself would mean telling the relay which, so
   that waits for the notification extension Mail is waiting for too ([Still open](#still-open)).
 - **Not shown while Chat is on screen**, where the message is already showing.
@@ -494,5 +501,5 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
    but its own channels, and stops working the moment the guest is removed or guests are turned off.
    Built (`ChatGuests.cs`, `ChatService.Guests.cs`, `ChatGuestEndpoints.cs`, `ChatGuestPage.tsx`,
    `ChatInvite.tsx`, `HostChatGuests.tsx`).
-4. **The iPhone app**: the Chat tab, built; then notifications through the relay.
+4. **The iPhone app**: the Chat tab, and notifications through the relay. Built.
 5. **Later**: what's [still open](#still-open).
