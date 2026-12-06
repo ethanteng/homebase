@@ -9,9 +9,10 @@ It's Uncloud's own, kept on the host beside everybody's files, and in the nightl
 It isn't a chat server that other apps connect to, and it doesn't talk to other hosts.
 [Why not a chat server](#why-not-a-chat-server) says why.
 
-This document is the design. Phase 1 is built: the chat for accounts, in `src/Homebase.Core/Chat`,
-with [`/api/chat`](#the-api) to try it from, the Chat switch under **People**, and `.chat/` in the
-backup and in a host rebuilt from it. No screens use it yet, and guests aren't built.
+This document is the design. Phases 1 and 2 are built: the chat for accounts, in
+`src/Homebase.Core/Chat`, with [`/api/chat`](#the-api), the Chat switch under **People**, `.chat/` in
+the backup and in a host rebuilt from it, and [the web app's screens](#the-web-app). Guests and the
+iPhone app aren't built yet.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
@@ -385,15 +386,20 @@ has it. Built: everything here but what's about guests.
 
 ## The web app
 
-- **Chat in the sidebar**, beside Mail, for whoever has it, marked when anything's new. Loaded only
-  when it's opened, as Mail is.
-- **On the left**, channels and then direct messages, with **+** to make a channel, find an open one,
-  or start a direct message.
+- **Chat in the sidebar**, beside Mail, for whoever has it, with how many new direct messages and
+  mentions there are. Loaded only when it's opened, as Mail is.
+- **On the left**, channels and then direct messages. **New channel** and **New message** are above,
+  and **Find channels** lists the open ones to look in on or join.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
   messages together, the day between days, and a line where you'd read to. The channel's name, topic
-  and people above, with **Invite a guest…**.
-- **Writing**: Return sends and Shift-Return starts a new line. Drop files on it, or paste a picture,
-  to attach. `@` offers the people in the conversation.
+  and people above, and its details: name and topic, who's in it, adding people, leaving, archiving,
+  and closing direct messages. **Invite a guest…** comes with guests.
+- **Writing**: Return sends and Shift-Return starts a new line. Drop files on it, paste a picture, or
+  use the paperclip to attach. `@` offers the people in the conversation, and the one chosen is sent as
+  a mention. Your own messages can be edited and deleted from beside them.
+- **Attachments**: pictures, video and sound shown in place, other files as a card, each with
+  download and **Save to My files**.
+- **On a narrow window**, the list or the conversation, with a way back to the list.
 - **For guests**, `/c` is the same conversation without the rest of Uncloud: their channels, if
   they're in more than one, and their link to come back by.
 
@@ -419,8 +425,8 @@ has it. Built: everything here but what's about guests.
 - **Tapping one opens Chat.** Opening the conversation itself would mean telling the relay which, so
   that waits for the notification extension Mail is waiting for too ([Still open](#still-open)).
 - **Not shown while Chat is on screen**, where the message is already showing.
-- **In the browser**, the tab's title says how many new direct messages and mentions there are.
-  Notifications from the browser are for later. Guests get the same title.
+- **In the browser**, Chat in the sidebar says how many new direct messages and mentions there are.
+  The count in the tab's title, and notifications from the browser, are for later.
 
 ## What changes elsewhere
 
@@ -463,7 +469,8 @@ has it. Built: everything here but what's about guests.
    deleting an account leaves its messages and nothing else behind, and that a restore brings
    everything back.
 2. **The web app, for accounts**: Chat in the sidebar, channels, direct messages, what's new,
-   attachments and mentions.
+   attachments and mentions. Built (`Chat.tsx`, `ChatConversation.tsx`, `chatApi.ts`, `chatText.tsx`,
+   `chatAttention.ts`).
 3. **Guests**: invitations, `/c`, guests signed in, links to come back by, **Guests** in **Settings**,
    and the limits. Tested to show that a guest's cookie reaches nothing outside `/api/chat` and nothing
    but its own channels, and stops working the moment the guest is removed or guests are turned off.
