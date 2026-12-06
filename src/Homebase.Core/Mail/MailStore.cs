@@ -407,6 +407,17 @@ internal sealed partial class MailIndex : IDisposable
         ON CONFLICT(conversation) DO UPDATE SET seq = excluded.seq;
         """;
 
+    /// <summary>
+    /// Marks these messages' conversations changed, though nothing the index keeps of them has: what's said of them
+    /// that isn't kept here, as why one somebody opened isn't downloaded, has, so an app showing one reads it again.
+    /// </summary>
+    public void Retell(IReadOnlyCollection<long> messages)
+    {
+        using var transaction = Begin();
+        foreach (var message in messages) Execute(Touch("(SELECT conversation FROM messages WHERE id = $id)"), ("$id", message));
+        transaction.Commit();
+    }
+
     public void Dispose() => _connection.Dispose();
 
     /// <summary>

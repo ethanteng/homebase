@@ -398,6 +398,68 @@ public sealed class MailCopyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Opened_messages_more_than_a_batch_all_wait_their_turn()
+    {
+        // Two letters of one conversation, older than the rest, and a request takes one message: opening the
+        // conversation asks for more than a batch of messages at once.
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        for (var hour = 0; hour < 2; hour++)
+            _server.Deliver("[Gmail]/All Mail", TestMailServer.Message($"Thread {hour}", Monday.AddHours(hour), body: new string('x', 4000),
+                messageId: $"thread-{hour}@elsewhere.test"), gmailId: (ulong)(100 + hour), gmailThread: 900);
+        for (var hour = 2; hour < 4; hour++)
+            _server.Deliver("[Gmail]/All Mail", TestMailServer.Message($"Letter {hour}", Monday.AddHours(hour), body: new string('x', 4000),
+                messageId: $"letter-{hour}@elsewhere.test"), gmailId: (ulong)(200 + hour));
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: size * 5 / 2));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
+        Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
+
+        var messages = (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{ConversationOf(root, "Thread 0")}"))
+            .GetProperty("messages").EnumerateArray().ToList();
+        Assert.Equal(2, messages.Count);
+        Assert.All(messages, message => Assert.Equal(MailCopy.OnItsWay, message.GetProperty("waiting").GetString()));
+        await Until(() =>
+        {
+            using var index = Store(root).OpenIndex();
+            return index.Counts(id).Downloaded == 4;
+        }, () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+        Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).Take(2).ToArray());
+        Assert.Equal([1u, 2u], BodyFetches().SelectMany(fetch => fetch.Uids).Skip(2).Order().ToArray());
+    }
+
+    [Fact]
+    public async Task An_opened_message_Gmail_then_refuses_says_so_to_whoever_has_it_open()
+    {
+        FourGmailMessages();
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+        // Uncloud's own allowance stops after one message; Gmail's, at the next.
+        _server.BodyAllowance = size * 3 / 2;
+
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: size * 3 / 2));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
+        Assert.Contains("as much from this Gmail account today", engine.Status(id)!.Problem);
+
+        var conversation = ConversationOf(root, "Letter 0");
+        var since = (await client.GetFromJsonAsync<JsonElement>("/api/mail/changes")).GetProperty("cursor").GetInt64();
+        Assert.Equal(MailCopy.OnItsWay, (await OpenAsync(client, conversation)).GetProperty("waiting").GetString());
+        await Until(() => engine.Status(id)?.Problem?.Contains("Gmail said", StringComparison.Ordinal) == true,
+            () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+
+        // Nothing about the message itself changed, but its conversation is told of, so an app showing it reads it again.
+        var changes = await client.GetFromJsonAsync<JsonElement>($"/api/mail/changes?since={since}");
+        Assert.Contains(conversation, changes.GetProperty("conversations").EnumerateArray().Select(each => each.GetInt64()));
+        var waiting = await OpenAsync(client, conversation);
+        Assert.False(waiting.GetProperty("downloaded").GetBoolean());
+        Assert.Equal(MailCopy.GmailRefused, waiting.GetProperty("waiting").GetString());
+    }
+
+    [Fact]
     public async Task Opening_a_message_doesnt_download_past_what_is_left_for_opened_mail()
     {
         FourGmailMessages();

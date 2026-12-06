@@ -110,8 +110,9 @@ internal sealed class MailCopy : IAsyncDisposable
     /// <summary>Why this look stopped copying messages, if it did: Gmail's allowance, or no room on the drive.</summary>
     private string? _note;
     /// <summary>
-    /// Messages somebody has opened that are still to download, which go before everything else (<see cref="Open"/>). At
-    /// most a batch of them at a time; one that stops waiting, downloaded or gone, is forgotten.
+    /// Messages somebody has opened that are still to download, in the order they were opened, which go before
+    /// everything else (<see cref="Open"/>): a batch of them at a time, the rest waiting their turn. One that stops
+    /// waiting, downloaded or gone, is forgotten.
     /// </summary>
     private readonly List<long> _opened = [];
     private bool _rebuilt;
@@ -175,7 +176,7 @@ internal sealed class MailCopy : IAsyncDisposable
             else
             {
                 lock (_opened)
-                    if (!_opened.Contains(id) && _opened.Count < _options.BatchMessages)
+                    if (!_opened.Contains(id))
                     {
                         _opened.Add(id);
                         added = true;
@@ -244,6 +245,17 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 Status.Failed(Words(error));
                 _logger.LogWarning(error, "Couldn't copy mail account {Account}", _account.Id);
+                // What's been opened was said to be on its way; now it waits for the account to be reached.
+                try
+                {
+                    using var index = _store().OpenIndex();
+                    Retell(index, Opened());
+                }
+                catch (Exception telling) when (telling is IOException or UnauthorizedAccessException or LibraryException
+                                                    or Microsoft.Data.Sqlite.SqliteException)
+                {
+                    _logger.LogWarning(telling, "Couldn't say why opened messages of mail account {Account} wait", _account.Id);
+                }
                 await DisconnectAsync();
                 try { await Task.Delay(retry, stop); }
                 catch (OperationCanceledException) { break; }
@@ -988,16 +1000,20 @@ internal sealed class MailCopy : IAsyncDisposable
             }
             var newSince = (Now - _options.NewMailFor).ToUnixTimeMilliseconds();
 
+            // The first batch of what's been opened, which comes before the rest; any of it not among what's waiting isn't
+            // waiting any more: downloaded, gone, passed over in this look, or nowhere the copy reads. Only those are
+            // forgotten: the rest of the queue, and anything opened since, still wait their turn.
+            // Asked again until the first batch is all still waiting, so the next opened come up as soon as those before
+            // them are done with.
             HashSet<long> opened;
-            lock (_opened) opened = [.. _opened];
-            var waiting = index.Waiting(_account.Id, _options.BatchMessages, names, passedOver, opened);
-            // Opened ones come first, so any not among them aren't waiting any more: downloaded, gone, passed over in this
-            // look, or nowhere the copy reads. Only those: one opened since is still to be asked for.
-            if (opened.Count > 0)
+            IReadOnlyList<WaitingMessage> waiting;
+            while (true)
             {
+                lock (_opened) opened = [.. _opened.Take(_options.BatchMessages)];
+                waiting = index.Waiting(_account.Id, _options.BatchMessages, names, passedOver, opened);
                 var gone = opened.Except(waiting.Select(message => message.Id)).ToHashSet();
-                opened.ExceptWith(gone);
-                if (gone.Count > 0) lock (_opened) _opened.RemoveAll(gone.Contains);
+                if (gone.Count == 0) break;
+                lock (_opened) _opened.RemoveAll(gone.Contains);
             }
             if (waiting.Count == 0) return false;
 
@@ -1018,10 +1034,11 @@ internal sealed class MailCopy : IAsyncDisposable
                 if (bytes + size > (isOpened ? forOpened : message.Received >= newSince ? allowance : older))
                 {
                     // Opened, and more than is left for it even alone: it waits its turn with the rest, rather than
-                    // standing in front of new mail that does fit.
+                    // standing in front of new mail that does fit, and says so to whoever has it open.
                     if (isOpened && size > forOpened)
                     {
                         lock (_opened) _opened.Remove(message.Id);
+                        Retell(index, [message.Id]);
                         if (batch.Count == 0) continue;
                     }
                     break;
@@ -1121,6 +1138,8 @@ internal sealed class MailCopy : IAsyncDisposable
         {
             index.Pause(_account.Id, Today, Now.AddDays(1));
             Pause(Now.AddDays(1), "Gmail said today's allowance for downloading is used up");
+            // What's been opened and was on its way now waits for Gmail, which whoever has it open is told.
+            Retell(index, Opened());
             await DisconnectAsync();
             return null;
         }
@@ -1134,6 +1153,23 @@ internal sealed class MailCopy : IAsyncDisposable
         return said.Contains("bandwidth", StringComparison.OrdinalIgnoreCase)
                || said.Contains("OVERQUOTA", StringComparison.OrdinalIgnoreCase)
                || said.Contains("exceeded", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The messages somebody has opened that are still to download, as they stand.</summary>
+    private List<long> Opened()
+    {
+        lock (_opened) return [.. _opened];
+    }
+
+    /// <summary>
+    /// Tells apps showing these opened messages to read them again: what's said of them (<see cref="Open"/>) has changed,
+    /// though nothing in the index about them has.
+    /// </summary>
+    private void Retell(MailIndex index, IReadOnlyCollection<long> messages)
+    {
+        if (messages.Count == 0) return;
+        index.Retell(messages);
+        _changed();
     }
 
     private void Pause(DateTimeOffset until, string why, bool olderOnly = false)
