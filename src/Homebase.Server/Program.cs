@@ -124,6 +124,14 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
     provider.GetRequiredService<ILogger<Homebase.Core.Mail.MailPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Mail.MailEngine>();
 builder.Services.AddHostedService<MailHost>();
+// The household's chat (docs/chat.md), kept under the host's folder and drawing on the same share of the drive.
+builder.Services.AddSingleton<Homebase.Core.Chat.ChatPeople>();
+builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatOptions(provider.GetRequiredService<IConfiguration>()
+    .GetValue("Homebase:Chat:MaxAttachmentBytes", Homebase.Core.Chat.ChatOptions.DefaultLargestAttachment))
+{
+    Space = provider.GetRequiredService<StorageAllotment>().Space
+});
+builder.Services.AddSingleton<Homebase.Core.Chat.ChatService>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();
 builder.Services.AddSingleton<IImageConverter, SipsImageConverter>();
@@ -579,6 +587,14 @@ app.Use(async (context, next) =>
             statusCode: 403).ExecuteAsync(context);
         return;
     }
+    // Chat is on for everybody unless an administrator turns it off for somebody under People (docs/chat.md).
+    if (path.StartsWithSegments("/api/chat") && context.Items[CurrentUser.Key] is CurrentUser talker
+        && !context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatPeople>().IsOn(talker.Id))
+    {
+        await Results.Problem("Chat is turned off for you here. An administrator can turn it on under People.",
+            statusCode: 403).ExecuteAsync(context);
+        return;
+    }
     await next(context);
 });
 
@@ -632,7 +648,8 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 
 // The one call the app makes before anything else: whether this host has been set up at all,
 // and who, if anybody, the browser is signed in as.
-app.MapGet("/api/session", (HttpContext context, UserStore users, HostService host, Homebase.Core.Mail.MailPeople mailPeople) =>
+app.MapGet("/api/session", (HttpContext context, UserStore users, HostService host, Homebase.Core.Mail.MailPeople mailPeople,
+    Homebase.Core.Chat.ChatPeople chatPeople) =>
 {
     var account = (context.Items[CurrentUser.Key] as CurrentUser)?.Account;
     return Results.Ok(new
@@ -641,7 +658,9 @@ app.MapGet("/api/session", (HttpContext context, UserStore users, HostService ho
         hostConfigured = host.IsConfigured,
         user = account is null ? null : Describe(account),
         // Whether they have mail here, so the apps show it only to whoever does.
-        mail = account is not null && mailPeople.IsOn(account.Id)
+        mail = account is not null && mailPeople.IsOn(account.Id),
+        // And Chat, which is on unless an administrator turned it off for them.
+        chat = account is not null && chatPeople.IsOn(account.Id)
     });
 });
 
@@ -1948,10 +1967,13 @@ app.MapPut("/api/account/dropbox", (SetDropboxAppKey request, CurrentUser user, 
 });
 
 app.MapGet("/api/users", async (UserStore users, HostService host, UsageService usage, VaultPeople people,
-    Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts, CancellationToken cancellationToken) =>
+    Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts, Homebase.Core.Chat.ChatPeople chatPeople,
+    CancellationToken cancellationToken) =>
 {
     // Whether each person has mail, and how many accounts they've connected: kept while it's off.
     var mailOn = mailPeople.On();
+    // Who Chat is turned off for, which is nobody until an administrator says.
+    var chatOff = chatPeople.Off();
     // Each person's account in the password vault, if they have one: People turns it on and off.
     var vaults = await people.DescribeAsync(cancellationToken);
     var root = host.RootPath;
@@ -1977,8 +1999,18 @@ app.MapGet("/api/users", async (UserStore users, HostService host, UsageService 
         account.DisabledAt,
         usedBytes = Used(account.Id),
         vault = vaults.GetValueOrDefault(account.Id),
-        mail = new { on = mailOn.Contains(account.Id), accounts = mailAccounts.For(account.Id).Count }
+        mail = new { on = mailOn.Contains(account.Id), accounts = mailAccounts.For(account.Id).Count },
+        chat = new { on = !chatOff.Contains(account.Id) }
     }));
+});
+
+// Chat for one person (docs/chat.md): on, as it is for everybody to start with; or off, which keeps their conversations
+// and messages for when it's on again.
+app.MapPut("/api/users/{id}/chat", (string id, TurnPersonChat request, UserStore users, Homebase.Core.Chat.ChatPeople chatPeople) =>
+{
+    if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
+    chatPeople.Turn(id, request.On);
+    return Results.Ok(new { on = request.On });
 });
 
 // Mail for one person (docs/mail.md, Everybody's own): on, which starts copying whatever accounts they've
@@ -2063,9 +2095,9 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
     return Results.Ok(Describe(users.Find(id)!));
 });
 
-app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, DropboxAppKey appKey, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, CancellationToken cancellationToken) =>
+app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, DropboxAppKey appKey, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
 {
-    if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
+    if (users.Find(id) is not { } leaving) throw new LibraryException("There’s no such account.", "not_found");
     // The last administrator can't be deleted. Said before anything else, so a no doesn't start
     // taking their computers off Syncthing.
     users.RequireDeletable(id);
@@ -2084,6 +2116,8 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
         await vaultPeople.LeavingAsync(id, deleteVault: vault == "delete", CancellationToken.None);
         // Their mail stops copying before their accounts and passwords go with them. Their copy stays in their folder.
         await mail.StopForAsync(id);
+        // Out of every conversation. What they wrote stays, under the name they had.
+        chat.Forget(id, leaving.DisplayName);
         users.Delete(id);
     }, cancellationToken);
     sessions.DeleteAllFor(id);
@@ -2170,6 +2204,9 @@ app.MapDelete("/api/sync/folders/{folderId}", async (string folderId, CurrentUse
 // Each person's own mail accounts (docs/mail.md).
 app.MapMail();
 
+// The household's chat (docs/chat.md).
+app.MapChat();
+
 app.Map("/api/{**path}", () => Results.Problem("This endpoint doesn’t exist.", statusCode: 404));
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -2209,6 +2246,7 @@ public sealed record ReachFromAnywhere(bool Enabled);
 public sealed record TurnVault(bool Enabled);
 public sealed record TurnPersonVault(bool On, string? Email);
 public sealed record TurnPersonMail(bool On);
+public sealed record TurnPersonChat(bool On);
 /// <summary>A set amount or a share of the drive for Uncloud; neither leaves it the whole drive.</summary>
 public sealed record SetAllotment(long? Bytes, int? Percent);
 public sealed record SignIn(string? Username, string? Password);
