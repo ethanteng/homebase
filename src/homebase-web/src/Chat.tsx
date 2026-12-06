@@ -1,0 +1,831 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { Archive, ArchiveRestore, Hash, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, UserPlus, X } from "lucide-react";
+import { api, ProblemError, SignedOutError } from "./api";
+import { conversationTitle, needsAttention } from "./chatApi";
+import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
+import ChatConversationView, { Avatar } from "./ChatConversation";
+import Notice from "./Notice";
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = window.setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      window.clearTimeout(timer);
+      resolve();
+    });
+  });
+
+/** The conversation this browser was last left on, opened again next time. */
+const LAST_OPEN = "uncloud.chat.open";
+
+type Dialog = "channel" | "direct" | "browse" | "details";
+
+interface Props {
+  onSignedOut: () => void;
+  /** What needs the person's attention, for Chat in the sidebar: new direct messages and mentions. */
+  onAttention: (count: number) => void;
+}
+
+/**
+ * The household's chat (docs/chat.md, The web app): channels and direct messages on the left, the
+ * one open on the right, as Mail has its list beside what's open. One request waits for changes at
+ * a time, and what it says changed is read again.
+ */
+export default function Chat({ onSignedOut, onAttention }: Props) {
+  const [overview, setOverview] = useState<ChatOverview | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [openId, setOpenId] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem(LAST_OPEN);
+    } catch {
+      return null;
+    }
+  });
+  // On a narrow window, the list or the conversation: this says which.
+  const [reading, setReading] = useState(false);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
+  const [everything, setEverything] = useState(0);
+  const dismissNotice = useCallback(() => setNotice(""), []);
+
+  const failed = useCallback(
+    (failure: unknown) => {
+      if (failure instanceof SignedOutError) onSignedOut();
+      else setError(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+    },
+    [onSignedOut],
+  );
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const next = await api<ChatOverview>("/chat", { signal });
+    if (!signal?.aborted) {
+      setOverview(next);
+      setError("");
+    }
+    return next;
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal).catch((failure: unknown) => {
+      if (!controller.signal.aborted) failed(failure);
+    });
+    return () => controller.abort();
+  }, [load, failed]);
+
+  const attention = useRef(onAttention);
+  attention.current = onAttention;
+  useEffect(() => {
+    if (overview) attention.current(needsAttention(overview));
+  }, [overview]);
+
+  // One request waiting at a time, answered when anything this person can see changes.
+  const listening = overview !== null;
+  const first = useRef<number | null>(null);
+  if (overview && first.current === null) first.current = overview.cursor;
+  useEffect(() => {
+    if (!listening) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let since = first.current!;
+    void (async () => {
+      while (!signal.aborted) {
+        const asked = Date.now();
+        try {
+          const changes = await api<ChatChanges>(`/chat/changes?since=${since}&wait=25`, { signal });
+          if (changes.conversations.length > 0 || changes.list || changes.many || changes.reset) {
+            await load(signal);
+            if (changes.many || changes.reset) setEverything((value) => value + 1);
+            else if (changes.conversations.length > 0)
+              setRevisions((current) => {
+                const next = { ...current };
+                for (const id of changes.conversations) next[id] = (next[id] ?? 0) + 1;
+                return next;
+              });
+          } else if (Date.now() - asked < 1000) await pause(1000, signal);
+          // The cursor the changes came with, not the list's: anything after it is asked about next.
+          since = changes.cursor;
+        } catch (failure) {
+          if (signal.aborted) return;
+          if (failure instanceof SignedOutError) return onSignedOut();
+          await pause(5000, signal);
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [listening, load, onSignedOut]);
+
+  const people = useMemo(() => new Map((overview?.people ?? []).map((person) => [person.id, person])), [overview]);
+
+  const open: ChatConversation | null = useMemo(() => {
+    if (!overview) return null;
+    const all = [...overview.conversations, ...overview.channels];
+    return (
+      all.find((conversation) => conversation.id === openId) ??
+      overview.conversations.find((conversation) => conversation.everyone) ??
+      overview.conversations[0] ??
+      null
+    );
+  }, [overview, openId]);
+
+  useEffect(() => {
+    if (!open) return;
+    try {
+      window.localStorage.setItem(LAST_OPEN, open.id);
+    } catch {
+      // A browser that keeps nothing opens #general next time instead.
+    }
+  }, [open]);
+
+  function show(id: string) {
+    setOpenId(id);
+    setReading(true);
+  }
+
+  const read = useCallback((id: string, to: number) => {
+    setOverview((current) =>
+      current && {
+        ...current,
+        conversations: current.conversations.map((conversation) =>
+          conversation.id === id && to >= conversation.readTo
+            ? { ...conversation, readTo: to, unread: 0, mentions: 0, lastMessage: Math.max(conversation.lastMessage, to) }
+            : conversation,
+        ),
+      },
+    );
+  }, []);
+
+  async function join(conversation: ChatConversation) {
+    try {
+      await api(`/chat/conversations/${conversation.id}/join`, { method: "POST" });
+      await load();
+      show(conversation.id);
+      setNotice(`You joined #${conversation.name}.`);
+    } catch (failure) {
+      failed(failure);
+    }
+  }
+
+  const heading = (actions?: ReactNode) => (
+    // On a narrow window, a conversation open has the window to itself: what makes new ones is in the list.
+    <div className={`page-heading chat-heading${reading ? " reading" : ""}`}>
+      <h1>Chat</h1>
+      {actions && <div className="heading-actions">{actions}</div>}
+    </div>
+  );
+
+  if (overview === null)
+    return (
+      <>
+        {heading()}
+        {error ? (
+          <p className="error-message" role="alert">
+            {error}
+          </p>
+        ) : (
+          <div className="file-loading" role="status">
+            <LoaderCircle className="spin" size={22} />
+            Loading…
+          </div>
+        )}
+      </>
+    );
+
+  const me = overview.me;
+  const channels = overview.conversations
+    .filter((conversation) => conversation.kind === "channel")
+    .sort((a, b) => (a.everyone === b.everyone ? (a.name ?? "").localeCompare(b.name ?? "") : a.everyone ? -1 : 1));
+  const directs = overview.conversations.filter((conversation) => conversation.kind === "direct" && (!conversation.closed || conversation.id === open?.id));
+  const others = overview.people.filter((person) => person.active && person.id !== me.id);
+
+  const row = (conversation: ChatConversation) => {
+    const title = conversationTitle(conversation, me.id, people);
+    const count = conversation.kind === "direct" ? conversation.unread : conversation.mentions;
+    const active = conversation.id === open?.id;
+    const withWhom = conversation.people.filter((id) => id !== me.id);
+    return (
+      <button
+        key={conversation.id}
+        type="button"
+        className={`mail-box chat-row${active ? " active" : ""}${conversation.unread > 0 ? " unread" : ""}`}
+        aria-current={active ? "page" : undefined}
+        onClick={() => show(conversation.id)}
+      >
+        {conversation.kind === "channel" ? (
+          conversation.private ? (
+            <Lock size={16} aria-label="Private" />
+          ) : (
+            <Hash size={17} aria-hidden="true" />
+          )
+        ) : (
+          <Avatar person={withWhom.length === 1 ? people.get(withWhom[0]) : undefined} small />
+        )}
+        <span className="mail-box-name">{title}</span>
+        {conversation.archived && <Archive size={14} aria-label="Archived" />}
+        {count > 0 && (
+          <span className="chat-count" aria-label={`${count.toLocaleString()} new`}>
+            {count > 99 ? "99+" : count}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <>
+      {heading(
+        <>
+          <button className="button secondary" onClick={() => setDialog("channel")}>
+            <Plus size={16} />
+            <span>New channel</span>
+          </button>
+          <button className="button primary" onClick={() => setDialog("direct")} disabled={others.length === 0}>
+            <SquarePen size={16} />
+            <span>New message</span>
+          </button>
+        </>,
+      )}
+      {notice && <Notice text={notice} onDismiss={dismissNotice} />}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+      <div className={`chat-layout${reading ? " reading" : ""}`}>
+        <nav className="chat-list" aria-label="Conversations">
+          <h2 className="chat-list-head">Channels</h2>
+          {channels.map(row)}
+          <button type="button" className="mail-box chat-row chat-more" onClick={() => setDialog("browse")}>
+            <Search size={16} aria-hidden="true" />
+            <span className="mail-box-name">
+              Find channels{overview.channels.length > 0 ? ` (${overview.channels.length.toLocaleString()})` : ""}
+            </span>
+          </button>
+          <h2 className="chat-list-head">Direct messages</h2>
+          {directs.map(row)}
+          {directs.length === 0 && (
+            <p className="muted chat-list-note">
+              {others.length > 0 ? "Write to anybody here with New message." : "Nobody else here has Chat yet."}
+            </p>
+          )}
+        </nav>
+        {open ? (
+          <ChatConversationView
+            key={open.id}
+            conversation={open}
+            me={me}
+            people={people}
+            revision={(revisions[open.id] ?? 0) + everything}
+            onRead={read}
+            onJoin={() => void join(open)}
+            onDetails={() => setDialog("details")}
+            onBack={() => setReading(false)}
+            onNotice={setNotice}
+            onSignedOut={onSignedOut}
+          />
+        ) : (
+          <section className="chat-conversation chat-welcome">
+            <MessagesSquare size={32} aria-hidden="true" />
+            <p>Choose a conversation.</p>
+          </section>
+        )}
+      </div>
+      {dialog === "channel" && (
+        <NewChannel
+          others={others}
+          onClose={() => setDialog(null)}
+          onMade={async (made) => {
+            setDialog(null);
+            await load().catch(failed);
+            show(made.id);
+          }}
+          onSignedOut={onSignedOut}
+        />
+      )}
+      {dialog === "direct" && (
+        <NewDirect
+          others={others}
+          onClose={() => setDialog(null)}
+          onStarted={async (started) => {
+            setDialog(null);
+            await load().catch(failed);
+            show(started.id);
+          }}
+          onSignedOut={onSignedOut}
+        />
+      )}
+      {dialog === "browse" && (
+        <FindChannels
+          channels={overview.channels}
+          onClose={() => setDialog(null)}
+          onLook={(id) => {
+            setDialog(null);
+            show(id);
+          }}
+          onJoin={(channel) => {
+            setDialog(null);
+            void join(channel);
+          }}
+        />
+      )}
+      {dialog === "details" && open && (
+        <Details
+          conversation={open}
+          me={me}
+          people={people}
+          others={others}
+          onClose={() => setDialog(null)}
+          onChanged={async (said) => {
+            await load().catch(failed);
+            if (said) setNotice(said);
+          }}
+          onLeft={async (said) => {
+            setDialog(null);
+            setOpenId(null);
+            setReading(false);
+            await load().catch(failed);
+            setNotice(said);
+          }}
+          onSignedOut={onSignedOut}
+        />
+      )}
+    </>
+  );
+}
+
+/** A dialog in the middle of the window, as Uncloud's others are. */
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const element = useRef<HTMLDialogElement>(null);
+  const titled = useMemo(() => `chat-dialog-${Math.random().toString(36).slice(2)}`, []);
+  useEffect(() => {
+    const dialog = element.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+  return (
+    <dialog ref={element} className="settings-dialog chat-dialog" aria-labelledby={titled} onClose={onClose}>
+      <div className="dialog-header">
+        <h2 id={titled}>{title}</h2>
+        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+          <X size={20} />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+/** Everybody with Chat, ticked to choose. */
+function Choose({
+  people,
+  chosen,
+  onChange,
+  most,
+}: {
+  people: ChatPerson[];
+  chosen: ReadonlySet<string>;
+  onChange: (chosen: Set<string>) => void;
+  most?: number;
+}) {
+  return (
+    <ul className="chat-choose" aria-label="People">
+      {people.map((person) => {
+        const ticked = chosen.has(person.id);
+        return (
+          <li key={person.id}>
+            <label>
+              <input
+                type="checkbox"
+                checked={ticked}
+                disabled={!ticked && most !== undefined && chosen.size >= most}
+                onChange={() => {
+                  const next = new Set(chosen);
+                  if (ticked) next.delete(person.id);
+                  else next.add(person.id);
+                  onChange(next);
+                }}
+              />
+              <Avatar person={person} small />
+              <span>{person.name}</span>
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function NewChannel({
+  others,
+  onClose,
+  onMade,
+  onSignedOut,
+}: {
+  others: ChatPerson[];
+  onClose: () => void;
+  onMade: (made: ChatConversation) => void;
+  onSignedOut: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [topic, setTopic] = useState("");
+  const [closed, setClosed] = useState(false);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setProblem("");
+    try {
+      const made = await api<ChatConversation>("/chat/conversations", {
+        method: "POST",
+        body: JSON.stringify({ name, topic, private: closed, people: [...chosen] }),
+      });
+      onMade(made);
+    } catch (failure) {
+      if (failure instanceof SignedOutError) return onSignedOut();
+      setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t make that channel.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="New channel" onClose={onClose}>
+      <form className="edit-body" onSubmit={submit}>
+        <label className="rename-label" htmlFor="chat-channel-name">
+          Name
+        </label>
+        <input
+          id="chat-channel-name"
+          className="path-input"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="trip-to-lisbon"
+          maxLength={80}
+          autoComplete="off"
+          autoFocus
+        />
+        <label className="rename-label" htmlFor="chat-channel-topic">
+          What it’s for (optional)
+        </label>
+        <input
+          id="chat-channel-topic"
+          className="path-input"
+          value={topic}
+          onChange={(event) => setTopic(event.target.value)}
+          maxLength={250}
+          autoComplete="off"
+        />
+        <label className="chat-check">
+          <input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
+          <span>
+            <strong>Private</strong>
+            <span className="muted">
+              {" "}
+              Only the people in it can see it. Otherwise anybody here with Chat can find it and join.
+            </span>
+          </span>
+        </label>
+        {others.length > 0 && (
+          <>
+            <span className="rename-label">Add people now (optional)</span>
+            <Choose people={others} chosen={chosen} onChange={setChosen} />
+          </>
+        )}
+        {problem && (
+          <p className="error-message" role="alert">
+            {problem}
+          </p>
+        )}
+        <div className="edit-actions">
+          <button type="button" className="button secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary" disabled={busy || name.trim() === ""}>
+            Make channel
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function NewDirect({
+  others,
+  onClose,
+  onStarted,
+  onSignedOut,
+}: {
+  others: ChatPerson[];
+  onClose: () => void;
+  onStarted: (started: ChatConversation) => void;
+  onSignedOut: () => void;
+}) {
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setProblem("");
+    try {
+      const started = await api<ChatConversation>("/chat/conversations", {
+        method: "POST",
+        body: JSON.stringify({ kind: "direct", people: [...chosen] }),
+      });
+      onStarted(started);
+    } catch (failure) {
+      if (failure instanceof SignedOutError) return onSignedOut();
+      setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t start that.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="New message" onClose={onClose}>
+      <form className="edit-body" onSubmit={submit}>
+        <p className="field-help">
+          Choose who to write to. Only the people you choose can see it. With more than one, it’s a group of you.
+        </p>
+        <Choose people={others} chosen={chosen} onChange={setChosen} most={8} />
+        {problem && (
+          <p className="error-message" role="alert">
+            {problem}
+          </p>
+        )}
+        <div className="edit-actions">
+          <button type="button" className="button secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary" disabled={busy || chosen.size === 0}>
+            Start
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function FindChannels({
+  channels,
+  onClose,
+  onLook,
+  onJoin,
+}: {
+  channels: ChatConversation[];
+  onClose: () => void;
+  onLook: (id: string) => void;
+  onJoin: (channel: ChatConversation) => void;
+}) {
+  return (
+    <Sheet title="Find channels" onClose={onClose}>
+      <div className="edit-body">
+        {channels.length === 0 ? (
+          <p className="field-help">You’re in every open channel here. Private ones are only found by being added.</p>
+        ) : (
+          <ul className="chat-find">
+            {channels.map((channel) => (
+              <li key={channel.id}>
+                <span className="chat-find-name">
+                  <strong>
+                    <Hash size={15} aria-hidden="true" />
+                    {channel.name}
+                  </strong>
+                  <span className="muted">
+                    {channel.topic ? `${channel.topic} · ` : ""}
+                    {channel.people.length.toLocaleString()} {channel.people.length === 1 ? "person" : "people"}
+                  </span>
+                </span>
+                <button type="button" className="button secondary" onClick={() => onLook(channel.id)}>
+                  Look in
+                </button>
+                <button type="button" className="button primary" onClick={() => onJoin(channel)}>
+                  Join
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * What a conversation is and who's in it: a channel's name and topic, which anybody in it can
+ * change; adding people; leaving; and archiving, for whoever made it or an administrator.
+ */
+function Details({
+  conversation,
+  me,
+  people,
+  others,
+  onClose,
+  onChanged,
+  onLeft,
+  onSignedOut,
+}: {
+  conversation: ChatConversation;
+  me: ChatPerson;
+  people: ReadonlyMap<string, ChatPerson>;
+  others: ChatPerson[];
+  onClose: () => void;
+  onChanged: (said?: string) => Promise<void>;
+  onLeft: (said: string) => Promise<void>;
+  onSignedOut: () => void;
+}) {
+  const channel = conversation.kind === "channel";
+  const [name, setName] = useState(conversation.name ?? "");
+  const [topic, setTopic] = useState(conversation.topic ?? "");
+  const [adding, setAdding] = useState<Set<string> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const title = conversationTitle(conversation, me.id, people);
+  const writable = conversation.joined && !conversation.archived;
+  const inIt = conversation.everyone
+    ? [...people.values()].filter((person) => person.active)
+    : conversation.people.map(
+        (id) => people.get(id) ?? { id, name: "Somebody who’s gone", guest: false, active: false },
+      );
+  const addable = others.filter((person) => !conversation.people.includes(person.id));
+
+  async function act(work: () => Promise<void>) {
+    setBusy(true);
+    setProblem("");
+    try {
+      await work();
+    } catch (failure) {
+      if (failure instanceof SignedOutError) return onSignedOut();
+      setProblem(failure instanceof ProblemError || failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const change = (fields: Record<string, unknown>, said?: string) =>
+    act(async () => {
+      await api(`/chat/conversations/${conversation.id}`, { method: "PATCH", body: JSON.stringify(fields) });
+      await onChanged(said);
+    });
+
+  return (
+    <Sheet title={channel ? `#${title}` : title} onClose={onClose}>
+      <div className="edit-body">
+        {channel && writable && (
+          <form
+            className="chat-details-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const fields: Record<string, string> = {};
+              if (name.trim() !== (conversation.name ?? "")) fields.name = name;
+              if (topic.trim() !== (conversation.topic ?? "")) fields.topic = topic;
+              if (Object.keys(fields).length > 0) void change(fields, "Saved.");
+            }}
+          >
+            <label className="rename-label" htmlFor="chat-details-name">
+              Name
+            </label>
+            <input
+              id="chat-details-name"
+              className="path-input"
+              value={name}
+              maxLength={80}
+              onChange={(event) => setName(event.target.value)}
+              autoComplete="off"
+            />
+            <label className="rename-label" htmlFor="chat-details-topic">
+              What it’s for
+            </label>
+            <input
+              id="chat-details-topic"
+              className="path-input"
+              value={topic}
+              maxLength={250}
+              onChange={(event) => setTopic(event.target.value)}
+              autoComplete="off"
+            />
+            <div className="edit-actions">
+              <button
+                type="submit"
+                className="button secondary"
+                disabled={busy || (name.trim() === (conversation.name ?? "") && topic.trim() === (conversation.topic ?? ""))}
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        )}
+        <h3 className="chat-details-head">
+          {conversation.everyone ? "Everybody with Chat" : `${inIt.length.toLocaleString()} ${inIt.length === 1 ? "person" : "people"}`}
+        </h3>
+        <ul className="chat-people">
+          {inIt.map((person) => (
+            <li key={person.id}>
+              <Avatar person={person} small />
+              <span>
+                {person.name}
+                {person.id === me.id && <span className="muted"> (you)</span>}
+                {person.guest && <span className="chat-guest">Guest</span>}
+                {!person.active && !person.guest && <span className="muted"> · no longer here</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {channel && writable && !conversation.everyone && addable.length > 0 && (
+          adding === null ? (
+            <button type="button" className="button secondary chat-details-add" onClick={() => setAdding(new Set())}>
+              <UserPlus size={16} />
+              Add people
+            </button>
+          ) : (
+            <div className="chat-details-adding">
+              <Choose people={addable} chosen={adding} onChange={setAdding} />
+              <div className="edit-actions">
+                <button type="button" className="button secondary" onClick={() => setAdding(null)} disabled={busy}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy || adding.size === 0}
+                  onClick={() =>
+                    void act(async () => {
+                      await api(`/chat/conversations/${conversation.id}/people`, {
+                        method: "POST",
+                        body: JSON.stringify({ people: [...adding] }),
+                      });
+                      setAdding(null);
+                      await onChanged(`Added ${adding.size === 1 ? "them" : `${adding.size.toLocaleString()} people`}.`);
+                    })
+                  }
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+          )
+        )}
+        {problem && (
+          <p className="error-message" role="alert">
+            {problem}
+          </p>
+        )}
+        <div className="edit-actions chat-details-actions">
+          {conversation.canArchive && (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() =>
+                void change(
+                  { archived: !conversation.archived },
+                  conversation.archived ? `#${title} is back.` : `#${title} is archived. Nothing in it can change until it’s brought back.`,
+                )
+              }
+            >
+              {conversation.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+              {conversation.archived ? "Bring back" : "Archive"}
+            </button>
+          )}
+          {channel && conversation.joined && !conversation.everyone && (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => {
+                if (conversation.private && !window.confirm(`Leave #${title}? It’s private, so somebody in it would have to add you again.`))
+                  return;
+                void act(async () => {
+                  await api(`/chat/conversations/${conversation.id}/leave`, { method: "POST" });
+                  await onLeft(`You left #${title}.`);
+                });
+              }}
+            >
+              <LogOut size={16} />
+              Leave
+            </button>
+          )}
+          {!channel && (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await api(`/chat/conversations/${conversation.id}/close`, { method: "POST" });
+                  await onLeft("Closed. It comes back when somebody writes in it.");
+                })
+              }
+            >
+              <X size={16} />
+              Close
+            </button>
+          )}
+        </div>
+      </div>
+    </Sheet>
+  );
+}

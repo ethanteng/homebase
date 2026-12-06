@@ -21,6 +21,8 @@ export interface Session {
   user: User | null;
   /** Whether the person signed in has mail here: an administrator turns it on under People (docs/mail.md). */
   mail?: boolean;
+  /** Whether they have Chat: on for everybody unless an administrator turns it off under People (docs/chat.md). */
+  chat?: boolean;
 }
 
 export interface ManagedUser extends User {
@@ -29,6 +31,8 @@ export interface ManagedUser extends User {
   vault: PersonVault | null;
   /** Whether they have mail (docs/mail.md). */
   mail: PersonMail;
+  /** Whether they have Chat (docs/chat.md): on unless an administrator turned it off. Missing from an older host. */
+  chat?: { on: boolean };
 }
 
 /** Somebody's mail under People: off until an administrator turns it on. */
