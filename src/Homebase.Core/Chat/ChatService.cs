@@ -1,0 +1,1192 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using Homebase.Core.Accounts;
+using Homebase.Core.Sharing;
+using Microsoft.Data.Sqlite;
+
+namespace Homebase.Core.Chat;
+
+/// <summary>How the chat behaves, where a host or a test wants it to behave differently.</summary>
+/// <param name="LargestAttachment">
+/// The most one attachment may be. The same for everybody, at home or through the tunnel, so nobody's attachment works
+/// at home and fails from outside, where Funnel is bandwidth-limited (docs/chat.md, Attachments).
+/// </param>
+public sealed record ChatOptions(long LargestAttachment = ChatOptions.DefaultLargestAttachment)
+{
+    public const long DefaultLargestAttachment = 100L * 1024 * 1024;
+
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>How much room there is where attachments are kept: the host's share of its drive, where it has one.</summary>
+    public Func<string, StorageReport?> Space { get; init; } = Storage.For;
+}
+
+/// <summary>
+/// The household's chat (docs/chat.md): channels and direct messages for everybody on the host with Chat. Everything
+/// starts from who's asking, which comes from their session, and every request about a conversation checks that they
+/// may see it. One they may not answers <em>not found</em>, so its existence isn't confirmed.
+/// </summary>
+public sealed partial class ChatService(
+    HostService host, UserStore users, ChatPeople chatPeople, ChatDeletions deletions, ChatOptions options)
+{
+    public const string Channel = "channel";
+    public const string Direct = "direct";
+    public const int LongestMessage = 8000;
+    public const int MostAttachments = 10;
+    public const int LongestName = 80;
+    public const int LongestTopic = 250;
+    /// <summary>The most people direct messages can be between, the one starting them included.</summary>
+    public const int MostInDirect = 9;
+    /// <summary>More changes than this since a cursor answer <c>many</c>, and the app reads everything again.</summary>
+    public const int MostChanges = 500;
+    /// <summary>How many changes are kept to answer from. Anything older answers <c>many</c>.</summary>
+    private const int ChangesKept = 5000;
+    public const int LargestPage = 100;
+
+    private readonly object _lock = new();
+    private TaskCompletionSource _next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Where the chat is kept, under the host's folder, which has to have been chosen.</summary>
+    public ChatStore Store() => new(host.RequireRoot());
+
+    /// <summary>
+    /// Finishes the next time anything in the chat changes, for anybody. Asked for before looking at what has changed
+    /// already, so a change in between isn't missed. One for the whole host: a household's chat is small enough that
+    /// everybody waiting looks again at whether it was theirs.
+    /// </summary>
+    public Task NextChange()
+    {
+        lock (_lock) return _next.Task;
+    }
+
+    private void Changed()
+    {
+        TaskCompletionSource done;
+        lock (_lock)
+        {
+            done = _next;
+            _next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        done.TrySetResult();
+    }
+
+    // ───────────────────────────── The list ─────────────────────────────
+
+    /// <summary>
+    /// The person's conversations, the open channels they could join, and the people they can see. Opening Chat puts
+    /// an account in #general, and makes #general if nobody has opened Chat before.
+    /// </summary>
+    public ChatOverview Overview(ChatCaller caller)
+    {
+        var directory = Everybody();
+        using var connection = Store().Open();
+        // Joining #general is part of what this answer shows, so it comes before the cursor; anything else is read
+        // after it, so a change made while this is read comes back from /changes.
+        if (!caller.Guest) EnsureInEveryone(connection, caller);
+        var cursor = Cursor(connection, null);
+
+        var mine = Sql.Rows(connection, null, $"""
+            SELECT {Columns}, p.read_to, p.closed,
+                (SELECT COUNT(*) FROM messages m
+                    WHERE m.conversation = c.id AND m.id > p.read_to AND m.author <> $me AND m.deleted_at IS NULL),
+                (SELECT COUNT(*) FROM mentions n JOIN messages m ON m.id = n.message
+                    WHERE n.person = $me AND m.conversation = c.id AND m.id > p.read_to AND m.deleted_at IS NULL),
+                (SELECT created_at FROM messages m WHERE m.id = c.last_message)
+            FROM conversations c JOIN people p ON p.conversation = c.id AND p.person = $me
+            ORDER BY c.last_message DESC, c.created_at DESC
+            """, reader => (Row: ReadRow(reader), ReadTo: reader.GetInt64(10), Closed: reader.GetInt64(11) != 0,
+                Unread: reader.GetInt32(12), Mentions: reader.GetInt32(13), LastAt: reader.Time(14)),
+            ("$me", caller.Id));
+        var people = PeopleOf(connection, mine.Select(row => row.Row.Id));
+
+        IReadOnlyList<ChatConversation> channels = [];
+        var open = new List<(Row Row, DateTimeOffset? LastAt)>();
+        if (!caller.Guest)
+        {
+            open = Sql.Rows(connection, null, $"""
+                SELECT {Columns}, (SELECT created_at FROM messages m WHERE m.id = c.last_message)
+                FROM conversations c
+                WHERE c.kind = 'channel' AND c.private = 0 AND c.archived_at IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.person = $me)
+                ORDER BY c.name_key
+                """, reader => (ReadRow(reader), reader.Time(10)), ("$me", caller.Id));
+            var openPeople = PeopleOf(connection, open.Select(row => row.Row.Id));
+            channels = open.Select(row => View(caller, row.Row, joined: false, openPeople.GetValueOrDefault(row.Row.Id) ?? [],
+                readTo: 0, unread: 0, mentions: 0, row.LastAt, closed: false)).ToList();
+        }
+
+        var conversations = mine.Select(row => View(caller, row.Row, joined: true, people.GetValueOrDefault(row.Row.Id) ?? [],
+            row.ReadTo, row.Unread, row.Mentions, row.LastAt, row.Closed)).ToList();
+
+        // Who they can see: everybody with Chat, for an account, and anybody in their conversations, who may have gone.
+        // A guest sees only the people in their own channels.
+        var seen = new Dictionary<string, ChatPerson>(StringComparer.Ordinal);
+        if (!caller.Guest)
+            foreach (var person in directory.Values.Where(person => person.Active)) seen[person.Id] = person;
+        foreach (var id in people.Values.SelectMany(ids => ids))
+            if (!seen.ContainsKey(id)) seen[id] = Person(connection, directory, id);
+
+        return new ChatOverview(cursor, Person(connection, directory, caller.Id), conversations, channels,
+            seen.Values.OrderBy(person => person.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
+    }
+
+    /// <summary>One conversation as the person sees it, for after they've made, joined or changed it.</summary>
+    public ChatConversation Conversation(ChatCaller caller, string id)
+    {
+        using var connection = Store().Open();
+        return Describe(connection, caller, id);
+    }
+
+    // ───────────────────────────── Making and changing conversations ─────────────────────────────
+
+    /// <summary>A channel, which its maker is in, with whoever else they name who has Chat.</summary>
+    public ChatConversation CreateChannel(ChatCaller caller, string? name, string? topic, bool isPrivate, IReadOnlyList<string>? people)
+    {
+        RequireAccount(caller);
+        var called = ChannelName(name);
+        var about = Topic(topic);
+        var directory = Everybody();
+        var others = Others(caller, people, directory);
+        var id = Ids.New();
+        var now = Sql.Time(options.Clock.GetUtcNow());
+        using var connection = Store().Open();
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            EnsureEveryone(connection, transaction);
+            RequireFreeName(connection, transaction, called, except: null);
+            Sql.Run(connection, transaction, """
+                INSERT INTO conversations(id, kind, name, name_key, topic, private, created_by, created_at)
+                VALUES ($id, 'channel', $name, $key, $topic, $private, $by, $at)
+                """, ("$id", id), ("$name", called), ("$key", Key(called)), ("$topic", about),
+                ("$private", isPrivate ? 1 : 0), ("$by", caller.Id), ("$at", now));
+            foreach (var person in others.Prepend(caller.Id))
+                AddPerson(connection, transaction, id, person, guest: false, readTo: 0, directory);
+            if (!isPrivate) Change(connection, transaction, null, null, "channels");
+            transaction.Commit();
+        }
+        Changed();
+        return Describe(connection, caller, id);
+    }
+
+    /// <summary>
+    /// Direct messages between the person and those they name, who have to have Chat. With the same people as ones
+    /// already started, those are opened again rather than another made, as sharing the same files twice gives the same link.
+    /// </summary>
+    public ChatConversation StartDirect(ChatCaller caller, IReadOnlyList<string>? people)
+    {
+        RequireAccount(caller);
+        var directory = Everybody();
+        var others = Others(caller, people, directory);
+        if (others.Count == 0) throw new LibraryException("Choose who to write to.", "invalid");
+        if (others.Count + 1 > MostInDirect)
+            throw new LibraryException($"Direct messages can be between up to {MostInDirect} people. Make a channel for more.", "invalid");
+        var key = string.Join(',', others.Append(caller.Id).Order(StringComparer.Ordinal));
+        using var connection = Store().Open();
+        string id;
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var existing = Sql.Rows(connection, transaction, "SELECT id FROM conversations WHERE direct_key = $key",
+                reader => reader.GetString(0), ("$key", key)).FirstOrDefault();
+            if (existing is not null)
+            {
+                id = existing;
+                if (Sql.Run(connection, transaction, "UPDATE people SET closed = 0 WHERE conversation = $id AND person = $me AND closed = 1",
+                        ("$id", id), ("$me", caller.Id)) > 0)
+                    Change(connection, transaction, id, caller.Id, "opened");
+            }
+            else
+            {
+                id = Ids.New();
+                Sql.Run(connection, transaction, """
+                    INSERT INTO conversations(id, kind, direct_key, private, created_by, created_at)
+                    VALUES ($id, 'direct', $key, 1, $by, $at)
+                    """, ("$id", id), ("$key", key), ("$by", caller.Id), ("$at", Sql.Time(options.Clock.GetUtcNow())));
+                foreach (var person in others.Prepend(caller.Id))
+                    AddPerson(connection, transaction, id, person, guest: false, readTo: 0, directory);
+            }
+            transaction.Commit();
+        }
+        Changed();
+        return Describe(connection, caller, id);
+    }
+
+    /// <summary>
+    /// A channel's name and topic, which anybody in it may change, and whether it's archived, which only whoever made it
+    /// or an administrator may change. An archived channel is read-only until it's brought back.
+    /// </summary>
+    public ChatConversation Change(ChatCaller caller, string id, string? name, string? topic, bool? archived)
+    {
+        using var connection = Store().Open();
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (standing != Standing.Member) throw new LibraryException("Join the channel to change it.", "forbidden");
+            if (row.Kind != Channel)
+                throw new LibraryException(archived is not null
+                    ? "A direct message can’t be archived. Close it to take it out of your list."
+                    : "Direct messages don’t have a name or a topic.", "invalid");
+            if (archived is { } archive && archive != row.Archived)
+            {
+                if (!CanArchive(caller, row))
+                    throw new LibraryException(row.Everyone
+                        ? "This channel is everybody’s, so it can’t be archived."
+                        : "Only whoever made this channel, or an administrator, can archive it or bring it back.", "forbidden");
+                Sql.Run(connection, transaction, "UPDATE conversations SET archived_at = $at WHERE id = $id",
+                    ("$id", row.Id), ("$at", archive ? Sql.Time(options.Clock.GetUtcNow()) : null));
+                row = row with { ArchivedAt = archive ? options.Clock.GetUtcNow() : null };
+            }
+            if (name is not null || topic is not null)
+            {
+                if (row.Archived) throw Archived();
+                if (name is not null)
+                {
+                    var called = ChannelName(name);
+                    RequireFreeName(connection, transaction, called, except: row.Id);
+                    Sql.Run(connection, transaction, "UPDATE conversations SET name = $name, name_key = $key WHERE id = $id",
+                        ("$id", row.Id), ("$name", called), ("$key", Key(called)));
+                }
+                if (topic is not null)
+                    Sql.Run(connection, transaction, "UPDATE conversations SET topic = $topic WHERE id = $id",
+                        ("$id", row.Id), ("$topic", Topic(topic)));
+            }
+            Change(connection, transaction, row.Id, null, "conversation");
+            if (!row.Private) Change(connection, transaction, null, null, "channels");
+            transaction.Commit();
+        }
+        Changed();
+        return Describe(connection, caller, id);
+    }
+
+    /// <summary>Joining an open channel, which anybody with Chat may look in on first.</summary>
+    public ChatConversation Join(ChatCaller caller, string id)
+    {
+        RequireAccount(caller);
+        var directory = Everybody();
+        using var connection = Store().Open();
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (standing == Standing.Visitor)
+            {
+                if (row.Archived) throw Archived();
+                AddPerson(connection, transaction, row.Id, caller.Id, guest: false, row.LastMessage, directory);
+            }
+            transaction.Commit();
+        }
+        Changed();
+        return Describe(connection, caller, id);
+    }
+
+    /// <summary>
+    /// Leaving a channel. An open one can be joined again; a private one needs somebody in it to add them. #general
+    /// can't be left, and direct messages are closed instead.
+    /// </summary>
+    public void Leave(ChatCaller caller, string id)
+    {
+        using var connection = Store().Open();
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (standing != Standing.Member) throw new LibraryException("You aren’t in this channel.", "invalid");
+            if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel, so it can’t be left.", "invalid");
+            if (row.Kind == Direct) throw new LibraryException("Direct messages can’t be left. Close them instead.", "invalid");
+            RemovePerson(connection, transaction, row.Id, caller.Id);
+            transaction.Commit();
+        }
+        Changed();
+    }
+
+    /// <summary>Takes direct messages out of the person's list until somebody writes in them again.</summary>
+    public void Close(ChatCaller caller, string id)
+    {
+        using var connection = Store().Open();
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (row.Kind != Direct || standing != Standing.Member)
+                throw new LibraryException("Only direct messages can be closed. Leave a channel instead.", "invalid");
+            Sql.Run(connection, transaction, "UPDATE people SET closed = 1 WHERE conversation = $id AND person = $me",
+                ("$id", row.Id), ("$me", caller.Id));
+            Change(connection, transaction, row.Id, caller.Id, "closed");
+            transaction.Commit();
+        }
+        Changed();
+    }
+
+    /// <summary>Adds people with Chat to a channel the person is in. Direct messages are started again with everybody instead.</summary>
+    public ChatConversation AddPeople(ChatCaller caller, string id, IReadOnlyList<string>? people)
+    {
+        RequireAccount(caller);
+        var directory = Everybody();
+        var others = Others(caller, people, directory);
+        if (others.Count == 0) throw new LibraryException("Choose who to add.", "invalid");
+        using var connection = Store().Open();
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (standing != Standing.Member) throw new LibraryException("Join the channel to add people to it.", "forbidden");
+            if (row.Kind == Direct)
+                throw new LibraryException("People can’t be added to direct messages. Start new ones with everybody instead.", "invalid");
+            if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel already.", "invalid");
+            if (row.Archived) throw Archived();
+            foreach (var person in others) AddPerson(connection, transaction, row.Id, person, guest: false, row.LastMessage, directory);
+            transaction.Commit();
+        }
+        Changed();
+        return Describe(connection, caller, id);
+    }
+
+    /// <summary>
+    /// Takes somebody out of a channel the person is in. A guest can be taken out by anybody in it; an account only by
+    /// themself, which is leaving, or by an administrator.
+    /// </summary>
+    public void RemovePerson(ChatCaller caller, string id, string person)
+    {
+        using var connection = Store().Open();
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (standing != Standing.Member || caller.Guest)
+                throw new LibraryException("Only somebody in this channel can take people out of it.", "forbidden");
+            if (row.Kind == Direct) throw new LibraryException("Nobody can be taken out of direct messages.", "invalid");
+            if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel, so nobody can be taken out.", "invalid");
+            var guest = Sql.Rows(connection, transaction, "SELECT guest FROM people WHERE conversation = $id AND person = $person",
+                reader => reader.GetInt64(0) != 0, ("$id", row.Id), ("$person", person)).Cast<bool?>().FirstOrDefault()
+                ?? throw new LibraryException("They aren’t in this channel.", "not_found");
+            if (!guest && person != caller.Id && !caller.IsAdmin)
+                throw new LibraryException("Only an administrator can take somebody else with an account out of a channel.", "forbidden");
+            RemovePerson(connection, transaction, row.Id, person);
+            transaction.Commit();
+        }
+        Changed();
+    }
+
+    // ───────────────────────────── Messages ─────────────────────────────
+
+    /// <summary>
+    /// A page of messages, oldest first: the newest, or those before <paramref name="before"/>, or after
+    /// <paramref name="after"/> to read on from where the app had got to.
+    /// </summary>
+    public ChatMessages Messages(ChatCaller caller, string id, long? before, long? after, int? limit)
+    {
+        var most = Math.Clamp(limit ?? 50, 1, LargestPage);
+        var directory = Everybody();
+        using var connection = Store().Open();
+        var (row, standing) = Reach(connection, null, caller, id);
+        var forward = after is not null;
+        var rows = Sql.Rows(connection, null, forward
+                ? "SELECT id, author, body, created_at, edited_at, deleted_at FROM messages WHERE conversation = $id AND id > $after ORDER BY id LIMIT $most"
+                : "SELECT id, author, body, created_at, edited_at, deleted_at FROM messages WHERE conversation = $id AND ($before IS NULL OR id < $before) ORDER BY id DESC LIMIT $most",
+            reader => (Id: reader.GetInt64(0), Author: reader.GetString(1), Body: reader.GetString(2), CreatedAt: reader.Time(3)!.Value,
+                EditedAt: reader.Time(4), Deleted: !reader.IsDBNull(5)),
+            ("$id", row.Id), ("$after", after), ("$before", before), ("$most", most + 1));
+        var more = rows.Count > most;
+        if (more) rows.RemoveAt(rows.Count - 1);
+        if (!forward) rows.Reverse();
+
+        var attachments = rows.Count == 0
+            ? []
+            : Sql.Rows(connection, null, """
+                SELECT a.id, a.message, a.name, a.size FROM attachments a JOIN messages m ON m.id = a.message
+                WHERE m.conversation = $id AND a.message BETWEEN $first AND $last ORDER BY a.message, a.position
+                """, reader => (Message: reader.GetInt64(1), Attachment: Attachment(reader.GetString(0), reader.GetString(2), reader.GetInt64(3))),
+                ("$id", row.Id), ("$first", rows[0].Id), ("$last", rows[^1].Id));
+        var byMessage = attachments.ToLookup(pair => pair.Message, pair => pair.Attachment);
+        var messages = rows.Select(message => new ChatMessage(message.Id, row.Id, message.Author,
+            message.Deleted ? "" : message.Body, message.CreatedAt, message.EditedAt, message.Deleted,
+            message.Deleted ? [] : byMessage[message.Id].ToList())).ToList();
+
+        var named = new Dictionary<string, ChatPerson>(StringComparer.Ordinal);
+        foreach (var message in messages)
+            foreach (var person in Mentioned(message.Body).Prepend(message.Author))
+                if (!named.ContainsKey(person)) named[person] = Person(connection, directory, person);
+        var readTo = standing == Standing.Member
+            ? Sql.Number(connection, null, "SELECT read_to FROM people WHERE conversation = $id AND person = $me", ("$id", row.Id), ("$me", caller.Id))
+            : 0;
+        return new ChatMessages(messages, named, more, readTo);
+    }
+
+    /// <summary>
+    /// Sends a message: text, files uploaded for it by the person sending it, or both. Mentions of anybody who can see
+    /// it count towards what they're told about.
+    /// </summary>
+    public ChatMessage Post(ChatCaller caller, string id, string? body, IReadOnlyList<string>? attachments)
+    {
+        var text = Body(body);
+        var files = (attachments ?? []).Distinct(StringComparer.Ordinal).ToList();
+        if (files.Count > MostAttachments)
+            throw new LibraryException($"A message can carry up to {MostAttachments} files. Send the rest in another.", "invalid");
+        if (text.Length == 0 && files.Count == 0) throw new LibraryException("Write something to send.", "invalid");
+        var directory = Everybody();
+        var store = Store();
+        using var connection = store.Open();
+        var now = options.Clock.GetUtcNow();
+        var moved = new List<string>();
+        long messageId;
+        try
+        {
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (standing != Standing.Member) throw new LibraryException("Join the channel to write in it.", "forbidden");
+            if (row.Archived) throw Archived();
+            var uploads = files.Select(file => Sql.Rows(connection, transaction,
+                    "SELECT name, size FROM uploads WHERE id = $id AND person = $me",
+                    reader => (Id: file, Name: reader.GetString(0), Size: reader.GetInt64(1)), ("$id", file), ("$me", caller.Id))
+                .Cast<(string Id, string Name, long Size)?>().FirstOrDefault()
+                ?? throw new LibraryException("A file to attach isn’t waiting to be sent any more. Attach it again.", "not_found")).ToList();
+
+            Sql.Run(connection, transaction, "INSERT INTO messages(conversation, author, body, created_at) VALUES ($id, $me, $body, $at)",
+                ("$id", row.Id), ("$me", caller.Id), ("$body", text), ("$at", Sql.Time(now)));
+            messageId = Sql.Number(connection, transaction, "SELECT last_insert_rowid()");
+            var position = 0;
+            foreach (var upload in uploads)
+            {
+                File.Move(store.UploadOf(upload.Id), store.FileOf(upload.Id));
+                moved.Add(upload.Id);
+                Sql.Run(connection, transaction, "INSERT INTO attachments(id, message, position, name, size) VALUES ($id, $message, $position, $name, $size)",
+                    ("$id", upload.Id), ("$message", messageId), ("$position", position++), ("$name", upload.Name), ("$size", upload.Size));
+                Sql.Run(connection, transaction, "DELETE FROM uploads WHERE id = $id", ("$id", upload.Id));
+            }
+            Mention(connection, transaction, row, messageId, text, directory);
+            Sql.Run(connection, transaction, "UPDATE conversations SET last_message = $message WHERE id = $id",
+                ("$id", row.Id), ("$message", messageId));
+            // What somebody wrote, they've seen.
+            Sql.Run(connection, transaction, "UPDATE people SET read_to = $message WHERE conversation = $id AND person = $me",
+                ("$id", row.Id), ("$me", caller.Id), ("$message", messageId));
+            Remember(connection, transaction, caller.Id, directory, caller.Guest);
+            // Direct messages somebody closed come back into their list.
+            foreach (var person in Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND closed = 1",
+                         reader => reader.GetString(0), ("$id", row.Id)))
+                Change(connection, transaction, row.Id, person, "opened");
+            Sql.Run(connection, transaction, "UPDATE people SET closed = 0 WHERE conversation = $id", ("$id", row.Id));
+            Change(connection, transaction, row.Id, null, "message");
+            transaction.Commit();
+            moved.Clear();
+        }
+        finally
+        {
+            // Not sent after all: the files go back to waiting, to be attached again or cleared away.
+            foreach (var file in moved)
+                try { File.Move(store.FileOf(file), store.UploadOf(file)); }
+                catch (IOException) { }
+        }
+        Changed();
+        return Message(connection, messageId);
+    }
+
+    /// <summary>Changes the text of one of the person's own messages. What it said before isn't kept.</summary>
+    public ChatMessage Edit(ChatCaller caller, long messageId, string? body)
+    {
+        var text = Body(body);
+        var directory = Everybody();
+        using var connection = Store().Open();
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var row = Own(connection, transaction, caller, messageId);
+            if (text.Length == 0
+                && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM attachments WHERE message = $message", ("$message", messageId)) == 0)
+                throw new LibraryException("A message needs something in it. Delete it instead.", "invalid");
+            Sql.Run(connection, transaction, "UPDATE messages SET body = $body, edited_at = $at WHERE id = $message",
+                ("$message", messageId), ("$body", text), ("$at", Sql.Time(options.Clock.GetUtcNow())));
+            Sql.Run(connection, transaction, "DELETE FROM mentions WHERE message = $message", ("$message", messageId));
+            Mention(connection, transaction, row, messageId, text, directory);
+            Change(connection, transaction, row.Id, null, "message");
+            transaction.Commit();
+        }
+        Changed();
+        return Message(connection, messageId);
+    }
+
+    /// <summary>
+    /// Deletes one of the person's own messages: its text and its attachments are gone from the host at once, and its
+    /// place says it was deleted.
+    /// </summary>
+    public void Delete(ChatCaller caller, long messageId)
+    {
+        var store = Store();
+        using var connection = store.Open();
+        List<string> files;
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var row = Own(connection, transaction, caller, messageId);
+            files = Sql.Rows(connection, transaction, "SELECT id FROM attachments WHERE message = $message",
+                reader => reader.GetString(0), ("$message", messageId));
+            Sql.Run(connection, transaction, "DELETE FROM attachments WHERE message = $message", ("$message", messageId));
+            Sql.Run(connection, transaction, "DELETE FROM mentions WHERE message = $message", ("$message", messageId));
+            Sql.Run(connection, transaction, "UPDATE messages SET body = '', deleted_at = $at WHERE id = $message",
+                ("$message", messageId), ("$at", Sql.Time(options.Clock.GetUtcNow())));
+            Change(connection, transaction, row.Id, null, "message");
+            transaction.Commit();
+        }
+        DeleteFiles(store, files);
+        Changed();
+    }
+
+    /// <summary>How far the person has read in a conversation they're in. It only ever moves on.</summary>
+    public void Read(ChatCaller caller, string id, long to)
+    {
+        using var connection = Store().Open();
+        var notify = false;
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            // #general puts an account in on the way in. That has to be kept even when the place they
+            // had read to doesn't move: leaving here used to roll the transaction back, and with it
+            // the membership, while the answer still said the conversation was read.
+            var before = Cursor(connection, transaction);
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (standing == Standing.Member)
+            {
+                var upTo = Math.Min(to, row.LastMessage);
+                if (Sql.Run(connection, transaction, "UPDATE people SET read_to = $to WHERE conversation = $id AND person = $me AND read_to < $to",
+                        ("$id", row.Id), ("$me", caller.Id), ("$to", upTo)) > 0)
+                    Change(connection, transaction, row.Id, caller.Id, "read");
+            }
+            notify = Cursor(connection, transaction) != before;
+            transaction.Commit();
+        }
+        if (notify) Changed();
+    }
+
+    // ───────────────────────────── Attachments ─────────────────────────────
+
+    /// <summary>
+    /// A file to attach, kept until a message is sent with it or for a day. As big as <see cref="ChatOptions.LargestAttachment"/>,
+    /// and never so big the drive is run down to nothing.
+    /// </summary>
+    public async Task<ChatUpload> UploadAsync(ChatCaller caller, Stream content, string? name, CancellationToken cancellationToken)
+    {
+        var store = Store();
+        ForgetUploads(store);
+        var id = Ids.New();
+        var path = store.UploadOf(id);
+        var called = FileName(name);
+        long size = 0;
+        try
+        {
+            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
+            {
+                var buffer = new byte[81920];
+                var free = options.Space(store.Root)?.FreeBytes;
+                var room = Storage.Room(free);
+                var keep = free - room;
+                long sinceAsked = 0;
+                int read;
+                while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    size += read;
+                    sinceAsked += read;
+                    if (size > options.LargestAttachment)
+                        throw new LibraryException(
+                            $"That file is bigger than {Storage.Describe(options.LargestAttachment)}, the most one attachment can be.", "too_large");
+                    var full = room is { } left && size > left;
+                    if (sinceAsked >= 1024 * 1024)
+                    {
+                        sinceAsked = 0;
+                        var now = options.Space(store.Root)?.FreeBytes;
+                        full |= keep is { } held && now - read < held;
+                    }
+                    if (full)
+                        throw new LibraryException($"There isn’t room on your Uncloud drive for “{called}”.", "unavailable");
+                    await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                }
+            }
+            using var connection = store.Open();
+            Sql.Run(connection, null, "INSERT INTO uploads(id, person, name, size, created_at) VALUES ($id, $me, $name, $size, $at)",
+                ("$id", id), ("$me", caller.Id), ("$name", called), ("$size", size), ("$at", Sql.Time(options.Clock.GetUtcNow())));
+        }
+        catch
+        {
+            File.Delete(path);
+            throw;
+        }
+        return new ChatUpload(id, called, size, ShownAs(called));
+    }
+
+    /// <summary>
+    /// An attachment the person can see, by its id: where its file is, its name, and how it's shown, or null when it's
+    /// only downloaded. One in a message that's been deleted, or in a conversation they can't see, isn't there.
+    /// </summary>
+    public (string Path, string Name, string? Kind) Attachment(ChatCaller caller, string attachmentId)
+    {
+        if (!Ids.IsId(attachmentId)) throw Gone();
+        var store = Store();
+        using var connection = store.Open();
+        var found = Sql.Rows(connection, null, """
+            SELECT m.conversation, a.name FROM attachments a JOIN messages m ON m.id = a.message
+            WHERE a.id = $id AND m.deleted_at IS NULL
+            """, reader => (Conversation: reader.GetString(0), Name: reader.GetString(1)), ("$id", attachmentId))
+            .Cast<(string Conversation, string Name)?>().FirstOrDefault() ?? throw Gone();
+        try { Reach(connection, null, caller, found.Conversation); }
+        catch (LibraryException error) when (error.Code == "not_found") { throw Gone(); }
+        var path = store.FileOf(attachmentId);
+        if (!File.Exists(path)) throw Gone();
+        return (path, found.Name, ShownAs(found.Name));
+
+        static LibraryException Gone() => new("That attachment isn’t here any more.", "not_found");
+    }
+
+    // ───────────────────────────── Staying current ─────────────────────────────
+
+    /// <summary>The newest change's number, or 0 before anything has happened.</summary>
+    public long Cursor()
+    {
+        using var connection = Store().Open();
+        return Cursor(connection, null);
+    }
+
+    /// <summary>
+    /// What changed for the person since <paramref name="since"/>: the conversations of theirs whose messages changed,
+    /// and whether the list needs reading again. A cursor ahead of the chat's is from a database since put back from
+    /// a backup, and answers <c>reset</c>.
+    /// </summary>
+    public ChatChanges Changes(ChatCaller caller, long? since)
+    {
+        using var connection = Store().Open();
+        var cursor = Cursor(connection, null);
+        if (since is not { } after) return new ChatChanges(cursor, [], false, false, false);
+        if (after > cursor) return new ChatChanges(cursor, [], false, false, true);
+        if (after == cursor) return new ChatChanges(cursor, [], false, false, false);
+        var oldest = Sql.Number(connection, null, "SELECT COALESCE(MIN(number), 0) FROM changes");
+        var rows = Sql.Rows(connection, null,
+            "SELECT conversation, person, kind FROM changes WHERE number > $after AND number <= $cursor ORDER BY number LIMIT $most",
+            reader => (Conversation: reader.Text(0), Person: reader.Text(1), Kind: reader.GetString(2)),
+            ("$after", after), ("$cursor", cursor), ("$most", MostChanges + 1));
+        if (rows.Count > MostChanges || after < oldest - 1) return new ChatChanges(cursor, [], false, true, false);
+
+        var theirs = Sql.Rows(connection, null, "SELECT conversation FROM people WHERE person = $me", reader => reader.GetString(0),
+            ("$me", caller.Id)).ToHashSet(StringComparer.Ordinal);
+        var conversations = new HashSet<string>(StringComparer.Ordinal);
+        var list = false;
+        foreach (var row in rows)
+        {
+            if (row.Person is { } person)
+            {
+                if (person == caller.Id) list = true;
+            }
+            else if (row.Kind == "channels")
+            {
+                if (!caller.Guest) list = true;
+            }
+            // Somebody's name, or whether they can be written to, changed: everybody's list is read again.
+            else if (row.Conversation is null) list = true;
+            else if (row.Conversation is { } conversation && theirs.Contains(conversation))
+            {
+                if (row.Kind == "message") conversations.Add(conversation);
+                else list = true;
+            }
+        }
+        return new ChatChanges(cursor, conversations.ToList(), list, false, false);
+    }
+
+    // ───────────────────────────── For administrators, and for accounts going ─────────────────────────────
+
+    /// <summary>Every channel, and how much the chat holds, for Settings. Never what anybody wrote.</summary>
+    public ChatHostSummary Summary()
+    {
+        using var connection = Store().Open();
+        var channels = Sql.Rows(connection, null, """
+            SELECT c.id, c.name, c.private, c.everyone, c.archived_at, c.created_at,
+                (SELECT COUNT(*) FROM people p WHERE p.conversation = c.id),
+                (SELECT COUNT(*) FROM messages m WHERE m.conversation = c.id AND m.deleted_at IS NULL),
+                (SELECT COALESCE(SUM(a.size), 0) FROM attachments a JOIN messages m ON m.id = a.message WHERE m.conversation = c.id),
+                (SELECT created_at FROM messages m WHERE m.id = c.last_message)
+            FROM conversations c WHERE c.kind = 'channel' ORDER BY c.name_key
+            """, reader => new ChatChannelSummary(reader.GetString(0), reader.GetString(1), reader.GetInt64(2) != 0,
+                reader.GetInt64(3) != 0, !reader.IsDBNull(4), reader.GetInt32(6), reader.GetInt32(7), reader.GetInt64(8),
+                reader.Time(5)!.Value, reader.Time(9)));
+        var bytes = Sql.Number(connection, null, "SELECT COALESCE(SUM(size), 0) FROM attachments");
+        var direct = (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM conversations WHERE kind = 'direct'");
+        return new ChatHostSummary(channels, bytes, direct);
+    }
+
+    /// <summary>Deletes a channel, its messages and its attachments, as an administrator may. #general is everybody's and stays.</summary>
+    public void DeleteChannel(string id)
+    {
+        if (!Ids.IsId(id)) throw Missing();
+        var store = Store();
+        using var connection = store.Open();
+        List<string> files;
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var row = Find(connection, transaction, id) ?? throw Missing();
+            if (row.Kind != Channel) throw Missing();
+            if (row.Everyone) throw new LibraryException("This channel is everybody’s, so it can’t be deleted. Rename it instead.", "invalid");
+            files = Sql.Rows(connection, transaction,
+                "SELECT a.id FROM attachments a JOIN messages m ON m.id = a.message WHERE m.conversation = $id",
+                reader => reader.GetString(0), ("$id", id));
+            foreach (var person in Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id",
+                         reader => reader.GetString(0), ("$id", id)))
+                Change(connection, transaction, id, person, "left");
+            Sql.Run(connection, transaction, "DELETE FROM conversations WHERE id = $id", ("$id", id));
+            if (!row.Private) Change(connection, transaction, null, null, "channels");
+            transaction.Commit();
+        }
+        DeleteFiles(store, files);
+        Changed();
+    }
+
+    /// <summary>
+    /// Follows an account that's being deleted: out of every conversation, and anything they were about to attach thrown
+    /// away. What they wrote stays, under the name they had (docs/chat.md, What changes elsewhere).
+    /// </summary>
+    public void Forget(string userId, string name)
+    {
+        if (host.RootPath is not { } root) return;
+        var store = new ChatStore(root);
+        if (!File.Exists(Path.Combine(store.Root, ChatStore.DatabaseName))) return;
+        using var connection = store.Open();
+        List<string> uploads;
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            Sql.Run(connection, transaction, """
+                INSERT INTO persons(id, name, guest, gone) VALUES ($id, $name, 0, 1)
+                ON CONFLICT(id) DO UPDATE SET name = excluded.name, gone = 1
+                """, ("$id", userId), ("$name", name));
+            foreach (var conversation in Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id",
+                         reader => reader.GetString(0), ("$id", userId)))
+                RemovePerson(connection, transaction, conversation, userId);
+            uploads = Sql.Rows(connection, transaction, "SELECT id FROM uploads WHERE person = $id", reader => reader.GetString(0), ("$id", userId));
+            Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", userId));
+            Change(connection, transaction, null, null, "people");
+            transaction.Commit();
+        }
+        foreach (var upload in uploads)
+            try { File.Delete(store.UploadOf(upload)); }
+            catch (IOException) { }
+        Changed();
+    }
+
+    /// <summary>
+    /// Somebody's name, or whether they can be written to, changed outside the chat: their account was renamed, turned
+    /// off or on, added, or had Chat turned off or on. Everybody's list is read again. Nothing to do for a host whose
+    /// chat nobody has opened yet.
+    /// </summary>
+    public void PeopleChanged()
+    {
+        if (host.RootPath is not { } root) return;
+        var store = new ChatStore(root);
+        if (!File.Exists(Path.Combine(store.Root, ChatStore.DatabaseName))) return;
+        using (var connection = store.Open()) Change(connection, null, null, null, "people");
+        Changed();
+    }
+
+    /// <summary>
+    /// Puts right, as the host starts and before it answers anybody, what following the other database couldn't: people
+    /// whose accounts are gone (a restore of one database and not the other, or a delete that stopped partway),
+    /// attachments' files whose messages are gone (deleted while a backup held them, and the host stopped before it let
+    /// go), and uploads nobody sent. Nothing to do for a host whose chat nobody has opened yet, or that has no accounts
+    /// to go by.
+    /// </summary>
+    public void Tidy()
+    {
+        if (host.RootPath is not { } root) return;
+        var store = new ChatStore(root);
+        if (!File.Exists(Path.Combine(store.Root, ChatStore.DatabaseName))) return;
+        var accounts = users.List().Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
+        var uploads = new List<string>();
+        HashSet<string> attached;
+        using (var connection = store.Open())
+        {
+            if (accounts.Count > 0)
+            {
+                using var transaction = connection.BeginTransaction(deferred: false);
+                var gone = Sql.Rows(connection, transaction, "SELECT DISTINCT person FROM people WHERE guest = 0",
+                    reader => reader.GetString(0)).Where(person => !accounts.Contains(person)).ToList();
+                foreach (var person in gone)
+                {
+                    foreach (var conversation in Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id",
+                                 reader => reader.GetString(0), ("$id", person)))
+                        RemovePerson(connection, transaction, conversation, person);
+                    Sql.Run(connection, transaction, "UPDATE persons SET gone = 1 WHERE id = $id", ("$id", person));
+                    uploads.AddRange(Sql.Rows(connection, transaction, "SELECT id FROM uploads WHERE person = $id",
+                        reader => reader.GetString(0), ("$id", person)));
+                    Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", person));
+                }
+                if (gone.Count > 0) Change(connection, transaction, null, null, "people");
+                transaction.Commit();
+            }
+            attached = Sql.Rows(connection, null, "SELECT id FROM attachments", reader => reader.GetString(0))
+                .ToHashSet(StringComparer.Ordinal);
+        }
+        var leftover = System.IO.Directory.EnumerateFiles(store.Files())
+            .Where(path => !attached.Contains(Path.GetFileName(path)))
+            .Concat(uploads.Select(store.UploadOf));
+        foreach (var path in leftover)
+            try { File.Delete(path); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        ForgetUploads(store);
+    }
+
+    // ───────────────────────────── Who can see what ─────────────────────────────
+
+    private enum Standing { Member, Visitor }
+
+    private sealed record Row(
+        string Id, string Kind, string? Name, string? Topic, bool Private, bool Everyone, string? CreatedBy,
+        DateTimeOffset CreatedAt, DateTimeOffset? ArchivedAt, long LastMessage)
+    {
+        public bool Archived => ArchivedAt is not null;
+    }
+
+    private const string Columns =
+        "c.id, c.kind, c.name, c.topic, c.private, c.everyone, c.created_by, c.created_at, c.archived_at, c.last_message";
+
+    private static Row ReadRow(SqliteDataReader reader) => new(reader.GetString(0), reader.GetString(1), reader.Text(2),
+        reader.Text(3), reader.GetInt64(4) != 0, reader.GetInt64(5) != 0, reader.Text(6), reader.Time(7)!.Value, reader.Time(8),
+        reader.GetInt64(9));
+
+    private static Row? Find(SqliteConnection connection, SqliteTransaction? transaction, string id) =>
+        Sql.Rows(connection, transaction, $"SELECT {Columns} FROM conversations c WHERE c.id = $id", ReadRow, ("$id", id)).FirstOrDefault();
+
+    /// <summary>
+    /// Whether the person may see this conversation, and how: in it, or looking in at an open channel, which anybody
+    /// with Chat may, though no guest. #general has every account with Chat in it, so one that isn't yet is put in it.
+    /// Anything else is <em>not found</em>, as if it weren't there.
+    /// </summary>
+    private (Row Row, Standing Standing) Reach(SqliteConnection connection, SqliteTransaction? transaction, ChatCaller caller, string id)
+    {
+        if (!Ids.IsId(id)) throw Missing();
+        var row = Find(connection, transaction, id) ?? throw Missing();
+        if (Sql.Number(connection, transaction, "SELECT COUNT(*) FROM people WHERE conversation = $id AND person = $me",
+                ("$id", id), ("$me", caller.Id)) > 0)
+            return (row, Standing.Member);
+        if (caller.Guest) throw Missing();
+        if (row.Everyone)
+        {
+            if (!AddPerson(connection, transaction, row.Id, caller.Id, guest: false, row.LastMessage, Everybody())) throw Missing();
+            // Inside a transaction, whoever called says so once it's committed.
+            if (transaction is null) Changed();
+            return (row, Standing.Member);
+        }
+        if (row.Kind == Channel && !row.Private) return (row, Standing.Visitor);
+        throw Missing();
+    }
+
+    private static LibraryException Missing() => new("That conversation isn’t here, or you aren’t in it.", "not_found");
+
+    private static LibraryException Archived() =>
+        new("This channel is archived, so nothing in it can change. Bring it back first.", "invalid");
+
+    private static void RequireAccount(ChatCaller caller)
+    {
+        if (caller.Guest) throw new LibraryException("Guests can’t do that here.", "forbidden");
+    }
+
+    private static bool CanArchive(ChatCaller caller, Row row) =>
+        row.Kind == Channel && !row.Everyone && !caller.Guest && (row.CreatedBy == caller.Id || caller.IsAdmin);
+
+    /// <summary>A message the person wrote, in a conversation they're still in and that isn't archived.</summary>
+    private Row Own(SqliteConnection connection, SqliteTransaction transaction, ChatCaller caller, long messageId)
+    {
+        var message = Sql.Rows(connection, transaction, "SELECT conversation, author, deleted_at FROM messages WHERE id = $id",
+                reader => (Conversation: reader.GetString(0), Author: reader.GetString(1), Deleted: !reader.IsDBNull(2)), ("$id", messageId))
+            .Cast<(string Conversation, string Author, bool Deleted)?>().FirstOrDefault();
+        if (message is not { } found || found.Deleted) throw new LibraryException("That message isn’t here any more.", "not_found");
+        var (row, standing) = Reach(connection, transaction, caller, found.Conversation);
+        if (found.Author != caller.Id) throw new LibraryException("Only whoever wrote a message can change it.", "forbidden");
+        if (standing != Standing.Member) throw new LibraryException("Join the channel to change what you wrote in it.", "forbidden");
+        if (row.Archived) throw Archived();
+        return row;
+    }
+
+    // ───────────────────────────── People ─────────────────────────────
+
+    /// <summary>Everybody with an account, as the chat shows them: active if they're still here and have Chat.</summary>
+    private Dictionary<string, ChatPerson> Everybody()
+    {
+        var off = chatPeople.Off();
+        return users.List().ToDictionary(account => account.Id,
+            account => new ChatPerson(account.Id, account.DisplayName, false, account.IsActive && !off.Contains(account.Id)),
+            StringComparer.Ordinal);
+    }
+
+    /// <summary>Somebody by id: their account as it is now, or the name they last had here once it's gone.</summary>
+    private static ChatPerson Person(SqliteConnection connection, Dictionary<string, ChatPerson> directory, string id)
+    {
+        if (directory.TryGetValue(id, out var person)) return person;
+        return Sql.Rows(connection, null, "SELECT name, guest FROM persons WHERE id = $id",
+                   reader => new ChatPerson(id, reader.GetString(0), reader.GetInt64(1) != 0, false), ("$id", id)).FirstOrDefault()
+               ?? new ChatPerson(id, "Somebody who’s gone", false, false);
+    }
+
+    /// <summary>The people the person names, without themself or anybody twice: each has to have Chat, and be here.</summary>
+    private static List<string> Others(ChatCaller caller, IReadOnlyList<string>? people, Dictionary<string, ChatPerson> directory)
+    {
+        var others = new List<string>();
+        foreach (var id in (people ?? []).Distinct(StringComparer.Ordinal))
+        {
+            if (id == caller.Id) continue;
+            if (!directory.TryGetValue(id, out var person) || !person.Active)
+                throw new LibraryException("Somebody chosen doesn’t have Chat here.", "not_found");
+            others.Add(id);
+        }
+        return others;
+    }
+
+    /// <summary>Who's in each of these conversations, in the order they joined.</summary>
+    private static Dictionary<string, List<string>> PeopleOf(SqliteConnection connection, IEnumerable<string> conversations)
+    {
+        var wanted = conversations.ToHashSet(StringComparer.Ordinal);
+        var people = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        if (wanted.Count == 0) return people;
+        foreach (var (conversation, person) in Sql.Rows(connection, null,
+                     "SELECT conversation, person FROM people ORDER BY joined_at, person",
+                     reader => (reader.GetString(0), reader.GetString(1))))
+        {
+            if (!wanted.Contains(conversation)) continue;
+            if (!people.TryGetValue(conversation, out var list)) people[conversation] = list = [];
+            list.Add(person);
+        }
+        return people;
+    }
+
+    /// <summary>
+    /// Puts somebody in a conversation, and says whether they're in it now. An account is asked for again here, as it's
+    /// written: a request that read it just before it was deleted mustn't put it back in after <see cref="Forget"/> took
+    /// it out, which runs once the account is gone.
+    /// </summary>
+    private bool AddPerson(SqliteConnection connection, SqliteTransaction? transaction, string conversation, string person, bool guest,
+        long readTo, Dictionary<string, ChatPerson> directory)
+    {
+        if (!guest && users.Find(person) is null) return false;
+        if (Sql.Run(connection, transaction, """
+                INSERT OR IGNORE INTO people(conversation, person, guest, joined_at, read_to) VALUES ($conversation, $person, $guest, $at, $read)
+                """, ("$conversation", conversation), ("$person", person), ("$guest", guest ? 1 : 0),
+                ("$at", Sql.Time(options.Clock.GetUtcNow())), ("$read", readTo)) == 0)
+            return true;
+        Remember(connection, transaction, person, directory, guest);
+        Change(connection, transaction, conversation, person, "joined");
+        Change(connection, transaction, conversation, null, "people");
+        return true;
+    }
+
+    private static void RemovePerson(SqliteConnection connection, SqliteTransaction transaction, string conversation, string person)
+    {
+        Sql.Run(connection, transaction, "DELETE FROM people WHERE conversation = $conversation AND person = $person",
+            ("$conversation", conversation), ("$person", person));
+        Change(connection, transaction, conversation, person, "left");
+        Change(connection, transaction, conversation, null, "people");
+    }
+
+    /// <summary>Keeps the name somebody has now, for their messages after they've gone.</summary>
+    private static void Remember(SqliteConnection connection, SqliteTransaction? transaction, string id,
+        Dictionary<string, ChatPerson> directory, bool guest)
+    {
+        if (!directory.TryGetValue(id, out var person)) return;
+        Sql.Run(connection, transaction, """
+            INSERT INTO persons(id, name, guest, gone) VALUES ($id, $name, $guest, 0)
+            ON CONFLICT(id) DO UPDATE SET name = excluded.name, gone = 0
+            """, ("$id", id), ("$name", person.Name), ("$guest", guest ? 1 : 0));
+    }
+
+    // ───────────────────────────── #general ─────────────────────────────
+
+    /// <summary>Puts an account in #general, making #general first if nobody has opened Chat before.</summary>
+    private void EnsureInEveryone(SqliteConnection connection, ChatCaller caller)
+    {
+        var everyone = Sql.Rows(connection, null, $"SELECT {Columns} FROM conversations c WHERE c.everyone = 1", ReadRow).FirstOrDefault();
+        if (everyone is not null && Sql.Number(connection, null, "SELECT COUNT(*) FROM people WHERE conversation = $id AND person = $me",
+                ("$id", everyone.Id), ("$me", caller.Id)) > 0)
+            return;
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var row = EnsureEveryone(connection, transaction);
+        AddPerson(connection, transaction, row.Id, caller.Id, guest: false, row.LastMessage, Everybody());
+        transaction.Commit();
+        Changed();
+    }
+
+    /// <summary>
+    /// #general, made if it isn't there: called general, or something close to it if a channel already has that name.
+    /// </summary>
+    private Row EnsureEveryone(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        if (Sql.Rows(connection, transaction, $"SELECT {Columns} FROM conversations c WHERE c.everyone = 1", ReadRow).FirstOrDefault() is { } row)
+            return row;
+        var name = new[] { "general", "everyone", "household" }.FirstOrDefault(candidate =>
+                       Sql.Number(connection, transaction, "SELECT COUNT(*) FROM conversations WHERE name_key = $key", ("$key", candidate)) == 0)
+                   ?? $"general-{Ids.New()[..4]}";
+        var id = Ids.New();
+        Sql.Run(connection, transaction, """
+            INSERT INTO conversations(id, kind, name, name_key, private, everyone, created_at) VALUES ($id, 'channel', $name, $name, 0, 1, $at)
+            """, ("$id", id), ("$name", name), ("$at", Sql.Time(options.Clock.GetUtcNow())));
+        Change(connection, transaction, null, null, "channels");
+        return Find(connection, transaction, id)!;
+    }
+
+    // ───────────────────────────── What a message says ─────────────────────────────
+
+    [GeneratedRegex("<@([0-9a-f]{32})>")]
+    private static partial Regex MentionPattern();
+
+    private static IEnumerable<string> Mentioned(string body) =>
+        MentionPattern().Matches(body).Select(match => match.Groups[1].Value).Distinct(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Records who a message mentions, of those who can see it. Somebody with Chat mentioned in #general before they've
+    /// opened Chat is put in it then, with the message waiting for them.
+    /// </summary>
+    private void Mention(SqliteConnection connection, SqliteTransaction transaction, Row row, long messageId, string body,
+        Dictionary<string, ChatPerson> directory)
+    {
+        foreach (var person in Mentioned(body))
+        {
+            var inIt = Sql.Number(connection, transaction, "SELECT COUNT(*) FROM people WHERE conversation = $id AND person = $person",
+                ("$id", row.Id), ("$person", person)) > 0;
+            if (!inIt && row.Everyone && directory.TryGetValue(person, out var account) && account.Active)
+            {
+                AddPerson(connection, transaction, row.Id, person, guest: false, readTo: messageId - 1, directory);
+                inIt = true;
+            }
+            if (inIt)
+                Sql.Run(connection, transaction, "INSERT OR IGNORE INTO mentions(message, person) VALUES ($message, $person)",
+                    ("$message", messageId), ("$person", person));
+        }
+    }
+
+    /// <summary>
+    /// What somebody wrote, as it's kept: line endings made one kind, control characters other than new lines and tabs
+    /// taken out, and space at either end trimmed. Never more than <see cref="LongestMessage"/> characters. The
+    /// characters that force text the other way round, or wall a stretch of it off, go too (U+202A to U+202E, U+2066
+    /// to U+2069): with them a message can be drawn as something it doesn't say, an address read backwards to look like
+    /// another. The marks that only nudge text written right to left (U+200E, U+200F, U+061C) stay, because writing in
+    /// Arabic or Hebrew can need them, and they can't turn anything around.
+    /// </summary>
+    internal static string Body(string? body)
+    {
+        var text = new StringBuilder();
+        foreach (var character in (body ?? "").Replace("\r\n", "\n").Replace('\r', '\n'))
+            if ((!char.IsControl(character) || character is '\n' or '\t')
+                && character is not (>= '\u202A' and <= '\u202E') and not (>= '\u2066' and <= '\u2069'))
+                text.Append(character);
+        var kept = text.ToString().Trim();
+        if (kept.Length > LongestMessage)
+            throw new LibraryException(
+                $"A message can be up to {LongestMessage.ToString("N0", CultureInfo.InvariantCulture)} characters. Split it in two, or attach it as a file.",
+                "too_large");
+        return kept;
+    }
+
+    /// <summary>
+    /// A name to show: control characters and the marks that turn text around taken out, so a name can't pretend to be
+    /// another by being drawn backwards.
+    /// </summary>
+    internal static string Plain(string? text) =>
+        new string([.. (text ?? "").Where(character => !char.IsControl(character) && character is not (>= '‪' and <= '‮')
+            and not (>= '⁦' and <= '⁩') and not '‎' and not '‏')]).Trim();
+
+    private static string ChannelName(string? name)
+    {
+        var called = Plain(name).TrimStart('#').Trim();
+        if (called.Length == 0) throw new LibraryException("Give the channel a name.", "invalid");
+        if (called.Length > LongestName) throw new LibraryException($"A channel’s name can be up to {LongestName} characters.", "invalid");
+        return called;
+    }
+
+    private static string? Topic(string? topic)
+    {
+        var about = Plain(topic);
+        if (about.Length > LongestTopic) throw new LibraryException($"A topic can be up to {LongestTopic} characters.", "invalid");
+        return about.Length == 0 ? null : about;
+    }
+
+    private static string Key(string name) => name.ToLowerInvariant();
+
+    private static void RequireFreeName(SqliteConnection connection, SqliteTransaction transaction, string name, string? except)
+    {
+        if (Sql.Number(connection, transaction, "SELECT COUNT(*) FROM conversations WHERE name_key = $key AND id IS NOT $except",
+                ("$key", Key(name)), ("$except", except)) > 0)
+            throw new LibraryException($"There’s already a channel called “{name}”. Choose another name.", "conflict");
+    }
+
+    private static string FileName(string? name)
+    {
+        var plain = Plain(Path.GetFileName((name ?? "").Replace('\\', '/')));
+        return plain.Length is > 0 and <= 255 ? plain : "Attachment";
+    }
+
+    /// <summary>How an attachment is shown, of the kinds a shared link shows, or null when it's only downloaded.</summary>
+    private static string? ShownAs(string name) => SharePreview.Kind(name) is { } kind and not "page" ? kind : null;
+
+    private static ChatAttachment Attachment(string id, string name, long size) => new(id, name, size, ShownAs(name));
+
+    // ───────────────────────────── Putting answers together ─────────────────────────────
+
+    private ChatConversation Describe(SqliteConnection connection, ChatCaller caller, string id)
+    {
+        var (row, standing) = Reach(connection, null, caller, id);
+        var people = PeopleOf(connection, [row.Id]).GetValueOrDefault(row.Id) ?? [];
+        var lastAt = Sql.Rows(connection, null, "SELECT created_at FROM messages WHERE id = $id", reader => reader.Time(0), ("$id", row.LastMessage))
+            .FirstOrDefault();
+        if (standing != Standing.Member)
+            return View(caller, row, joined: false, people, 0, 0, 0, lastAt, closed: false);
+        var (readTo, closed) = Sql.Rows(connection, null, "SELECT read_to, closed FROM people WHERE conversation = $id AND person = $me",
+            reader => (reader.GetInt64(0), reader.GetInt64(1) != 0), ("$id", row.Id), ("$me", caller.Id)).Single();
+        var unread = (int)Sql.Number(connection, null,
+            "SELECT COUNT(*) FROM messages WHERE conversation = $id AND id > $read AND author <> $me AND deleted_at IS NULL",
+            ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
+        var mentions = (int)Sql.Number(connection, null, """
+            SELECT COUNT(*) FROM mentions n JOIN messages m ON m.id = n.message
+            WHERE n.person = $me AND m.conversation = $id AND m.id > $read AND m.deleted_at IS NULL
+            """, ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
+        return View(caller, row, joined: true, people, readTo, unread, mentions, lastAt, closed);
+    }
+
+    private static ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
+        int mentions, DateTimeOffset? lastAt, bool closed) =>
+        new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined, people, readTo, unread, mentions,
+            row.LastMessage, lastAt, closed, CanArchive(caller, row));
+
+    private ChatMessage Message(SqliteConnection connection, long id)
+    {
+        var message = Sql.Rows(connection, null, "SELECT conversation, author, body, created_at, edited_at, deleted_at FROM messages WHERE id = $id",
+            reader => (Conversation: reader.GetString(0), Author: reader.GetString(1), Body: reader.GetString(2),
+                CreatedAt: reader.Time(3)!.Value, EditedAt: reader.Time(4), Deleted: !reader.IsDBNull(5)), ("$id", id)).Single();
+        var attachments = Sql.Rows(connection, null, "SELECT id, name, size FROM attachments WHERE message = $id ORDER BY position",
+            reader => Attachment(reader.GetString(0), reader.GetString(1), reader.GetInt64(2)), ("$id", id));
+        return new ChatMessage(id, message.Conversation, message.Author, message.Body, message.CreatedAt, message.EditedAt,
+            message.Deleted, attachments);
+    }
+
+    // ───────────────────────────── Changes ─────────────────────────────
+
+    private static long Cursor(SqliteConnection connection, SqliteTransaction? transaction) =>
+        Sql.Number(connection, transaction, "SELECT COALESCE(MAX(number), 0) FROM changes");
+
+    /// <summary>
+    /// Records a change for /changes to answer with: to a conversation, to one person, or to the list of open
+    /// channels when both are null. Only the newest <see cref="ChangesKept"/> are kept.
+    /// </summary>
+    private static void Change(SqliteConnection connection, SqliteTransaction? transaction, string? conversation, string? person, string kind)
+    {
+        Sql.Run(connection, transaction, "INSERT INTO changes(conversation, person, kind) VALUES ($conversation, $person, $kind)",
+            ("$conversation", conversation), ("$person", person), ("$kind", kind));
+        var number = Sql.Number(connection, transaction, "SELECT last_insert_rowid()");
+        if (number % 100 == 0)
+            Sql.Run(connection, transaction, "DELETE FROM changes WHERE number <= $oldest", ("$oldest", number - ChangesKept));
+    }
+
+    // ───────────────────────────── Files ─────────────────────────────
+
+    /// <summary>Throws away uploads nobody sent a message with in a day, and anything in uploads/ the database doesn't know of.</summary>
+    private void ForgetUploads(ChatStore store)
+    {
+        var before = options.Clock.GetUtcNow().AddDays(-1);
+        using var connection = store.Open();
+        var old = Sql.Rows(connection, null, "SELECT id FROM uploads WHERE created_at < $before", reader => reader.GetString(0),
+            ("$before", Sql.Time(before)));
+        Sql.Run(connection, null, "DELETE FROM uploads WHERE created_at < $before", ("$before", Sql.Time(before)));
+        var waiting = Sql.Rows(connection, null, "SELECT id FROM uploads", reader => reader.GetString(0)).ToHashSet(StringComparer.Ordinal);
+        foreach (var path in System.IO.Directory.EnumerateFiles(store.Uploads()))
+        {
+            var name = Path.GetFileName(path);
+            if (waiting.Contains(name)) continue;
+            if (!old.Contains(name) && File.GetLastWriteTimeUtc(path) >= before.UtcDateTime) continue;
+            try { File.Delete(path); }
+            catch (IOException) { }
+        }
+    }
+
+    /// <summary>Attachments' files, deleted now or, while a backup is being taken, as soon as it's done.</summary>
+    private void DeleteFiles(ChatStore store, IEnumerable<string> ids) => deletions.Delete(ids.Select(store.FileOf).ToList());
+}

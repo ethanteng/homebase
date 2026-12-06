@@ -142,7 +142,7 @@ public sealed partial class BackupService
         var staging = Path.Combine(root, HostRebuild.StagingName);
         BackupSnapshot chosen;
         string host, target;
-        string? users;
+        string? users, chat;
         // Held from choosing the backup until it's restored, as a restore is: tidying the backup
         // meanwhile could take away what's being read.
         await _maintenance.WaitAsync(cancellationToken);
@@ -160,6 +160,7 @@ public sealed partial class BackupService
                     "This backup is from before Uncloud kept its accounts in its backups, so it can’t rebuild this Uncloud. "
                     + "Get back what you need from Backups instead.", "not_found");
             users = chosen.Paths.Select(path => path.TrimEnd('/')).FirstOrDefault(path => Path.GetFileName(path) == UserPaths.UsersDirectory);
+            chat = chosen.Paths.Select(path => path.TrimEnd('/')).FirstOrDefault(path => Path.GetFileName(path) == Chat.ChatStore.DirectoryName);
 
             var measured = await restic.RunAsync(["--no-lock", "stats", "--json", "--mode", "restore-size", chosen.Id], _policy.ForgetLimit, cancellationToken);
             if (!measured.Succeeded) throw Unreadable(measured, "measure the backup", _policy.ForgetLimit);
@@ -241,9 +242,29 @@ public sealed partial class BackupService
         rebuilt.SetSetting(HostRebuild.RebuiltKey, JsonSerializer.Serialize(new HostRebuild.Rebuilt(_time.GetUtcNow(), chosen.Time, chosen.Id)));
 
         var restoredUsers = users is null ? null : Restored(target, users);
+        // The chat, for a host that had one: its attachments as they were backed up, and its database put back among
+        // them from where it was staged with the host's.
+        var restoredChat = chat is null ? null : Restored(target, chat);
+        var stagedChat = Path.Combine(stagedHost, Chat.ChatStore.DatabaseName);
+        if (File.Exists(stagedChat))
+        {
+            if (restoredChat is null || !Directory.Exists(restoredChat))
+                restoredChat = Directory.CreateDirectory(Path.Combine(target, "chat-from-backup")).FullName;
+            var database = Path.Combine(restoredChat, Chat.ChatStore.DatabaseName);
+            File.Copy(stagedChat, database, overwrite: true);
+            Private(database);
+            // The copy is a whole database on its own. A write-ahead log restored beside the live one
+            // belongs to that other file: opened with this copy, SQLite would replay it over the snapshot.
+            foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+            {
+                var sidecar = database + suffix;
+                if (File.Exists(sidecar)) File.Delete(sidecar);
+            }
+        }
         HostRebuild.MarkReady(_configDirectory, new PendingRebuild(
             root, restoredUsers is not null && Directory.Exists(restoredUsers) ? restoredUsers : null, staging,
-            HostRebuild.AsideStamp(_configDirectory, root, _time.GetUtcNow()), "ready"));
+            HostRebuild.AsideStamp(_configDirectory, root, _time.GetUtcNow()), "ready",
+            restoredChat is not null && Directory.Exists(restoredChat) ? restoredChat : null));
         _logger.LogWarning("Rebuild from backup {Snapshot} of {Time} is ready", chosen.Id, chosen.Time);
     }
 

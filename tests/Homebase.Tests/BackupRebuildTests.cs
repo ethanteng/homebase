@@ -53,6 +53,12 @@ public sealed class BackupRebuildTests : IDisposable
                 command.Parameters.AddWithValue("$user", memberId);
                 command.ExecuteNonQuery();
             }
+            // What they said to each other, and a picture one of them sent (docs/chat.md).
+            var general = (await owner.GetFromJsonAsync<JsonElement>("/api/chat")).GetProperty("conversations")[0].GetProperty("id").GetString()!;
+            var upload = await (await member.PostAsync("/api/chat/uploads?name=dog.png", new ByteArrayContent([1, 2, 3]))).Content
+                .ReadFromJsonAsync<JsonElement>();
+            (await member.PostAsJsonAsync($"/api/chat/conversations/{general}/messages",
+                new { body = "Look at him", attachments = new[] { upload.GetProperty("id").GetString() } })).EnsureSuccessStatusCode();
             (await owner.PostAsync("/api/host/backup", null)).EnsureSuccessStatusCode();
             await Until(async () => !(await owner.GetFromJsonAsync<JsonElement>("/api/host/backup")).GetProperty("running").GetBoolean());
             snapshot = (await owner.GetFromJsonAsync<JsonElement>("/api/host/backup")).GetProperty("snapshot").GetString()!;
@@ -70,6 +76,8 @@ public sealed class BackupRebuildTests : IDisposable
             // The folder as the host has it, any link on the way to it followed.
             root = Path.GetDirectoryName(Path.GetDirectoryName(standInRoot))!;
             File.WriteAllText(Path.Combine(standInRoot, "scratch.txt"), "made while setting up");
+            var standInGeneral = (await standIn.GetFromJsonAsync<JsonElement>("/api/chat")).GetProperty("conversations")[0].GetProperty("id").GetString()!;
+            (await standIn.PostAsJsonAsync($"/api/chat/conversations/{standInGeneral}/messages", new { body = "Testing" })).EnsureSuccessStatusCode();
             Assert.False((await standIn.GetFromJsonAsync<JsonElement>("/api/host/backup/rebuild")).GetProperty("running").GetBoolean());
             // Left by goes that didn't finish: one from another backup, and one from this one that got
             // partway through a file. The first is no use; the second is carried on from.
@@ -117,6 +125,15 @@ public sealed class BackupRebuildTests : IDisposable
         // What was here before, aside rather than gone.
         var kept = Assert.Single(Directory.GetDirectories(root, ".uncloud-before-rebuild-*"));
         Assert.Equal("made while setting up", File.ReadAllText(Path.Combine(kept, "users", standInId, "scratch.txt")));
+        Assert.True(File.Exists(Path.Combine(kept, ".chat", "chat.db")));
+        // The chat as it was on the lost host: what was said, and what was sent with it.
+        var chat = await back.GetFromJsonAsync<JsonElement>("/api/chat");
+        var generalBack = chat.GetProperty("conversations")[0].GetProperty("id").GetString()!;
+        var messages = (await back.GetFromJsonAsync<JsonElement>($"/api/chat/conversations/{generalBack}/messages")).GetProperty("messages");
+        var dog = Assert.Single(messages.EnumerateArray());
+        Assert.Equal("Look at him", dog.GetProperty("body").GetString());
+        var picture = await back.GetAsync($"/api/chat/attachments/{dog.GetProperty("attachments")[0].GetProperty("id").GetString()}");
+        Assert.Equal(new byte[] { 1, 2, 3 }, await picture.Content.ReadAsByteArrayAsync());
         Assert.True(File.Exists(Path.Combine(Assert.Single(Directory.GetDirectories(config, "before-rebuild-*")), "homebase.db")));
         // And nothing left over from getting there.
         Assert.False(File.Exists(Path.Combine(config, "rebuild.json")));

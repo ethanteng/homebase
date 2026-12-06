@@ -68,9 +68,13 @@ public sealed class StorageAllotment(ControlDatabase database, HostService host)
     /// <summary>How full the drive is; replaced in tests.</summary>
     public Func<string, StorageReport?> Drive { get; init; } = Storage.For;
 
-    /// <summary>How much Uncloud holds under the host's folder; replaced in tests.</summary>
+    /// <summary>
+    /// How much Uncloud holds under the host's folder: everybody's own folders, and the chat, whose attachments are
+    /// everybody's and nobody's alone (docs/chat.md). Replaced in tests.
+    /// </summary>
     public Func<string, long> Holding { get; init; } = root =>
-        UsageService.Walk(Path.Combine(root, UserPaths.UsersDirectory));
+        UsageService.Walk(Path.Combine(root, UserPaths.UsersDirectory))
+        + UsageService.Walk(Path.Combine(root, Chat.ChatStore.DirectoryName));
 
     /// <summary>
     /// How long a walk stands before another is started, in the background. Long, because between
