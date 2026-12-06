@@ -137,6 +137,9 @@ public sealed partial class BackupService
 
     public bool IsConfigured => _target() is not null;
 
+    /// <summary>Holds back deleting the chat's attachments while a backup reads them, where the host has a chat.</summary>
+    public Chat.ChatDeletions? ChatDeletions { get; init; }
+
     public BackupStatus Status => Load() with { Configured = IsConfigured, Running = _running };
 
     /// <summary>Starts a backup in the background unless one is running. Says whether it started one.</summary>
@@ -310,6 +313,9 @@ public sealed partial class BackupService
         // somebody may be writing at any moment (docs/chat.md, Where it's kept). Attachments on their way are left out.
         var chat = Path.Combine(root, Chat.ChatStore.DirectoryName);
         var hasChat = Directory.Exists(chat) && new FileInfo(chat).LinkTarget is null;
+        // From copying the database until restic has read the attachments, none are deleted: one deleted in between
+        // would be missing from a backup whose database still has its message.
+        using var holding = hasChat ? ChatDeletions?.Hold() : null;
         if (hasChat)
         {
             StageChat(root, host);
