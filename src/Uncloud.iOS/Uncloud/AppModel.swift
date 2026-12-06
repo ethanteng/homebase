@@ -141,8 +141,9 @@ final class AppModel {
                 chat?.forget()
                 chat = nil
             }
-            // The list, for the badge on the Chat tab, before the tab is first opened.
-            if let chat, chat.overview == nil { await chat.load() }
+            // The list, for the badge on the Chat tab, read again each time the app comes to the front: the tab may not
+            // be staying current while another is showing.
+            if let chat { await chat.load() }
             // New-mail notifications, for whoever has mail: registered again with each look, as Apple can change
             // the address it gives.
             if mailOn {
