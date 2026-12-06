@@ -40,6 +40,11 @@ export interface MailCopy {
   bytes: number;
   /** In Uncloud's own Trash: deleted at the provider, kept here for 30 days. */
   inTrash: number;
+  /**
+   * Taken off the provider's server by Uncloud, so here alone: deleting the copy deletes them for
+   * good. Missing from a host older than this.
+   */
+  onlyInUncloud?: number;
   problem: string | null;
   pausedUntil: string | null;
   checkedAt: string | null;
@@ -59,11 +64,39 @@ export interface MailAlias {
   checkedAt: string | null;
 }
 
+/** How long after it arrives an account's mail leaves the provider's server, once it's safe here. */
+export type MailRemovalUnit = "hours" | "days" | "weeks" | "months" | "years";
+
+/**
+ * Whether an account's mail is taken off the provider's server once Uncloud has a copy and a
+ * backup holds it (docs/mail.md, Removing mail from the provider). 0 of any unit is right away.
+ */
+export interface MailRemoval {
+  unit: "never" | MailRemovalUnit;
+  amount: number;
+  /** When it was last changed to this: nothing leaves until a backup that started later. */
+  since: string | null;
+}
+
+/** What a removal setting would take off the server, asked before it's saved. */
+export interface MailRemovalCount {
+  /** Whether the host's backups are on, which removing anything needs. */
+  backups: boolean;
+  /** Copied already, so they go after the next backup. */
+  messages: number;
+  /** Old enough but not copied yet: they follow once they're copied and backed up. */
+  notCopied: number;
+}
+
 export interface MailAccount {
   id: string;
   address: string;
   provider: string;
   providerName: string;
+  /** The provider as a sentence names it ("Remove from Gmail"). Missing from a host older than this. */
+  serviceName?: string;
+  /** Missing from a host older than this, which never removes anything. */
+  removal?: MailRemoval;
   imap: MailServer | null;
   smtp: MailServer | null;
   addedAt: string;
@@ -160,6 +193,11 @@ export interface MailMessage {
    * for it, or why it can't be just now. Missing from a host older than this.
    */
   waiting?: string | null;
+  /**
+   * Uncloud took it off the provider's server once it had a safe copy: it's here alone, and
+   * what's done to it is done here alone. Missing from a host older than this.
+   */
+  onlyInUncloud?: boolean;
 }
 
 export interface MailConversation {
@@ -276,6 +314,39 @@ export function copyState(copy: MailCopy) {
     case "stopped":
       return "Stopped";
   }
+}
+
+/** The provider as a sentence names it: "Remove from Gmail", "from the mail server". */
+export function serviceName(account: MailAccount) {
+  return account.serviceName ?? account.providerName;
+}
+
+/** "3 days", "1 week". */
+export function removalAge(amount: number, unit: MailRemovalUnit) {
+  return `${amount.toLocaleString()} ${amount === 1 ? unit.slice(0, -1) : unit}`;
+}
+
+/** Whether, and when, an account's mail leaves the provider's server, in a sentence. */
+export function removalWords(removal: MailRemoval | undefined, service: string) {
+  if (!removal || removal.unit === "never") return `Kept on ${service} as well as here.`;
+  if (removal.amount === 0) return `Removed from ${service} once it’s copied and backed up.`;
+  return `Removed from ${service} ${removalAge(removal.amount, removal.unit)} after it arrives, once it’s copied and backed up.`;
+}
+
+/** Asked before a removal setting is saved: how many messages it takes off the server. */
+export function removalQuestion(count: MailRemovalCount, service: string) {
+  const messages = (value: number) => `${value.toLocaleString()} ${value === 1 ? "message" : "messages"}`;
+  const now =
+    count.messages > 0
+      ? `This will remove ${messages(count.messages)} from ${service} after Uncloud’s next backup.`
+      : `Nothing copied so far is old enough to remove from ${service}.`;
+  const later =
+    count.notCopied === 1
+      ? " Another message will follow once it’s copied and backed up."
+      : count.notCopied > 1
+        ? ` Another ${messages(count.notCopied)} will follow once they’re copied and backed up.`
+        : "";
+  return `${now}${later} They stay here, and in Uncloud’s backups. Go ahead?`;
 }
 
 /** What checking an alias found, in a few words. */

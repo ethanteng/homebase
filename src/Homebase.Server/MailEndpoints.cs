@@ -88,7 +88,32 @@ internal static class MailEndpoints
         app.MapGet("/api/mail/accounts", (CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
         {
             var aliases = engine.AliasesFor(user.Id);
-            return Results.Ok(accounts.For(user.Id).Select(account => Describe(account, engine, aliases[account.Id])));
+            return Results.Ok(accounts.For(user.Id).Select(account =>
+                Describe(account, engine, aliases[account.Id], accounts.RemovalOf(account.Id))));
+        });
+
+        // Changes an account's settings. removal says whether its mail is taken off the provider's server once Uncloud
+        // has a safe copy (docs/mail.md, Removing mail from the provider): {"unit": "never"}, or a number of hours, days,
+        // weeks, months or years after each message arrived, 0 being right away. Refused while backups are off.
+        app.MapPatch("/api/mail/accounts/{id}", (string id, UpdateMailAccount request, CurrentUser user, MailAccountStore accounts,
+            MailEngine engine) =>
+        {
+            var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
+            var removal = request.Removal is { } asked
+                ? engine.SetRemoval(account, MailRemoval.Choose(asked.Unit, asked.Amount))
+                : accounts.RemovalOf(account.Id);
+            return Results.Ok(Describe(account, engine, engine.Aliases(account), removal));
+        });
+
+        // What a removal setting would take off the server, asked before it's saved: messages copied, which go after the
+        // next backup, and those still to copy, which follow. With whether backups are on, which it needs.
+        app.MapGet("/api/mail/accounts/{id}/removal", (string id, string? unit, int? amount, CurrentUser user, MailAccountStore accounts,
+            MailEngine engine) =>
+        {
+            var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
+            var chosen = unit is null ? accounts.RemovalOf(account.Id) : MailRemoval.Choose(unit, amount);
+            var (copied, notCopied) = engine.RemovalCount(account, chosen);
+            return Results.Ok(new { backups = engine.BackupsOn, messages = copied, notCopied });
         });
 
         // Signs in to both servers before anything is kept, and says what went wrong in words if it can't. Copying
@@ -99,7 +124,7 @@ internal static class MailEndpoints
             var (account, check) = await connector.ConnectAsync(user.Id, request.ToConnection(), cancellationToken);
             // As their accounts start when mail is turned on for them: one turned off meanwhile doesn't start.
             engine.StartFor(user.Id);
-            return Results.Ok(new { account = Describe(account, engine, []), gmail = check.IsGmail, folders = check.Folders });
+            return Results.Ok(new { account = Describe(account, engine, [], MailRemoval.Off), gmail = check.IsGmail, folders = check.Folders });
         });
 
         // Another address the account may send as (docs/mail.md, Sending as an alias), with a name to send it under if
@@ -315,7 +340,7 @@ internal static class MailEndpoints
         alias.CheckedAt,
     };
 
-    private static object Describe(MailAccount account, MailEngine engine, IEnumerable<MailAlias> aliases)
+    private static object Describe(MailAccount account, MailEngine engine, IEnumerable<MailAlias> aliases, MailRemoval removal)
     {
         var progress = engine.Progress(account);
         return new
@@ -325,6 +350,10 @@ internal static class MailEndpoints
             aliases = aliases.Select(Describe),
             provider = account.ProviderId,
             providerName = account.ProviderName,
+            // The provider as a sentence names it: "Remove from Gmail".
+            account.ServiceName,
+            // Whether its mail is taken off the provider's server, how long after it arrives, and since when.
+            removal = new { removal.Unit, removal.Amount, removal.Since },
             imap = Describe(account.Imap),
             smtp = Describe(account.Smtp),
             account.AddedAt,
@@ -336,6 +365,8 @@ internal static class MailEndpoints
                 progress.Bytes,
                 // In Uncloud's own Trash: deleted at the provider, kept here for 30 days.
                 inTrash = progress.Deleted,
+                // Taken off the provider's server by Uncloud: here alone, so deleting the copy deletes them for good.
+                progress.OnlyInUncloud,
                 progress.Problem,
                 progress.PausedUntil,
                 progress.CheckedAt,
@@ -395,6 +426,15 @@ public sealed record TrustMailBridge(int? ImapPort = null, int? SmtpPort = null,
 
 /// <summary>The phone a session is signed in on: its push address from Apple, and whether Apple's sandbox reaches it.</summary>
 public sealed record MailDeviceRequest(string? Token, bool? Sandbox = null);
+
+/// <summary>Changes to a mail account's settings. What's left out stays as it is.</summary>
+public sealed record UpdateMailAccount(MailRemovalRequest? Removal = null);
+
+/// <summary>
+/// Whether mail is taken off the provider's server once Uncloud has a safe copy: unit never, or hours, days, weeks, months
+/// or years after it arrived, as many as amount; 0 is right away.
+/// </summary>
+public sealed record MailRemovalRequest(string? Unit, int? Amount = null);
 
 /// <summary>Another address a mail account may send as, and the name to send it under, if not the person's own.</summary>
 public sealed record AddMailAlias(string? Address, string? Name = null);

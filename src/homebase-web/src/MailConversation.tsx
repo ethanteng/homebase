@@ -140,6 +140,14 @@ function Message({
           </span>
         )}
         {message.deletedAt && <span className="mail-chip">In Trash</span>}
+        {message.onlyInUncloud && (
+          <span
+            className="mail-chip"
+            title="Uncloud removed it from the provider once it had a copy and a backup held it. It’s here alone, and what’s done to it is done here alone."
+          >
+            Only in Uncloud
+          </span>
+        )}
       </div>
       {!message.downloaded ? (
         <p className="mail-note">

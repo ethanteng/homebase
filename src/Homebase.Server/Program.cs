@@ -106,9 +106,11 @@ builder.Services.AddSingleton<ConnectorStore>();
 // their certificates are trusted: Proton Mail Bridge's from Settings (MailBridge), or any pinned in
 // Homebase:Mail:Certificates.
 builder.Services.AddSingleton<Homebase.Core.Mail.MailBridge>();
+// Mail is taken off a provider's server only once a backup holds it, so the engine asks the backups.
 builder.Services.AddSingleton(provider => Homebase.Core.Mail.MailOptions.From(
     provider.GetRequiredService<IConfiguration>()["Homebase:Mail:Certificates"],
-    provider.GetRequiredService<Homebase.Core.Mail.MailBridge>()));
+    provider.GetRequiredService<Homebase.Core.Mail.MailBridge>(),
+    () => provider.GetRequiredService<BackupService>().ForMail()));
 builder.Services.AddSingleton<Homebase.Core.Mail.MailAccountStore>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailPeople>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailConnector>();

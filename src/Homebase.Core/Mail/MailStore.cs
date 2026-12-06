@@ -139,7 +139,9 @@ public sealed partial class MailStore
     /// Puts back in the index every message of this account kept here that it doesn't know of, read from its file
     /// alone: after the index was thrown away, or the host was put back from a backup, which leaves the index out. A
     /// connected account's copy then finds where each is on the server; one of an account no longer connected is
-    /// searchable again, though its flags and labels, which only the server knew, are gone. Returns how many.
+    /// searchable again, though its flags and labels, which only the server knew, are gone. One the account's list
+    /// names as one Uncloud may have taken off the server is kept, with the mailboxes, labels and flags the list gives,
+    /// until the copy's next look finds whether it's still there (MailRemoval.cs). Returns how many.
     /// </summary>
     public async Task<int> RebuildAsync(string accountId, CancellationToken cancellationToken)
     {
@@ -150,6 +152,8 @@ public sealed partial class MailStore
         PathPolicy.RejectLink(directory);
         using var index = OpenIndex();
         var known = index.Files(accountId);
+        // What Uncloud may have taken off the server, which the server's having nothing of mustn't send to Trash.
+        var listed = RemovalEntries(accountId);
         var restored = 0;
         foreach (var path in Directory.EnumerateFiles(directory, "*.eml"))
         {
@@ -163,7 +167,7 @@ public sealed partial class MailStore
             var details = read.Details ?? new MessageDetails(0, null, null, null, null, null, null, null, null,
                 File.GetLastWriteTimeUtc(path), new FileInfo(path).Length, MessageFlags.None, null, null);
             if (index.Restore(accountId, file, details with { GmailId = gmail, GmailThread = null }, read.Body, read.Attachments,
-                    read.References))
+                    read.References, listed.GetValueOrDefault(file)))
                 restored++;
         }
         return restored;
@@ -198,8 +202,11 @@ internal sealed partial class MailIndex : IDisposable
 {
     private readonly SqliteConnection _connection;
 
-    /// <summary>The index's layout. 2 added conversations, the time to sort by, and the record of what changed.</summary>
-    private const int Version = 2;
+    /// <summary>
+    /// The index's layout. 2 added conversations, the time to sort by, and the record of what changed; 3, what Uncloud
+    /// takes off the server and keeps (MailRemoval.cs).
+    /// </summary>
+    private const int Version = 3;
 
     public MailIndex(string path)
     {
@@ -249,6 +256,12 @@ internal sealed partial class MailIndex : IDisposable
             conversation INTEGER,
             -- Who else it was sent to; recipients is who it's to. (In an index of layout 1, recipients holds both.)
             cc TEXT,
+            -- 1 once Uncloud takes it off the server and keeps it, whatever the server says after; 2 when it was put back
+            -- from its file and the account's list said Uncloud may have (MailRemoval.cs). 0 follows the server.
+            removed INTEGER NOT NULL DEFAULT 0,
+            -- When it was named in the account's list of messages Uncloud may take off the server, in milliseconds since
+            -- 1970 in UTC: it leaves only after a backup that started later, which holds the list and the message.
+            listed_at INTEGER,
             UNIQUE (account, file)
         );
         CREATE INDEX IF NOT EXISTS ix_messages_message_id ON messages(account, message_id);
@@ -309,6 +322,13 @@ internal sealed partial class MailIndex : IDisposable
             seen_from TEXT,
             PRIMARY KEY (account, message_id)
         );
+        -- Where each message Uncloud took off the server was when it did, which are still the mailboxes it's in.
+        CREATE TABLE IF NOT EXISTS kept (
+            message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            folder TEXT NOT NULL, role TEXT,
+            PRIMARY KEY (message, folder)
+        );
+        CREATE INDEX IF NOT EXISTS ix_kept_role ON kept(role, message);
         -- What has been downloaded from each Gmail account today, and when copying may carry on.
         CREATE TABLE IF NOT EXISTS allowance (
             account TEXT PRIMARY KEY, day TEXT NOT NULL, bytes INTEGER NOT NULL, paused_until TEXT
@@ -337,10 +357,18 @@ internal sealed partial class MailIndex : IDisposable
             Execute("ALTER TABLE messages ADD COLUMN cc TEXT");
             Execute("DROP INDEX IF EXISTS ix_messages_waiting");
         }
+        if (version is 1 or 2)
+        {
+            Execute("ALTER TABLE messages ADD COLUMN removed INTEGER NOT NULL DEFAULT 0");
+            Execute("ALTER TABLE messages ADD COLUMN listed_at INTEGER");
+            // Told of again below with the mark it now watches as well.
+            Execute("DROP TRIGGER IF EXISTS messages_changed");
+        }
         Execute("""
             CREATE INDEX IF NOT EXISTS ix_messages_newest ON messages(account, downloaded, received);
             CREATE INDEX IF NOT EXISTS ix_messages_conversation ON messages(conversation, received);
             CREATE INDEX IF NOT EXISTS ix_messages_thread ON messages(account, gmail_thread);
+            CREATE INDEX IF NOT EXISTS ix_messages_removed ON messages(account, removed);
             """);
         if (version == 1)
         {
@@ -373,9 +401,9 @@ internal sealed partial class MailIndex : IDisposable
     private static readonly string Triggers = $"""
         CREATE TRIGGER IF NOT EXISTS messages_added AFTER INSERT ON messages
         BEGIN {Touch("NEW.conversation")} END;
-        CREATE TRIGGER IF NOT EXISTS messages_changed AFTER UPDATE OF conversation, flags, keywords, downloaded, deleted_at ON messages
+        CREATE TRIGGER IF NOT EXISTS messages_changed AFTER UPDATE OF conversation, flags, keywords, downloaded, deleted_at, removed ON messages
         WHEN NEW.conversation IS NOT OLD.conversation OR NEW.flags IS NOT OLD.flags OR NEW.keywords IS NOT OLD.keywords
-          OR NEW.downloaded IS NOT OLD.downloaded OR NEW.deleted_at IS NOT OLD.deleted_at
+          OR NEW.downloaded IS NOT OLD.downloaded OR NEW.deleted_at IS NOT OLD.deleted_at OR NEW.removed IS NOT OLD.removed
         BEGIN
             {Touch("NEW.conversation")}
             {Touch("CASE WHEN OLD.conversation IS NOT NEW.conversation THEN OLD.conversation END")}
@@ -394,6 +422,10 @@ internal sealed partial class MailIndex : IDisposable
         CREATE TRIGGER IF NOT EXISTS labels_added AFTER INSERT ON labels
         BEGIN {Touch("(SELECT conversation FROM messages WHERE id = NEW.message)")} END;
         CREATE TRIGGER IF NOT EXISTS labels_removed AFTER DELETE ON labels
+        BEGIN {Touch("(SELECT conversation FROM messages WHERE id = OLD.message)")} END;
+        CREATE TRIGGER IF NOT EXISTS kept_added AFTER INSERT ON kept
+        BEGIN {Touch("(SELECT conversation FROM messages WHERE id = NEW.message)")} END;
+        CREATE TRIGGER IF NOT EXISTS kept_removed AFTER DELETE ON kept
         BEGIN {Touch("(SELECT conversation FROM messages WHERE id = OLD.message)")} END;
         """;
 
@@ -489,8 +521,9 @@ internal sealed partial class MailIndex : IDisposable
     /// with what it answers for now, Gmail's included, whose own conversations come when the copy reads them again.
     /// All at once, so it's told of as changed only when it can be found.
     /// </summary>
+    /// <param name="listed">What the account's removal list says of it, if it names it: it's kept until the copy has looked.</param>
     public bool Restore(string account, string file, MessageDetails details, string body, string attachments,
-        IReadOnlyList<string>? references = null)
+        IReadOnlyList<string>? references = null, RemovalEntry? listed = null)
     {
         using var transaction = Begin();
         var id = Scalar("""
@@ -507,6 +540,7 @@ internal sealed partial class MailIndex : IDisposable
             ("$received_at", details.ReceivedAt.ToString("O")), ("$received", details.ReceivedAt.ToUnixTimeMilliseconds()),
             ("$size", details.Size));
         if (id is not { } restored) return false;
+        if (listed is not null) KeepRestored(restored, listed);
         AddRefs(restored, details.MessageId, [details.InReplyTo, .. references ?? []]);
         Thread(restored, account, details.MessageId, null);
         Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, $body, $attachments)",
@@ -549,8 +583,14 @@ internal sealed partial class MailIndex : IDisposable
             existing = Scalar("SELECT id FROM messages WHERE account = $account AND gmail_id = $gmail LIMIT 1",
                 ("$account", account), ("$gmail", (long)gmailId));
         else if (details.MessageId is { Length: > 0 } messageId)
-            existing = Scalar("SELECT id FROM messages WHERE account = $account AND message_id = $mid ORDER BY id LIMIT 1",
-                ("$account", account), ("$mid", messageId));
+            // Not one Uncloud took off the server, which is nowhere there now: what arrives with its Message-ID (a list
+            // sending it back, say) is another message, to copy in its own right. In Trash, where nothing new is copied,
+            // it may be one Uncloud is taking off and has yet to empty from there.
+            existing = Scalar($"""
+                SELECT id FROM messages WHERE account = $account AND message_id = $mid
+                  AND ($trash OR removed != {Kept} OR EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id))
+                ORDER BY id LIMIT 1
+                """, ("$account", account), ("$mid", messageId), ("$trash", linkOnly ? 1 : 0));
         var file = details.GmailId is { } gmail
             ? $"g{gmail:x}"
             : $"{Token(folder)}-{uidValidity}-{details.Uid}";
@@ -564,8 +604,9 @@ internal sealed partial class MailIndex : IDisposable
             // Wherever it was before, it's somewhere now, so where it last left from no longer says how it went.
             id = found;
             Execute("UPDATE messages SET left_from = NULL WHERE id = $id", ("$id", id));
-            // Not while something somebody did is still to be done there, which would undo it in the copy meanwhile.
-            Execute($"UPDATE messages SET flags = $flags, keywords = $keywords WHERE id = $id AND {NoneWaiting}",
+            // Not while something somebody did is still to be done there, which would undo it in the copy meanwhile; nor
+            // for one Uncloud took off the server, whose flags are the copy's own since.
+            Execute($"UPDATE messages SET flags = $flags, keywords = $keywords WHERE id = $id AND {NoneWaiting} AND removed != {Kept}",
                 ("$id", id), ("$flags", (long)details.Flags), ("$keywords", details.Keywords));
             // Read back from its file after the index was thrown away, it didn't know its Gmail conversation until now,
             // and was put with what it answers. Gmail's own says otherwise where Gmail split them, as when a reply's
@@ -605,7 +646,7 @@ internal sealed partial class MailIndex : IDisposable
             INSERT INTO locations(account, folder, uid, message) VALUES ($account, $folder, $uid, $id)
             ON CONFLICT(account, folder, uid) DO UPDATE SET message = excluded.message WHERE locations.message IS NOT excluded.message
             """, ("$account", account), ("$folder", folder), ("$uid", (long)details.Uid), ("$id", id));
-        if (details.Labels is { } labels && !Waiting(id)) SetLabels(id, labels);
+        if (details.Labels is { } labels && !Waiting(id) && !IsKept(id)) SetLabels(id, labels);
         NoteSentFrom(account, folder, details);
         return id;
     }
@@ -741,8 +782,9 @@ internal sealed partial class MailIndex : IDisposable
         var id = Scalar("SELECT message FROM locations WHERE account = $account AND folder = $folder AND uid = $uid",
             ("$account", account), ("$folder", folder), ("$uid", (long)uid));
         if (id is null) return;
-        // Not while something somebody did is still to be done there, which would undo it in the copy meanwhile.
-        if (Waiting(id.Value)) return;
+        // Not while something somebody did is still to be done there, which would undo it in the copy meanwhile, nor for
+        // a message Uncloud is taking off the server, whose flags are the copy's own.
+        if (Waiting(id.Value) || IsKept(id.Value)) return;
         Execute("UPDATE messages SET flags = $flags, keywords = $keywords WHERE id = $id",
             ("$id", id), ("$flags", (long)flags), ("$keywords", keywords));
         if (labels is not null) SetLabels(id.Value, labels);
@@ -862,7 +904,7 @@ internal sealed partial class MailIndex : IDisposable
 
     /// <summary>
     /// Settles what's deleted, after every followed folder has been read. A message no longer in any followed folder
-    /// but Trash goes into Uncloud's Trash, from now; one back in a folder at the provider comes back out; and one the
+    /// but Trash goes into Uncloud's Trash, from now, unless Uncloud took it off the server itself; one back in a folder at the provider comes back out; and one the
     /// provider cleared from Junk by itself goes at the next look, without waiting out the 30 days. Not at this one:
     /// a message moved out of Junk while the folders were being read one after another would look cleared until its
     /// new folder is read again. Returns the files of the messages that went for good, which <paramref name="delete"/>
@@ -886,15 +928,18 @@ internal sealed partial class MailIndex : IDisposable
         // of its remaining folder would take it for cleared spam.
         Execute($"""
             UPDATE messages SET deleted_at = NULL, left_from = NULL
-            WHERE account = $account AND {Live} AND (deleted_at IS NOT NULL OR left_from IS NOT NULL) AND {NoneWaiting}
+            WHERE account = $account AND {Live} AND (deleted_at IS NOT NULL OR left_from IS NOT NULL) AND {NoneWaiting} AND removed = 0
             """, ("$account", account));
         // A message somebody acted on that the provider hasn't done yet is left as they left it.
         var cleared = Remove(delete, $"""
             account = $account AND deleted_at IS NOT NULL AND left_from = 'junk'
-            AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id) AND {NoneWaiting}
+            AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id) AND {NoneWaiting} AND removed = 0
             """, ("$account", account));
-        Execute($"UPDATE messages SET deleted_at = $now WHERE account = $account AND deleted_at IS NULL AND NOT {Live} AND {NoneWaiting}",
-            ("$account", account), ("$now", now.ToString("O")));
+        // Not what Uncloud took off the server itself, which is kept: being nowhere there is what it's for.
+        Execute($"""
+            UPDATE messages SET deleted_at = $now
+            WHERE account = $account AND deleted_at IS NULL AND NOT {Live} AND {NoneWaiting} AND removed = 0
+            """, ("$account", account), ("$now", now.ToString("O")));
         transaction.Commit();
         return cleared;
     }
@@ -907,7 +952,7 @@ internal sealed partial class MailIndex : IDisposable
     {
         using var command = Command("""
             SELECT id, gmail_id FROM messages
-            WHERE account = $account AND deleted_at IS NOT NULL AND left_from = 'junk' AND gmail_id IS NOT NULL
+            WHERE account = $account AND deleted_at IS NOT NULL AND left_from = 'junk' AND gmail_id IS NOT NULL AND removed = 0
               AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id)
             """, ("$account", account));
         using var reader = command.ExecuteReader();

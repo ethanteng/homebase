@@ -330,13 +330,16 @@ internal sealed class MailCopy : IAsyncDisposable
         _changed();
         NoticeSentAs(index, gmail);
 
+        // What's copied and backed up leaves the provider's server, where the account says so.
+        var removing = await RemoveAsync(store, index, imap, gmail, stop);
+
         Status.State = MailCopyState.Downloading;
         var more = await DownloadAsync(store, index, imap, folders.Where(folder => folder.Copied).Select(folder => folder.Folder).ToList(),
             gmail, stop);
 
         if (imap.Capabilities.Contains(ImapCapability.Idle))
             await WatchAsync(folders.Where(folder => folder.Watched).Select(folder => folder.Folder.FullName).ToHashSet());
-        return more;
+        return more || removing;
     }
 
     /// <summary>The folder of this name the server listed, or null.</summary>
@@ -366,6 +369,13 @@ internal sealed class MailCopy : IAsyncDisposable
         var now = new Dictionary<long, List<MailPlace>>();
         foreach (var action in pending)
         {
+            // Uncloud took it off the server since it was asked for: there's nothing there to do it to, and it was done
+            // in the copy already.
+            if (action.Kind is not (MailActionKinds.File or MailActionKinds.Forget) && index.Removed(action.Message))
+            {
+                index.Finished(action.Id);
+                continue;
+            }
             List<MailPlace> places;
             if (gmail && action.GmailId is { } gmailId)
                 places = await GmailPlacesAsync(gmailId, stop);
@@ -608,6 +618,133 @@ internal sealed class MailCopy : IAsyncDisposable
             default:
                 return places;
         }
+    }
+
+    /// <summary>
+    /// Takes off the provider's server what the account says to, once Uncloud has a safe copy of it (docs/mail.md,
+    /// Removing mail from the provider): its file whole, and named in the account's removal list, before a backup that
+    /// read every file started; and that backup in the storage backups go to now. First, though, what an index rebuilt
+    /// from the files put back is settled, now every folder has been read; and while the setting is on, what's newly
+    /// whole is named in the list, which is on the drive before any backup that lets it go. Whatever was being taken off
+    /// and is still on the server is taken off before anything more. True when there's more to take off now.
+    /// </summary>
+    private async Task<bool> RemoveAsync(MailStore store, MailIndex index, ImapClient imap, bool gmail, CancellationToken stop)
+    {
+        index.Resolve(_account.Id);
+        var setting = _accounts.RemovalOf(_account.Id);
+        if (setting.On)
+        {
+            while (index.Unlisted(_account.Id, ListChunk) is { Count: > 0 } unlisted)
+            {
+                stop.ThrowIfCancellationRequested();
+                store.NoteRemovable(_account.Id, [.. unlisted.Select(each => each.Entry)]);
+                index.Listed([.. unlisted.Select(each => each.Id)], Now);
+            }
+        }
+
+        var batch = index.StillOnServer(_account.Id, _options.RemoveBatch);
+        if (batch.Count == 0 && setting.On && _options.BackupsNow() is { On: true, LastComplete: { } complete }
+            && setting.Since is { } since && complete > since)
+        {
+            batch = index.MarkForRemoval(_account.Id, setting.Cutoff(Now).ToUnixTimeMilliseconds(), complete.ToUnixTimeMilliseconds(),
+                _options.RemoveBatch);
+            // Where each is as it leaves, for an index rebuilt from the files to put it back there. Before it leaves.
+            store.NoteRemovable(_account.Id, index.EntriesOf([.. batch.Select(message => message.Id)]));
+            _changed();
+        }
+        if (batch.Count == 0) return false;
+
+        IReadOnlyList<(long Message, MailPlace Place)> taken;
+        try
+        {
+            taken = await TakeOffAsync(imap, gmail, batch, stop);
+        }
+        catch (ImapCommandException error)
+        {
+            // Kept, and taken off again at the next look, once the folders it's in have been read through again.
+            _logger.LogWarning(error, "{Host} wouldn't let Uncloud take messages of mail account {Account} off it", _account.Imap.Host,
+                _account.Id);
+            index.ReadAgain(_account.Id, batch.SelectMany(message => message.Places).Select(place => place.Folder));
+            return false;
+        }
+        index.TakenOff(taken);
+        _changed();
+        return batch.Count == _options.RemoveBatch;
+    }
+
+    /// <summary>How many messages are named in the removal list at a time.</summary>
+    private const int ListChunk = 2000;
+
+    /// <summary>
+    /// Takes messages off the server for good: moved to the provider's Trash, as deleting does, then expunged there, as
+    /// deleting forever does, so the room is free at once rather than when the provider empties its Trash. On Gmail,
+    /// out of All Mail and Spam; elsewhere, out of every folder but one of all mail, which follows them, and out of
+    /// Trash where a message is there too. Without a Trash, expunged where it is. Returns the places it was taken out
+    /// of. Any other, such as a folder of all mail that kept it, is found at the next look and taken off then.
+    /// </summary>
+    private async Task<IReadOnlyList<(long Message, MailPlace Place)>> TakeOffAsync(ImapClient imap, bool gmail,
+        IReadOnlyList<RemovingMessage> messages, CancellationToken stop)
+    {
+        var taken = new List<(long Message, MailPlace Place)>();
+        var trash = gmail ? _gmailTrash : _listed.FirstOrDefault(folder => MailRoles.Of(folder) == MailRoles.Trash);
+        var moving = new List<(MailPlace Place, RemovingMessage Message)>();
+        var inTrash = new List<(MailPlace Place, RemovingMessage Message)>();
+        foreach (var message in messages)
+        {
+            var away = message.Places.Where(place => place.Role != MailRoles.Trash).ToList();
+            if (!gmail && away.Any(place => place.Role != MailRoles.All)) away = [.. away.Where(place => place.Role != MailRoles.All)];
+            moving.AddRange(away.Select(place => (place, message)));
+            inTrash.AddRange(message.Places.Where(place => place.Role == MailRoles.Trash).Select(place => (place, message)));
+        }
+
+        var expunging = new List<UniqueId>();
+        var unsaid = new List<RemovingMessage>();
+        foreach (var group in moving.GroupBy(each => each.Place.Folder))
+        {
+            if (Listed(imap, group.Key) is not { } folder) continue;
+            await folder.OpenAsync(FolderAccess.ReadWrite, stop);
+            // Numbered afresh since it was read: the next look reads it again, and finds what's still there.
+            var current = group.Where(each => each.Place.Validity == folder.UidValidity).ToList();
+            if (current.Count == 0) continue;
+            var uids = current.Select(each => new UniqueId(folder.UidValidity, each.Place.Uid)).ToList();
+            if (trash is null)
+            {
+                await DeleteForeverAsync(folder, uids, stop);
+                taken.AddRange(current.Select(each => (each.Message.Id, each.Place)));
+                continue;
+            }
+            var moved = await folder.MoveToAsync(uids, new MoveRequest(trash), stop);
+            foreach (var (place, message) in current)
+            {
+                if (moved.TryGetValue(new UniqueId(folder.UidValidity, place.Uid), out var to)) expunging.Add(to);
+                else unsaid.Add(message);
+            }
+            taken.AddRange(current.Select(each => (each.Message.Id, each.Place)));
+        }
+        if (trash is null) return taken;
+
+        await trash.OpenAsync(FolderAccess.ReadWrite, stop);
+        var emptied = inTrash.Where(each => each.Place.Validity == trash.UidValidity).ToList();
+        expunging.AddRange(emptied.Select(each => new UniqueId(trash.UidValidity, each.Place.Uid)));
+        taken.AddRange(emptied.Select(each => (each.Message.Id, each.Place)));
+        // Moved, but the server didn't say where it put it: found in Trash by Gmail's own id, or exactly by its Message-ID.
+        foreach (var message in unsaid.Distinct())
+        {
+            if (gmail && message.GmailId is { } gmailId)
+                expunging.AddRange(await trash.SearchAsync(SearchQuery.GMailMessageId(gmailId), stop));
+            else if (message.MessageId is { Length: > 0 } messageId)
+                expunging.AddRange(await WithMessageIdAsync(trash, messageId, stop));
+        }
+        await DeleteForeverAsync(trash, [.. expunging.Distinct()], stop);
+        return taken;
+    }
+
+    /// <summary>Marks these deleted in an open folder and expunges them, and nothing else there.</summary>
+    private static async Task DeleteForeverAsync(IMailFolder folder, IList<UniqueId> uids, CancellationToken stop)
+    {
+        if (uids.Count == 0) return;
+        await folder.StoreAsync(uids, new StoreFlagsRequest(StoreAction.Add, MessageFlags.Deleted) { Silent = true }, stop);
+        await folder.ExpungeAsync(uids, new ExpungeRequest(), stop);
     }
 
     /// <summary>

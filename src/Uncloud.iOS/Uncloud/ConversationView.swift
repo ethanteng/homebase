@@ -280,6 +280,12 @@ struct MessageView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                    if message.onlyInUncloud {
+                        Label("Only in Uncloud", systemImage: "externaldrive")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHint("Uncloud removed it from the provider once it had a copy and a backup held it.")
+                    }
                 } else if let text = message.text {
                     Text(text.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
                         .font(.caption)

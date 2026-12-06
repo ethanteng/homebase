@@ -20,6 +20,14 @@ public sealed record MailAccount(
 {
     public string ProviderName => MailProviders.Find(ProviderId)?.Name ?? ProviderId;
 
+    /// <summary>The provider as a sentence names it: "Remove from Gmail", "from Zoho Mail", "from the mail server".</summary>
+    public string ServiceName => ProviderId switch
+    {
+        "zoho-domain" => "Zoho Mail",
+        MailProviders.Custom => "the mail server",
+        _ => ProviderName,
+    };
+
     /// <summary>Whether this could be the id of a mail account: 32 lower-case hex digits, safe to name a folder with.</summary>
     public static bool IsId(string? id) =>
         id is { Length: 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
@@ -132,6 +140,43 @@ public sealed partial class MailAccountStore(ControlDatabase database, SecretPro
         command.Parameters.AddWithValue("$smtpPort", smtp.Port);
         command.Parameters.AddWithValue("$smtpSecurity", smtp.Security.ToString());
         return command.ExecuteNonQuery();
+    }
+
+    /// <summary>Whether the account's mail is taken off its provider's server, and how long after it arrives.</summary>
+    public MailRemoval RemovalOf(string accountId)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT remove_unit, remove_amount, remove_since FROM mail_accounts WHERE id = $id";
+        command.Parameters.AddWithValue("$id", accountId);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read() || reader.GetString(0) == MailRemoval.Never) return MailRemoval.Off;
+        return new MailRemoval(reader.GetString(0), reader.GetInt32(1),
+            reader.IsDBNull(2) ? null : DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Changes whether one of this person's accounts has its mail taken off the server. Changed to anything but never,
+    /// it's from now: nothing more leaves until a backup that starts after this. The same again changes nothing.
+    /// </summary>
+    public MailRemoval SetRemoval(string userId, string accountId, MailRemoval chosen, DateTimeOffset now)
+    {
+        var current = RemovalOf(accountId);
+        if (current.Same(chosen)) return current;
+        var saved = chosen.On ? chosen with { Since = now } : MailRemoval.Off;
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE mail_accounts SET remove_unit = $unit, remove_amount = $amount, remove_since = $since
+            WHERE user_id = $user AND id = $id
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$id", accountId);
+        command.Parameters.AddWithValue("$unit", saved.Unit);
+        command.Parameters.AddWithValue("$amount", saved.Amount);
+        command.Parameters.AddWithValue("$since", (object?)saved.Since?.ToString("O") ?? DBNull.Value);
+        if (command.ExecuteNonQuery() == 0) throw new LibraryException("There’s no such mail account.", "not_found");
+        return saved;
     }
 
     /// <summary>Forgets one of this person's accounts and its password. False when there was no such account of theirs.</summary>

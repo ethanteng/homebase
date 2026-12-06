@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Homebase.Core.Mail;
 
 /// <summary>How far one account's copy has got, as its owner sees it.</summary>
+/// <param name="OnlyInUncloud">Messages Uncloud took off the provider's server, which are in Uncloud alone.</param>
 public sealed record MailProgress(
     MailCopyState State,
     long Messages,
@@ -13,7 +14,8 @@ public sealed record MailProgress(
     long Deleted,
     string? Problem,
     DateTimeOffset? PausedUntil,
-    DateTimeOffset? CheckedAt);
+    DateTimeOffset? CheckedAt,
+    long OnlyInUncloud = 0);
 
 /// <summary>
 /// The host's mail engine: a copy running for every connected account of everybody whose Uncloud account is turned on,
@@ -196,13 +198,46 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     {
         var status = Status(account.Id);
         (long Messages, long Downloaded, long Bytes, long Deleted) counts = (0, 0, 0, 0);
+        long onlyHere = 0;
         if (host.IsConfigured)
         {
             using var index = StoreFor(account.UserId).OpenIndex();
             counts = index.Counts(account.Id);
+            onlyHere = index.OnlyInUncloud(account.Id);
         }
         return new MailProgress(status?.State ?? MailCopyState.Stopped, counts.Messages, counts.Downloaded, counts.Bytes,
-            counts.Deleted, status?.Problem, status?.PausedUntil, status?.CheckedAt);
+            counts.Deleted, status?.Problem, status?.PausedUntil, status?.CheckedAt, onlyHere);
+    }
+
+    internal const string BackupsFirst =
+        "Uncloud’s backups have to be on first, so there’s always another copy of what leaves the provider. An administrator " +
+        "turns them on in Settings, under Backups.";
+
+    /// <summary>Whether the host's backups are on, which taking mail off a provider's server needs.</summary>
+    public bool BackupsOn => options.BackupsNow().On;
+
+    /// <summary>
+    /// How many of an account's messages a setting would take off its server: those copied, which go after the next
+    /// backup, and those still to copy, which follow once they're copied and backed up.
+    /// </summary>
+    public (long Copied, long NotCopied) RemovalCount(MailAccount account, MailRemoval setting)
+    {
+        if (!setting.On || !host.IsConfigured) return (0, 0);
+        using var index = StoreFor(account.UserId).OpenIndex();
+        return index.RemovalCount(account.Id, setting.Cutoff(options.Clock.GetUtcNow()).ToUnixTimeMilliseconds());
+    }
+
+    /// <summary>
+    /// Changes whether an account's mail is taken off its provider's server (docs/mail.md, Removing mail from the
+    /// provider). Not while the host's backups are off: a message only in Uncloud, and in no backup, has one copy. Turned
+    /// off, nothing more is taken off; what was stays in Uncloud alone.
+    /// </summary>
+    public MailRemoval SetRemoval(MailAccount account, MailRemoval chosen)
+    {
+        if (chosen.On && !BackupsOn) throw new LibraryException(BackupsFirst, "conflict");
+        var saved = accounts.SetRemoval(account.UserId, account.Id, chosen, options.Clock.GetUtcNow());
+        Poke(account.Id);
+        return saved;
     }
 
     /// <summary>
@@ -258,7 +293,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         var order = ids.Order().ToList();
         foreach (var id in order)
         {
-            var (account, _, _, _) = index.Check(id, kind, target);
+            var (account, _, _, _, _) = index.Check(id, kind, target);
             if (!live.Contains(account) && kind != MailActionKinds.Forget)
                 throw new LibraryException("That account is disconnected, so its copy can only be read, or emptied from Trash.", "conflict");
         }

@@ -23,7 +23,8 @@ what other checks have to settle.
 - [The shape of it](#the-shape-of-it)
 - [What the spike found](#what-the-spike-found)
 - [Connecting accounts](#connecting-accounts), and [Proton](#proton)
-- [Keeping a copy](#keeping-a-copy), [deleted mail](#deleted-mail), [where it's kept](#where-its-kept) and
+- [Keeping a copy](#keeping-a-copy), [deleted mail](#deleted-mail),
+  [removing mail from the provider](#removing-mail-from-the-provider), [where it's kept](#where-its-kept) and
   [conversations](#conversations)
 - [Reading a message safely](#reading-a-message-safely), [writing and sending](#writing-and-sending),
   [sending as an alias](#sending-as-an-alias) and [search](#search)
@@ -45,7 +46,8 @@ what other checks have to settle.
 | Proton | Proton Mail Bridge, Proton's own app, one for the household: installed and signed in to on the host by whoever looks after it, and trusted from **Settings**. Uncloud running Bridge itself is for later ([Proton](#proton)). |
 | Sending | Through each account's own server, as that account, never as anybody else. |
 | Pictures in mail | Not loaded until somebody asks, and then fetched by the host, not the phone or browser. |
-| Deleted mail | Follows the provider. What's deleted there, or moved to its Trash, goes into Uncloud's own Trash for 30 days and is then gone, as files are. Decided December 2026. |
+| Deleted mail | Follows the provider. What's deleted there, or moved to its Trash, goes into Uncloud's own Trash for 30 days and is then gone, as files are. Mail Uncloud took off the provider itself is the exception: it's kept. Decided December 2026. |
+| Removing mail from the provider | Off until somebody turns it on, for each account: never, right away, after 7 or 30 days, or after as many hours, days, weeks, months or years as they say. Only once the message is copied and a backup that started afterwards has read every file; not offered while backups are off. How many messages it takes off is said first, and nothing is saved without a yes. Every folder but Drafts. What leaves stays in Uncloud, and what's done to it is done there alone ([Removing mail from the provider](#removing-mail-from-the-provider)). Decided December 2026. |
 | Off by default | An administrator turns mail on for each person under **People**, as with Passwords. |
 
 ### Why not a mail server
@@ -345,6 +347,9 @@ only in the copy.
 **When the host is asleep or down**, the providers keep the mail, and the engine catches up when it's
 back.
 
+**Removing mail from the provider** once the copy is safe, to free the room there, is a setting of each
+account's: [Removing mail from the provider](#removing-mail-from-the-provider).
+
 ## Deleted mail
 
 Uncloud's copy follows the provider. Something deleted there goes into Uncloud's own Trash, where it
@@ -352,7 +357,9 @@ can be seen and put back for 30 days, and is then deleted from the host, as file
 
 - **What counts as deleted:** a message gone from every folder the engine follows, or moved to the
   provider's Trash. On Gmail that means leaving All Mail, which Trash isn't part of. On Proton, whose
-  All Mail includes Trash, it means joining Trash.
+  All Mail includes Trash, it means joining Trash. A message Uncloud took off the provider itself
+  ([below](#removing-mail-from-the-provider)) is the exception: nowhere on the server is what it's
+  meant to be, and it's kept.
 - **Put back at the provider within the 30 days**, it comes back in Uncloud, where it was.
 - **Deleted in Uncloud**, it goes to the provider's Trash first, then into Uncloud's. *Delete forever*
   in Uncloud's Trash empties it from the provider's Trash too.
@@ -380,6 +387,80 @@ provider's Trash and deletes its file and its place in the index ([What people d
 Uncloud](#keeping-a-copy)). Put back from Gmail's Trash after Gmail has emptied it, it can't be: the
 action is refused and the message stays in Uncloud's Trash.
 
+## Removing mail from the provider
+
+Each account can have its mail taken off the provider's server once Uncloud has a safe copy of it, to
+free the room there: Gmail's 15 GB, say, or a paid plan's limit. Every account starts with it off.
+Decided December 2026.
+
+- **The setting**, on each account: **Remove from Gmail after it's copied** (or Zoho Mail, and so on):
+  **Never**, **Right away**, **After 7 days**, **After 30 days**, or **After…** as many hours, days,
+  weeks, months or years as somebody says, up to 1,000. Age counts from when the message arrived. It
+  can be changed at any time, for an account already connected as for a new one.
+- **Only once it's safe.** A message leaves only when both hold: its file is whole in Uncloud, and a
+  nightly backup that started after that has read every file. A backup that couldn't read some files
+  doesn't count, and nor does one made to storage that backups no longer go to, which may be gone.
+  Nothing leaves either until a backup that started after the setting was last changed. While backups
+  are off it isn't offered, and the apps say they have to be on first: a message only in Uncloud, and
+  in no backup, would have one copy.
+- **Asked first.** Before the setting is saved, the apps say how many messages it would take off
+  ("This will remove 41,203 messages from Gmail after Uncloud's next backup"), and how many more will
+  follow once they're copied. Nothing is saved without a yes. Turned on for an old Gmail, the old mail
+  leaves as it's copied, which Gmail's daily allowance spreads over days.
+- **Every folder but Drafts:** the inbox, Sent, Archive, other folders, and Gmail's All Mail and Spam.
+  Drafts stay, so the provider's own apps keep working on them. Mail in Uncloud's Trash is left alone.
+- **How it leaves:** moved to the provider's Trash, then deleted for good from there, as *Delete
+  forever* does, so the room is free at once rather than when the provider empties its Trash. Up to
+  500 messages a look, oldest first.
+- **It stays in Uncloud,** in the mailboxes it was in when it left, marked *Only in Uncloud*, to read,
+  search and answer. Being nowhere on the server no longer means it was deleted: it isn't followed
+  into Trash, whatever the server says afterwards, a folder numbered afresh (a new UIDVALIDITY)
+  included.
+- **What's done to it is done in Uncloud alone:** read, unread, star, archive, move, junk and labels
+  change the copy, and nothing is asked of the provider. Deleted, it goes into Uncloud's Trash for 30
+  days like anything else, and put back, it's back where it was; *Delete forever* deletes it from the
+  host. Anything somebody did that was still waiting for the provider when it left is dropped: it was
+  done in the copy already, and there's nothing left there to do it to.
+- **Turned off,** nothing more leaves. What left stays in Uncloud alone. Putting it back on the
+  provider's server (with IMAP APPEND) could come later.
+- **Disconnecting** an account with mail only in Uncloud says how many messages that is before the copy
+  can be deleted: deleting it deletes them for good, with nothing left at the provider.
+- **Sending** doesn't change.
+
+What's built: the setting is kept with the account (`remove_unit`, `remove_amount`, and
+`remove_since`, when it was last changed). `PATCH /api/mail/accounts/{id}` changes it, and is refused
+while backups are off (unless to never); `GET /api/mail/accounts/{id}/removal?unit=&amount=` says how
+many messages a setting would take off now (`messages`) and later (`notCopied`), and whether backups
+are on. The host's backups keep when the last backup that read every file started (`LastComplete`),
+and a fingerprint of where it went. Each look through an account, once its folders are read and its
+deleted mail settled, while the setting is on:
+
+1. Every whole message not yet named is named in `removal.jsonl` beside the account's messages, with
+   the mailboxes it's in, its labels and its flags, and the file is written to the drive before the
+   index records when (`listed_at`).
+2. Messages that may go are marked (`removed`): whole, named before the last backup that read every
+   file started, arrived long enough ago, on the server, not in Drafts or Uncloud's Trash, and with
+   nothing waiting for the provider. The mailboxes each is in are kept with it (`kept`), and it's named
+   in the list again with them.
+3. They're moved to the provider's Trash (on Gmail, out of All Mail and Spam; elsewhere out of every
+   folder but one of all mail) and expunged there, by the UIDs the server gave for the move, or else
+   found there by Gmail's id or exactly by Message-ID. Without a Trash, they're expunged where they
+   are. A look that stops partway leaves them marked, and the next takes off what's still there.
+
+A message that arrives later with the Message-ID of one that left (a list sending it back, say) is
+copied as a message of its own, not taken for the one that left. If a look stops between moving a
+message to Gmail's Trash and deleting it there, it waits in Gmail's Trash, which Gmail empties after
+30 days.
+
+**Why the list:** the index isn't in the backup, and can be thrown away. An index rebuilt from the
+files would see a message on no server, take it for deleted, and throw it away 30 days later. The list
+is beside the messages and in the backup with them, and since a message is named in it before the
+backup that lets it go, any backup holding a message that left holds its line too. A message put back
+from its file that the list names is kept, with the mailboxes, labels and flags the list gave, until
+the account's next look: found on the server, it follows the server again, and waits for a backup to
+leave like anything else; found nowhere, Uncloud took it off. Flags changed after it left come back as
+they were when it left.
+
 ## Where it's kept
 
 Each person's mail is in their own folder on the host, beside `.homebase`:
@@ -390,6 +471,7 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
   .mail/
     <account id>/
       messages/                every message exactly as it came, one .eml file each
+      removal.jsonl            what Uncloud may take off the provider's server, and where each was
     index.db                   lists, conversations, flags, labels, search and changes; rebuilt from messages/
 ```
 
@@ -413,7 +495,7 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
   messages and search back, but not the flags and labels only the server knew.
 - **An index made by an earlier version is brought up to date in place**, not thrown away, which
   would mean reading every kept message again and losing flags and labels until the server was read.
-  The index says which layout it's in (`PRAGMA user_version`, now 2).
+  The index says which layout it's in (`PRAGMA user_version`, now 3).
 
 ## Conversations
 
@@ -737,7 +819,8 @@ across everything but Trash, or within one mailbox.
   before the switch keeps it on for whoever had already connected an account. Built: `PUT
   /api/users/{id}/mail` with `{ on }`, each person's `mail` (`on`, and how many `accounts`) in
   `GET /api/users`, and `mail` in `GET /api/session` for the apps to show it only to whoever has it.
-- **Disconnecting an account** stops it and asks whether to keep the copy. **Deleting a person**
+- **Disconnecting an account** stops it and asks whether to keep the copy, saying how many messages
+  are only in Uncloud, which deleting it deletes for good. **Deleting a person**
   leaves their folder, mail included, as it leaves their files, and the administrator is told where.
 - **Two people's Gmail accounts** each have their own daily allowance and copy at the same time. The
   host's own connection is shared, and the engine gives each account a turn.
@@ -753,10 +836,12 @@ a copy kept after its account was disconnected is read like any other.
 | | |
 | --- | --- |
 | `GET /providers` | The services Uncloud knows the servers of. Built. |
-| `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Built. |
+| `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Each says when its mail leaves the provider (`removal`: `unit`, `amount`, `since`), how a sentence names the provider (`serviceName`), and how many messages are only in Uncloud (`copy.onlyInUncloud`). Built. |
+| `PATCH /accounts/{id}` | `{ removal: { unit, amount } }`: when its mail leaves the provider's server once copied and backed up ([Removing mail from the provider](#removing-mail-from-the-provider)). `unit` is `never`, or `hours`, `days`, `weeks`, `months` or `years`, as many as `amount` (0 is right away, at most 1,000). Refused while backups are off, unless to never. Built. |
+| `GET /accounts/{id}/removal?unit=&amount=` | What that setting would take off, asked before it's saved: `messages` copied, which go after the next backup, `notCopied`, which follow, and whether `backups` are on. Without `unit`, the account's setting as it is. Built. |
 | `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, Junk and Trash likewise, then each account's own: its inbox, Sent, Drafts, Archive, All Mail and Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing. Built. |
 | `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
-| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, who the provider delivered it to (`deliveredTo`), flags, labels, folders, its text, whether it was HTML, its attachments. Reading it asks for any message not downloaded yet to be downloaded first, and each of those says in `waiting` what's happening to it. Built. |
+| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, who the provider delivered it to (`deliveredTo`), flags, labels, folders, its text, whether it was HTML, its attachments, and whether it's only in Uncloud (`onlyInUncloud`). Reading it asks for any message not downloaded yet to be downloaded first, and each of those says in `waiting` what's happening to it. Built. |
 | `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches, `ids=` included. Built. |
 | `GET /changes?since=&wait=` | The conversations changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. `wait` (up to 30 seconds) holds the answer until something changes. Built. |
 | `GET /messages/{id}/body?pictures=` | The page to show a message in, cleaned, with its own policy, for the web app's frame. Built. |
@@ -807,8 +892,10 @@ only when Mail is opened):
 - **Connecting the first account** is the whole page until there is one: the address, the
   password, and the service, worked out from the address unless one is chosen (or typed in, for
   anything else). The chosen service's own words say which password it wants. **Accounts** opens a
-  sheet with each account, how far its copy has got, connecting another, and disconnecting one,
-  keeping its copy or not.
+  sheet with each account, how far its copy has got, when its mail leaves the provider (**Change…**,
+  which says how many messages a choice takes off before saving it), connecting another, and
+  disconnecting one, keeping its copy or not: deleting a copy with mail only in Uncloud says how many
+  messages it deletes for good. A message only in Uncloud is marked so in the conversation.
 - **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, Junk and Trash, then
   each account's own; with one account, only what's its own is under it. A copy kept after its
   account was disconnected is there too. Clicking an account's address folds its folders and labels
@@ -931,7 +1018,9 @@ there takes the tab away. It has:
 - **Mailboxes:** every inbox together, with Starred, Sent, Drafts, Junk and Trash, then each
   account's own folders (and labels, for Gmail), with what's unread. A disconnected account's copy
   is still there to read. Connecting, disconnecting and aliases stay in the web app for now: the
-  accounts sheet says how far each copy has got and opens the host in Safari.
+  accounts sheet says how far each copy has got and opens the host in Safari. Each account there opens
+  when its mail leaves the provider ([Removing mail from the provider](#removing-mail-from-the-provider)),
+  asked as the web app asks it, and a message only in Uncloud says so.
 - **A mailbox's conversations,** newest first, more loading as the end comes near, and pulling down
   to ask again. A search goes through all the person's mail, as the web's does.
 - **Swiping:** right to mark read or unread; left to archive (delete where there's no archive), or
@@ -1076,4 +1165,4 @@ notices.
 7. **Proton**, through Bridge on the host. Built with Proton's own app, installed by whoever looks
    after the host and trusted in Settings. Bridge run by the host itself is for later.
 8. **Later:** Google and Microsoft sign-in, Takeout to start a copy, drafts at the provider,
-   searching attachments.
+   searching attachments, and putting mail Uncloud took off a provider back there (IMAP APPEND).
