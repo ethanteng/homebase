@@ -112,9 +112,12 @@ public sealed class ChatPushTests : IDisposable
         await PostAsync(owner, general, $"<@{joId}> it's your turn");
         Assert.Equal([JoPhone], await ToldAsync(1));
 
-        // Each sets each conversation as they like.
+        // Each sets each conversation as they like, and their other phones are told the list changed.
+        var cursor = (await OkAsync(alex.GetAsync("/api/chat"))).GetProperty("cursor").GetInt64();
         var channelNow = await OkAsync(alex.PutAsJsonAsync($"/api/chat/conversations/{general}/notify", new { notify = "all" }));
         Assert.Equal("all", channelNow.GetProperty("notify").GetString());
+        Assert.True((await OkAsync(alex.GetAsync($"/api/chat/changes?since={cursor}"))).GetProperty("list").GetBoolean());
+        Assert.False((await OkAsync(jo.GetAsync($"/api/chat/changes?since={cursor}"))).GetProperty("list").GetBoolean());
         await OkAsync(alex.PutAsJsonAsync($"/api/chat/conversations/{direct}/notify", new { notify = "none" }));
         await PostAsync(owner, general, "Anybody seen my keys?");
         Assert.Equal([AlexPhone], await ToldAsync(1));
