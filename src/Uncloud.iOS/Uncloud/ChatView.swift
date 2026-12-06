@@ -226,22 +226,40 @@ struct ChatAvatar: View {
                     .background(Color(.secondarySystemFill), in: .circle)
                     .accessibilityLabel("\(conversation.people.count) people")
             } else {
-                let hue = ChatAvatar.hue(person?.id ?? "")
+                let colors = ChatAvatar.colors(person?.id ?? "")
                 Text(String((person?.name ?? "?").prefix(1)).uppercased())
                     .font(.system(size: size * 0.42, weight: .semibold))
-                    .foregroundStyle(hue)
+                    .foregroundStyle(colors.initial)
                     .frame(width: size, height: size)
-                    .background(hue.opacity(0.18), in: .circle)
+                    .background(colors.background, in: .circle)
             }
         }
         .accessibilityHidden(true)
     }
 
-    /// The same color for the same person everywhere, from their id, as the web app picks it.
-    static func hue(_ id: String) -> Color {
-        let colors: [Color] = [.orange, .pink, .purple, .teal, .indigo, .green]
-        let sum = id.unicodeScalars.reduce(0) { $0 + Int($1.value) }
-        return colors[sum % colors.count]
+    /// The same colours for the same person here as on the web, from their id: the web app's personHue, and its six
+    /// `.chat-avatar.h0`–`h5` in styles.css, light and dark.
+    static func colors(_ id: String) -> (background: Color, initial: Color) {
+        var hash: UInt32 = 0
+        for unit in id.utf16 { hash = hash &* 31 &+ UInt32(unit) }
+        return palette[Int(hash % UInt32(palette.count))]
+    }
+
+    private static let palette: [(background: Color, initial: Color)] = [
+        (shade(0xe3ecfc, dark: 0x22324d), shade(0x123f8c, dark: 0xd3e3ff)),
+        (shade(0xe1f5ee, dark: 0x12372d), shade(0x085041, dark: 0x9fe1cb)),
+        (shade(0xfaece7, dark: 0x3f2318), shade(0x712b13, dark: 0xf5c4b3)),
+        (shade(0xeeedfe, dark: 0x2a2650), shade(0x3c3489, dark: 0xcecbf6)),
+        (shade(0xfdf0dc, dark: 0x3b2c14), shade(0x8a4b00, dark: 0xf5c46b)),
+        (shade(0xfbeaf0, dark: 0x3d1b28), shade(0x72243e, dark: 0xf4c0d1)),
+    ]
+
+    private static func shade(_ light: UInt32, dark: UInt32) -> Color {
+        func color(_ rgb: UInt32) -> UIColor {
+            UIColor(red: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255,
+                    blue: CGFloat(rgb & 0xff) / 255, alpha: 1)
+        }
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? color(dark) : color(light) })
     }
 }
 

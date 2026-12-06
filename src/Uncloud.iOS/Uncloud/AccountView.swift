@@ -73,9 +73,7 @@ struct AccountView: View {
                                 Task { await model.signOut() }
                             }
                         } message: {
-                            Text(model.mail == nil
-                                ? "Files this device downloaded are deleted from it. Nothing changes in Uncloud."
-                                : "Files and mail this device kept are deleted from it. Nothing changes in Uncloud.")
+                            Text(signingOutDeletes)
                         }
                 } footer: {
                     Text("Uncloud for iPhone and iPad \(Self.version)")
@@ -94,6 +92,17 @@ struct AccountView: View {
                 }
             }
         }
+    }
+
+    /// What signing out takes off the device: everything it kept for this sign-in.
+    private var signingOutDeletes: String {
+        let kept = switch (model.mail != nil, model.chat != nil) {
+        case (false, false): "Files this device downloaded are"
+        case (true, false): "Files and mail this device kept are"
+        case (false, true): "Files and chat attachments this device kept are"
+        case (true, true): "Files, mail and chat attachments this device kept are"
+        }
+        return "\(kept) deleted from it. Nothing changes in Uncloud."
     }
 
     private static var version: String {
