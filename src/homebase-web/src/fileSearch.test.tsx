@@ -21,14 +21,19 @@ const FOUND = [entry("Work/Taxes.pdf"), entry("Work/2024/Q1/tax return.pdf"), en
 
 let searches: URLSearchParams[] = [];
 let found: { entries: ReturnType<typeof entry>[]; complete: boolean };
+let failSearch = false;
 let sent: { path: string; body: unknown }[] = [];
 
-const json = (body: unknown) =>
-  new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 
 beforeEach(() => {
   searches = [];
   sent = [];
+  failSearch = false;
   found = { entries: FOUND, complete: true };
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api/, "");
@@ -39,6 +44,7 @@ beforeEach(() => {
     }
     if (path.startsWith("/files/search")) {
       searches.push(query);
+      if (failSearch) return Promise.resolve(json({ detail: "The drive isn’t available." }, 409));
       return Promise.resolve(json({ path: query.get("path"), ...found }));
     }
     if (path.startsWith("/files/size")) return Promise.resolve(json({ bytes: 0, files: 0 }));
@@ -128,6 +134,13 @@ describe("searching My files", () => {
     await type("ta");
     await pause();
     expect(screen.getByText("Showing the first 3. Type more of the name to narrow it down.")).toBeInTheDocument();
+
+    // The warning belongs to the search that stopped, not to whatever is typed next.
+    failSearch = true;
+    await type("tax extra");
+    await pause();
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Couldn’t search Work" })).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });

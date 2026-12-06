@@ -98,7 +98,9 @@ struct FolderView: View {
                 }
             } footer: {
                 if !term.isEmpty {
-                    if let found, !found.complete, !searching {
+                    // Only for the words on screen. An earlier search that stopped at the limit is about
+                    // those words, and a newer one that failed must not keep saying it.
+                    if let found, foundFor == term, !found.complete, !searching {
                         Text("Showing the first \(found.entries.count). Type more of the name to narrow it down.")
                     }
                 } else if let skipped = listing?.skippedCount, skipped > 0 {

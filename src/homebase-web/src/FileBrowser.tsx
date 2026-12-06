@@ -1041,7 +1041,7 @@ export default function FileBrowser({
             </span>
             <span>
               {term
-                ? !searching && found && !found.results.complete
+                ? !searching && found?.term === term && found.results?.complete === false
                   ? `Showing the first ${found.results.entries.length}. Type more of the name to narrow it down.`
                   : ""
                 : listing?.skippedCount
