@@ -9,10 +9,10 @@ It's Uncloud's own, kept on the host beside everybody's files, and in the nightl
 It isn't a chat server that other apps connect to, and it doesn't talk to other hosts.
 [Why not a chat server](#why-not-a-chat-server) says why.
 
-This document is the design. Phases 1 and 2 are built: the chat for accounts, in
+This document is the design. Phases 1 to 3 are built: the chat for accounts, in
 `src/Homebase.Core/Chat`, with [`/api/chat`](#the-api), the Chat switch under **People**, `.chat/` in
-the backup and in a host rebuilt from it, and [the web app's screens](#the-web-app). Guests and the
-iPhone app aren't built yet.
+the backup and in a host rebuilt from it, [the web app's screens](#the-web-app), and
+[guests](#guests) asked in by link. The iPhone app isn't built yet.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
@@ -215,9 +215,12 @@ and they're in.
   as it does for an account's session. Thirty days, renewed as it's used. `HttpOnly`, `SameSite=Lax`,
   and `Secure` whenever it came over HTTPS.
 - **Only Chat reads it.** The middleware never makes a signed-in account out of a guest's cookie.
-  Only `/api/chat` and the `/c` pages look at it, and every other API answers a guest as it answers
-  somebody not signed in at all. A guest can't reach anybody's files, mail or passwords through some
-  other route, because there's no other route that knows who they are.
+  Its path is `/api/chat`, so the browser sends it with nothing else, and the middleware reads it
+  only there and only when no account is signed in on that browser. Every other API answers a guest
+  as it answers somebody not signed in at all. A guest can't reach anybody's files, mail or passwords
+  through some other route, because there's no other route that knows who they are. Within Chat, a
+  route a guest may use asks for `ChatAsker`, and every other one for `CurrentUser`, which a guest
+  never is (`ChatGuestEndpoints.cs`).
 - **The same rules as everything else**: a same-origin `Origin`, and `X-Homebase-Request: 1` on
   anything that changes something.
 
@@ -368,23 +371,24 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `GET /attachments/{id}?download=` | An attachment, shown or, when asked, downloaded. **G**. Built. A small picture of it (`?preview=`) isn't yet. |
 | `POST /attachments/{id}/save` | `{ folder }`: a copy into the caller's own folder. Built. |
 | `GET /changes?since=&wait=` | What changed since the cursor ([Staying current](#staying-current)). **G**. Built. |
-| `GET`, `POST /conversations/{id}/invitations`, `DELETE /invitations/{id}` | A channel's invitations: listing them, making one (`{ expires, maxPeople }`), and turning one off. |
+| `GET`, `POST /conversations/{id}/invitations`, `DELETE /invitations/{id}` | A channel's invitations that still work: listing them, making one (`{ lasts, maxPeople }`, `lasts` one of `day`, `week`, `month` or `forever`), and turning one off. Built. |
 | `PUT /device` | `{ token, sandbox, notify }`: notifications on this phone ([Notifications](#notifications)). |
 
 For guests, with no session needed to start:
 
 | | |
 | --- | --- |
-| `GET /join/{token}` | What the invitation is to, and who sent it. |
-| `POST /join/{token}` | `{ name }`: joining, which signs this browser in as the guest. |
-| `POST /back/{token}` | Coming back, which signs this browser in. |
-| `GET /me`, `POST /me/link`, `DELETE /me` | The guest's own: their link to come back by, a new one, and signing out. |
+| `GET /join/{token}` | What the invitation is to, who sent it, and who this browser is already. Built. |
+| `POST /join/{token}` | `{ name }`: joining, which signs this browser in as the guest. Built. |
+| `POST /back/{token}` | Coming back, which signs this browser in. Built. |
+| `GET /me`, `POST /me/link`, `DELETE /me` | The guest's own: their link to come back by, a new one, and signing out. Built. |
 
 For administrators, under `/api/host/chat`, which only an administrator reaches: the channels and how
 much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /guests/{id}`, and
 `PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
 `chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
-has it. Built: everything here but what's about guests.
+has it. The guests and invitations are `GET /guests`, and an invitation turned off is
+`DELETE /invitations/{id}`. Built.
 
 ## The web app
 
@@ -395,7 +399,7 @@ has it. Built: everything here but what's about guests.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
   messages together, the day between days, and a line where you'd read to. The channel's name, topic
   and people above, and its details: name and topic, who's in it, adding people, leaving, archiving,
-  and closing direct messages. **Invite a guest…** comes with guests.
+  and closing direct messages, and **Invite a guest…** for a channel guests can be asked into.
 - **Writing**: Return sends and Shift-Return starts a new line. Drop files on it, paste a picture, or
   use the paperclip to attach. `@` offers the people in the conversation, and the one chosen is sent as
   a mention. Your own messages can be edited and deleted from beside them.
@@ -434,8 +438,9 @@ has it. Built: everything here but what's about guests.
 
 - **[multi-user.md](multi-user.md)**: members with Chat see each other's names (Roles), `.chat/` in the
   storage layout, and the guest tables in the control database.
-- **The middleware**: the guest cookie, read only for `/api/chat` and `/c`. `/c`, `/api/chat/join` and
-  `/api/chat/back` added to what needs no session, and `/c` given `noindex` as `/s` is.
+- **The middleware**: the guest cookie, read only for `/api/chat`. `/api/chat/join` and
+  `/api/chat/back` added to what needs no session, and `/c` given `noindex` as `/s` is, with
+  `/api/chat/join` and `/api/chat/back`.
 - **Backups**: `.chat/`, with `chat.db` staged as the control database is, and `.chat/uploads` left out.
   Rebuilding a host from its backup puts `.chat/` back beside `users/`.
 - **Moving and measuring the host**: the Mac app's move and `StorageAllotment` take in `.chat/`.
@@ -476,5 +481,7 @@ has it. Built: everything here but what's about guests.
 3. **Guests**: invitations, `/c`, guests signed in, links to come back by, **Guests** in **Settings**,
    and the limits. Tested to show that a guest's cookie reaches nothing outside `/api/chat` and nothing
    but its own channels, and stops working the moment the guest is removed or guests are turned off.
+   Built (`ChatGuests.cs`, `ChatService.Guests.cs`, `ChatGuestEndpoints.cs`, `ChatGuestPage.tsx`,
+   `ChatInvite.tsx`, `HostChatGuests.tsx`).
 4. **The iPhone app**: the Chat tab, then notifications through the relay.
 5. **Later**: what's [still open](#still-open).

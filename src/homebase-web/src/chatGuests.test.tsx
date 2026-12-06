@@ -1,0 +1,324 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import Chat from "./Chat";
+import ChatGuestPage, { navigation } from "./ChatGuestPage";
+import { guestRoute } from "./chatGuestRoute";
+import HostChatGuests from "./HostChatGuests";
+import type { ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
+
+/**
+ * Guests in the web app (docs/chat.md, Guests): the page an invitation opens, a guest's own page with
+ * their link to come back by, asking guests in from a channel, and Settings' list of them. What the
+ * server answers is stood in for; what the pages do with it is not.
+ */
+
+const ME = "a".repeat(32);
+const ALEX = "b".repeat(32);
+const GUEST = "c".repeat(32);
+const TRIP = "1".repeat(32);
+const GENERAL = "2".repeat(32);
+const TOKEN = "T".repeat(43);
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+const person = (id: string, name: string, fields: Partial<ChatPerson> = {}): ChatPerson => ({
+  id,
+  name,
+  guest: false,
+  active: true,
+  ...fields,
+});
+
+function conversation(id: string, fields: Partial<ChatConversation> = {}): ChatConversation {
+  return {
+    id,
+    kind: "channel",
+    name: "trip",
+    topic: null,
+    private: true,
+    everyone: false,
+    archived: false,
+    joined: true,
+    people: [ME, ALEX, GUEST],
+    readTo: 0,
+    unread: 0,
+    mentions: 0,
+    lastMessage: 0,
+    lastMessageAt: null,
+    closed: false,
+    canArchive: false,
+    ...fields,
+  };
+}
+
+type Answer = (path: string, method: string, body: unknown) => Response | Promise<Response> | undefined;
+let answer: Answer;
+let sent: { method: string; path: string; body?: unknown }[];
+
+beforeEach(() => {
+  window.localStorage.clear();
+  sent = [];
+  answer = () => undefined;
+  navigation.replace = vi.fn();
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input).replace(/^.*\/api/, "");
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+    if (method !== "GET") sent.push({ method, path, body });
+    // Nothing changes while a test looks.
+    if (path.startsWith("/chat/changes")) return new Promise<Response>(() => {});
+    if (/\/messages/.test(path) && method === "GET")
+      return Promise.resolve(json({ messages: [], people: {}, more: false, readTo: 0 }));
+    return Promise.resolve(answer(path, method, body) ?? json({ detail: "Not here." }, 404));
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Joining by invitation", () => {
+  it("reads which page an address is", () => {
+    expect(guestRoute(`/c/${TOKEN}`)).toEqual({ page: "join", token: TOKEN });
+    expect(guestRoute(`/c/back/${TOKEN}`)).toEqual({ page: "back", token: TOKEN });
+    expect(guestRoute("/c")).toEqual({ page: "home" });
+    expect(guestRoute("/s/abc")).toBeNull();
+    expect(guestRoute("/")).toBeNull();
+  });
+
+  it("asks somebody new what to call them, and takes them to their channel as a guest", async () => {
+    answer = (path, method) => {
+      if (path === `/chat/join/${TOKEN}` && method === "GET")
+        return json({
+          channel: { id: TRIP, name: "trip", topic: "Spain in June", people: 3 },
+          from: "Sam",
+          account: null,
+          guest: null,
+          joined: false,
+        });
+      if (path === `/chat/join/${TOKEN}`) return json({ conversation: TRIP, guest: true });
+    };
+    render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
+    expect(await screen.findByRole("heading", { name: "Join #trip" })).toBeInTheDocument();
+    expect(screen.getByText(/Sam asked you to chat in #trip\. 3 people are in it\./)).toBeInTheDocument();
+    expect(screen.getByText("Spain in June")).toBeInTheDocument();
+    const join = screen.getByRole("button", { name: "Join #trip" });
+    expect(join).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("What should people call you?"), { target: { value: "Granny" } });
+    fireEvent.click(join);
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
+    expect(sent).toContainEqual({ method: "POST", path: `/chat/join/${TOKEN}`, body: { name: "Granny" } });
+  });
+
+  it("joins somebody signed in to Uncloud as themself, and opens the channel in Chat", async () => {
+    answer = (path, method) => {
+      if (path === `/chat/join/${TOKEN}` && method === "GET")
+        return json({ channel: { id: TRIP, name: "trip", topic: null, people: 2 }, from: "Sam", account: "Alex", guest: null, joined: false });
+      if (path === `/chat/join/${TOKEN}`) return json({ conversation: TRIP, guest: false });
+    };
+    render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Join as Alex" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/?chat"));
+    expect(window.localStorage.getItem("uncloud.chat.open")).toBe(TRIP);
+    expect(screen.queryByLabelText("What should people call you?")).not.toBeInTheDocument();
+  });
+
+  it("says plainly when an invitation doesn't work any more", async () => {
+    answer = () => json({ detail: "This invitation isn’t open any more. Ask whoever sent it for another." }, 404);
+    render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
+    expect(await screen.findByRole("heading", { name: "This invitation doesn’t work" })).toBeInTheDocument();
+    expect(screen.getByText(/Ask whoever sent it for another/)).toBeInTheDocument();
+  });
+
+  it("sends somebody signed in to Uncloud to their own Chat, not the guest's", async () => {
+    answer = (path) => (path === `/chat/back/${TOKEN}` ? json({ name: null, account: "Alex" }) : undefined);
+    render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/?chat"));
+  });
+
+  it("signs a guest back in by their own link, and takes it off the address", async () => {
+    answer = (path) => (path === `/chat/back/${TOKEN}` ? json({ name: "Granny", account: null }) : undefined);
+    render(<ChatGuestPage route={{ page: "back", token: TOKEN }} />);
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/c"));
+    expect(sent.filter((one) => one.path === `/chat/back/${TOKEN}`)).toHaveLength(1);
+  });
+});
+
+describe("A guest's own page", () => {
+  const guestOverview = (): ChatOverview => ({
+    cursor: 1,
+    me: person(GUEST, "Granny", { guest: true }),
+    conversations: [conversation(TRIP)],
+    channels: [],
+    people: [person(ME, "Sam"), person(ALEX, "Alex"), person(GUEST, "Granny", { guest: true })],
+  });
+
+  it("shows their channels and nothing else, with their link to come back by", async () => {
+    let link = `https://home.example/c/back/${"L".repeat(43)}`;
+    answer = (path, method) => {
+      if (path === "/chat/me") return json({ kind: "guest", id: GUEST, name: "Granny", link, reachable: true });
+      if (path === "/chat") return json(guestOverview());
+      if (path === "/chat/me/link" && method === "POST") {
+        link = `https://home.example/c/back/${"N".repeat(43)}`;
+        return json({ link, reachable: true });
+      }
+    };
+    await act(async () => {
+      render(<ChatGuestPage route={{ page: "home" }} />);
+    });
+    const list = await screen.findByRole("navigation", { name: "Conversations" });
+    expect(within(list).getByRole("button", { name: /trip/ })).toBeInTheDocument();
+    expect(within(list).queryByText("Find channels")).not.toBeInTheDocument();
+    expect(within(list).queryByText("Direct messages")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New channel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New message" })).not.toBeInTheDocument();
+
+    // Their details: who's there and leaving, never renaming or asking anybody else in.
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    const details = await screen.findByRole("dialog");
+    expect(within(details).getByText("Granny")).toBeInTheDocument();
+    expect(within(details).queryByLabelText("Name")).not.toBeInTheDocument();
+    expect(within(details).queryByRole("button", { name: "Invite a guest…" })).not.toBeInTheDocument();
+    expect(within(details).getByRole("button", { name: "Leave" })).toBeInTheDocument();
+    fireEvent.click(within(details).getByRole("button", { name: "Close" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Your link" }));
+    const yours = await screen.findByRole("dialog", { name: "Your link" });
+    expect(within(yours).getByLabelText("Your link to come back by")).toHaveValue(`https://home.example/c/back/${"L".repeat(43)}`);
+    fireEvent.click(within(yours).getByRole("button", { name: "Make a new link" }));
+    await waitFor(() =>
+      expect(within(yours).getByLabelText("Your link to come back by")).toHaveValue(`https://home.example/c/back/${"N".repeat(43)}`),
+    );
+    expect(within(yours).getByText(/The old one doesn’t work any more/)).toBeInTheDocument();
+  });
+
+  it("says how to come back to somebody not signed in", async () => {
+    answer = () => json({ detail: "Sign in to Uncloud to continue." }, 401);
+    render(<ChatGuestPage route={{ page: "home" }} />);
+    expect(await screen.findByRole("heading", { name: "You’re not signed in here" })).toBeInTheDocument();
+  });
+});
+
+describe("Asking guests in", () => {
+  it("makes a link from a channel's details, lists those that work, and turns one off", async () => {
+    let invitations: unknown[] = [];
+    answer = (path, method) => {
+      if (path === "/chat")
+        return json({
+          cursor: 1,
+          me: person(ME, "Sam"),
+          conversations: [conversation(GENERAL, { name: "general", everyone: true, private: false }), conversation(TRIP)],
+          channels: [],
+          people: [person(ME, "Sam"), person(ALEX, "Alex"), person(GUEST, "Granny", { guest: true })],
+        } satisfies ChatOverview);
+      if (path === `/chat/conversations/${TRIP}/invitations` && method === "GET")
+        return json({ on: true, reachable: false, invitations });
+      if (path === `/chat/conversations/${TRIP}/invitations` && method === "POST") {
+        invitations = [
+          {
+            id: "i".repeat(32),
+            url: `https://home.example/c/${TOKEN}`,
+            createdBy: "Sam",
+            mine: true,
+            createdAt: "2026-12-06T10:00:00Z",
+            expiresAt: "2026-12-13T10:00:00Z",
+            maxPeople: 5,
+            joined: 0,
+          },
+        ];
+        return json({ invitation: invitations[0], reachable: false });
+      }
+      if (path === `/chat/invitations/${"i".repeat(32)}`) {
+        invitations = [];
+        return json({ turnedOff: true });
+      }
+    };
+    window.localStorage.setItem("uncloud.chat.open", TRIP);
+    await act(async () => {
+      render(<Chat onSignedOut={() => {}} onAttention={() => {}} />);
+    });
+    await screen.findByRole("navigation", { name: "Conversations" });
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    const details = await screen.findByRole("dialog");
+    // A guest in it is shown as one, and isn't offered to add anywhere.
+    expect(within(details).getByText("Guest")).toBeInTheDocument();
+    fireEvent.click(within(details).getByRole("button", { name: "Invite a guest…" }));
+    expect(await within(details).findByText(/until Access from anywhere is on/)).toBeInTheDocument();
+    fireEvent.change(within(details).getByLabelText("For"), { target: { value: "5" } });
+    fireEvent.click(within(details).getByRole("button", { name: "Make a link" }));
+    expect(await within(details).findByLabelText("Invitation to #trip")).toHaveValue(`https://home.example/c/${TOKEN}`);
+    expect(sent).toContainEqual({ method: "POST", path: `/chat/conversations/${TRIP}/invitations`, body: { lasts: "week", maxPeople: 5 } });
+    expect(within(details).getByText(/You made it · works until .* · 0 of 5 people joined/)).toBeInTheDocument();
+
+    fireEvent.click(within(details).getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(within(details).queryByLabelText("Invitation to #trip")).not.toBeInTheDocument());
+    expect(sent).toContainEqual({ method: "DELETE", path: `/chat/invitations/${"i".repeat(32)}`, body: undefined });
+  });
+
+  it("offers no invitations in #general, which is everybody's with an account", async () => {
+    answer = (path) =>
+      path === "/chat"
+        ? json({
+            cursor: 1,
+            me: person(ME, "Sam"),
+            conversations: [conversation(GENERAL, { name: "general", everyone: true, private: false })],
+            channels: [],
+            people: [person(ME, "Sam")],
+          } satisfies ChatOverview)
+        : undefined;
+    await act(async () => {
+      render(<Chat onSignedOut={() => {}} onAttention={() => {}} />);
+    });
+    await screen.findByRole("navigation", { name: "Conversations" });
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    const details = await screen.findByRole("dialog");
+    expect(within(details).queryByRole("button", { name: "Invite a guest…" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Guests in Settings", () => {
+  it("lists every guest and invitation, and removes a guest or turns guests off", async () => {
+    let on = true;
+    answer = (path, method) => {
+      if (path === "/host/chat/guests" && method === "GET")
+        return json({
+          on,
+          guests: [
+            {
+              id: GUEST,
+              name: "Granny",
+              invitedBy: "Sam",
+              createdAt: "2026-12-01T10:00:00Z",
+              seenAt: "2026-12-05T10:00:00Z",
+              channels: [{ id: TRIP, name: "trip" }],
+            },
+          ],
+          invitations: [
+            { id: "i".repeat(32), channel: "trip", createdBy: "Sam", createdAt: "2026-12-06T10:00:00Z", expiresAt: null, maxPeople: null, joined: 2 },
+          ],
+        });
+      if (path === "/host/chat/guests" && method === "PUT") {
+        on = false;
+        return json({ on });
+      }
+      if (path === `/host/chat/guests/${GUEST}` || path === `/host/chat/invitations/${"i".repeat(32)}`) return json({});
+    };
+    render(<HostChatGuests onSignedOut={() => {}} />);
+    expect(await screen.findByText("Granny")).toBeInTheDocument();
+    expect(screen.getByText(/#trip · asked in by Sam · last here/)).toBeInTheDocument();
+    expect(screen.getByText(/Made by Sam · works until it’s turned off · 2 joined/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Granny" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "DELETE", path: `/host/chat/guests/${GUEST}`, body: undefined }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn off the invitation to #trip" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({ method: "DELETE", path: `/host/chat/invitations/${"i".repeat(32)}`, body: undefined }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "PUT", path: "/host/chat/guests", body: { on: false } }));
+    expect(await screen.findByRole("button", { name: "Turn on" })).toBeInTheDocument();
+  });
+});

@@ -168,3 +168,73 @@ export function timeLabel(when: string): string {
 export function isSameDay(a: string, b: string): boolean {
   return sameDay(new Date(a), new Date(b));
 }
+
+/** An invitation into a channel, as the people in it see it (docs/chat.md, Invitations). */
+export interface ChatInvitation {
+  id: string;
+  /** The address to send, or null when it can't be read back any more. */
+  url: string | null;
+  createdBy: string | null;
+  mine: boolean;
+  createdAt: string;
+  /** When it stops working, or null for when it's turned off. */
+  expiresAt: string | null;
+  maxPeople: number | null;
+  joined: number;
+}
+
+export interface ChatInvitations {
+  /** Whether guests are on for this Uncloud. */
+  on: boolean;
+  /** Whether anybody outside the house can open the links, which needs Access from anywhere. */
+  reachable: boolean;
+  invitations: ChatInvitation[];
+}
+
+/** What an invitation's page shows before anybody joins, and who this browser is already. */
+export interface ChatJoinInfo {
+  channel: { id: string; name: string | null; topic: string | null; people: number };
+  from: string | null;
+  account: string | null;
+  guest: string | null;
+  joined: boolean;
+}
+
+/** Who this browser is in Chat: a guest, with their link to come back by, or somebody with an account. */
+export type ChatMe =
+  | { kind: "guest"; id: string; name: string; link: string | null; reachable: boolean }
+  | { kind: "account"; id: string; name: string };
+
+/** Every guest and open invitation on the host, for Settings. */
+export interface ChatHostGuests {
+  on: boolean;
+  guests: {
+    id: string;
+    name: string;
+    invitedBy: string | null;
+    createdAt: string;
+    seenAt: string;
+    channels: { id: string; name: string }[];
+  }[];
+  invitations: {
+    id: string;
+    channel: string | null;
+    createdBy: string | null;
+    createdAt: string;
+    expiresAt: string | null;
+    maxPeople: number | null;
+    joined: number;
+  }[];
+}
+
+/** When an invitation stops working, as people say it. */
+export function invitationEnds(expiresAt: string | null): string {
+  if (expiresAt === null) return "until it’s turned off";
+  return `until ${new Date(expiresAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+}
+
+/** How many have joined through an invitation, and how many it's for. */
+export function invitationJoined(joined: number, maxPeople: number | null): string {
+  const people = (count: number) => `${count.toLocaleString()} ${count === 1 ? "person" : "people"}`;
+  return maxPeople === null ? `${joined.toLocaleString()} joined` : `${joined.toLocaleString()} of ${people(maxPeople)} joined`;
+}

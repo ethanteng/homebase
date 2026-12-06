@@ -39,6 +39,7 @@ import { StorageCard, StoragePill } from "./StorageMeter";
 import FileBrowser from "./FileBrowser";
 import Bin from "./Bin";
 import SharedLinks from "./SharedLinks";
+import HostChatGuests from "./HostChatGuests";
 import Backups from "./Backups";
 import SyncPanel from "./SyncPanel";
 import HostSetup, { LocationSetting, RemoteAccessSetting } from "./HostSetup";
@@ -248,8 +249,22 @@ export default function App() {
   const [dropboxFocus, setDropboxFocus] = useState(false);
   // Mail's way to Proton Mail Bridge's setup, for an administrator: Settings, opened there.
   const [bridgeFocus, setBridgeFocus] = useState(false);
+  // Joining a channel by invitation lands somebody with an account in Chat, opened on it. Taken off
+  // the address like the others.
+  const [askedForChat] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("chat")) return false;
+    params.delete("chat");
+    const rest = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash,
+    );
+    return true;
+  });
   const [view, setView] = useState<View>(() =>
-    approving ? "sync" : askedForSettings ? "settings" : "files",
+    approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : "files",
   );
   // Held in state rather than a ref alone: the dialog is only rendered once there is a session to
   // show, so an "open" decided before that — arriving back from Dropbox, say — would otherwise be
@@ -791,6 +806,8 @@ export default function App() {
                   </SettingsGroup>
                   {/* After Access, which Bitwarden's apps need to reach the vault. */}
                   <HostPasswords onOpenPeople={() => show("users")} />
+                  {/* Also after Access: guests are outside the house, so their links need it. */}
+                  {hasFolder && <HostChatGuests onSignedOut={signedOut} />}
                   <HostProtonBridge expanded={bridgeFocus} />
                   <HostPower />
                   {/* Backups set up from here appear in My files without a reload. */}

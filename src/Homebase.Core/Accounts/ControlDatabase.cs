@@ -167,7 +167,34 @@ public sealed class ControlDatabase(string directory)
                     token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_mail_devices_user ON mail_devices(user_id);
-                PRAGMA user_version = 10;
+                -- Guests asked into a channel by link (docs/chat.md, Guests): people without an account, who reach
+                -- nothing but the channels they're in. Each has a link of their own to come back by, found by its
+                -- hash and kept sealed under host.key only so they can see it again.
+                CREATE TABLE IF NOT EXISTS chat_guests (
+                    id TEXT PRIMARY KEY, display_name TEXT NOT NULL,
+                    invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+                    created_at TEXT NOT NULL, seen_at TEXT NOT NULL,
+                    back_hash TEXT NOT NULL UNIQUE, back_token BLOB NOT NULL
+                );
+                -- A guest's sign-ins, one for each browser, apart from accounts' sessions. Only hashes are kept.
+                CREATE TABLE IF NOT EXISTS chat_guest_sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    guest_id TEXT NOT NULL REFERENCES chat_guests(id) ON DELETE CASCADE,
+                    created_at TEXT NOT NULL, expires_at TEXT NOT NULL, seen_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_chat_guest_sessions_guest ON chat_guest_sessions(guest_id);
+                -- Links into a channel, made by somebody in it, as a shared link is kept: its hash to find it by, and
+                -- a sealed copy for the people in the channel to copy again. The channel is in chat.db, so nothing
+                -- cascades from it; one deleted turns its invitations off in code.
+                CREATE TABLE IF NOT EXISTS chat_invitations (
+                    id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, token BLOB NOT NULL,
+                    conversation_id TEXT NOT NULL,
+                    created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    created_at TEXT NOT NULL, expires_at TEXT, max_people INTEGER,
+                    joined INTEGER NOT NULL DEFAULT 0, turned_off_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS ix_chat_invitations_conversation ON chat_invitations(conversation_id);
+                PRAGMA user_version = 11;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
