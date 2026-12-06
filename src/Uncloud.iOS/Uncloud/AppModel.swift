@@ -220,6 +220,19 @@ final class AppModel {
         }
     }
 
+    /// What's in a folder, or in any folder under it, called something like `query`.
+    func search(_ path: String, for query: String) async throws -> SearchResults {
+        guard let client else { throw CancellationError() }
+        do {
+            let results = try await client.search(path, for: query)
+            guard self.client?.token == client.token else { throw CancellationError() }
+            return results
+        } catch UncloudError.signedOut(let message) {
+            if self.client?.token == client.token { sessionEnded(message) }
+            throw CancellationError()
+        }
+    }
+
     /// Opens a file in Quick Look, downloading it first unless it's here already and unchanged.
     func open(_ entry: LibraryEntry) {
         guard case .files(let account) = phase, let client else { return }

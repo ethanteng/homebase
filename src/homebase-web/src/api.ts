@@ -134,6 +134,13 @@ export interface DirectoryListing {
   skippedCount: number;
   indexedAt: string;
 }
+/// What a search of a folder, and every folder under it, found: nearest first.
+export interface SearchResults {
+  path: string;
+  entries: LibraryEntry[];
+  /// False when there was more than the host sends at once, and the rest were left out.
+  complete: boolean;
+}
 
 /// Something deleted from My files, which can be put back until it expires.
 export interface BinEntry {

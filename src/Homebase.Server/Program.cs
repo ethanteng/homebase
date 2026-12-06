@@ -730,24 +730,33 @@ app.MapGet("/api/storage", (CurrentUser user, UserWorkspaces workspaces, HostSer
 });
 
 // Each file says whether, and as what, the page can show it without it being downloaded.
+static object Listed(LibraryEntry entry) => new
+{
+    entry.Name,
+    entry.Path,
+    entry.IsDirectory,
+    entry.Size,
+    entry.ModifiedAt,
+    preview = entry.IsDirectory ? null : SharePreview.Kind(entry.Name)
+};
+
 app.MapGet("/api/files", async (string? path, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
 {
     var listing = await workspaces.For(user.Account).Library.BrowseAsync(path, cancellationToken);
     return Results.Ok(new
     {
         listing.Path,
-        entries = listing.Entries.Select(entry => new
-        {
-            entry.Name,
-            entry.Path,
-            entry.IsDirectory,
-            entry.Size,
-            entry.ModifiedAt,
-            preview = entry.IsDirectory ? null : SharePreview.Kind(entry.Name)
-        }),
+        entries = listing.Entries.Select(Listed),
         listing.SkippedCount,
         listing.IndexedAt
     });
+});
+
+// What in a folder, or any folder under it, is called something like what was typed.
+app.MapGet("/api/files/search", (string? path, string? q, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+{
+    var results = workspaces.For(user.Account).Library.Search(path, q, cancellationToken);
+    return Results.Ok(new { results.Path, entries = results.Entries.Select(Listed), results.Complete });
 });
 
 // The same for a folder in My files, walked afresh each time.

@@ -45,6 +45,17 @@ struct ClientTests {
         #expect(host.requests.first?.url?.absoluteString == "\(host.address)/api/files?path=C%2B%2B%20notes")
     }
 
+    @Test func searchesTheFolderItWasGivenForWhatWasTyped() async throws {
+        let host = StubHost { _ in
+            .json(#"{"path":"Work","entries":[{"name":"tax return.pdf","path":"Work/2024/tax return.pdf","isDirectory":false,"size":10,"modifiedAt":"2026-10-13T22:58:00+00:00","preview":"pdf"}],"complete":false}"#)
+        }
+        let results = try await host.client(token: "t").search("Work", for: "tax & más")
+        #expect(results.path == "Work")
+        #expect(results.entries.map(\.path) == ["Work/2024/tax return.pdf"])
+        #expect(!results.complete)
+        #expect(host.requests.first?.url?.absoluteString == "\(host.address)/api/files/search?path=Work&q=tax%20%26%20m%C3%A1s")
+    }
+
     // MARK: Is it an Uncloud
 
     @Test func findsAnUncloudReadyToSignInTo() async throws {

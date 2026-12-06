@@ -74,3 +74,19 @@ public struct DirectoryListing: Decodable, Sendable, Equatable {
         self.skippedCount = skippedCount
     }
 }
+
+/// `GET /api/files/search`: what a folder, and every folder under it, holds with each word typed in
+/// its name, nearest first.
+public struct SearchResults: Decodable, Sendable, Equatable {
+    /// The folder searched.
+    public let path: String
+    public let entries: [LibraryEntry]
+    /// False when there was more than the host sends at once, and the rest were left out.
+    public let complete: Bool
+
+    public init(path: String, entries: [LibraryEntry], complete: Bool) {
+        self.path = path
+        self.entries = entries
+        self.complete = complete
+    }
+}

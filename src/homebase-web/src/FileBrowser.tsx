@@ -30,7 +30,14 @@ import {
   X,
 } from "lucide-react";
 import { api, downloadUrl, fileUrl, formatSize } from "./api";
-import type { DirectoryListing, EditAction, EditedEntry, LibraryEntry, ShareList } from "./api";
+import type {
+  DirectoryListing,
+  EditAction,
+  EditedEntry,
+  LibraryEntry,
+  SearchResults,
+  ShareList,
+} from "./api";
 import EditDialog, { describe, summarize } from "./FileEdits";
 import type { Edit } from "./FileEdits";
 import { useFolderSizes } from "./folderSizes";
@@ -70,6 +77,11 @@ interface Target {
   name: string;
 }
 const nameOf = (folder: string) => (folder ? folder.split("/").at(-1)! : "My files");
+/** Text as search compares it, as the host does: case, accents and full-width forms set aside. */
+const loose = (text: string) =>
+  text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+/** The words typed, each of which a name has to hold somewhere for search to find it. */
+const wordsOf = (query: string) => loose(query).split(/\s+/).filter(Boolean);
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
   month: "short",
@@ -116,6 +128,11 @@ export default function FileBrowser({
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
+  // What searching this folder and every folder under it last found, which stays on screen while
+  // the next search, for more or less of the name, is on its way.
+  const [found, setFound] = useState<SearchResults | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const [sort, setSort] = useState<Sort>("name");
   const [descending, setDescending] = useState(false);
   const [selected, setSelected] = useState<LibraryEntry | null>(null);
@@ -237,15 +254,60 @@ export default function FileBrowser({
     setProblem("");
   }, [path, rootPath]);
 
+  const term = query.trim();
+  // Whatever is still being typed isn't a search yet: it waits for a pause, and a key pressed
+  // while one is on its way calls it off.
+  useEffect(() => {
+    setSearchError("");
+    if (!term) {
+      setFound(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      api<SearchResults>(`/files/search?${new URLSearchParams({ path, q: term })}`, {
+        signal: controller.signal,
+      })
+        .then((result) => {
+          if (!controller.signal.aborted) setFound(result);
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted)
+            setSearchError(
+              error instanceof Error ? error.message : "Couldn’t search this folder.",
+            );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false);
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [term, path, rootPath, refresh, revision]);
+
   const folderSizes = useFolderSizes(
     (listing?.entries ?? [])
       .filter((entry) => entry.isDirectory)
       .map((entry) => entry.path),
     (folder) => `/files/size?${new URLSearchParams({ path: folder })}`,
   );
+  // Folders search found further down are measured too, apart from the ones on screen, so that
+  // searching and clearing the search again doesn't start those over.
+  const foundSizes = useFolderSizes(
+    (term ? (found?.entries ?? []) : [])
+      .filter((entry) => entry.isDirectory)
+      .map((entry) => entry.path),
+    (folder) => `/files/size?${new URLSearchParams({ path: folder })}`,
+  );
+  const measured = (entry: LibraryEntry) =>
+    entry.path in folderSizes ? folderSizes[entry.path] : foundSizes[entry.path];
   // A folder's size is whatever has been measured of it so far, which is nothing to start with.
   const sizeOf = (entry: LibraryEntry) =>
-    entry.isDirectory ? (folderSizes[entry.path]?.bytes ?? null) : entry.size;
+    entry.isDirectory ? (measured(entry)?.bytes ?? null) : entry.size;
 
   function changeSort(value: Sort) {
     if (sort === value) setDescending((current) => !current);
@@ -254,10 +316,14 @@ export default function FileBrowser({
       setDescending(false);
     }
   }
-  const entries = (listing?.entries ?? [])
-    .filter((entry) =>
-      entry.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-    )
+  // While searching, what was found; until the first search answers, what's in this folder. Either
+  // way, only what holds every word typed, so a name narrows as soon as it's typed.
+  const words = wordsOf(term);
+  const entries = (((term ? found : null) ?? listing)?.entries ?? [])
+    .filter((entry) => {
+      const name = loose(entry.name);
+      return words.every((word) => name.includes(word));
+    })
     .sort((a, b) => {
       if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
       const order =
@@ -293,11 +359,11 @@ export default function FileBrowser({
   const uncounted = !counting && total.unmeasured > 0 && total.files === 0;
   const soFar = total.measuring > 0 ? " so far" : "";
   const SortArrow = descending ? ArrowDown : ArrowUp;
-  // Only what is on screen is acted on: a tick the filter has hidden isn't something anybody can
+  // Only what is on screen is acted on: a tick a search has hidden isn't something anybody can
   // see they are about to delete.
   const chosen = entries.filter((entry) => checked.has(entry.path));
-  // The viewer steps through the files as they're listed, filter and order included. The details
-  // stay open for a file the filter has since hidden, and Preview still opens that one file.
+  // The viewer steps through the files as they're listed, search and order included. The details
+  // stay open for a file a search has since hidden, and Preview still opens that one file.
   const listedFiles = entries.filter((entry) => !entry.isDirectory);
   const files =
     viewing !== null &&
@@ -314,6 +380,12 @@ export default function FileBrowser({
     if (entry) setSelected(entry);
   }
   const allChosen = entries.length > 0 && chosen.length === entries.length;
+  /** Where something search found is, from the folder searched; nothing when it's right here. */
+  function foundIn(entry: LibraryEntry) {
+    const folder = entry.path.split("/").slice(0, -1).join("/");
+    if (!term || folder === path) return "";
+    return (path ? folder.slice(path.length + 1) : folder).split("/").join(" › ");
+  }
 
   function toggle(entry: LibraryEntry) {
     setNotice("");
@@ -507,7 +579,7 @@ export default function FileBrowser({
         <section
           className={`file-panel${dropping ? " dropping" : ""}`}
           aria-label="File browser"
-          aria-busy={loading}
+          aria-busy={loading || searching}
           onDragEnter={(event) => {
             const kind = holding(event);
             if (!kind) return;
@@ -587,12 +659,12 @@ export default function FileBrowser({
                   );
                 })}
             </nav>
-            <div className="filter-input">
-              <Search size={16} />
+            <div className="search-input">
+              {searching ? <RefreshCw size={16} className="spin" /> : <Search size={16} />}
               <input
                 type="search"
-                aria-label="Filter this folder"
-                placeholder="Filter this folder…"
+                aria-label="Search this folder and the folders in it"
+                placeholder={`Search ${nameOf(path)}…`}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -715,29 +787,51 @@ export default function FileBrowser({
               <RefreshCw className="spin" size={23} />
               <span>Opening your files…</span>
             </div>
+          ) : term && searchError && entries.length === 0 ? (
+            <div className="empty-state" role="alert">
+              <Search size={36} />
+              <h2>Couldn’t search {nameOf(path)}</h2>
+              <p>{searchError}</p>
+              <div className="empty-actions">
+                <button
+                  className="button secondary"
+                  onClick={() => setRefresh((value) => value + 1)}
+                >
+                  Try again
+                </button>
+                <button className="button secondary" onClick={() => setQuery("")}>
+                  Clear search
+                </button>
+              </div>
+            </div>
+          ) : term && searching && entries.length === 0 ? (
+            <div className="file-loading" role="status">
+              <RefreshCw className="spin" size={23} />
+              <span>Searching {nameOf(path)}…</span>
+            </div>
           ) : entries.length === 0 ? (
             <div className="empty-state">
               <FolderOpen size={38} />
               <h2>
-                {query
-                  ? "No matching files"
+                {term
+                  ? "Nothing found"
                   : path
                     ? "This folder is empty"
                     : "Nothing here yet"}
               </h2>
-              {(query || !path) && (
+              {(term || !path) && (
                 <p>
-                  {query
-                    ? "Try a different name, or clear the filter."
+                  {term
+                    ? `Nothing in ${nameOf(path)}, or in the folders in it, is called that. Try fewer letters, or another word.`
                     : "Add files from this device, Dropbox or a drive. Only you can see them."}
                 </p>
               )}
-              {query ? (
+              {term ? (
                 <button
                   className="button secondary"
                   onClick={() => setQuery("")}
                 >
-                  Clear filter
+                  Clear search
                 </button>
               ) : (
                 !path && (
@@ -849,7 +943,16 @@ export default function FileBrowser({
                             >
                               <FileIcon entry={entry} />
                             </span>
-                            <span>{entry.name}</span>
+                            {foundIn(entry) ? (
+                              <span className="found-name">
+                                <span>{entry.name}</span>
+                                <span className="found-in">
+                                  <bdi>{foundIn(entry)}</bdi>
+                                </span>
+                              </span>
+                            ) : (
+                              <span>{entry.name}</span>
+                            )}
                             {shared.has(entry.path) && (
                               <Link2
                                 size={15}
@@ -866,8 +969,7 @@ export default function FileBrowser({
                         {dateFormat.format(new Date(entry.modifiedAt))}
                       </td>
                       <td className="size-cell">
-                        {entry.isDirectory &&
-                        folderSizes[entry.path] === undefined ? (
+                        {entry.isDirectory && measured(entry) === undefined ? (
                           <span className="measuring" title="Measuring…">
                             …
                           </span>
@@ -907,12 +1009,21 @@ export default function FileBrowser({
                 ? "Reading folder"
                 : error
                   ? "Folder unavailable"
-                  : `${entries.length} ${entries.length === 1 ? "item" : "items"}${query ? ` of ${listing?.entries.length ?? 0}` : ""}`}
+                  : term
+                    ? searching
+                      ? "Searching…"
+                      : searchError ||
+                        `${entries.length} ${entries.length === 1 ? "match" : "matches"}`
+                    : `${entries.length} ${entries.length === 1 ? "item" : "items"}`}
             </span>
             <span>
-              {listing?.skippedCount
-                ? `${listing.skippedCount} item${listing.skippedCount === 1 ? "" : "s"} can’t be shown here`
-                : ""}
+              {term
+                ? !searching && found && !found.complete
+                  ? `Showing the first ${found.entries.length}. Type more of the name to narrow it down.`
+                  : ""
+                : listing?.skippedCount
+                  ? `${listing.skippedCount} item${listing.skippedCount === 1 ? "" : "s"} can’t be shown here`
+                  : ""}
             </span>
           </div>
         </section>
