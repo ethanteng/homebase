@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   LogOut,
   Mail as MailIcon,
+  MessagesSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -48,13 +49,16 @@ import UsersPanel from "./UsersPanel";
 import Passwords from "./Passwords";
 import AccountPanel from "./AccountPanel";
 import { useMailUnread } from "./mailUnread";
+import { useChatAttention } from "./chatAttention";
 import { useTheme } from "./theme";
 import { versionLabel } from "./version";
 
 // Mail and what it draws its list with are loaded when it's opened: most people never do.
 const Mail = lazy(() => import("./Mail"));
+// So is Chat (docs/chat.md), which everybody has but not everybody opens on every visit.
+const Chat = lazy(() => import("./Chat"));
 
-type View = "files" | "shares" | "bin" | "backups" | "sync" | "passwords" | "mail" | "users" | "settings" | "account";
+type View = "files" | "shares" | "bin" | "backups" | "sync" | "passwords" | "mail" | "chat" | "users" | "settings" | "account";
 type Dialog = "add" | null;
 
 function readPath() {
@@ -275,11 +279,16 @@ export default function App() {
   // Mail is in the sidebar for whoever has it turned on, which an administrator does under People
   // (docs/mail.md). Read again on each page, so it appears once somebody's given it.
   const [mailOn, setMailOn] = useState(false);
+  // Chat is in it for everybody, unless an administrator has turned it off for them (docs/chat.md).
+  const [chatOn, setChatOn] = useState(false);
   useEffect(() => {
     if (!signedIn) return;
     const controller = new AbortController();
     api<Session>("/session", { signal: controller.signal })
-      .then((answer) => setMailOn(answer.mail === true))
+      .then((answer) => {
+        setMailOn(answer.mail === true);
+        setChatOn(answer.chat === true);
+      })
       .catch(() => {
         // An older host, or one that couldn't answer: no Mail, and nothing else changes.
       });
@@ -380,6 +389,13 @@ export default function App() {
   // Unread in the inboxes, beside Mail in the sidebar. Mail says it itself while it's open.
   const mailOpen = view === "mail" && library?.rootPath != null;
   const [mailUnread, setMailUnread] = useMailUnread(signedIn ?? null, mailOn && !mailOpen, signedOut);
+  // New direct messages and mentions, beside Chat. Chat says it itself while it's open.
+  const chatOpen = view === "chat" && library?.rootPath != null;
+  const [chatAttention, setChatAttention] = useChatAttention(
+    signedIn ?? null,
+    chatOn && !chatOpen && library?.rootPath != null,
+    signedOut,
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -707,6 +723,7 @@ export default function App() {
             {navItem("shares", <Link2 size={20} />, "Shared links", !hasFolder)}
             {navItem("sync", <Laptop size={20} />, "Computers", !hasFolder)}
             {(mailOn || view === "mail") && navItem("mail", <MailIcon size={20} />, "Mail", !hasFolder, mailUnread)}
+            {(chatOn || view === "chat") && navItem("chat", <MessagesSquare size={20} />, "Chat", !hasFolder, chatAttention)}
             {(passwords || view === "passwords") && navItem("passwords", <KeyRound size={20} />, "Passwords")}
             {backupsAvailable && navItem("backups", <History size={20} />, "Backups", !hasFolder)}
             {navItem("bin", <Trash2 size={20} />, "Trash", !hasFolder)}
@@ -743,7 +760,7 @@ export default function App() {
           </div>
         </aside>
         <main>
-          <div className={`main-content${view === "mail" ? " mail-content" : ""}`}>
+          <div className={`main-content${view === "mail" ? " mail-content" : view === "chat" ? " mail-content chat-content" : ""}`}>
             {view === "account" ? (
               <>
                 <div className="page-heading">
@@ -801,6 +818,17 @@ export default function App() {
                       : undefined
                   }
                 />
+              </Suspense>
+            ) : hasFolder && view === "chat" ? (
+              <Suspense
+                fallback={
+                  <div className="file-loading" role="status">
+                    <LoaderCircle className="spin" size={24} />
+                    Opening Chat…
+                  </div>
+                }
+              >
+                <Chat onSignedOut={signedOut} onAttention={setChatAttention} />
               </Suspense>
             ) : view === "passwords" ? (
               <Passwords me={me} onOpenPeople={me.isAdmin ? () => show("users") : undefined} />

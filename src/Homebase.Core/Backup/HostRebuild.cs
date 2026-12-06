@@ -35,9 +35,10 @@ public sealed record BackupRebuild
 /// <summary>
 /// A rebuild made ready, waiting for Uncloud to start again: where this host keeps everybody's files,
 /// the folder of them restored from the backup (none, when nobody had any), and where the rest of what
-/// was restored is. <paramref name="Step"/> is how far putting it in place has got.
+/// was restored is. <paramref name="Step"/> is how far putting it in place has got. <paramref name="Chat"/>
+/// is the chat restored from the backup, its database among its attachments (none, for a host without one).
 /// </summary>
-internal sealed record PendingRebuild(string Root, string? Users, string Staging, string Stamp, string Step);
+internal sealed record PendingRebuild(string Root, string? Users, string Staging, string Stamp, string Step, string? Chat = null);
 
 /// <summary>
 /// Putting a host rebuilt from its backup in place of this one. That's everything that makes a host:
@@ -84,6 +85,9 @@ public static class HostRebuild
         var aside = Path.Combine(configDirectory, $"before-rebuild-{pending.Stamp}");
         var users = Path.Combine(pending.Root, UserPaths.UsersDirectory);
         var usersAside = Path.Combine(pending.Root, $".uncloud-before-rebuild-{pending.Stamp}", UserPaths.UsersDirectory);
+        // The chat goes with everybody's files: a host whose accounts are the backup's has the backup's conversations.
+        var chat = Path.Combine(pending.Root, Chat.ChatStore.DirectoryName);
+        var chatAside = Path.Combine(pending.Root, $".uncloud-before-rebuild-{pending.Stamp}", Chat.ChatStore.DirectoryName);
         logger.LogWarning("Putting this Uncloud's rebuild from its backup in place (from {Step})", pending.Step);
         if (pending.Step != "placed" && !Directory.Exists(pending.Root))
         {
@@ -135,6 +139,13 @@ public static class HostRebuild
                 Private(Path.GetDirectoryName(usersAside)!);
                 Directory.Move(users, usersAside);
             }
+            // Checked on its own, so a start interrupted between the two moves carries on with this one.
+            if (Directory.Exists(chat))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(chatAside)!);
+                Private(Path.GetDirectoryName(chatAside)!);
+                Directory.Move(chat, chatAside);
+            }
             pending = Advance(marker, pending, "users aside");
         }
         if (pending.Step == "users aside")
@@ -159,6 +170,9 @@ public static class HostRebuild
                     Directory.Move(restored, users);
                 }
             }
+            // As with everybody's files, the rename is the whole step: a restored chat that's gone is already in place.
+            if (pending.Chat is { } restoredChat && Directory.Exists(restoredChat) && !Directory.Exists(chat))
+                Directory.Move(restoredChat, chat);
             pending = Advance(marker, pending, "placed");
         }
         if (pending.Step != "placed")

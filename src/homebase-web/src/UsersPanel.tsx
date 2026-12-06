@@ -279,6 +279,19 @@ export default function UsersPanel({ me }: Props) {
     });
   }
 
+  // Chat is on for everybody until it's turned off (docs/chat.md). Off, they can't open it; their
+  // conversations and messages are kept for when it's on again.
+  async function turnChat(user: ManagedUser, on: boolean) {
+    await change(user.id, async () => {
+      await api(`/users/${user.id}/chat`, { method: "PUT", body: JSON.stringify({ on }) });
+      setNotice(
+        on
+          ? `Chat is on again for ${user.displayName}.`
+          : `Chat is off for ${user.displayName}. What they’ve said and where is kept for when it’s on again.`,
+      );
+    });
+  }
+
   async function resetPassword(user: ManagedUser) {
     const next = window.prompt(
       `New password for ${user.displayName}. They’ll be signed out everywhere.`,
@@ -460,6 +473,20 @@ export default function UsersPanel({ me }: Props) {
               onTurnOn={() => void turnOnMail(open)}
               onTurnOff={() => void turnOffMail(open)}
             />
+            {open.chat && (
+              <div className="person-setting">
+                <span className="person-setting-text">
+                  <strong>Chat</strong>
+                  <span className="muted">{open.chat.on ? (open.disabledAt ? "Can’t sign in" : "On") : "Off"}</span>
+                </span>
+                <Switch
+                  on={open.chat.on}
+                  label={`Chat for ${open.displayName}`}
+                  busy={busy === open.id}
+                  onChange={() => void turnChat(open, !open.chat!.on)}
+                />
+              </div>
+            )}
             <div className="person-setting">
               <span className="person-setting-text">
                 <strong>Signing in</strong>

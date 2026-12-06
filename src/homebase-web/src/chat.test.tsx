@@ -1,0 +1,460 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import Chat from "./Chat";
+import { ChatText, keepChosen, mentionsAsNames, namesAsMentions } from "./chatText";
+import { needsAttention } from "./chatApi";
+import type { ChatConversation, ChatMessage, ChatOverview, ChatPerson } from "./chatApi";
+
+/**
+ * Chat in the web app (docs/chat.md, The web app): the list beside the conversation, reading and
+ * writing, mentions, attachments, and keeping up through /changes. What the server answers is stood
+ * in for; what the page does with the answer is not.
+ */
+
+const ME = "a".repeat(32);
+const ALEX = "b".repeat(32);
+const JO = "c".repeat(32);
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+const person = (id: string, name: string, fields: Partial<ChatPerson> = {}): ChatPerson => ({
+  id,
+  name,
+  guest: false,
+  active: true,
+  ...fields,
+});
+
+function conversation(id: string, fields: Partial<ChatConversation> = {}): ChatConversation {
+  return {
+    id,
+    kind: "channel",
+    name: "general",
+    topic: null,
+    private: false,
+    everyone: false,
+    archived: false,
+    joined: true,
+    people: [ME, ALEX, JO],
+    readTo: 0,
+    unread: 0,
+    mentions: 0,
+    lastMessage: 0,
+    lastMessageAt: null,
+    closed: false,
+    canArchive: false,
+    ...fields,
+  };
+}
+
+function message(id: number, author: string, body: string, fields: Partial<ChatMessage> = {}): ChatMessage {
+  return {
+    id,
+    conversation: GENERAL,
+    author,
+    body,
+    createdAt: `2026-12-06T10:0${id % 10}:00Z`,
+    editedAt: null,
+    deleted: false,
+    attachments: [],
+    ...fields,
+  };
+}
+
+const GENERAL = "1".repeat(32);
+const GARDEN = "2".repeat(32);
+const DIRECT = "3".repeat(32);
+const BOOKS = "4".repeat(32);
+
+let overview: ChatOverview;
+let pages: Record<string, ChatMessage[]>;
+let sent: { method: string; path: string; body?: unknown }[];
+let answerChanges: ((body: unknown) => void) | null;
+// Set, a message sent waits for the test to let it through.
+let holdSending: boolean;
+let letSendingThrough: (() => void) | null;
+// Set, the first page of a conversation waits, so a test can send or hear a change before it lands.
+let holdMessages: boolean;
+let letMessagesThrough: (() => void) | null;
+
+beforeEach(() => {
+  // What a test before left open, even from work that finished after it.
+  window.localStorage.clear();
+  overview = {
+    cursor: 10,
+    me: person(ME, "Sam"),
+    people: [person(ME, "Sam"), person(ALEX, "Alex"), person(JO, "Jo Ann")],
+    conversations: [
+      conversation(GENERAL, { everyone: true, readTo: 2, unread: 1, lastMessage: 3 }),
+      conversation(GARDEN, { name: "garden", private: true, mentions: 2, unread: 3 }),
+      conversation(DIRECT, { kind: "direct", name: null, people: [ME, ALEX], unread: 4 }),
+    ],
+    channels: [conversation(BOOKS, { name: "books", joined: false, people: [JO], topic: "What we're reading" })],
+  };
+  pages = {
+    [GENERAL]: [
+      message(1, ALEX, "Dinner at seven"),
+      message(2, ME, "I'll bring bread"),
+      message(3, JO, "**Great** see https://example.com."),
+    ],
+  };
+  sent = [];
+  answerChanges = null;
+  holdSending = false;
+  letSendingThrough = null;
+  holdMessages = false;
+  letMessagesThrough = null;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input).replace(/^.*\/api/, "");
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+    if (method !== "GET") sent.push({ method, path, body });
+    if (path.startsWith("/chat/changes"))
+      return new Promise<Response>((resolve) => {
+        answerChanges = (answer) => resolve(json(answer));
+      });
+    if (path === "/chat") return Promise.resolve(json(overview));
+    const messages = /^\/chat\/conversations\/([0-9a-f]{32})\/messages/.exec(path);
+    if (messages && method === "GET") {
+      // As the host pages them: after a message, the next ones; otherwise the newest, or those before one.
+      const all = pages[messages[1]] ?? [];
+      const query = new URLSearchParams(path.split("?")[1] ?? "");
+      const limit = Number(query.get("limit") ?? 50);
+      const after = query.get("after");
+      const before = query.get("before");
+      const rest =
+        after !== null
+          ? all.filter((one) => one.id > Number(after))
+          : all.filter((one) => before === null || one.id < Number(before));
+      const page = json({
+        messages: after !== null ? rest.slice(0, limit) : rest.slice(-limit),
+        people: Object.fromEntries(overview.people.map((one) => [one.id, one])),
+        more: rest.length > limit,
+        readTo: 0,
+      });
+      // The first page, as it was when it was asked for: a later message isn't in it.
+      if (holdMessages && after === null && before === null)
+        return new Promise<Response>((resolve) => {
+          letMessagesThrough = () => resolve(page);
+        });
+      return Promise.resolve(page);
+    }
+    if (messages && method === "POST") {
+      const posted = body as { body: string; attachments: string[] };
+      const answer = () => json(message(900, ME, posted.body, { conversation: messages[1] }));
+      if (holdSending)
+        return new Promise<Response>((resolve) => {
+          letSendingThrough = () => resolve(answer());
+        });
+      return Promise.resolve(answer());
+    }
+    if (path.endsWith("/read")) return Promise.resolve(json({ read: true }));
+    if (path.startsWith("/chat/uploads"))
+      return Promise.resolve(json({ id: "f".repeat(32), name: "beach.png", size: 5, kind: "image" }));
+    if (path === "/chat/conversations" && method === "POST")
+      return Promise.resolve(json(conversation("5".repeat(32), { name: "trip" })));
+    if (path.endsWith("/join")) return Promise.resolve(json(conversation(BOOKS, { name: "books" })));
+    return Promise.resolve(json({ detail: "Not here." }, 404));
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
+
+async function show(onAttention: (count: number) => void = () => {}) {
+  await act(async () => {
+    render(<Chat onSignedOut={() => {}} onAttention={onAttention} />);
+  });
+  return screen.findByRole("navigation", { name: "Conversations" });
+}
+
+describe("Chat", () => {
+  it("lists channels and direct messages, and opens #general with what's new marked", async () => {
+    const attention = vi.fn();
+    const list = await show(attention);
+    expect(within(list).getByRole("button", { name: /general/ })).toHaveAttribute("aria-current", "page");
+    // Who it's with, for direct messages; a count for mentions and new direct messages.
+    expect(within(list).getByRole("button", { name: /Alex/ })).toHaveTextContent("4");
+    expect(within(list).getByRole("button", { name: /garden/ })).toHaveTextContent("2");
+    expect(within(list).getByRole("button", { name: /Find channels \(1\)/ })).toBeInTheDocument();
+    // New direct messages and mentions, for the sidebar.
+    expect(attention).toHaveBeenLastCalledWith(6);
+
+    const log = await screen.findByRole("log", { name: "Messages" });
+    expect(within(log).getByText("Dinner at seven")).toBeInTheDocument();
+    // The line goes above the first message the person hadn't seen.
+    const line = within(log).getByText("New").closest(".chat-new-line")!;
+    expect(line.nextElementSibling).toHaveTextContent("Great");
+    // Read as far as the newest, once it's shown.
+    await waitFor(() =>
+      expect(sent).toContainEqual({ method: "POST", path: `/chat/conversations/${GENERAL}/read`, body: { to: 3 } }),
+    );
+  });
+
+  it("sends with Return, keeps Shift-Return for a new line, and shows what was sent", async () => {
+    await show();
+    const box = await screen.findByRole("textbox", { name: "Message #general" });
+    fireEvent.change(box, { target: { value: "On my way" } });
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    expect(sent.some((request) => request.path.endsWith("/messages"))).toBe(false);
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "POST",
+        path: `/chat/conversations/${GENERAL}/messages`,
+        body: { body: "On my way", attachments: [] },
+      }),
+    );
+    expect(await screen.findByText("On my way")).toBeInTheDocument();
+    expect(box).toHaveValue("");
+  });
+
+  it("suggests people as somebody types @ and sends the one chosen as a mention", async () => {
+    await show();
+    const box = (await screen.findByRole("textbox", { name: "Message #general" })) as HTMLTextAreaElement;
+    // Jo Ann's second word matches too.
+    fireEvent.change(box, { target: { value: "Thanks @an" } });
+    const suggestions = await screen.findByRole("listbox", { name: "People to mention" });
+    expect(within(suggestions).getByRole("option", { name: /Jo Ann/ })).toBeInTheDocument();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box).toHaveValue("Thanks @Jo Ann ");
+    // Typing the name again, without choosing it, writes it as it is.
+    fireEvent.change(box, { target: { value: "Thanks @Jo Ann for the bread, @Jo Ann" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "POST",
+        path: `/chat/conversations/${GENERAL}/messages`,
+        body: { body: `Thanks <@${JO}> for the bread, @Jo Ann`, attachments: [] },
+      }),
+    );
+  });
+
+  it("uploads a file as it's attached and sends it with the message", async () => {
+    await show();
+    const box = await screen.findByRole("textbox", { name: "Message #general" });
+    const file = new File(["12345"], "beach.png", { type: "image/png" });
+    fireEvent.paste(box, { clipboardData: { files: [file] } });
+    expect(await screen.findByText("beach.png")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "POST",
+        path: `/chat/conversations/${GENERAL}/messages`,
+        body: { body: "", attachments: ["f".repeat(32)] },
+      }),
+    );
+  });
+
+  it("only offers to change what the person wrote", async () => {
+    await show();
+    const log = await screen.findByRole("log", { name: "Messages" });
+    const mine = within(log).getByText("I'll bring bread").closest("article")!;
+    const theirs = within(log).getByText("Dinner at seven").closest("article")!;
+    expect(within(mine).getByRole("button", { name: "Edit message" })).toBeInTheDocument();
+    expect(within(theirs).queryByRole("button", { name: "Edit message" })).not.toBeInTheDocument();
+    expect(within(theirs).queryByRole("button", { name: "Delete message" })).not.toBeInTheDocument();
+  });
+
+  it("looks in on an open channel before joining it", async () => {
+    window.localStorage.setItem("uncloud.chat.open", BOOKS);
+    pages[BOOKS] = [message(4, JO, "Finished it!", { conversation: BOOKS })];
+    await show();
+    expect(await screen.findByText("Finished it!")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /Message/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Join #books" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: `/chat/conversations/${BOOKS}/join`, body: undefined }));
+  });
+
+  it("reads again what /changes says changed", async () => {
+    await show();
+    await screen.findByText("Dinner at seven");
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    pages[GENERAL] = [...pages[GENERAL], message(4, ALEX, "Running late")];
+    await act(async () => {
+      answerChanges!({ cursor: 11, conversations: [GENERAL], list: false, many: false, reset: false });
+    });
+    expect(await screen.findByText("Running late")).toBeInTheDocument();
+  });
+
+  it("makes a channel, private if asked, with the people chosen", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "New channel" }));
+    const dialog = await screen.findByRole("dialog", { name: "New channel" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), { target: { value: "trip" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Private/ }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Alex/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make channel" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "POST",
+        path: "/chat/conversations",
+        body: { name: "trip", topic: "", private: true, people: [ALEX] },
+      }),
+    );
+  });
+});
+
+describe("Keeping up", () => {
+  const notes = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, at) => message(from + at, ALEX, `Note ${from + at}`));
+
+  async function changed() {
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    const answer = answerChanges!;
+    answerChanges = null;
+    await act(async () => answer({ cursor: 11, conversations: [GENERAL], list: false, many: false, reset: false }));
+  }
+
+  it("doesn't count what's new as read while the list is showing instead, on a narrow window", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    const list = await show();
+    await screen.findByText("Dinner at seven");
+    await act(async () => {});
+    expect(sent.some((request) => request.path.endsWith("/read"))).toBe(false);
+    fireEvent.click(within(list).getByRole("button", { name: /general/ }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({ method: "POST", path: `/chat/conversations/${GENERAL}/read`, body: { to: 3 } }),
+    );
+  });
+
+  it("catches up on everything that came while it was away, however much", async () => {
+    await show();
+    await screen.findByText("Dinner at seven");
+    pages[GENERAL] = [...pages[GENERAL], ...notes(4, 153)];
+    await changed();
+    // The middle as well as the newest, not only the newest hundred.
+    expect(await screen.findByText("Note 153")).toBeInTheDocument();
+    expect(screen.getByText("Note 40")).toBeInTheDocument();
+    expect(screen.getByText("Dinner at seven")).toBeInTheDocument();
+  });
+
+  it("shows an edit to a message far back in what's been looked through", async () => {
+    pages[GENERAL] = notes(1, 160);
+    await show();
+    await screen.findByText("Note 160");
+    for (const shown of ["Note 61", "Note 11"]) {
+      fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+      await screen.findByText(shown);
+    }
+    pages[GENERAL] = pages[GENERAL].map((one) => (one.id === 20 ? { ...one, body: "Changed twenty", editedAt: one.createdAt } : one));
+    await changed();
+    expect(await screen.findByText("Changed twenty")).toBeInTheDocument();
+    expect(screen.queryByText("Note 20")).not.toBeInTheDocument();
+  });
+
+  it("keeps a message sent while the first page is still on its way", async () => {
+    holdMessages = true;
+    await show();
+    const box = await screen.findByRole("textbox", { name: "Message #general" });
+    fireEvent.change(box, { target: { value: "On my way" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText("On my way")).toBeInTheDocument();
+    await act(async () => letMessagesThrough!());
+    expect(await screen.findByText("Dinner at seven")).toBeInTheDocument();
+    expect(screen.getByText("On my way")).toBeInTheDocument();
+  });
+
+  it("reads a message that arrived while the first page was still on its way", async () => {
+    holdMessages = true;
+    await show();
+    await waitFor(() => expect(answerChanges).not.toBeNull());
+    pages[GENERAL] = [...pages[GENERAL], message(4, ALEX, "Running late")];
+    const answer = answerChanges!;
+    answerChanges = null;
+    await act(async () => answer({ cursor: 11, conversations: [GENERAL], list: false, many: false, reset: false }));
+    await act(async () => letMessagesThrough!());
+    expect(await screen.findByText("Running late")).toBeInTheDocument();
+    expect(screen.getByText("Dinner at seven")).toBeInTheDocument();
+  });
+
+  it("keeps what's typed while a message is on its way", async () => {
+    holdSending = true;
+    await show();
+    const box = await screen.findByRole("textbox", { name: "Message #general" });
+    fireEvent.change(box, { target: { value: "First" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(letSendingThrough).not.toBeNull());
+    fireEvent.change(box, { target: { value: "First\nSecond" } });
+    await act(async () => letSendingThrough!());
+    await waitFor(() => expect(box).toHaveValue("Second"));
+  });
+});
+
+describe("What a message says", () => {
+  const people = { [ALEX]: person(ALEX, "Alex"), [ME]: person(ME, "Sam") };
+
+  it("draws its formatting as elements, never as HTML", () => {
+    const { container } = render(
+      <ChatText body={"**bold** _soft_ `x < y` <script>alert(1)</script>\n> quoted\n```\ncode()\n```"} people={people} me={ME} />,
+    );
+    expect(container.querySelector("strong")).toHaveTextContent("bold");
+    expect(container.querySelector("em")).toHaveTextContent("soft");
+    expect(container.querySelector("code")).toHaveTextContent("x < y");
+    expect(container.querySelector("script")).toBeNull();
+    expect(container).toHaveTextContent("<script>alert(1)</script>");
+    expect(container.querySelector("blockquote")).toHaveTextContent("quoted");
+    expect(container.querySelector("pre")).toHaveTextContent("code()");
+  });
+
+  it("links addresses without the stop after them, and names who's mentioned", () => {
+    const { container } = render(<ChatText body={`See https://example.com/a. Thanks <@${ALEX}> and <@${ME}>`} people={people} me={ME} />);
+    const link = container.querySelector("a")!;
+    expect(link).toHaveAttribute("href", "https://example.com/a");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(container).toHaveTextContent("Thanks @Alex and @Sam");
+    expect(container.querySelector(".chat-mention.own")).toHaveTextContent("@Sam");
+  });
+
+  it("links an address with brackets of its own, but not the ones around it", () => {
+    const { container } = render(
+      <ChatText
+        body={"(See https://en.wikipedia.org/wiki/Mercury_(planet).) Or https://example.com/a_(b)c?d=(e), too"}
+        people={people}
+        me={ME}
+      />,
+    );
+    expect([...container.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([
+      "https://en.wikipedia.org/wiki/Mercury_(planet)",
+      "https://example.com/a_(b)c?d=(e)",
+    ]);
+  });
+
+  it("turns mentions into names to edit and back again", () => {
+    const { text, chosen } = mentionsAsNames(`Hi <@${ALEX}>`, people);
+    expect(text).toBe("Hi @Alex");
+    expect(namesAsMentions(text, chosen)).toBe(`Hi <@${ALEX}>`);
+    // Typed on after the name, it's another name: Alexandra isn't Alex.
+    expect(namesAsMentions(`${text}andra`, keepChosen(chosen, text, `${text}andra`))).toBe("Hi @Alexandra");
+    // A name nobody chose stays as typed.
+    expect(namesAsMentions("Hi @Alex", [])).toBe("Hi @Alex");
+  });
+
+  it("sends just the mention that was chosen, as whoever it was", () => {
+    const other = "e".repeat(32);
+    // Two people called Alex, each chosen once, and the name typed a third time without choosing.
+    const chosen = [
+      { at: 0, name: "Alex", id: ALEX },
+      { at: 10, name: "Alex", id: other },
+    ];
+    const typed = "@Alex and @Alex, not @Alex";
+    expect(namesAsMentions(typed, chosen)).toBe(`<@${ALEX}> and <@${other}>, not @Alex`);
+    // Writing before them moves them along; writing into one makes it text again.
+    const longer = `Hi ${typed}`;
+    expect(namesAsMentions(longer, keepChosen(chosen, typed, longer))).toBe(`Hi <@${ALEX}> and <@${other}>, not @Alex`);
+    const into = "@Alex and @Al, not @Alex";
+    expect(namesAsMentions(into, keepChosen(chosen, typed, into))).toBe(`<@${ALEX}> and @Al, not @Alex`);
+  });
+
+  it("counts new direct messages and mentions for the sidebar", () => {
+    expect(needsAttention(overview)).toBe(6);
+    // Closed until somebody writes: nothing to open, so nothing to count.
+    const closed = conversation("6".repeat(32), { kind: "direct", name: null, people: [ME, ALEX], closed: true, unread: 9 });
+    expect(needsAttention({ ...overview, conversations: [...overview.conversations, closed] })).toBe(6);
+  });
+});

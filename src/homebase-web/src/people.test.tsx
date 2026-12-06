@@ -54,6 +54,8 @@ beforeEach(() => {
     if (method === "DELETE" && path === "/users/bo/vault") bo.vault = null;
     if (method === "PUT" && path === "/users/bo/mail")
       bo.mail = { ...bo.mail, on: (JSON.parse(String(init!.body)) as { on: boolean }).on };
+    if (method === "PUT" && path === "/users/bo/chat")
+      bo.chat = { on: (JSON.parse(String(init!.body)) as { on: boolean }).on };
     if (method === "DELETE" && (path === "/users/bo" || path.startsWith("/users/bo?"))) {
       users = users.filter((user) => user.id !== "bo");
       return Promise.resolve(json({ deleted: true, filesRemainAt: null }));
@@ -254,5 +256,25 @@ describe("Mail under People", () => {
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: true } }]);
     expect(screen.getByRole("status")).toHaveTextContent("Copying starts when they can sign in.");
     expect(sheet.getByText("Can’t sign in · 2 accounts")).toBeInTheDocument();
+  });
+});
+
+describe("Chat under People", () => {
+  it("is on for everybody until it's turned off, and keeps what they had", async () => {
+    users[1].chat = { on: true };
+    await show();
+    const sheet = await details("Bo");
+    expect(sheet.getByRole("switch", { name: "Chat for Bo" })).toHaveAttribute("aria-checked", "true");
+    await click(sheet.getByRole("switch", { name: "Chat for Bo" }));
+
+    expect(sent).toEqual([{ method: "PUT", path: "/users/bo/chat", body: { on: false } }]);
+    expect(sheet.getByRole("switch", { name: "Chat for Bo" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("status")).toHaveTextContent("Chat is off for Bo.");
+  });
+
+  it("isn't offered by a host that doesn't have Chat", async () => {
+    await show();
+    const sheet = await details("Bo");
+    expect(sheet.queryByRole("switch", { name: "Chat for Bo" })).not.toBeInTheDocument();
   });
 });

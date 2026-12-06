@@ -9,8 +9,11 @@ It's Uncloud's own, kept on the host beside everybody's files, and in the nightl
 It isn't a chat server that other apps connect to, and it doesn't talk to other hosts.
 [Why not a chat server](#why-not-a-chat-server) says why.
 
-This document is the design. Nothing is built yet. [Still open](#still-open) lists what's left to
-settle, and [Phases](#phases) the order it's built in.
+This document is the design. Phases 1 and 2 are built: the chat for accounts, in
+`src/Homebase.Core/Chat`, with [`/api/chat`](#the-api), the Chat switch under **People**, `.chat/` in
+the backup and in a host rebuilt from it, and [the web app's screens](#the-web-app). Guests and the
+iPhone app aren't built yet.
+[Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
@@ -106,7 +109,9 @@ about a conversation checks that they're in it.
 - **Text, up to 8,000 characters**, with a little formatting: `**bold**`, `_italics_`, `` `code` ``,
   blocks of code between three backticks, and `>` quotes. Addresses are made into links. What
   somebody typed is kept as typed, and the apps draw the formatting themselves. It never becomes
-  HTML, so a message can't run anything or load anything.
+  HTML, so a message can't run anything or load anything. Control characters are taken out, and
+  so are the ones that force text the other way round, so a message can't be drawn as something
+  it doesn't say; the marks that writing right to left can need stay.
 - **Links aren't fetched.** There are no previews of the pages messages link to, so nothing anybody
   writes, a guest included, makes the host fetch anything.
 - **Mentions.** Typing `@` offers the people in the conversation. A mention is kept as `<@id>` and
@@ -349,19 +354,20 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 
 | | |
 | --- | --- |
-| `GET /` | The caller's conversations with what's new in each, the open channels (accounts only), the people they can see, and a `cursor`. **G** |
-| `POST /conversations` | A channel, `{ name, private }`, or direct messages, `{ people }`. |
-| `PATCH /conversations/{id}` | `{ name, topic, archived }`. |
-| `POST /conversations/{id}/join`, `POST /conversations/{id}/leave` | Joining an open channel, and leaving one. **G** can leave. |
-| `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. |
-| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100. **G** |
-| `POST /conversations/{id}/messages` | `{ body, attachments }`. **G** |
-| `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G** |
-| `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G** |
-| `POST /uploads?name=` | A file to attach, as the request body. **G** |
-| `GET /attachments/{id}?preview=` | An attachment, or a small picture of it. **G** |
-| `POST /attachments/{id}/save` | `{ folder }`: a copy into the caller's own folder. |
-| `GET /changes?since=&wait=` | What changed since the cursor ([Staying current](#staying-current)). **G** |
+| `GET /` | The caller's conversations with what's new in each, the open channels (accounts only), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
+| `POST /conversations` | A channel, `{ name, topic, private, people }`, or direct messages, `{ kind: "direct", people }`. Built. |
+| `GET /conversations/{id}`, `PATCH /conversations/{id}` | One conversation as the caller sees it; and `{ name, topic, archived }`. Built. |
+| `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
+| `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
+| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote or is mentioned in them, and how far the caller has read. **G**. Built. |
+| `POST /conversations/{id}/messages` | `{ body, attachments }`. **G**. Built. |
+| `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G**. Built. |
+| `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G**. Built. |
+| `POST /uploads?name=` | A file to attach, as the request body. **G**. Built. |
+| `POST /uploads/from-files` | `{ path }`: a copy of a file in the caller's own folder, to attach. Built. |
+| `GET /attachments/{id}?download=` | An attachment, shown or, when asked, downloaded. **G**. Built. A small picture of it (`?preview=`) isn't yet. |
+| `POST /attachments/{id}/save` | `{ folder }`: a copy into the caller's own folder. Built. |
+| `GET /changes?since=&wait=` | What changed since the cursor ([Staying current](#staying-current)). **G**. Built. |
 | `GET`, `POST /conversations/{id}/invitations`, `DELETE /invitations/{id}` | A channel's invitations: listing them, making one (`{ expires, maxPeople }`), and turning one off. |
 | `PUT /device` | `{ token, sandbox, notify }`: notifications on this phone ([Notifications](#notifications)). |
 
@@ -378,19 +384,24 @@ For administrators, under `/api/host/chat`, which only an administrator reaches:
 much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /guests/{id}`, and
 `PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
 `chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
-has it.
+has it. Built: everything here but what's about guests.
 
 ## The web app
 
-- **Chat in the sidebar**, beside Mail, for whoever has it, marked when anything's new. Loaded only
-  when it's opened, as Mail is.
-- **On the left**, channels and then direct messages, with **+** to make a channel, find an open one,
-  or start a direct message.
+- **Chat in the sidebar**, beside Mail, for whoever has it, with how many new direct messages and
+  mentions there are. Loaded only when it's opened, as Mail is.
+- **On the left**, channels and then direct messages. **New channel** and **New message** are above,
+  and **Find channels** lists the open ones to look in on or join.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
   messages together, the day between days, and a line where you'd read to. The channel's name, topic
-  and people above, with **Invite a guest…**.
-- **Writing**: Return sends and Shift-Return starts a new line. Drop files on it, or paste a picture,
-  to attach. `@` offers the people in the conversation.
+  and people above, and its details: name and topic, who's in it, adding people, leaving, archiving,
+  and closing direct messages. **Invite a guest…** comes with guests.
+- **Writing**: Return sends and Shift-Return starts a new line. Drop files on it, paste a picture, or
+  use the paperclip to attach. `@` offers the people in the conversation, and the one chosen is sent as
+  a mention. Your own messages can be edited and deleted from beside them.
+- **Attachments**: pictures, video and sound shown in place, other files as a card, each with
+  download and **Save to My files**.
+- **On a narrow window**, the list or the conversation, with a way back to the list.
 - **For guests**, `/c` is the same conversation without the rest of Uncloud: their channels, if
   they're in more than one, and their link to come back by.
 
@@ -416,8 +427,8 @@ has it.
 - **Tapping one opens Chat.** Opening the conversation itself would mean telling the relay which, so
   that waits for the notification extension Mail is waiting for too ([Still open](#still-open)).
 - **Not shown while Chat is on screen**, where the message is already showing.
-- **In the browser**, the tab's title says how many new direct messages and mentions there are.
-  Notifications from the browser are for later. Guests get the same title.
+- **In the browser**, Chat in the sidebar says how many new direct messages and mentions there are.
+  The count in the tab's title, and notifications from the browser, are for later.
 
 ## What changes elsewhere
 
@@ -460,7 +471,8 @@ has it.
    deleting an account leaves its messages and nothing else behind, and that a restore brings
    everything back.
 2. **The web app, for accounts**: Chat in the sidebar, channels, direct messages, what's new,
-   attachments and mentions.
+   attachments and mentions. Built (`Chat.tsx`, `ChatConversation.tsx`, `chatApi.ts`, `chatText.tsx`,
+   `chatAttention.ts`).
 3. **Guests**: invitations, `/c`, guests signed in, links to come back by, **Guests** in **Settings**,
    and the limits. Tested to show that a guest's cookie reaches nothing outside `/api/chat` and nothing
    but its own channels, and stops working the moment the guest is removed or guests are turned off.
