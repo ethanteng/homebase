@@ -287,7 +287,7 @@ function Account({
           onClick={account.registered ? onDisable : onWithdraw}
           disabled={busy}
         >
-          {account.registered ? "Turn off" : "Take back"}
+          {account.registered ? "Turn off" : "Withdraw"}
         </button>
       )}
     </li>

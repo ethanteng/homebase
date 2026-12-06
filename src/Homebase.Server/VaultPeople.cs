@@ -408,7 +408,7 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
         await _changing.WaitAsync(cancellation);
         try
         {
-            RequireUnowned(vaultId, "taken back");
+            RequireUnowned(vaultId, "withdrawn");
             await (await vault.AdminAsync(cancellation)).Withdraw(vaultId, cancellation);
         }
         finally

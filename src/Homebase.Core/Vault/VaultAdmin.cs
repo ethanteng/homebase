@@ -146,9 +146,9 @@ public sealed class VaultAdmin : IDisposable
             ?? throw new LibraryException("There's no such invitation.", "not_found");
         if (account.Registered)
             throw new LibraryException(
-                $"{account.Email} has already set up their account, so the invitation can't be taken back.",
+                $"{account.Email} has already set up their account, so the invitation can't be withdrawn.",
                 "registered");
-        await Turn(account, "disable", "take back the invitation for", cancellation);
+        await Turn(account, "disable", "withdraw the invitation for", cancellation);
     }
 
     /// <summary>

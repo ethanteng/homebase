@@ -151,7 +151,7 @@ describe("the password vault in Settings", () => {
     expect(screen.getByText("Bo · Last used 2026-12-01 10:00:00")).toBeInTheDocument();
     expect(screen.getByText("Cy · Invited · hasn’t created an account yet")).toBeInTheDocument();
     // Theirs are looked after under People, and nothing here invites anybody.
-    expect(screen.queryByRole("button", { name: "Take back" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Email address to invite")).not.toBeInTheDocument();
     await click(screen.getByRole("button", { name: "People" }));
     expect(people).toHaveBeenCalled();
@@ -168,7 +168,7 @@ describe("the password vault in Settings", () => {
     expect(screen.getByText("Nobody here · Invited · hasn’t created an account yet")).toBeInTheDocument();
 
     // Taken back, it's turned off rather than removed, and can be invited again.
-    await click(screen.getByRole("button", { name: "Take back" }));
+    await click(screen.getByRole("button", { name: "Withdraw" }));
     expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/host/vault/invitations/new", body: undefined });
     expect(screen.getByText("Nobody here · Invitation withdrawn")).toBeInTheDocument();
     expect(screen.getByText("Invitation withdrawn. cy@example.com can’t use the vault now.")).toBeInTheDocument();
