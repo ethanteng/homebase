@@ -919,7 +919,12 @@ export default function FileBrowser({
                   </tr>
                 </thead>
                 <tbody>
-                  {entries.map((entry) => (
+                  {entries.map((entry) => {
+                    // The same name can turn up in more than one folder. The label is what a screen
+                    // reader hears, and it replaces the location written under the name.
+                    const where = foundIn(entry);
+                    const called = where ? `${entry.name}, in ${where}` : entry.name;
+                    return (
                     <tr
                       key={entry.path}
                       data-path={entry.path}
@@ -943,7 +948,7 @@ export default function FileBrowser({
                             <input
                               type="checkbox"
                               className="check-box"
-                              aria-label={`Select ${entry.name}`}
+                              aria-label={`Select ${called}`}
                               checked={checked.has(entry.path)}
                               onChange={() => toggle(entry)}
                             />
@@ -952,8 +957,8 @@ export default function FileBrowser({
                             className="file-name"
                             aria-label={
                               entry.isDirectory
-                                ? `Open ${entry.name}`
-                                : `Details for ${entry.name}`
+                                ? `Open ${called}`
+                                : `Details for ${called}`
                             }
                             onClick={() =>
                               entry.isDirectory
@@ -1004,7 +1009,7 @@ export default function FileBrowser({
                         {entry.isDirectory ? (
                           <button
                             className="icon-button"
-                            aria-label={`Browse ${entry.name}`}
+                            aria-label={`Browse ${called}`}
                             onClick={() => navigate(entry.path)}
                           >
                             <ChevronRight size={17} />
@@ -1014,14 +1019,15 @@ export default function FileBrowser({
                             className="icon-button"
                             href={downloadUrl(entry.path)}
                             download
-                            aria-label={`Download ${entry.name}`}
+                            aria-label={`Download ${called}`}
                           >
                             <ArrowDownToLine size={17} />
                           </a>
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

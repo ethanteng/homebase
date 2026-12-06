@@ -108,7 +108,7 @@ describe("searching My files", () => {
 
     await pause();
     expect(searches.map((query) => Object.fromEntries(query))).toEqual([{ path: "Work", q: "tax" }]);
-    const found = screen.getByRole("button", { name: "Details for tax return.pdf" });
+    const found = screen.getByRole("button", { name: "Details for tax return.pdf, in 2024 › Q1" });
     // Each says where it is below here; what's right here says nothing.
     expect(found).toHaveTextContent("2024 › Q1");
     expect(screen.getByRole("button", { name: "Details for Taxes.pdf" })).toHaveTextContent(/^Taxes\.pdf$/);
@@ -116,7 +116,7 @@ describe("searching My files", () => {
 
     // A folder found is opened where it is.
     await act(async () => {
-      screen.getByRole("button", { name: "Open Old taxes" }).click();
+      screen.getByRole("button", { name: "Open Old taxes, in 2024" }).click();
     });
     expect(navigate).toHaveBeenCalledWith("Work/2024/Old taxes");
   });
@@ -172,7 +172,7 @@ describe("searching My files", () => {
     await type("return");
     await pause();
     await act(async () => {
-      screen.getByRole("checkbox", { name: "Select tax return.pdf" }).click();
+      screen.getByRole("checkbox", { name: "Select tax return.pdf, in 2024 › Q1" }).click();
     });
     await act(async () => {
       screen.getByRole("button", { name: /Move to/ }).click();
@@ -217,7 +217,7 @@ describe("searching My files", () => {
     });
     const row = (name: string) => screen.getByRole("button", { name }).closest("tr")!;
     const folder = row("Open 2024");
-    const nested = row("Open Old taxes");
+    const nested = row("Open Old taxes, in 2024");
 
     fireEvent.dragStart(folder, carry());
     fireEvent.dragOver(nested, carry());
@@ -230,7 +230,7 @@ describe("searching My files", () => {
     await act(async () => {
       fireEvent.drop(nested, carry(true));
     });
-    fireEvent.dragStart(row("Details for notes.txt"), carry());
+    fireEvent.dragStart(row("Details for notes.txt, in 2024"), carry());
     fireEvent.dragOver(folder, carry());
     await act(async () => {
       fireEvent.drop(folder, carry());
