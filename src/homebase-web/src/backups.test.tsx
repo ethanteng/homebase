@@ -162,7 +162,7 @@ describe("backups in My files", () => {
       "GET /api/backups": () => json(two),
       "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
       "GET /api/backups/newest00/files?path=Photos": () => json(photos),
-      "POST /api/backups/newest00/restore-all": () => json({ folder: "Photos", back: 3, beside: 2, unchanged: 1 }),
+      "POST /api/backups/newest00/restore-all": () => json({ folder: "Photos", back: 3, beside: 2, unchanged: 1, emptyFolders: 0 }),
     });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { open, onChanged } = await show();
@@ -189,7 +189,7 @@ describe("backups in My files", () => {
     const asked = host({
       "GET /api/backups": () => json(two),
       "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
-      "POST /api/backups/newest00/restore-all": () => json({ folder: "", back: 0, beside: 0, unchanged: 12 }),
+      "POST /api/backups/newest00/restore-all": () => json({ folder: "", back: 0, beside: 0, unchanged: 12, emptyFolders: 0 }),
     });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const { onChanged } = await show();
@@ -206,6 +206,25 @@ describe("backups in My files", () => {
     expect(asked.find((request) => request.route === "POST /api/backups/newest00/restore-all")?.body).toEqual({ path: "" });
     expect(screen.getByRole("status").textContent).toMatch(/Everything in My files is already as it was in this backup\./);
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("says when what came back was only empty folders, and that something did", async () => {
+    host({
+      "GET /api/backups": () => json(two),
+      "GET /api/backups/newest00/files?path=": () => json(top("newest00")),
+      "POST /api/backups/newest00/restore-all": () => json({ folder: "", back: 0, beside: 0, unchanged: 4, emptyFolders: 1 }),
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { onChanged } = await show();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restore all in My files" }));
+    });
+
+    expect(screen.getByRole("status").textContent).toMatch(
+      /Restored 1 empty folder to My files\. 4 files were already as in the backup\./,
+    );
+    expect(onChanged).toHaveBeenCalled();
   });
 
   it("keeps everything else from being restored while everything is, and says it's under way", async () => {

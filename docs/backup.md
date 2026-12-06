@@ -307,7 +307,7 @@ pinned binary comes from `scripts/fetch-restic.sh`.
   of the folder comes back, as the page doesn't show it, which keeps the account's `.homebase` and
   `.mail` out; something hidden further in that's here already stays as it is, with nothing beside
   it. The answer is counts of files, not names: back where they were, beside a newer copy, and
-  already as they were. Like a restore of a few things, it's one request: closing the page stops it,
+  already as they were, and of folders that came back with no files in them. Like a restore of a few things, it's one request: closing the page stops it,
   and nothing is put in place until everything asked for has been fetched.
   Under the files, the page says what else of theirs the backups keep, which comes back only with
   the whole host: their mail (the accounts' addresses; the copy is in their folder, but hidden) and

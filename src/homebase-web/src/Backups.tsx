@@ -33,11 +33,19 @@ const nameOf = (path: string) => path.split("/").at(-1) || "My files";
 const listOf = new Intl.ListFormat(undefined, { style: "long", type: "conjunction" });
 const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
 
+/** Whether restoring everything put anything in place. */
+const broughtBack = ({ back, beside, emptyFolders }: RestoredAll) => back + beside + emptyFolders > 0;
+
 /** What restoring everything in a folder did, in a sentence or three. */
-function restoredAll({ folder, back, beside, unchanged }: RestoredAll) {
+function restoredAll(result: RestoredAll) {
+  const { folder, back, beside, unchanged, emptyFolders } = result;
   const place = nameOf(folder);
-  if (back + beside === 0) return `Everything in ${place} is already as it was in this backup.`;
-  const said = [`Restored ${files(back + beside)} to ${place}.`];
+  if (!broughtBack(result)) return `Everything in ${place} is already as it was in this backup.`;
+  const things = [
+    ...(back + beside > 0 ? [files(back + beside)] : []),
+    ...(emptyFolders > 0 ? [`${emptyFolders} empty ${emptyFolders === 1 ? "folder" : "folders"}`] : []),
+  ];
+  const said = [`Restored ${listOf.format(things)} to ${place}.`];
   if (beside > 0)
     said.push(
       beside === 1
@@ -161,7 +169,7 @@ export default function Backups({ onChanged, open }: Props) {
         body: JSON.stringify({ path: where }),
       });
       setNotice({ text: restoredAll(result), folder: result.folder });
-      if (result.back + result.beside > 0) onChanged();
+      if (broughtBack(result)) onChanged();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Uncloud couldn’t restore everything here.");
     } finally {

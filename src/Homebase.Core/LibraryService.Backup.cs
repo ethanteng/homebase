@@ -10,9 +10,10 @@ public sealed record RestoreAllPlan(string Folder, IReadOnlyList<string> Paths, 
 
 /// <summary>
 /// How restoring everything in a folder went, in files: those that came back where they were,
-/// those that came back beside a newer copy under a name of their own, and those already as they were.
+/// those that came back beside a newer copy under a name of their own, and those already as they
+/// were; and folders that came back with no files in them, which none of those counts.
 /// </summary>
-public sealed record RestoredAll(string Folder, int Back, int Beside, int Unchanged);
+public sealed record RestoredAll(string Folder, int Back, int Beside, int Unchanged, int EmptyFolders);
 
 /// <summary>
 /// Files coming back from a backup. restic restores them out of sight in the account's own
@@ -191,7 +192,7 @@ public sealed partial class LibraryService
     /// </summary>
     public async Task<RestoredAll> MergeFromBackupAsync(string folder, string? restored, int unchanged, CancellationToken cancellationToken)
     {
-        if (restored is null) return new RestoredAll(folder, 0, 0, unchanged);
+        if (restored is null) return new RestoredAll(folder, 0, 0, unchanged, 0);
         await _edits.WaitAsync(cancellationToken);
         try
         {
@@ -212,7 +213,7 @@ public sealed partial class LibraryService
             // Not abandoned partway. The slow work, fetching, is already done, and these are
             // renames: stopping after the first would leave a partial restore.
             Directory.CreateDirectory(into);
-            int back = 0, beside = 0;
+            int back = 0, beside = 0, empty = 0;
             void Merge(string from, string to)
             {
                 foreach (var entry in new DirectoryInfo(from).EnumerateFileSystemInfos())
@@ -234,12 +235,13 @@ public sealed partial class LibraryService
                     }
                     var counted = hidden || entry.LinkTarget is not null ? 0 : isDirectory ? FilesIn(entry.FullName) : 1;
                     var placedAs = Place(entry.FullName, to, name, entry is DirectoryInfo, copy: false);
-                    if (placedAs == name) back += counted;
+                    if (isDirectory && !hidden && counted == 0) empty++;
+                    else if (placedAs == name) back += counted;
                     else beside += counted;
                 }
             }
             Merge(restored, into);
-            return new RestoredAll(folder, back, beside, unchanged);
+            return new RestoredAll(folder, back, beside, unchanged, empty);
         }
         finally { _edits.Release(); }
     }

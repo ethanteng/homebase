@@ -157,13 +157,14 @@ public sealed class BackupFilesTests : IDisposable
         Assert.True(!Directory.Exists(restoring) || Directory.GetFileSystemEntries(restoring).Length == 0);
     }
 
-    private static async Task<(int Back, int Beside, int Unchanged)> RestoreAllAsync(HttpClient client, string backup, string path)
+    private static async Task<(int Back, int Beside, int Unchanged, int EmptyFolders)> RestoreAllAsync(HttpClient client, string backup, string path)
     {
         var answer = await client.PostAsJsonAsync($"/api/backups/{backup}/restore-all", new { path });
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         var result = await answer.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(path, result.GetProperty("folder").GetString());
-        return (result.GetProperty("back").GetInt32(), result.GetProperty("beside").GetInt32(), result.GetProperty("unchanged").GetInt32());
+        return (result.GetProperty("back").GetInt32(), result.GetProperty("beside").GetInt32(),
+            result.GetProperty("unchanged").GetInt32(), result.GetProperty("emptyFolders").GetInt32());
     }
 
     [Fact]
@@ -183,6 +184,7 @@ public sealed class BackupFilesTests : IDisposable
         File.WriteAllText(Path.Combine(root, "Code", ".git", "HEAD"), "ref: main");
         File.WriteAllText(Path.Combine(root, "Code", "main.c"), "int main;");
         File.WriteAllText(Path.Combine(root, ".top-secret"), "hidden at the top");
+        Directory.CreateDirectory(Path.Combine(root, "Empty", "Inside"));
         var backup = await BackUpAsync(admin);
 
         File.WriteAllText(Path.Combine(root, "notes.txt"), "second draft");
@@ -190,12 +192,15 @@ public sealed class BackupFilesTests : IDisposable
         File.Delete(Path.Combine(root, "Docs", "a.txt"));
         File.WriteAllText(Path.Combine(root, "Code", ".git", "HEAD"), "ref: feature");
         File.Delete(Path.Combine(root, ".top-secret"));
+        Directory.Delete(Path.Combine(root, "Empty"), recursive: true);
         File.WriteAllText(Path.Combine(root, "new.txt"), "made since");
 
-        var (back, beside, unchanged) = await RestoreAllAsync(member, backup, "");
+        var (back, beside, unchanged, empty) = await RestoreAllAsync(member, backup, "");
 
-        // Gone: both photos and a.txt. Changed: notes.txt. As they were: b.txt and main.c.
-        Assert.Equal((3, 1, 2), (back, beside, unchanged));
+        // Gone: both photos and a.txt, and a folder with only a folder in it. Changed: notes.txt.
+        // As they were: b.txt and main.c.
+        Assert.Equal((3, 1, 2, 1), (back, beside, unchanged, empty));
+        Assert.True(Directory.Exists(Path.Combine(root, "Empty", "Inside")));
         Assert.Equal("second draft", File.ReadAllText(Path.Combine(root, "notes.txt")));
         Assert.Equal("first draft", File.ReadAllText(Path.Combine(root, "notes 2.txt")));
         Assert.Equal(photo, File.ReadAllBytes(Path.Combine(root, "Photos", "beach [1].jpg")));
@@ -212,7 +217,7 @@ public sealed class BackupFilesTests : IDisposable
         Assert.True(!Directory.Exists(restoring) || Directory.GetFileSystemEntries(restoring).Length == 0);
 
         // Again, and nothing more comes back: the copy beside notes.txt counts as here already.
-        Assert.Equal((0, 0, 6), await RestoreAllAsync(member, backup, ""));
+        Assert.Equal((0, 0, 6, 0), await RestoreAllAsync(member, backup, ""));
         Assert.False(File.Exists(Path.Combine(root, "notes 3.txt")));
     }
 
@@ -227,11 +232,11 @@ public sealed class BackupFilesTests : IDisposable
         Directory.Delete(Path.Combine(root, "Photos"), recursive: true);
         File.WriteAllText(Path.Combine(root, "Photos"), "a file where the folder was");
 
-        Assert.Equal((0, 1, 0), await RestoreAllAsync(member, backup, ""));
+        Assert.Equal((0, 1, 0, 0), await RestoreAllAsync(member, backup, ""));
         Assert.Equal("sand", File.ReadAllText(Path.Combine(root, "Photos 2", "beach.jpg")));
 
         // Again, and the folder beside the file is recognised rather than copied a second time.
-        Assert.Equal((0, 0, 1), await RestoreAllAsync(member, backup, ""));
+        Assert.Equal((0, 0, 1, 0), await RestoreAllAsync(member, backup, ""));
         Assert.False(Directory.Exists(Path.Combine(root, "Photos 3")));
         Assert.Equal("a file where the folder was", File.ReadAllText(Path.Combine(root, "Photos")));
     }
@@ -248,7 +253,7 @@ public sealed class BackupFilesTests : IDisposable
         var backup = await BackUpAsync(admin);
         Directory.Delete(Path.Combine(root, "Photos"), recursive: true);
 
-        Assert.Equal((2, 0, 0), await RestoreAllAsync(member, backup, "Photos/2024"));
+        Assert.Equal((2, 0, 0, 0), await RestoreAllAsync(member, backup, "Photos/2024"));
 
         Assert.Equal("sand", File.ReadAllText(Path.Combine(root, "Photos", "2024", "Summer", "beach.jpg")));
         Assert.Equal("film", File.ReadAllText(Path.Combine(root, "Photos", "2024", "list.txt")));
@@ -281,7 +286,7 @@ public sealed class BackupFilesTests : IDisposable
         allotment.Invalidate();
 
         // big.bin is here as it was, so it isn't fetched or counted.
-        Assert.Equal((1, 0, 1), await RestoreAllAsync(member, backup, ""));
+        Assert.Equal((1, 0, 1, 0), await RestoreAllAsync(member, backup, ""));
         Assert.Equal("a little", File.ReadAllText(Path.Combine(root, "small.txt")));
 
         File.Delete(Path.Combine(root, "big.bin"));
