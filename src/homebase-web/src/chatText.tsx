@@ -65,9 +65,11 @@ function joined(lines: string[], people: Readonly<Record<string, ChatPerson>>, m
 }
 
 // One of: `code`, a mention, **bold**, _italics_ (not inside a word), or an address. An address
-// stops before what usually ends a sentence, so "see https://example.com." links without the stop.
+// stops before what usually ends a sentence, so "see https://example.com." links without the stop,
+// and "(see https://example.com)" without the bracket. Brackets that open and close inside it are
+// its own, as in https://en.wikipedia.org/wiki/Mercury_(planet).
 const INLINE =
-  /(`[^`\n]+`)|<@([0-9a-f]{32})>|\*\*([^*\n]+)\*\*|(?<![\p{L}\p{N}_])_([^_\n]+)_(?![\p{L}\p{N}_])|(https?:\/\/[^\s<>]*[^\s<>.,;:!?)\]'"])/gu;
+  /(`[^`\n]+`)|<@([0-9a-f]{32})>|\*\*([^*\n]+)\*\*|(?<![\p{L}\p{N}_])_([^_\n]+)_(?![\p{L}\p{N}_])|(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?\]'"]|\([^\s<>()]*\)))/gu;
 
 function inline(text: string, people: Readonly<Record<string, ChatPerson>>, me: string): ReactNode[] {
   const parts: ReactNode[] = [];
@@ -99,31 +101,67 @@ function inline(text: string, people: Readonly<Record<string, ChatPerson>>, me: 
   return parts;
 }
 
+/** Somebody chosen from the suggestions: where the @ of their name is in what's typed, and who. */
+export interface Chosen {
+  at: number;
+  name: string;
+  id: string;
+}
+
 /** Mentions as somebody types them: <@id> shown as @Name, for editing what was sent. */
-export function mentionsAsNames(body: string, people: Readonly<Record<string, ChatPerson>>): {
-  text: string;
-  mentioned: Map<string, string>;
-} {
-  const mentioned = new Map<string, string>();
-  const text = body.replace(/<@([0-9a-f]{32})>/g, (whole, id: string) => {
-    const person = people[id];
-    if (!person) return whole;
-    mentioned.set(person.name, id);
-    return `@${person.name}`;
-  });
-  return { text, mentioned };
+export function mentionsAsNames(
+  body: string,
+  people: Readonly<Record<string, ChatPerson>>,
+): { text: string; chosen: Chosen[] } {
+  const chosen: Chosen[] = [];
+  let text = "";
+  let last = 0;
+  for (const match of body.matchAll(/<@([0-9a-f]{32})>/g)) {
+    const person = people[match[1]];
+    if (!person) continue;
+    text += body.slice(last, match.index);
+    chosen.push({ at: text.length, name: person.name, id: person.id });
+    text += `@${person.name}`;
+    last = match.index + match[0].length;
+  }
+  return { text: text + body.slice(last), chosen };
 }
 
 /**
- * What's typed, as it's sent: each @Name somebody chose from the suggestions becomes <@id>, where the
- * name ends there, so choosing Alex doesn't make @Alexandra a mention. Longer names first, so @Jo
- * doesn't take the start of @Jo Ann. A name typed without choosing it stays text.
+ * Who was chosen, after what's typed changed from `before` to `after`: those before the change stay
+ * where they are, those after it move along with it, and one the change went into is no longer a
+ * mention. Only where the text differs counts, so typing at either end of a name keeps it.
  */
-export function namesAsMentions(text: string, mentioned: ReadonlyMap<string, string>): string {
-  let body = text;
-  for (const [name, id] of [...mentioned].sort((a, b) => b[0].length - a[0].length)) {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    body = body.replace(new RegExp(`@${escaped}(?![\\p{L}\\p{N}_])`, "gu"), `<@${id}>`);
+export function keepChosen(chosen: readonly Chosen[], before: string, after: string): Chosen[] {
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && before[start] === after[start]) start++;
+  let end = 0;
+  while (end < shorter - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  const changedTo = before.length - end;
+  const moved = after.length - before.length;
+  return chosen.flatMap((one) => {
+    if (one.at + 1 + one.name.length <= start) return [one];
+    if (one.at >= changedTo) return [{ ...one, at: one.at + moved }];
+    return [];
+  });
+}
+
+/**
+ * What's typed, as it's sent: each @Name somebody chose from the suggestions becomes <@id>, just
+ * there, and only while it still reads @Name with the name ending there (choosing Alex and then
+ * typing "andra" after it is @Alexandra, which isn't Alex). The same name typed anywhere else, or
+ * somebody else's who happens to have that name, stays as it was written.
+ */
+export function namesAsMentions(text: string, chosen: readonly Chosen[]): string {
+  let body = "";
+  let last = 0;
+  for (const one of [...chosen].sort((a, b) => a.at - b.at)) {
+    const written = `@${one.name}`;
+    const stop = one.at + written.length;
+    if (one.at < last || text.slice(one.at, stop) !== written || /[\p{L}\p{N}_]/u.test(text.charAt(stop))) continue;
+    body += text.slice(last, one.at) + `<@${one.id}>`;
+    last = stop;
   }
-  return body;
+  return body + text.slice(last);
 }

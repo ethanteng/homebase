@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Chat from "./Chat";
-import { ChatText, mentionsAsNames, namesAsMentions } from "./chatText";
+import { ChatText, keepChosen, mentionsAsNames, namesAsMentions } from "./chatText";
 import { needsAttention } from "./chatApi";
 import type { ChatConversation, ChatMessage, ChatOverview, ChatPerson } from "./chatApi";
 
@@ -222,13 +222,14 @@ describe("Chat", () => {
     expect(within(suggestions).getByRole("option", { name: /Jo Ann/ })).toBeInTheDocument();
     fireEvent.keyDown(box, { key: "Enter" });
     expect(box).toHaveValue("Thanks @Jo Ann ");
-    fireEvent.change(box, { target: { value: "Thanks @Jo Ann for the bread" } });
+    // Typing the name again, without choosing it, writes it as it is.
+    fireEvent.change(box, { target: { value: "Thanks @Jo Ann for the bread, @Jo Ann" } });
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() =>
       expect(sent).toContainEqual({
         method: "POST",
         path: `/chat/conversations/${GENERAL}/messages`,
-        body: { body: `Thanks <@${JO}> for the bread`, attachments: [] },
+        body: { body: `Thanks <@${JO}> for the bread, @Jo Ann`, attachments: [] },
       }),
     );
   });
@@ -410,13 +411,44 @@ describe("What a message says", () => {
     expect(container.querySelector(".chat-mention.own")).toHaveTextContent("@Sam");
   });
 
+  it("links an address with brackets of its own, but not the ones around it", () => {
+    const { container } = render(
+      <ChatText
+        body={"(See https://en.wikipedia.org/wiki/Mercury_(planet).) Or https://example.com/a_(b)c?d=(e), too"}
+        people={people}
+        me={ME}
+      />,
+    );
+    expect([...container.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([
+      "https://en.wikipedia.org/wiki/Mercury_(planet)",
+      "https://example.com/a_(b)c?d=(e)",
+    ]);
+  });
+
   it("turns mentions into names to edit and back again", () => {
-    const { text, mentioned } = mentionsAsNames(`Hi <@${ALEX}>`, people);
+    const { text, chosen } = mentionsAsNames(`Hi <@${ALEX}>`, people);
     expect(text).toBe("Hi @Alex");
-    // Only where the name ends: Alexandra isn't Alex.
-    expect(namesAsMentions(`${text}, and @Alexandra`, mentioned)).toBe(`Hi <@${ALEX}>, and @Alexandra`);
+    expect(namesAsMentions(text, chosen)).toBe(`Hi <@${ALEX}>`);
+    // Typed on after the name, it's another name: Alexandra isn't Alex.
+    expect(namesAsMentions(`${text}andra`, keepChosen(chosen, text, `${text}andra`))).toBe("Hi @Alexandra");
     // A name nobody chose stays as typed.
-    expect(namesAsMentions("Hi @Alex", new Map())).toBe("Hi @Alex");
+    expect(namesAsMentions("Hi @Alex", [])).toBe("Hi @Alex");
+  });
+
+  it("sends just the mention that was chosen, as whoever it was", () => {
+    const other = "e".repeat(32);
+    // Two people called Alex, each chosen once, and the name typed a third time without choosing.
+    const chosen = [
+      { at: 0, name: "Alex", id: ALEX },
+      { at: 10, name: "Alex", id: other },
+    ];
+    const typed = "@Alex and @Alex, not @Alex";
+    expect(namesAsMentions(typed, chosen)).toBe(`<@${ALEX}> and <@${other}>, not @Alex`);
+    // Writing before them moves them along; writing into one makes it text again.
+    const longer = `Hi ${typed}`;
+    expect(namesAsMentions(longer, keepChosen(chosen, typed, longer))).toBe(`Hi <@${ALEX}> and <@${other}>, not @Alex`);
+    const into = "@Alex and @Al, not @Alex";
+    expect(namesAsMentions(into, keepChosen(chosen, typed, into))).toBe(`<@${ALEX}> and @Al, not @Alex`);
   });
 
   it("counts new direct messages and mentions for the sidebar", () => {

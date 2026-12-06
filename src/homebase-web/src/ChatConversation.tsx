@@ -30,7 +30,8 @@ import {
   uploadAttachment,
 } from "./chatApi";
 import type { ChatAttachment, ChatConversation, ChatMessage, ChatMessages, ChatPerson, ChatUpload } from "./chatApi";
-import { ChatText, mentionsAsNames, namesAsMentions } from "./chatText";
+import { ChatText, keepChosen, mentionsAsNames, namesAsMentions } from "./chatText";
+import type { Chosen } from "./chatText";
 
 /** Messages by the same person this close together are drawn as one, with their name once. */
 const TOGETHER_MS = 5 * 60 * 1000;
@@ -38,8 +39,8 @@ const TOGETHER_MS = 5 * 60 * 1000;
 /** How many pages of a hundred a conversation is read again through to catch up, before it's opened afresh. */
 const MOST_PAGES = 10;
 
-/** What's being written in each conversation, kept while somebody looks at another. */
-const drafts = new Map<string, string>();
+/** What's being written in each conversation, and who in it was chosen to mention, kept while somebody looks at another. */
+const drafts = new Map<string, { text: string; chosen: Chosen[] }>();
 
 export function Avatar({ person, small = false }: { person: ChatPerson | undefined; small?: boolean }) {
   const name = person?.name ?? "?";
@@ -661,9 +662,9 @@ function EditBox({
 }) {
   const start = useMemo(() => mentionsAsNames(message.body, people), [message.body, people]);
   const [text, setText] = useState(start.text);
-  const mentioned = useRef(new Map(start.mentioned));
+  const chosen = useRef(start.chosen);
   const field = useRef<HTMLTextAreaElement>(null);
-  const picker = useMentions(field, text, setText, candidates, mentioned.current);
+  const picker = useMentions(field, text, setText, candidates, chosen);
   useEffect(() => {
     const element = field.current;
     if (!element) return;
@@ -686,7 +687,7 @@ function EditBox({
             if (event.key === "Escape") onCancel();
             else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              onSave(namesAsMentions(text.trim(), mentioned.current));
+              onSave(namesAsMentions(text, chosen.current).trim());
             }
           }}
         />
@@ -695,7 +696,7 @@ function EditBox({
         <button type="button" className="button secondary" onClick={onCancel}>
           Cancel
         </button>
-        <button type="button" className="button primary" onClick={() => onSave(namesAsMentions(text.trim(), mentioned.current))}>
+        <button type="button" className="button primary" onClick={() => onSave(namesAsMentions(text, chosen.current).trim())}>
           Save
         </button>
       </div>
@@ -728,18 +729,18 @@ function Composer({
   onSend: (body: string, attachments: string[]) => Promise<boolean>;
   onSignedOut: () => void;
 }) {
-  const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
+  const [text, setText] = useState(() => drafts.get(draftKey)?.text ?? "");
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const [sending, setSending] = useState(false);
-  const mentioned = useRef(new Map<string, string>());
+  const chosen = useRef(drafts.get(draftKey)?.chosen ?? []);
   const field = useRef<HTMLTextAreaElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
   const typed = useRef(text);
   typed.current = text;
-  const picker = useMentions(field, text, setText, candidates, mentioned.current);
+  const picker = useMentions(field, text, setText, candidates, chosen);
 
   useEffect(() => {
-    if (text) drafts.set(draftKey, text);
+    if (text) drafts.set(draftKey, { text, chosen: chosen.current });
     else drafts.delete(draftKey);
   }, [draftKey, text]);
 
@@ -786,7 +787,7 @@ function Composer({
     const sentText = text;
     const sentFiles = new Set(ready.map((item) => item.key));
     const sent = await onSend(
-      namesAsMentions(sentText.trim(), mentioned.current),
+      namesAsMentions(sentText, chosen.current).trim(),
       ready.map((item) => item.upload!.id),
     );
     setSending(false);
@@ -794,9 +795,11 @@ function Composer({
     // Only what was sent goes: anything typed or attached while it was on its way stays, to send next.
     const now = typed.current;
     const left = now === sentText ? "" : now.startsWith(sentText) ? now.slice(sentText.length).trimStart() : now;
+    // Who was chosen in what's left keeps their place in it; those in what was sent are done with.
+    const gone = now.length - left.length;
+    chosen.current = chosen.current.flatMap((one) => (one.at >= gone ? [{ ...one, at: one.at - gone }] : []));
     setText(left);
     setWaiting((current) => current.filter((item) => !sentFiles.has(item.key)));
-    if (left === "") mentioned.current.clear();
     field.current?.focus();
   }
 
@@ -893,17 +896,18 @@ function Composer({
 /**
  * Suggestions as somebody types @ and the start of a name: the people in the conversation whose
  * names start that way, or have a word that does. Choosing one puts @Name in what's written, and
- * remembers who it is, so it's sent as a mention of them.
+ * remembers who it is and where, so just that @Name is sent as a mention of them. Whatever's typed
+ * after keeps those places up to date.
  */
 function useMentions(
   field: RefObject<HTMLTextAreaElement | null>,
   text: string,
   setText: (text: string) => void,
   candidates: ChatPerson[],
-  mentioned: Map<string, string>,
+  chosen: RefObject<Chosen[]>,
 ) {
   const [asked, setAsked] = useState<{ query: string; start: number } | null>(null);
-  const [chosen, setChosen] = useState(0);
+  const [highlighted, setHighlighted] = useState(0);
 
   const matches = useMemo(() => {
     if (asked === null) return [];
@@ -917,12 +921,13 @@ function useMentions(
   }, [asked, candidates]);
 
   function changed(value: string) {
+    chosen.current = keepChosen(chosen.current, text, value);
     setText(value);
     const caret = field.current?.selectionStart ?? value.length;
     const typed = /(?:^|\s)@([^\s@]{0,30})$/.exec(value.slice(0, caret));
     if (typed) {
       setAsked({ query: typed[1], start: caret - typed[1].length - 1 });
-      setChosen(0);
+      setHighlighted(0);
     } else setAsked(null);
   }
 
@@ -932,7 +937,14 @@ function useMentions(
     const caret = element?.selectionStart ?? text.length;
     const inserted = `@${person.name} `;
     const next = text.slice(0, asked.start) + inserted + text.slice(caret);
-    mentioned.set(person.name, person.id);
+    // What was typed to ask, from the @ to the caret, gives way to the name.
+    const moved = inserted.length - (caret - asked.start);
+    chosen.current = [
+      ...chosen.current.flatMap((one) =>
+        one.at + 1 + one.name.length <= asked.start ? [one] : one.at >= caret ? [{ ...one, at: one.at + moved }] : [],
+      ),
+      { at: asked.start, name: person.name, id: person.id },
+    ];
     setText(next);
     setAsked(null);
     window.requestAnimationFrame(() => {
@@ -948,12 +960,12 @@ function useMentions(
     if (asked === null || matches.length === 0) return false;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setChosen((at) => (at + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+      setHighlighted((at) => (at + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
       return true;
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      choose(matches[Math.min(chosen, matches.length - 1)]);
+      choose(matches[Math.min(highlighted, matches.length - 1)]);
       return true;
     }
     if (event.key === "Escape") {
@@ -971,8 +983,8 @@ function useMentions(
           <li
             key={person.id}
             role="option"
-            aria-selected={index === chosen}
-            className={index === chosen ? "chosen" : undefined}
+            aria-selected={index === highlighted}
+            className={index === highlighted ? "chosen" : undefined}
             onMouseDown={(event) => {
               event.preventDefault();
               choose(person);
