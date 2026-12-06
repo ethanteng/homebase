@@ -51,7 +51,11 @@ export interface PageHost {
   file: (page: string, href: string, resolved: string) => string | null;
   /** Saving: your own pages, and a link's that lets people edit. */
   save?: (path: string, content: string, etag: string) => Promise<string>;
-  saveCopy?: (path: string, content: string) => Promise<string>;
+  /**
+   * A path, for a page of your own or a copy the link can open, or `{ inLink: false }` when a link
+   * saved the copy into its owner's folder only.
+   */
+  saveCopy?: (path: string, content: string) => Promise<string | { name: string; inLink: boolean }>;
   /** Back to signing in, when the session has ended. */
   signedOut?: () => void;
   /** Whose pages these are, for what's said about where an older version goes: yours, or whoever shared them. */
@@ -620,7 +624,9 @@ export function PageView({
       setConflict(false);
       setMode("read");
       setGeneration((value) => value + 1);
-      setMessage(`Your changes are saved as “${copy.slice(copy.lastIndexOf("/") + 1)}”, beside this page. This is the newer version of the page.`);
+      const name = typeof copy === "string" ? copy.slice(copy.lastIndexOf("/") + 1) : copy.name;
+      const where = typeof copy === "string" || copy.inLink ? "beside this page" : "for whoever shared this page";
+      setMessage(`Your changes are saved as “${name}”, ${where}. This is the newer version of the page.`);
     } catch (error) {
       if (error instanceof SignedOutError) setEnded(true);
       else setMessage(error instanceof Error ? error.message : "Couldn’t save a copy.");

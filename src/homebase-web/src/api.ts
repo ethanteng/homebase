@@ -879,15 +879,21 @@ export function saveSharedPage(token: string, path: string, content: string, eta
 }
 
 /**
- * Saves a page in a link as a new one beside it, and says what it's called. It's in the link too when
- * the page is in a shared folder; beside a page shared on its own, only its owner has it.
+ * A page saved beside another through a link. It's in the link too when the page is in a shared
+ * folder. `inLink` is false when the page was shared on its own, or as one file in a list: the copy
+ * is in the owner's folder only, and the link doesn't reach it.
  */
-export async function saveSharedPageCopy(token: string, path: string, content: string): Promise<string> {
+export interface SharedPageCopy {
+  name: string;
+  inLink: boolean;
+}
+
+export async function saveSharedPageCopy(token: string, path: string, content: string): Promise<SharedPageCopy> {
   const saved = await api<{ path: string | null; name: string }>(
     `/shared/${encodeURIComponent(token)}/page/copy?${new URLSearchParams({ path })}`,
     { method: "POST", body: JSON.stringify({ content }) },
   );
-  return saved.path ?? saved.name;
+  return { name: saved.name, inLink: saved.path != null };
 }
 
 async function putPage(url: string, content: string, etag: string): Promise<string> {

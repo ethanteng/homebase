@@ -150,6 +150,21 @@ describe("a page in the viewer", () => {
     expect(await within(viewer).findByText(/saved as “Soup copy.html”, beside this page/)).toBeInTheDocument();
   });
 
+  it("says a copy the link doesn't hold is kept for whoever shared the page", async () => {
+    const host = pages({
+      save: vi.fn(async () => Promise.reject(new StalePageError("This page changed since you opened it."))),
+      saveCopy: vi.fn(async () => ({ name: "Soup copy.html", inLink: false })),
+      shared: true,
+    });
+    open(host);
+    const viewer = screen.getByRole("dialog");
+    await click(await within(viewer).findByRole("button", { name: "Edit" }));
+    await click(within(viewer).getByRole("checkbox", { name: "Done" }));
+    await click(within(viewer).getByRole("button", { name: "Save" }));
+    await click(within(await within(viewer).findByRole("alert")).getByRole("button", { name: "Save mine as a copy" }));
+    expect(await within(viewer).findByText(/saved as “Soup copy.html”, for whoever shared this page/)).toBeInTheDocument();
+  });
+
   it("can't be changed while a copy is saving, so nothing changed meanwhile is lost", async () => {
     let finish: (path: string) => void = () => {};
     const host = pages({
