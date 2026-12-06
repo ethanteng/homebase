@@ -19,8 +19,8 @@ struct MailRemovalTests {
         let account = try #require(try await host.client(token: "t").mailAccounts().first)
         #expect(account.removal == MailRemoval(unit: "weeks", amount: 3, since: Date(timeIntervalSince1970: 1_796_551_200)))
         #expect(account.copy.onlyInUncloud == 41)
-        #expect(account.removal.words(service: account.serviceName)
-            == "Removed from Gmail 3 weeks after it arrives, once it’s copied and backed up.")
+        #expect(account.removal.choiceWords == "After 3 weeks")
+        #expect(MailRemoval.onlyInUncloudWords(account.copy.onlyInUncloud) == "41 messages only in Uncloud")
     }
 
     @Test func anOlderHostNeverRemovesAnything() async throws {
@@ -31,7 +31,8 @@ struct MailRemovalTests {
         #expect(account.removal == .never)
         #expect(account.serviceName == "Gmail")
         #expect(account.copy.onlyInUncloud == nil)
-        #expect(account.removal.words(service: "Gmail") == "Kept on Gmail as well as here.")
+        #expect(account.removal.choiceWords == "Never")
+        #expect(MailRemoval.onlyInUncloudWords(account.copy.onlyInUncloud) == nil)
     }
 
     @Test func asksHowManyWouldLeaveBeforeSaving() async throws {
@@ -43,7 +44,9 @@ struct MailRemovalTests {
             + "Another 12 messages will follow once they’re copied and backed up. They stay here, and in Uncloud’s backups.")
         let none = MailRemovalCount(backups: true, messages: 0, notCopied: 1)
         #expect(none.question(service: "the mail server") == "Nothing copied so far is old enough to remove from the mail server. "
-            + "Another message will follow once it’s copied and backed up. They stay here, and in Uncloud’s backups.")
+            + "Another message will follow once it’s copied and backed up. It stays here, and in Uncloud’s backups.")
+        #expect(MailRemovalCount(backups: true, messages: 0, notCopied: 0).question(service: "Gmail")
+            == "Nothing copied so far is old enough to remove from Gmail.")
     }
 
     @Test func savesTheSetting() async throws {
@@ -61,6 +64,7 @@ struct MailRemovalTests {
 
     @Test func saysOneOfAUnitAsOne() {
         #expect(MailRemoval.age(1, "days") == "1 day")
-        #expect(MailRemoval(unit: "hours", amount: 0).words(service: "Zoho Mail") == "Removed from Zoho Mail once it’s copied and backed up.")
+        #expect(MailRemoval(unit: "hours", amount: 0).choiceWords == "Right away")
+        #expect(MailRemoval.onlyInUncloudWords(1) == "1 message only in Uncloud")
     }
 }

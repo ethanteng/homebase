@@ -7,6 +7,8 @@ import {
   aliasState,
   copyState,
   isProtonAddress,
+  onlyInUncloudWords,
+  removalChoiceWords,
   removalQuestion,
   removalWords,
   serviceName,
@@ -509,13 +511,22 @@ function RemovalSetting({
   }
 
   const off = backups === false;
+  const picked = chosen();
+  const unchanged = picked !== null && picked.unit === removal.unit && picked.amount === removal.amount;
+  const only = onlyInUncloudWords(account.copy.onlyInUncloud);
   return (
     <div className="mail-removal">
-      <span className="muted">{removalWords(removal, service)}</span>
+      {!editing && (
+        <div className="mail-removal-summary">
+          <span>Remove from {service} after it’s copied</span>
+          <span className="muted">{removalChoiceWords(removal)}</span>
+          {only && <span className="muted">{only}</span>}
+        </div>
+      )}
       {off && removal.unit === "never" && (
         <span className="muted">
-          Uncloud can remove mail from {service} once it’s copied, but its backups have to be on first, so
-          there’s always another copy. An administrator turns them on in Settings.
+          Uncloud’s backups have to be on first, so there’s always another copy. An administrator turns them on in
+          Settings, under Backups.
         </span>
       )}
       {editing ? (
@@ -581,7 +592,7 @@ function RemovalSetting({
             <button type="button" className="button" onClick={() => setEditing(false)}>
               Cancel
             </button>
-            <button className="button primary" disabled={busy}>
+            <button className="button primary" disabled={busy || unchanged}>
               {busy && <LoaderCircle className="spin" size={16} />}
               Save
             </button>

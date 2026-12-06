@@ -255,11 +255,11 @@ struct MailAccountsSheet: View {
                                     Text(Self.copyState(each.copy))
                                         .font(.caption)
                                         .foregroundStyle(each.copy.state == "failed" ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                                    Text(each.removal.words(service: each.serviceName))
+                                    Text("Remove from \(each.serviceName) after it’s copied: \(each.removal.choiceWords)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    if let only = each.copy.onlyInUncloud, only > 0 {
-                                        Text("\(only.formatted()) only in Uncloud")
+                                    if let only = MailRemoval.onlyInUncloudWords(each.copy.onlyInUncloud) {
+                                        Text(only)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }

@@ -31,11 +31,17 @@ public struct MailRemoval: Codable, Sendable, Hashable {
         "\(amount.formatted()) \(amount == 1 ? String(unit.dropLast()) : unit)"
     }
 
-    /// Whether, and when, the mail leaves the provider's server, in a sentence, as the web app says it.
-    public func words(service: String) -> String {
-        if !isOn { return "Kept on \(service) as well as here." }
-        if amount == 0 { return "Removed from \(service) once it’s copied and backed up." }
-        return "Removed from \(service) \(Self.age(amount, unit)) after it arrives, once it’s copied and backed up."
+    /// The choice it is, as it's offered, as the web app says it: "Never", "Right away", "After 3 weeks".
+    public var choiceWords: String {
+        if !isOn { return "Never" }
+        if amount == 0 { return "Right away" }
+        return "After \(Self.age(amount, unit))"
+    }
+
+    /// "6 messages only in Uncloud", or nil when there are none.
+    public static func onlyInUncloudWords(_ count: Int64?) -> String? {
+        guard let count, count > 0 else { return nil }
+        return "\(count.formatted()) \(count == 1 ? "message" : "messages") only in Uncloud"
     }
 }
 
@@ -59,7 +65,12 @@ public struct MailRemovalCount: Codable, Sendable, Hashable {
         case 1: " Another message will follow once it’s copied and backed up."
         default: " Another \(messages(notCopied)) will follow once they’re copied and backed up."
         }
-        return "\(now)\(later) They stay here, and in Uncloud’s backups."
+        let kept = switch self.messages + notCopied {
+        case 0: ""
+        case 1: " It stays here, and in Uncloud’s backups."
+        default: " They stay here, and in Uncloud’s backups."
+        }
+        return "\(now)\(later)\(kept)"
     }
 }
 

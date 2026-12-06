@@ -326,11 +326,18 @@ export function removalAge(amount: number, unit: MailRemovalUnit) {
   return `${amount.toLocaleString()} ${amount === 1 ? unit.slice(0, -1) : unit}`;
 }
 
+/** The choice an account's removal setting is, as it's offered: "Never", "Right away", "After 3 weeks". */
+export function removalChoiceWords(removal: MailRemoval | undefined) {
+  if (!removal || removal.unit === "never") return "Never";
+  if (removal.amount === 0) return "Right away";
+  return `After ${removalAge(removal.amount, removal.unit)}`;
+}
+
 /** Whether, and when, an account's mail leaves the provider's server, in a sentence. */
 export function removalWords(removal: MailRemoval | undefined, service: string) {
-  if (!removal || removal.unit === "never") return `Kept on ${service} as well as here.`;
-  if (removal.amount === 0) return `Removed from ${service} once it’s copied and backed up.`;
-  return `Removed from ${service} ${removalAge(removal.amount, removal.unit)} after it arrives, once it’s copied and backed up.`;
+  if (!removal || removal.unit === "never") return `Mail stays on ${service}.`;
+  if (removal.amount === 0) return `Mail leaves ${service} once it’s copied and backed up.`;
+  return `Mail leaves ${service} ${removalAge(removal.amount, removal.unit)} after it arrives, once it’s copied and backed up.`;
 }
 
 /** Asked before a removal setting is saved: how many messages it takes off the server. */
@@ -346,7 +353,15 @@ export function removalQuestion(count: MailRemovalCount, service: string) {
       : count.notCopied > 1
         ? ` Another ${messages(count.notCopied)} will follow once they’re copied and backed up.`
         : "";
-  return `${now}${later} They stay here, and in Uncloud’s backups. Go ahead?`;
+  const all = count.messages + count.notCopied;
+  const kept = all === 0 ? "" : all === 1 ? " It stays here, and in Uncloud’s backups." : " They stay here, and in Uncloud’s backups.";
+  return `${now}${later}${kept} Go ahead?`;
+}
+
+/** "6 messages only in Uncloud", or nothing when there are none. */
+export function onlyInUncloudWords(count: number | undefined) {
+  if (!count) return null;
+  return `${count.toLocaleString()} ${count === 1 ? "message" : "messages"} only in Uncloud`;
 }
 
 /** What checking an alias found, in a few words. */

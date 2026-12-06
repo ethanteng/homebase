@@ -5347,14 +5347,29 @@ dialog.side-sheet.mail-compose {
   border-top: 1px solid var(--line);
   font-size: 13px;
 }
+.mail-removal-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* A number, a unit and "after it arrives", which wrap together in the narrow sheet. */
 .mail-removal-custom {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 8px;
 }
 .mail-removal-custom input {
-  width: 6em;
+  flex: none;
+  width: 4.5em;
+}
+.mail-removal-custom select {
+  flex: none;
+  width: auto;
+}
+.mail-removal-custom span {
+  white-space: nowrap;
 }
 .mail-alias-form {
   display: flex;

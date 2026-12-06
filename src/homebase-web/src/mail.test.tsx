@@ -6,6 +6,7 @@ import { noticeFor } from "./Notice";
 import MailTools, { MailManyTools } from "./MailTools";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
+import { removalQuestion } from "./mailApi";
 import type {
   MailAccount,
   MailAlias,
@@ -2969,7 +2970,8 @@ describe("Removing mail from the provider", () => {
 
   it("says how many messages would go, and saves only once that's agreed to", async () => {
     await openAccounts();
-    expect(await screen.findByText("Kept on Gmail as well as here.")).toBeInTheDocument();
+    expect(await screen.findByText("Remove from Gmail after it’s copied")).toBeInTheDocument();
+    expect(screen.getByText("Never")).toBeInTheDocument();
     await act(async () => {
       (await screen.findByRole("button", { name: "Change when ada@gmail.com’s mail leaves Gmail" })).click();
     });
@@ -2993,14 +2995,14 @@ describe("Removing mail from the provider", () => {
     });
     expect(patched).toEqual([{ unit: "weeks", amount: 3 }]);
     expect(screen.getByRole("status")).toHaveTextContent(
-      "ada@gmail.com: Removed from Gmail 3 weeks after it arrives, once it’s copied and backed up.",
+      "ada@gmail.com: Mail leaves Gmail 3 weeks after it arrives, once it’s copied and backed up.",
     );
   });
 
   it("turns it off without asking", async () => {
     accounts = [account("a1", "ada@gmail.com", { removal: { unit: "hours", amount: 0, since: "2026-12-01T00:00:00Z" } })];
     await openAccounts();
-    expect(await screen.findByText("Removed from Gmail once it’s copied and backed up.")).toBeInTheDocument();
+    expect(await screen.findByText("Right away")).toBeInTheDocument();
     const asked = vi.spyOn(window, "confirm");
     await act(async () => {
       screen.getByRole("button", { name: "Change when ada@gmail.com’s mail leaves Gmail" }).click();
@@ -3018,7 +3020,7 @@ describe("Removing mail from the provider", () => {
   it("isn't offered while backups are off", async () => {
     backupsOn = false;
     await openAccounts();
-    expect(await screen.findByText(/its backups have to be on first/)).toBeInTheDocument();
+    expect(await screen.findByText(/backups have to be on first/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change when ada@gmail.com’s mail leaves Gmail" })).not.toBeInTheDocument();
   });
 
@@ -3029,12 +3031,22 @@ describe("Removing mail from the provider", () => {
       }),
     ];
     await openAccounts();
+    expect(await screen.findByText("41 messages only in Uncloud")).toBeInTheDocument();
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
     await act(async () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
     });
     expect(asked.mock.calls[1][0]).toContain(
       "41 messages are only here: Uncloud removed them from Gmail. OK deletes them for good, with nothing left at Gmail",
+    );
+  });
+
+  it("asks about one message, or none, in words that fit", () => {
+    expect(removalQuestion({ backups: true, messages: 1, notCopied: 0 }, "Gmail")).toBe(
+      "This will remove 1 message from Gmail after Uncloud’s next backup. It stays here, and in Uncloud’s backups. Go ahead?",
+    );
+    expect(removalQuestion({ backups: true, messages: 0, notCopied: 0 }, "the mail server")).toBe(
+      "Nothing copied so far is old enough to remove from the mail server. Go ahead?",
     );
   });
 

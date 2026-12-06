@@ -8,6 +8,7 @@ import UncloudKit
 struct MailRemovalView: View {
     let account: MailAccount
     @Environment(MailModel.self) private var mail
+    @Environment(\.dismiss) private var dismiss
     @State private var choice: Choice = .never
     @State private var amount = 3
     @State private var unit = "months"
@@ -17,13 +18,11 @@ struct MailRemovalView: View {
     @State private var question: String?
     @State private var busy = false
     @State private var failure: String?
-    /// What was saved here, which the account the list gave doesn't know yet.
-    @State private var saved: MailRemoval?
 
     enum Choice: Hashable { case never, now, week, month, own }
 
     private var service: String { account.serviceName }
-    private var current: MailRemoval { saved ?? account.removal }
+    private var current: MailRemoval { account.removal }
 
     private var chosen: MailRemoval? {
         switch choice {
@@ -37,36 +36,40 @@ struct MailRemovalView: View {
 
     var body: some View {
         Form {
-            Section {
-                Text(current.words(service: service))
-            }
             if backups == false && !current.isOn {
                 Section {
-                    Text("Uncloud can remove mail from \(service) once it’s copied, but its backups have to be on first, so there’s always another copy. An administrator turns them on in Uncloud’s Settings.")
-                        .foregroundStyle(.secondary)
+                    LabeledContent("Remove from \(service) after it’s copied", value: current.choiceWords)
+                } footer: {
+                    Text(Self.backupsFirst)
                 }
             } else {
                 Section {
                     Picker("Remove", selection: $choice) {
                         Text("Never").tag(Choice.never)
-                        Text("Right Away").tag(Choice.now)
-                        Text("After 7 Days").tag(Choice.week)
-                        Text("After 30 Days").tag(Choice.month)
+                        Text("Right away").tag(Choice.now)
+                        Text("After 7 days").tag(Choice.week)
+                        Text("After 30 days").tag(Choice.month)
                         Text("After…").tag(Choice.own)
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
                     if choice == .own {
-                        HStack {
-                            TextField("How Many", value: $amount, format: .number)
-                                .keyboardType(.numberPad)
-                                .frame(maxWidth: 80)
-                            Picker("Hours, days, weeks, months or years", selection: $unit) {
-                                ForEach(MailRemoval.units, id: \.self) { Text($0).tag($0) }
+                        // On one line, or with large text, "after it arrives" under the number and its unit.
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                amountField
+                                unitPicker
+                                arrives
+                                Spacer(minLength: 0)
                             }
-                            .labelsHidden()
-                            Text("after it arrives")
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading) {
+                                HStack {
+                                    amountField
+                                    unitPicker
+                                    Spacer(minLength: 0)
+                                }
+                                arrives
+                            }
                         }
                     }
                 } header: {
@@ -93,7 +96,7 @@ struct MailRemovalView: View {
         .navigationTitle(account.address)
         .navigationBarTitleDisplayMode(.inline)
         .task { await start() }
-        .alert("Remove Mail from \(service)?", isPresented: Binding(
+        .alert("Remove from \(service)?", isPresented: Binding(
             get: { question != nil },
             set: { if !$0 { question = nil } })) {
             Button("Remove", role: .destructive) {
@@ -105,7 +108,31 @@ struct MailRemovalView: View {
         }
     }
 
-    /// What's chosen now, and whether backups are on, which decides what's offered.
+    /// The number in a time of one's own, which looks like a field to type in.
+    private var amountField: some View {
+        TextField("How Many", value: $amount, format: .number)
+            .keyboardType(.numberPad)
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(.trailing)
+            .frame(minWidth: 56, maxWidth: 88)
+            .accessibilityLabel("How many")
+    }
+
+    private var unitPicker: some View {
+        Picker("Hours, days, weeks, months or years", selection: $unit) {
+            ForEach(MailRemoval.units, id: \.self) { Text($0).tag($0) }
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    private var arrives: some View {
+        Text("after it arrives")
+            .foregroundStyle(.secondary)
+    }
+
+    /// What's chosen now, and whether backups are on, which decides what's offered. A time of one's own starts from
+    /// the one chosen now, as the web app's does.
     private func start() async {
         let removal = current
         switch (removal.unit, removal.amount) {
@@ -113,8 +140,9 @@ struct MailRemovalView: View {
         case (_, 0): choice = .now
         case ("days", 7): choice = .week
         case ("days", 30): choice = .month
-        default:
-            choice = .own
+        default: choice = .own
+        }
+        if removal.isOn && removal.amount > 0 {
             amount = removal.amount
             unit = removal.unit
         }
@@ -138,7 +166,7 @@ struct MailRemovalView: View {
             let count = try await mail.ask { try await $0.mailRemovalCount(account: id, unit: chosen.unit, amount: chosen.amount) }
             backups = count.backups
             guard count.backups else {
-                failure = "Uncloud’s backups have to be on first, so there’s always another copy of what leaves \(service). An administrator turns them on in Uncloud’s Settings."
+                failure = Self.backupsFirst
                 return
             }
             question = count.question(service: service)
@@ -153,11 +181,16 @@ struct MailRemovalView: View {
         defer { busy = false }
         do {
             let id = account.id
-            let changed = try await mail.ask { try await $0.setMailRemoval(account: id, unit: chosen.unit, amount: chosen.amount) }
-            saved = changed.removal
+            _ = try await mail.ask { try await $0.setMailRemoval(account: id, unit: chosen.unit, amount: chosen.amount) }
             await mail.loadAccounts()
+            // Back to the accounts, which say what it is now.
+            dismiss()
         } catch {
             failure = MailModel.words(error)
         }
     }
+
+    /// As the web app says it.
+    private static let backupsFirst =
+        "Uncloud’s backups have to be on first, so there’s always another copy. An administrator turns them on in Settings, under Backups."
 }
