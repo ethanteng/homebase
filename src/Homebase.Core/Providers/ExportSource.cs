@@ -211,6 +211,19 @@ public sealed class ExportSource(
         }
     }
 
+    /// <summary>
+    /// Some of what arrived has been forgotten. How the zips are read, and every name, depend on what
+    /// has arrived, so both are worked out again rather than kept from before.
+    /// </summary>
+    public void Forgot()
+    {
+        lock (_lock)
+        {
+            _reading = null;
+            _named = null;
+        }
+    }
+
     /// <summary>Where each file already brought home from this export's folder landed, by its key, inside that folder.</summary>
     private Dictionary<string, string> ArrivedHere()
     {

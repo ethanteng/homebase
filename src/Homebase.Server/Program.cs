@@ -1458,6 +1458,20 @@ app.MapGet("/api/imports/sources/{sourceId}/size", async (string sourceId, strin
         : await workspace.SourceSizes.MeasureAsync(source, path ?? "", cancellationToken));
 });
 
+// What came in from a place and isn't where it landed any more — deleted, in the bin, moved or
+// renamed. Uncloud still remembers bringing it, so adding the place again leaves it out; somebody who
+// deleted it to start over is told so, and can have it forgotten so it comes in again.
+app.MapGet("/api/imports/sources/{sourceId}/gone", (string sourceId, CurrentUser user, UserWorkspaces workspaces) =>
+{
+    var workspace = workspaces.For(user.Account);
+    return Results.Ok(workspace.Imports.Gone(workspace.Source(sourceId)));
+});
+app.MapPost("/api/imports/sources/{sourceId}/gone/forget", async (string sourceId, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+{
+    var workspace = workspaces.For(user.Account);
+    return Results.Ok(await workspace.Imports.ForgetGoneAsync(workspace.Source(sourceId), cancellationToken));
+});
+
 // The folder Evernote's export files are added to, made the first time somebody adds one: they're
 // sent there like any other files, and an upload goes into a folder that is already there.
 app.MapPost("/api/imports/evernote/folder", async (CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>

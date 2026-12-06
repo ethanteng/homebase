@@ -429,7 +429,11 @@ first, and the space left is shown at the top of every page. You can close the p
 arrived.
 
 Files are copied, never moved: the originals stay where they were. Adding the same folder again
-only brings what's new, and Uncloud never overwrites a file you already have. Added files appear
+only brings what's new, and Uncloud never overwrites a file you already have. That leaves out
+anything you deleted, moved or renamed after it came in, too: Uncloud still remembers bringing it.
+If you deleted it to start again, open the same place in **Add files**. It says how many files that
+came in from there have been deleted or moved since. Click **Include them next time**, and the next
+time you add from there they come in again, as they are there now. Added files appear
 at the top of **My files**, in a folder named after where they came from, such as **Dropbox** or
 **Documents** — except files from **This device**, which go wherever you had open.
 
@@ -542,7 +546,9 @@ Good to know:
 - If your Mac opened the zip file for you, add the zip file that was inside it. If there wasn't one,
   right-click the folder it made, choose **Compress**, and add that.
 - Export when you've stopped using Notion. Adding a newer export later brings only new pages, not
-  changes to pages already added, even ones you've moved or renamed in Notion since.
+  changes to pages already added, even ones you've moved or renamed in Notion since. To start again
+  from a newer export, delete the pages that came in, click **Include them next time** in **Add
+  files** → **Notion**, then add the newer export: everything comes in as it is now.
 - **Markdown & CSV** works too, and suits moving to another notes app. HTML looks more like Notion,
   keeps comments, and is the one Uncloud opens as pages and lets you change; Markdown pages open as
   plain text.

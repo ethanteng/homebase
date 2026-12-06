@@ -2371,6 +2371,15 @@ tbody tr.selected {
   color: var(--text);
   font-weight: 550;
 }
+.add-gone {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.add-gone p {
+  margin: 0;
+}
 .add-nav {
   display: flex;
   align-items: center;

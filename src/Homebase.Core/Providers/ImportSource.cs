@@ -49,6 +49,14 @@ public interface IImportSource
     bool KeepsDates => false;
 
     /// <summary>
+    /// Told when some of what the log says arrived from here has been forgotten, so anything this
+    /// worked out from the log and kept — the names things landed under, say — is worked out again.
+    /// </summary>
+    void Forgot()
+    {
+    }
+
+    /// <summary>
     /// What a folder here holds, counted the way an import collects it: every file beneath it,
     /// hidden ones left out. This walks the tree a folder at a time, which is right for a folder on
     /// this computer; a place that can list a whole tree in one go should do that instead.

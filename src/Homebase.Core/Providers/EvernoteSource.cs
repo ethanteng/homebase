@@ -94,6 +94,9 @@ public sealed partial class EvernoteSource(string libraryRoot, ImportLog log) : 
     // log once per note would make a large notebook take as long as the square of its size.
     private readonly ConcurrentDictionary<string, IReadOnlyList<NamedNote>> _named = new(StringComparer.Ordinal);
 
+    /// <summary>Some of what arrived has been forgotten, so the names worked out from it are let go.</summary>
+    public void Forgot() => _named.Clear();
+
     /// <summary>The notebooks in the Evernote folder: one for each export file there.</summary>
     public async Task<IReadOnlyList<EvernoteNotebook>> NotebooksAsync(CancellationToken cancellationToken)
     {

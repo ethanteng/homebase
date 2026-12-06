@@ -18,6 +18,7 @@ import {
   MonitorSmartphone,
   NotebookPen,
   Plus,
+  RotateCcw,
   Upload,
   Usb,
   Users,
@@ -293,6 +294,23 @@ export default function AddFiles({
     return () => controller.abort();
   }, [sourceId, folder, where.at, place]);
 
+  // What came in from here and has been deleted or moved since. Uncloud still remembers bringing it,
+  // so adding again leaves it out — which somebody who deleted it to start over needs to be told.
+  const [gone, setGone] = useState<(FolderSize & { source: string }) | null>(null);
+  useEffect(() => {
+    setGone(null);
+    if (!sourceId) return;
+    if (where.at === "place" && place && !place.available) return;
+    const controller = new AbortController();
+    api<FolderSize>(`/imports/sources/${encodeURIComponent(sourceId)}/gone`, { signal: controller.signal })
+      .then((size) => {
+        if (!controller.signal.aborted) setGone({ ...size, source: sourceId });
+      })
+      // Only ever something extra to say: the place lists and adds the same without it.
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [sourceId, where.at, place]);
+
   // Online, measuring a folder is a listing of everything under it, so fewer at once. The folder
   // being looked at goes first, since its total is what adding all of it would bring; inside a
   // folder that was on screen a moment ago, the place already knows it.
@@ -333,6 +351,23 @@ export default function AddFiles({
         body: JSON.stringify({ source, remotePaths: paths, label }),
       });
       onStarted(job);
+    });
+
+  /**
+   * Forgets what came in from a place and has been deleted or moved since, so adding from there
+   * again brings it back in. Nothing in My files changes.
+   */
+  const forgetGone = (source: string, name: string) =>
+    run("forget-gone", async () => {
+      const forgotten = await api<FolderSize>(`/imports/sources/${encodeURIComponent(source)}/gone/forget`, {
+        method: "POST",
+      });
+      setGone({ bytes: 0, files: 0, source });
+      setNotice(
+        forgotten.files === 0
+          ? `Everything that came in from ${name} is back where it arrived, so there was nothing to forget.`
+          : `Adding from ${name} again will bring ${forgotten.files === 1 ? "that file" : `those ${forgotten.files.toLocaleString()} files`} back in.`,
+      );
     });
 
   /** A folder on this computer becomes this account's own the first time it is used. */
@@ -1175,6 +1210,23 @@ export default function AddFiles({
               <strong>{source.destination}</strong>. Nothing in {sourceName} is moved or changed,
               and adding something twice only brings what’s new.
             </p>
+          )}
+          {sourceId && gone?.source === sourceId && gone.files > 0 && (
+            <div className="add-gone">
+              <p className="field-help">
+                {gone.files === 1 ? "1 file" : `${gone.files.toLocaleString()} files`} ({formatSize(gone.bytes)})
+                that came in from {sourceName} {gone.files === 1 ? "has" : "have"} been deleted or moved since, so
+                adding from {sourceName} again leaves {gone.files === 1 ? "it" : "them"} out.
+              </p>
+              <button
+                className="link-button"
+                onClick={() => void forgetGone(sourceId, sourceName)}
+                disabled={disabled}
+              >
+                {busy === "forget-gone" ? <LoaderCircle className="spin" size={14} /> : <RotateCcw size={14} />}
+                Include {gone.files === 1 ? "it" : "them"} next time
+              </button>
+            </div>
           )}
           {where.at === "account" && account && (
             <button className="link-button" onClick={() => void disconnect(account)} disabled={busy !== ""}>

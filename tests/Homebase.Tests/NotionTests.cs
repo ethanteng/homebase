@@ -1,5 +1,7 @@
 using System.IO.Compression;
+using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Providers;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,6 +21,7 @@ public sealed class NotionTests : IDisposable
     private readonly string _temporary = Path.Combine(Path.GetTempPath(), "homebase-tests", Guid.NewGuid().ToString("N"));
     private readonly string _root;
     private readonly ImportLog _log = new();
+    private readonly LibraryService _library;
     private readonly ImportService _imports;
 
     private const string HomeId = "1590080aa5a3802488c2e857dea7aa7d";
@@ -28,9 +31,9 @@ public sealed class NotionTests : IDisposable
     public NotionTests()
     {
         _root = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Library")).FullName);
-        var library = new LibraryService(_root, new MetadataIndex());
-        library.Initialize();
-        _imports = new ImportService(library, _log, NullLogger<ImportService>.Instance);
+        _library = new LibraryService(_root, new MetadataIndex());
+        _library.Initialize();
+        _imports = new ImportService(_library, _log, NullLogger<ImportService>.Instance);
     }
 
     public void Dispose()
@@ -293,6 +296,89 @@ public sealed class NotionTests : IDisposable
         Assert.False(File.Exists(Local("Notion/Shopping.html")));
     }
 
+    [Fact]
+    public async Task What_was_deleted_to_start_again_comes_in_whole_from_a_newer_export_once_it_is_forgotten()
+    {
+        var first = Add("Export-1.zip", ZipOf(
+            ($"Home {HomeId}.html", Page("Home", "First thoughts")),
+            ($"Home {HomeId}/Notes {NotesId}.html", Page("Notes", "<img src=\"Notes%201580080aa5a38194a9c0e77779ee82d5/a.png\"/>")),
+            ($"Home {HomeId}/Notes {NotesId}/a.png", Text("a picture"))));
+        await _imports.ImportAsync(Notion(), "/", CancellationToken.None);
+        // Everything that came in goes into the bin, and a newer export takes the first one's place.
+        await _library.DeleteAsync(["Notion/Home.html", "Notion/Home"], [], CancellationToken.None);
+        File.Delete(first);
+        Add("Export-2.zip", ZipOf(
+            ($"Home {HomeId}.html", Page("Home", "Second thoughts")),
+            ($"Home {HomeId}/Notes {NotesId}.html", Page("Notes", "<img src=\"Notes%201580080aa5a38194a9c0e77779ee82d5/a.png\"/>")),
+            ($"Home {HomeId}/Notes {NotesId}/a.png", Text("a picture")),
+            ($"Trip planning {TripId}.html", Page("Trip planning", ""))));
+        var source = Notion();
+
+        // Only what's new, as ever: the rest is remembered wherever it has gone.
+        var partly = await _imports.ImportAsync(source, "/", CancellationToken.None);
+        Assert.Equal(["Notion/Trip planning.html"], partly.Imported.Select(item => item.LocalPath));
+        Assert.Equal(3, _imports.Gone(source).Files);
+
+        Assert.Equal(3, (await _imports.ForgetGoneAsync(source, CancellationToken.None)).Files);
+        var whole = await _imports.ImportAsync(source, "/", CancellationToken.None);
+
+        Assert.Equal(["Notion/Home.html", "Notion/Home/Notes.html", "Notion/Home/Notes/a.png"],
+            whole.Imported.Select(item => item.LocalPath).Order(StringComparer.Ordinal));
+        Assert.Equal(1, whole.AlreadyHere);
+        Assert.Contains("Second thoughts", Read("Notion/Home.html"));
+        Assert.Contains("src=\"Notes/a.png\"", Read("Notion/Home/Notes.html"));
+        Assert.Equal(0, _imports.Gone(source).Files);
+    }
+
+    [Fact]
+    public async Task Add_files_says_what_was_deleted_after_it_came_in_and_forgets_it_when_asked()
+    {
+        var config = Path.Combine(_temporary, "Config");
+        var host = PathPolicy.NormalizeRoot(Directory.CreateDirectory(Path.Combine(_temporary, "Host")).FullName);
+        using var app = new TestHost(config, _ => new StubDropbox());
+        using var client = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(client, host);
+        var root = await TestHost.UserRootAsync(client);
+        (await client.PostAsync("/api/imports/exports/notion/folder", null)).EnsureSuccessStatusCode();
+        await File.WriteAllBytesAsync(Path.Combine(root, "Notion", "Export-1.zip"), ZipOf(
+            ($"Home {HomeId}.html", Page("Home", "")),
+            ($"Trip planning {TripId}.html", Page("Trip planning", ""))));
+        Assert.Equal(2, await BringHomeAsync(client));
+
+        File.Delete(Path.Combine(root, "Notion", "Home.html"));
+        var gone = await client.GetFromJsonAsync<JsonElement>("/api/imports/sources/notion/gone");
+        Assert.Equal(1, gone.GetProperty("files").GetInt32());
+        Assert.True(gone.GetProperty("bytes").GetInt64() > 0);
+        Assert.Equal(0, await BringHomeAsync(client));
+
+        var forgotten = await client.PostAsync("/api/imports/sources/notion/gone/forget", null);
+        forgotten.EnsureSuccessStatusCode();
+        Assert.Equal(1, (await forgotten.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("files").GetInt32());
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/imports/sources/notion/gone"))
+            .GetProperty("files").GetInt32());
+        Assert.Equal(1, await BringHomeAsync(client));
+        Assert.True(File.Exists(Path.Combine(root, "Notion", "Home.html")));
+    }
+
+    /// <summary>Brings everything in the Notion folder home through Add files, and says how many files came.</summary>
+    private static async Task<int> BringHomeAsync(HttpClient client)
+    {
+        var started = await client.PostAsJsonAsync("/api/imports", new { remotePath = "/", source = NotionExport.ProviderName, label = "Notion" });
+        started.EnsureSuccessStatusCode();
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var job = (await client.GetFromJsonAsync<JsonElement>("/api/imports/job")).GetProperty("job");
+            if (job.ValueKind != JsonValueKind.Null && !job.GetProperty("running").GetBoolean())
+            {
+                Assert.Equal("Done", job.GetProperty("stage").GetString());
+                return job.GetProperty("result").GetProperty("importedCount").GetInt32();
+            }
+            await Task.Delay(15);
+        }
+        throw new TimeoutException("The import never finished.");
+    }
+
     private const string Workspace = "Export-dd9ecc1f-4017-45b3-8fd6-028b7bc7ba58";
     private const string TeamspaceId = "2110080aa5a3813699ec00427135e661";
     private const string PackingFile = "5fc232ab-fd3e-4181-bb68-3e1c5ffb25e2";
@@ -379,6 +465,32 @@ public sealed class NotionTests : IDisposable
 
         Assert.Equal([$"Notion/Home/{TeamspaceId}/Budget.html"], result.Imported.Select(item => item.LocalPath));
         Assert.Contains("href=\"Trip%20planning.html\"", Read($"Notion/Home/{TeamspaceId}/Budget.html"));
+    }
+
+    [Fact]
+    public async Task Once_what_was_in_a_teamspace_s_id_folder_is_deleted_and_forgotten_it_comes_in_without_one()
+    {
+        var before = $"Notion/Home/{TeamspaceId}/Trip planning.html";
+        Directory.CreateDirectory(Path.GetDirectoryName(Local(before))!);
+        File.WriteAllText(Local(before), "<html></html>");
+        _log.Record(_root, new ImportedFile(NotionExport.ProviderName, $"/:{TripId}.html", "1", before, 13, "x", DateTimeOffset.UtcNow));
+        Add("db16cb08_Export.zip", ZipOf(
+            ($"{Workspace}/Home/{TeamspaceId}/Trip planning {TripId}.html", NewPage("Trip planning", "")),
+            ($"{Workspace}/Home/{TeamspaceId}/Budget {NotesId}.html", NewPage("Budget",
+                $"<p><a href=\"Trip%20planning%20{TripId}.html\">The trip</a></p>"))));
+        // The same source throughout, so nothing it worked out before the forgetting is kept after it.
+        var source = Notion();
+        await _imports.ImportAsync(source, "/", CancellationToken.None);
+
+        await _library.DeleteAsync(["Notion/Home"], [], CancellationToken.None);
+        await _imports.ForgetGoneAsync(source, CancellationToken.None);
+        var result = await _imports.ImportAsync(source, "/", CancellationToken.None);
+
+        // Laid out as this export is now, the way it would have come in the first time.
+        Assert.Equal(["Notion/Home/Budget.html", "Notion/Home/Trip planning.html"],
+            result.Imported.Select(item => item.LocalPath).Order(StringComparer.Ordinal));
+        Assert.Contains("href=\"Trip%20planning.html\"", Read("Notion/Home/Budget.html"));
+        Assert.False(Directory.Exists(Local($"Notion/Home/{TeamspaceId}")));
     }
 
     [Fact]

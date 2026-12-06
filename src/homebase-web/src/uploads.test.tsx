@@ -852,6 +852,42 @@ describe("bringing everything home from an iCloud, Google or Notion export", () 
     await waitFor(() => expect(onUploadExport).toHaveBeenCalledTimes(1));
     expect(onUploadExport.mock.calls[0]).toEqual(["notion", [{ file: workspace, path: "0b5c3a2e_Export-950ad927.zip" }]]);
   });
+
+  it("says when what came in from Notion has been deleted since, and includes it next time if asked", async () => {
+    let gone = { bytes: 3 * 1024 ** 2, files: 312 };
+    answer = (path, method) => {
+      if (path === "/imports/sources/notion/gone/forget" && method === "POST") {
+        const forgotten = gone;
+        gone = { bytes: 0, files: 0 };
+        return json(forgotten);
+      }
+      if (path === "/imports/sources/notion/gone") return json(gone);
+      if (path === "/imports/sources/google/gone") return json({ bytes: 0, files: 0 });
+      if (path.startsWith("/imports/sources/")) return json([]);
+      return sources();
+    };
+    renderAddFiles(vi.fn(async () => {}));
+
+    // Nothing to say about a place where everything that came in is still where it arrived.
+    await click(await screen.findByRole("button", { name: /Google/ }));
+    expect(await screen.findByText("No zip files added yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/deleted or moved since/)).not.toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "All places" }));
+
+    // Adding again would leave those out without a word, which reads as the import being broken.
+    await click(await screen.findByRole("button", { name: /Pages you export from Notion/ }));
+    expect(
+      await screen.findByText(
+        "312 files (3 MB) that came in from Notion have been deleted or moved since, so adding from Notion again leaves them out.",
+      ),
+    ).toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Include them next time" }));
+
+    expect(await screen.findByText("Adding from Notion again will bring those 312 files back in.")).toBeInTheDocument();
+    expect(asked.filter((request) => request.path === "/imports/sources/notion/gone/forget")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Include them next time" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/deleted or moved since/)).not.toBeInTheDocument();
+  });
 });
 
 describe("adding more while some are on their way", () => {

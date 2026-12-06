@@ -84,6 +84,28 @@ public sealed class ImportLog
         return paths;
     }
 
+    /// <summary>
+    /// Forgets that these arrived from one place, so the next time it's added they're brought in as
+    /// though they never had. Only the record goes: whatever is in the library stays as it is.
+    /// </summary>
+    public void Forget(string root, string provider, IReadOnlyCollection<string> remotePaths)
+    {
+        if (remotePaths.Count == 0) return;
+        using var connection = MetadataIndex.Open(root);
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM imported_files WHERE provider = $provider AND remote_path = $remote";
+        command.Parameters.AddWithValue("$provider", provider);
+        var remote = command.Parameters.Add("$remote", SqliteType.Text);
+        foreach (var path in remotePaths)
+        {
+            remote.Value = path;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     public void Record(string root, ImportedFile file)
     {
         using var connection = MetadataIndex.Open(root);
