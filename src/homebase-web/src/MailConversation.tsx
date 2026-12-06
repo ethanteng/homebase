@@ -143,8 +143,10 @@ function Message({
       </div>
       {!message.downloaded ? (
         <p className="mail-note">
-          {message.waiting ?? "This message isn’t copied yet."} Reply and forward wait until it’s here,
-          so it goes to whoever it asks replies to go to.
+          {message.waiting ?? "This message isn’t copied yet."}
+          {message.deletedAt
+            ? null
+            : " Reply and forward wait until it’s here, so it goes to whoever it asks replies to go to."}
         </p>
       ) : (
         <>

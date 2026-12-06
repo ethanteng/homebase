@@ -2234,6 +2234,41 @@ describe("Writing", () => {
     expect(within(reader).queryByRole("button", { name: "Forward" })).not.toBeInTheDocument();
   });
 
+  it("doesn't say a message thrown away before it was copied will still arrive", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/conversations/1")
+        return Promise.resolve(
+          json({
+            ...CONVERSATION,
+            messages: [
+              {
+                ...CONVERSATION.messages[0],
+                downloaded: false,
+                deletedAt: "2026-12-04T00:00:00Z",
+                waiting: "This message went into Trash before it was copied, so there’s no more of it to show.",
+                text: null,
+              },
+            ],
+          }),
+        );
+      return base(input, init);
+    });
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    expect(
+      await within(reader).findByText(
+        "This message went into Trash before it was copied, so there’s no more of it to show.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(reader).queryByText(/Reply and forward wait/)).not.toBeInTheDocument();
+  });
+
   it("signs out when sending is refused because the session has ended", async () => {
     const onSignedOut = vi.fn();
     await act(async () => {
