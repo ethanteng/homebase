@@ -620,21 +620,25 @@ internal sealed partial class MailIndex : IDisposable
 
     /// <summary>
     /// Messages without their bodies yet, newest first, each with one place it can be fetched from, leaving out those
-    /// <paramref name="passedOver"/> names: asked for already in this look, and not given.
+    /// <paramref name="passedOver"/> names: asked for already in this look, and not given. Those <paramref name="first"/>
+    /// names, which somebody has opened, come before the rest.
     /// </summary>
     public IReadOnlyList<WaitingMessage> Waiting(string account, int count, IReadOnlyCollection<string> from,
-        IReadOnlySet<long>? passedOver = null)
+        IReadOnlySet<long>? passedOver = null, IReadOnlyCollection<long>? first = null)
     {
         passedOver ??= new HashSet<long>();
+        first ??= [];
+        var firstOrder = first.Count == 0 ? "" : $"m.id IN ({string.Join(", ", first.Select((_, index) => $"$o{index}"))}) DESC, ";
         using var command = Command($"""
             SELECT m.id, m.file, l.folder, l.uid, m.size, m.received FROM messages m
             JOIN locations l ON l.message = m.id AND l.account = m.account
             WHERE m.account = $account AND m.downloaded = 0 AND m.deleted_at IS NULL
               AND l.folder IN ({string.Join(", ", from.Select((_, index) => $"$f{index}"))})
             GROUP BY m.id
-            ORDER BY m.received DESC, m.id DESC
+            ORDER BY {firstOrder}m.received DESC, m.id DESC
             LIMIT $count
-            """, [("$account", account), ("$count", count + passedOver.Count), .. from.Select((name, index) => ($"$f{index}", (object?)name))]);
+            """, [("$account", account), ("$count", count + passedOver.Count), .. from.Select((name, index) => ($"$f{index}", (object?)name)),
+                .. first.Select((id, index) => ($"$o{index}", (object?)id))]);
         using var reader = command.ExecuteReader();
         var waiting = new List<WaitingMessage>();
         while (reader.Read() && waiting.Count < count)
@@ -644,6 +648,22 @@ internal sealed partial class MailIndex : IDisposable
                 reader.GetInt64(4), reader.GetInt64(5)));
         }
         return waiting;
+    }
+
+    /// <summary>Of these messages of the account's, the ones still to download and not in Trash, with their sizes (0 when not given).</summary>
+    public IReadOnlyList<(long Id, long Size)> StillToDownload(string account, IReadOnlyCollection<long> ids)
+    {
+        if (ids.Count == 0) return [];
+        using var command = Command($"""
+            SELECT id, size FROM messages
+            WHERE account = $account AND downloaded = 0 AND deleted_at IS NULL
+              AND id IN ({string.Join(", ", ids.Select((_, index) => $"$i{index}"))})
+            ORDER BY id
+            """, [("$account", account), .. ids.Select((id, index) => ($"$i{index}", (object?)id))]);
+        using var reader = command.ExecuteReader();
+        var still = new List<(long, long)>();
+        while (reader.Read()) still.Add((reader.GetInt64(0), reader.GetInt64(1)));
+        return still;
     }
 
     /// <summary>

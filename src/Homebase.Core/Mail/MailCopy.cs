@@ -109,6 +109,11 @@ internal sealed class MailCopy : IAsyncDisposable
     private Task? _running;
     /// <summary>Why this look stopped copying messages, if it did: Gmail's allowance, or no room on the drive.</summary>
     private string? _note;
+    /// <summary>
+    /// Messages somebody has opened that are still to download, which go before everything else (<see cref="Open"/>). At
+    /// most a batch of them at a time; one that stops waiting, downloaded or gone, is forgotten.
+    /// </summary>
+    private readonly List<long> _opened = [];
     private bool _rebuilt;
 
     public MailCopy(MailAccount account, MailAccountStore accounts, Func<MailStore> store, MailOptions options, ILogger logger,
@@ -133,6 +138,55 @@ internal sealed class MailCopy : IAsyncDisposable
 
     /// <summary>Asks the copy to look now rather than at its next turn.</summary>
     public void Poke() => _poked.TrySetResult();
+
+    internal const string OnItsWay = "Uncloud is downloading this message now. It shows here once it has.";
+    internal const string CantReachYet = "Uncloud can’t reach this account just now. This message is downloaded first once it can.";
+    internal const string GmailRefused = "Gmail won’t let Uncloud download any more from this account for now. Read it in Gmail " +
+                                         "meanwhile; it’s copied here once Gmail allows.";
+    internal const string TodaysUsedUp = "Uncloud has downloaded as much from this Gmail account today as it can without cutting " +
+                                         "off your phone and other mail apps. Read it in Gmail meanwhile; it’s copied here once " +
+                                         "the day’s allowance starts again.";
+    internal const string NoRoomForIt = "There isn’t room on your Uncloud drive for this message. Make some room, and it’s copied.";
+
+    /// <summary>
+    /// Asks for these messages, which somebody has opened, to be downloaded before anything else: past Uncloud's own
+    /// share of Gmail's daily allowance, by <see cref="MailOptions.GmailOpenedExtra"/>, but not once Gmail has refused,
+    /// nor past the room on the drive. Gives back, for each still to download, what's happening to it, in words.
+    /// </summary>
+    internal IReadOnlyDictionary<long, string> Open(IReadOnlyCollection<long> ids)
+    {
+        var said = new Dictionary<long, string>();
+        var store = _store();
+        using var index = store.OpenIndex();
+        var still = index.StillToDownload(_account.Id, ids);
+        if (still.Count == 0) return said;
+        var gmail = index.IsGmail(_account.Id);
+        var (spent, paused) = gmail ? index.Allowance(_account.Id, Today) : (0, null);
+        var left = gmail ? _options.GmailAllowance + Math.Max(_options.GmailOpenedExtra, 0) - spent : long.MaxValue;
+        var room = Storage.Room(_space(store.Root)?.FreeBytes) ?? long.MaxValue;
+        var added = false;
+        foreach (var (id, size) in still)
+        {
+            // A size the server didn't give is taken as the most a batch holds, as downloading takes it.
+            var need = size > 0 ? size : _options.BatchBytes;
+            if (paused > Now) said[id] = GmailRefused;
+            else if (need > left) said[id] = TodaysUsedUp;
+            else if (need > room) said[id] = NoRoomForIt;
+            else
+            {
+                lock (_opened)
+                    if (!_opened.Contains(id) && _opened.Count < _options.BatchMessages)
+                    {
+                        _opened.Add(id);
+                        added = true;
+                    }
+                said[id] = Status.State == MailCopyState.Failed ? CantReachYet : OnItsWay;
+            }
+        }
+        // Asked for afresh, not each time the conversation is read again while it's on its way.
+        if (added) Poke();
+        return said;
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -900,7 +954,8 @@ internal sealed class MailCopy : IAsyncDisposable
 
     /// <summary>
     /// Downloads messages whole, newest first, several to a request, keeping within Gmail's daily allowance. The past
-    /// stops short of the part kept back for new mail, so what arrives later in the day is still copied that day.
+    /// stops short of the part kept back for new mail, so what arrives later in the day is still copied that day. What
+    /// somebody has opened goes before both, and a little past the allowance (<see cref="Open"/>).
     /// True when it stopped with bodies still waiting, so the next look can start at once.
     /// </summary>
     private async Task<bool> DownloadAsync(MailStore store, MailIndex index, ImapClient imap, IReadOnlyList<IMailFolder> folders,
@@ -914,9 +969,11 @@ internal sealed class MailCopy : IAsyncDisposable
         Status.PausedUntil = null;
         while (!stop.IsCancellationRequested)
         {
-            // What's left of the day's allowance for new mail, and for older mail, which leaves the part kept back.
+            // What's left of the day's allowance for new mail, for older mail, which leaves the part kept back, and for
+            // what somebody has opened, which goes a little past it.
             var allowance = long.MaxValue;
             var older = long.MaxValue;
+            var forOpened = long.MaxValue;
             if (gmail)
             {
                 var (spent, paused) = index.Allowance(_account.Id, Today);
@@ -927,15 +984,27 @@ internal sealed class MailCopy : IAsyncDisposable
                 }
                 allowance = _options.GmailAllowance - spent;
                 older = allowance - Math.Clamp(_options.GmailNewMailReserve, 0, _options.GmailAllowance);
+                forOpened = allowance + Math.Max(_options.GmailOpenedExtra, 0);
             }
             var newSince = (Now - _options.NewMailFor).ToUnixTimeMilliseconds();
 
-            var waiting = index.Waiting(_account.Id, _options.BatchMessages, names, passedOver);
+            HashSet<long> opened;
+            lock (_opened) opened = [.. _opened];
+            var waiting = index.Waiting(_account.Id, _options.BatchMessages, names, passedOver, opened);
+            // Opened ones come first, so any not among them aren't waiting any more: downloaded, gone, passed over in this
+            // look, or nowhere the copy reads. Only those: one opened since is still to be asked for.
+            if (opened.Count > 0)
+            {
+                var gone = opened.Except(waiting.Select(message => message.Id)).ToHashSet();
+                opened.ExceptWith(gone);
+                if (gone.Count > 0) lock (_opened) _opened.RemoveAll(gone.Contains);
+            }
             if (waiting.Count == 0) return false;
 
             // Several to a request, but not more than a batch's bytes, nor past what's left of the day's allowance (for
             // older mail, short of what's kept back for new), nor past the room left on the drive. A size the server
-            // didn't give is taken as the most a batch holds, alone. Newest first, so new mail comes before older.
+            // didn't give is taken as the most a batch holds, alone. What somebody opened first, then newest first, so
+            // new mail comes before older.
             var free = _space(store.Root)?.FreeBytes;
             var room = Storage.Room(free) ?? long.MaxValue;
             var batch = new List<WaitingMessage>();
@@ -945,7 +1014,18 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 var size = message.Size > 0 ? message.Size : _options.BatchBytes;
                 if (batch.Count > 0 && (message.Size <= 0 || bytes + size > _options.BatchBytes)) break;
-                if (bytes + size > (message.Received >= newSince ? allowance : older)) break;
+                var isOpened = opened.Contains(message.Id);
+                if (bytes + size > (isOpened ? forOpened : message.Received >= newSince ? allowance : older))
+                {
+                    // Opened, and more than is left for it even alone: it waits its turn with the rest, rather than
+                    // standing in front of new mail that does fit.
+                    if (isOpened && size > forOpened)
+                    {
+                        lock (_opened) _opened.Remove(message.Id);
+                        if (batch.Count == 0) continue;
+                    }
+                    break;
+                }
                 if (bytes + size > room)
                 {
                     full = true;

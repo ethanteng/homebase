@@ -20,6 +20,12 @@ public sealed class MailOptions
     public const long GmailNewMailBytesPerDay = 256L * 1024 * 1024;
 
     /// <summary>
+    /// How much more than that the messages somebody opens may download, so one is there to read at once: still well
+    /// short of Gmail's own limit, so the phone and other mail apps aren't cut off.
+    /// </summary>
+    public const long GmailOpenedBytesPerDay = 256L * 1024 * 1024;
+
+    /// <summary>
     /// SHA-256 fingerprints of certificates accepted from servers on this computer, and only from there: Proton's
     /// Bridge makes its own, which nothing else vouches for. A server on loopback is refused without one, so nobody
     /// can point their mail account at another service the host runs. Pinned here, from the host's configuration,
@@ -44,6 +50,9 @@ public sealed class MailOptions
     /// spend the whole day's allowance and leave mail that arrives later that day waiting until the next.
     /// </summary>
     public long GmailNewMailReserve { get; init; } = GmailNewMailBytesPerDay;
+
+    /// <summary>How far past <see cref="GmailAllowance"/> the messages somebody opens may still be downloaded, in a day.</summary>
+    public long GmailOpenedExtra { get; init; } = GmailOpenedBytesPerDay;
 
     /// <summary>How recently a message must have arrived to count as new mail, which may use what's kept back for it.</summary>
     public TimeSpan NewMailFor { get; init; } = TimeSpan.FromDays(1);

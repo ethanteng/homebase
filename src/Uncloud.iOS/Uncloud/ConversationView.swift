@@ -295,7 +295,7 @@ struct MessageView: View {
     @ViewBuilder
     private var content: some View {
         if !message.downloaded {
-            Text("Uncloud is still copying this message. It shows up here once it has.")
+            Text(message.waiting ?? "Uncloud is still copying this message. It shows up here once it has.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal)

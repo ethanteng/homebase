@@ -2204,6 +2204,7 @@ describe("Writing", () => {
               {
                 ...CONVERSATION.messages[0],
                 downloaded: false,
+                waiting: "Uncloud is downloading this message now. It shows here once it has.",
                 text: null,
                 replyTo: [],
                 to: [
@@ -2222,7 +2223,12 @@ describe("Writing", () => {
       (await within(list).findByText("Lunch")).closest("button")!.click();
     });
     const reader = screen.getByRole("region", { name: "Conversation" });
-    expect(await within(reader).findByText(/Reply and forward wait until then/)).toBeInTheDocument();
+    // What the host says is happening to it, then why replying waits.
+    expect(
+      await within(reader).findByText(
+        /^Uncloud is downloading this message now\. It shows here once it has\. Reply and forward wait until it’s here,/,
+      ),
+    ).toBeInTheDocument();
     expect(within(reader).queryByRole("button", { name: "Reply" })).not.toBeInTheDocument();
     expect(within(reader).queryByRole("button", { name: "Reply all" })).not.toBeInTheDocument();
     expect(within(reader).queryByRole("button", { name: "Forward" })).not.toBeInTheDocument();

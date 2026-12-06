@@ -55,6 +55,8 @@ public sealed record MailConversationPage(long Cursor, IReadOnlyList<MailConvers
 /// <param name="ReplyTo">Who it asks replies to go to, where that isn't who it's from; empty until it's downloaded.</param>
 /// <param name="DeliveredTo">The addresses the provider delivered it to (Delivered-To), which say which alias it came to
 /// when To and Cc don't; empty until it's downloaded.</param>
+/// <param name="Waiting">Until it's downloaded, what's happening to it, in words: on its way, since it was opened, or why
+/// it can't be just now. Null once it's here, or when there's nothing to say.</param>
 public sealed record MailMessageView(
     long Id,
     string Account,
@@ -76,7 +78,8 @@ public sealed record MailMessageView(
     string? Text,
     bool Html,
     IReadOnlyList<MailAttachment> Attachments,
-    int Pictures);
+    int Pictures,
+    string? Waiting = null);
 
 /// <summary>One of a message's parts, decoded, to download or for a picture it shows.</summary>
 public sealed record MailPartContent(byte[] Content, string Type, string Name);
