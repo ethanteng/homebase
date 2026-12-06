@@ -119,10 +119,34 @@ public sealed class ControlDatabase(string directory)
                     token BLOB NOT NULL,
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     paths TEXT NOT NULL,
+                    -- What people with it can do: view, comment, or edit (and download). can_download
+                    -- is kept beside it, true only for edit, for a host taken back to an older version.
+                    access TEXT NOT NULL DEFAULT 'view',
                     can_download INTEGER NOT NULL,
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_share_links_user ON share_links(user_id);
+                -- Comments on somebody's files, left through a link that lets people comment, or by
+                -- the owner (docs/technical.md, Comments). They belong to the file, not to a link:
+                -- everybody who can comment on it, through whichever link, reads the same ones. The
+                -- path is inside the owner's folder and goes with the file when it's moved or renamed
+                -- here. A reply names the comment it answers; a comment on a passage of a page keeps
+                -- the words it was about, with a little either side, to find them again.
+                CREATE TABLE IF NOT EXISTS share_comments (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    reply_to TEXT REFERENCES share_comments(id) ON DELETE CASCADE,
+                    link_id TEXT,
+                    author TEXT NOT NULL,
+                    by_owner INTEGER NOT NULL,
+                    author_key TEXT,
+                    body TEXT NOT NULL,
+                    quote TEXT, prefix TEXT, suffix TEXT,
+                    resolved_at TEXT, resolved_by TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_share_comments_file ON share_comments(user_id, path);
                 -- Whose each account in the password vault is (docs/vault.md). Vaultwarden knows an
                 -- account by an id of its own and an email address; this says which person here it
                 -- is. Turned off for them, a row keeps when. A person deleted here leaves their row
@@ -206,6 +230,7 @@ public sealed class ControlDatabase(string directory)
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
+            LinkLevels(connection);
             KeepMailOn(connection);
             RemoveMail(connection);
             // Password hashes and sealed tokens live here; nobody else on the host needs to read it.
@@ -244,6 +269,30 @@ public sealed class ControlDatabase(string directory)
             ALTER TABLE import_places ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
             UPDATE import_places SET shared = 1, owner_id = (
                 SELECT id FROM users WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY created_at, id LIMIT 1);
+            """;
+        migrate.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Links from before they had levels could only be looked at, or looked at and downloaded. Each
+    /// becomes a Viewer link: downloading is an editor's now, and nobody chose to let those people
+    /// edit, so a link that let them download no longer does (docs/technical.md, Sharing by link).
+    /// </summary>
+    private static void LinkLevels(SqliteConnection connection)
+    {
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('share_links') WHERE name = 'access'";
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        // Checked again under the write lock, as OwnPlaces is.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        columns.Transaction = transaction;
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        using var migrate = connection.CreateCommand();
+        migrate.Transaction = transaction;
+        migrate.CommandText = """
+            ALTER TABLE share_links ADD COLUMN access TEXT NOT NULL DEFAULT 'view';
+            UPDATE share_links SET can_download = 0;
             """;
         migrate.ExecuteNonQuery();
         transaction.Commit();

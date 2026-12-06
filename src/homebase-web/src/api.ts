@@ -765,12 +765,15 @@ export interface ShareItem {
   isDirectory: boolean;
   here: boolean;
 }
+/// What the people with a link can do: look (Viewer); look and comment (Commenter); or comment,
+/// change the pages its owner could, and download (Editor).
+export type ShareAccess = "view" | "comment" | "edit";
 /// A link to files of yours that anyone who has it can open without an account.
 export interface ShareLink {
   id: string;
   /// Null only when Uncloud can't read the address back any more; the link still works.
   url: string | null;
-  canDownload: boolean;
+  access: ShareAccess;
   createdAt: string;
   items: ShareItem[];
 }
@@ -793,7 +796,7 @@ export interface SharedEntry {
 }
 export interface SharedLinkInfo {
   sharedBy: string;
-  canDownload: boolean;
+  access: ShareAccess;
   items: SharedEntry[];
 }
 export interface SharedListing {
@@ -818,7 +821,7 @@ export type PageKind = "evernote" | "notion" | "uncloud" | "album" | "other";
 export interface PageData {
   html: string;
   kind: PageKind;
-  /// Whether it can be changed: only pages Uncloud brought in or saved, and never through a link.
+  /// Whether it can be changed: only pages Uncloud brought in or saved, and through a link only an Editor's.
   editable: boolean;
   /// Which version this is, sent back when it's saved so a newer one is never overwritten.
   etag: string;
@@ -866,8 +869,29 @@ export async function loadPage(url: string): Promise<PageData> {
 }
 
 /** Saves a page over the version it was opened as, and says which version it is now. */
-export async function savePage(path: string, content: string, etag: string): Promise<string> {
-  const response = await fetch(pageUrl(path), {
+export function savePage(path: string, content: string, etag: string): Promise<string> {
+  return putPage(pageUrl(path), content, etag);
+}
+
+/** Saves a page in a link that lets people edit, the same way. */
+export function saveSharedPage(token: string, path: string, content: string, etag: string): Promise<string> {
+  return putPage(sharedPageUrl(token, path), content, etag);
+}
+
+/**
+ * Saves a page in a link as a new one beside it, and says what it's called. It's in the link too when
+ * the page is in a shared folder; beside a page shared on its own, only its owner has it.
+ */
+export async function saveSharedPageCopy(token: string, path: string, content: string): Promise<string> {
+  const saved = await api<{ path: string | null; name: string }>(
+    `/shared/${encodeURIComponent(token)}/page/copy?${new URLSearchParams({ path })}`,
+    { method: "POST", body: JSON.stringify({ content }) },
+  );
+  return saved.path ?? saved.name;
+}
+
+async function putPage(url: string, content: string, etag: string): Promise<string> {
+  const response = await fetch(url, {
     method: "PUT",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", "X-Homebase-Request": "1", "If-Match": etag },

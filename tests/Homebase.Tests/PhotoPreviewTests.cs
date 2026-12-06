@@ -143,7 +143,7 @@ public sealed class PhotoPreviewTests : IDisposable
         var (app, owner, _) = await StartAsync(converter);
         using var __ = app;
         using var ___ = owner;
-        var response = await owner.PostAsJsonAsync("/api/shares", new { paths = new[] { "Photos" }, canDownload = false });
+        var response = await owner.PostAsJsonAsync("/api/shares", new { paths = new[] { "Photos" }, access = "view" });
         response.EnsureSuccessStatusCode();
         var url = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!;
         var token = url[(url.IndexOf("/s/", StringComparison.Ordinal) + 3)..];

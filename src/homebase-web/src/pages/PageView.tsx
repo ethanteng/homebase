@@ -11,6 +11,7 @@ import {
   ListChecks,
   ListOrdered,
   LoaderCircle,
+  MessageSquarePlus,
   Pencil,
   Quote,
   Redo2,
@@ -20,7 +21,7 @@ import { DOMParser as PageParser, Fragment, Slice } from "prosemirror-model";
 import type { Node as PageNode, NodeType } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import type { Command, Plugin } from "prosemirror-state";
-import { EditorView } from "prosemirror-view";
+import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import type { NodeView, ViewMutationRecord } from "prosemirror-view";
 import { baseKeymap, chainCommands, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import { history, redo, redoDepth, undo, undoDepth } from "prosemirror-history";
@@ -30,6 +31,8 @@ import { fixTables, goToNextCell, tableEditing } from "prosemirror-tables";
 import { gapCursor } from "prosemirror-gapcursor";
 import { nameTogether, SignedOutError, StalePageError } from "../api";
 import type { PageData } from "../api";
+import type { Passage } from "../comments";
+import { findPassage, MAX_QUOTE, pageText, passageBetween } from "./anchors";
 import { cleanPage, unstyled } from "./clean";
 import type { Simplified } from "./clean";
 import { pageSchema } from "./schema";
@@ -46,11 +49,13 @@ export interface PageHost {
   picture: (page: string, src: string, resolved: string) => string;
   /** Where a link to a file beside the page opens, or null when it can't be. */
   file: (page: string, href: string, resolved: string) => string | null;
-  /** Saving, which only your own pages have. */
+  /** Saving: your own pages, and a link's that lets people edit. */
   save?: (path: string, content: string, etag: string) => Promise<string>;
   saveCopy?: (path: string, content: string) => Promise<string>;
   /** Back to signing in, when the session has ended. */
   signedOut?: () => void;
+  /** Whose pages these are, for what's said about where an older version goes: yours, or whoever shared them. */
+  shared?: boolean;
 }
 
 const nodes = pageSchema.nodes;
@@ -226,8 +231,25 @@ const SIMPLIFIED: Record<Simplified, string> = {
 };
 
 /**
- * A web page shown as a page in the app, and edited there when it's yours and Uncloud brought it in.
- * Only what the page schema has is ever on the screen. Links to other pages open here, in turn.
+ * Comments on passages of the page on the screen: where each is, which is picked, and what to do
+ * when somebody picks one, or picks words to comment on.
+ */
+export interface Annotations {
+  marks: (Passage & { id: string })[];
+  /** The comment picked in the list, whose passage is shown more strongly and scrolled to. */
+  active: string | null;
+  /** A passage clicked in the page. */
+  onMark: (id: string) => void;
+  /** Which of the marks were found in the page as it is now. */
+  onFound: (ids: string[]) => void;
+  /** Words picked to comment on, when the reader can comment. */
+  onComment?: (passage: Passage) => void;
+}
+
+/**
+ * A web page shown as a page in the app, and edited there when it's yours and Uncloud brought it in,
+ * or a link's that lets people edit. Only what the page schema has is ever on the screen. Links to
+ * other pages open here, in turn. Comments on its passages show as highlights while it's read.
  */
 export function PageView({
   path,
@@ -235,6 +257,7 @@ export function PageView({
   download,
   onDirty,
   onPage,
+  annotations,
 }: {
   path: string;
   host: PageHost;
@@ -244,6 +267,7 @@ export function PageView({
   onDirty?: (dirty: boolean) => void;
   /** Told which page is on the screen, as links lead from one to another and Back returns. */
   onPage?: (path: string) => void;
+  annotations?: Annotations;
 }) {
   const [trail, setTrail] = useState<string[]>([path]);
   const current = trail[trail.length - 1];
@@ -264,6 +288,13 @@ export function PageView({
   const state = useRef<EditorState | null>(null);
   const saved = useRef<PageNode | null>(null);
   const [generation, setGeneration] = useState(0);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  // The highlights on the page, read by the editor whenever it draws.
+  const highlights = useRef<DecorationSet>(DecorationSet.empty);
+  const notes = useRef(annotations);
+  notes.current = annotations;
+  // Words picked to comment on, and where the button to do it goes.
+  const [picked, setPicked] = useState<{ passage: Passage; top: number; left: number } | null>(null);
 
   const told = useRef(onDirty);
   told.current = onDirty;
@@ -325,10 +356,13 @@ export function PageView({
   useEffect(() => {
     if (!page || !mount.current || !state.current) return;
     const editable = mode === "edit";
+    // Highlights found in another version of the page don't belong on this one; they're found again below.
+    highlights.current = DecorationSet.empty;
     state.current = state.current.reconfigure({ plugins: editable ? editing : [] });
     const editor = new EditorView(mount.current, {
       state: state.current,
       editable: () => editable && !working.current,
+      decorations: () => (editable ? DecorationSet.empty : highlights.current),
       attributes: { class: "page-content", "aria-label": "Page", ...(editable ? { "aria-multiline": "true" } : {}) },
       nodeViews: {
         image: (node) => new PictureView(node, host, current),
@@ -343,6 +377,9 @@ export function PageView({
       handleDrop: (_view, event) => ((event as DragEvent).dataTransfer?.files.length ?? 0) > 0,
       handleDOMEvents: {
         click: (_view, event) => {
+          const comment = (event.target as Element | null)?.closest?.("[data-comment]");
+          if (comment && !editable && window.getSelection()?.isCollapsed !== false)
+            notes.current?.onMark(comment.getAttribute("data-comment") ?? "");
           const link = (event.target as Element | null)?.closest?.("a[data-href]");
           if (!link) return false;
           event.preventDefault();
@@ -374,6 +411,94 @@ export function PageView({
       if (view.current === editor) view.current = null;
     };
   }, [page, mode, host, current, follow, markDirty]);
+
+  // The passages comments are about, highlighted where they're found, and the one picked most of all.
+  const commentMarks = annotations?.marks;
+  const active = annotations?.active ?? null;
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor || !page) return;
+    if (mode !== "read" || !commentMarks?.length) {
+      highlights.current = DecorationSet.empty;
+      editor.setProps({});
+      if (mode === "read") notes.current?.onFound([]);
+      return;
+    }
+    const text = pageText(editor.state.doc);
+    const found: string[] = [];
+    const decorations: Decoration[] = [];
+    for (const mark of commentMarks) {
+      const where = findPassage(text, mark);
+      if (!where) continue;
+      found.push(mark.id);
+      decorations.push(
+        Decoration.inline(where.from, where.to, {
+          class: mark.id === active ? "comment-mark active" : "comment-mark",
+          "data-comment": mark.id,
+        }),
+      );
+    }
+    highlights.current = DecorationSet.create(editor.state.doc, decorations);
+    editor.setProps({});
+    notes.current?.onFound(found);
+  }, [page, mode, commentMarks, active, current]);
+
+  // The passage of the comment picked in the list, brought into sight.
+  useEffect(() => {
+    if (!active) return;
+    mount.current?.querySelector(`[data-comment="${CSS.escape(active)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [active]);
+
+  // Words picked while the page is read, offered to comment on.
+  const canComment = !!annotations?.onComment && mode === "read";
+  useEffect(() => {
+    if (!canComment) {
+      setPicked(null);
+      return;
+    }
+    const pick = () => {
+      const editor = view.current;
+      const selection = window.getSelection();
+      const area = scroller.current;
+      if (!editor || !area || !selection || selection.isCollapsed || selection.rangeCount === 0
+        || !mount.current?.contains(selection.anchorNode) || !mount.current.contains(selection.focusNode)) {
+        setPicked(null);
+        return;
+      }
+      let passage: Passage | null = null;
+      try {
+        const a = editor.posAtDOM(selection.anchorNode!, selection.anchorOffset);
+        const b = editor.posAtDOM(selection.focusNode!, selection.focusOffset);
+        passage = passageBetween(pageText(editor.state.doc), Math.min(a, b), Math.max(a, b));
+      } catch {
+        passage = null;
+      }
+      if (!passage || passage.quote.length > MAX_QUOTE) {
+        setPicked(null);
+        return;
+      }
+      const box = selection.getRangeAt(0).getBoundingClientRect();
+      const frame = area.getBoundingClientRect();
+      setPicked({
+        passage,
+        top: box.bottom - frame.top + area.scrollTop + 6,
+        left: Math.min(Math.max(box.left + box.width / 2 - frame.left, 60), frame.width - 60),
+      });
+    };
+    const settle = () => window.setTimeout(pick, 0);
+    const area = scroller.current;
+    area?.addEventListener("mouseup", settle);
+    area?.addEventListener("keyup", settle);
+    const cleared = () => {
+      if (window.getSelection()?.isCollapsed) setPicked(null);
+    };
+    document.addEventListener("selectionchange", cleared);
+    return () => {
+      area?.removeEventListener("mouseup", settle);
+      area?.removeEventListener("keyup", settle);
+      document.removeEventListener("selectionchange", cleared);
+    };
+  }, [canComment, page]);
 
   // Leaving the page with changes in it asks first.
   useEffect(() => {
@@ -600,7 +725,9 @@ export function PageView({
         <p className="page-notice">
           Saving keeps this page in Uncloud’s simpler layout
           {page.simplified.length > 0 && `, without its ${nameTogether(page.simplified.map((what) => SIMPLIFIED[what]))}`}.
-          The page as it is now goes to Trash, where you can get it back for 30 days.
+          {host.shared
+            ? " The page as it is now goes to the Trash of whoever shared it, where they can get it back for 30 days."
+            : " The page as it is now goes to Trash, where you can get it back for 30 days."}
         </p>
       )}
       {conflict && (
@@ -644,8 +771,24 @@ export function PageView({
           Opening…
         </div>
       )}
-      <div className="page-scroll">
+      <div className="page-scroll" ref={scroller}>
         <div ref={mount} className="page-sheet" />
+        {picked && canComment && (
+          <button
+            className="button primary comment-on-passage"
+            style={{ top: picked.top, left: picked.left }}
+            // Keeps the words picked while the button is pressed.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              annotations?.onComment?.(picked.passage);
+              window.getSelection()?.removeAllRanges();
+              setPicked(null);
+            }}
+          >
+            <MessageSquarePlus size={15} />
+            Comment
+          </button>
+        )}
       </div>
     </div>
   );

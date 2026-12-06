@@ -1,13 +1,18 @@
-import { useEffect, useState } from "react";
-import { Check, Copy, ExternalLink, File, Folder, Link2, Link2Off, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, ExternalLink, File, Folder, Link2, Link2Off, MessageSquare, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { api } from "./api";
-import type { ShareItem, ShareLink, ShareList } from "./api";
-import { copyText, describeLink, ReachNote } from "./ShareDialog";
+import type { ShareAccess, ShareItem, ShareLink, ShareList } from "./api";
+import type { RecentComments } from "./comments";
+import { accessSaid, ACCESS_NAMES, copyText, describeLink, ReachNote } from "./ShareDialog";
 
 interface Props {
   isAdmin: boolean;
   /** Opens a folder in My files. */
   open: (folder: string) => void;
+  /** Opens a file in My files, in the viewer, where its comments are. */
+  openFile?: (path: string) => void;
+  /** After the comments listed here have been seen, so the sidebar stops counting them. */
+  onSeen?: () => void;
   onOpenSettings?: () => void;
 }
 
@@ -29,7 +34,7 @@ function where(item: ShareItem) {
  * Every link this account has made, in one place: what each shares, whether people can download
  * from it, its address to copy again, and a way to turn it off.
  */
-export default function SharedLinks({ isAdmin, open, onOpenSettings }: Props) {
+export default function SharedLinks({ isAdmin, open, openFile, onSeen, onOpenSettings }: Props) {
   const [list, setList] = useState<ShareList | null>(null);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -100,6 +105,7 @@ export default function SharedLinks({ isAdmin, open, onOpenSettings }: Props) {
           </button>
         </div>
       )}
+      <RecentList openFile={openFile} onSeen={onSeen} />
       <section className="file-panel" aria-label="Shared links" aria-busy={!list && !loadError}>
         {loadError ? (
           <div className="empty-state" role="alert">
@@ -154,7 +160,7 @@ export default function SharedLinks({ isAdmin, open, onOpenSettings }: Props) {
                             ? "None of these are there any more"
                             : `${where(first)}${link.items.some((item) => !item.here) ? " · some are no longer there" : ""}`}
                         {" · "}
-                        {link.canDownload ? "View and download" : "View only"} · Made{" "}
+                        {ACCESS_NAMES[link.access]} · Made{" "}
                         {dateFormat.format(new Date(link.createdAt))}
                       </span>
                     </span>
@@ -181,25 +187,25 @@ export default function SharedLinks({ isAdmin, open, onOpenSettings }: Props) {
                     <select
                       className="path-input share-access-select"
                       aria-label={`Who can do what with the link to ${describeLink(link)}`}
-                      value={link.canDownload ? "download" : "view"}
+                      value={link.access}
                       disabled={busy === link.id}
                       onChange={(event) => {
-                        const allow = event.target.value === "download";
+                        const level = event.target.value as ShareAccess;
+                        const them = link.items.length > 1 ? "them" : "it";
                         void change(
                           link,
                           () =>
                             api(`/shares/${encodeURIComponent(link.id)}`, {
                               method: "PATCH",
-                              body: JSON.stringify({ canDownload: allow }),
+                              body: JSON.stringify({ access: level }),
                             }),
-                          allow
-                            ? `People with the link to ${describeLink(link)} can download now.`
-                            : `People with the link to ${describeLink(link)} can only look now.`,
+                          `People with the link to ${describeLink(link)} can ${accessSaid(level, them)} now.`,
                         );
                       }}
                     >
-                      <option value="view">View only</option>
-                      <option value="download">View and download</option>
+                      <option value="view">{ACCESS_NAMES.view}</option>
+                      <option value="comment">{ACCESS_NAMES.comment}</option>
+                      <option value="edit">{ACCESS_NAMES.edit}</option>
                     </select>
                     <button
                       className="row-action danger"
@@ -223,5 +229,73 @@ export default function SharedLinks({ isAdmin, open, onOpenSettings }: Props) {
         )}
       </section>
     </>
+  );
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/**
+ * What people have said lately on your files, newest first, the ones since you last looked marked
+ * new. Opening this page is looking: the sidebar stops counting them.
+ */
+function RecentList({ openFile, onSeen }: { openFile?: (path: string) => void; onSeen?: () => void }) {
+  const [recent, setRecent] = useState<RecentComments | null>(null);
+  const seen = useRef(onSeen);
+  seen.current = onSeen;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<RecentComments>("/comments/recent", { signal: controller.signal })
+      .then(async (result) => {
+        if (controller.signal.aborted) return;
+        setRecent(result);
+        if (result.unseen > 0) {
+          await api("/comments/seen", { method: "POST", signal: controller.signal });
+          seen.current?.();
+        }
+      })
+      // Without them the links are still worth showing.
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  if (!recent || recent.comments.length === 0) return null;
+  const since = recent.seenAt ? new Date(recent.seenAt).getTime() : 0;
+  return (
+    <section className="file-panel recent-comments" aria-labelledby="recent-comments-title">
+      <h2 id="recent-comments-title">
+        <MessageSquare size={18} />
+        Comments
+        {recent.unseen > 0 && <span className="nav-count">{recent.unseen > 99 ? "99+" : recent.unseen} new</span>}
+      </h2>
+      <ul>
+        {recent.comments.map((comment) => {
+          const fresh = new Date(comment.createdAt).getTime() > since;
+          return (
+            <li key={comment.id} className={fresh ? "fresh" : undefined}>
+              <span className="recent-who">
+                <strong>{comment.author}</strong> {comment.reply ? "replied on" : "commented on"}{" "}
+                {comment.here && openFile ? (
+                  <button className="link-button" onClick={() => openFile(comment.path)}>
+                    {comment.name}
+                  </button>
+                ) : (
+                  <span>{comment.name}</span>
+                )}
+                <span className="muted"> · {timeFormat.format(new Date(comment.createdAt))}</span>
+                {fresh && <span className="sr-only"> (new)</span>}
+              </span>
+              {comment.quote && <q className="comment-quote">{comment.quote}</q>}
+              <span className="recent-body">{comment.body}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

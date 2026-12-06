@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, Globe, Link2, Link2Off, RefreshCw, X } from "lucide-react";
 import { api, nameTogether } from "./api";
-import type { LibraryEntry, ShareLink, ShareList } from "./api";
+import type { LibraryEntry, ShareAccess, ShareLink, ShareList } from "./api";
 
 /** Puts a link on the clipboard, saying whether the browser let it. */
 export async function copyText(text: string): Promise<boolean> {
@@ -25,16 +25,34 @@ function sharesExactly(link: ShareLink, paths: string[]) {
   return mine.size === paths.length && paths.every((path) => mine.has(path));
 }
 
-/** Look, or look and download: the one choice a link has. */
+/** What each level is called, the way Shared links and the link's own page say it. */
+export const ACCESS_NAMES: Record<ShareAccess, string> = {
+  view: "Viewer",
+  comment: "Commenter",
+  edit: "Editor",
+};
+
+/** What a level lets people do, as a sentence ends: “Anyone with this link can …”. */
+export function accessSaid(access: ShareAccess, it: string) {
+  return access === "edit"
+    ? `look at, comment on, edit and download ${it}`
+    : access === "comment"
+      ? `look at and comment on ${it}`
+      : `look at ${it}`;
+}
+
+const LEVELS: ShareAccess[] = ["view", "comment", "edit"];
+
+/** Viewer, Commenter or Editor: the one choice a link has, each level everything the one before it can and more. */
 export function AccessChoice({
-  canDownload,
+  access,
   onChange,
   many,
   disabled,
   name,
 }: {
-  canDownload: boolean;
-  onChange: (canDownload: boolean) => void;
+  access: ShareAccess;
+  onChange: (access: ShareAccess) => void;
   /** Whether it's more than one thing, for “it” or “them”. */
   many: boolean;
   disabled?: boolean;
@@ -42,24 +60,35 @@ export function AccessChoice({
   name: string;
 }) {
   const it = many ? "them" : "it";
+  const what: Record<ShareAccess, string> = {
+    view: `Look at ${it} in their browser, with no download buttons`,
+    comment: `Look at ${it}, and read and leave comments`,
+    edit: `Comment, change notes and pages, and download ${it}`,
+  };
   return (
     <fieldset className="role-choices access-choices" disabled={disabled}>
       <legend>People with the link can</legend>
-      <label className={`role-choice${!canDownload ? " chosen" : ""}`}>
-        <input type="radio" name={name} checked={!canDownload} onChange={() => onChange(false)} />
-        <span>
-          <strong>View only</strong>
-          <span className="muted">Look at {it} in their browser, with no download buttons</span>
-        </span>
-      </label>
-      <label className={`role-choice${canDownload ? " chosen" : ""}`}>
-        <input type="radio" name={name} checked={canDownload} onChange={() => onChange(true)} />
-        <span>
-          <strong>View and download</strong>
-          <span className="muted">Download {it} too, a folder as a zip</span>
-        </span>
-      </label>
+      {LEVELS.map((level) => (
+        <label key={level} className={`role-choice${access === level ? " chosen" : ""}`}>
+          <input type="radio" name={name} checked={access === level} onChange={() => onChange(level)} />
+          <span>
+            <strong>{ACCESS_NAMES[level]}</strong>
+            <span className="muted">{what[level]}</span>
+          </span>
+        </label>
+      ))}
     </fieldset>
+  );
+}
+
+/** What's worth knowing about the level chosen, said under the choice. */
+export function AccessHelp({ access }: { access: ShareAccess }) {
+  return (
+    <p className="field-help">
+      {access === "edit"
+        ? "Editors can change notes and pages brought in from Evernote or Notion, or saved in Uncloud. What a page was before they changed it goes to your Trash."
+        : "Anything people can see, they can still keep a copy of, with a screenshot say."}
+    </p>
   );
 }
 
@@ -133,15 +162,15 @@ interface Props {
 }
 
 /**
- * Sharing files or folders by link: making one, copying it, choosing whether people can download
- * as well as look, and turning it off. Picking the same things again finds the same link.
+ * Sharing files or folders by link: making one, copying it, choosing whether people can view,
+ * comment or edit, and turning it off. Picking the same things again finds the same link.
  */
 export default function ShareDialog({ entries, isAdmin, onClose, onChanged, onShowLinks, onOpenSettings }: Props) {
   const [element, setElement] = useState<HTMLDialogElement | null>(null);
   const [list, setList] = useState<ShareList | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [canDownload, setCanDownload] = useState(false);
+  const [access, setAccess] = useState<ShareAccess>("view");
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -156,7 +185,7 @@ export default function ShareDialog({ entries, isAdmin, onClose, onChanged, onSh
     setList(null);
     setError("");
     setNotice("");
-    setCanDownload(false);
+    setAccess("view");
     api<ShareList>("/shares", { signal: controller.signal })
       .then((result) => {
         if (!controller.signal.aborted) setList(result);
@@ -195,14 +224,14 @@ export default function ShareDialog({ entries, isAdmin, onClose, onChanged, onSh
 
   const create = () =>
     change(async () => {
-      await api<ShareLink>("/shares", { method: "POST", body: JSON.stringify({ paths, canDownload }) });
+      await api<ShareLink>("/shares", { method: "POST", body: JSON.stringify({ paths, access }) });
       return reread();
     });
-  const setAccess = (id: string, allow: boolean) =>
+  const changeAccess = (id: string, level: ShareAccess) =>
     change(async () => {
       await api<ShareLink>(`/shares/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ canDownload: allow }),
+        body: JSON.stringify({ access: level }),
       });
       return reread();
     });
@@ -237,10 +266,7 @@ export default function ShareDialog({ entries, isAdmin, onClose, onChanged, onSh
               </div>
             ) : link ? (
               <>
-                <p>
-                  Anyone with this link can {link.canDownload ? "look at and download" : "look at"}{" "}
-                  {many ? "them" : "it"}, without an account.
-                </p>
+                <p>Anyone with this link can {accessSaid(link.access, many ? "them" : "it")}, without an account.</p>
                 {link.url ? (
                   <LinkField url={link.url} label="Link" />
                 ) : (
@@ -250,16 +276,12 @@ export default function ShareDialog({ entries, isAdmin, onClose, onChanged, onSh
                 )}
                 <AccessChoice
                   name="share-access"
-                  canDownload={link.canDownload}
-                  onChange={(allow) => void setAccess(link.id, allow)}
+                  access={link.access}
+                  onChange={(level) => void changeAccess(link.id, level)}
                   many={many}
                   disabled={busy}
                 />
-                {!link.canDownload && (
-                  <p className="field-help">
-                    Anything people can see, they can still keep a copy of, with a screenshot say.
-                  </p>
-                )}
+                <AccessHelp access={link.access} />
                 <div>
                   <button className="row-action danger" onClick={() => void stop(link.id)} disabled={busy}>
                     <Link2Off size={15} />
@@ -283,11 +305,12 @@ export default function ShareDialog({ entries, isAdmin, onClose, onChanged, onSh
                   )}
                   <AccessChoice
                     name="share-access"
-                    canDownload={canDownload}
-                    onChange={setCanDownload}
+                    access={access}
+                    onChange={setAccess}
                     many={many}
                     disabled={busy}
                   />
+                  <AccessHelp access={access} />
                 </>
               )
             )}

@@ -43,6 +43,7 @@ import type { Edit } from "./FileEdits";
 import { useFolderSizes } from "./folderSizes";
 import { Viewer } from "./Preview";
 import { ownPages } from "./pages/hosts";
+import { ownComments } from "./comments";
 import ShareDialog from "./ShareDialog";
 import { pickedFromDrop } from "./Uploads";
 import type { Picked } from "./Uploads";
@@ -69,6 +70,10 @@ interface Props {
   onOpenSettings?: () => void;
   /** Back to signing in, when a page finds the session has ended. */
   onSignedOut?: () => void;
+  /** A file in the folder shown to open in the viewer as soon as it's listed, from Shared links' comments. */
+  opening?: string | null;
+  /** Once that file is open, or isn't there to open. */
+  onOpened?: () => void;
 }
 type Sort = "name" | "modified" | "size";
 /** A folder something held over the list would go into: a folder's row, or one in the path above. */
@@ -127,6 +132,8 @@ export default function FileBrowser({
   onShowLinks,
   onOpenSettings,
   onSignedOut,
+  opening = null,
+  onOpened,
 }: Props) {
   // Your own pages, which go back to signing in when the session has ended.
   const pages = useMemo(() => ({ ...ownPages, signedOut: onSignedOut }), [onSignedOut]);
@@ -255,6 +262,16 @@ export default function FileBrowser({
       });
     return () => controller.abort();
   }, [rootPath, path, refresh, revision]);
+  // A file asked for from elsewhere, opened once its folder is listed.
+  useEffect(() => {
+    if (!opening || !listing) return;
+    const entry = listing.entries.find((item) => item.path === opening && !item.isDirectory);
+    if (entry) {
+      setSelected(entry);
+      setViewing(entry.path);
+    }
+    onOpened?.();
+  }, [opening, listing, onOpened]);
   useEffect(() => {
     setQuery("");
     setNotice("");
@@ -1148,6 +1165,7 @@ export default function FileBrowser({
         src={(entry) => fileUrl(entry.path)}
         download={(entry) => downloadUrl(entry.path)}
         pages={pages}
+        comments={ownComments}
       />
       <ShareDialog
         entries={sharing}

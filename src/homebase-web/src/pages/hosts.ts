@@ -5,9 +5,12 @@ import {
   pageUrl,
   savePage,
   savePageCopy,
+  saveSharedPage,
+  saveSharedPageCopy,
   sharedPageFileUrl,
   sharedPageUrl,
 } from "../api";
+import type { ShareAccess } from "../api";
 import type { PageHost } from "./PageView";
 import { shown } from "./urls";
 
@@ -21,14 +24,21 @@ export const ownPages: PageHost = {
 };
 
 /**
- * A shared link's pages, only ever looked at. What a page shows or links to is asked for by the
- * address the page has for it, so a page shared on its own can still show its own pictures.
+ * A shared link's pages: looked at, and saved too when the link lets people edit. What a page shows
+ * or links to is asked for by the address the page has for it, so a page shared on its own can still
+ * show its own pictures. Only an editor's link downloads what a page links to.
  */
-export function sharedPages(token: string, canDownload: boolean): PageHost {
+export function sharedPages(token: string, access: ShareAccess): PageHost {
+  const editor = access === "edit";
   return {
     load: (path) => loadPage(sharedPageUrl(token, path)),
     picture: (page, src) => sharedPageFileUrl(token, page, src),
     file: (page, href, resolved) =>
-      shown(resolved) ? sharedPageFileUrl(token, page, href) : canDownload ? sharedPageFileUrl(token, page, href, true) : null,
+      shown(resolved) ? sharedPageFileUrl(token, page, href) : editor ? sharedPageFileUrl(token, page, href, true) : null,
+    shared: true,
+    ...(editor && {
+      save: (path: string, content: string, etag: string) => saveSharedPage(token, path, content, etag),
+      saveCopy: (path: string, content: string) => saveSharedPageCopy(token, path, content),
+    }),
   };
 }

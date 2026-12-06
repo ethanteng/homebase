@@ -40,9 +40,9 @@ public sealed class ShareTests : IDisposable
         await File.WriteAllTextAsync(fullPath, content);
     }
 
-    private static async Task<JsonElement> ShareAsync(HttpClient client, bool canDownload, params string[] paths)
+    private static async Task<JsonElement> ShareAsync(HttpClient client, string access, params string[] paths)
     {
-        var response = await client.PostAsJsonAsync("/api/shares", new { paths, canDownload });
+        var response = await client.PostAsJsonAsync("/api/shares", new { paths, access });
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
@@ -80,16 +80,16 @@ public sealed class ShareTests : IDisposable
         await WriteAsync(root, "Photos/Trips/day.jpg", "day");
         await WriteAsync(root, "Private/diary.txt", "mine");
 
-        var link = await ShareAsync(owner, canDownload: false, "Photos");
+        var link = await ShareAsync(owner, "view", "Photos");
         var token = TokenOf(link);
         Assert.StartsWith("http://localhost/s/", link.GetProperty("url").GetString());
-        Assert.False(link.GetProperty("canDownload").GetBoolean());
+        Assert.Equal("view", link.GetProperty("access").GetString());
 
         // Nobody signed in, and nothing but a plain GET.
         using var visitor = app.CreateClient();
         var shared = await visitor.GetFromJsonAsync<JsonElement>($"/api/shared/{token}");
         Assert.Equal("owner", shared.GetProperty("sharedBy").GetString());
-        Assert.False(shared.GetProperty("canDownload").GetBoolean());
+        Assert.Equal("view", shared.GetProperty("access").GetString());
         var top = shared.GetProperty("items").EnumerateArray().Single();
         Assert.Equal("Photos", top.GetProperty("name").GetString());
         Assert.Equal("Photos", top.GetProperty("path").GetString());
@@ -136,7 +136,7 @@ public sealed class ShareTests : IDisposable
         var outside = Directory.CreateDirectory(Path.Combine(_temporary, "Outside")).FullName;
         await File.WriteAllTextAsync(Path.Combine(outside, "secret.txt"), "outside");
         Directory.CreateSymbolicLink(Path.Combine(root, "Photos", "linked"), outside);
-        var token = TokenOf(await ShareAsync(owner, canDownload: true, "Photos"));
+        var token = TokenOf(await ShareAsync(owner, "edit", "Photos"));
         using var visitor = app.CreateClient();
 
         // The link's top is what it shares, and nothing else in the folder it came from.
@@ -178,7 +178,7 @@ public sealed class ShareTests : IDisposable
         await WriteAsync(root, "Trip/.DS_Store", "finder");
         Directory.CreateDirectory(Path.Combine(root, "Trip", "Empty"));
         await WriteAsync(root, "notes.txt", "notes");
-        var link = await ShareAsync(owner, canDownload: true, "Trip", "notes.txt");
+        var link = await ShareAsync(owner, "edit", "Trip", "notes.txt");
         var token = TokenOf(link);
         using var visitor = app.CreateClient();
 
@@ -204,26 +204,26 @@ public sealed class ShareTests : IDisposable
         var (app, owner, root) = await StartAsync();
         using var _ = app;
         await WriteAsync(root, "notes.txt", "notes");
-        var link = await ShareAsync(owner, canDownload: false, "notes.txt");
+        var link = await ShareAsync(owner, "view", "notes.txt");
         var id = link.GetProperty("id").GetString()!;
         var token = TokenOf(link);
         using var member = await app.AddUserAsync(owner, "member");
         using var visitor = app.CreateClient();
 
         Assert.Empty((await member.GetFromJsonAsync<JsonElement>("/api/shares")).GetProperty("links").EnumerateArray());
-        Assert.Equal(HttpStatusCode.NotFound, (await member.PatchAsJsonAsync($"/api/shares/{id}", new { canDownload = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await member.PatchAsJsonAsync($"/api/shares/{id}", new { access = "edit" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await member.DeleteAsync($"/api/shares/{id}")).StatusCode);
         // Somebody else's files can't be shared by naming them: a path is only ever inside your own folder.
-        Assert.False((await member.PostAsJsonAsync("/api/shares", new { paths = new[] { "notes.txt" }, canDownload = true })).IsSuccessStatusCode);
+        Assert.False((await member.PostAsJsonAsync("/api/shares", new { paths = new[] { "notes.txt" }, access = "edit" })).IsSuccessStatusCode);
         // Nor is making, seeing or changing links possible without signing in.
         Assert.Equal(HttpStatusCode.Unauthorized, (await app.Anonymous().GetAsync("/api/shares")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,
-            (await app.Anonymous().PostAsJsonAsync("/api/shares", new { paths = new[] { "notes.txt" }, canDownload = true })).StatusCode);
+            (await app.Anonymous().PostAsJsonAsync("/api/shares", new { paths = new[] { "notes.txt" }, access = "edit" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await visitor.GetAsync($"/api/shared/{token}/download?path=notes.txt")).StatusCode);
 
-        var changed = await owner.PatchAsJsonAsync($"/api/shares/{id}", new { canDownload = true });
+        var changed = await owner.PatchAsJsonAsync($"/api/shares/{id}", new { access = "edit" });
         changed.EnsureSuccessStatusCode();
-        Assert.True((await changed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("canDownload").GetBoolean());
+        Assert.Equal("edit", (await changed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access").GetString());
         Assert.Equal("notes", await visitor.GetStringAsync($"/api/shared/{token}/download?path=notes.txt"));
 
         (await owner.DeleteAsync($"/api/shares/{id}")).EnsureSuccessStatusCode();
@@ -240,18 +240,18 @@ public sealed class ShareTests : IDisposable
         await WriteAsync(root, "a.txt", "a");
         await WriteAsync(root, "b.txt", "b");
 
-        var first = await ShareAsync(owner, canDownload: false, "a.txt", "b.txt");
-        var again = await ShareAsync(owner, canDownload: true, "b.txt", "a.txt");
-        var other = await ShareAsync(owner, canDownload: false, "a.txt");
+        var first = await ShareAsync(owner, "view", "a.txt", "b.txt");
+        var again = await ShareAsync(owner, "edit", "b.txt", "a.txt");
+        var other = await ShareAsync(owner, "view", "a.txt");
 
         Assert.Equal(first.GetProperty("url").GetString(), again.GetProperty("url").GetString());
-        Assert.True(again.GetProperty("canDownload").GetBoolean());
+        Assert.Equal("edit", again.GetProperty("access").GetString());
         Assert.NotEqual(first.GetProperty("url").GetString(), other.GetProperty("url").GetString());
         Assert.Equal(2, (await owner.GetFromJsonAsync<JsonElement>("/api/shares")).GetProperty("links").GetArrayLength());
 
         // Something can't be shared that isn't there, isn't inside My files, or is My files itself.
         foreach (var paths in new[] { new[] { "missing.txt" }, [""], [".homebase"], ["../Host"], Array.Empty<string>() })
-            Assert.False((await owner.PostAsJsonAsync("/api/shares", new { paths, canDownload = true })).IsSuccessStatusCode,
+            Assert.False((await owner.PostAsJsonAsync("/api/shares", new { paths, access = "edit" })).IsSuccessStatusCode,
                 string.Join(",", paths));
     }
 
@@ -263,7 +263,7 @@ public sealed class ShareTests : IDisposable
         await WriteAsync(root, "Docs/report.txt", "report");
         await WriteAsync(root, "Docs/Sub/inner.txt", "inner");
         await WriteAsync(root, "Archive/old.txt", "old");
-        var link = await ShareAsync(owner, canDownload: true, "Docs/report.txt", "Docs/Sub");
+        var link = await ShareAsync(owner, "edit", "Docs/report.txt", "Docs/Sub");
         var token = TokenOf(link);
         using var visitor = app.CreateClient();
         async Task<string[]> Shared() => (await owner.GetFromJsonAsync<JsonElement>("/api/shares"))
@@ -308,8 +308,8 @@ public sealed class ShareTests : IDisposable
         await WriteAsync(root, "a.txt", "a");
         await WriteAsync(root, "Locked/b.txt", "b");
         Directory.CreateDirectory(Path.Combine(root, "Dest"));
-        var first = TokenOf(await ShareAsync(owner, canDownload: true, "a.txt"));
-        var second = TokenOf(await ShareAsync(owner, canDownload: true, "Locked/b.txt"));
+        var first = TokenOf(await ShareAsync(owner, "edit", "a.txt"));
+        var second = TokenOf(await ShareAsync(owner, "edit", "Locked/b.txt"));
         using var visitor = app.CreateClient();
         var locked = Path.Combine(root, "Locked");
         File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -338,7 +338,7 @@ public sealed class ShareTests : IDisposable
         var (app, owner, root) = await StartAsync();
         using var _ = app;
         await WriteAsync(root, "a.txt", "a");
-        var token = TokenOf(await ShareAsync(owner, canDownload: true, "a.txt"));
+        var token = TokenOf(await ShareAsync(owner, "edit", "a.txt"));
         using var visitor = app.CreateClient();
 
         // As though the drive it's on were unplugged: nothing can be deleted, and nothing can be found.
@@ -365,7 +365,7 @@ public sealed class ShareTests : IDisposable
         using var member = await app.AddUserAsync(owner, "member");
         var memberRoot = await TestHost.UserRootAsync(member);
         await WriteAsync(memberRoot, "song.mp3", "la la");
-        var token = TokenOf(await ShareAsync(member, canDownload: true, "song.mp3"));
+        var token = TokenOf(await ShareAsync(member, "edit", "song.mp3"));
         var users = await owner.GetFromJsonAsync<JsonElement>("/api/users");
         var id = users.EnumerateArray().Single(user => user.GetProperty("username").GetString() == "member").GetProperty("id").GetString();
         using var visitor = app.CreateClient();
@@ -393,7 +393,7 @@ public sealed class ShareTests : IDisposable
         using var _ = app;
         await WriteAsync(root, "notes.txt", "notes");
 
-        var link = await ShareAsync(owner, canDownload: false, "notes.txt");
+        var link = await ShareAsync(owner, "view", "notes.txt");
 
         Assert.StartsWith("https://files.example.com/s/", link.GetProperty("url").GetString());
         var shares = await owner.GetFromJsonAsync<JsonElement>("/api/shares");
@@ -406,7 +406,7 @@ public sealed class ShareTests : IDisposable
         var (app, owner, root) = await StartAsync();
         using var _ = app;
         await WriteAsync(root, "notes.txt", "notes");
-        await ShareAsync(owner, canDownload: false, "notes.txt");
+        await ShareAsync(owner, "view", "notes.txt");
 
         var shares = await owner.GetFromJsonAsync<JsonElement>("/api/shares");
 
