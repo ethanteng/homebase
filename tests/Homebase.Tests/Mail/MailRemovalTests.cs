@@ -374,7 +374,7 @@ public sealed class MailRemovalTests : IAsyncDisposable
         Assert.False(said.GetProperty("backups").GetBoolean());
         var refused = await ChooseAsync(client, id, "days", 30);
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Contains("backups have to be on", await refused.Content.ReadAsStringAsync());
+        Assert.Contains("backups need to be on", await refused.Content.ReadAsStringAsync());
         // Turning it off is always allowed.
         (await ChooseAsync(client, id, "never")).EnsureSuccessStatusCode();
         var bad = await ChooseAsync(client, id, "fortnights", 2);

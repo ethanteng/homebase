@@ -580,7 +580,7 @@ function NewDirect({
     <Sheet title="New message" onClose={onClose}>
       <form className="edit-body" onSubmit={submit}>
         <p className="field-help">
-          Choose who to write to. Only the people you choose can see it. With more than one, it’s a group of you.
+          Choose who to message. Only they can see it. Choose more than one to start a group.
         </p>
         <Choose people={others} chosen={chosen} onChange={setChosen} most={8} />
         {problem && (
@@ -616,7 +616,7 @@ function FindChannels({
     <Sheet title="Find channels" onClose={onClose}>
       <div className="edit-body">
         {channels.length === 0 ? (
-          <p className="field-help">You’re in every open channel here. Private ones are only found by being added.</p>
+          <p className="field-help">You’re in every open channel here. To join a private one, someone in it has to add you.</p>
         ) : (
           <ul className="chat-find">
             {channels.map((channel) => (
@@ -632,7 +632,7 @@ function FindChannels({
                   </span>
                 </span>
                 <button type="button" className="button secondary" onClick={() => onLook(channel.id)}>
-                  Look in
+                  View
                 </button>
                 <button type="button" className="button primary" onClick={() => onJoin(channel)}>
                   Join
@@ -835,7 +835,7 @@ function Details({
               onClick={() =>
                 void change(
                   { archived: !conversation.archived },
-                  conversation.archived ? `#${title} is back.` : `#${title} is archived. Nothing in it can change until it’s brought back.`,
+                  conversation.archived ? `#${title} is back.` : `#${title} is archived. It’s read-only until it’s brought back.`,
                 )
               }
             >
@@ -851,10 +851,10 @@ function Details({
               onClick={() => {
                 const asked = guest
                   ? lastChannel
-                    ? `Leave #${title}? It’s your only channel here, so you’d be signed out for good, and your link to come back by would stop working.`
+                    ? `Leave #${title}? It’s your only channel here, so you’ll be signed out for good and your personal link will stop working.`
                     : `Leave #${title}? You’d need a new invitation to come back to it.`
                   : conversation.private
-                    ? `Leave #${title}? It’s private, so somebody in it would have to add you again.`
+                    ? `Leave #${title}? It’s private, so someone in it would have to add you back.`
                     : null;
                 if (asked && !window.confirm(asked)) return;
                 void act(async () => {
@@ -875,7 +875,7 @@ function Details({
               onClick={() =>
                 void act(async () => {
                   await api(`/chat/conversations/${conversation.id}/close`, { method: "POST" });
-                  await onLeft("Closed. It comes back when somebody writes in it.");
+                  await onLeft("Closed. It’ll come back when someone writes in it.");
                 })
               }
             >

@@ -419,7 +419,7 @@ public sealed class MailBridgeTests : IAsyncDisposable
         var refused = await Assert.ThrowsAsync<LibraryException>(() =>
             connector.ConnectAsync(user.Id, new MailConnection(_bridge.Address, _bridge.Password, MailProviders.Proton), CancellationToken.None));
 
-        Assert.StartsWith($"Proton Mail Bridge isn't answering on port {port}.", refused.Message);
+        Assert.StartsWith($"Proton Mail Bridge isn't responding on port {port}.", refused.Message);
         Assert.Contains("Make sure Bridge is open", refused.Message);
     }
 

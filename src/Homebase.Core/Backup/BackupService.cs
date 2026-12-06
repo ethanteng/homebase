@@ -259,7 +259,7 @@ public sealed partial class BackupService
                 finished = previous with
                 {
                     LastStarted = started, LastOutcome = BackupOutcome.Failed,
-                    Message = "Uncloud was stopped during the backup. The next one carries on from where it got to."
+                    Message = "Uncloud was stopped during the backup. The next backup picks up where this one left off."
                 };
             }
             catch (System.ComponentModel.Win32Exception error)
@@ -402,7 +402,7 @@ public sealed partial class BackupService
         var prune = await restic.RunAsync(["prune"], _policy.PruneLimit, cancellationToken);
         return prune.Succeeded
             ? status with { LastPruned = now }
-            : status with { Message = Join(status.Message, $"The space older backups took wasn't given back: {Explain(prune, "give back space", _policy.PruneLimit)}") };
+            : status with { Message = Join(status.Message, $"Space from older backups wasn't freed up: {Explain(prune, "free up space", _policy.PruneLimit)}") };
     }
 
     /// <summary>
@@ -551,7 +551,7 @@ public sealed partial class BackupService
 
     private static string Explain(ResticResult result, string doing, TimeSpan limit) =>
         result.TimedOut
-            ? $"Trying to {doing} took longer than {Describe(limit)}, so it was stopped. The backup storage may not be answering."
+            ? $"Trying to {doing} took longer than {Describe(limit)}, so it was stopped. The backup storage may not be responding."
             : result.Refused
                 ? $"The backup storage refused to let Uncloud {doing}. It may be full, or this Uncloud's key may no longer work."
                 : $"Uncloud couldn't {doing}: {result.Said()}";

@@ -143,7 +143,7 @@ struct ClientTests {
 
     @Test func aRefusalWithNoWordsStillSaysSomething() async {
         let host = StubHost { _ in StubHost.Reply(status: 500) }
-        await #expect(throws: UncloudError.refused(status: 500, message: "Uncloud couldn’t complete this request (500).")) {
+        await #expect(throws: UncloudError.refused(status: 500, message: "Something went wrong (error 500). Try again.")) {
             try await host.client(token: "t").listing(of: "")
         }
     }

@@ -167,8 +167,8 @@ public sealed class MailBridge(ControlDatabase database)
             catch (Exception error) when (!cancellationToken.IsCancellationRequested)
             {
                 problem = error is OperationCanceledException or TimeoutException
-                    ? $"Something on port {port} didn't answer as a mail server in time."
-                    : $"Something on port {port} didn't answer as a mail server with TLS.";
+                    ? $"Something is on port {port}, but it didn't respond like a mail server in time."
+                    : $"Something is on port {port}, but it didn't respond like a mail server using TLS.";
             }
         }
         return new MailBridgeFound(port, null, null, problem);

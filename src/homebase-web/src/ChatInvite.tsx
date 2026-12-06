@@ -96,7 +96,7 @@ export default function InviteGuests({ channel, onSignedOut }: { channel: { id: 
     );
 
   if (!state.on)
-    return <StatusLine tone="info">Guests are turned off on this Uncloud. An administrator can turn them on in Settings.</StatusLine>;
+    return <StatusLine tone="info">Guests are turned off on this Uncloud. An admin can turn them on in Settings.</StatusLine>;
 
   const row = (invitation: ChatInvitation) => (
     <li key={invitation.id} className="chat-invitation">
@@ -131,8 +131,8 @@ export default function InviteGuests({ channel, onSignedOut }: { channel: { id: 
   return (
     <div className="chat-invite">
       <p className="muted">
-        Anybody you send a link to can join #{channel.title} as a guest, with a name of their own and no account. They see
-        this channel and the people in it, and nothing else here.
+        Anyone you send a link to can join #{channel.title} as a guest, with any name they like and no account. They
+        only see this channel and the people in it.
       </p>
       {!state.reachable && (
         <StatusLine tone="warn">
@@ -153,7 +153,7 @@ export default function InviteGuests({ channel, onSignedOut }: { channel: { id: 
         }}
       >
         <label>
-          <span className="rename-label">Works for</span>
+          <span className="rename-label">Lasts</span>
           <select className="path-input" value={lasts} onChange={(event) => setLasts(event.target.value)}>
             <option value="day">A day</option>
             <option value="week">A week</option>
@@ -162,9 +162,9 @@ export default function InviteGuests({ channel, onSignedOut }: { channel: { id: 
           </select>
         </label>
         <label>
-          <span className="rename-label">For</span>
+          <span className="rename-label">Can be used by</span>
           <select className="path-input" value={limit} onChange={(event) => setLimit(event.target.value)}>
-            <option value="">Anybody it’s sent to</option>
+            <option value="">Anyone it’s sent to</option>
             <option value="1">1 person</option>
             <option value="2">2 people</option>
             <option value="5">5 people</option>

@@ -81,7 +81,7 @@ public sealed class BackupServiceClient(HttpClient http, Uri service)
     {
         using var response = await SendAsync("api/host/recovery/confirm", credential, new { }, cancellationToken);
         if (response.StatusCode == HttpStatusCode.OK) return;
-        var failure = await RefusalAsync(response, "take the lost Uncloud’s place", cancellationToken);
+        var failure = await RefusalAsync(response, "replace the lost Uncloud", cancellationToken);
         // A repeat, after the first answer was lost: this host is already the household's host.
         if (failure.Code == "not_recovering") return;
         throw failure;
@@ -95,7 +95,7 @@ public sealed class BackupServiceClient(HttpClient http, Uri service)
     {
         using var response = await SendAsync("api/host/recovery/abandon", credential, new { }, cancellationToken);
         if (response.StatusCode != HttpStatusCode.OK)
-            throw await RefusalAsync(response, "withdraw from the household", cancellationToken);
+            throw await RefusalAsync(response, "cancel the recovery", cancellationToken);
     }
 
     /// <summary>
@@ -140,7 +140,7 @@ public sealed class BackupServiceClient(HttpClient http, Uri service)
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new LibraryException("Uncloud Backup didn’t answer in time. Try again in a minute.", "unavailable");
+            throw new LibraryException("Uncloud Backup isn’t responding. Try again in a minute.", "unavailable");
         }
     }
 
@@ -161,14 +161,14 @@ public sealed class BackupServiceClient(HttpClient http, Uri service)
         }
         return code switch
         {
-            "invite_invalid" => new LibraryException(message ?? "Uncloud Backup didn’t take that invite code.", "invalid_invite"),
-            "recovery_invalid" => new LibraryException(message ?? "Uncloud Backup didn’t take that recovery token.", "invalid_recovery"),
+            "invite_invalid" => new LibraryException(message ?? "Uncloud Backup didn’t accept that invite code.", "invalid_invite"),
+            "recovery_invalid" => new LibraryException(message ?? "Uncloud Backup didn’t accept that recovery token.", "invalid_recovery"),
             "not_a_host" => new LibraryException(
-                "Uncloud Backup no longer knows this Uncloud. Ask for a new invite to join again.", "conflict"),
+                "Uncloud Backup no longer recognizes this Uncloud. Ask for a new invite to join again.", "conflict"),
             "not_recovering" => new LibraryException(
-                message ?? "This Uncloud isn’t taking another’s place.", "not_recovering"),
+                message ?? "This Uncloud isn’t replacing another one.", "not_recovering"),
             _ => new LibraryException(
-                $"Uncloud couldn’t {doing}: {message ?? $"Uncloud Backup answered {(int)response.StatusCode}."}", "unavailable")
+                $"Uncloud couldn’t {doing}: {message ?? $"Uncloud Backup returned error {(int)response.StatusCode}."}", "unavailable")
         };
     }
 }
@@ -321,7 +321,7 @@ public sealed class BackupAccount(
         var password = Open(saved.Password, PasswordContext);
         if (credential is null || password is null)
             throw new LibraryException(
-                "Uncloud’s host key doesn’t open what it kept for Uncloud Backup. Restore host.key, or ask for a new invite.", "host_key");
+                "Uncloud’s host key can’t unlock what it saved for Uncloud Backup. Restore host.key, or ask for a new invite.", "host_key");
         var (recovery, madeAt) = await service.IssueRecoveryAsync(credential, cancellationToken);
         Save(saved with { RecoveryMadeAt = madeAt });
         return new BackupKit(password, recovery, saved.Household, madeAt);
@@ -367,8 +367,8 @@ public sealed class BackupAccount(
                 await RefreshStorageHeldAsync(cancellationToken);
                 if (Target is null)
                     throw new LibraryException(
-                        "Uncloud Backup couldn’t hand this Uncloud the household’s storage just now, so the kit couldn’t be "
-                        + "checked. Try again in a minute: the kit still works.", "unavailable");
+                        "Uncloud Backup couldn’t connect this Uncloud to the household’s storage, so the kit couldn’t be "
+                        + "checked. Try again in a minute. The kit still works.", "unavailable");
                 if (await opens(cancellationToken) == false)
                     throw new LibraryException(
                         "That password doesn’t open this household’s backup. Check it against the recovery kit, then try again.", "invalid_recovery");
@@ -494,7 +494,7 @@ public sealed class BackupAccount(
     {
         var saved = Load() ?? throw new LibraryException("This Uncloud hasn’t joined Uncloud Backup.", "not_configured");
         var credential = Open(saved.Credential, CredentialContext) ?? throw new LibraryException(
-            "Uncloud’s host key doesn’t open what it kept for Uncloud Backup. Restore host.key, or ask for a new invite.", "host_key");
+            "Uncloud’s host key can’t unlock what it saved for Uncloud Backup. Restore host.key, or ask for a new invite.", "host_key");
         var answer = await service.StorageAsync(credential, cancellationToken);
         Save(answer.Storage is { } storage
             ? saved with

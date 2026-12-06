@@ -93,7 +93,7 @@ export default function MailTools({
         </button>
       </div>
     ) : (
-      <p className="mail-tools-note muted">This account is disconnected. Its copy can be read here, but not changed.</p>
+      <p className="mail-tools-note muted">This account is disconnected. You can still read its mail here, but not change it.</p>
     );
 
   if (inTrash)
@@ -269,8 +269,8 @@ export function MailManyTools({
   if (kept)
     return (
       <p className="mail-tools-note muted">
-        Some of these are from an account that’s disconnected. Its copy can be read here, but not changed, so
-        choose only conversations from connected accounts to change them together.
+        Some of these are from a disconnected account, which can’t be changed. Select only conversations from
+        connected accounts to change them together.
       </p>
     );
 
@@ -290,8 +290,8 @@ export function MailManyTools({
     <>
       {messages > MOST_ACTED_ON && (
         <p className="mail-tools-note muted">
-          These hold {messages.toLocaleString()} messages, more than the {MOST_ACTED_ON.toLocaleString()} that can be
-          changed at once. Choose fewer to change them together.
+          These have {messages.toLocaleString()} messages, more than the {MOST_ACTED_ON.toLocaleString()} that can be
+          changed at once. Select fewer to change them together.
         </p>
       )}
       <div className="mail-tools" role="toolbar" aria-label="Selected conversations">

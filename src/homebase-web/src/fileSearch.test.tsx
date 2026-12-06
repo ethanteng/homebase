@@ -128,7 +128,7 @@ describe("searching My files", () => {
     await type("zebra");
     await pause();
     expect(screen.getByRole("heading", { name: "Nothing found" })).toBeInTheDocument();
-    expect(screen.getByText(/Nothing in Work, or in the folders in it, is called that/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing in Work or its subfolders matches that/)).toBeInTheDocument();
 
     found = { entries: FOUND, complete: false };
     await type("ta");

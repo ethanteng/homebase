@@ -115,7 +115,7 @@ public sealed class VaultPeopleTests : IDisposable
 
         var taken = await admin.PutAsJsonAsync($"/api/users/{await IdOf(admin, "cy")}/vault", new { on = true, email = "BO@example.com" });
         Assert.Equal(HttpStatusCode.BadRequest, taken.StatusCode);
-        Assert.Contains("bo’s", await taken.Content.ReadAsStringAsync());
+        Assert.Contains("already belongs to bo", await taken.Content.ReadAsStringAsync());
         Assert.Equal(before.Id, Assert.Single(_fake.Users).Id);
     }
 

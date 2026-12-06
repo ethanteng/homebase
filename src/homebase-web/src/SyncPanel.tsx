@@ -240,7 +240,7 @@ export default function SyncPanel({
         body: JSON.stringify({ path: folderPath, deviceIds: null }),
       });
       setNotice(
-        `Syncing ${folderPath || "all of your files"} with your computers. Macs with the Uncloud app pick it up by themselves; in Syncthing, accept it there.`,
+        `Syncing ${folderPath || "all of your files"} with your computers. Macs with the Uncloud app pick it up automatically. In Syncthing, accept it on that computer.`,
       );
       setFolderPath("");
       setChoosing(false);

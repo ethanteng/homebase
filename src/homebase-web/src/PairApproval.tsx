@@ -172,7 +172,7 @@ export default function PairApproval({
             </span>
             <div className="wizard-title">
               <h1>{name} wasn’t added</h1>
-              <p>It’s been told, and nothing changed. You can close this tab.</p>
+              <p>The computer was told, and nothing changed. You can close this tab.</p>
             </div>
             <div className="pair-actions">
               <button className="button" onClick={onDone}>

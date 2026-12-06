@@ -123,7 +123,7 @@ export default function HostStorage({ onSaved }: Props) {
           ? "Saved. No limit."
           : result.capped && result.totalBytes != null
             ? `Saved. The limit is ${formatSize(result.totalBytes)}.`
-            : "Saved. The drive has less free than that, so the drive is the limit.",
+            : "Saved. The drive has less free space than that, so the drive is the limit.",
       );
       setEditing(false);
       onSaved();
@@ -249,7 +249,7 @@ export default function HostStorage({ onSaved }: Props) {
                 : limit == null || possible == null
                   ? null
                   : limit >= possible
-                    ? "That’s more than the drive can give, so there’s no real limit."
+                    ? "That’s more than the drive has free, so the drive is the limit."
                     : limit <= held
                       ? `That’s less than the ${formatSize(held)} already stored. Nothing is deleted, but nobody can add more.`
                       : `Room for ${formatSize(limit - held)} more, ${formatSize(limit)} in all.`}

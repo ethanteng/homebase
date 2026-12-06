@@ -37,7 +37,7 @@ public sealed class SyncthingHost(
     {
         if (configuration.GetValue("Homebase:Syncthing:Enabled", true))
             return _syncthing.StartAsync(cancellationToken);
-        _syncthing.Unavailable = "Syncing with other computers is switched off.";
+        _syncthing.Unavailable = "Syncing with other computers is turned off.";
         return Task.CompletedTask;
     }
 

@@ -257,7 +257,7 @@ export default function ShareDialog({ entries, isAdmin, onClose, onChanged, onSh
                 />
                 {!link.canDownload && (
                   <p className="field-help">
-                    Anything people can see, they can still keep a copy of, with a screenshot say.
+                    Anyone who can see something can still copy it, with a screenshot for example.
                   </p>
                 )}
                 <div>

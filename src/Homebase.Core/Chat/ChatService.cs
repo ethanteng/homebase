@@ -243,14 +243,14 @@ public sealed partial class ChatService(
             if (standing != Standing.Member) throw new LibraryException("Join the channel to change it.", "forbidden");
             if (row.Kind != Channel)
                 throw new LibraryException(archived is not null
-                    ? "A direct message can’t be archived. Close it to take it out of your list."
+                    ? "A direct message can’t be archived. Close it to remove it from your list."
                     : "Direct messages don’t have a name or a topic.", "invalid");
             if (archived is { } archive && archive != row.Archived)
             {
                 if (!CanArchive(caller, row))
                     throw new LibraryException(row.Everyone
-                        ? "This channel is everybody’s, so it can’t be archived."
-                        : "Only whoever made this channel, or an administrator, can archive it or bring it back.", "forbidden");
+                        ? "This channel is for everybody, so it can’t be archived."
+                        : "Only the person who made this channel, or an admin, can archive it or bring it back.", "forbidden");
                 Sql.Run(connection, transaction, "UPDATE conversations SET archived_at = $at WHERE id = $id",
                     ("$id", row.Id), ("$at", archive ? Sql.Time(options.Clock.GetUtcNow()) : null));
                 if (archive) turnInvitationsOff = true;
@@ -310,7 +310,7 @@ public sealed partial class ChatService(
         {
             var (row, standing) = Reach(connection, transaction, caller, id);
             if (standing != Standing.Member) throw new LibraryException("You aren’t in this channel.", "invalid");
-            if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel, so it can’t be left.", "invalid");
+            if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel, so you can’t leave it.", "invalid");
             if (row.Kind == Direct) throw new LibraryException("Direct messages can’t be left. Close them instead.", "invalid");
             RemovePerson(connection, transaction, row.Id, caller.Id);
             transaction.Commit();
@@ -349,7 +349,7 @@ public sealed partial class ChatService(
             var (row, standing) = Reach(connection, transaction, caller, id);
             if (standing != Standing.Member) throw new LibraryException("Join the channel to add people to it.", "forbidden");
             if (row.Kind == Direct)
-                throw new LibraryException("People can’t be added to direct messages. Start new ones with everybody instead.", "invalid");
+                throw new LibraryException("You can’t add people to a direct message. Start a new one with everybody you want in it.", "invalid");
             if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel already.", "invalid");
             if (row.Archived) throw Archived();
             foreach (var person in others) AddPerson(connection, transaction, row.Id, person, guest: false, row.LastMessage, directory);
@@ -371,14 +371,14 @@ public sealed partial class ChatService(
         {
             var (row, standing) = Reach(connection, transaction, caller, id);
             if (standing != Standing.Member || caller.Guest)
-                throw new LibraryException("Only somebody in this channel can take people out of it.", "forbidden");
-            if (row.Kind == Direct) throw new LibraryException("Nobody can be taken out of direct messages.", "invalid");
-            if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel, so nobody can be taken out.", "invalid");
+                throw new LibraryException("Only people in this channel can remove others from it.", "forbidden");
+            if (row.Kind == Direct) throw new LibraryException("You can’t remove people from a direct message.", "invalid");
+            if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel, so nobody can be removed.", "invalid");
             guest = Sql.Rows(connection, transaction, "SELECT guest FROM people WHERE conversation = $id AND person = $person",
                 reader => reader.GetInt64(0) != 0, ("$id", row.Id), ("$person", person)).Cast<bool?>().FirstOrDefault()
                 ?? throw new LibraryException("They aren’t in this channel.", "not_found");
             if (!guest && person != caller.Id && !caller.IsAdmin)
-                throw new LibraryException("Only an administrator can take somebody else with an account out of a channel.", "forbidden");
+                throw new LibraryException("Only an admin can remove somebody else with an account from a channel.", "forbidden");
             RemovePerson(connection, transaction, row.Id, person);
             transaction.Commit();
         }
@@ -449,7 +449,7 @@ public sealed partial class ChatService(
         var text = Body(body);
         var files = (attachments ?? []).Distinct(StringComparer.Ordinal).ToList();
         if (files.Count > MostAttachments)
-            throw new LibraryException($"A message can carry up to {MostAttachments} files. Send the rest in another.", "invalid");
+            throw new LibraryException($"A message can have up to {MostAttachments} files. Send the rest in another message.", "invalid");
         if (text.Length == 0 && files.Count == 0) throw new LibraryException("Write something to send.", "invalid");
         var directory = Everybody();
         var store = Store();
@@ -471,7 +471,7 @@ public sealed partial class ChatService(
                     "SELECT name, size FROM uploads WHERE id = $id AND person = $me",
                     reader => (Id: file, Name: reader.GetString(0), Size: reader.GetInt64(1)), ("$id", file), ("$me", caller.Id))
                 .Cast<(string Id, string Name, long Size)?>().FirstOrDefault()
-                ?? throw new LibraryException("A file to attach isn’t waiting to be sent any more. Attach it again.", "not_found")).ToList();
+                ?? throw new LibraryException("One of the attachments is no longer available. Attach it again.", "not_found")).ToList();
 
             Sql.Run(connection, transaction, "INSERT INTO messages(conversation, author, body, created_at) VALUES ($id, $me, $body, $at)",
                 ("$id", row.Id), ("$me", caller.Id), ("$body", text), ("$at", Sql.Time(now)));
@@ -526,7 +526,7 @@ public sealed partial class ChatService(
             var row = Own(connection, transaction, caller, messageId);
             if (text.Length == 0
                 && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM attachments WHERE message = $message", ("$message", messageId)) == 0)
-                throw new LibraryException("A message needs something in it. Delete it instead.", "invalid");
+                throw new LibraryException("A message can’t be empty. Delete it instead.", "invalid");
             Sql.Run(connection, transaction, "UPDATE messages SET body = $body, edited_at = $at WHERE id = $message",
                 ("$message", messageId), ("$body", text), ("$at", Sql.Time(options.Clock.GetUtcNow())));
             var before = Mentioned(connection, transaction, messageId);
@@ -623,7 +623,7 @@ public sealed partial class ChatService(
                     sinceAsked += read;
                     if (size > options.LargestAttachment)
                         throw new LibraryException(
-                            $"That file is bigger than {Storage.Describe(options.LargestAttachment)}, the most one attachment can be.", "too_large");
+                            $"That file is bigger than {Storage.Describe(options.LargestAttachment)}, the largest attachment allowed.", "too_large");
                     if (caller.Guest && size > taken)
                     {
                         var more = HoldGuestBytes(store, caller.Id, size - taken);
@@ -779,7 +779,7 @@ public sealed partial class ChatService(
         {
             var row = Find(connection, transaction, id) ?? throw Missing();
             if (row.Kind != Channel) throw Missing();
-            if (row.Everyone) throw new LibraryException("This channel is everybody’s, so it can’t be deleted. Rename it instead.", "invalid");
+            if (row.Everyone) throw new LibraryException("This channel is for everybody, so it can’t be deleted. Rename it instead.", "invalid");
             files = Sql.Rows(connection, transaction,
                 "SELECT a.id FROM attachments a JOIN messages m ON m.id = a.message WHERE m.conversation = $id",
                 reader => reader.GetString(0), ("$id", id));
@@ -972,8 +972,8 @@ public sealed partial class ChatService(
             .Cast<(string Conversation, string Author, bool Deleted)?>().FirstOrDefault();
         if (message is not { } found || found.Deleted) throw new LibraryException("That message isn’t here any more.", "not_found");
         var (row, standing) = Reach(connection, transaction, caller, found.Conversation);
-        if (found.Author != caller.Id) throw new LibraryException("Only whoever wrote a message can change it.", "forbidden");
-        if (standing != Standing.Member) throw new LibraryException("Join the channel to change what you wrote in it.", "forbidden");
+        if (found.Author != caller.Id) throw new LibraryException("You can only change your own messages.", "forbidden");
+        if (standing != Standing.Member) throw new LibraryException("Join the channel to change your messages in it.", "forbidden");
         if (row.Archived) throw Archived();
         return row;
     }
@@ -1008,7 +1008,7 @@ public sealed partial class ChatService(
         {
             if (id == caller.Id) continue;
             if (!directory.TryGetValue(id, out var person) || !person.Active)
-                throw new LibraryException("Somebody chosen doesn’t have Chat here.", "not_found");
+                throw new LibraryException("Somebody you chose doesn’t have Chat.", "not_found");
             others.Add(id);
         }
         return others;

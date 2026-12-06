@@ -213,7 +213,7 @@ public static partial class PageMarkup
         text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
 
     private static LibraryException Refused() =>
-        new("This page couldn’t be saved, because it holds something Uncloud’s pages can’t. Copy what you changed, then reload the page.");
+        new("This page couldn’t be saved because it contains something Uncloud pages don’t support. Copy what you changed, then reload the page.");
 
     [GeneratedRegex("^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$", RegexOptions.IgnoreCase)]
     private static partial Regex EmbeddedPicture();

@@ -539,14 +539,14 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
         if (stored is null) throw new LibraryException("That message isn’t here any more.", "not_found");
         var path = store.FileOf(stored.Account, stored.File);
         if (!stored.Downloaded || !File.Exists(path))
-            throw new LibraryException("That message hasn’t been copied yet. It will be soon.", "unavailable");
+            throw new LibraryException("That message hasn’t been downloaded yet. It will be soon.", "unavailable");
         try
         {
             return await MimeKit.MimeMessage.LoadAsync(path, cancellationToken);
         }
         catch (FormatException)
         {
-            throw new LibraryException("That message can’t be read. It’s kept as it came all the same.", "unreadable");
+            throw new LibraryException("That message can’t be read, but it’s still saved as it arrived.", "unreadable");
         }
     }
 

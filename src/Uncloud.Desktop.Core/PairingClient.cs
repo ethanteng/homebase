@@ -49,9 +49,9 @@ public sealed class PairingClient(HttpClient client)
         var answer = await SendAsync<PairingAnswer>(request.Address,
             $"/api/sync/pair/requests/{Uri.EscapeDataString(request.Id)}/answer", new { secret = request.Secret }, cancellationToken);
         if (answer.Declined)
-            throw new PairingDeclinedException("This Mac wasn’t added. Whoever was asked chose not to add it.");
+            throw new PairingDeclinedException("This Mac wasn’t added. The request was declined.");
         return answer.Approved
-            ? answer.Result ?? throw new PairingException("Uncloud answered, but not with anything this app understands.")
+            ? answer.Result ?? throw new PairingException("Uncloud sent something this app doesn’t understand. Check for an update.")
             : null;
     }
 
@@ -103,7 +103,7 @@ public sealed class PairingClient(HttpClient client)
         string hostDeviceId, string certificatePem, string keyPem, CancellationToken cancellationToken)
     {
         var deviceId = ComputerReleases.DeviceIdOf(certificatePem)
-            ?? throw new System.Security.Cryptography.CryptographicException("Syncthing’s certificate can’t be read.");
+            ?? throw new System.Security.Cryptography.CryptographicException("This computer’s sync key can’t be read.");
         var challenge = await SendAsync<ReleaseChallenge>(address, "/api/sync/computers/release-challenge",
             new { deviceId }, cancellationToken);
         var signature = ComputerReleases.Sign(keyPem, message(hostDeviceId, deviceId, challenge.Nonce));
@@ -140,7 +140,7 @@ public sealed class PairingClient(HttpClient client)
                 || (error is TaskCanceledException && !cancellationToken.IsCancellationRequested))
             {
                 throw new PairingException(
-                    $"Couldn’t reach Uncloud at {address.Host}. Check the address, and that this computer can open it in a browser. ({Reason(error)})");
+                    $"Couldn’t reach Uncloud at {address.Host}. Check the address, and that it opens in a browser on this computer. ({Reason(error)})");
             }
             await Task.Delay(Pause * attempt, cancellationToken);
         }
@@ -148,7 +148,7 @@ public sealed class PairingClient(HttpClient client)
         {
             if (response.IsSuccessStatusCode)
                 return await response.Content.ReadFromJsonAsync<T>(cancellationToken)
-                    ?? throw new PairingException("Uncloud answered, but not with anything this app understands.");
+                    ?? throw new PairingException("Uncloud sent something this app doesn’t understand. Check for an update.");
             var detail = await DetailAsync(response, cancellationToken);
             throw response.StatusCode is HttpStatusCode.NotFound
                 ? new PairingExpiredException(detail)
@@ -182,7 +182,7 @@ public sealed class PairingClient(HttpClient client)
                 return text;
         }
         catch (JsonException) { }
-        return $"Uncloud refused to pair this computer ({(int)response.StatusCode}).";
+        return $"Uncloud couldn’t connect this computer (error {(int)response.StatusCode}).";
     }
 }
 

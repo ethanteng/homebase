@@ -360,7 +360,7 @@ public sealed partial class LibraryService
             if (holder.IsCancellationRequested)
             {
                 if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(cancellationToken);
-                throw new LibraryException($"A newer try at “{name}” is sending it, so this one stopped.", "timeout");
+                throw new LibraryException($"“{name}” is being sent again, so this attempt stopped.", "timeout");
             }
             // The last piece arrived before and only the answer was lost: the file is whole already.
             if (offset > 0 && !File.Exists(piece) && Whole(target, size, modified)) return 0;
@@ -387,7 +387,7 @@ public sealed partial class LibraryService
             {
                 File.Delete(piece);
                 File.Delete(Named(piece));
-                throw new LibraryException($"More of “{name}” arrived than it holds. Add it again.");
+                throw new LibraryException($"More of “{name}” arrived than expected. Add it again.");
             }
             if (offset + written == size)
             {
@@ -814,7 +814,7 @@ public sealed partial class LibraryService
     /// </summary>
     public async Task CancelUploadAsync(string? id, CancellationToken cancellationToken)
     {
-        if (id is null || !UploadId().IsMatch(id)) throw new LibraryException("That upload isn’t one Uncloud knows.", "not_found");
+        if (id is null || !UploadId().IsMatch(id)) throw new LibraryException("Uncloud doesn’t recognize that upload.", "not_found");
         await _edits.WaitAsync(cancellationToken);
         try
         {
@@ -840,8 +840,8 @@ public sealed partial class LibraryService
     }
 
     private static LibraryException Indistinct(string target) => new(
-        $"Another file here is called “{Path.GetFileName(target)}” apart from capitals, and this Uncloud’s drive "
-        + "can’t keep both in one folder. Rename one of them and add it again.");
+        $"Another file here has the same name as “{Path.GetFileName(target)}” apart from capital letters, and this "
+        + "Uncloud’s drive can’t keep both in one folder. Rename one of them and add it again.");
 
     /// <summary>Refuses something the drive has no room for, worded as what to do about it.</summary>
     private void NeedRoomFor(long bytes, string instead)
@@ -860,7 +860,7 @@ public sealed partial class LibraryService
     private string Upload(string? id)
     {
         if (id is null || !UploadId().IsMatch(id))
-            throw new LibraryException("That upload isn’t one Uncloud knows.", "not_found");
+            throw new LibraryException("Uncloud doesn’t recognize that upload.", "not_found");
         var upload = Path.Combine(UploadsFolder(), id);
         PathPolicy.RejectLink(upload);
         return Directory.Exists(upload)

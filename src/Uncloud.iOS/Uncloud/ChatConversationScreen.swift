@@ -56,7 +56,7 @@ struct ChatConversationScreen: View {
         .safeAreaInset(edge: .bottom) {
             if let conversation {
                 if conversation.archived {
-                    Text("This channel is archived, so nothing in it can change.")
+                    Text("This channel is archived, so it’s read-only.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
@@ -252,7 +252,7 @@ struct ChatMessageRow: View {
         .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await chat.delete(message) } }
         } message: {
-            Text("Everybody in the conversation sees that it was deleted.")
+            Text("Everyone in the conversation will see that it was deleted.")
         }
     }
 }
@@ -464,7 +464,7 @@ struct ChatComposer: View {
                                     Image(systemName: "doc").foregroundStyle(.secondary)
                                 }
                                 Text(item.problem ?? item.name).font(.caption).lineLimit(1).frame(maxWidth: 160)
-                                Button("Take \(item.name) off", systemImage: "xmark.circle.fill") {
+                                Button("Remove \(item.name)", systemImage: "xmark.circle.fill") {
                                     waiting.removeAll { $0.id == item.id }
                                 }
                                 .labelStyle(.iconOnly)
@@ -752,7 +752,7 @@ struct ChatDetailsSheet: View {
                             Text("Nothing").tag(ChatNotify.none)
                         }
                     } footer: {
-                        Text("What your phones are told of here, when notifications are on under Account. They only ever say “New message”.")
+                        Text("What you’re notified about here, if notifications are on under Account. They only ever say “New message”.")
                     }
                 }
                 Section {
@@ -772,14 +772,14 @@ struct ChatDetailsSheet: View {
                     if !current.isChannel {
                         Button("Close", systemImage: "xmark") {
                             Task {
-                                if await chat.act("Closed. It comes back when somebody writes in it.", { try await $0.closeDirect(current.id) }) != nil {
+                                if await chat.act("Closed. It’ll come back when someone writes in it.", { try await $0.closeDirect(current.id) }) != nil {
                                     dismiss()
                                 }
                             }
                         }
                     }
                 } footer: {
-                    if !current.isChannel { Text("Closing takes it out of your list until somebody writes in it again.") }
+                    if !current.isChannel { Text("Closing hides it from your list until someone writes in it again.") }
                 }
             }
             .navigationTitle(current.isChannel ? "#\(current.title(me: me, people: people))" : current.title(me: me, people: people))
@@ -796,7 +796,7 @@ struct ChatDetailsSheet: View {
                     }
                 }
             } message: {
-                Text(current.isPrivate ? "It’s private, so somebody in it would have to add you again." : "You can join it again from Find Channels.")
+                Text(current.isPrivate ? "It’s private, so someone in it would have to add you back." : "You can join it again from Find Channels.")
             }
             .sheet(isPresented: $choosing) {
                 NavigationStack {

@@ -179,8 +179,8 @@ public sealed class SyncthingProcess(string home, string binary, int port, ILogg
         try { code = process.ExitCode; }
         catch (InvalidOperationException) { }
         Unavailable = failures == 1
-            ? "Syncthing stopped, and Uncloud is starting it again."
-            : "Syncthing keeps stopping. Uncloud keeps starting it again, and what it said is in Uncloud’s log.";
+            ? "Syncthing stopped. Uncloud is restarting it."
+            : "Syncthing keeps stopping. Uncloud keeps restarting it. Uncloud’s log has the details.";
         _ = Task.Run(async () =>
         {
             // Its last words, which say why, can arrive after it has gone. They are waited for a
@@ -209,7 +209,7 @@ public sealed class SyncthingProcess(string home, string binary, int port, ILogg
                 catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException
                     or UnauthorizedAccessException or InvalidOperationException)
                 {
-                    Unavailable = $"Uncloud couldn’t start Syncthing again ({_binary}), and keeps trying.";
+                    Unavailable = $"Uncloud couldn’t restart Syncthing ({_binary}). It will keep trying.";
                     logger.LogWarning(error, "Syncthing didn’t start again. Trying again in {Wait}", RestartWait(attempt + 1));
                 }
             }
@@ -410,7 +410,7 @@ public sealed class SyncthingProcess(string home, string binary, int port, ILogg
             catch (HttpRequestException) { }
             await Task.Delay(TimeSpan.FromSeconds(1));
         }
-        Unavailable = "Syncthing didn’t come up. Check that it is installed and can run.";
+        Unavailable = "Syncthing didn’t start. Check that it’s installed and can run.";
     }
 
     /// <summary>When the Syncthing that answered started, if it said.</summary>

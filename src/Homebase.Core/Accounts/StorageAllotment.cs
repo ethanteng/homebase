@@ -24,7 +24,7 @@ public sealed record Allotment(AllotmentUnit Unit, long Amount)
         ({ }, { }) => throw new LibraryException("Choose a set amount or a share of the drive, not both.", "invalid"),
         (_, < 1 or > 100) => throw new LibraryException("A share of the drive has to be between 1% and 100%.", "invalid"),
         (_, { } share) => new Allotment(AllotmentUnit.Percent, share),
-        (<= 0, _) => throw new LibraryException("Give Uncloud more than nothing.", "invalid"),
+        (<= 0, _) => throw new LibraryException("Choose an amount larger than zero.", "invalid"),
         ({ } amount, _) => new Allotment(AllotmentUnit.Bytes, amount)
     };
 

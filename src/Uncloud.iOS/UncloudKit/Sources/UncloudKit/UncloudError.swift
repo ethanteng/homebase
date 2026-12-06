@@ -31,9 +31,9 @@ extension UncloudError: LocalizedError {
         case .unreachable(_, .offline):
             "This device isn’t online. Connect to Wi-Fi or mobile data and try again."
         case .unreachable(let host, .timedOut):
-            "\(host) took too long to answer. Check that the computer Uncloud runs on is on and awake."
+            "\(host) took too long to respond. Check that the computer Uncloud runs on is on and awake."
         case .unreachable(let host, .untrusted):
-            "This device doesn’t trust the certificate at \(host), so it won’t send anything there. "
+            "This device doesn’t trust \(host)’s security certificate, so nothing was sent. "
                 + "Check the address."
         case .unreachable(let host, .other):
             "Uncloud can’t be reached at \(host). Check that the computer it runs on is on and awake, "
@@ -59,7 +59,7 @@ extension UncloudError {
             return .refused(status: 404, message:
                 "This Uncloud needs updating to do that. Ask whoever looks after it to update the Uncloud app on it.")
         default:
-            return .refused(status: status, message: detail ?? "Uncloud couldn’t complete this request (\(status)).")
+            return .refused(status: status, message: detail ?? "Something went wrong (error \(status)). Try again.")
         }
     }
 

@@ -150,7 +150,7 @@ struct FolderView: View {
         } else if shown.isEmpty {
             if term.isEmpty {
                 ContentUnavailableView("Nothing Here Yet", systemImage: "folder",
-                                       description: Text("Files added to this folder in Uncloud show up here."))
+                                       description: Text("Files you add to this folder in Uncloud will show up here."))
             } else if searching {
                 ProgressView("Searching \(folder.name)…")
             } else if let searchFailure {

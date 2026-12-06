@@ -58,10 +58,10 @@ public sealed partial class ChatService
         RequireAccount(caller);
         using var connection = Store().Open();
         var (row, standing) = Reach(connection, null, caller, conversation);
-        if (standing != Standing.Member) throw new LibraryException("Join the channel to ask anybody into it.", "forbidden");
-        if (row.Kind != Channel) throw new LibraryException("Guests can only be asked into channels, not direct messages.", "invalid");
+        if (standing != Standing.Member) throw new LibraryException("Join the channel to invite people to it.", "forbidden");
+        if (row.Kind != Channel) throw new LibraryException("Guests can only be invited to channels, not direct messages.", "invalid");
         if (row.Everyone)
-            throw new LibraryException("This channel is everybody’s with an account, so guests can’t be asked into it. Make a channel for them.", "invalid");
+            throw new LibraryException("Everybody with an account is in this channel, so guests can’t be invited to it. Make a new channel for them.", "invalid");
         if (row.Archived) throw Archived();
     }
 
@@ -126,7 +126,7 @@ public sealed partial class ChatService
     /// </summary>
     public void RemoveGuest(string guestId)
     {
-        if (guests.Find(guestId) is null) throw new LibraryException("There’s no such guest. They may have gone already.", "not_found");
+        if (guests.Find(guestId) is null) throw new LibraryException("There’s no such guest. They may have been removed already.", "not_found");
         if (host.RootPath is { } root && File.Exists(Path.Combine(root, ChatStore.DirectoryName, ChatStore.DatabaseName)))
         {
             using var connection = new ChatStore(root).Open();

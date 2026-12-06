@@ -301,7 +301,7 @@ public sealed class HostInstall(string serverDirectory, ILogger? logger = null) 
         cat {{Quote(error)}} >&2
         finish "$code"
         echo
-        if [ "$code" -eq 0 ]; then echo "Done. You can close this window."; else echo "That didn’t finish, for the reason above. Nothing was left changed."; fi
+        if [ "$code" -eq 0 ]; then echo "Done. You can close this window."; else echo "That didn’t finish, for the reason above. Nothing was changed."; fi
         """;
 
     /// <summary>A command for /bin/sh, every value in single quotes, which leave everything alone but a quote.</summary>

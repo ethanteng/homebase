@@ -73,7 +73,7 @@ internal sealed class MailWatcher : IAsyncDisposable
                     }
                     catch (OperationCanceledException) when (!stop.IsCancellationRequested)
                     {
-                        throw new TimeoutException($"{_account.Imap.Host} didn't answer in time.");
+                        throw new TimeoutException($"{_account.Imap.Host} didn't respond in time.");
                     }
                 }
                 // Whatever arrived while this connection was being made is looked for at once, not after the next push.

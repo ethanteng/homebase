@@ -21,8 +21,8 @@ struct ConnectView: View {
                 } header: {
                     Text("Your Uncloud’s address")
                 } footer: {
-                    Text("Whoever looks after your Uncloud has it. It’s the address Access from anywhere shows, "
-                        + "such as https://uncloud.tail1234.ts.net.")
+                    Text("Ask whoever looks after your Uncloud. It’s shown under Access from anywhere, "
+                        + "and looks like https://uncloud.tail1234.ts.net.")
                 }
                 if let failure {
                     Section {

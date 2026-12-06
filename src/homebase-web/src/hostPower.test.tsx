@@ -61,7 +61,7 @@ describe("keeping this host on", () => {
     answer({ checked: true, findings: [] });
     await show();
 
-    expect(screen.getByText("Nothing should stop it staying on.")).toBeTruthy();
+    expect(screen.getByText("Nothing should stop it from staying on.")).toBeTruthy();
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
   });
 
