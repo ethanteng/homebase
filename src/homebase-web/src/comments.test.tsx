@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Commented } from "./CommentsPanel";
-import { sharedComments } from "./comments";
+import { commenterKey, sharedComments } from "./comments";
 import type { CommentHost, FileComment } from "./comments";
 import { findPassage, pageText, passageBetween } from "./pages/anchors";
 import { readPage } from "./pages/PageView";
@@ -173,6 +173,16 @@ describe("the comments beside a file", () => {
     expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
     // The same key every time, so the browser can delete what it wrote.
     expect(sent[1].headers["X-Uncloud-Commenter"]).toBe(key);
+  });
+
+  it("keeps one key for the page in a browser that refuses storage", async () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("Storage is turned off.", "SecurityError");
+    });
+    const first = commenterKey();
+    expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(commenterKey()).toBe(first);
+    vi.restoreAllMocks();
   });
 });
 

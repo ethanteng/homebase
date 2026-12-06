@@ -125,25 +125,34 @@ export function rememberName(name: string) {
   }
 }
 
-let fallbackKey: string | null = null;
+/** The key this page made, kept for as long as it's open whether or not the browser keeps it too. */
+let madeKey: string | null = null;
 
 /**
  * The key this browser's comments carry, which lets it delete them again and nothing else: 32
- * random bytes, made the first time it comments and kept. Somewhere that keeps nothing, it lasts as
- * long as the page.
+ * random bytes, made the first time it comments and kept. Somewhere that keeps nothing, such as a
+ * browser that refuses storage altogether, it lasts as long as the page, and is the same one every
+ * time meanwhile, so what was written can still be deleted.
  */
 export function commenterKey(): string {
-  const kept = store()?.getItem(KEY_KEY);
-  if (kept && /^[A-Za-z0-9_-]{43}$/.test(kept)) return kept;
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const storage = store();
+  let kept: string | null = null;
   try {
-    store()?.setItem(KEY_KEY, key);
-    return key;
+    kept = storage?.getItem(KEY_KEY) ?? null;
   } catch {
-    fallbackKey ??= key;
-    return fallbackKey;
+    kept = null;
   }
+  if (kept && /^[A-Za-z0-9_-]{43}$/.test(kept)) return kept;
+  if (!madeKey) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    madeKey = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  try {
+    storage?.setItem(KEY_KEY, madeKey);
+  } catch {
+    // Kept for this page only.
+  }
+  return madeKey;
 }
 
 /** Comments gathered into conversations: each that starts one, with its replies, in the order they came. */
