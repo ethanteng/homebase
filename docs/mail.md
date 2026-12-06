@@ -239,8 +239,10 @@ not one: the spike's one at a time was limited by waiting for each reply.
 **Within Gmail's allowance.** The engine counts what it downloads from each Gmail account and keeps
 to about 1.5 GB a day, so the person's phone and other mail apps, which share the same 2,500 MB, are
 never cut off. 256 MB of that is kept back for new mail: copying the past stops short of it, so a first
-copy can't spend the whole day and leave mail that arrives that evening waiting until the next. If Gmail
-says the allowance is used up anyway, the engine stops for that account until the next day and says so.
+copy can't spend the whole day and leave mail that arrives that evening waiting until the next. A message
+somebody opens before it's copied is downloaded then, ahead of everything else, and may go 256 MB past the
+1.5 GB, still well short of Gmail's limit. If Gmail says the allowance is used up anyway, the engine stops
+for that account until the next day and says so.
 A big mailbox can start from a Google Takeout download instead, matched to the copy by Message-ID, as a
 later choice.
 
@@ -255,7 +257,15 @@ A Gmail account counts what it downloads each day and stops at 1.5 GB until the 
 that arrived more than a day ago stops 256 MB short of that, which is kept for new mail, so while older
 mail waits for tomorrow, new mail is still downloaded as it comes. If Gmail answers that the allowance
 is used up, it stops for 24 hours. Either way, new mail's details are still read, and the account says
-why and until when. Copying also stops short of filling the drive,
+why and until when. Opening a conversation asks its account's copy for any of its messages not yet
+downloaded: they go before everything else, a batch at a time, the earliest opened first (within a
+batch, newest first, as the rest), and past the 1.5 GB by up to 256 MB more that day, but not once Gmail
+has refused, nor past the room on the drive. One that no longer fits on its own goes back with the rest,
+so it doesn't stand in front of mail that does, and whoever has it open is told why. Each message still
+to download says what's happening to it (`waiting`): on its way, or why not just now, so the person can
+read it at the provider meanwhile. When that changes without the message changing (Gmail refuses, one is
+too big for what's left or for the drive, the account can't be reached), its conversation is marked
+changed all the same, so an app showing it reads it again. Copying also stops short of filling the drive,
 at the room the host's allotment leaves, as uploads and imports do, and carries on by itself when
 there's room again. An account stopped for either reason is `paused`, not `current`. However a server stalls, a
 look through an account ends within 30 minutes and is tried again, and reaching a server, with its
@@ -746,7 +756,7 @@ a copy kept after its account was disconnected is read like any other.
 | `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Built. |
 | `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, Junk and Trash likewise, then each account's own: its inbox, Sent, Drafts, Archive, All Mail and Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing. Built. |
 | `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
-| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, who the provider delivered it to (`deliveredTo`), flags, labels, folders, its text, whether it was HTML, its attachments. Built. |
+| `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, who the provider delivered it to (`deliveredTo`), flags, labels, folders, its text, whether it was HTML, its attachments. Reading it asks for any message not downloaded yet to be downloaded first, and each of those says in `waiting` what's happening to it. Built. |
 | `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches, `ids=` included. Built. |
 | `GET /changes?since=&wait=` | The conversations changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. `wait` (up to 30 seconds) holds the answer until something changes. Built. |
 | `GET /messages/{id}/body?pictures=` | The page to show a message in, cleaned, with its own policy, for the web app's frame. Built. |

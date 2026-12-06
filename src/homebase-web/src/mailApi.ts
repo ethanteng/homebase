@@ -155,6 +155,11 @@ export interface MailMessage {
   attachments: MailAttachment[];
   /** How many pictures from the internet it asks for, shown only when asked. */
   pictures: number;
+  /**
+   * Until it's downloaded, what's happening to it, in words: on its way, since opening it asked
+   * for it, or why it can't be just now. Missing from a host older than this.
+   */
+  waiting?: string | null;
 }
 
 export interface MailConversation {

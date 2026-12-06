@@ -67,6 +67,9 @@ public sealed class TestMailServer : IAsyncDisposable
     public bool NoPersonalNamespace { get; set; }
     /// <summary>Never answers a request for whole messages, as a server that has stalled.</summary>
     public bool StallBodies { get; set; }
+
+    /// <summary>When set, a command already read waits here before it is answered.</summary>
+    public Task? HoldCommands { get; set; }
     /// <summary>When set, LOGIN is answered NO with this, whatever the password: how providers refuse for a reason.</summary>
     public string? ImapRefusal { get; set; }
     /// <summary>When set, AUTH is answered 535 with this, whatever the password.</summary>
@@ -611,6 +614,7 @@ public sealed class TestMailServer : IAsyncDisposable
                     var logged = command == "LOGIN" ? "LOGIN" : line[(tag.Length + 1)..];
                     server.Commands.Enqueue(logged);
                     server.SessionCommands.Enqueue((_number, logged));
+                    if (server.HoldCommands is { } hold) await hold.WaitAsync(stop);
                     if (!await HandleAsync(tag, command, uid, arguments, stop)) return;
                 }
             }

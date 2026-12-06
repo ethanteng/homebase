@@ -572,6 +572,39 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// <summary>Reading this person's copy: their mailboxes, conversations, search and changes.</summary>
     public MailReader ReaderFor(string userId) => new(StoreFor(userId), _pictures);
 
+    internal const string DeletedFirst = "This message went into Trash before it was copied, so there’s no more of it to show.";
+    internal const string Disconnected = "This message wasn’t copied before its account was disconnected.";
+    internal const string NotCopying = "Uncloud isn’t copying this message’s account just now.";
+
+    /// <summary>
+    /// A conversation as somebody opens it. Its messages not downloaded yet are asked of their accounts' copies first,
+    /// ahead of everything else, and each says what's happening to it: on its way, or why it can't be just now.
+    /// </summary>
+    public async Task<MailConversationView> OpenAsync(string userId, long id, CancellationToken cancellationToken)
+    {
+        var view = await ReaderFor(userId).ConversationAsync(id, cancellationToken);
+        if (view.Messages.All(message => message.Downloaded)) return view;
+        var connected = accounts.For(userId).Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
+        var said = new Dictionary<long, string>();
+        foreach (var account in view.Messages.Where(message => !message.Downloaded && message.DeletedAt is null)
+                     .GroupBy(message => message.Account))
+        {
+            MailCopy? copy;
+            lock (_lock) _copies.TryGetValue(account.Key, out copy);
+            if (copy is null)
+                foreach (var message in account) said[message.Id] = connected.Contains(account.Key) ? NotCopying : Disconnected;
+            else
+                foreach (var (message, words) in copy.Open([.. account.Select(message => message.Id)])) said[message] = words;
+        }
+        return view with
+        {
+            Messages = [.. view.Messages.Select(message => message.Downloaded ? message : message with
+            {
+                Waiting = message.DeletedAt is not null ? DeletedFirst : said.GetValueOrDefault(message.Id),
+            })],
+        };
+    }
+
     /// <summary>
     /// This person's copy of their mail, in their own folder. The folder comes from the account's owner, never from a
     /// request, as every other way into somebody's files does.

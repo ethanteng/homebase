@@ -149,6 +149,9 @@ public struct MailMessage: Codable, Sendable, Hashable, Identifiable {
     public let attachments: [MailAttachment]
     /// How many pictures from the internet it asks for, shown only when asked.
     public let pictures: Int
+    /// Until it's downloaded, what's happening to it, in words: on its way, since opening it asked for it, or why it
+    /// can't be just now. Nil once it's here, and from a host older than this.
+    public var waiting: String? = nil
 
     /// Whether it's in the inbox: on Gmail, labelled so; elsewhere, in the INBOX folder.
     public var inInbox: Bool {
@@ -159,10 +162,11 @@ public struct MailMessage: Codable, Sendable, Hashable, Identifiable {
 extension MailMessage {
     enum CodingKeys: String, CodingKey {
         case id, account, messageId, from, to, cc, replyTo, deliveredTo, subject, date, unread, flagged, labels, folders,
-             deletedAt, downloaded, text, html, attachments, pictures
+             deletedAt, downloaded, text, html, attachments, pictures, waiting
     }
 
-    /// Reply-To and Delivered-To are newer than the rest: a host from before them leaves them out.
+    /// Reply-To, Delivered-To and what's happening to one not downloaded are newer than the rest: a host from before
+    /// them leaves them out.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -185,7 +189,8 @@ extension MailMessage {
             text: try container.decodeIfPresent(String.self, forKey: .text),
             html: try container.decode(Bool.self, forKey: .html),
             attachments: try container.decode([MailAttachment].self, forKey: .attachments),
-            pictures: try container.decode(Int.self, forKey: .pictures))
+            pictures: try container.decode(Int.self, forKey: .pictures),
+            waiting: try container.decodeIfPresent(String.self, forKey: .waiting))
     }
 
     /// The same message, marked read or unread, starred or not, as an action changes it before the host says.
@@ -193,7 +198,8 @@ extension MailMessage {
         MailMessage(id: id, account: account, messageId: messageId, from: from, to: to, cc: cc, replyTo: replyTo,
                     deliveredTo: deliveredTo, subject: subject, date: date, unread: unread ?? self.unread,
                     flagged: flagged ?? self.flagged, labels: labels, folders: folders, deletedAt: deletedAt,
-                    downloaded: downloaded, text: text, html: html, attachments: attachments, pictures: pictures)
+                    downloaded: downloaded, text: text, html: html, attachments: attachments, pictures: pictures,
+                    waiting: waiting)
     }
 }
 

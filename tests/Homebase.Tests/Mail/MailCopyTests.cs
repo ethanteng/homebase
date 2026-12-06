@@ -39,7 +39,7 @@ public sealed class MailCopyTests : IAsyncDisposable
     /// days old, and their allowances a few messages, which what's kept back by default would leave nothing of.
     /// </summary>
     private MailOptions Options(int batch = 25, long? gmailAllowance = null, long? batchBytes = null,
-        Func<string, StorageReport?>? space = null, TimeSpan? lookLimit = null, long gmailNewMail = 0) => new()
+        Func<string, StorageReport?>? space = null, TimeSpan? lookLimit = null, long gmailNewMail = 0, long? gmailOpened = null) => new()
     {
         LookLimit = lookLimit ?? TimeSpan.FromMinutes(30),
         BatchBytes = batchBytes ?? 16L * 1024 * 1024,
@@ -51,6 +51,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         BatchMessages = batch,
         GmailAllowance = gmailAllowance ?? MailOptions.GmailBytesPerDay,
         GmailNewMailReserve = gmailNewMail,
+        GmailOpenedExtra = gmailOpened ?? MailOptions.GmailOpenedBytesPerDay,
     };
 
     private TestHost CreateApp(MailOptions? options = null) => new(Config, mail: options ?? Options());
@@ -349,6 +350,200 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal(2, copy.GetProperty("downloaded").GetInt64());
     }
 
+    /// <summary>The conversation of the one message with this subject.</summary>
+    private static long ConversationOf(string root, string subject)
+    {
+        using var index = Store(root).OpenIndex();
+        return index.ConversationOf(Assert.Single(index.Search(subject)))!.Value;
+    }
+
+    /// <summary>The only message of a conversation, as somebody opening it is shown it.</summary>
+    private static async Task<JsonElement> OpenAsync(HttpClient client, long conversation) =>
+        Assert.Single((await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation}"))
+            .GetProperty("messages").EnumerateArray());
+
+    [Fact]
+    public async Task A_message_somebody_opens_is_downloaded_first_and_past_the_days_allowance()
+    {
+        FourGmailMessages();
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: size * 5 / 2));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
+        Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
+
+        // The oldest, opened: on its way at once, though the day's allowance is used up and it's last in line.
+        var conversation = ConversationOf(root, "Letter 0");
+        var waiting = await OpenAsync(client, conversation);
+        Assert.False(waiting.GetProperty("downloaded").GetBoolean());
+        Assert.Equal(MailCopy.OnItsWay, waiting.GetProperty("waiting").GetString());
+        await Until(() =>
+        {
+            using var index = Store(root).OpenIndex();
+            return index.Counts(id).Downloaded == 3;
+        }, () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+
+        var opened = await OpenAsync(client, conversation);
+        Assert.True(opened.GetProperty("downloaded").GetBoolean());
+        Assert.Contains("xxxx", opened.GetProperty("text").GetString());
+        Assert.Equal(JsonValueKind.Null, opened.GetProperty("waiting").ValueKind);
+        // Only it: the rest of the past still waits for tomorrow, and the day's count has it.
+        await SettledAsync(app, id, MailCopyState.Paused);
+        Assert.Equal([4u, 3u, 1u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal(index.Counts(id).Bytes, index.Allowance(id, DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Bytes);
+        Assert.Contains("as much from this Gmail account today", engine.Status(id)!.Problem);
+    }
+
+    [Fact]
+    public async Task Opened_messages_more_than_a_batch_all_wait_their_turn()
+    {
+        // Two letters of one conversation, older than the rest, and a request takes one message: opening the
+        // conversation asks for more than a batch of messages at once.
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        for (var hour = 0; hour < 2; hour++)
+            _server.Deliver("[Gmail]/All Mail", TestMailServer.Message($"Thread {hour}", Monday.AddHours(hour), body: new string('x', 4000),
+                messageId: $"thread-{hour}@elsewhere.test"), gmailId: (ulong)(100 + hour), gmailThread: 900);
+        for (var hour = 2; hour < 4; hour++)
+            _server.Deliver("[Gmail]/All Mail", TestMailServer.Message($"Letter {hour}", Monday.AddHours(hour), body: new string('x', 4000),
+                messageId: $"letter-{hour}@elsewhere.test"), gmailId: (ulong)(200 + hour));
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: size * 5 / 2));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
+        Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
+
+        var messages = (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{ConversationOf(root, "Thread 0")}"))
+            .GetProperty("messages").EnumerateArray().ToList();
+        Assert.Equal(2, messages.Count);
+        Assert.All(messages, message => Assert.Equal(MailCopy.OnItsWay, message.GetProperty("waiting").GetString()));
+        await Until(() =>
+        {
+            using var index = Store(root).OpenIndex();
+            return index.Counts(id).Downloaded == 4;
+        }, () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+        Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).Take(2).ToArray());
+        Assert.Equal([1u, 2u], BodyFetches().SelectMany(fetch => fetch.Uids).Skip(2).Order().ToArray());
+    }
+
+    [Fact]
+    public async Task An_opened_message_Gmail_then_refuses_says_so_to_whoever_has_it_open()
+    {
+        FourGmailMessages();
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+        // Uncloud's own allowance stops after one message; Gmail's, at the next.
+        _server.BodyAllowance = size * 3 / 2;
+
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: size * 3 / 2));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
+        Assert.Contains("as much from this Gmail account today", engine.Status(id)!.Problem);
+
+        var conversation = ConversationOf(root, "Letter 0");
+        var since = (await client.GetFromJsonAsync<JsonElement>("/api/mail/changes")).GetProperty("cursor").GetInt64();
+        Assert.Equal(MailCopy.OnItsWay, (await OpenAsync(client, conversation)).GetProperty("waiting").GetString());
+        await Until(() => engine.Status(id)?.Problem?.Contains("Gmail said", StringComparison.Ordinal) == true,
+            () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+
+        // Nothing about the message itself changed, but its conversation is told of, so an app showing it reads it again.
+        var changes = await client.GetFromJsonAsync<JsonElement>($"/api/mail/changes?since={since}");
+        Assert.Contains(conversation, changes.GetProperty("conversations").EnumerateArray().Select(each => each.GetInt64()));
+        var waiting = await OpenAsync(client, conversation);
+        Assert.False(waiting.GetProperty("downloaded").GetBoolean());
+        Assert.Equal(MailCopy.GmailRefused, waiting.GetProperty("waiting").GetString());
+    }
+
+    [Fact]
+    public async Task Opening_a_message_doesnt_download_past_what_is_left_for_opened_mail()
+    {
+        FourGmailMessages();
+        var size = _server.Raw("[Gmail]/All Mail", 1).Length;
+
+        // Half a message left of the day's allowance, and a quarter more for what's opened: not enough for one.
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: size * 5 / 2, gmailOpened: size / 4));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
+
+        var waiting = await OpenAsync(client, ConversationOf(root, "Letter 0"));
+        Assert.False(waiting.GetProperty("downloaded").GetBoolean());
+        Assert.Equal(MailCopy.TodaysUsedUp, waiting.GetProperty("waiting").GetString());
+        var passes = engine.Status(id)!.Passes;
+        engine.Poke(id);
+        await PassesAsync(app, id, passes + 1);
+        Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
+    }
+
+    [Fact]
+    public async Task An_opened_message_bigger_than_the_drive_doesnt_hold_up_mail_that_fits()
+    {
+        // One large old letter, and a small one new enough to be copied from what's left of the day's allowance.
+        _server.Gmail = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        var large = _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Big letter", Monday, body: new string('L', 80_000),
+            messageId: "big@elsewhere.test"), gmailId: 1);
+        var small = _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Small letter", Monday.AddHours(3), body: new string('s', 2000),
+            messageId: "small@elsewhere.test"), gmailId: 2);
+        var largeSize = _server.Raw("[Gmail]/All Mail", large).Length;
+        var smallSize = _server.Raw("[Gmail]/All Mail", small).Length;
+
+        // Room for the large letter when it's opened, and afterwards only for a small one. The copy is held at its
+        // next command, which the open asks for, until the drive has shrunk: the open itself has already seen the room.
+        long FreeFor(long room) => (room * 10 + 8) / 9;
+        var plenty = FreeFor(largeSize + 1024);
+        var tight = FreeFor(smallSize * 2);
+        Assert.True(Storage.Room(plenty) >= largeSize);
+        Assert.True(Storage.Room(tight) >= smallSize * 2);
+        Assert.True(Storage.Room(tight) < largeSize);
+        var free = new long[1];
+        free[0] = plenty;
+
+        // The small letter uses the day's allowance. The large one is left, and may still be opened past it.
+        await using var app = CreateApp(Options(batch: 1, gmailAllowance: smallSize * 4, gmailOpened: largeSize * 2,
+            space: _ => new StorageReport(Volatile.Read(ref free[0]), 1L << 40)));
+        var (client, id, root) = await ConnectAsync(app);
+        var engine = app.Services.GetRequiredService<MailEngine>();
+        await SettledAsync(app, id, MailCopyState.Paused);
+        using (var index = Store(root).OpenIndex())
+            Assert.Equal(1, index.Counts(id).Downloaded);
+
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _server.HoldCommands = hold.Task;
+        try
+        {
+            var waiting = await OpenAsync(client, ConversationOf(root, "Big letter"));
+            Assert.False(waiting.GetProperty("downloaded").GetBoolean());
+            Assert.Equal(MailCopy.OnItsWay, waiting.GetProperty("waiting").GetString());
+            Volatile.Write(ref free[0], tight);
+        }
+        finally
+        {
+            _server.HoldCommands = null;
+            hold.TrySetResult();
+        }
+
+        // Mail that fits what's left of the drive and the day is still copied. The large letter says why it isn't,
+        // rather than staying at the head of every look and stopping the copy for want of room.
+        var arrived = _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Arrived later", DateTimeOffset.UtcNow,
+            body: "zinnia " + new string('z', 1993), messageId: "later@elsewhere.test"), gmailId: 3);
+        await Until(() =>
+        {
+            using var index = Store(root).OpenIndex();
+            return index.Search("zinnia").Count == 1;
+        }, () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
+        Assert.DoesNotContain(BodyFetches(), fetch => fetch.Uids.Contains(large));
+        Assert.Contains(arrived, BodyFetches().SelectMany(fetch => fetch.Uids));
+        var blocked = await OpenAsync(client, ConversationOf(root, "Big letter"));
+        Assert.False(blocked.GetProperty("downloaded").GetBoolean());
+        Assert.Equal(MailCopy.NoRoomForIt, blocked.GetProperty("waiting").GetString());
+    }
+
     [Fact]
     public async Task Copying_stops_when_Gmail_says_the_allowance_is_used_up()
     {
@@ -356,7 +551,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         _server.BodyAllowance = _server.Raw("[Gmail]/All Mail", 1).Length * 3 / 2;
 
         await using var app = CreateApp(Options(batch: 1));
-        var (_, id, root) = await ConnectAsync(app);
+        var (client, id, root) = await ConnectAsync(app);
 
         using (var index = Store(root).OpenIndex())
             Assert.Equal(1, index.Counts(id).Downloaded);
@@ -365,8 +560,10 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Contains("Gmail said today's allowance for downloading is used up", status.Problem);
         Assert.True(status.PausedUntil > DateTimeOffset.UtcNow.AddHours(23));
 
-        // Gmail isn't asked again until then.
+        // Gmail isn't asked again until then, not even for a message somebody opens, which says why.
         var asked = BodyFetches().Count;
+        var waiting = await OpenAsync(client, ConversationOf(root, "Letter 0"));
+        Assert.Equal(MailCopy.GmailRefused, waiting.GetProperty("waiting").GetString());
         app.Services.GetRequiredService<MailEngine>().Poke(id);
         await PassesAsync(app, id, 2);
         Assert.Equal(asked, BodyFetches().Count);

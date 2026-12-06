@@ -152,7 +152,7 @@ internal static class MailEndpoints
 
         app.MapGet("/api/mail/conversations/{id:long}", async (long id, CurrentUser user, MailEngine engine,
             CancellationToken cancellationToken) =>
-            Results.Ok(await engine.ReaderFor(user.Id).ConversationAsync(id, cancellationToken)));
+            Results.Ok(await engine.OpenAsync(user.Id, id, cancellationToken)));
 
         // Across all the person's accounts, or within one mailbox.
         app.MapGet("/api/mail/search", (string? q, string? mailbox, string? before, int? limit, string? ids, CurrentUser user,
