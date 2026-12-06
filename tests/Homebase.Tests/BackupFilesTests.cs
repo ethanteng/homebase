@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Homebase.Core.Accounts;
 using Homebase.Core.Backup;
 using Homebase.Core.Mail;
 using Homebase.Core.Vault;
@@ -267,19 +268,25 @@ public sealed class BackupFilesTests : IDisposable
     {
         using var app = Host();
         var (admin, member, root, _) = await PeopleAsync(app);
-        File.WriteAllBytes(Path.Combine(root, "big.bin"), RandomNumberGenerator.GetBytes(768 * 1024));
+        const int Big = 8 * 1024 * 1024;
+        File.WriteAllBytes(Path.Combine(root, "big.bin"), RandomNumberGenerator.GetBytes(Big));
         File.WriteAllText(Path.Combine(root, "small.txt"), "a little");
         var backup = await BackUpAsync(admin);
         File.Delete(Path.Combine(root, "small.txt"));
-        // Room for big.bin and a little more, not for it twice.
-        (await admin.PutAsJsonAsync("/api/host/storage", new { bytes = 1024 * 1024 })).EnsureSuccessStatusCode();
+        // Room for big.bin and a few MB more, not for it twice.
+        (await admin.PutAsJsonAsync("/api/host/storage", new { bytes = Big + 4 * 1024 * 1024 })).EnsureSuccessStatusCode();
+        // What Uncloud holds is walked afresh at each restore's look for room. Between walks, any
+        // space the drive loses counts as Uncloud's, and tests running beside this one take some.
+        var allotment = app.Services.GetRequiredService<StorageAllotment>();
+        allotment.Invalidate();
 
         // big.bin is here as it was, so it isn't fetched or counted.
         Assert.Equal((1, 0, 1), await RestoreAllAsync(member, backup, ""));
         Assert.Equal("a little", File.ReadAllText(Path.Combine(root, "small.txt")));
 
         File.Delete(Path.Combine(root, "big.bin"));
-        File.WriteAllBytes(Path.Combine(root, "since.bin"), RandomNumberGenerator.GetBytes(768 * 1024));
+        File.WriteAllBytes(Path.Combine(root, "since.bin"), RandomNumberGenerator.GetBytes(Big));
+        allotment.Invalidate();
         var answer = await member.PostAsJsonAsync($"/api/backups/{backup}/restore-all", new { path = "" });
         Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
         Assert.Contains("restore less at once", await answer.Content.ReadAsStringAsync());
