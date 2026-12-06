@@ -95,34 +95,32 @@ public sealed partial class ChatService(
                 (SELECT COUNT(*) FROM messages m
                     WHERE m.conversation = c.id AND m.id > p.read_to AND m.author <> $me AND m.deleted_at IS NULL),
                 (SELECT COUNT(*) FROM mentions n JOIN messages m ON m.id = n.message
-                    WHERE n.person = $me AND m.conversation = c.id AND m.id > p.read_to AND m.deleted_at IS NULL),
-                (SELECT created_at FROM messages m WHERE m.id = c.last_message)
+                    WHERE n.person = $me AND m.conversation = c.id AND m.id > p.read_to AND m.deleted_at IS NULL)
             FROM conversations c JOIN people p ON p.conversation = c.id AND p.person = $me
             ORDER BY c.last_message DESC, c.created_at DESC
             """, reader => (Row: ReadRow(reader), ReadTo: reader.GetInt64(10), Closed: reader.GetInt64(11) != 0,
-                Unread: reader.GetInt32(12), Mentions: reader.GetInt32(13), LastAt: reader.Time(14)),
+                Unread: reader.GetInt32(12), Mentions: reader.GetInt32(13)),
             ("$me", caller.Id));
         var people = PeopleOf(connection, mine.Select(row => row.Row.Id));
         var said = Previews(connection);
 
         IReadOnlyList<ChatConversation> channels = [];
-        var open = new List<(Row Row, DateTimeOffset? LastAt)>();
         if (!caller.Guest)
         {
-            open = Sql.Rows(connection, null, $"""
-                SELECT {Columns}, (SELECT created_at FROM messages m WHERE m.id = c.last_message)
+            var open = Sql.Rows(connection, null, $"""
+                SELECT {Columns}
                 FROM conversations c
                 WHERE c.kind = 'channel' AND c.private = 0 AND c.archived_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM people p WHERE p.conversation = c.id AND p.person = $me)
                 ORDER BY c.name_key
-                """, reader => (ReadRow(reader), reader.Time(10)), ("$me", caller.Id));
-            var openPeople = PeopleOf(connection, open.Select(row => row.Row.Id));
-            channels = open.Select(row => View(caller, row.Row, joined: false, openPeople.GetValueOrDefault(row.Row.Id) ?? [],
-                readTo: 0, unread: 0, mentions: 0, row.LastAt, closed: false, said.GetValueOrDefault(row.Row.Id))).ToList();
+                """, ReadRow, ("$me", caller.Id));
+            var openPeople = PeopleOf(connection, open.Select(row => row.Id));
+            channels = open.Select(row => View(caller, row, joined: false, openPeople.GetValueOrDefault(row.Id) ?? [],
+                readTo: 0, unread: 0, mentions: 0, closed: false, said.GetValueOrDefault(row.Id))).ToList();
         }
 
         var conversations = mine.Select(row => View(caller, row.Row, joined: true, people.GetValueOrDefault(row.Row.Id) ?? [],
-            row.ReadTo, row.Unread, row.Mentions, row.LastAt, row.Closed, said.GetValueOrDefault(row.Row.Id))).ToList();
+            row.ReadTo, row.Unread, row.Mentions, row.Closed, said.GetValueOrDefault(row.Row.Id))).ToList();
 
         // Who they can see: everybody with Chat, for an account, and anybody in their conversations, who may have gone.
         // A guest sees only the people in their own channels.
@@ -1196,11 +1194,9 @@ public sealed partial class ChatService(
     {
         var (row, standing) = Reach(connection, null, caller, id);
         var people = PeopleOf(connection, [row.Id]).GetValueOrDefault(row.Id) ?? [];
-        var lastAt = Sql.Rows(connection, null, "SELECT created_at FROM messages WHERE id = $id", reader => reader.Time(0), ("$id", row.LastMessage))
-            .FirstOrDefault();
         var last = Previews(connection, row.Id).GetValueOrDefault(row.Id);
         if (standing != Standing.Member)
-            return View(caller, row, joined: false, people, 0, 0, 0, lastAt, closed: false, last);
+            return View(caller, row, joined: false, people, 0, 0, 0, closed: false, last);
         var (readTo, closed) = Sql.Rows(connection, null, "SELECT read_to, closed FROM people WHERE conversation = $id AND person = $me",
             reader => (reader.GetInt64(0), reader.GetInt64(1) != 0), ("$id", row.Id), ("$me", caller.Id)).Single();
         var unread = (int)Sql.Number(connection, null,
@@ -1210,13 +1206,20 @@ public sealed partial class ChatService(
             SELECT COUNT(*) FROM mentions n JOIN messages m ON m.id = n.message
             WHERE n.person = $me AND m.conversation = $id AND m.id > $read AND m.deleted_at IS NULL
             """, ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
-        return View(caller, row, joined: true, people, readTo, unread, mentions, lastAt, closed, last);
+        return View(caller, row, joined: true, people, readTo, unread, mentions, closed, last);
     }
 
+    /// <summary>
+    /// The conversation as the person sees it. Its time is that of the message its preview shows, the newest still there,
+    /// not one deleted since.
+    /// </summary>
     private static ChatConversation View(ChatCaller caller, Row row, bool joined, IReadOnlyList<string> people, long readTo, int unread,
-        int mentions, DateTimeOffset? lastAt, bool closed, ChatPreview? last) =>
+        int mentions, bool closed, Said? last) =>
         new(row.Id, row.Kind, row.Name, row.Topic, row.Private, row.Everyone, row.Archived, joined, people, readTo, unread, mentions,
-            row.LastMessage, lastAt, closed, CanArchive(caller, row), last);
+            row.LastMessage, last?.At, closed, CanArchive(caller, row), last?.Preview);
+
+    /// <summary>The newest message still in a conversation, as its preview, and when it was sent.</summary>
+    private sealed record Said(ChatPreview Preview, DateTimeOffset At);
 
     /// <summary>How much of a message a preview keeps: a line's worth on a phone, and then some.</summary>
     private const int PreviewLength = 160;
@@ -1225,16 +1228,16 @@ public sealed partial class ChatService(
     /// The newest message still there in each conversation, or in just the one named, as a list shows it: who, the start
     /// of what they wrote on one line, and how many files came with it.
     /// </summary>
-    private static Dictionary<string, ChatPreview> Previews(SqliteConnection connection, string? only = null) =>
+    private static Dictionary<string, Said> Previews(SqliteConnection connection, string? only = null) =>
         Sql.Rows(connection, null, $"""
-            SELECT m.conversation, m.author, m.body, (SELECT COUNT(*) FROM attachments a WHERE a.message = m.id)
+            SELECT m.conversation, m.author, m.body, (SELECT COUNT(*) FROM attachments a WHERE a.message = m.id), m.created_at
             FROM messages m
             WHERE m.id = (SELECT MAX(x.id) FROM messages x WHERE x.conversation = m.conversation AND x.deleted_at IS NULL)
             {(only is null ? "" : "AND m.conversation = $only")}
             """, reader => (Conversation: reader.GetString(0),
-                Preview: new ChatPreview(reader.GetString(1), Excerpt(reader.GetString(2)), reader.GetInt32(3))),
+                Said: new Said(new ChatPreview(reader.GetString(1), Excerpt(reader.GetString(2)), reader.GetInt32(3)), reader.Time(4)!.Value)),
             ("$only", only))
-        .ToDictionary(row => row.Conversation, row => row.Preview, StringComparer.Ordinal);
+        .ToDictionary(row => row.Conversation, row => row.Said, StringComparer.Ordinal);
 
     /// <summary>The start of a message on one line, never ending partway through a mention.</summary>
     internal static string Excerpt(string body)

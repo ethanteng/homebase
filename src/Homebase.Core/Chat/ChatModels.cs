@@ -20,6 +20,7 @@ public sealed record ChatPerson(string Id, string Name, bool Guest, bool Active)
 /// <param name="Unread">Messages from others they haven't seen.</param>
 /// <param name="Mentions">Of those, the ones that mention them.</param>
 /// <param name="LastMessage">The newest message's id, which orders conversations by how recently they were used.</param>
+/// <param name="LastMessageAt">When the message <paramref name="Last"/> shows was sent: not one deleted since.</param>
 /// <param name="Closed">Direct messages they've taken out of their list, until somebody writes in them again.</param>
 /// <param name="CanArchive">Whether they may archive it, or bring it back: whoever made it, or an administrator.</param>
 /// <param name="Last">
