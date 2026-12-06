@@ -5353,6 +5353,41 @@ dialog.side-sheet.mail-compose {
 .mail-alias-add {
   margin-left: -10px;
 }
+/* When an account's mail leaves the provider: a sentence, then the way to change it. */
+.mail-removal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.mail-removal-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* A number, a unit and "after it arrives", which wrap together in the narrow sheet. */
+.mail-removal-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.mail-removal-custom input {
+  flex: none;
+  width: 4.5em;
+}
+.mail-removal-custom select {
+  flex: none;
+  width: auto;
+}
+.mail-removal-custom span {
+  white-space: nowrap;
+}
 .mail-alias-form {
   display: flex;
   flex-direction: column;

@@ -32,6 +32,13 @@ public sealed record BackupStatus
     /// <summary>What happened, for a person, when there's anything to say.</summary>
     public string? Message { get; init; }
     public DateTimeOffset? LastSucceeded { get; init; }
+    /// <summary>
+    /// When the last backup that read every file started: anything saved before then is in it. A backup that couldn't
+    /// read some files (Partial) leaves this as it was. Mail is taken off a provider's server only once it's in one.
+    /// </summary>
+    public DateTimeOffset? LastComplete { get; init; }
+    /// <summary>Which storage that backup went to, as a fingerprint of its address, so one somewhere else doesn't count.</summary>
+    public string? CompleteIn { get; init; }
     /// <summary>The snapshot the last successful run made.</summary>
     public string? Snapshot { get; init; }
     public long? FilesNew { get; init; }
@@ -141,6 +148,23 @@ public sealed partial class BackupService
     public Chat.ChatDeletions? ChatDeletions { get; init; }
 
     public BackupStatus Status => Load() with { Configured = IsConfigured, Running = _running };
+
+    /// <summary>
+    /// The backups as taking mail off a provider's server needs them: whether they're on, and when the last backup
+    /// that read every file started, if it went where backups go now. One made somewhere else doesn't count: that
+    /// storage may be gone.
+    /// </summary>
+    public MailBackups ForMail()
+    {
+        var on = IsConfigured;
+        var status = Load();
+        var here = on && status.CompleteIn is { } where && where == Fingerprint(_target()?.Repository);
+        return new MailBackups(on, here ? status.LastComplete : null);
+    }
+
+    private static string? Fingerprint(string? repository) => repository is null
+        ? null
+        : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(repository)))[..16];
 
     /// <summary>Starts a backup in the background unless one is running. Says whether it started one.</summary>
     public bool TryStart(CancellationToken stopping)
@@ -337,6 +361,8 @@ public sealed partial class BackupService
         status = status with
         {
             LastOutcome = backup.ExitCode == 3 ? BackupOutcome.Partial : BackupOutcome.Succeeded,
+            LastComplete = backup.ExitCode == 3 ? status.LastComplete : now,
+            CompleteIn = backup.ExitCode == 3 ? status.CompleteIn : Fingerprint(restic.Repository),
             Message = backup.ExitCode == 3
                 ? $"Backed up, but {unread} {(unread == 1 ? "file" : "files")} couldn't be read and aren't in it. Uncloud's log says which."
                 : null,

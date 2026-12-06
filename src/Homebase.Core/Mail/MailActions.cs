@@ -71,8 +71,9 @@ internal sealed partial class MailIndex
     {
         var junk = kind == MailActionKinds.NotSpam
             ? $"""
-               AND id IN (SELECT l.message FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
-                          WHERE f.role = '{MailRoles.Junk}')
+               AND (id IN (SELECT l.message FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                           WHERE f.role = '{MailRoles.Junk}')
+                    OR id IN (SELECT message FROM kept WHERE role = '{MailRoles.Junk}'))
                """
             : "";
         using var command = Command(
@@ -85,24 +86,27 @@ internal sealed partial class MailIndex
     }
 
     /// <summary>
-    /// Whether this can be done to a message, said in words if it can't: what it's of, and where it is. Asked of every
-    /// message of a request before anything is done to any, as deleting forever can't be taken back.
+    /// Whether this can be done to a message, said in words if it can't: what it's of, where it is, and whether Uncloud
+    /// took it off the server, which leaves it where it was in Uncloud alone. Asked of every message of a request before
+    /// anything is done to any, as deleting forever can't be taken back.
     /// </summary>
-    public (string Account, string File, ulong? GmailId, List<MailPlace> Places) Check(long id, string kind, string? target)
+    public (string Account, string File, ulong? GmailId, List<MailPlace> Places, bool Kept) Check(long id, string kind, string? target)
     {
         string account;
         string file;
         ulong? gmailId;
         bool deleted;
-        using (var command = Command("SELECT account, file, gmail_id, deleted_at IS NOT NULL FROM messages WHERE id = $id", ("$id", id)))
+        bool kept;
+        using (var command = Command("SELECT account, file, gmail_id, deleted_at IS NOT NULL, removed != 0 FROM messages WHERE id = $id",
+                   ("$id", id)))
         using (var reader = command.ExecuteReader())
         {
             if (!reader.Read()) throw new LibraryException("There’s no such message.", "not_found");
-            (account, file, gmailId, deleted) = (reader.GetString(0), reader.GetString(1),
-                reader.IsDBNull(2) ? null : (ulong)reader.GetInt64(2), reader.GetInt64(3) != 0);
+            (account, file, gmailId, deleted, kept) = (reader.GetString(0), reader.GetString(1),
+                reader.IsDBNull(2) ? null : (ulong)reader.GetInt64(2), reader.GetInt64(3) != 0, reader.GetInt64(4) != 0);
         }
         var gmail = gmailId is not null;
-        var places = Places(id);
+        var places = kept ? KeptPlaces(id) : Places(id);
         var roles = Folders(account).ToDictionary(folder => folder.Name, folder => folder.Role, StringComparer.Ordinal);
 
         if (MailActionKinds.OnTrash(kind) && !deleted)
@@ -126,9 +130,14 @@ internal sealed partial class MailIndex
                 throw new LibraryException("Say which label.", "invalid");
             case MailActionKinds.NotSpam when places.All(place => place.Role != MailRoles.Junk):
                 throw new LibraryException("That isn’t in Junk.", "conflict");
+            // Taken off the server, it moves among the folders the copy knows of, which need to be there.
+            case MailActionKinds.Spam when kept && !roles.ContainsValue(MailRoles.Junk):
+                throw new LibraryException("This account has no Junk folder.", "conflict");
+            case MailActionKinds.NotSpam when kept && gmail && !roles.ContainsValue(MailRoles.All):
+                throw new LibraryException("This account has no All Mail folder to put it back in.", "conflict");
         }
 
-        return (account, file, gmailId, places);
+        return (account, file, gmailId, places, kept);
     }
 
     /// <summary>
@@ -137,8 +146,14 @@ internal sealed partial class MailIndex
     /// </summary>
     public void Act(long id, string kind, string? target, DateTimeOffset now, bool queue, Action<string, string> delete)
     {
-        var (account, file, gmailId, places) = Check(id, kind, target);
+        var (account, file, gmailId, places, kept) = Check(id, kind, target);
         var gmail = gmailId is not null;
+        // Uncloud took it off the server: done in the copy alone, as there's nothing left there to do it to.
+        if (kept)
+        {
+            ActKept(id, account, file, gmail, kind, target, places, now, delete);
+            return;
+        }
 
         // Done in the copy now. Places are taken away where it's leaving them; where it's going, it's found when the
         // copy reads there after the provider has done it.
@@ -196,6 +211,82 @@ internal sealed partial class MailIndex
             VALUES ($account, $id, $kind, $target, $gmail, $places, $now)
             """, ("$account", account), ("$id", id), ("$kind", kind), ("$target", target), ("$gmail", (long?)gmailId),
             ("$places", JsonSerializer.Serialize(places)), ("$now", now.ToString("O")));
+    }
+
+    /// <summary>
+    /// Does what somebody asked to a message Uncloud took off the server, in the copy alone. Where it goes is where it
+    /// was kept (<c>kept</c>): out of the inbox into Archive, into Junk and out, into another folder. Deleted, it goes
+    /// into Uncloud's Trash for 30 days like anything else; put back, it's back where it was.
+    /// </summary>
+    private void ActKept(long id, string account, string file, bool gmail, string kind, string? target, List<MailPlace> places,
+        DateTimeOffset now, Action<string, string> delete)
+    {
+        const string Inbox = @"\Inbox";
+        void Leave(Func<MailPlace, bool> where)
+        {
+            foreach (var place in places.Where(where))
+                Execute("DELETE FROM kept WHERE message = $id AND folder = $folder", ("$id", id), ("$folder", place.Folder));
+        }
+        void Enter(string? folder, string? role)
+        {
+            if (folder is not null)
+                Execute("INSERT OR IGNORE INTO kept(message, folder, role) VALUES ($id, $folder, $role)",
+                    ("$id", id), ("$folder", folder), ("$role", role));
+        }
+        switch (kind)
+        {
+            case MailActionKinds.Read or MailActionKinds.Unread or MailActionKinds.Flag or MailActionKinds.Unflag:
+                var flag = kind is MailActionKinds.Read or MailActionKinds.Unread ? MessageFlags.Seen : MessageFlags.Flagged;
+                Execute(kind is MailActionKinds.Read or MailActionKinds.Flag
+                    ? "UPDATE messages SET flags = flags | $flag WHERE id = $id"
+                    : "UPDATE messages SET flags = flags & ~$flag WHERE id = $id", ("$id", id), ("$flag", (long)flag));
+                break;
+            case MailActionKinds.Archive when gmail:
+                Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", Inbox));
+                break;
+            case MailActionKinds.Archive:
+                Leave(place => place.Role == MailRoles.Inbox);
+                Enter(FolderFor(account, MailRoles.Archive), MailRoles.Archive);
+                break;
+            case MailActionKinds.Delete:
+                Execute("UPDATE messages SET deleted_at = $now WHERE id = $id AND deleted_at IS NULL", ("$id", id), ("$now", now.ToString("O")));
+                break;
+            case MailActionKinds.Restore:
+                Execute("UPDATE messages SET deleted_at = NULL, left_from = NULL WHERE id = $id", ("$id", id));
+                break;
+            case MailActionKinds.Spam:
+                if (gmail) Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", Inbox));
+                // On Gmail, Spam is out of All Mail; elsewhere, out of every folder but one of all mail.
+                Leave(place => gmail ? place.Role != MailRoles.Junk : place.Role is not (MailRoles.Junk or MailRoles.All or MailRoles.Trash));
+                Enter(FolderFor(account, MailRoles.Junk), MailRoles.Junk);
+                break;
+            case MailActionKinds.NotSpam:
+                Leave(place => place.Role == MailRoles.Junk);
+                if (gmail)
+                {
+                    Execute("INSERT OR IGNORE INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", Inbox));
+                    Enter(FolderFor(account, MailRoles.All), MailRoles.All);
+                }
+                else Enter(FolderFor(account, MailRoles.Inbox) ?? "INBOX", MailRoles.Inbox);
+                break;
+            case MailActionKinds.Move:
+                Leave(place => place.Folder != target && place.Role is not (MailRoles.All or MailRoles.Trash));
+                Enter(target, Folders(account).FirstOrDefault(folder => folder.Name == target)?.Role);
+                break;
+            case MailActionKinds.Label:
+                Execute("INSERT OR IGNORE INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", target));
+                break;
+            case MailActionKinds.Unlabel:
+                Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", target));
+                break;
+            case MailActionKinds.Forget:
+                delete(account, file);
+                Execute("DELETE FROM search WHERE rowid = $id", ("$id", id));
+                Execute("DELETE FROM messages WHERE id = $id", ("$id", id));
+                break;
+            default:
+                throw new LibraryException("Uncloud doesn’t know how to do that to mail.", "invalid");
+        }
     }
 
     /// <summary>Where the copy has read a message to be on the server.</summary>

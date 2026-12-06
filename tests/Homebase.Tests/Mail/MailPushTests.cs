@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core;
+using Homebase.Core.Accounts;
 using Homebase.Core.Mail;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -97,6 +98,16 @@ public sealed class MailPushTests : IAsyncDisposable
         await MailCopyTests.PassesAsync(app, id, passes + 1);
         engine.Poke(id);
         await MailCopyTests.PassesAsync(app, id, passes + 2);
+    }
+
+    /// <summary>Whether the host still has this phone to tell of new mail.</summary>
+    private static bool Remembers(TestHost app, string phone)
+    {
+        using var connection = app.Services.GetRequiredService<ControlDatabase>().Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM mail_devices WHERE token = $token";
+        command.Parameters.AddWithValue("$token", phone);
+        return (long)command.ExecuteScalar()! > 0;
     }
 
     private static Task Until(Func<bool> condition, string otherwise) => MailCopyTests.Until(condition, () => otherwise);
@@ -232,6 +243,9 @@ public sealed class MailPushTests : IAsyncDisposable
 
         _server.Deliver("INBOX", Letter("One"));
         await Until(() => _relay.Told.Count == 1, "The phone wasn't tried.");
+        // The relay has it before its answer is back, and the phone is forgotten only then: mail coming in between
+        // could still be told of to it.
+        await Until(() => !Remembers(app, Phone), "The phone Apple says is gone wasn't forgotten.");
         _server.Deliver("INBOX", Letter("Two"));
         await LookAsync(app, id);
         await Task.Delay(TimeSpan.FromMilliseconds(500));

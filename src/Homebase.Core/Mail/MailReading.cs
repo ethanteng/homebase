@@ -57,6 +57,8 @@ public sealed record MailConversationPage(long Cursor, IReadOnlyList<MailConvers
 /// when To and Cc don't; empty until it's downloaded.</param>
 /// <param name="Waiting">Until it's downloaded, what's happening to it, in words: on its way, since it was opened, or why
 /// it can't be just now. Null once it's here, or when there's nothing to say.</param>
+/// <param name="OnlyInUncloud">Uncloud took it off the provider's server once it had a safe copy (docs/mail.md, Removing
+/// mail from the provider): it's here alone, and what's done to it is done here alone.</param>
 public sealed record MailMessageView(
     long Id,
     string Account,
@@ -79,7 +81,8 @@ public sealed record MailMessageView(
     bool Html,
     IReadOnlyList<MailAttachment> Attachments,
     int Pictures,
-    string? Waiting = null);
+    string? Waiting = null,
+    bool OnlyInUncloud = false);
 
 /// <summary>One of a message's parts, decoded, to download or for a picture it shows.</summary>
 public sealed record MailPartContent(byte[] Content, string Type, string Name);
@@ -143,7 +146,8 @@ internal sealed record StoredMessage(
     long Received,
     MessageFlags Flags,
     DateTimeOffset? DeletedAt,
-    bool Downloaded);
+    bool Downloaded,
+    bool Kept = false);
 
 /// <summary>The index's answers for reading: mailboxes, pages of conversations, a conversation, and what changed.</summary>
 internal sealed partial class MailIndex
@@ -362,7 +366,8 @@ internal sealed partial class MailIndex
     }
 
     private const string MessageColumns = """
-        SELECT id, account, message_id, file, subject, sender, recipients, cc, sent_at, received, flags, deleted_at, downloaded
+        SELECT id, account, message_id, file, subject, sender, recipients, cc, sent_at, received, flags, deleted_at, downloaded,
+               removed != 0
         FROM messages
         """;
 
@@ -370,7 +375,7 @@ internal sealed partial class MailIndex
         new(reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
             reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
             reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), Time(reader, 8),
-            reader.GetInt64(9), (MessageFlags)reader.GetInt64(10), Time(reader, 11), reader.GetInt64(12) == 1);
+            reader.GetInt64(9), (MessageFlags)reader.GetInt64(10), Time(reader, 11), reader.GetInt64(12) == 1, reader.GetInt64(13) != 0);
 
     /// <summary>Every message of a conversation, oldest first, with its labels and the folders it's in.</summary>
     public IReadOnlyList<(StoredMessage Message, IReadOnlyList<string> Labels, IReadOnlyList<string> Folders)> Conversation(long id)
@@ -384,8 +389,12 @@ internal sealed partial class MailIndex
         var ids = messages.Select(message => message.Id).ToList();
         var labels = LabelsOf(ids);
         var folders = new Dictionary<long, List<string>>();
-        using (var command = Command("SELECT message, folder FROM locations WHERE message IN (SELECT value FROM json_each($ids)) ORDER BY folder",
-                   ("$ids", JsonSerializer.Serialize(ids))))
+        // Where it is on the server, or for what Uncloud took off it, where it was.
+        using (var command = Command("""
+                   SELECT message, folder FROM locations WHERE message IN (SELECT value FROM json_each($ids))
+                   UNION SELECT message, folder FROM kept WHERE message IN (SELECT value FROM json_each($ids))
+                   ORDER BY folder
+                   """, ("$ids", JsonSerializer.Serialize(ids))))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
             {
@@ -405,6 +414,7 @@ internal sealed partial class MailIndex
     /// <summary>
     /// What's in a mailbox, as a query for message ids. Gmail's inbox, Sent and Drafts are labels on All Mail, not
     /// folders the copy follows; everybody else's are folders. Each is asked both ways, since only one ever answers.
+    /// What Uncloud took off the server is in the folders it was kept in.
     /// </summary>
     private static (string Sql, (string, object?)[] Parameters) Source(MailboxKey mailbox)
     {
@@ -414,6 +424,9 @@ internal sealed partial class MailIndex
         string ByRole(string role) => $"""
             SELECT l.message FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
             WHERE f.role = '{role}'{(account is null ? "" : " AND f.account = $account")}
+            UNION
+            SELECT k.message FROM kept k JOIN messages km ON km.id = k.message
+            WHERE k.role = '{role}'{(account is null ? "" : " AND km.account = $account")}
             """;
         string ByLabel(string labels) => $"""
             SELECT lb.message FROM labels lb JOIN messages lm ON lm.id = lb.message
@@ -429,7 +442,11 @@ internal sealed partial class MailIndex
             MailRoles.All or MailRoles.Archive => ByRole(mailbox.Kind),
             MailboxKey.Starred => $"SELECT id FROM messages WHERE (flags & {(int)MessageFlags.Flagged}) != 0{own}",
             MailRoles.Trash => $"SELECT id FROM messages WHERE deleted_at IS NOT NULL{own}",
-            MailboxKey.Folder => "SELECT message FROM locations WHERE account = $account AND folder = $name",
+            MailboxKey.Folder => """
+                SELECT message FROM locations WHERE account = $account AND folder = $name
+                UNION
+                SELECT k.message FROM kept k JOIN messages km ON km.id = k.message WHERE km.account = $account AND k.folder = $name
+                """,
             MailboxKey.Label => ByLabel("$name"),
             _ => throw new LibraryException("There’s no such mailbox.", "not_found"),
         };
@@ -573,7 +590,9 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
         foreach (var (id, address, isConnected) in all)
         {
             var gmail = known.TryGetValue(id, out var found) && found.Gmail;
-            var roles = index.Folders(id).Where(folder => folder.Role is not null).Select(folder => folder.Role!).ToHashSet();
+            // Those the server lists, and those mail Uncloud took off the server is still in.
+            var folders = index.MailboxFolders(id);
+            var roles = folders.Where(folder => folder.Role is not null).Select(folder => folder.Role!).ToHashSet();
             var boxes = new List<MailMailbox>
             {
                 Box(new MailboxKey(id, MailRoles.Inbox, null), "Inbox", counted: true),
@@ -589,7 +608,7 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
             if (gmail)
                 boxes.AddRange(index.UserLabels(id).Select(label => Box(new MailboxKey(id, MailboxKey.Label, label), label, counted: true)));
             else
-                boxes.AddRange(index.Folders(id).Where(folder => folder.Role is null)
+                boxes.AddRange(folders.Where(folder => folder.Role is null)
                     .OrderBy(folder => folder.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(folder => Box(new MailboxKey(id, MailboxKey.Folder, folder.Name), folder.Name, counted: true)));
             accounts.Add(new MailAccountMailboxes(id, address, isConnected, gmail, boxes));
@@ -675,7 +694,8 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
                 view?.Text,
                 view?.Html ?? false,
                 view?.Attachments ?? [],
-                view?.Pictures ?? 0));
+                view?.Pictures ?? 0,
+                OnlyInUncloud: message.Kept));
         }
         var first = stored[0].Message;
         return new MailConversationView(id, first.Account,
