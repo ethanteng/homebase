@@ -402,7 +402,8 @@ Decided December 2026.
   doesn't count, and nor does one made to storage that backups no longer go to, which may be gone.
   Nothing leaves either until a backup that started after the setting was last changed. While backups
   are off it isn't offered, and the apps say they have to be on first: a message only in Uncloud, and
-  in no backup, would have one copy.
+  in no backup, would have one copy. Already on when backups were turned off, nothing more leaves until
+  they're back on, which the apps say, and Never is the only other choice they offer.
 - **Asked first.** Before the setting is saved, the apps say how many messages it would take off
   ("This will remove 41,203 messages from Gmail after Uncloud's next backup"), and how many more will
   follow once they're copied. Nothing is saved without a yes. Turned on for an old Gmail, the old mail
@@ -422,9 +423,14 @@ Decided December 2026.
   host. Anything somebody did that was still waiting for the provider when it left is dropped: it was
   done in the copy already, and there's nothing left there to do it to.
 - **Turned off,** nothing more leaves. What left stays in Uncloud alone. Putting it back on the
-  provider's server (with IMAP APPEND) could come later.
+  provider's server (with IMAP APPEND) could come later. A message Uncloud had started on that the
+  provider hadn't let go of (it refused the move, say) follows the server again, as it is there, when
+  the setting is turned off or made longer: what was done to it in Uncloud meanwhile isn't sent to the
+  provider, and its mailboxes are the server's again.
 - **Disconnecting** an account with mail only in Uncloud says how many messages that is before the copy
-  can be deleted: deleting it deletes them for good, with nothing left at the provider.
+  can be deleted: deleting it deletes them for good. A message is counted, and marked *Only in
+  Uncloud*, from when Uncloud starts taking it off, so one the provider hasn't let go of yet is counted
+  too, and the warning says so: it errs toward warning rather than missing one.
 - **Sending** doesn't change.
 
 What's built: the setting is kept with the account (`remove_unit`, `remove_amount`, and

@@ -3024,6 +3024,22 @@ describe("Removing mail from the provider", () => {
     expect(screen.queryByRole("button", { name: "Change when ada@gmail.com’s mail leaves Gmail" })).not.toBeInTheDocument();
   });
 
+  it("offers only Never once backups are off with it on", async () => {
+    backupsOn = false;
+    accounts = [account("a1", "ada@gmail.com", { removal: { unit: "days", amount: 30, since: "2026-12-01T00:00:00Z" } })];
+    await openAccounts();
+    expect(
+      await screen.findByText("Uncloud’s backups are off, so nothing more leaves Gmail until they’re back on.", { exact: false }),
+    ).toBeInTheDocument();
+    await act(async () => {
+      screen.getByRole("button", { name: "Change when ada@gmail.com’s mail leaves Gmail" }).click();
+    });
+    const offered = Array.from(
+      (screen.getByLabelText("Remove from Gmail after it’s copied") as HTMLSelectElement).options,
+    ).filter((each) => !each.disabled);
+    expect(offered.map((each) => each.value)).toEqual(["never"]);
+  });
+
   it("warns that deleting the copy deletes what's only here for good", async () => {
     accounts = [
       account("a1", "ada@gmail.com", {
@@ -3037,7 +3053,7 @@ describe("Removing mail from the provider", () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
     });
     expect(asked.mock.calls[1][0]).toContain(
-      "41 messages are only here: Uncloud removed them from Gmail. OK deletes them for good, with nothing left at Gmail",
+      "Uncloud has removed 41 messages from Gmail, or is partway through removing them, so they may be only here. OK deletes them for good;",
     );
   });
 

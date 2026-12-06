@@ -4,7 +4,7 @@ import UncloudKit
 /// When an account's mail leaves the provider's server, once Uncloud has a copy and a backup holds it (docs/mail.md,
 /// Removing mail from the provider): never, right away, after 7 or 30 days, or after as many hours, days, weeks, months
 /// or years as somebody says. How many messages a choice takes off is said before it's saved, and only a yes saves it.
-/// Not offered while backups are off.
+/// Not offered while backups are off, and with it on already, only Never is offered then, as in the web app.
 struct MailRemovalView: View {
     let account: MailAccount
     @Environment(MailModel.self) private var mail
@@ -23,6 +23,22 @@ struct MailRemovalView: View {
 
     private var service: String { account.serviceName }
     private var current: MailRemoval { account.removal }
+
+    /// The choice saved now.
+    private var saved: Choice {
+        switch (current.unit, current.amount) {
+        case ("never", _): .never
+        case (_, 0): .now
+        case ("days", 7): .week
+        case ("days", 30): .month
+        default: .own
+        }
+    }
+
+    /// Backups are off, so only Never can be saved: the choice saved now stays shown, and no other is offered.
+    private var backupsOff: Bool { backups == false }
+
+    private func offered(_ each: Choice) -> Bool { !backupsOff || each == .never || each == saved }
 
     private var chosen: MailRemoval? {
         switch choice {
@@ -46,10 +62,10 @@ struct MailRemovalView: View {
                 Section {
                     Picker("Remove", selection: $choice) {
                         Text("Never").tag(Choice.never)
-                        Text("Right away").tag(Choice.now)
-                        Text("After 7 days").tag(Choice.week)
-                        Text("After 30 days").tag(Choice.month)
-                        Text("After…").tag(Choice.own)
+                        if offered(.now) { Text("Right away").tag(Choice.now) }
+                        if offered(.week) { Text("After 7 days").tag(Choice.week) }
+                        if offered(.month) { Text("After 30 days").tag(Choice.month) }
+                        if offered(.own) { Text("After…").tag(Choice.own) }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
@@ -71,11 +87,16 @@ struct MailRemovalView: View {
                                 arrives
                             }
                         }
+                        .disabled(backupsOff)
                     }
                 } header: {
                     Text("Remove from \(service) after it’s copied")
                 } footer: {
-                    Text("Mail leaves \(service) only once Uncloud has copied it and a nightly backup holds it, so the space is free there. Drafts stay. It’s still here to read, search and reply to, and in Uncloud’s backups.")
+                    if backupsOff {
+                        Text("Uncloud’s backups are off, so nothing more leaves \(service) until they’re back on. An administrator turns them on in Settings, under Backups.")
+                    } else {
+                        Text("Mail leaves \(service) only once Uncloud has copied it and a nightly backup holds it, so the space is free there. Drafts stay. It’s still here to read, search and reply to, and in Uncloud’s backups.")
+                    }
                 }
                 Section {
                     Button {
@@ -135,13 +156,7 @@ struct MailRemovalView: View {
     /// the one chosen now, as the web app's does.
     private func start() async {
         let removal = current
-        switch (removal.unit, removal.amount) {
-        case ("never", _): choice = .never
-        case (_, 0): choice = .now
-        case ("days", 7): choice = .week
-        case ("days", 30): choice = .month
-        default: choice = .own
-        }
+        choice = saved
         if removal.isOn && removal.amount > 0 {
             amount = removal.amount
             unit = removal.unit
@@ -192,5 +207,5 @@ struct MailRemovalView: View {
 
     /// As the web app says it.
     private static let backupsFirst =
-        "Uncloud’s backups have to be on first, so there’s always another copy. An administrator turns them on in Settings, under Backups."
+        "Uncloud’s backups have to be on first, so there’s always another copy of what leaves the provider. An administrator turns them on in Settings, under Backups."
 }

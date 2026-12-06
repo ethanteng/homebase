@@ -523,12 +523,7 @@ function RemovalSetting({
           {only && <span className="muted">{only}</span>}
         </div>
       )}
-      {off && removal.unit === "never" && (
-        <span className="muted">
-          Uncloud’s backups have to be on first, so there’s always another copy. An administrator turns them on in
-          Settings, under Backups.
-        </span>
-      )}
+      {off && <span className="muted">{removal.unit === "never" ? BACKUPS_FIRST : backupsOff(service)}</span>}
       {editing ? (
         <form className="mail-alias-form" onSubmit={save} aria-label={`When ${account.address}’s mail leaves ${service}`}>
           <div className="field">
@@ -622,6 +617,11 @@ function RemovalSetting({
 const BACKUPS_FIRST =
   "Uncloud’s backups have to be on first, so there’s always another copy of what leaves the provider. An administrator turns them on in Settings, under Backups.";
 
+/** With the setting on and backups off since, only Never can be chosen, which this says why. */
+function backupsOff(service: string) {
+  return `Uncloud’s backups are off, so nothing more leaves ${service} until they’re back on. An administrator turns them on in Settings, under Backups.`;
+}
+
 /**
  * The person's mail accounts, in a sheet beside the page: how far each copy has got, the other
  * addresses each sends as, when its mail leaves the provider, connecting another, and
@@ -676,18 +676,16 @@ export function MailAccountsSheet({
     )
       return;
     // Deleting the copy is asked on its own, and only a yes deletes it: anything else keeps it.
-    // Mail Uncloud removed from the provider is only here, which is said plainly.
+    // Mail Uncloud removed from the provider may be only here, which is said plainly. The count takes in
+    // what Uncloud has started removing as well, which the provider may not have let go of yet.
     const only = account.copy.onlyInUncloud ?? 0;
     const service = serviceName(account);
+    const them = only === 1 ? "it" : "them";
     const keep = !window.confirm(
       only > 0
-        ? `Delete the copy of ${account.address}’s mail on this Uncloud too? ${only.toLocaleString()} ${
-            only === 1 ? "message is" : "messages are"
-          } only here: Uncloud removed ${only === 1 ? "it" : "them"} from ${service}. OK deletes ${
-            only === 1 ? "it" : "them"
-          } for good, with nothing left at ${service}; only a backup made before still has ${
-            only === 1 ? "it" : "them"
-          }. Cancel keeps the copy to read.`
+        ? `Delete the copy of ${account.address}’s mail on this Uncloud too? Uncloud has removed ${only.toLocaleString()} ${
+            only === 1 ? "message" : "messages"
+          } from ${service}, or is partway through removing ${them}, so ${only === 1 ? "it" : "they"} may be only here. OK deletes ${them} for good; only a backup made before still has ${them}. Cancel keeps the copy to read.`
         : `Delete the copy of ${account.address}’s mail on this Uncloud too? OK deletes it from here for good. Cancel keeps it to read.`,
     );
     setBusy(account.id);
