@@ -524,18 +524,25 @@ public sealed partial class ChatService(
     public void Read(ChatCaller caller, string id, long to)
     {
         using var connection = Store().Open();
+        var notify = false;
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
+            // #general puts an account in on the way in. That has to be kept even when the place they
+            // had read to doesn't move: leaving here used to roll the transaction back, and with it
+            // the membership, while the answer still said the conversation was read.
+            var before = Cursor(connection, transaction);
             var (row, standing) = Reach(connection, transaction, caller, id);
-            if (standing != Standing.Member) return;
-            var upTo = Math.Min(to, row.LastMessage);
-            if (Sql.Run(connection, transaction, "UPDATE people SET read_to = $to WHERE conversation = $id AND person = $me AND read_to < $to",
-                    ("$id", row.Id), ("$me", caller.Id), ("$to", upTo)) == 0)
-                return;
-            Change(connection, transaction, row.Id, caller.Id, "read");
+            if (standing == Standing.Member)
+            {
+                var upTo = Math.Min(to, row.LastMessage);
+                if (Sql.Run(connection, transaction, "UPDATE people SET read_to = $to WHERE conversation = $id AND person = $me AND read_to < $to",
+                        ("$id", row.Id), ("$me", caller.Id), ("$to", upTo)) > 0)
+                    Change(connection, transaction, row.Id, caller.Id, "read");
+            }
+            notify = Cursor(connection, transaction) != before;
             transaction.Commit();
         }
-        Changed();
+        if (notify) Changed();
     }
 
     // ───────────────────────────── Attachments ─────────────────────────────

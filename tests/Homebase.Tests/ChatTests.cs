@@ -93,6 +93,17 @@ public sealed class ChatTests : IDisposable
         await OkAsync(alex.PostAsJsonAsync($"/api/chat/conversations/{general}/read", new { to = lastMessage }));
         Assert.Equal(0, (await ConversationIn(alex, general)).GetProperty("unread").GetInt32());
 
+        // Reading #general is enough to be in it. The place they'd read to is already the end, so nothing
+        // about the read itself changes, and that used to roll back the membership while saying it was read.
+        var sam = await app.AddUserAsync(owner, "sam");
+        var samId = (await OkAsync(owner.GetAsync("/api/users"))).EnumerateArray()
+            .Single(person => person.GetProperty("username").GetString() == "sam").GetProperty("id").GetString()!;
+        var cursor = (await OverviewAsync(owner)).GetProperty("cursor").GetInt64();
+        await OkAsync(sam.PostAsJsonAsync($"/api/chat/conversations/{general}/read", new { to = lastMessage }));
+        Assert.Contains(samId, (await OkAsync(owner.GetAsync($"/api/chat/conversations/{general}")))
+            .GetProperty("people").EnumerateArray().Select(person => person.GetString()));
+        Assert.True((await OkAsync(owner.GetAsync($"/api/chat/changes?since={cursor}"))).GetProperty("list").GetBoolean());
+
         // It's kept under the host's folder, hidden, so it's nobody's files and never offered as a library's leftovers.
         Assert.True(File.Exists(Path.Combine(_host, ".chat", "chat.db")));
         var claim = await OkAsync(owner.GetAsync("/api/host/unclaimed"));
