@@ -403,8 +403,4 @@ extension UncloudClient {
         return (path, query)
     }
 
-    private func get<Value: Decodable>(_ request: URLRequest) async throws -> Value {
-        let (data, response) = try await send(request)
-        return try decode(data, response)
-    }
 }

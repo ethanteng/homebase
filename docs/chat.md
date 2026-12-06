@@ -12,7 +12,7 @@ It isn't a chat server that other apps connect to, and it doesn't talk to other 
 This document is the design. Phases 1 to 3 are built: the chat for accounts, in
 `src/Homebase.Core/Chat`, with [`/api/chat`](#the-api), the Chat switch under **People**, `.chat/` in
 the backup and in a host rebuilt from it, [the web app's screens](#the-web-app), and
-[guests](#guests) asked in by link. The iPhone app isn't built yet.
+[guests](#guests) asked in by link. The iPhone app's Chat tab is built; its notifications aren't yet.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
@@ -357,7 +357,7 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 
 | | |
 | --- | --- |
-| `GET /` | The caller's conversations with what's new in each, the open channels (accounts only), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
+| `GET /` | The caller's conversations with what's new in each and what each last said (`last`: who, the start of it on one line, and how many files), the open channels (accounts only), the people they can see, and a `cursor`. Opening it puts an account in #general, made then if nobody has opened Chat before. **G**. Built. |
 | `POST /conversations` | A channel, `{ name, topic, private, people }`, or direct messages, `{ kind: "direct", people }`. Built. |
 | `GET /conversations/{id}`, `PATCH /conversations/{id}` | One conversation as the caller sees it; and `{ name, topic, archived }`. Built. |
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
@@ -411,9 +411,20 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
 
 ## The iPhone app
 
-- **A Chat tab** beside Files and Mail, for whoever has it: the list, a conversation, writing,
-  pictures from Photos, and attachments opened the way Files opens files.
-- **Current while it's open** through the same `/changes`, and through notifications when it isn't.
+- **A Chat tab** beside Files and Mail, for whoever has it, with how many new direct messages and
+  mentions there are on it. Built (`ChatView.swift`, `ChatConversationScreen.swift`, `ChatModel.swift`,
+  and `Chat.swift` and `ChatMarkup.swift` in UncloudKit).
+- **The list is the conversations, most recently used first**, each with what it last said
+  ("Jo: tomatoes are in"), as Messages lists them: channels and direct messages together, a dot for new
+  direct messages and an @ for a mention. The user chose this over the web's channels-then-direct-messages
+  in December 2026, since on a phone what's new matters most. **+** makes a channel, starts direct
+  messages, or finds open channels to look in on and join.
+- **A conversation reads as it does on the web**: each person's messages together under their picture
+  and name, the day between days, the line where you'd read to, **Guest** beside a guest, and the same
+  formatting, with pictures shown in place. Touch and hold your own message to edit or delete it.
+- **Writing**: `@` offers the people in the conversation, and **+** attaches photos, which are sent as
+  JPEG without where they were taken, or files. Each is sent to the host as it's added.
+- **Current while it's open** through the same `/changes`. Notifications for when it isn't are next.
 - **Guests use the browser.** The app signs in with an account.
 
 ## Notifications
@@ -483,5 +494,5 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
    but its own channels, and stops working the moment the guest is removed or guests are turned off.
    Built (`ChatGuests.cs`, `ChatService.Guests.cs`, `ChatGuestEndpoints.cs`, `ChatGuestPage.tsx`,
    `ChatInvite.tsx`, `HostChatGuests.tsx`).
-4. **The iPhone app**: the Chat tab, then notifications through the relay.
+4. **The iPhone app**: the Chat tab, built; then notifications through the relay.
 5. **Later**: what's [still open](#still-open).

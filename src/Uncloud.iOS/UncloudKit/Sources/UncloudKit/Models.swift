@@ -25,12 +25,15 @@ public struct SessionState: Decodable, Sendable, Equatable {
     public let user: User?
     /// Whether mail is turned on for this person under People. Nil from a host from before mail.
     public let mail: Bool?
+    /// Whether this person has Chat, which is on unless an administrator turned it off. Nil from a host from before Chat.
+    public let chat: Bool?
 
-    public init(setupNeeded: Bool, hostConfigured: Bool, user: User?, mail: Bool? = nil) {
+    public init(setupNeeded: Bool, hostConfigured: Bool, user: User?, mail: Bool? = nil, chat: Bool? = nil) {
         self.setupNeeded = setupNeeded
         self.hostConfigured = hostConfigured
         self.user = user
         self.mail = mail
+        self.chat = chat
     }
 }
 
