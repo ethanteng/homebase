@@ -64,7 +64,8 @@ tokens live in a control database beside the host's preferences:
 ```text
 <config dir>/            /Library/Application Support/Uncloud/Host on a Mac app host,
                          ~/Library/Application Support/Homebase on macOS from source
-  homebase.db              users, sessions, connectors, host settings
+  homebase.db              users, sessions, connectors, host settings, and Chat's guests,
+                           their sign-ins and invitations (chat.md)
   host.key                 32 random bytes, owner-only: the connector-token key
 ```
 

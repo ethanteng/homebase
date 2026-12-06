@@ -132,6 +132,7 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatOptions(pro
 {
     Space = provider.GetRequiredService<StorageAllotment>().Space
 });
+builder.Services.AddSingleton<Homebase.Core.Chat.ChatGuests>();
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatService>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<UsageService>();
@@ -430,7 +431,11 @@ string[] anonymous =
     "/api/sync/computers/folders",
     // Files somebody shared by link, for whoever has the link. The link is the authority, and it only
     // ever reads: what it shares, and nothing beside or above that.
-    "/api/shared"
+    "/api/shared",
+    // An invitation into a channel, and a guest's own link to come back by (docs/chat.md, Guests). Each
+    // token is the authority, for that one channel, or that one guest.
+    "/api/chat/join",
+    "/api/chat/back"
 ];
 // Reached only by an administrator: the host's own folder, and the accounts on it.
 string[] administrative =
@@ -501,8 +506,11 @@ app.Use(async (context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
     context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-    // A shared link's address is the whole of its key, so nothing that shows one is to be indexed.
-    if (request.Path.StartsWithSegments("/s") || request.Path.StartsWithSegments("/api/shared"))
+    // A shared link's address is the whole of its key, so nothing that shows one is to be indexed. Nor an
+    // invitation into a channel, or a guest's link to come back by.
+    if (request.Path.StartsWithSegments("/s") || request.Path.StartsWithSegments("/api/shared")
+        || request.Path.StartsWithSegments("/c") || request.Path.StartsWithSegments("/api/chat/join")
+        || request.Path.StartsWithSegments("/api/chat/back"))
         context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
     // Dropbox returns the browser here by redirect, so this one path is necessarily cross-site.
     // It carries no authority of its own: the state parameter names the account and is checked
@@ -571,7 +579,20 @@ app.Use(async (context, next) =>
         if (resolved.RenewedUntil is { } until) IssueSession(context, new AuthSession(token!, until));
     }
 
-    var open = anonymous.Any(allowed => path.StartsWithSegments(allowed));
+    // A guest's own cookie, read for Chat and nothing else, and only when nobody is signed in with an
+    // account on this browser. It never makes a CurrentUser, so no route outside Chat knows a guest
+    // from somebody not signed in at all (docs/chat.md, Signed in as a guest).
+    var guest = false;
+    if (context.Items[CurrentUser.Key] is null && path.StartsWithSegments("/api/chat")
+        && context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatGuests>()
+            .Resolve(context.Request.Cookies[ChatGuestEndpoints.GuestCookie]) is { } signedIn)
+    {
+        context.Items[ChatAsker.GuestKey] = signedIn;
+        if (signedIn.Renewed) ChatGuestEndpoints.Issue(context, signedIn);
+        guest = true;
+    }
+
+    var open = anonymous.Any(allowed => path.StartsWithSegments(allowed)) || guest;
     if (!open && context.Items[CurrentUser.Key] is null)
     {
         await Results.Problem("Sign in to Uncloud to continue.", statusCode: 401).ExecuteAsync(context);
@@ -2220,7 +2241,7 @@ app.MapDelete("/api/sync/folders/{folderId}", async (string folderId, CurrentUse
 app.MapMail();
 
 // The household's chat (docs/chat.md).
-app.MapChat();
+app.MapChat(LinkBase, () => Reachable() is not null);
 
 app.Map("/api/{**path}", () => Results.Problem("This endpoint doesn’t exist.", statusCode: 404));
 app.UseDefaultFiles();

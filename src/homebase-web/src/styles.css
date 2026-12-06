@@ -1702,7 +1702,7 @@ tbody tr.selected {
   align-items: center;
   gap: 9px;
   font-size: 15px;
-  color: var(--ink);
+  color: var(--text);
   cursor: pointer;
 }
 .setup-form .private-label input {
@@ -2215,7 +2215,7 @@ tbody tr.selected {
   gap: 9px;
   min-height: 36px;
   font-size: 15px;
-  color: var(--ink);
+  color: var(--text);
   cursor: pointer;
 }
 .allotment-choice input[type="radio"] {
@@ -6066,4 +6066,106 @@ dialog.side-sheet.mail-compose {
   .chat-back {
     display: inline-flex;
   }
+}
+
+/* Guests (docs/chat.md, Guests): asking them in from a channel's details, and their own pages. */
+.chat-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chat-invite > p {
+  margin: 0;
+  font-size: 14px;
+}
+.chat-invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.chat-invite-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 150px;
+}
+.chat-invite-form .button,
+.chat-link .button,
+.chat-invitation-about .button {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.chat-invitations {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-invitation {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.chat-invitation-about {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+.chat-link {
+  display: flex;
+  gap: 8px;
+}
+.chat-link .path-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 13px;
+}
+.chat-guest-card {
+  max-width: 460px;
+  margin: 0 auto;
+  color: var(--text);
+}
+.chat-guest-card > p {
+  margin: 0;
+}
+.chat-guest-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.chat-guest-form .button {
+  align-self: center;
+  margin-top: 6px;
+}
+.chat-guest-shell .header-actions .button {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+/* A guest's page has no sidebar, and a header of its own instead of the app's. */
+.chat-guest-shell .chat-layout {
+  height: calc(100vh - 170px);
+  height: calc(100dvh - 170px);
+}
+@media (max-width: 820px) {
+  .chat-guest-shell .chat-layout {
+    height: calc(100vh - 190px);
+    height: calc(100dvh - 190px);
+  }
+  .chat-guest-shell .header-actions .button span {
+    display: none;
+  }
+}
+.chat-dialog .status-line {
+  font-size: 14px;
 }

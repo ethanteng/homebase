@@ -446,7 +446,7 @@ export default function ChatConversationView({
                   onCancel={() => setEditing(null)}
                   onSave={(body) => void edit(message, body)}
                   onDelete={() => void remove(message)}
-                  onSaveAttachment={(attachment) => void save(attachment)}
+                  onSaveAttachment={me.guest ? undefined : (attachment) => void save(attachment)}
                   onShown={settle}
                   candidates={candidates}
                 />
@@ -514,7 +514,8 @@ function Message({
   onCancel: () => void;
   onSave: (body: string) => void;
   onDelete: () => void;
-  onSaveAttachment: (attachment: ChatAttachment) => void;
+  /** Absent for a guest, who has no files of their own. */
+  onSaveAttachment?: (attachment: ChatAttachment) => void;
   onShown: () => void;
   candidates: ChatPerson[];
 }) {
@@ -558,7 +559,7 @@ function Message({
                   <Attachment
                     key={attachment.id}
                     attachment={attachment}
-                    onSave={() => onSaveAttachment(attachment)}
+                    onSave={onSaveAttachment && (() => onSaveAttachment(attachment))}
                     onShown={onShown}
                   />
                 ))}
@@ -587,7 +588,8 @@ function Attachment({
   onShown,
 }: {
   attachment: ChatAttachment;
-  onSave: () => void;
+  /** Absent for a guest, who has no files of their own to save it to. */
+  onSave?: () => void;
   onShown: () => void;
 }) {
   const shown = attachmentUrl(attachment.id);
@@ -602,9 +604,11 @@ function Attachment({
           <a className="icon-button" href={attachmentUrl(attachment.id, true)} aria-label={`Download ${attachment.name}`} title="Download">
             <Download size={15} />
           </a>
-          <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
-            <FolderDown size={15} />
-          </button>
+          {onSave && (
+            <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
+              <FolderDown size={15} />
+            </button>
+          )}
         </figcaption>
       </figure>
     );
@@ -618,9 +622,11 @@ function Attachment({
           <a className="icon-button" href={attachmentUrl(attachment.id, true)} aria-label={`Download ${attachment.name}`} title="Download">
             <Download size={15} />
           </a>
-          <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
-            <FolderDown size={15} />
-          </button>
+          {onSave && (
+            <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
+              <FolderDown size={15} />
+            </button>
+          )}
         </figcaption>
       </figure>
     );
@@ -640,9 +646,11 @@ function Attachment({
       <a className="icon-button" href={attachmentUrl(attachment.id, true)} aria-label={`Download ${attachment.name}`} title="Download">
         <Download size={16} />
       </a>
-      <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
-        <FolderDown size={16} />
-      </button>
+      {onSave && (
+        <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
+          <FolderDown size={16} />
+        </button>
+      )}
     </div>
   );
 }

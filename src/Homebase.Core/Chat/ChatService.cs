@@ -28,7 +28,7 @@ public sealed record ChatOptions(long LargestAttachment = ChatOptions.DefaultLar
 /// may see it. One they may not answers <em>not found</em>, so its existence isn't confirmed.
 /// </summary>
 public sealed partial class ChatService(
-    HostService host, UserStore users, ChatPeople chatPeople, ChatDeletions deletions, ChatOptions options)
+    HostService host, UserStore users, ChatPeople chatPeople, ChatDeletions deletions, ChatOptions options, ChatGuests guests)
 {
     public const string Channel = "channel";
     public const string Direct = "direct";
@@ -217,6 +217,7 @@ public sealed partial class ChatService(
     /// </summary>
     public ChatConversation Change(ChatCaller caller, string id, string? name, string? topic, bool? archived)
     {
+        RequireAccount(caller);
         using var connection = Store().Open();
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
@@ -234,6 +235,9 @@ public sealed partial class ChatService(
                         : "Only whoever made this channel, or an administrator, can archive it or bring it back.", "forbidden");
                 Sql.Run(connection, transaction, "UPDATE conversations SET archived_at = $at WHERE id = $id",
                     ("$id", row.Id), ("$at", archive ? Sql.Time(options.Clock.GetUtcNow()) : null));
+                // Nobody joins a channel that can't be written in. Bringing it back doesn't open them again: they may
+                // have travelled since, and new ones are a click away.
+                if (archive) guests.TurnOffFor(row.Id);
                 row = row with { ArchivedAt = archive ? options.Clock.GetUtcNow() : null };
             }
             if (name is not null || topic is not null)
@@ -294,6 +298,7 @@ public sealed partial class ChatService(
             RemovePerson(connection, transaction, row.Id, caller.Id);
             transaction.Commit();
         }
+        if (caller.Guest) LetGo(connection, [caller.Id]);
         Changed();
     }
 
@@ -344,6 +349,7 @@ public sealed partial class ChatService(
     public void RemovePerson(ChatCaller caller, string id, string person)
     {
         using var connection = Store().Open();
+        bool guest;
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var (row, standing) = Reach(connection, transaction, caller, id);
@@ -351,7 +357,7 @@ public sealed partial class ChatService(
                 throw new LibraryException("Only somebody in this channel can take people out of it.", "forbidden");
             if (row.Kind == Direct) throw new LibraryException("Nobody can be taken out of direct messages.", "invalid");
             if (row.Everyone) throw new LibraryException("Everybody with Chat is in this channel, so nobody can be taken out.", "invalid");
-            var guest = Sql.Rows(connection, transaction, "SELECT guest FROM people WHERE conversation = $id AND person = $person",
+            guest = Sql.Rows(connection, transaction, "SELECT guest FROM people WHERE conversation = $id AND person = $person",
                 reader => reader.GetInt64(0) != 0, ("$id", row.Id), ("$person", person)).Cast<bool?>().FirstOrDefault()
                 ?? throw new LibraryException("They aren’t in this channel.", "not_found");
             if (!guest && person != caller.Id && !caller.IsAdmin)
@@ -359,6 +365,7 @@ public sealed partial class ChatService(
             RemovePerson(connection, transaction, row.Id, person);
             transaction.Commit();
         }
+        if (guest) LetGo(connection, [person]);
         Changed();
     }
 
@@ -430,6 +437,9 @@ public sealed partial class ChatService(
             var (row, standing) = Reach(connection, transaction, caller, id);
             if (standing != Standing.Member) throw new LibraryException("Join the channel to write in it.", "forbidden");
             if (row.Archived) throw Archived();
+            if (caller.Guest && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM messages WHERE author = $me AND created_at > $since",
+                    ("$me", caller.Id), ("$since", Sql.Time(now.AddMinutes(-1)))) >= GuestMessagesAMinute)
+                throw new LibraryException("That’s a lot of messages at once. Wait a minute, then send this again.", "too_many_attempts");
             var uploads = files.Select(file => Sql.Rows(connection, transaction,
                     "SELECT name, size FROM uploads WHERE id = $id AND person = $me",
                     reader => (Id: file, Name: reader.GetString(0), Size: reader.GetInt64(1)), ("$id", file), ("$me", caller.Id))
@@ -561,6 +571,7 @@ public sealed partial class ChatService(
         var id = Ids.New();
         var path = store.UploadOf(id);
         var called = FileName(name);
+        var allowance = caller.Guest ? GuestAllowance(store, caller.Id) : (long?)null;
         long size = 0;
         try
         {
@@ -579,6 +590,9 @@ public sealed partial class ChatService(
                     if (size > options.LargestAttachment)
                         throw new LibraryException(
                             $"That file is bigger than {Storage.Describe(options.LargestAttachment)}, the most one attachment can be.", "too_large");
+                    if (size > allowance)
+                        throw new LibraryException(
+                            $"A guest can attach up to {Storage.Describe(GuestBytesADay)} a day. Try again tomorrow, or send a link to it instead.", "too_large");
                     var full = room is { } left && size > left;
                     if (sinceAsked >= 1024 * 1024)
                     {
@@ -715,6 +729,7 @@ public sealed partial class ChatService(
         var store = Store();
         using var connection = store.Open();
         List<string> files;
+        List<string> gone;
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var row = Find(connection, transaction, id) ?? throw Missing();
@@ -726,10 +741,14 @@ public sealed partial class ChatService(
             foreach (var person in Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id",
                          reader => reader.GetString(0), ("$id", id)))
                 Change(connection, transaction, id, person, "left");
+            gone = Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND guest = 1",
+                reader => reader.GetString(0), ("$id", id));
             Sql.Run(connection, transaction, "DELETE FROM conversations WHERE id = $id", ("$id", id));
             if (!row.Private) Change(connection, transaction, null, null, "channels");
             transaction.Commit();
         }
+        guests.TurnOffFor(id);
+        LetGo(connection, gone);
         DeleteFiles(store, files);
         Changed();
     }
@@ -812,6 +831,22 @@ public sealed partial class ChatService(
                     Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", person));
                 }
                 if (gone.Count > 0) Change(connection, transaction, null, null, "people");
+                transaction.Commit();
+            }
+            // Guests gone from the control database: removed while the chat couldn't follow, or put back from a backup.
+            var known = guests.List().Select(guest => guest.Id).ToHashSet(StringComparer.Ordinal);
+            using (var transaction = connection.BeginTransaction(deferred: false))
+            {
+                var strangers = Sql.Rows(connection, transaction, "SELECT DISTINCT person FROM people WHERE guest = 1",
+                    reader => reader.GetString(0)).Where(person => !known.Contains(person)).ToList();
+                foreach (var person in strangers)
+                {
+                    foreach (var conversation in Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id",
+                                 reader => reader.GetString(0), ("$id", person)))
+                        RemovePerson(connection, transaction, conversation, person);
+                    Sql.Run(connection, transaction, "UPDATE persons SET gone = 1 WHERE id = $id", ("$id", person));
+                }
+                if (strangers.Count > 0) Change(connection, transaction, null, null, "people");
                 transaction.Commit();
             }
             attached = Sql.Rows(connection, null, "SELECT id FROM attachments", reader => reader.GetString(0))
@@ -913,8 +948,10 @@ public sealed partial class ChatService(
     private static ChatPerson Person(SqliteConnection connection, Dictionary<string, ChatPerson> directory, string id)
     {
         if (directory.TryGetValue(id, out var person)) return person;
-        return Sql.Rows(connection, null, "SELECT name, guest FROM persons WHERE id = $id",
-                   reader => new ChatPerson(id, reader.GetString(0), reader.GetInt64(1) != 0, false), ("$id", id)).FirstOrDefault()
+        // A guest's name is the one they joined with, kept here; they can be written to until they've gone.
+        return Sql.Rows(connection, null, "SELECT name, guest, gone FROM persons WHERE id = $id",
+                   reader => new ChatPerson(id, reader.GetString(0), reader.GetInt64(1) != 0,
+                       reader.GetInt64(1) != 0 && reader.GetInt64(2) == 0), ("$id", id)).FirstOrDefault()
                ?? new ChatPerson(id, "Somebody who’s gone", false, false);
     }
 

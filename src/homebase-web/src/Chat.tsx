@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Archive, ArchiveRestore, Hash, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, UserPlus, X } from "lucide-react";
+import { Archive, ArchiveRestore, Hash, Link2, LoaderCircle, Lock, LogOut, MessagesSquare, Plus, Search, SquarePen, UserPlus, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import { conversationTitle, needsAttention } from "./chatApi";
 import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
 import ChatConversationView, { Avatar } from "./ChatConversation";
+import InviteGuests from "./ChatInvite";
 import Notice from "./Notice";
 
 const pause = (ms: number, signal: AbortSignal) =>
@@ -40,6 +41,11 @@ interface Props {
   onSignedOut: () => void;
   /** What needs the person's attention, for Chat in the sidebar: new direct messages and mentions. */
   onAttention: (count: number) => void;
+  /**
+   * Somebody asked in by link, on their own page (docs/chat.md, What a guest can reach): their channels
+   * and nothing else, so nothing here offers to make, find or write to anything beyond them.
+   */
+  guest?: boolean;
 }
 
 /**
@@ -47,7 +53,7 @@ interface Props {
  * one open on the right, as Mail has its list beside what's open. One request waits for changes at
  * a time, and what it says changed is read again.
  */
-export default function Chat({ onSignedOut, onAttention }: Props) {
+export default function Chat({ onSignedOut, onAttention, guest = false }: Props) {
   const [overview, setOverview] = useState<ChatOverview | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -214,7 +220,8 @@ export default function Chat({ onSignedOut, onAttention }: Props) {
     .filter((conversation) => conversation.kind === "channel")
     .sort((a, b) => (a.everyone === b.everyone ? (a.name ?? "").localeCompare(b.name ?? "") : a.everyone ? -1 : 1));
   const directs = overview.conversations.filter((conversation) => conversation.kind === "direct" && (!conversation.closed || conversation.id === open?.id));
-  const others = overview.people.filter((person) => person.active && person.id !== me.id);
+  // Who can be added, or written to: accounts with Chat. A guest is in their channels by invitation only.
+  const others = overview.people.filter((person) => person.active && !person.guest && person.id !== me.id);
 
   const row = (conversation: ChatConversation) => {
     const title = conversationTitle(conversation, me.id, people);
@@ -252,6 +259,7 @@ export default function Chat({ onSignedOut, onAttention }: Props) {
   return (
     <>
       {heading(
+        guest ? undefined : (
         <>
           <button className="button secondary" onClick={() => setDialog("channel")}>
             <Plus size={16} />
@@ -261,7 +269,8 @@ export default function Chat({ onSignedOut, onAttention }: Props) {
             <SquarePen size={16} />
             <span>New message</span>
           </button>
-        </>,
+        </>
+        ),
       )}
       {notice && <Notice text={notice} onDismiss={dismissNotice} />}
       {error && (
@@ -273,18 +282,22 @@ export default function Chat({ onSignedOut, onAttention }: Props) {
         <nav className="chat-list" aria-label="Conversations">
           <h2 className="chat-list-head">Channels</h2>
           {channels.map(row)}
-          <button type="button" className="mail-box chat-row chat-more" onClick={() => setDialog("browse")}>
-            <Search size={16} aria-hidden="true" />
-            <span className="mail-box-name">
-              Find channels{overview.channels.length > 0 ? ` (${overview.channels.length.toLocaleString()})` : ""}
-            </span>
-          </button>
-          <h2 className="chat-list-head">Direct messages</h2>
-          {directs.map(row)}
-          {directs.length === 0 && (
-            <p className="muted chat-list-note">
-              {others.length > 0 ? "Write to anybody here with New message." : "Nobody else here has Chat yet."}
-            </p>
+          {!guest && (
+            <>
+              <button type="button" className="mail-box chat-row chat-more" onClick={() => setDialog("browse")}>
+                <Search size={16} aria-hidden="true" />
+                <span className="mail-box-name">
+                  Find channels{overview.channels.length > 0 ? ` (${overview.channels.length.toLocaleString()})` : ""}
+                </span>
+              </button>
+              <h2 className="chat-list-head">Direct messages</h2>
+              {directs.map(row)}
+              {directs.length === 0 && (
+                <p className="muted chat-list-note">
+                  {others.length > 0 ? "Write to anybody here with New message." : "Nobody else here has Chat yet."}
+                </p>
+              )}
+            </>
           )}
         </nav>
         {open ? (
@@ -353,6 +366,8 @@ export default function Chat({ onSignedOut, onAttention }: Props) {
           me={me}
           people={people}
           others={others}
+          guest={guest}
+          lastChannel={guest && overview.conversations.length === 1}
           onClose={() => setDialog(null)}
           onChanged={async (said) => {
             await load().catch(failed);
@@ -640,6 +655,8 @@ function Details({
   me,
   people,
   others,
+  guest,
+  lastChannel,
   onClose,
   onChanged,
   onLeft,
@@ -649,6 +666,10 @@ function Details({
   me: ChatPerson;
   people: ReadonlyMap<string, ChatPerson>;
   others: ChatPerson[];
+  /** A guest sees who's in it and can leave; changing it, and asking anybody else in, is for accounts. */
+  guest: boolean;
+  /** A guest's only channel: leaving it is leaving altogether. */
+  lastChannel: boolean;
   onClose: () => void;
   onChanged: (said?: string) => Promise<void>;
   onLeft: (said: string) => Promise<void>;
@@ -658,10 +679,12 @@ function Details({
   const [name, setName] = useState(conversation.name ?? "");
   const [topic, setTopic] = useState(conversation.topic ?? "");
   const [adding, setAdding] = useState<Set<string> | null>(null);
+  const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const title = conversationTitle(conversation, me.id, people);
   const writable = conversation.joined && !conversation.archived;
+  const changeable = writable && !guest;
   const inIt = conversation.everyone
     ? [...people.values()].filter((person) => person.active)
     : conversation.people.map(
@@ -691,7 +714,7 @@ function Details({
   return (
     <Sheet title={channel ? `#${title}` : title} onClose={onClose}>
       <div className="edit-body">
-        {channel && writable && (
+        {channel && changeable && (
           <form
             className="chat-details-form"
             onSubmit={(event) => {
@@ -751,7 +774,7 @@ function Details({
             </li>
           ))}
         </ul>
-        {channel && writable && !conversation.everyone && addable.length > 0 && (
+        {channel && changeable && !conversation.everyone && addable.length > 0 && (
           adding === null ? (
             <button type="button" className="button secondary chat-details-add" onClick={() => setAdding(new Set())}>
               <UserPlus size={16} />
@@ -785,6 +808,19 @@ function Details({
             </div>
           )
         )}
+        {channel && changeable && !conversation.everyone && (
+          inviting ? (
+            <>
+              <h3 className="chat-details-head">Invite guests</h3>
+              <InviteGuests channel={{ id: conversation.id, title }} onSignedOut={onSignedOut} />
+            </>
+          ) : (
+            <button type="button" className="button secondary chat-details-add" onClick={() => setInviting(true)}>
+              <Link2 size={16} />
+              Invite a guest…
+            </button>
+          )
+        )}
         {problem && (
           <p className="error-message" role="alert">
             {problem}
@@ -813,8 +849,14 @@ function Details({
               className="button secondary"
               disabled={busy}
               onClick={() => {
-                if (conversation.private && !window.confirm(`Leave #${title}? It’s private, so somebody in it would have to add you again.`))
-                  return;
+                const asked = guest
+                  ? lastChannel
+                    ? `Leave #${title}? It’s your only channel here, so you’d be signed out for good, and your link to come back by would stop working.`
+                    : `Leave #${title}? You’d need a new invitation to come back to it.`
+                  : conversation.private
+                    ? `Leave #${title}? It’s private, so somebody in it would have to add you again.`
+                    : null;
+                if (asked && !window.confirm(asked)) return;
                 void act(async () => {
                   await api(`/chat/conversations/${conversation.id}/leave`, { method: "POST" });
                   await onLeft(`You left #${title}.`);
