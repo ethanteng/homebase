@@ -632,25 +632,39 @@ internal sealed class MailCopy : IAsyncDisposable
     {
         index.Resolve(_account.Id);
         var setting = _accounts.RemovalOf(_account.Id);
-        if (setting.On)
+        var cutoff = setting.Cutoff(Now).ToUnixTimeMilliseconds();
+        // Turned off, or made longer, partway through taking some off: those still in a folder there stay.
+        index.Unmark(_account.Id, cutoff);
+        if (!setting.On) return false;
+        while (index.Unlisted(_account.Id, ListChunk) is { Count: > 0 } unlisted)
         {
-            while (index.Unlisted(_account.Id, ListChunk) is { Count: > 0 } unlisted)
-            {
-                stop.ThrowIfCancellationRequested();
-                store.NoteRemovable(_account.Id, [.. unlisted.Select(each => each.Entry)]);
-                index.Listed([.. unlisted.Select(each => each.Id)], Now);
-            }
+            stop.ThrowIfCancellationRequested();
+            // Only what's really here: a file gone from the drive is copied again, and listed once it's back.
+            var here = unlisted.Where(each => Whole(store, each.Entry.File)).ToList();
+            if (here.Count < unlisted.Count) Lose(index, [.. unlisted.Where(each => !here.Contains(each)).Select(each => each.Id)]);
+            store.NoteRemovable(_account.Id, [.. here.Select(each => each.Entry)]);
+            index.Listed([.. here.Select(each => each.Id)], Now);
         }
 
-        var batch = index.StillOnServer(_account.Id, _options.RemoveBatch);
-        if (batch.Count == 0 && setting.On && _options.BackupsNow() is { On: true, LastComplete: { } complete }
-            && setting.Since is { } since && complete > since)
+        // Nothing leaves, nor goes on leaving, without a backup that read every file since the list named it and since
+        // the setting was chosen, in the storage backups go to now.
+        if (_options.BackupsNow() is not { On: true, LastComplete: { } complete } || setting.Since is not { } since || complete <= since)
+            return false;
+        var backedUp = complete.ToUnixTimeMilliseconds();
+        var batch = index.StillOnServer(_account.Id, cutoff, backedUp, _options.RemoveBatch);
+        if (batch.Count == 0)
         {
-            batch = index.MarkForRemoval(_account.Id, setting.Cutoff(Now).ToUnixTimeMilliseconds(), complete.ToUnixTimeMilliseconds(),
-                _options.RemoveBatch);
+            batch = index.MarkForRemoval(_account.Id, cutoff, backedUp, _options.RemoveBatch);
             // Where each is as it leaves, for an index rebuilt from the files to put it back there. Before it leaves.
             store.NoteRemovable(_account.Id, index.EntriesOf([.. batch.Select(message => message.Id)]));
             _changed();
+        }
+        // Its file checked once more, last of all: one gone from the drive is copied again rather than taken off.
+        var missing = batch.Where(message => !Whole(store, message.File)).Select(message => message.Id).ToList();
+        if (missing.Count > 0)
+        {
+            Lose(index, missing);
+            batch = [.. batch.Where(message => !missing.Contains(message.Id))];
         }
         if (batch.Count == 0) return false;
 
@@ -674,6 +688,21 @@ internal sealed class MailCopy : IAsyncDisposable
 
     /// <summary>How many messages are named in the removal list at a time.</summary>
     private const int ListChunk = 2000;
+
+    /// <summary>Whether a message's file is here, with something in it.</summary>
+    private bool Whole(MailStore store, string file)
+    {
+        var path = store.FileOf(_account.Id, file);
+        return File.Exists(path) && new FileInfo(path).Length > 0;
+    }
+
+    /// <summary>Files the index says are whole and aren't: copied again, and none of them taken off meanwhile.</summary>
+    private void Lose(MailIndex index, IReadOnlyCollection<long> ids)
+    {
+        _logger.LogWarning("{Count} messages of mail account {Account} were missing from the drive; copying them again",
+            ids.Count, _account.Id);
+        index.Lost(ids);
+    }
 
     /// <summary>
     /// Takes messages off the server for good: moved to the provider's Trash, as deleting does, then expunged there, as
@@ -727,13 +756,16 @@ internal sealed class MailCopy : IAsyncDisposable
         var emptied = inTrash.Where(each => each.Place.Validity == trash.UidValidity).ToList();
         expunging.AddRange(emptied.Select(each => new UniqueId(trash.UidValidity, each.Place.Uid)));
         taken.AddRange(emptied.Select(each => (each.Message.Id, each.Place)));
-        // Moved, but the server didn't say where it put it: found in Trash by Gmail's own id, or exactly by its Message-ID.
+        // Moved, but the server didn't say where it put it: found in Trash by Gmail's own id, or exactly by its
+        // Message-ID, and then only when it's the one message there with it. Two might be another message somebody
+        // deleted, with the same Message-ID, which is left in the provider's Trash, and this one with it.
         foreach (var message in unsaid.Distinct())
         {
             if (gmail && message.GmailId is { } gmailId)
                 expunging.AddRange(await trash.SearchAsync(SearchQuery.GMailMessageId(gmailId), stop));
-            else if (message.MessageId is { Length: > 0 } messageId)
-                expunging.AddRange(await WithMessageIdAsync(trash, messageId, stop));
+            else if (message.MessageId is { Length: > 0 } messageId
+                     && await WithMessageIdAsync(trash, messageId, stop) is { Count: 1 } found)
+                expunging.AddRange(found);
         }
         await DeleteForeverAsync(trash, [.. expunging.Distinct()], stop);
         return taken;

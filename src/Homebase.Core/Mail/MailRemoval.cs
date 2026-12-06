@@ -62,8 +62,11 @@ internal sealed record KeptPlace(string Folder, string? Role);
 /// </summary>
 internal sealed record RemovalEntry(string File, IReadOnlyList<KeptPlace> Places, IReadOnlyList<string> Labels, long Flags);
 
-/// <summary>A message Uncloud is taking off the server: where it is there, and what finds it if the server doesn't say.</summary>
-internal sealed record RemovingMessage(long Id, ulong? GmailId, string? MessageId, IReadOnlyList<MailPlace> Places);
+/// <summary>
+/// A message Uncloud is taking off the server: its file here, where it is there, and what finds it if the server
+/// doesn't say.
+/// </summary>
+internal sealed record RemovingMessage(long Id, string File, ulong? GmailId, string? MessageId, IReadOnlyList<MailPlace> Places);
 
 /// <summary>
 /// The list beside each account's messages, <c>removal.jsonl</c>, of every message Uncloud may take off its server. It
@@ -144,6 +147,12 @@ internal sealed partial class MailIndex
     /// <summary>Somewhere on the server, as the copy last read it.</summary>
     private const string OnServer = "EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id)";
 
+    /// <summary>In a folder on the server, not only in its Trash, where taking it off may have got to before it stopped.</summary>
+    private const string InAFolder = """
+        EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                WHERE l.message = messages.id AND IFNULL(f.role, '') != 'trash')
+        """;
+
     /// <summary>In Drafts, which stays on the server: the provider's own apps keep working on what's there.</summary>
     private const string InDrafts = """
         (EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
@@ -158,17 +167,17 @@ internal sealed partial class MailIndex
     public bool Removed(long id) => Scalar("SELECT 1 FROM messages WHERE id = $id AND removed != 0", ("$id", id)) is not null;
 
     /// <summary>
-    /// Messages put back from their files that the list names, now every followed folder has been read: one found on
-    /// the server follows it again, and is listed afresh, so it waits for a backup like anything else; one found nowhere
-    /// was taken off by Uncloud, and is kept.
+    /// Messages put back from their files that the list names, now every followed folder has been read: one found in a
+    /// folder on the server follows it again, and is listed afresh, so it waits for a backup like anything else; one
+    /// found nowhere, or only in the provider's Trash, where taking it off got to, was taken off by Uncloud, and is kept.
     /// </summary>
     public void Resolve(string account)
     {
         using var transaction = Begin();
         Execute($"""
-            DELETE FROM kept WHERE message IN (SELECT id FROM messages WHERE account = $account AND removed = {Unsure} AND {OnServer})
+            DELETE FROM kept WHERE message IN (SELECT id FROM messages WHERE account = $account AND removed = {Unsure} AND {InAFolder})
             """, ("$account", account));
-        Execute($"UPDATE messages SET removed = 0, listed_at = NULL WHERE account = $account AND removed = {Unsure} AND {OnServer}",
+        Execute($"UPDATE messages SET removed = 0, listed_at = NULL WHERE account = $account AND removed = {Unsure} AND {InAFolder}",
             ("$account", account));
         Execute($"UPDATE messages SET removed = {Kept} WHERE account = $account AND removed = {Unsure}", ("$account", account));
         transaction.Commit();
@@ -223,10 +232,50 @@ internal sealed partial class MailIndex
             labels.TryGetValue(row.Id, out var given) ? given : [], row.Flags)))];
     }
 
-    /// <summary>Messages Uncloud is taking off the server that are still there: a look stopped partway, or the server kept one.</summary>
-    public IReadOnlyList<RemovingMessage> StillOnServer(string account, int count) =>
-        Removing(Ids($"SELECT id FROM messages WHERE account = $account AND removed = {Kept} AND {OnServer} ORDER BY id LIMIT $count",
-            ("$account", account), ("$count", count)));
+    /// <summary>
+    /// Messages Uncloud is taking off the server that are still there (a look stopped partway, or the server kept one),
+    /// and that may still go as <see cref="MarkForRemoval"/> says: named before the backup, and old enough.
+    /// </summary>
+    public IReadOnlyList<RemovingMessage> StillOnServer(string account, long cutoff, long backedUp, int count) =>
+        Removing(Ids($"""
+            SELECT id FROM messages
+            WHERE account = $account AND removed = {Kept} AND {OnServer}
+              AND listed_at IS NOT NULL AND listed_at < $backedUp AND received <= $cutoff
+            ORDER BY id LIMIT $count
+            """, ("$account", account), ("$cutoff", cutoff), ("$backedUp", backedUp), ("$count", count)));
+
+    /// <summary>
+    /// Messages Uncloud was taking off the server that are still in a folder there, and that the setting no longer
+    /// takes off (turned off, or made longer): they follow the server again, as if they'd never been marked. One that
+    /// had got as far as the provider's Trash stays kept: it's nowhere else there.
+    /// </summary>
+    public void Unmark(string account, long cutoff)
+    {
+        using var transaction = Begin();
+        var ids = JsonSerializer.Serialize(Ids($"""
+            SELECT id FROM messages WHERE account = $account AND removed = {Kept} AND {InAFolder} AND received > $cutoff
+            """, ("$account", account), ("$cutoff", cutoff)));
+        Execute("DELETE FROM kept WHERE message IN (SELECT value FROM json_each($ids))", ("$ids", ids));
+        Execute("UPDATE messages SET removed = 0 WHERE id IN (SELECT value FROM json_each($ids))", ("$ids", ids));
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Their files aren't here, though the index says they're whole: they're copied again, and nothing is taken off the
+    /// server meanwhile. One Uncloud was taking off follows the server again.
+    /// </summary>
+    public void Lost(IReadOnlyCollection<long> ids)
+    {
+        using var transaction = Begin();
+        var json = JsonSerializer.Serialize(ids);
+        Execute($"DELETE FROM kept WHERE message IN (SELECT value FROM json_each($ids)) AND message IN (SELECT id FROM messages WHERE {OnServer})",
+            ("$ids", json));
+        Execute($"""
+            UPDATE messages SET downloaded = 0, listed_at = NULL, removed = CASE WHEN {OnServer} THEN 0 ELSE removed END
+            WHERE id IN (SELECT value FROM json_each($ids))
+            """, ("$ids", json));
+        transaction.Commit();
+    }
 
     /// <summary>
     /// Marks to take off the server, oldest first, at most <paramref name="count"/> of the account's messages that may go:
@@ -328,12 +377,14 @@ internal sealed partial class MailIndex
 
     private List<RemovingMessage> Removing(IReadOnlyCollection<long> ids)
     {
-        var found = new List<(long Id, ulong? GmailId, string? MessageId)>();
-        using (var command = Command("SELECT id, gmail_id, message_id FROM messages WHERE id IN (SELECT value FROM json_each($ids)) ORDER BY id",
-                   ("$ids", JsonSerializer.Serialize(ids))))
+        var found = new List<(long Id, string File, ulong? GmailId, string? MessageId)>();
+        using (var command = Command("""
+                   SELECT id, file, gmail_id, message_id FROM messages WHERE id IN (SELECT value FROM json_each($ids)) ORDER BY id
+                   """, ("$ids", JsonSerializer.Serialize(ids))))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
-                found.Add((reader.GetInt64(0), reader.IsDBNull(1) ? null : (ulong)reader.GetInt64(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
-        return [.. found.Select(each => new RemovingMessage(each.Id, each.GmailId, each.MessageId, Places(each.Id)))];
+                found.Add((reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : (ulong)reader.GetInt64(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3)));
+        return [.. found.Select(each => new RemovingMessage(each.Id, each.File, each.GmailId, each.MessageId, Places(each.Id)))];
     }
 }

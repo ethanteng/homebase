@@ -404,6 +404,55 @@ public sealed class MailRemovalTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Turned_off_partway_what_is_still_on_the_server_follows_it_again()
+    {
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("Stays", LongAgo, messageId: "stays@elsewhere.test"));
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        (await ChooseAsync(client, id, "hours")).EnsureSuccessStatusCode();
+        await ListedAsync(app, root, id);
+        // The provider won't move it, so it's marked and still there when the setting is turned off.
+        _server.RefuseChanges = true;
+        BackedUp();
+        await LookAsync(app, id);
+        Assert.Single(_server.Uids("INBOX"));
+        (await ChooseAsync(client, id, "never")).EnsureSuccessStatusCode();
+        _server.RefuseChanges = false;
+        await LookAsync(app, id);
+
+        Assert.Single(_server.Uids("INBOX"));
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+        Assert.False((await MessageAsync(client, conversation)).GetProperty("onlyInUncloud").GetBoolean());
+        // It follows the provider again: deleted there, it goes into Uncloud's Trash.
+        _server.Expunge("INBOX", _server.Uids("INBOX")[0]);
+        await MailCopyTests.Until(() => Find(root, id, "stays@elsewhere.test")?.DeletedAt is not null,
+            () => "It wasn't followed into Trash.");
+    }
+
+    [Fact]
+    public async Task A_message_whose_file_went_missing_is_copied_again_not_taken_off()
+    {
+        _server.AddFolder("Trash", "\\Trash");
+        _server.Deliver("INBOX", TestMailServer.Message("Fragile", LongAgo, messageId: "fragile@elsewhere.test"));
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        var file = new MailStore(root).FileOf(id, Find(root, id, "fragile@elsewhere.test")!.Value.File);
+        File.Delete(file);
+        (await ChooseAsync(client, id, "hours")).EnsureSuccessStatusCode();
+        BackedUp();
+        await LookAsync(app, id);
+
+        Assert.Single(_server.Uids("INBOX"));
+        await MailCopyTests.Until(() => File.Exists(file), () => "It wasn't copied again.");
+        await ListedAsync(app, root, id);
+        BackedUp();
+        await LookAsync(app, id);
+        Assert.Empty(_server.Uids("INBOX"));
+        Assert.True(File.Exists(file));
+    }
+
+    [Fact]
     public async Task An_index_rebuilt_from_the_files_keeps_what_left_the_server()
     {
         // As after the host is put back from a backup, which leaves the index out.

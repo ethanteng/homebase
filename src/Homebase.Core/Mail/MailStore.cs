@@ -584,13 +584,12 @@ internal sealed partial class MailIndex : IDisposable
                 ("$account", account), ("$gmail", (long)gmailId));
         else if (details.MessageId is { Length: > 0 } messageId)
             // Not one Uncloud took off the server, which is nowhere there now: what arrives with its Message-ID (a list
-            // sending it back, say) is another message, to copy in its own right. In Trash, where nothing new is copied,
-            // it may be one Uncloud is taking off and has yet to empty from there.
+            // sending it back, say) is another message, to copy in its own right, never one to take off in its place.
             existing = Scalar($"""
                 SELECT id FROM messages WHERE account = $account AND message_id = $mid
-                  AND ($trash OR removed != {Kept} OR EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id))
+                  AND (removed != {Kept} OR EXISTS (SELECT 1 FROM locations l WHERE l.message = messages.id))
                 ORDER BY id LIMIT 1
-                """, ("$account", account), ("$mid", messageId), ("$trash", linkOnly ? 1 : 0));
+                """, ("$account", account), ("$mid", messageId));
         var file = details.GmailId is { } gmail
             ? $"g{gmail:x}"
             : $"{Token(folder)}-{uidValidity}-{details.Uid}";
