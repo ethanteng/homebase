@@ -72,11 +72,13 @@ struct SignedInView: View {
         .onChange(of: PhoneNotifications.mail.opened, initial: true) { _, show in
             if show, model.mail != nil { shown = .mail }
         }
-        // A new-message one: Chat.
-        .onChange(of: PhoneNotifications.chat.opened, initial: true) { _, show in
-            guard show else { return }
-            PhoneNotifications.chat.opened = false
-            if model.chat != nil { shown = .chat }
+        // A new-message one: Chat. Kept until Chat is here, including a tap that launched the app
+        // before the session had said Chat was on.
+        .onChange(of: PhoneNotifications.chat.opened, initial: true) { _, _ in
+            openChatFromNotification()
+        }
+        .onChange(of: model.chat != nil) { _, _ in
+            openChatFromNotification()
         }
         .onChange(of: shown == .mail && model.mail != nil, initial: true) { _, mail in
             PhoneNotifications.mail.shown = mail
@@ -84,5 +86,13 @@ struct SignedInView: View {
         .onChange(of: shown == .chat && model.chat != nil, initial: true) { _, chat in
             PhoneNotifications.chat.shown = chat
         }
+    }
+
+    /// Opens Chat for a tapped "New message", once Chat is on for this sign-in. Until then the tap stays,
+    /// so signing in after it doesn't throw it away.
+    private func openChatFromNotification() {
+        guard PhoneNotifications.chat.opened, model.chat != nil else { return }
+        PhoneNotifications.chat.opened = false
+        shown = .chat
     }
 }

@@ -23,11 +23,18 @@ public sealed partial class ChatService
         if (notify is not (NotifyAll or NotifyMentions or NotifyNone))
             throw new LibraryException("Choose every message, mentions only, or nothing.", "invalid");
         using var connection = Store().Open();
-        var (row, standing) = Reach(connection, null, caller, id);
-        if (standing != Standing.Member) throw new LibraryException("Join the channel to be told of it.", "forbidden");
-        // Saying the conversation's own is the same as saying nothing, so it follows if that ever changes.
-        Sql.Run(connection, null, "UPDATE people SET notify = $notify WHERE conversation = $id AND person = $me",
-            ("$id", row.Id), ("$me", caller.Id), ("$notify", notify == Notifying(row, null) ? null : notify));
+        using (var transaction = connection.BeginTransaction(deferred: false))
+        {
+            var (row, standing) = Reach(connection, transaction, caller, id);
+            if (standing != Standing.Member) throw new LibraryException("Join the channel to be told of it.", "forbidden");
+            // Saying the conversation's own is the same as saying nothing, so it follows if that ever changes.
+            Sql.Run(connection, transaction, "UPDATE people SET notify = $notify WHERE conversation = $id AND person = $me",
+                ("$id", row.Id), ("$me", caller.Id), ("$notify", notify == Notifying(row, null) ? null : notify));
+            // The person's other phones are looking at the old choice until this says the list changed.
+            Change(connection, transaction, row.Id, caller.Id, "notify");
+            transaction.Commit();
+        }
+        Changed();
         return Describe(connection, caller, id);
     }
 
