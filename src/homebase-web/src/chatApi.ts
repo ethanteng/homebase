@@ -1,0 +1,170 @@
+import { nameTogether, ProblemError, SignedOutError } from "./api";
+
+/** Somebody as the chat shows them: the name their account shows, never their username (docs/chat.md). */
+export interface ChatPerson {
+  id: string;
+  name: string;
+  guest: boolean;
+  /** False once they can't be written to or added: turned off, deleted, or Chat off for them. */
+  active: boolean;
+}
+
+/** A channel or direct messages, as the person asking sees it. */
+export interface ChatConversation {
+  id: string;
+  kind: "channel" | "direct";
+  name: string | null;
+  topic: string | null;
+  private: boolean;
+  /** #general, which everybody with Chat is in. */
+  everyone: boolean;
+  archived: boolean;
+  /** In it, rather than looking in at an open channel. */
+  joined: boolean;
+  people: string[];
+  readTo: number;
+  unread: number;
+  mentions: number;
+  lastMessage: number;
+  lastMessageAt: string | null;
+  /** Direct messages taken out of the list until somebody writes in them again. */
+  closed: boolean;
+  canArchive: boolean;
+}
+
+export interface ChatOverview {
+  cursor: number;
+  me: ChatPerson;
+  conversations: ChatConversation[];
+  /** Open channels the person isn't in, to look in on and join. */
+  channels: ChatConversation[];
+  people: ChatPerson[];
+}
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  size: number;
+  /** image, video, audio, pdf or text, for what's shown; null for what's only downloaded. */
+  kind: string | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  conversation: string;
+  author: string;
+  /** As written, with mentions as <@id>. Empty once deleted. */
+  body: string;
+  createdAt: string;
+  editedAt: string | null;
+  deleted: boolean;
+  attachments: ChatAttachment[];
+}
+
+export interface ChatMessages {
+  messages: ChatMessage[];
+  people: Record<string, ChatPerson>;
+  more: boolean;
+  readTo: number;
+}
+
+export interface ChatChanges {
+  cursor: number;
+  conversations: string[];
+  list: boolean;
+  many: boolean;
+  reset: boolean;
+}
+
+export interface ChatUpload {
+  id: string;
+  name: string;
+  size: number;
+  kind: string | null;
+}
+
+/** What a conversation is called: a channel's name, or who direct messages are with. */
+export function conversationTitle(
+  conversation: ChatConversation,
+  me: string,
+  people: ReadonlyMap<string, ChatPerson>,
+): string {
+  if (conversation.kind === "channel") return conversation.name ?? "A channel";
+  const others = conversation.people.filter((id) => id !== me);
+  if (others.length === 0) return "Just you";
+  return nameTogether(others.map((id) => people.get(id)?.name ?? "Somebody"));
+}
+
+/**
+ * What needs the person's attention, for Chat in the sidebar: new direct messages, and mentions in
+ * channels. Everything else new in a channel shows only as bold in the list. Direct messages they've
+ * closed are out of the list until somebody writes in them again, so they don't count until then:
+ * the number would otherwise point at a conversation they can't open.
+ */
+export function needsAttention(overview: ChatOverview): number {
+  return overview.conversations.reduce(
+    (total, conversation) =>
+      total +
+      (conversation.closed ? 0 : conversation.kind === "direct" ? conversation.unread : conversation.mentions),
+    0,
+  );
+}
+
+export function attachmentUrl(id: string, download = false): string {
+  return `/api/chat/attachments/${encodeURIComponent(id)}${download ? "?download=true" : ""}`;
+}
+
+/** A file to attach, sent as it is. The host keeps it until a message is sent with it, or for a day. */
+export async function uploadAttachment(file: Blob, name: string, signal?: AbortSignal): Promise<ChatUpload> {
+  const response = await fetch(`/api/chat/uploads?${new URLSearchParams({ name })}`, {
+    method: "POST",
+    body: file,
+    signal,
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/octet-stream", "X-Homebase-Request": "1" },
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    const detail = problem?.detail ?? `Uncloud couldn’t take “${name}” (${response.status}).`;
+    if (response.status === 401) throw new SignedOutError(detail);
+    throw new ProblemError(detail, response.status);
+  }
+  return response.json() as Promise<ChatUpload>;
+}
+
+/** One of six colours for somebody's initial, the same wherever they're shown. */
+export function personHue(id: string): number {
+  let hash = 0;
+  for (const character of id) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return hash % 6;
+}
+
+export function initialOf(name: string): string {
+  return (name.trim().at(0) ?? "?").toLocaleUpperCase();
+}
+
+const sameDay = (a: Date, b: Date) =>
+  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/** The day a message was sent, as the line between days says it: Today, Yesterday, or the date. */
+export function dayLabel(when: string, now = new Date()): string {
+  const date = new Date(when);
+  if (sameDay(date, now)) return "Today";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, yesterday)) return "Yesterday";
+  return date.toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
+export function timeLabel(when: string): string {
+  return new Date(when).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+export function isSameDay(a: string, b: string): boolean {
+  return sameDay(new Date(a), new Date(b));
+}

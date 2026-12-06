@@ -636,9 +636,10 @@ public sealed partial class ChatService(
     }
 
     /// <summary>
-    /// What changed for the person since <paramref name="since"/>: the conversations of theirs whose messages changed,
-    /// and whether the list needs reading again. A cursor ahead of the chat's is from a database since put back from
-    /// a backup, and answers <c>reset</c>.
+    /// What changed for the person since <paramref name="since"/>: the conversations whose messages changed, and
+    /// whether the list needs reading again. Messages count in a conversation they're in, and in an open channel they
+    /// can look in on without having joined. A cursor ahead of the chat's is from a database since put back from a
+    /// backup, and answers <c>reset</c>.
     /// </summary>
     public ChatChanges Changes(ChatCaller caller, long? since)
     {
@@ -654,8 +655,15 @@ public sealed partial class ChatService(
             ("$after", after), ("$cursor", cursor), ("$most", MostChanges + 1));
         if (rows.Count > MostChanges || after < oldest - 1) return new ChatChanges(cursor, [], false, true, false);
 
-        var theirs = Sql.Rows(connection, null, "SELECT conversation FROM people WHERE person = $me", reader => reader.GetString(0),
+        var watching = Sql.Rows(connection, null, "SELECT conversation FROM people WHERE person = $me", reader => reader.GetString(0),
             ("$me", caller.Id)).ToHashSet(StringComparer.Ordinal);
+        // An open channel can be read without joining it. Its messages, and a change to who's in it or what it's
+        // called, are that person's too, or looking in would stay as it was when they opened it. A guest has no
+        // such list: they only ever see the channels they're in.
+        if (!caller.Guest)
+            foreach (var id in Sql.Rows(connection, null, "SELECT id FROM conversations WHERE kind = 'channel' AND private = 0",
+                         reader => reader.GetString(0)))
+                watching.Add(id);
         var conversations = new HashSet<string>(StringComparer.Ordinal);
         var list = false;
         foreach (var row in rows)
@@ -670,7 +678,7 @@ public sealed partial class ChatService(
             }
             // Somebody's name, or whether they can be written to, changed: everybody's list is read again.
             else if (row.Conversation is null) list = true;
-            else if (row.Conversation is { } conversation && theirs.Contains(conversation))
+            else if (row.Conversation is { } conversation && watching.Contains(conversation))
             {
                 if (row.Kind == "message") conversations.Add(conversation);
                 else list = true;

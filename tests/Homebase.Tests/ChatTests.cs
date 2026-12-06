@@ -206,12 +206,20 @@ public sealed class ChatTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden,
             await StatusAsync(alex.PostAsJsonAsync($"/api/chat/conversations/{garden}/messages", new { body = "Yum" })));
 
+        // What was written after they started looking in is a change of theirs, so the page they're on can read it
+        // again. Joining isn't what makes that so.
+        var cursor = (await OverviewAsync(alex)).GetProperty("cursor").GetInt64();
+        await PostAsync(owner, garden, "And the beans");
+        var heard = await OkAsync(alex.GetAsync($"/api/chat/changes?since={cursor}"));
+        Assert.Equal([garden], heard.GetProperty("conversations").EnumerateArray().Select(id => id.GetString()!).ToArray());
+        Assert.Equal(["Tomatoes are in", "And the beans"], await BodiesAsync(alex, garden));
+
         var joined = await OkAsync(alex.PostAsync($"/api/chat/conversations/{garden}/join", null));
         Assert.True(joined.GetProperty("joined").GetBoolean());
         // What was said before they joined isn't new to them.
         Assert.Equal(0, joined.GetProperty("unread").GetInt32());
         await PostAsync(alex, garden, "Yum");
-        Assert.Equal(["Tomatoes are in", "Yum"], await BodiesAsync(owner, garden));
+        Assert.Equal(["Tomatoes are in", "And the beans", "Yum"], await BodiesAsync(owner, garden));
 
         // Names are the host's to keep apart, whatever their case.
         Assert.Equal(HttpStatusCode.Conflict,

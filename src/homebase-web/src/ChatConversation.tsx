@@ -1,0 +1,1001 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ClipboardEvent, DragEvent, KeyboardEvent, RefObject } from "react";
+import {
+  ArrowLeft,
+  Archive,
+  Download,
+  ExternalLink,
+  FileText,
+  FolderDown,
+  Hash,
+  LoaderCircle,
+  Lock,
+  Paperclip,
+  Pencil,
+  SendHorizontal,
+  Settings2,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
+import { api, formatSize, SignedOutError } from "./api";
+import {
+  attachmentUrl,
+  conversationTitle,
+  dayLabel,
+  initialOf,
+  isSameDay,
+  personHue,
+  timeLabel,
+  uploadAttachment,
+} from "./chatApi";
+import type { ChatAttachment, ChatConversation, ChatMessage, ChatMessages, ChatPerson, ChatUpload } from "./chatApi";
+import { ChatText, keepChosen, mentionsAsNames, namesAsMentions } from "./chatText";
+import type { Chosen } from "./chatText";
+
+/** Messages by the same person this close together are drawn as one, with their name once. */
+const TOGETHER_MS = 5 * 60 * 1000;
+
+/** How many pages of a hundred a conversation is read again through to catch up, before it's opened afresh. */
+const MOST_PAGES = 10;
+
+/** What's being written in each conversation, and who in it was chosen to mention, kept while somebody looks at another. */
+const drafts = new Map<string, { text: string; chosen: Chosen[] }>();
+
+export function Avatar({ person, small = false }: { person: ChatPerson | undefined; small?: boolean }) {
+  const name = person?.name ?? "?";
+  return (
+    <span className={`chat-avatar h${personHue(person?.id ?? name)}${small ? " small" : ""}`} aria-hidden="true">
+      {initialOf(name)}
+    </span>
+  );
+}
+
+function merge(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const byId = new Map(current.map((message) => [message.id, message]));
+  for (const message of incoming) byId.set(message.id, message);
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
+interface Props {
+  conversation: ChatConversation;
+  me: ChatPerson;
+  people: ReadonlyMap<string, ChatPerson>;
+  /** Moves on whenever /changes says this conversation's messages changed. */
+  revision: number;
+  /** Whether it's on screen at all: on a narrow window, the list can be showing instead. */
+  onScreen: boolean;
+  onRead: (id: string, to: number) => void;
+  onJoin: () => void;
+  onDetails: () => void;
+  onBack: () => void;
+  onNotice: (text: string) => void;
+  onSignedOut: () => void;
+}
+
+/**
+ * One conversation (docs/chat.md, The web app): oldest at the top and newest at the bottom, each
+ * person's messages together, the day between days, and a line where the person had read to.
+ */
+export default function ChatConversationView({
+  conversation,
+  me,
+  people,
+  revision,
+  onScreen,
+  onRead,
+  onJoin,
+  onDetails,
+  onBack,
+  onNotice,
+  onSignedOut,
+}: Props) {
+  const id = conversation.id;
+  const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const [named, setNamed] = useState<Record<string, ChatPerson>>({});
+  const [more, setMore] = useState(false);
+  // The first page has landed. A change that arrived before then is read once it has, rather than dropped.
+  const [loaded, setLoaded] = useState(false);
+  const [earlier, setEarlier] = useState(false);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [visible, setVisible] = useState(!document.hidden);
+  // Whether the newest message is in view, which is when it counts as read.
+  const [atNewest, setAtNewest] = useState(true);
+  // Where the person had read to when they opened it: the line stays there while they're here.
+  const newFrom = useRef(conversation.readTo);
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const firstShown = useRef(false);
+  const keepPlace = useRef<number | null>(null);
+  const composer = useRef<{ add: (files: File[]) => void } | null>(null);
+  const shown = useRef<ChatMessage[] | null>(null);
+  shown.current = messages;
+
+  const failed = useCallback(
+    (failure: unknown) => {
+      if (failure instanceof SignedOutError) onSignedOut();
+      else setError(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+    },
+    [onSignedOut],
+  );
+
+  // Everybody who wrote or is mentioned, as the host says, with names from the list where it has them.
+  const everybody = useMemo(() => {
+    const all: Record<string, ChatPerson> = { ...named };
+    for (const [key, person] of people) all[key] = person;
+    return all;
+  }, [named, people]);
+
+  useEffect(() => {
+    const seen = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<ChatMessages>(`/chat/conversations/${id}/messages?limit=50`, { signal })
+      .then((page) => {
+        if (signal.aborted) return;
+        // The page was asked for before it arrived. Anything that showed up meanwhile — a message just
+        // sent, whose answer came first — stays. The page covers the ids it holds; what's outside those stays.
+        setMessages((current) => {
+          if (current == null) return page.messages;
+          const first = page.messages[0]?.id ?? Number.POSITIVE_INFINITY;
+          const last = page.messages.at(-1)?.id ?? 0;
+          return merge(
+            current.filter((message) => message.id < first || message.id > last),
+            page.messages,
+          );
+        });
+        setNamed((current) => ({ ...current, ...page.people }));
+        setMore(page.more);
+        setLoaded(true);
+      })
+      .catch((failure: unknown) => {
+        if (!signal.aborted) failed(failure);
+      });
+    return () => controller.abort();
+  }, [id, failed]);
+
+  // Told something changed: everything shown is read again, from the oldest on, a hundred at a time until
+  // it's caught up. That brings what's new however much there is, and what was edited or deleted anywhere
+  // among what's shown. Further behind than that (away a long while, or a long way back through the
+  // history), the newest are read afresh, as if it were opened again. A change that arrived before the
+  // first page did waits for it, and is read then: otherwise it would be the one change nobody reads.
+  useEffect(() => {
+    if (revision === 0 || !loaded || shown.current === null) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const from = shown.current[0]?.id ?? 1;
+    void (async () => {
+      try {
+        let after = from - 1;
+        const read: ChatMessage[] = [];
+        const people: Record<string, ChatPerson> = {};
+        for (let pages = 0; pages < MOST_PAGES; pages++) {
+          const page = await api<ChatMessages>(`/chat/conversations/${id}/messages?after=${after}&limit=100`, { signal });
+          read.push(...page.messages);
+          Object.assign(people, page.people);
+          if (!page.more || page.messages.length === 0) {
+            const last = read.at(-1)?.id ?? after;
+            // Anything shown that wasn't in what was read again, earlier ones looked back for or one just
+            // sent, stays.
+            setMessages((current) =>
+              merge(
+                (current ?? []).filter((message) => message.id < from || message.id > last),
+                read,
+              ),
+            );
+            setNamed((current) => ({ ...current, ...people }));
+            return;
+          }
+          after = page.messages.at(-1)!.id;
+        }
+        const latest = await api<ChatMessages>(`/chat/conversations/${id}/messages?limit=50`, { signal });
+        atBottom.current = true;
+        setMessages(latest.messages);
+        setNamed((current) => ({ ...current, ...latest.people }));
+        setMore(latest.more);
+      } catch (failure) {
+        if (!signal.aborted) failed(failure);
+      }
+    })();
+    return () => controller.abort();
+  }, [revision, id, failed, loaded]);
+
+  /** Whether the newest message is in view, kept for when it's read and for staying there as more come. */
+  const measure = useCallback(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const at = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    atBottom.current = at;
+    setAtNewest(at);
+  }, []);
+
+  // Opened, it shows where they'd read to, or the newest; after that it stays at the newest while
+  // they're there, and stays put while they read further up.
+  // Not until it's on screen: hidden, as it is behind the list on a narrow window, it has no size to go by.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!box || messages === null) return;
+    if (keepPlace.current !== null) {
+      box.scrollTop += box.scrollHeight - keepPlace.current;
+      keepPlace.current = null;
+    } else if (!firstShown.current) {
+      if (!onScreen) return;
+      firstShown.current = true;
+      const line = box.querySelector<HTMLElement>(".chat-new-line");
+      if (line && typeof line.scrollIntoView === "function") line.scrollIntoView({ block: "center" });
+      else box.scrollTop = box.scrollHeight;
+    } else if (atBottom.current) box.scrollTop = box.scrollHeight;
+    measure();
+  }, [messages, onScreen, measure]);
+
+  // A picture or video that arrives after the jump to the newest pushes it up: while the person is at
+  // the newest, they stay there.
+  const settle = useCallback(() => {
+    const box = scroller.current;
+    if (box && atBottom.current) box.scrollTop = box.scrollHeight;
+    measure();
+  }, [measure]);
+
+  // Read as far as the newest message once it's in view: the conversation on screen, the page in sight,
+  // and the person not scrolled up through what came before. Scrolling down to it reads it then.
+  const last = messages?.at(-1)?.id ?? 0;
+  useEffect(() => {
+    if (!conversation.joined || !visible || !onScreen || !atNewest || last <= conversation.readTo) return;
+    api(`/chat/conversations/${id}/read`, { method: "POST", body: JSON.stringify({ to: last }) })
+      .then(() => onRead(id, last))
+      .catch(() => {
+        // Read again next time something changes; nothing is lost meanwhile.
+      });
+  }, [id, last, conversation.joined, conversation.readTo, visible, onScreen, atNewest, onRead]);
+
+  async function showEarlier() {
+    if (!messages || messages.length === 0) return;
+    setEarlier(true);
+    try {
+      const page = await api<ChatMessages>(`/chat/conversations/${id}/messages?before=${messages[0].id}&limit=50`);
+      keepPlace.current = scroller.current?.scrollHeight ?? null;
+      setMessages((current) => merge(current ?? [], page.messages));
+      setNamed((current) => ({ ...current, ...page.people }));
+      setMore(page.more);
+    } catch (failure) {
+      failed(failure);
+    } finally {
+      setEarlier(false);
+    }
+  }
+
+  async function send(body: string, attachments: string[]): Promise<boolean> {
+    setError("");
+    try {
+      const sent = await api<ChatMessage>(`/chat/conversations/${id}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ body, attachments }),
+      });
+      atBottom.current = true;
+      setMessages((current) => merge(current ?? [], [sent]));
+      onRead(id, sent.id);
+      return true;
+    } catch (failure) {
+      failed(failure);
+      return false;
+    }
+  }
+
+  async function edit(message: ChatMessage, body: string) {
+    try {
+      const edited = await api<ChatMessage>(`/chat/messages/${message.id}`, { method: "PATCH", body: JSON.stringify({ body }) });
+      setMessages((current) => merge(current ?? [], [edited]));
+      setEditing(null);
+    } catch (failure) {
+      failed(failure);
+    }
+  }
+
+  async function remove(message: ChatMessage) {
+    if (!window.confirm("Delete this message? It’s gone for everybody, with anything attached to it.")) return;
+    try {
+      await api(`/chat/messages/${message.id}`, { method: "DELETE" });
+      setMessages((current) =>
+        (current ?? []).map((shown) =>
+          shown.id === message.id ? { ...shown, body: "", deleted: true, attachments: [] } : shown,
+        ),
+      );
+    } catch (failure) {
+      failed(failure);
+    }
+  }
+
+  async function save(attachment: ChatAttachment) {
+    try {
+      await api(`/chat/attachments/${attachment.id}/save`, { method: "POST", body: JSON.stringify({ folder: "" }) });
+      onNotice(`Saved “${attachment.name}” in My files.`);
+    } catch (failure) {
+      failed(failure);
+    }
+  }
+
+  const channel = conversation.kind === "channel";
+  const title = conversationTitle(conversation, me.id, people);
+  const writable = conversation.joined && !conversation.archived;
+  // Who can be mentioned: everybody in it, or for #general everybody with Chat.
+  const candidates = useMemo(() => {
+    const ids = conversation.everyone ? [...people.keys()] : conversation.people;
+    return ids
+      .map((person) => people.get(person))
+      .filter((person): person is ChatPerson => person !== undefined && person.active && person.id !== me.id);
+  }, [conversation.everyone, conversation.people, people, me.id]);
+  const inIt = conversation.everyone
+    ? [...people.values()].filter((person) => person.active).length
+    : conversation.people.length;
+  // The line goes above the first message from somebody else the person hadn't seen when they came.
+  const firstNew = messages?.findIndex((message) => message.id > newFrom.current && message.author !== me.id) ?? -1;
+
+  function drop(event: DragEvent) {
+    if (!writable || event.dataTransfer.files.length === 0) return;
+    event.preventDefault();
+    composer.current?.add([...event.dataTransfer.files]);
+  }
+
+  return (
+    <section
+      className="chat-conversation"
+      aria-label={channel ? `#${title}` : title}
+      onDragOver={(event) => {
+        if (writable && event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={drop}
+    >
+      <header className="chat-head">
+        <button type="button" className="icon-button chat-back" aria-label="All conversations" onClick={onBack}>
+          <ArrowLeft size={20} />
+        </button>
+        <div className="chat-head-title">
+          <h2>
+            {channel &&
+              (conversation.private ? <Lock size={17} aria-label="Private" /> : <Hash size={18} aria-hidden="true" />)}
+            <span>{title}</span>
+          </h2>
+          {conversation.topic && <p className="muted chat-topic">{conversation.topic}</p>}
+        </div>
+        <div className="chat-head-actions">
+          <button
+            type="button"
+            className="button secondary chat-people-button"
+            onClick={onDetails}
+            aria-label={`${inIt.toLocaleString()} ${inIt === 1 ? "person" : "people"} here`}
+            title="Who’s here"
+          >
+            <Users size={16} />
+            {inIt.toLocaleString()}
+          </button>
+          <button type="button" className="icon-button" aria-label="Details" title="Details" onClick={onDetails}>
+            <Settings2 size={19} />
+          </button>
+        </div>
+      </header>
+      <div
+        className="chat-messages"
+        ref={scroller}
+        onScroll={measure}
+        role="log"
+        aria-label="Messages"
+        aria-busy={messages === null}
+      >
+        {more && (
+          <button type="button" className="button secondary chat-earlier" onClick={() => void showEarlier()} disabled={earlier}>
+            {earlier ? <LoaderCircle className="spin" size={16} /> : null}
+            Show earlier messages
+          </button>
+        )}
+        {messages === null ? (
+          !error && (
+            <div className="file-loading" role="status">
+              <LoaderCircle className="spin" size={22} />
+              Loading…
+            </div>
+          )
+        ) : messages.length === 0 ? (
+          <div className="chat-empty">
+            <p>
+              {channel
+                ? conversation.everyone
+                  ? "Everybody with Chat is here. Say hello."
+                  : `This is the start of #${title}.`
+                : `This is the start of your messages with ${title}.`}
+            </p>
+          </div>
+        ) : (
+          messages.map((message, index) => {
+            const before = messages[index - 1];
+            const newDay = !before || !isSameDay(before.createdAt, message.createdAt);
+            const fresh = index === firstNew;
+            const together =
+              before !== undefined &&
+              !newDay &&
+              !fresh &&
+              !before.deleted &&
+              before.author === message.author &&
+              new Date(message.createdAt).getTime() - new Date(before.createdAt).getTime() < TOGETHER_MS;
+            return (
+              <div key={message.id}>
+                {newDay && (
+                  <div className="chat-day" role="separator">
+                    <span>{dayLabel(message.createdAt)}</span>
+                  </div>
+                )}
+                {fresh && (
+                  <div className="chat-new-line" role="separator">
+                    <span>New</span>
+                  </div>
+                )}
+                <Message
+                  message={message}
+                  author={everybody[message.author]}
+                  people={everybody}
+                  me={me.id}
+                  together={together}
+                  editing={editing === message.id}
+                  canChange={message.author === me.id && writable}
+                  onEdit={() => setEditing(message.id)}
+                  onCancel={() => setEditing(null)}
+                  onSave={(body) => void edit(message, body)}
+                  onDelete={() => void remove(message)}
+                  onSaveAttachment={(attachment) => void save(attachment)}
+                  onShown={settle}
+                  candidates={candidates}
+                />
+              </div>
+            );
+          })
+        )}
+      </div>
+      {error && (
+        <p className="error-message chat-error" role="alert">
+          {error}
+        </p>
+      )}
+      {conversation.archived ? (
+        <p className="chat-bar">
+          <Archive size={17} aria-hidden="true" />
+          This channel is archived, so nothing in it can change.
+        </p>
+      ) : !conversation.joined ? (
+        <div className="chat-bar">
+          <span>You’re looking in on #{title}.</span>
+          <button type="button" className="button primary" onClick={onJoin}>
+            Join #{title}
+          </button>
+        </div>
+      ) : (
+        <Composer
+          key={id}
+          draftKey={id}
+          placeholder={channel ? `Message #${title}` : `Message ${title}`}
+          candidates={candidates}
+          handle={composer}
+          onSend={send}
+          onSignedOut={onSignedOut}
+        />
+      )}
+    </section>
+  );
+}
+
+function Message({
+  message,
+  author,
+  people,
+  me,
+  together,
+  editing,
+  canChange,
+  onEdit,
+  onCancel,
+  onSave,
+  onDelete,
+  onSaveAttachment,
+  onShown,
+  candidates,
+}: {
+  message: ChatMessage;
+  author: ChatPerson | undefined;
+  people: Record<string, ChatPerson>;
+  me: string;
+  together: boolean;
+  editing: boolean;
+  canChange: boolean;
+  onEdit: () => void;
+  onCancel: () => void;
+  onSave: (body: string) => void;
+  onDelete: () => void;
+  onSaveAttachment: (attachment: ChatAttachment) => void;
+  onShown: () => void;
+  candidates: ChatPerson[];
+}) {
+  const time = timeLabel(message.createdAt);
+  const when = new Date(message.createdAt).toLocaleString();
+  return (
+    <article className={`chat-message${together ? " together" : ""}${message.author === me ? " mine" : ""}`}>
+      {together ? (
+        <time className="chat-gutter-time" dateTime={message.createdAt} title={when}>
+          {time}
+        </time>
+      ) : (
+        <Avatar person={author} />
+      )}
+      <div className="chat-message-main">
+        {!together && (
+          <div className="chat-message-meta">
+            <strong>{author?.name ?? "Somebody"}</strong>
+            {author?.guest && <span className="chat-guest">Guest</span>}
+            {author && !author.active && !author.guest && <span className="muted chat-gone">no longer here</span>}
+            <time className="muted" dateTime={message.createdAt} title={when}>
+              {time}
+            </time>
+          </div>
+        )}
+        {message.deleted ? (
+          <p className="muted chat-deleted">Message deleted</p>
+        ) : editing ? (
+          <EditBox message={message} people={people} candidates={candidates} onCancel={onCancel} onSave={onSave} />
+        ) : (
+          <>
+            {message.body && (
+              <div className="chat-body">
+                <ChatText body={message.body} people={people} me={me} />
+                {message.editedAt && <span className="muted chat-edited"> (edited)</span>}
+              </div>
+            )}
+            {message.attachments.length > 0 && (
+              <div className="chat-attachments">
+                {message.attachments.map((attachment) => (
+                  <Attachment
+                    key={attachment.id}
+                    attachment={attachment}
+                    onSave={() => onSaveAttachment(attachment)}
+                    onShown={onShown}
+                  />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {canChange && !message.deleted && !editing && (
+        <div className="chat-message-tools">
+          <button type="button" className="icon-button" aria-label="Edit message" title="Edit" onClick={onEdit}>
+            <Pencil size={16} />
+          </button>
+          <button type="button" className="icon-button" aria-label="Delete message" title="Delete" onClick={onDelete}>
+            <Trash2 size={16} />
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Attachment({
+  attachment,
+  onSave,
+  onShown,
+}: {
+  attachment: ChatAttachment;
+  onSave: () => void;
+  onShown: () => void;
+}) {
+  const shown = attachmentUrl(attachment.id);
+  if (attachment.kind === "image")
+    return (
+      <figure className="chat-picture">
+        <a href={shown} target="_blank" rel="noopener noreferrer" aria-label={`Open ${attachment.name}`}>
+          <img src={shown} alt={attachment.name} loading="lazy" onLoad={onShown} />
+        </a>
+        <figcaption>
+          <span className="muted">{attachment.name}</span>
+          <a className="icon-button" href={attachmentUrl(attachment.id, true)} aria-label={`Download ${attachment.name}`} title="Download">
+            <Download size={15} />
+          </a>
+          <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
+            <FolderDown size={15} />
+          </button>
+        </figcaption>
+      </figure>
+    );
+  if (attachment.kind === "video" || attachment.kind === "audio") {
+    const Player = attachment.kind;
+    return (
+      <figure className={`chat-player ${attachment.kind}`}>
+        <Player controls preload="metadata" src={shown} aria-label={attachment.name} onLoadedMetadata={onShown} />
+        <figcaption>
+          <span className="muted">{attachment.name}</span>
+          <a className="icon-button" href={attachmentUrl(attachment.id, true)} aria-label={`Download ${attachment.name}`} title="Download">
+            <Download size={15} />
+          </a>
+          <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
+            <FolderDown size={15} />
+          </button>
+        </figcaption>
+      </figure>
+    );
+  }
+  return (
+    <div className="chat-file">
+      <FileText size={22} aria-hidden="true" />
+      <span className="chat-file-name">
+        <strong>{attachment.name}</strong>
+        <span className="muted">{formatSize(attachment.size)}</span>
+      </span>
+      {attachment.kind && (
+        <a className="icon-button" href={shown} target="_blank" rel="noopener noreferrer" aria-label={`Open ${attachment.name}`} title="Open">
+          <ExternalLink size={16} />
+        </a>
+      )}
+      <a className="icon-button" href={attachmentUrl(attachment.id, true)} aria-label={`Download ${attachment.name}`} title="Download">
+        <Download size={16} />
+      </a>
+      <button type="button" className="icon-button" aria-label={`Save ${attachment.name} to My files`} title="Save to My files" onClick={onSave}>
+        <FolderDown size={16} />
+      </button>
+    </div>
+  );
+}
+
+function EditBox({
+  message,
+  people,
+  candidates,
+  onCancel,
+  onSave,
+}: {
+  message: ChatMessage;
+  people: Record<string, ChatPerson>;
+  candidates: ChatPerson[];
+  onCancel: () => void;
+  onSave: (body: string) => void;
+}) {
+  const start = useMemo(() => mentionsAsNames(message.body, people), [message.body, people]);
+  const [text, setText] = useState(start.text);
+  const chosen = useRef(start.chosen);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const picker = useMentions(field, text, setText, candidates, chosen);
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.focus();
+    element.setSelectionRange(element.value.length, element.value.length);
+  }, []);
+  return (
+    <div className="chat-edit">
+      <div className="chat-field">
+        {picker.list}
+        <textarea
+          ref={field}
+          className="chat-textarea"
+          aria-label="Edit message"
+          value={text}
+          rows={Math.min(8, text.split("\n").length)}
+          onChange={(event) => picker.changed(event.target.value)}
+          onKeyDown={(event) => {
+            if (picker.key(event)) return;
+            if (event.key === "Escape") onCancel();
+            else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              onSave(namesAsMentions(text, chosen.current).trim());
+            }
+          }}
+        />
+      </div>
+      <div className="chat-edit-actions">
+        <button type="button" className="button secondary" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="button primary" onClick={() => onSave(namesAsMentions(text, chosen.current).trim())}>
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface Waiting {
+  key: number;
+  name: string;
+  upload: ChatUpload | null;
+  problem: string | null;
+  controller: AbortController;
+}
+
+let nextKey = 1;
+
+function Composer({
+  draftKey,
+  placeholder,
+  candidates,
+  handle,
+  onSend,
+  onSignedOut,
+}: {
+  draftKey: string;
+  placeholder: string;
+  candidates: ChatPerson[];
+  handle: RefObject<{ add: (files: File[]) => void } | null>;
+  onSend: (body: string, attachments: string[]) => Promise<boolean>;
+  onSignedOut: () => void;
+}) {
+  const [text, setText] = useState(() => drafts.get(draftKey)?.text ?? "");
+  const [waiting, setWaiting] = useState<Waiting[]>([]);
+  const [sending, setSending] = useState(false);
+  const chosen = useRef(drafts.get(draftKey)?.chosen ?? []);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const chooser = useRef<HTMLInputElement>(null);
+  const typed = useRef(text);
+  typed.current = text;
+  const picker = useMentions(field, text, setText, candidates, chosen);
+
+  useEffect(() => {
+    if (text) drafts.set(draftKey, { text, chosen: chosen.current });
+    else drafts.delete(draftKey);
+  }, [draftKey, text]);
+
+  const add = useCallback(
+    (files: File[]) => {
+      for (const file of files) {
+        const entry: Waiting = {
+          key: nextKey++,
+          name: file.name || "Picture.png",
+          upload: null,
+          problem: null,
+          controller: new AbortController(),
+        };
+        setWaiting((current) => [...current, entry]);
+        uploadAttachment(file, entry.name, entry.controller.signal)
+          .then((upload) =>
+            setWaiting((current) => current.map((item) => (item.key === entry.key ? { ...item, upload } : item))),
+          )
+          .catch((failure: unknown) => {
+            if (entry.controller.signal.aborted) return;
+            if (failure instanceof SignedOutError) return onSignedOut();
+            const problem = failure instanceof Error ? failure.message : `Uncloud couldn’t take “${entry.name}”.`;
+            setWaiting((current) => current.map((item) => (item.key === entry.key ? { ...item, problem } : item)));
+          });
+      }
+    },
+    [onSignedOut],
+  );
+
+  useEffect(() => {
+    handle.current = { add };
+    return () => {
+      handle.current = null;
+    };
+  }, [handle, add]);
+
+  const uploading = waiting.some((item) => item.upload === null && item.problem === null);
+  const ready = waiting.filter((item) => item.upload !== null);
+  const empty = text.trim() === "" && ready.length === 0;
+
+  async function send() {
+    if (sending || uploading || empty) return;
+    setSending(true);
+    const sentText = text;
+    const sentFiles = new Set(ready.map((item) => item.key));
+    const sent = await onSend(
+      namesAsMentions(sentText, chosen.current).trim(),
+      ready.map((item) => item.upload!.id),
+    );
+    setSending(false);
+    if (!sent) return;
+    // Only what was sent goes: anything typed or attached while it was on its way stays, to send next.
+    const now = typed.current;
+    const left = now === sentText ? "" : now.startsWith(sentText) ? now.slice(sentText.length).trimStart() : now;
+    // Who was chosen in what's left keeps their place in it; those in what was sent are done with.
+    const gone = now.length - left.length;
+    chosen.current = chosen.current.flatMap((one) => (one.at >= gone ? [{ ...one, at: one.at - gone }] : []));
+    setText(left);
+    setWaiting((current) => current.filter((item) => !sentFiles.has(item.key)));
+    field.current?.focus();
+  }
+
+  function paste(event: ClipboardEvent) {
+    const files = [...event.clipboardData.files];
+    if (files.length === 0) return;
+    event.preventDefault();
+    add(files);
+  }
+
+  return (
+    <div className="chat-compose">
+      {waiting.length > 0 && (
+        <ul className="chat-waiting" aria-label="Attached">
+          {waiting.map((item) => (
+            <li key={item.key} className={item.problem ? "problem" : undefined}>
+              {item.upload === null && item.problem === null ? (
+                <LoaderCircle className="spin" size={15} aria-label="Uploading" />
+              ) : (
+                <FileText size={15} aria-hidden="true" />
+              )}
+              <span className="chat-waiting-name">{item.name}</span>
+              {item.problem && <span className="chat-waiting-problem">{item.problem}</span>}
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`Take ${item.name} off`}
+                onClick={() => {
+                  item.controller.abort();
+                  setWaiting((current) => current.filter((other) => other.key !== item.key));
+                }}
+              >
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="chat-field">
+        {picker.list}
+        <button
+          type="button"
+          className="icon-button chat-attach"
+          aria-label="Attach files"
+          title="Attach files"
+          onClick={() => chooser.current?.click()}
+        >
+          <Paperclip size={19} />
+        </button>
+        <input
+          ref={chooser}
+          type="file"
+          multiple
+          hidden
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(event) => {
+            add([...(event.target.files ?? [])]);
+            event.target.value = "";
+          }}
+        />
+        <textarea
+          ref={field}
+          className="chat-textarea"
+          aria-label={placeholder}
+          placeholder={placeholder}
+          value={text}
+          rows={Math.min(8, Math.max(1, text.split("\n").length))}
+          onChange={(event) => picker.changed(event.target.value)}
+          onPaste={paste}
+          onKeyDown={(event) => {
+            if (picker.key(event)) return;
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="icon-button chat-send"
+          aria-label="Send"
+          title={uploading ? "Waiting for attachments to finish" : "Send"}
+          disabled={sending || uploading || empty}
+          onClick={() => void send()}
+        >
+          <SendHorizontal size={19} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Suggestions as somebody types @ and the start of a name: the people in the conversation whose
+ * names start that way, or have a word that does. Choosing one puts @Name in what's written, and
+ * remembers who it is and where, so just that @Name is sent as a mention of them. Whatever's typed
+ * after keeps those places up to date.
+ */
+function useMentions(
+  field: RefObject<HTMLTextAreaElement | null>,
+  text: string,
+  setText: (text: string) => void,
+  candidates: ChatPerson[],
+  chosen: RefObject<Chosen[]>,
+) {
+  const [asked, setAsked] = useState<{ query: string; start: number } | null>(null);
+  const [highlighted, setHighlighted] = useState(0);
+
+  const matches = useMemo(() => {
+    if (asked === null) return [];
+    const query = asked.query.toLocaleLowerCase();
+    return candidates
+      .filter((person) => {
+        const name = person.name.toLocaleLowerCase();
+        return name.startsWith(query) || name.split(/\s+/).some((word) => word.startsWith(query));
+      })
+      .slice(0, 6);
+  }, [asked, candidates]);
+
+  function changed(value: string) {
+    chosen.current = keepChosen(chosen.current, text, value);
+    setText(value);
+    const caret = field.current?.selectionStart ?? value.length;
+    const typed = /(?:^|\s)@([^\s@]{0,30})$/.exec(value.slice(0, caret));
+    if (typed) {
+      setAsked({ query: typed[1], start: caret - typed[1].length - 1 });
+      setHighlighted(0);
+    } else setAsked(null);
+  }
+
+  function choose(person: ChatPerson) {
+    if (asked === null) return;
+    const element = field.current;
+    const caret = element?.selectionStart ?? text.length;
+    const inserted = `@${person.name} `;
+    const next = text.slice(0, asked.start) + inserted + text.slice(caret);
+    // What was typed to ask, from the @ to the caret, gives way to the name.
+    const moved = inserted.length - (caret - asked.start);
+    chosen.current = [
+      ...chosen.current.flatMap((one) =>
+        one.at + 1 + one.name.length <= asked.start ? [one] : one.at >= caret ? [{ ...one, at: one.at + moved }] : [],
+      ),
+      { at: asked.start, name: person.name, id: person.id },
+    ];
+    setText(next);
+    setAsked(null);
+    window.requestAnimationFrame(() => {
+      if (!element) return;
+      element.focus();
+      const at = asked.start + inserted.length;
+      element.setSelectionRange(at, at);
+    });
+  }
+
+  /** Arrow keys, Return and Tab choose among suggestions while they're showing; Escape puts them away. */
+  function key(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (asked === null || matches.length === 0) return false;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setHighlighted((at) => (at + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+      return true;
+    }
+    if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      choose(matches[Math.min(highlighted, matches.length - 1)]);
+      return true;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setAsked(null);
+      return true;
+    }
+    return false;
+  }
+
+  const list =
+    asked !== null && matches.length > 0 ? (
+      <ul className="chat-mentions" role="listbox" aria-label="People to mention">
+        {matches.map((person, index) => (
+          <li
+            key={person.id}
+            role="option"
+            aria-selected={index === highlighted}
+            className={index === highlighted ? "chosen" : undefined}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              choose(person);
+            }}
+          >
+            <Avatar person={person} small />
+            {person.name}
+          </li>
+        ))}
+      </ul>
+    ) : null;
+
+  return { list, changed, key };
+}
