@@ -94,9 +94,9 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     /// </summary>
     public ChatInvitation Invite(string conversation, string userId, TimeSpan? lasts, int? maxPeople)
     {
-        if (!On) throw new LibraryException("Guests are turned off on this Uncloud. An administrator can turn them on in Settings.", "forbidden");
+        if (!On) throw new LibraryException("Guests are turned off on this Uncloud. An admin can turn them on in Settings.", "forbidden");
         if (maxPeople is < 1 or > MostPeople)
-            throw new LibraryException($"An invitation can be for 1 to {MostPeople} people, or for as many as it’s sent to.", "invalid");
+            throw new LibraryException($"An invitation can be for 1 to {MostPeople} people, or have no limit.", "invalid");
         var id = Ids.New();
         var token = NewToken();
         var now = Now;
@@ -205,7 +205,7 @@ public sealed partial class ChatGuests(ControlDatabase database, SecretProtector
     public static string Name(string? name)
     {
         var plain = ChatService.Plain(name);
-        if (plain.Length == 0) throw new LibraryException("Say what to call you.", "invalid");
+        if (plain.Length == 0) throw new LibraryException("Enter your name.", "invalid");
         if (plain.Length > LongestName) throw new LibraryException($"A name can be up to {LongestName} characters.", "invalid");
         return plain;
     }

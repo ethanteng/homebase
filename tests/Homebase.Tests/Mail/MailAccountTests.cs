@@ -104,7 +104,7 @@ public sealed class MailAccountTests : IAsyncDisposable
     [Theory]
     // What Gmail says, word for word, to a Google password where an app password is wanted.
     [InlineData("[ALERT] Application-specific password required: https://support.google.com/accounts/answer/185833 (Failure)",
-        "Gmail wants an app password here")]
+        "Gmail needs an app password here")]
     // And to an account with IMAP turned off.
     [InlineData("[ALERT] Your account is not enabled for IMAP use. Please visit your Gmail settings page and enable your account for IMAP access. (Failure)",
         "IMAP is turned off for this account")]
@@ -193,7 +193,7 @@ public sealed class MailAccountTests : IAsyncDisposable
             var elapsed = DateTime.UtcNow - started;
             Assert.InRange(elapsed, TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(8));
             Assert.NotEqual("mail_servers", error.Code);
-            Assert.Contains("didn't answer in time", error.Message);
+            Assert.Contains("didn't respond in time", error.Message);
         }
         finally
         {
@@ -215,7 +215,7 @@ public sealed class MailAccountTests : IAsyncDisposable
         var response = await client.PostAsJsonAsync("/api/mail/accounts",
             new { address = "someone@own-domain.example", password = "secret" });
 
-        Assert.Contains("can't tell who keeps the mail for own-domain.example", await ProblemAsync(response));
+        Assert.Contains("doesn't know which mail service own-domain.example uses", await ProblemAsync(response));
         Assert.Equal("gmail", MailProviders.ForAddress("ada@gmail.com")?.Id);
         Assert.Equal("icloud", MailProviders.ForAddress("ada@me.com")?.Id);
         Assert.Equal("yahoo", MailProviders.ForAddress("ada@yahoo.co.uk")?.Id);

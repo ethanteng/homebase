@@ -75,12 +75,12 @@ public sealed partial class MailAccountStore
             || !plain.Contains('@') || plain.StartsWith('@') || plain.EndsWith('@'))
             throw new LibraryException("Give an email address, like you@example.com.", "invalid");
         if (plain.Equals(account.Address, StringComparison.OrdinalIgnoreCase))
-            throw new LibraryException($"{account.Address} is this account’s own address, which it sends as already.", "invalid");
+            throw new LibraryException($"{account.Address} is this account’s own address. It already sends from it.", "invalid");
         var called = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         if (called is not null && (called.Length > LongestAliasName || called.Any(char.IsControl)))
-            throw new LibraryException($"A name to send under is at most {LongestAliasName} characters, on one line.", "invalid");
+            throw new LibraryException($"The name to send as can be up to {LongestAliasName} characters, on one line.", "invalid");
         if (Aliases(account.Id).Count >= MostAliases)
-            throw new LibraryException($"An account can send as at most {MostAliases} other addresses here.", "too_large");
+            throw new LibraryException($"An account can send as up to {MostAliases} other addresses.", "too_large");
 
         var alias = new MailAlias(account.Id, plain, called, MailAliasStates.Unchecked, null, null, now);
         using var connection = database.Open();
@@ -229,17 +229,17 @@ internal sealed class MailAliasCheck(MailAccount account, string password, MailA
 
             if (folder is null)
                 return (MailAliasStates.Unchecked,
-                    "It was sent, but it hadn’t arrived by the time Uncloud stopped looking, so whether it goes from this address isn’t known yet. Check again in a while.");
+                    "The test message was sent, but it hadn’t arrived when Uncloud stopped waiting, so it can’t tell yet whether this address works. Check again in a while.");
             // Arrived, but who it's from couldn't be read: nothing says the provider changed it.
             if (from is null)
                 return (MailAliasStates.Unchecked,
-                    "It arrived, but who it was from couldn’t be read, so whether it goes from this address isn’t known. Check again in a while.");
+                    "The test message arrived, but who it was from couldn’t be read, so Uncloud can’t tell whether this address works. Check again in a while.");
             if (!from.Equals(alias.Address, StringComparison.OrdinalIgnoreCase))
                 return (MailAliasStates.Rewritten, gmail
                     ? $"Gmail sent it from {from} instead. Add {alias.Address} in Gmail’s settings, under Accounts, “Send mail as”, then check again."
                     : $"{provider.Name} sent it from {from} instead.");
             return (MailAliasStates.Works, MailRoles.Of(folder) == MailRoles.Junk
-                ? "It arrived in Junk, so other services may take mail from this address for spam too."
+                ? "It arrived in Junk, so other services may mark mail from this address as spam too."
                 : null);
         }
         finally
@@ -263,8 +263,8 @@ internal sealed class MailAliasCheck(MailAccount account, string password, MailA
         message.Headers.Add("Auto-Submitted", "auto-generated");
         message.Body = new TextPart("plain")
         {
-            Text = $"Uncloud sent this to {account.Address} to check that it can send mail as {alias.Address}. It deletes it " +
-                   "as soon as it has seen where it came from. If it's still here, you can delete it.",
+            Text = $"Uncloud sent this to {account.Address} to check that it can send mail as {alias.Address}. It deletes " +
+                   "this message once the check is done. If it's still here, you can delete it.",
         };
         return message;
     }

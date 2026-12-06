@@ -59,11 +59,11 @@ internal static class MailEndpoints
                 cancellationToken);
             if (!look.Answered)
                 throw new LibraryException(
-                    $"Proton Mail Bridge isn't answering there now. {look.Imap.Problem ?? look.Smtp.Problem}", "mail_bridge");
+                    $"Proton Mail Bridge isn't responding on those ports. {look.Imap.Problem ?? look.Smtp.Problem}", "mail_bridge");
             var shown = (request.Certificates ?? []).Select(MailOptions.Fingerprint).ToHashSet(StringComparer.Ordinal);
             if (!shown.SetEquals(look.Certificates))
                 throw new LibraryException(
-                    "Bridge offered a different certificate from the one shown, so nothing was trusted. Look for it again.",
+                    "Bridge offered a different certificate from the one shown, so nothing was trusted. Look for Bridge again.",
                     "conflict");
             var trusted = bridge.Trust(
                 new MailServer(MailBridge.Host, look.Imap.Port, look.Imap.Security!.Value),

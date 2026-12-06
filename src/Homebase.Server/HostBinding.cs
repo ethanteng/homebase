@@ -45,7 +45,7 @@ public sealed record HostBinding(
             // Without this, a name in somebody's DNS that resolves to this host turns any
             // browser on the network into a way in. The list is the defence, so it is required.
             throw new LibraryException(
-                $"Uncloud is set to listen on {bind}, which is more than this computer. Set "
+                $"Uncloud is set to listen on {bind}, so other computers can reach it. Set "
                 + "Homebase__AllowedHosts to the names people will use to reach it, such as "
                 + "Homebase__AllowedHosts=uncloud.local,192.168.1.10", "not_configured");
 

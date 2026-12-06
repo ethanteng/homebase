@@ -149,9 +149,9 @@ public sealed record RemoteAccessOptions(
         // arriving under a name it doesn't answer to.
         if (provider is RemoteAccessProvider.Cloudflare && tunnel is not null && hostname is null)
             throw new LibraryException(
-                "A named Cloudflare tunnel already has a hostname of its own, and Uncloud has to "
-                + "know it to answer to it. Set Homebase__RemoteAccess__Hostname to the address "
-                + "people will open, such as Homebase__RemoteAccess__Hostname=files.example.com.",
+                "Uncloud needs to know the hostname of a named Cloudflare tunnel. Set "
+                + "Homebase__RemoteAccess__Hostname to the address people will open, such as "
+                + "Homebase__RemoteAccess__Hostname=files.example.com.",
                 "not_configured");
 
         // Long enough for Uncloud's own tunnel to be issued its first certificate, which it waits
@@ -462,8 +462,8 @@ public sealed class RemoteAccess(
 
             throw new LibraryException(
                 $"{settings.Executable} didn’t report an address within {settings.Timeout.TotalSeconds:0} "
-                + "seconds, so Uncloud doesn’t know what name to answer to. Check that it is signed "
-                + "in and can reach the internet, or turn remote access off.", "not_configured");
+                + "seconds. Check that it’s signed in and can reach the internet, or turn off Access "
+                + "from anywhere.", "not_configured");
         }
         catch (Exception failure)
         {
@@ -544,7 +544,7 @@ public sealed class RemoteAccess(
                     catch (OperationCanceledException) { return; }
                     catch (Exception failure) { logger.LogWarning(failure, "The tunnel to this Uncloud stopped"); }
                     if (run.IsCancellationRequested) return;
-                    Settle(null, "reconnecting", "The tunnel stopped and Uncloud is opening another.");
+                    Settle(null, "reconnecting", "The connection dropped. Uncloud is reconnecting.");
                 }
                 else if (stillOpening)
                 {
@@ -628,8 +628,8 @@ public sealed class RemoteAccess(
             _signIn = consent.Url;
             _status = consent.Kind;
             _detail = consent.Kind == Consent.Funnel
-                ? "Tailscale hasn’t been told yet that this tailnet may be reached from the internet."
-                : "Uncloud is waiting to be allowed onto the internet.";
+                ? "Tailscale needs your approval to open this tailnet to the internet."
+                : "Uncloud is waiting for you to approve it.";
         }
         logger.LogInformation(
             "Uncloud is waiting for somebody to allow it ({What}). Open {Link} to allow it, or "
@@ -644,7 +644,7 @@ public sealed class RemoteAccess(
     private static string Retrying(Exception failure) =>
         Said(failure) is { Length: > 0 } words
             ? $"{words} Uncloud is trying again."
-            : "Uncloud couldn’t open a tunnel and is trying again.";
+            : "Uncloud couldn’t connect and is trying again.";
 
     private static string? Said(Exception? failure) => failure switch
     {
@@ -763,8 +763,8 @@ public sealed class ProcessTunnel(RemoteAccessOptions options, ILogger logger) :
         catch (Exception failure) when (failure is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             throw new LibraryException(
-                $"Uncloud couldn’t run “{options.Executable}”. Install it and make sure it is on the "
-                + "PATH, or set Homebase__RemoteAccess__Command to where it lives.", "not_configured");
+                $"Uncloud couldn’t run “{options.Executable}”. Install it and make sure it’s on the "
+                + "PATH, or set Homebase__RemoteAccess__Command to where it is.", "not_configured");
         }
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();

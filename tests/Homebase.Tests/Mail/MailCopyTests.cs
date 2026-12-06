@@ -288,7 +288,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         await SettledAsync(app, id, MailCopyState.Paused);
         var status = app.Services.GetRequiredService<MailEngine>().Status(id)!;
         Assert.Equal(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero), status.PausedUntil);
-        Assert.Contains("as much from this Gmail account today", status.Problem);
+        Assert.Contains("daily download limit for this Gmail account", status.Problem);
         // The newest two, since the past fills in behind.
         Assert.Equal([4u, 3u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
 
@@ -324,8 +324,8 @@ public sealed class MailCopyTests : IAsyncDisposable
         await SettledAsync(app, id, MailCopyState.Paused);
         var status = engine.Status(id)!;
         Assert.Equal(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero), status.PausedUntil);
-        Assert.Contains("as much of this Gmail account's older mail today", status.Problem);
-        Assert.Contains("new mail is still copied as it comes", status.Problem);
+        Assert.Contains("daily limit for downloading this Gmail account's older mail", status.Problem);
+        Assert.Contains("New mail is still copied as it arrives", status.Problem);
         Assert.Equal([4u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
 
         // Mail that arrives now is still copied today, from what was kept back for it.
@@ -394,7 +394,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal([4u, 3u, 1u], BodyFetches().SelectMany(fetch => fetch.Uids).ToArray());
         using (var index = Store(root).OpenIndex())
             Assert.Equal(index.Counts(id).Bytes, index.Allowance(id, DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Bytes);
-        Assert.Contains("as much from this Gmail account today", engine.Status(id)!.Problem);
+        Assert.Contains("daily download limit for this Gmail account", engine.Status(id)!.Problem);
     }
 
     [Fact]
@@ -443,12 +443,12 @@ public sealed class MailCopyTests : IAsyncDisposable
         var (client, id, root) = await ConnectAsync(app);
         var engine = app.Services.GetRequiredService<MailEngine>();
         await SettledAsync(app, id, MailCopyState.Paused);
-        Assert.Contains("as much from this Gmail account today", engine.Status(id)!.Problem);
+        Assert.Contains("daily download limit for this Gmail account", engine.Status(id)!.Problem);
 
         var conversation = ConversationOf(root, "Letter 0");
         var since = (await client.GetFromJsonAsync<JsonElement>("/api/mail/changes")).GetProperty("cursor").GetInt64();
         Assert.Equal(MailCopy.OnItsWay, (await OpenAsync(client, conversation)).GetProperty("waiting").GetString());
-        await Until(() => engine.Status(id)?.Problem?.Contains("Gmail said", StringComparison.Ordinal) == true,
+        await Until(() => engine.Status(id)?.Problem?.Contains("Gmail says", StringComparison.Ordinal) == true,
             () => $"The copy is {engine.Status(id)?.State}: {engine.Status(id)?.Problem}");
 
         // Nothing about the message itself changed, but its conversation is told of, so an app showing it reads it again.
@@ -557,7 +557,7 @@ public sealed class MailCopyTests : IAsyncDisposable
             Assert.Equal(1, index.Counts(id).Downloaded);
         await SettledAsync(app, id, MailCopyState.Paused);
         var status = app.Services.GetRequiredService<MailEngine>().Status(id)!;
-        Assert.Contains("Gmail said today's allowance for downloading is used up", status.Problem);
+        Assert.Contains("Gmail says today's download limit is used up", status.Problem);
         Assert.True(status.PausedUntil > DateTimeOffset.UtcNow.AddHours(23));
 
         // Gmail isn't asked again until then, not even for a message somebody opens, which says why.
@@ -696,7 +696,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("account").GetProperty("id").GetString()!;
         var engine = app.Services.GetRequiredService<MailEngine>();
 
-        await Until(() => engine.Status(id) is { Failures: > 0 } status && status.Problem?.Contains("didn't answer in time") == true,
+        await Until(() => engine.Status(id) is { Failures: > 0 } status && status.Problem?.Contains("didn't respond in time") == true,
             () => $"The stalled look wasn't given up on: {engine.Status(id)?.State} {engine.Status(id)?.Problem}");
 
         _server.StallBodies = false;
@@ -831,7 +831,7 @@ public sealed class MailCopyTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/mail/accounts")).StatusCode);
         var refused = await bo.PostAsJsonAsync("/api/mail/accounts", Connection());
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        Assert.Contains("An administrator can turn it on under People",
+        Assert.Contains("An admin can turn it on under People",
             (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
         Assert.Equal(0, _server.ImapSignIns);
         // Only an administrator turns it on, and only for somebody who's here.

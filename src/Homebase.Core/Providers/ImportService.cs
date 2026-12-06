@@ -272,8 +272,8 @@ public sealed class ImportService(LibraryService library, ImportLog log, ILogger
         var free = Space(root)?.FreeBytes;
         if (Fits(needed, free)) return;
         throw new LibraryException(
-            $"This would bring {Storage.Describe(needed)} home and only {Storage.Describe(free!.Value)} is free on "
-            + "your Uncloud drive. Make some room, or bring part of the folder instead.", "unavailable");
+            $"This would add {Storage.Describe(needed)} and only {Storage.Describe(free!.Value)} is free on "
+            + "your Uncloud drive. Make some room, or add part of the folder instead.", "unavailable");
     }
 
     /// <summary>

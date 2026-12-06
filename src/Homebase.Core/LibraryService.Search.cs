@@ -25,7 +25,7 @@ public sealed partial class LibraryService
     public SearchResults Search(string? path, string? query, CancellationToken cancellationToken)
     {
         var words = Normalized(query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0) throw new LibraryException("Type some of a name to search for.");
+        if (words.Length == 0) throw new LibraryException("Type part of a name to search for.");
         var fullPath = PathPolicy.Resolve(root, path);
         if (!Directory.Exists(fullPath))
             throw File.Exists(fullPath)

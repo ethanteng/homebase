@@ -187,7 +187,7 @@ internal static class MailComposer
         if (draft.InReplyTo is not null && message.To.Count + message.Cc.Count + message.Bcc.Count == 0 && original is not null)
             message.To.AddRange(original.ReplyTo.Mailboxes.Any() ? original.ReplyTo.Mailboxes : original.From.Mailboxes);
         var everybody = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes).ToList();
-        if (everybody.Count == 0) throw new LibraryException("Say who to send it to.", "invalid");
+        if (everybody.Count == 0) throw new LibraryException("Add somebody to send it to.", "invalid");
         if (everybody.Count > MostRecipients)
             throw new LibraryException($"That’s more than {MostRecipients} people at once.", "invalid");
 
@@ -234,7 +234,7 @@ internal static class MailComposer
         {
             if (string.IsNullOrWhiteSpace(text)) continue;
             if (!MailboxAddress.TryParse(text.Trim(), out var mailbox) || !mailbox.Address.Contains('@'))
-                throw new LibraryException($"“{text.Trim()}” isn’t an address Uncloud can send to.", "invalid");
+                throw new LibraryException($"“{text.Trim()}” isn’t a valid email address.", "invalid");
             yield return mailbox;
         }
     }

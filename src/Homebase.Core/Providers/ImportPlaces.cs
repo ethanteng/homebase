@@ -319,14 +319,14 @@ public sealed class ImportPlaces(
         // letting it through would be deciding it is not the host's folder on the strength of a
         // name that doesn't say where it goes.
         if (!folderSettled || !settingsSettled)
-            return "Uncloud can’t work out which folder that really is — it’s reached through too many linked folders. Choose it by its own path instead.";
+            return "That folder is reached through too many linked folders, so Uncloud can’t tell where it really is. Choose it by its own path instead.";
         if (Nested(folder, settings))
-            return "That folder holds Uncloud’s own settings, which includes everybody’s passwords. Choose another one.";
+            return "That folder contains Uncloud’s settings, including everybody’s passwords. Choose another one.";
         if (host.RootPath is { } root)
         {
             var library = Own(root, out var librarySettled);
             if (!librarySettled || Nested(folder, library))
-                return "That folder holds everybody’s Uncloud files. Bringing files in from it would let anyone here read everybody else’s, so choose a folder outside it.";
+                return "That folder contains everybody’s Uncloud files. Adding files from it would let anyone here read everybody else’s, so choose a folder outside it.";
         }
         return null;
     }

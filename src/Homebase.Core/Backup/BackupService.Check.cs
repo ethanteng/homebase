@@ -228,7 +228,7 @@ public sealed partial class BackupService
                 Passed = mismatched == 0 && missing == 0 && keyMatched != false
             };
             return keyMatched == false
-                ? result with { Message = "host.key didn't come back as it is, so a host rebuilt from this backup couldn't open its own secrets." }
+                ? result with { Message = "The backup's copy of host.key doesn't match this one, so an Uncloud rebuilt from this backup couldn't unlock its saved passwords and connections." }
                 : result;
         }
         finally

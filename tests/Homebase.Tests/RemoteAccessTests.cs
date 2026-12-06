@@ -486,7 +486,7 @@ public sealed class RemoteAccessTests : IDisposable
         await Until(() => remote.State.Status == "needs_funnel");
 
         Assert.Equal(Funnel, remote.State.SignInUrl);
-        Assert.Contains("reached from the internet", remote.State.Detail);
+        Assert.Contains("open this tailnet to the internet", remote.State.Detail);
     }
 
     [Fact]

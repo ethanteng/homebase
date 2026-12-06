@@ -26,7 +26,7 @@ public sealed partial class ChatService
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var (row, standing) = Reach(connection, transaction, caller, id);
-            if (standing != Standing.Member) throw new LibraryException("Join the channel to be told of it.", "forbidden");
+            if (standing != Standing.Member) throw new LibraryException("Join the channel to get notifications from it.", "forbidden");
             // Saying the conversation's own is the same as saying nothing, so it follows if that ever changes.
             Sql.Run(connection, transaction, "UPDATE people SET notify = $notify WHERE conversation = $id AND person = $me",
                 ("$id", row.Id), ("$me", caller.Id), ("$notify", notify == Notifying(row, null) ? null : notify));

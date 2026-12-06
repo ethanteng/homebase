@@ -87,7 +87,7 @@ public static class DropboxOAuth
         using var document = JsonDocument.Parse(body);
         var root = document.RootElement;
         var access = root.TryGetProperty("access_token", out var token) ? token.GetString() : null;
-        if (access is null) throw new LibraryException("Dropbox didn’t return an access token.", "provider_auth");
+        if (access is null) throw new LibraryException("Dropbox didn’t finish signing in. Try connecting again.", "provider_auth");
         var seconds = root.TryGetProperty("expires_in", out var expires) ? expires.GetInt32() : 14400;
         return new Tokens(access,
             root.TryGetProperty("refresh_token", out var refresh) ? refresh.GetString() : null,

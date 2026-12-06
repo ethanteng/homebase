@@ -373,7 +373,7 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
             {
                 var inside = folder[(folder.LastIndexOf('/') + 1)..];
                 throw new LibraryException(
-                    $"“{item.Name}” holds “{inside}”, which syncs with your computers, so it can’t be {verb} here. "
+                    $"“{item.Name}” contains “{inside}”, which syncs with your computers, so it can’t be {verb} here. "
                     + $"Stop syncing “{inside}” in Computers first.", "conflict");
             }
         }

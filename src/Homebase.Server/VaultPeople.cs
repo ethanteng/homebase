@@ -210,7 +210,7 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
             {
                 if (string.IsNullOrEmpty(email) || !VaultAdmin.LooksLikeAnAddress(email))
                     throw new LibraryException(
-                        "That doesn't look like an email address. Bitwarden's apps sign in with one, though nothing is ever sent to it.",
+                        "That doesn't look like an email address. Bitwarden's apps use it to sign in, but nothing is sent to it.",
                         "invalid_email");
                 var admin = await vault.AdminAsync(cancellation);
                 var there = (await admin.Accounts(cancellation)).FirstOrDefault(account =>
@@ -219,7 +219,7 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
                 {
                     if (links.ForVault(there.Id) is { UserId: { } other } && other != userId)
                         throw new LibraryException(
-                            $"{there.Email} is {users.Find(other)?.DisplayName ?? "somebody else"}’s in the vault.", "exists");
+                            $"{there.Email} already belongs to {users.Find(other)?.DisplayName ?? "somebody else"} in the vault.", "exists");
                     links.Link(there.Id, userId, there.Email);
                 }
                 else
@@ -317,7 +317,7 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
             if (owners <= 1)
                 throw new LibraryException(
                     $"{name} is the only owner of {owned.Name} in the vault, so their vault can’t be deleted. "
-                    + "Make somebody else an owner of it in the web vault first.", "conflict");
+                    + "Make somebody else an owner in the web vault first.", "conflict");
         }
     }
 
@@ -443,7 +443,7 @@ public sealed class VaultPeople(IVault vault, VaultLinks links, UserStore users,
     {
         if (links.ForVault(vaultId) is { UserId: { } owner } && users.Find(owner) is { } person)
             throw new LibraryException(
-                $"That account is {person.DisplayName}’s, so it’s {what} from People.", "conflict");
+                $"That account belongs to {person.DisplayName}, so it can only be {what} from People.", "conflict");
     }
 
     private async Task Erase(VaultLink theirs, CancellationToken cancellation)
