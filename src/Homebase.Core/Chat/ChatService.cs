@@ -222,7 +222,10 @@ public sealed partial class ChatService(
         {
             var (row, standing) = Reach(connection, transaction, caller, id);
             if (standing != Standing.Member) throw new LibraryException("Join the channel to change it.", "forbidden");
-            if (row.Kind != Channel) throw new LibraryException("Direct messages don’t have a name or a topic.", "invalid");
+            if (row.Kind != Channel)
+                throw new LibraryException(archived is not null
+                    ? "A direct message can’t be archived. Close it to take it out of your list."
+                    : "Direct messages don’t have a name or a topic.", "invalid");
             if (archived is { } archive && archive != row.Archived)
             {
                 if (!CanArchive(caller, row))
@@ -524,18 +527,25 @@ public sealed partial class ChatService(
     public void Read(ChatCaller caller, string id, long to)
     {
         using var connection = Store().Open();
+        var notify = false;
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
+            // #general puts an account in on the way in. That has to be kept even when the place they
+            // had read to doesn't move: leaving here used to roll the transaction back, and with it
+            // the membership, while the answer still said the conversation was read.
+            var before = Cursor(connection, transaction);
             var (row, standing) = Reach(connection, transaction, caller, id);
-            if (standing != Standing.Member) return;
-            var upTo = Math.Min(to, row.LastMessage);
-            if (Sql.Run(connection, transaction, "UPDATE people SET read_to = $to WHERE conversation = $id AND person = $me AND read_to < $to",
-                    ("$id", row.Id), ("$me", caller.Id), ("$to", upTo)) == 0)
-                return;
-            Change(connection, transaction, row.Id, caller.Id, "read");
+            if (standing == Standing.Member)
+            {
+                var upTo = Math.Min(to, row.LastMessage);
+                if (Sql.Run(connection, transaction, "UPDATE people SET read_to = $to WHERE conversation = $id AND person = $me AND read_to < $to",
+                        ("$id", row.Id), ("$me", caller.Id), ("$to", upTo)) > 0)
+                    Change(connection, transaction, row.Id, caller.Id, "read");
+            }
+            notify = Cursor(connection, transaction) != before;
             transaction.Commit();
         }
-        Changed();
+        if (notify) Changed();
     }
 
     // ───────────────────────────── Attachments ─────────────────────────────
@@ -769,6 +779,53 @@ public sealed partial class ChatService(
         Changed();
     }
 
+    /// <summary>
+    /// Puts right, as the host starts and before it answers anybody, what following the other database couldn't: people
+    /// whose accounts are gone (a restore of one database and not the other, or a delete that stopped partway),
+    /// attachments' files whose messages are gone (deleted while a backup held them, and the host stopped before it let
+    /// go), and uploads nobody sent. Nothing to do for a host whose chat nobody has opened yet, or that has no accounts
+    /// to go by.
+    /// </summary>
+    public void Tidy()
+    {
+        if (host.RootPath is not { } root) return;
+        var store = new ChatStore(root);
+        if (!File.Exists(Path.Combine(store.Root, ChatStore.DatabaseName))) return;
+        var accounts = users.List().Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
+        var uploads = new List<string>();
+        HashSet<string> attached;
+        using (var connection = store.Open())
+        {
+            if (accounts.Count > 0)
+            {
+                using var transaction = connection.BeginTransaction(deferred: false);
+                var gone = Sql.Rows(connection, transaction, "SELECT DISTINCT person FROM people WHERE guest = 0",
+                    reader => reader.GetString(0)).Where(person => !accounts.Contains(person)).ToList();
+                foreach (var person in gone)
+                {
+                    foreach (var conversation in Sql.Rows(connection, transaction, "SELECT conversation FROM people WHERE person = $id",
+                                 reader => reader.GetString(0), ("$id", person)))
+                        RemovePerson(connection, transaction, conversation, person);
+                    Sql.Run(connection, transaction, "UPDATE persons SET gone = 1 WHERE id = $id", ("$id", person));
+                    uploads.AddRange(Sql.Rows(connection, transaction, "SELECT id FROM uploads WHERE person = $id",
+                        reader => reader.GetString(0), ("$id", person)));
+                    Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", person));
+                }
+                if (gone.Count > 0) Change(connection, transaction, null, null, "people");
+                transaction.Commit();
+            }
+            attached = Sql.Rows(connection, null, "SELECT id FROM attachments", reader => reader.GetString(0))
+                .ToHashSet(StringComparer.Ordinal);
+        }
+        var leftover = System.IO.Directory.EnumerateFiles(store.Files())
+            .Where(path => !attached.Contains(Path.GetFileName(path)))
+            .Concat(uploads.Select(store.UploadOf));
+        foreach (var path in leftover)
+            try { File.Delete(path); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        ForgetUploads(store);
+    }
+
     // ───────────────────────────── Who can see what ─────────────────────────────
 
     private enum Standing { Member, Visitor }
@@ -805,7 +862,7 @@ public sealed partial class ChatService(
         if (caller.Guest) throw Missing();
         if (row.Everyone)
         {
-            AddPerson(connection, transaction, row.Id, caller.Id, guest: false, row.LastMessage, Everybody());
+            if (!AddPerson(connection, transaction, row.Id, caller.Id, guest: false, row.LastMessage, Everybody())) throw Missing();
             // Inside a transaction, whoever called says so once it's committed.
             if (transaction is null) Changed();
             return (row, Standing.Member);
@@ -892,17 +949,24 @@ public sealed partial class ChatService(
         return people;
     }
 
-    private void AddPerson(SqliteConnection connection, SqliteTransaction? transaction, string conversation, string person, bool guest,
+    /// <summary>
+    /// Puts somebody in a conversation, and says whether they're in it now. An account is asked for again here, as it's
+    /// written: a request that read it just before it was deleted mustn't put it back in after <see cref="Forget"/> took
+    /// it out, which runs once the account is gone.
+    /// </summary>
+    private bool AddPerson(SqliteConnection connection, SqliteTransaction? transaction, string conversation, string person, bool guest,
         long readTo, Dictionary<string, ChatPerson> directory)
     {
+        if (!guest && users.Find(person) is null) return false;
         if (Sql.Run(connection, transaction, """
                 INSERT OR IGNORE INTO people(conversation, person, guest, joined_at, read_to) VALUES ($conversation, $person, $guest, $at, $read)
                 """, ("$conversation", conversation), ("$person", person), ("$guest", guest ? 1 : 0),
                 ("$at", Sql.Time(options.Clock.GetUtcNow())), ("$read", readTo)) == 0)
-            return;
+            return true;
         Remember(connection, transaction, person, directory, guest);
         Change(connection, transaction, conversation, person, "joined");
         Change(connection, transaction, conversation, null, "people");
+        return true;
     }
 
     private static void RemovePerson(SqliteConnection connection, SqliteTransaction transaction, string conversation, string person)
@@ -990,13 +1054,19 @@ public sealed partial class ChatService(
 
     /// <summary>
     /// What somebody wrote, as it's kept: line endings made one kind, control characters other than new lines and tabs
-    /// taken out, and space at either end trimmed. Never more than <see cref="LongestMessage"/> characters.
+    /// taken out, and space at either end trimmed. Never more than <see cref="LongestMessage"/> characters. The
+    /// characters that force text the other way round, or wall a stretch of it off, go too (U+202A to U+202E, U+2066
+    /// to U+2069): with them a message can be drawn as something it doesn't say, an address read backwards to look like
+    /// another. The marks that only nudge text written right to left (U+200E, U+200F, U+061C) stay, because writing in
+    /// Arabic or Hebrew can need them, and they can't turn anything around.
     /// </summary>
     internal static string Body(string? body)
     {
         var text = new StringBuilder();
         foreach (var character in (body ?? "").Replace("\r\n", "\n").Replace('\r', '\n'))
-            if (!char.IsControl(character) || character is '\n' or '\t') text.Append(character);
+            if ((!char.IsControl(character) || character is '\n' or '\t')
+                && character is not (>= '\u202A' and <= '\u202E') and not (>= '\u2066' and <= '\u2069'))
+                text.Append(character);
         var kept = text.ToString().Trim();
         if (kept.Length > LongestMessage)
             throw new LibraryException(
