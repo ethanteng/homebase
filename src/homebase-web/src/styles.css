@@ -4673,6 +4673,7 @@ dialog.side-sheet::backdrop {
   align-self: center;
   margin-left: auto;
   font-size: 13px;
+  white-space: nowrap;
 }
 .mail-row {
   display: flex;
@@ -5057,6 +5058,11 @@ dialog.side-sheet.mail-compose {
 .mail-address-address {
   font-size: 13px;
   color: var(--muted);
+}
+/* On a phone, Send, Attach and Discard fill the row, so the draft's status wraps under them rather
+   than being squeezed off the edge. */
+.mail-compose-actions {
+  flex-wrap: wrap;
 }
 .mail-compose-actions .button.secondary {
   flex: 0 1 auto;

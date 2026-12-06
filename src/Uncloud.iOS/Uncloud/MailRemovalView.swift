@@ -95,7 +95,7 @@ struct MailRemovalView: View {
                     if backupsOff {
                         Text("Uncloud’s backups are off, so no more mail will be removed from \(service) until they’re back on. An admin can turn them on in Settings, under Offsite backup.")
                     } else {
-                        Text("Uncloud only removes mail from \(service) after it’s been copied here and backed up, which frees up space there. Drafts are never removed. You can still read, search and reply to all of it here.")
+                        Text("Mail is only removed from \(service) once it’s copied here and backed up. Drafts are never removed, and you can still read, search and reply to everything here.")
                     }
                 }
                 Section {

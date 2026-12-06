@@ -579,8 +579,8 @@ function RemovalSetting({
               </div>
             )}
             <p id={id("help")} className="field-help">
-              Uncloud only removes mail from {service} after it’s been copied here and backed up, which frees up
-              space there. Drafts are never removed. You can still read, search and reply to all of it here.
+              Mail is only removed from {service} once it’s copied here and backed up. Drafts are never removed,
+              and you can still read, search and reply to everything here.
             </p>
           </div>
           <div className="mail-connect-actions">
