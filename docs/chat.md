@@ -1,0 +1,468 @@
+# Uncloud's chat
+
+Everybody on the host talks in one place: in channels, and to each other directly, in the browser
+and in the iPhone app. People who don't have an account here, such as grandparents, a babysitter or
+a friend helping plan a trip, can be asked into a channel with a link, and join without making an
+account.
+
+It's Uncloud's own, kept on the host beside everybody's files, and in the nightly backup with them.
+It isn't a chat server that other apps connect to, and it doesn't talk to other hosts.
+[Why not a chat server](#why-not-a-chat-server) says why.
+
+This document is the design. Nothing is built yet. [Still open](#still-open) lists what's left to
+settle, and [Phases](#phases) the order it's built in.
+
+- [Decisions](#decisions)
+- [The shape of it](#the-shape-of-it)
+- [Conversations](#conversations), [messages](#messages), [attachments](#attachments) and
+  [where you were](#where-you-were)
+- [Staying current](#staying-current)
+- [Guests](#guests): [invitations](#invitations), [joining](#joining),
+  [signed in as a guest](#signed-in-as-a-guest), [coming back](#coming-back),
+  [what a guest can reach](#what-a-guest-can-reach), [removing guests](#removing-guests) and
+  [keeping it from being abused](#keeping-it-from-being-abused)
+- [Who sees whom](#who-sees-whom)
+- [Where it's kept](#where-its-kept)
+- [The API](#the-api), [the web app](#the-web-app), [the iPhone app](#the-iphone-app) and
+  [notifications](#notifications)
+- [What changes elsewhere](#what-changes-elsewhere), [Still open](#still-open) and [Phases](#phases)
+
+## Decisions
+
+| | Decided |
+| --- | --- |
+| What it is | Channels and direct messages for the people on this host, and for guests they ask in by link. Uncloud's own, not a chat server. |
+| Who's in it | Every account, unless an administrator turns it off for somebody under **People**. Unlike Mail, it's on by default: a chat is only worth having if everybody's in it. Decided December 2026. |
+| Who can ask guests in | Anybody with Chat, to a channel they're in. An administrator can turn guests off for the whole host. Decided December 2026. |
+| What a guest can reach | The channels they were asked into, and the people in them. No direct messages, no list of everybody, and nothing else in Uncloud. Decided December 2026. |
+| Threads and reactions | Later. The first version is conversations without threads. Decided December 2026. |
+| Screens | Uncloud's own, in the web app first and then the iPhone app, as with Mail. |
+| Staying current | One request kept waiting, as Mail's `/changes` does. No WebSockets, so it works through every tunnel Uncloud can open. |
+| Where it's kept | `.chat/` under the host's folder: one database, and the attachments beside it. Not in anybody's own folder, since a channel is everybody's. |
+| Encryption | Not end to end. Like files, it's readable by whoever can read the host's disk. |
+| Notifications | On the iPhone, for direct messages and mentions, through the relay Mail uses, which says **New message** and nothing more. |
+| Libraries | None new. |
+
+### Why not a chat server
+
+Matrix (Synapse, Dendrite, Conduit), Mattermost, Rocket.Chat and Zulip are the candidates. Each would
+bring its own accounts, its own sign-in and its own idea of who's in the household, kept in step with
+Uncloud's by hand. Most would bring their own runtime and database too (Python, Node, Go, Postgres,
+MongoDB), and its own address, which means Funnel's last port. Their apps, such as Element or
+Mattermost's, would be another app for everybody to install and sign in to, beside Uncloud's.
+Synapse, Element and Mattermost's server are AGPL, which Uncloud can run beside itself but can't take
+code from.
+
+None of them lets somebody without an account into one channel from a link, which is the part that
+was asked for. Matrix's guests have to be given an account on the server, and Matrix's encryption
+asks everybody to keep keys, which is a lot to ask of a grandparent opening a link from a text.
+
+Vaultwarden is carried because Bitwarden's apps are the point of it: browser extensions, autofill,
+phones. Chat has nothing like that to gain. What's left once a server is chosen is the screens, and
+those would be Uncloud's to build either way, to have chat in Uncloud's own app.
+
+## The shape of it
+
+```text
+ browser, signed in ─────┐
+ iPhone app, signed in ──┼──▶ /api/chat ──▶ the chat (Homebase.Core) ──▶ <host root>/.chat/chat.db
+ browser, as a guest ────┘     │                                         <host root>/.chat/files/
+   (from /c/<invitation>)      │
+                               └──▶ /changes, kept waiting ──▶ answers when anything changes
+
+ the chat ──▶ the relay at uncloud.life ──▶ Apple ──▶ "New message" on the phone
+```
+
+Messages are written once, by the host, and both apps draw them from the same API, as Mail does.
+Who somebody is (an account, or a guest) comes from their session and nothing else, and every request
+about a conversation checks that they're in it.
+
+## Conversations
+
+**Channels** have a name and are where most talking happens.
+
+- **Open channels** are listed for everybody with Chat, who can look in and join.
+- **Private channels** are seen only by the people in them. Anybody in one can add others with Chat.
+- **#general** is the one channel every account with Chat is in. It's made the first time somebody
+  opens Chat, and can be renamed. It can't be left, made private, or have guests, because it's the
+  household's own.
+- **Names** are unique on the host, ignoring case, and up to 80 characters. Anybody in a channel can
+  change its name and its topic.
+- **Archiving** a channel keeps everything and makes it read-only. Whoever made it, or an
+  administrator, can archive it and bring it back. Only an administrator can delete one, from
+  **Settings**, and is asked twice. That deletes its messages and attachments.
+- **Leaving** an open channel takes it out of your list. Leaving a private one means somebody in it
+  has to add you again.
+
+**Direct messages** are between two people, or a small group of up to nine.
+
+- Starting one with the same people as an existing one opens that one, as sharing the same files
+  twice gives the same link.
+- They have no name, can't have guests, and can't be left. **Close** takes one out of your list until
+  somebody writes in it again.
+
+## Messages
+
+- **Text, up to 8,000 characters**, with a little formatting: `**bold**`, `_italics_`, `` `code` ``,
+  blocks of code between three backticks, and `>` quotes. Addresses are made into links. What
+  somebody typed is kept as typed, and the apps draw the formatting themselves. It never becomes
+  HTML, so a message can't run anything or load anything.
+- **Links aren't fetched.** There are no previews of the pages messages link to, so nothing anybody
+  writes, a guest included, makes the host fetch anything.
+- **Mentions.** Typing `@` offers the people in the conversation. A mention is kept as `<@id>` and
+  drawn with the person's name as it is now, so it survives the person being renamed. Mentioning
+  everybody in a channel at once (`@channel`) is for later.
+- **Editing** your own messages, any time. An edited message says so. Earlier wording isn't kept.
+- **Deleting** your own messages. The text and its attachments are gone from the host at once, and
+  the message's place says **Message deleted**. A backup taken before then still has it, as it would
+  a deleted file.
+- **Somebody else's messages** can't be changed or deleted by anybody in the first version, the
+  administrator included. What a channel should be able to do about somebody posting what they
+  shouldn't is in [Still open](#still-open).
+
+## Attachments
+
+- **Up to 10 to a message, each up to 100 MB.** Funnel is bandwidth-limited, and the limit is the
+  same for everybody, so nobody's attachment works at home and fails from outside.
+  `Homebase:Chat:MaxAttachmentBytes` changes it.
+- **Uploads** come the way Mail's do: `POST /api/chat/uploads?name=`, with the file as the body,
+  kept under `.chat/uploads/` until the message is sent. An upload that isn't sent within a day is
+  cleared away.
+- **Shown as shared links show files**, using the same kinds (`SharePreview`): pictures, video,
+  audio, PDFs and text, with small previews of pictures made the same way. Anything else is a file to
+  download. Each attachment is served with a policy that lets nothing in it run, as Mail's are, so a
+  page somebody attaches can't act as whoever opens it.
+- **Copies, both ways.** **From My files** copies a file into the message, and **Save to My files**
+  copies an attachment into a folder of your own. The chat never reaches into anybody's folder, so
+  moving, sharing or deleting the original changes nothing in the chat, and the reverse.
+- **They count towards the volume everybody shares**, not towards anybody's own usage, as a channel's
+  attachments aren't anybody's alone. **Settings** shows how much Chat holds.
+
+## Where you were
+
+- **Each person's place in each conversation** is kept on the host, so reading on the phone marks it
+  read in the browser too.
+- **The list** shows conversations with anything new in bold. Direct messages and mentions show a
+  count.
+- **Opening a conversation** goes to the first message you haven't seen, with a line above it.
+
+## Staying current
+
+`GET /api/chat/changes?since=<cursor>&wait=25` works as Mail's does: it answers as soon as anything
+changes for the person asking, or after the wait with nothing, and the apps ask again each time it's
+answered. Every list it gives carries a `cursor`.
+
+- **What's in an answer**: conversations with messages added, edited or deleted; conversations the
+  person has been added to or taken out of; their place in a conversation moved on another device;
+  and people renamed, turned off or removed. The app then reads those again.
+- **Each change is numbered** in `chat.db`. More than 500 since the cursor answers `many`, and a
+  cursor from another database, such as one put back from a backup, answers `reset`. Either way, the
+  app reads what it shows again.
+- **Asked again every few seconds** while it waits, whatever happens, as Mail's is, for a change that
+  came some other way.
+- **The numbers are the whole host's.** Somebody watching their cursor could tell that something
+  happened somewhere else on the host, but not where or what. That isn't worth a separate count for
+  each person.
+- **Typing and who's here** are for later.
+
+Over HTTP/1.1 a browser keeps six connections to one address. This request takes one, and Mail's
+another while Mail is open, which leaves enough for everything else.
+
+## Guests
+
+A guest is somebody without an account who was asked into a channel by link. They join with a name,
+and they're in.
+
+### Invitations
+
+- **Anybody in a channel can make one**, from the channel's **Invite a guest…**. Not for #general, and
+  not for direct messages.
+- **One link for as many people as it's sent to**, so it can go in a family group text. It lasts 7
+  days, unless whoever makes it chooses a day, 30 days, or until it's turned off. It can be limited to
+  a number of people.
+- **Listed in the channel** for the people in it: who made each link, when it ends and how many have
+  joined through it. Anybody in the channel can turn one off. That stops anybody else joining
+  through it, and doesn't take out anybody who already has.
+- **The address is the whole of the key**, as a shared link's is: 32 random bytes as base64url, at
+  `/c/<token>`. The host keeps its hash to find it by, and a copy sealed with `host.key`, so anybody in
+  the channel can copy it again.
+- **It needs Access from anywhere**, since guests are outside the house by definition. The address it
+  gives is the host's public one, as a shared link's is. When there isn't one, **Invite a guest…** says
+  nobody outside can open the link until **Access from anywhere** is on, as **Share…** does.
+
+### Joining
+
+- **`/c/<token>` is a page of its own** that needs no session, like `/s/<token>`, and isn't indexed. It
+  says which channel it is and who's asking, and asks for a name.
+- **A link that's been turned off, has run out, is full, or was never made** all answer the same:
+  this invitation isn't open any more, so ask whoever sent it for another. Guests being turned off on
+  the host answers the same way.
+- **A name is 1 to 60 characters**, without control characters. Everywhere it appears it has
+  **Guest** beside it, so a guest calling themself "Mum" can't pass for the account called Mum.
+- **Somebody signed in to Uncloud** who opens an invitation joins the channel as themself, not as a
+  guest.
+- **A guest already signed in on that browser** joins as the same guest. Somebody asked into two
+  channels is one guest in both.
+
+### Signed in as a guest
+
+- **A cookie of its own**, `uncloud_guest`: 32 random bytes, of which the host keeps only the hash,
+  as it does for an account's session. Thirty days, renewed as it's used. `HttpOnly`, `SameSite=Lax`,
+  and `Secure` whenever it came over HTTPS.
+- **Only Chat reads it.** The middleware never makes a signed-in account out of a guest's cookie.
+  Only `/api/chat` and the `/c` pages look at it, and every other API answers a guest as it answers
+  somebody not signed in at all. A guest can't reach anybody's files, mail or passwords through some
+  other route, because there's no other route that knows who they are.
+- **The same rules as everything else**: a same-origin `Origin`, and `X-Homebase-Request: 1` on
+  anything that changes something.
+
+### Coming back
+
+A guest has no password, and Uncloud sends no mail of its own. So each guest has **a link of their own to come
+back by**, for their other devices, or for when their browser forgets them.
+
+- **On their page, under Your link.** Opening it, at `/c/back/<token>`, signs that browser in as
+  them. It lasts as long as they do.
+- **Make a new link** replaces it and signs them out everywhere else, for when it's gone somewhere it
+  shouldn't.
+- **Kept as invitations are**: its hash to find it by, and a copy sealed with `host.key` to show them
+  again.
+- **Somebody who loses both** their browser's cookie and their link is asked in again, as a new guest.
+  The old one can be removed.
+
+### What a guest can reach
+
+- **The channels they're in**: reading them, writing, attaching, editing and deleting their own
+  messages, and seeing who's there.
+- **Not** the list of open channels, #general, direct messages to or from anybody, anybody outside
+  their channels, or Files, Mail, Passwords, Settings or anything else in Uncloud.
+- **The names people show**, and never their usernames.
+- **Every request about a conversation** checks that the guest is in it, and one they aren't in
+  answers *not found*, so its existence isn't confirmed.
+- **Leaving** a channel is up to them. A guest in no channel any more is
+  [removed](#removing-guests).
+
+### Removing guests
+
+- **Anybody in a channel can take a guest out of it.** An administrator can take a guest out of
+  everything from **Settings**, under **Guests**, which lists every guest with their channels, who
+  asked them in and when they were last there, and every invitation.
+- **A guest in no channel is gone**: their sessions and their link to come back stop working. Their
+  messages stay, under their name, with **Guest** beside it.
+- **Guests can be turned off for the host**, under **Settings**. That signs every guest out and turns
+  every invitation off, and keeps their channels and messages. Turning guests on again lets the guests
+  who were there come back with their own links. Invitations stay off, since they may have travelled.
+- **Deleting an account** turns off the invitations it made. The guests it asked in stay.
+
+### Keeping it from being abused
+
+The figures here are where to start, and kept in one place to change.
+
+- **Looking for invitations**: an invitation page that doesn't exist counts as a failed sign-in does
+  (`LoginThrottle`), per client address, so ten in fifteen minutes refuses more. Through the tunnel the
+  client's own address is used, as it is for signing in.
+- **Joining**: at most 20 people through one link in an hour.
+- **Writing**: a guest can send 30 messages a minute, and attach up to 1 GB a day.
+- **Nothing fetched, nothing run**: no link previews, no pictures loaded from the internet, and
+  formatting that never becomes HTML, as above.
+
+## Who sees whom
+
+Today, [a member can't see that other accounts exist](multi-user.md#roles). Chat changes that for
+everybody who has it.
+
+- **People with Chat see each other's names**, the names their accounts show, to add to channels,
+  start direct messages and mention. Usernames aren't shown, since a username is half of signing in.
+- **Somebody turned off, or with Chat off**, isn't offered for any of that, and their old messages
+  still show their name.
+- **Guests see only the people in their own channels.**
+- **Administrators** see every channel's name, open and private, how many people and guests are in
+  it, and how much its attachments take. They manage guests and invitations, and archive and delete
+  channels. Uncloud doesn't show them private channels they aren't in, or anybody's direct messages.
+- **Not end-to-end encrypted.** As with files and mail, whoever can read the host's disk, or use
+  `sudo` on it, can read `chat.db`. Uncloud keeps people apart in Uncloud, not from the host's
+  administrator.
+
+**Chat off for somebody** works as Mail's switch does. Nothing under `/api/chat` answers them, and
+it says why in words. Their channels and messages are kept. Turning it on again puts them back where
+they were.
+
+## Where it's kept
+
+```text
+<host root>/
+  users/…            everybody's own folders, as now
+  .chat/
+    chat.db          conversations, who's in them, messages, places, and the numbered changes
+    files/           attachments, one file each, named by id
+    uploads/         attachments still on their way, cleared after a day
+```
+
+- **Not in anybody's folder**, because a channel is everybody's. That keeps it out of everybody's
+  file listing and out of every synced folder too, since only folders under `users/` are synced.
+- **Hidden, as `.chat`**, not `chat`. A library from before accounts can have files of its own at the
+  top of the host's folder, which an administrator is offered to move into their own
+  (`UserPaths.Unclaimed`). A folder called `chat` could be one of those, or be offered as one. Nobody's
+  files can be called `.chat`, since Uncloud never makes or shows a name starting with a dot.
+- **Not in the control database**, which is about who people are and what unlocks things, and should
+  stay small. Messages grow. Guests, their sessions and invitations *are* about who, so those are kept
+  in the control database (below).
+- **In the nightly backup.** `chat.db` is where messages are kept, not an index made from something
+  else, so it's copied with SQLite's online backup and staged with the host, as the control database
+  is. `files/` is backed up as it is, and `uploads/` is left out.
+- **Wherever `users/` goes, `.chat/` goes too**: when the Mac app moves a host into an account of its
+  own (`--legacy-config`), when a host is rebuilt from its backup (`HostRebuild`), and in what the
+  host is counted as holding (`StorageAllotment`). Each of those names `users/` alone today.
+
+In the control database:
+
+```sql
+chat_guests(id, display_name, invited_by → users.id ON DELETE SET NULL, created_at, seen_at,
+            back_hash, back_token)                     -- the link to come back by: its hash, and a sealed copy
+chat_guest_sessions(token_hash, guest_id → chat_guests.id ON DELETE CASCADE,
+                    created_at, expires_at, seen_at)
+chat_invitations(id, token_hash, token, conversation_id, created_by → users.id ON DELETE CASCADE,
+                 created_at, expires_at, max_people, joined, turned_off_at)
+```
+
+In `chat.db`:
+
+```sql
+conversations(id, kind, name, topic, private, everyone, created_by, created_at, archived_at)
+                                                       -- kind: channel or direct; everyone: #general
+people(conversation_id, person_id, guest, joined_at, read_to, closed, notify)
+messages(id, conversation_id, author_id, body, created_at, edited_at, deleted_at)
+attachments(id, message_id, name, content_type, size)
+changes(number, conversation_id, kind, ref)            -- what /changes reads
+```
+
+`people` names accounts and guests whose rows are in the other database, so nothing cascades between
+the two. Deleting an account or a guest is followed in code, which takes them out of their
+conversations, and a check when the host starts tidies anything left over, such as from a restore of
+one database and not the other.
+
+## The API
+
+Under `/api/chat`, with the same rules as the rest: `X-Homebase-Request` on every change, problems in
+words in `detail`, *forbidden* in words to an account without Chat, and *not found* for any
+conversation that isn't the caller's. **G** marks what guests can use, limited to their own channels.
+
+| | |
+| --- | --- |
+| `GET /` | The caller's conversations with what's new in each, the open channels (accounts only), the people they can see, and a `cursor`. **G** |
+| `POST /conversations` | A channel, `{ name, private }`, or direct messages, `{ people }`. |
+| `PATCH /conversations/{id}` | `{ name, topic, archived }`. |
+| `POST /conversations/{id}/join`, `POST /conversations/{id}/leave` | Joining an open channel, and leaving one. **G** can leave. |
+| `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. |
+| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100. **G** |
+| `POST /conversations/{id}/messages` | `{ body, attachments }`. **G** |
+| `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G** |
+| `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G** |
+| `POST /uploads?name=` | A file to attach, as the request body. **G** |
+| `GET /attachments/{id}?preview=` | An attachment, or a small picture of it. **G** |
+| `POST /attachments/{id}/save` | `{ folder }`: a copy into the caller's own folder. |
+| `GET /changes?since=&wait=` | What changed since the cursor ([Staying current](#staying-current)). **G** |
+| `GET`, `POST /conversations/{id}/invitations`, `DELETE /invitations/{id}` | A channel's invitations: listing them, making one (`{ expires, maxPeople }`), and turning one off. |
+| `PUT /device` | `{ token, sandbox, notify }`: notifications on this phone ([Notifications](#notifications)). |
+
+For guests, with no session needed to start:
+
+| | |
+| --- | --- |
+| `GET /join/{token}` | What the invitation is to, and who sent it. |
+| `POST /join/{token}` | `{ name }`: joining, which signs this browser in as the guest. |
+| `POST /back/{token}` | Coming back, which signs this browser in. |
+| `GET /me`, `POST /me/link`, `DELETE /me` | The guest's own: their link to come back by, a new one, and signing out. |
+
+For administrators, under `/api/host/chat`, which only an administrator reaches: the channels and how
+much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /guests/{id}`, and
+`PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
+`chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
+has it.
+
+## The web app
+
+- **Chat in the sidebar**, beside Mail, for whoever has it, marked when anything's new. Loaded only
+  when it's opened, as Mail is.
+- **On the left**, channels and then direct messages, with **+** to make a channel, find an open one,
+  or start a direct message.
+- **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
+  messages together, the day between days, and a line where you'd read to. The channel's name, topic
+  and people above, with **Invite a guest…**.
+- **Writing**: Return sends and Shift-Return starts a new line. Drop files on it, or paste a picture,
+  to attach. `@` offers the people in the conversation.
+- **For guests**, `/c` is the same conversation without the rest of Uncloud: their channels, if
+  they're in more than one, and their link to come back by.
+
+## The iPhone app
+
+- **A Chat tab** beside Files and Mail, for whoever has it: the list, a conversation, writing,
+  pictures from Photos, and attachments opened the way Files opens files.
+- **Current while it's open** through the same `/changes`, and through notifications when it isn't.
+- **Guests use the browser.** The app signs in with an account.
+
+## Notifications
+
+- **On the iPhone, New message**, and nothing more, for a direct message or a mention. Each
+  conversation can be set to everything, mentions only, or nothing. Direct messages start at
+  everything, and channels at mentions only.
+- **Through the relay Mail uses.** `api/mail-push.js` learns a second message to show, chosen by
+  `kind: "chat"`. Still nothing from the request ends up in what the phone shows, so the relay, Vercel
+  and Apple learn that some phone had a message at some time, and nothing else
+  ([`mail-push.md`](mail-push.md)).
+- **One registration for both.** The phone's push address is the one Mail registers. The app says
+  which of the two it wants, with a switch for each under **Account**, and the host tells each phone
+  at most once every 30 seconds for chat, as for mail.
+- **Tapping one opens Chat.** Opening the conversation itself would mean telling the relay which, so
+  that waits for the notification extension Mail is waiting for too ([Still open](#still-open)).
+- **Not shown while Chat is on screen**, where the message is already showing.
+- **In the browser**, the tab's title says how many new direct messages and mentions there are.
+  Notifications from the browser are for later. Guests get the same title.
+
+## What changes elsewhere
+
+- **[multi-user.md](multi-user.md)**: members with Chat see each other's names (Roles), `.chat/` in the
+  storage layout, and the guest tables in the control database.
+- **The middleware**: the guest cookie, read only for `/api/chat` and `/c`. `/c`, `/api/chat/join` and
+  `/api/chat/back` added to what needs no session, and `/c` given `noindex` as `/s` is.
+- **Backups**: `.chat/`, with `chat.db` staged as the control database is, and `.chat/uploads` left out.
+  Rebuilding a host from its backup puts `.chat/` back beside `users/`.
+- **Moving and measuring the host**: the Mac app's move and `StorageAllotment` take in `.chat/`.
+- **People**: a Chat switch for each person, on unless it's turned off.
+- **Settings**: Guests, with the switch for the host, every guest, every invitation, and the
+  channels.
+- **Deleting an account**: taken out of their conversations, their invitations turned off, and their
+  messages kept under their name.
+- **The relay**: the second message, and `kind`.
+
+## Still open
+
+1. **Threads and reactions**: whether replies open beside the conversation, as Slack's do, or inside
+   it, and which reactions to offer.
+2. **Somebody posting what they shouldn't**: who can delete another person's message. Perhaps
+   whoever made the channel and administrators, but then administrators can do something to a
+   private channel they can't read.
+3. **A guest writing to whoever asked them in**, in a direct message.
+4. **Search**, with SQLite's full-text search as Mail has it, guests searching only their own
+   channels.
+5. **Who it's from in notifications**, filled in on the phone by a notification extension that asks
+   the host, so the relay and Apple still see nothing. Mail is waiting for the same thing.
+6. **Letting each guest in by hand**, instead of straight in from the link.
+7. **Typing, and who's here.**
+8. **Link previews**, fetched by the host as Mail's pictures are, if at all.
+9. **Taking a channel away**: a channel's messages and attachments as files.
+
+## Phases
+
+1. **The engine and API, for accounts**: conversations, people, messages, attachments, places and
+   `/changes`; the Chat switch under **People**; `.chat/` in the backup. Tested in `Homebase.Tests`,
+   including that a private channel or direct message is *not found* for anybody not in it, that
+   deleting an account leaves its messages and nothing else behind, and that a restore brings
+   everything back.
+2. **The web app, for accounts**: Chat in the sidebar, channels, direct messages, what's new,
+   attachments and mentions.
+3. **Guests**: invitations, `/c`, guests signed in, links to come back by, **Guests** in **Settings**,
+   and the limits. Tested to show that a guest's cookie reaches nothing outside `/api/chat` and nothing
+   but its own channels, and stops working the moment the guest is removed or guests are turned off.
+4. **The iPhone app**: the Chat tab, then notifications through the relay.
+5. **Later**: what's [still open](#still-open).
