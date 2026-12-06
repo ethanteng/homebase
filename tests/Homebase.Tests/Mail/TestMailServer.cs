@@ -1374,6 +1374,9 @@ public sealed class TestMailServer : IAsyncDisposable
                     result.Add(value.ToString());
                     continue;
                 }
+                // An atom always takes the character it starts at. A ')' with no list open is just a character: ending
+                // the atom there would end it empty and come back to the same place forever, which a TLS hello sent
+                // before the greeting does when it happens to have one (MailBridge.LookAsync tries TLS at once).
                 var start = index;
                 var depth = 0;
                 while (index < text.Length)
@@ -1381,7 +1384,7 @@ public sealed class TestMailServer : IAsyncDisposable
                     var d = text[index];
                     if (d == '[') depth++;
                     else if (d == ']') depth--;
-                    else if (depth == 0 && (d == ' ' || d == '(' || d == ')')) break;
+                    else if (depth == 0 && (d == ' ' || d == '(' || (d == ')' && nested))) break;
                     index++;
                 }
                 result.Add(text[start..index]);
