@@ -94,7 +94,7 @@ export default function SharedPage({ token }: Props) {
       .then(setInfo)
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          setFailure(error instanceof Error ? error.message : "Uncloud didn’t answer.");
+          setFailure(error instanceof Error ? error.message : "Uncloud didn’t respond.");
       });
     return () => controller.abort();
   }, [token]);

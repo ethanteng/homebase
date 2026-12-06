@@ -42,7 +42,7 @@ public sealed class MailConnector(MailAccountStore accounts, MailOptions options
             : MailProviders.ForAddress(address)
               ?? (request.Imap is not null || request.Smtp is not null ? MailProviders.Find(MailProviders.Custom)! : null)
               ?? throw new LibraryException(
-                  $"Uncloud can't tell who keeps the mail for {mailbox.Domain}. Choose your mail service, or give its IMAP and SMTP servers.",
+                  $"Uncloud doesn't know which mail service {mailbox.Domain} uses. Choose your mail service, or enter its IMAP and SMTP servers.",
                   "mail_servers");
         var (imapGiven, smtpGiven) = (request.Imap ?? provider.Imap, request.Smtp ?? provider.Smtp);
         if (provider.Id == MailProviders.Proton)
@@ -67,10 +67,10 @@ public sealed class MailConnector(MailAccountStore accounts, MailOptions options
     private MailServer Server(MailServer? server, string kind, string purpose)
     {
         if (server is null || string.IsNullOrWhiteSpace(server.Host))
-            throw new LibraryException($"Give the {kind} server, for {purpose} mail.", "mail_servers");
+            throw new LibraryException($"Enter the {kind} server, for {purpose} mail.", "mail_servers");
         var host = server.Host.Trim();
         if (host.Any(c => char.IsWhiteSpace(c) || c is '/' or '\\' or '@') || server.Port is < 1 or > 65535)
-            throw new LibraryException($"{host}:{server.Port} isn't a server Uncloud can reach for {purpose} mail.", "mail_servers");
+            throw new LibraryException($"{host}:{server.Port} isn't a valid server for {purpose} mail.", "mail_servers");
         var result = server with { Host = host };
         if (result.IsLoopback && !options.AllowsHere(result)) throw MailSignIn.NotHere(result, kind, options);
         return result;
@@ -140,12 +140,12 @@ internal static class MailSignIn
                 "mail_sign_in");
 
     public static LibraryException ThisComputer(string kind) => new(
-        $"The {kind} server is this computer itself, which Uncloud doesn't use as a mail server. Give the server your mail " +
+        $"The {kind} server is this computer itself, which Uncloud doesn't use as a mail server. Enter the server your mail " +
         "service told you to use.", "mail_servers");
 
     public static LibraryException BridgeNotSetUp() => new(
-        "Proton Mail works through Proton Mail Bridge on the Mac Uncloud runs on, and it isn't set up there. An " +
-        "administrator sets it up in Settings, under Proton Mail.", "mail_bridge");
+        "Proton Mail works through Proton Mail Bridge on the Uncloud computer, and it isn't set up there. An " +
+        "admin can set it up in Settings, under Proton Mail.", "mail_bridge");
 
     /// <summary>Why a server on this computer can't be used: Bridge's ports while Bridge isn't trusted, or anything else.</summary>
     public static LibraryException NotHere(MailServer server, string kind, MailOptions options) =>
@@ -188,12 +188,12 @@ internal static class MailSignIn
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             socket.Dispose();
-            throw new TimeoutException($"{server} didn't answer in time.");
+            throw new TimeoutException($"{server} didn't respond in time.");
         }
         catch (SslHandshakeException) when (certificate.Refusal is { } refusal)
         {
             socket.Dispose();
-            throw new LibraryException(refusal + " Uncloud didn't send it the password.", "mail_certificate");
+            throw new LibraryException(refusal + " Uncloud didn't send your password to it.", "mail_certificate");
         }
         catch
         {
@@ -221,41 +221,41 @@ internal static class MailSignIn
             ImapCommandException imap when ImapOff(imap.ResponseText) || PlanWithoutImap(imap.ResponseText) =>
                 Refused(imap.ResponseText, provider, server, purpose),
             SmtpCommandException smtp => new LibraryException(
-                $"{name} answered {(int)smtp.StatusCode} when Uncloud tried to sign in for {purpose}: {smtp.Message}", "mail_sign_in"),
+                $"{name} returned error {(int)smtp.StatusCode} when Uncloud tried to sign in for {purpose} mail: {smtp.Message}", "mail_sign_in"),
             ImapCommandException imap => new LibraryException(
-                $"{name} answered {imap.Response} when Uncloud tried {purpose} mail: {imap.ResponseText}", "mail_sign_in"),
+                $"{name} returned {imap.Response} when Uncloud tried {purpose} mail: {imap.ResponseText}", "mail_sign_in"),
             SocketException socket => new LibraryException(Unreachable(socket, provider, server), "mail_unreachable"),
             // A handshake that was given up on looks like a TLS failure, but the cause is the time running out.
             SslHandshakeException handshake when GaveUp(handshake) => GaveUp(provider, server),
             SslHandshakeException when provider.Id == MailProviders.Proton => new LibraryException(
-                $"Uncloud reached Proton Mail Bridge on port {server.Port} but couldn't start a secure connection: Bridge's " +
+                $"Uncloud reached Proton Mail Bridge on port {server.Port} but couldn't start a secure connection. Bridge's " +
                 $"settings may have changed. {LookAgain}", "mail_unreachable"),
             SslHandshakeException => new LibraryException(
                 $"Uncloud reached {server.Host} on port {server.Port} but couldn't start a secure connection. Check the port, and " +
-                "whether this server starts TLS at once or after STARTTLS.", "mail_unreachable"),
+                "whether this server uses TLS or STARTTLS.", "mail_unreachable"),
             ImapProtocolException or SmtpProtocolException when provider.Id == MailProviders.Proton => new LibraryException(
-                $"What's on port {server.Port} didn't answer as Proton Mail Bridge should. {LookAgain}", "mail_unreachable"),
+                $"Something on port {server.Port} didn't respond like Proton Mail Bridge. {LookAgain}", "mail_unreachable"),
             ImapProtocolException or SmtpProtocolException => new LibraryException(
-                $"{server} didn't answer as a mail server for {purpose} should. Check the server and port.", "mail_unreachable"),
+                $"{server} didn't respond like a mail server for {purpose} mail. Check the server and port.", "mail_unreachable"),
             TimeoutException or OperationCanceledException or IOException => GaveUp(provider, server),
             _ => new LibraryException($"Uncloud couldn't connect for {purpose} mail: {error.Message}", "mail_unreachable"),
         };
     }
 
-    private const string LookAgain = "An administrator can look for Bridge again in Settings, under Proton Mail.";
+    private const string LookAgain = "An admin can look for Bridge again in Settings, under Proton Mail.";
 
     private const string BridgeOpen =
-        "Make sure Bridge is open on the Mac Uncloud runs on, and signed in. It only runs while somebody is logged in " +
+        "Make sure Bridge is open and signed in on the Uncloud computer. It only runs while somebody is logged in " +
         "to that Mac.";
 
     private static LibraryException Refused(string said, MailProvider provider, MailServer server, string purpose)
     {
         string words;
         if (Contains(said, "application-specific password", "app password", "app-specific password", "application specific password"))
-            words = $"{provider.Name} wants an app password here, not your usual password. {provider.SignInHint}";
+            words = $"{provider.Name} needs an app password here, not your usual password. {provider.SignInHint}";
         else if (PlanWithoutImap(said))
             words = $"This {provider.Name} account's plan doesn't include IMAP, which Uncloud needs to keep a copy of its mail. " +
-                    (provider.ImapHint ?? "A plan that includes it would work.");
+                    (provider.ImapHint ?? "A plan with IMAP would work.");
         else if (ImapOff(said))
             words = "IMAP is turned off for this account, and Uncloud needs it to keep a copy of its mail. " +
                     (provider.ImapHint ?? "Turn it on in your mail service's settings, then try again.");
@@ -267,8 +267,8 @@ internal static class MailSignIn
 
     private static LibraryException GaveUp(MailProvider provider, MailServer server) => new(
         provider.Id == MailProviders.Proton
-            ? $"Proton Mail Bridge didn't answer in time. {BridgeOpen}"
-            : $"{server.Host} didn't answer in time. Check the server and port, or try again in a moment.", "mail_unreachable");
+            ? $"Proton Mail Bridge didn't respond in time. {BridgeOpen}"
+            : $"{server.Host} didn't respond in time. Check the server and port, or try again in a moment.", "mail_unreachable");
 
     /// <summary>Whether this failed because the time ran out, including when a handshake wraps that.</summary>
     private static bool GaveUp(Exception error)
@@ -296,13 +296,13 @@ internal static class MailSignIn
     private static string Unreachable(SocketException socket, MailProvider provider, MailServer server) => socket.SocketErrorCode switch
     {
         SocketError.ConnectionRefused or SocketError.TimedOut when provider.Id == MailProviders.Proton =>
-            $"Proton Mail Bridge isn't answering on port {server.Port}. {BridgeOpen}",
+            $"Proton Mail Bridge isn't responding on port {server.Port}. {BridgeOpen}",
         SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain =>
             $"Uncloud couldn't find {server.Host}. Check the server's name.",
         SocketError.ConnectionRefused =>
             $"{server.Host} refused a connection on port {server.Port}. Check the port.",
         SocketError.TimedOut =>
-            $"{server.Host} didn't answer on port {server.Port}. Check the port, or try again in a moment.",
+            $"{server.Host} didn't respond on port {server.Port}. Check the port, or try again in a moment.",
         _ => $"Uncloud couldn't reach {server.Host} on port {server.Port}: {socket.Message}",
     };
 }

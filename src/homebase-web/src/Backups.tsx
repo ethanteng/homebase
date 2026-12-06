@@ -40,7 +40,7 @@ const broughtBack = ({ back, beside, emptyFolders }: RestoredAll) => back + besi
 function restoredAll(result: RestoredAll) {
   const { folder, back, beside, unchanged, emptyFolders } = result;
   const place = nameOf(folder);
-  if (!broughtBack(result)) return `Everything in ${place} is already as it was in this backup.`;
+  if (!broughtBack(result)) return `Everything in ${place} already matches this backup.`;
   const things = [
     ...(back + beside > 0 ? [files(back + beside)] : []),
     ...(emptyFolders > 0 ? [`${emptyFolders} empty ${emptyFolders === 1 ? "folder" : "folders"}`] : []),
@@ -49,10 +49,10 @@ function restoredAll(result: RestoredAll) {
   if (beside > 0)
     said.push(
       beside === 1
-        ? "1 of them had changed since, so the backup’s copy is beside the newer one, with a number added to its name."
-        : `${beside} of them had changed since, so the backup’s copies are beside the newer ones, with a number added to their names.`,
+        ? "1 had changed since, so the backup’s copy was put next to it, with a number added to its name."
+        : `${beside} had changed since, so the backup’s copies were put next to them, with a number added to their names.`,
     );
-  if (unchanged > 0) said.push(`${files(unchanged)} ${unchanged === 1 ? "was" : "were"} already as in the backup.`);
+  if (unchanged > 0) said.push(`${files(unchanged)} already matched the backup.`);
   return said.join(" ");
 }
 
@@ -89,7 +89,7 @@ export default function Backups({ onChanged, open }: Props) {
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
-        setListError(failure instanceof Error ? failure.message : "Couldn’t read this Uncloud’s backups.");
+        setListError(failure instanceof Error ? failure.message : "Couldn’t load the backups.");
       });
     return () => controller.abort();
   }, [refresh]);
@@ -154,9 +154,9 @@ export default function Backups({ onChanged, open }: Props) {
     if (
       !window.confirm(
         `Restore everything in ${place} from the backup of ${when.format(new Date(time))}?\n\n` +
-          "Files that are gone come back where they were. A file that’s changed since stays as it is, " +
-          "and the backup’s copy comes back beside it. Files that haven’t changed are left alone. " +
-          "This is your files only, not your mail or passwords.",
+          "Deleted files come back where they were. If a file has changed since, it stays as it is and " +
+          "the backup’s copy is restored next to it. Unchanged files are left alone. " +
+          "This restores your files only, not your mail or passwords.",
       )
     )
       return;
@@ -440,8 +440,8 @@ export default function Backups({ onChanged, open }: Props) {
           </ul>
           <div className="file-footer">
             <span>
-              {alsoKept === 1 ? "It comes" : "They come"} back with everything else if Uncloud is ever rebuilt from
-              its recovery kit, rather than one at a time here.
+              {alsoKept === 1 ? "It’s" : "They’re"} restored with everything else if Uncloud is ever rebuilt from
+              its recovery kit, not one at a time here.
             </span>
           </div>
         </section>

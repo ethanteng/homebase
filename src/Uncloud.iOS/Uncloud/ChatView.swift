@@ -77,7 +77,7 @@ struct ChatListView: View {
                         if !conversation.isChannel {
                             Button("Close", systemImage: "xmark") {
                                 Task {
-                                    await chat.act("Closed. It comes back when somebody writes in it.") {
+                                    await chat.act("Closed. It’ll come back when someone writes in it.") {
                                         try await $0.closeDirect(conversation.id)
                                     }
                                 }
@@ -400,7 +400,7 @@ struct NewChannelSheet: View {
                     Toggle("Private", isOn: $isPrivate)
                 } footer: {
                     Text(isPrivate
-                         ? "Only the people in it can find it, and only they can add anybody."
+                         ? "Only the people in it can find it or add others."
                          : "Anybody with Chat can find it and join.")
                 }
                 Section("People") {

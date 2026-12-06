@@ -34,7 +34,7 @@ struct AccountView: View {
                     } footer: {
                         Text(notifications.permission == .denied
                             ? "Notifications are turned off for Uncloud in Settings."
-                            : "Says “New mail” when mail comes, and nothing more: not who it’s from, not the subject.")
+                            : "Notifications just say “New mail”, without the sender or subject.")
                     }
                 }
                 if model.chat != nil {
@@ -53,7 +53,7 @@ struct AccountView: View {
                     } footer: {
                         Text(chatNotifications.permission == .denied
                             ? "Notifications are turned off for Uncloud in Settings."
-                            : "Says “New message” for direct messages and mentions, and nothing more: not who it’s from, not what it says. Each conversation’s details say what it tells you of.")
+                            : "Notifications for direct messages and mentions just say “New message”, without who sent it or what it says. You can change this for each conversation in its details.")
                     }
                 }
                 Section {
@@ -62,8 +62,8 @@ struct AccountView: View {
                     }
                 } footer: {
                     Text(account.user.isAdmin
-                        ? "Adding files, the Bin, People and Settings are in Uncloud in your browser for now."
-                        : "Adding files and the Bin are in Uncloud in your browser for now.")
+                        ? "For now, use Uncloud in your browser to add files, open Trash, or manage People and Settings."
+                        : "For now, use Uncloud in your browser to add files or open Trash.")
                 }
                 Section {
                     Button("Sign Out", role: .destructive) { confirmingSignOut = true }
@@ -97,12 +97,12 @@ struct AccountView: View {
     /// What signing out takes off the device: everything it kept for this sign-in.
     private var signingOutDeletes: String {
         let kept = switch (model.mail != nil, model.chat != nil) {
-        case (false, false): "Files this device downloaded are"
-        case (true, false): "Files and mail this device kept are"
-        case (false, true): "Files and chat attachments this device kept are"
-        case (true, true): "Files, mail and chat attachments this device kept are"
+        case (false, false): "Files downloaded to this device"
+        case (true, false): "Files and mail saved on this device"
+        case (false, true): "Files and chat attachments saved on this device"
+        case (true, true): "Files, mail and chat attachments saved on this device"
         }
-        return "\(kept) deleted from it. Nothing changes in Uncloud."
+        return "\(kept) will be deleted from it. Nothing changes in Uncloud."
     }
 
     private static var version: String {

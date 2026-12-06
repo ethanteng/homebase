@@ -186,7 +186,7 @@ describe("sharing from My files", () => {
     // What's inside a folder being deleted counts as much as the folder itself.
     await waitFor(() =>
       expect(screen.getByRole("dialog")).toHaveTextContent(
-        "What’s deleted comes off its link, which keeps working if it still shares something else.",
+        "Deleted items are removed from their links, which keep working if they still share anything else.",
       ),
     );
   });
@@ -269,7 +269,7 @@ describe("opening a shared link", () => {
     // What can't be shown says why, and offers nothing it isn't allowed to.
     await click(within(viewer).getByRole("button", { name: "Next" }));
     expect(viewer).toHaveTextContent("This kind of file can’t be shown in a browser.");
-    expect(viewer).toHaveTextContent("lets people look but not download");
+    expect(viewer).toHaveTextContent("allows viewing but not downloading");
     expect(within(viewer).queryByRole("link", { name: /Download/ })).toBeNull();
   });
 

@@ -617,14 +617,14 @@ app.Use(async (context, next) =>
     if (!open && administrative.Any(prefix => path.StartsWithSegments(prefix))
         && context.Items[CurrentUser.Key] is CurrentUser { IsAdmin: false })
     {
-        await Results.Problem("Only an administrator of this Uncloud can do that.", statusCode: 403).ExecuteAsync(context);
+        await Results.Problem("Only an admin can do that.", statusCode: 403).ExecuteAsync(context);
         return;
     }
     // Mail is off for a person until an administrator turns it on for them under People (docs/mail.md).
     if (path.StartsWithSegments("/api/mail") && context.Items[CurrentUser.Key] is CurrentUser someone
         && !context.RequestServices.GetRequiredService<Homebase.Core.Mail.MailPeople>().IsOn(someone.Id))
     {
-        await Results.Problem("Mail isn’t turned on for you here. An administrator can turn it on under People.",
+        await Results.Problem("Mail isn’t turned on for you. An admin can turn it on under People.",
             statusCode: 403).ExecuteAsync(context);
         return;
     }
@@ -632,7 +632,7 @@ app.Use(async (context, next) =>
     if (path.StartsWithSegments("/api/chat") && context.Items[CurrentUser.Key] is CurrentUser talker
         && !context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatPeople>().IsOn(talker.Id))
     {
-        await Results.Problem("Chat is turned off for you here. An administrator can turn it on under People.",
+        await Results.Problem("Chat is turned off for you. An admin can turn it on under People.",
             statusCode: 403).ExecuteAsync(context);
         return;
     }
@@ -739,9 +739,8 @@ app.MapPost("/api/setup", (CreateUser request, HttpContext context, UserStore us
     // one door stays shut to it: the rest of Uncloud is reachable through the tunnel as ever.
     if (access.Answers(context.Request.Host.Host))
         throw new LibraryException(
-            "Set up this Uncloud on the computer it runs on, or from its own network. The first "
-            + "account can’t be created over the internet, because until it exists there is "
-            + "nobody here to say who may.", "forbidden");
+            "Set up this Uncloud on the computer it runs on, or from a device on the same network. "
+            + "The first account can’t be created over the internet.", "forbidden");
 
     // Checked and inserted as one transaction: until it succeeds this endpoint is open to
     // anybody, so two people racing a fresh host must not both come away administrators.
@@ -1128,13 +1127,13 @@ app.MapDelete("/api/shares/{id}", (string id, CurrentUser user, ShareLinks links
             "Nothing is shared at this address. The link may have been turned off, or part of it may be missing.", "not_found");
 
 static LibraryException OnlyToLookAt() =>
-    new("Whoever shared this lets people look at it, not download it.", "forbidden");
+    new("This link doesn’t allow downloading. Only editors can download.", "forbidden");
 
 static LibraryException NotToComment() =>
-    new("Whoever shared this lets people look at it, not comment on it.", "forbidden");
+    new("This link doesn’t allow comments.", "forbidden");
 
 static LibraryException NotToChange() =>
-    new("Whoever shared this doesn’t let people change it.", "forbidden");
+    new("This link doesn’t allow editing.", "forbidden");
 
 // Where a visitor asked to look, once it's known to be something the link actually shares. A hidden
 // name, a link, or a path that climbs out is answered the same as a name that isn't there: saying
@@ -1806,9 +1805,8 @@ app.MapPut("/api/remote-access", async (ReachFromAnywhere request, RemoteAccess 
 {
     if (access.Options.FromEnvironment)
         throw new LibraryException(
-            "Remote access was set before this host started, with "
-            + "Homebase__RemoteAccess__Provider, so it isn’t this panel’s to change. Remove that "
-            + "setting to decide it here instead.", "conflict");
+            "Access from anywhere is set by Homebase__RemoteAccess__Provider when Uncloud starts, "
+            + "so it can’t be changed here. Remove that setting to choose it here instead.", "conflict");
 
     var wanted = request.Enabled ? RemoteAccessProvider.Builtin : RemoteAccessProvider.None;
     control.SetSetting(HostPaths.RemoteAccessSetting, wanted.ToString().ToLowerInvariant());
@@ -1841,9 +1839,9 @@ app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService
     if (places.Conflicting(request.Path) is { } clash)
         throw new LibraryException(
             clash.OwnerId == user.Id
-                ? $"You add files from “{clash.Name}”, and it holds this folder (or sits inside it). "
-                  + $"Choose a different folder, or take “{clash.Name}” off the list under Add files first."
-                : "Somebody here adds files from a folder that holds this one (or sits inside it). Choose a different folder.",
+                ? $"You already add files from “{clash.Name}”, which contains this folder or is inside it. "
+                  + $"Choose a different folder, or remove “{clash.Name}” from Add files first."
+                : "Somebody here already adds files from a folder that contains this one or is inside it. Choose a different folder.",
             "conflict");
     var root = host.SelectRoot(request.Path);
     usage.Invalidate(root);
@@ -1992,7 +1990,7 @@ app.MapPost("/api/host/backup", (BackupService backups, BackupAccount account, I
     if (!backups.IsConfigured)
         return Results.Problem("Backups aren't set up on this Uncloud yet.", statusCode: 409);
     if (account.Paused)
-        return Results.Problem("Backing up is paused while this Uncloud gets back what it needs from the backup. Resume it first.", statusCode: 409);
+        return Results.Problem("Backing up is paused while you restore from the backup. Resume backing up first.", statusCode: 409);
     // One already running is the one asked for: a second wouldn't back up anything the first won't.
     backups.TryStart(lifetime.ApplicationStopping);
     return Results.Accepted("/api/host/backup", backups.Status);
@@ -2075,12 +2073,12 @@ app.MapPost("/api/host/backup/rebuild", (RebuildFromBackup request, BackupServic
         return Results.Problem("Backups aren't set up on this Uncloud yet.", statusCode: 409);
     if (account.Joined && !account.Paused)
         return Results.Problem(
-            "Only an Uncloud that has just taken a lost one's place, and hasn't backed up since, can be rebuilt from the backup.",
+            "Only an Uncloud that has just replaced a lost one, and hasn't backed up since, can be rebuilt from the backup.",
             statusCode: 409);
     if (string.IsNullOrWhiteSpace(request.Snapshot))
         return Results.Problem("Choose the backup to rebuild this Uncloud from.", statusCode: 400);
     if (request.Confirm != true)
-        return Results.Problem("Rebuilding replaces everything on this Uncloud with what's in the backup. Say that's what you want.", statusCode: 400);
+        return Results.Problem("Rebuilding replaces everything on this Uncloud with what's in the backup. Confirm that's what you want.", statusCode: 400);
     // A moment's grace, longer than Settings takes to look again, so whoever asked hears that Uncloud
     // is about to start again before it stops. The Mac app, or launchd, starts it again; it then puts
     // the rebuild in place as it starts.

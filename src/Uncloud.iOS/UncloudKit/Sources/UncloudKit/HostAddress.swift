@@ -61,9 +61,9 @@ public enum HostAddressError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unreadable:
-            "Enter the address you open Uncloud at, such as https://uncloud.example.ts.net."
+            "Enter the address you use to open Uncloud, such as https://uncloud.example.ts.net."
         case .notSecure:
-            "This app reaches Uncloud over https://. Use the address Access from anywhere gave it, "
+            "The address needs to start with https://. Use the one shown under Access from anywhere, "
                 + "such as https://uncloud.example.ts.net."
         }
     }

@@ -388,7 +388,7 @@ public sealed class DesktopController(
                 ? "Uncloud is running"
                 : $"Uncloud has stopped. {_server?.LastError}".Trim();
         if (_install.InstalledServer is { } program && !File.Exists(program))
-            return "Uncloud on this Mac is missing a part. Choose Update Uncloud to put it back.";
+            return "Part of Uncloud is missing on this Mac. Choose Update Uncloud to fix it.";
         // Asked every few seconds by the menu, so it is not kept waiting long by a server that
         // hasn't come up yet.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -398,14 +398,14 @@ public sealed class DesktopController(
             using var answer = await http.GetAsync(new Uri(HostAddress, "/api/health"), patience.Token);
             if (answer.IsSuccessStatusCode)
                 return NeedsUpdate
-                    ? "Uncloud is running the version before this app. Choose Update Uncloud."
+                    ? "Uncloud is running an older version than this app. Choose Update Uncloud."
                     : "Uncloud is running";
         }
         catch (HttpRequestException) { }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
         return NeedsUpdate
-            ? "Uncloud isn’t answering, and needs updating to this app. Choose Update Uncloud."
-            : "Uncloud isn’t answering. It starts again by itself; if it doesn’t, restart this Mac.";
+            ? "Uncloud isn’t responding and needs to be updated. Choose Update Uncloud."
+            : "Uncloud isn’t responding. It should restart on its own. If it doesn’t, restart this Mac.";
     }
 
     /// <summary>Remembers that this host has been asked once to keep everyone's files private.</summary>
@@ -571,7 +571,7 @@ public sealed class DesktopController(
     public async Task<ComputerStatus> StatusAsync(CancellationToken cancellationToken)
     {
         if (_computer is null || Settings.HostDeviceId is not { } host)
-            return new ComputerStatus(false, false, "Not paired with an Uncloud", []);
+            return new ComputerStatus(false, false, "Not connected to an Uncloud", []);
         try
         {
             await _computer.KeepInStepAsync(host, WhereFoldersGoAsync, cancellationToken);
@@ -668,7 +668,7 @@ public sealed class DesktopController(
             // Not the same as a host that can't say: that one has folders placed by name. This is
             // asked again on the next look, and nothing is put in the wrong place meanwhile.
             _logger.LogWarning(error, "Couldn’t read this computer’s Syncthing key to ask Uncloud where its folders go");
-            throw new PairingException("Couldn’t read this computer’s Syncthing key to ask Uncloud where its folders go.");
+            throw new PairingException("Couldn’t ask Uncloud where to put this computer’s folders, because its sync key can’t be read.");
         }
         // Asked from the menu bar's own look at how things stand, which mustn't wait long on it.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -677,11 +677,11 @@ public sealed class DesktopController(
         catch (System.Security.Cryptography.CryptographicException error)
         {
             _logger.LogWarning(error, "Couldn’t sign with this computer’s Syncthing key to ask Uncloud where its folders go");
-            throw new PairingException("Couldn’t sign with this computer’s Syncthing key to ask Uncloud where its folders go.");
+            throw new PairingException("Couldn’t ask Uncloud where to put this computer’s folders, because its sync key didn’t work.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new PairingException($"Uncloud at {address.Host} didn’t answer in time.");
+            throw new PairingException($"Uncloud at {address.Host} took too long to respond.");
         }
     }
 
@@ -692,9 +692,9 @@ public sealed class DesktopController(
     /// person can see.
     /// </summary>
     private string StillListedOnHost => Settings.AccountName is { Length: > 0 } account
-        ? $"Uncloud couldn’t be told, so it may still list this computer in Computers for {account}. "
+        ? $"Uncloud couldn’t be notified, so it may still list this computer in Computers for {account}. "
           + $"Before connecting it to a different account, sign in to Uncloud as {account}, open Computers and click Remove next to it."
-        : "Uncloud couldn’t be told, so it may still list this computer in Computers for the account it was added to. "
+        : "Uncloud couldn’t be notified, so it may still list this computer in Computers for the account it was added to. "
           + "Before connecting it to a different account, sign in to Uncloud as that account, open Computers and click Remove next to it.";
 
     private async Task StartServerAsync(CancellationToken cancellationToken)
@@ -743,7 +743,7 @@ public sealed class DesktopController(
         try { await _syncthing.Ready.WaitAsync(wait.Token); }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new Homebase.Core.LibraryException(_syncthing.Unavailable ?? "Syncthing didn’t start.", "sync_unavailable");
+            throw new Homebase.Core.LibraryException(_syncthing.Unavailable ?? "Syncing couldn’t start.", "sync_unavailable");
         }
         return new SyncthingApi(http, _syncthing);
     }

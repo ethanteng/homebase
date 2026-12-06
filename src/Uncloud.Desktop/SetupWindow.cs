@@ -215,7 +215,7 @@ public sealed class SetupWindow : Window
                 }
             }
         });
-        _body.Children.Add(Waiting("This window carries on by itself once it’s on."));
+        _body.Children.Add(Waiting("This window will continue on its own once it’s on."));
         _body.Children.Add(Links(("Other ways to connect", () => ShowAddress(notFound: false))));
 
         try
@@ -235,8 +235,8 @@ public sealed class SetupWindow : Window
     private void ShowAddress(bool notFound)
     {
         Reset("Connect this Mac", notFound
-            ? "Couldn’t find your Uncloud on this network. Enter the address you open it at in your browser."
-            : "Enter the address you open Uncloud at in your browser.");
+            ? "Couldn’t find your Uncloud on this network. Enter the address you use to open it in your browser."
+            : "Enter the address you use to open Uncloud in your browser.");
 
         var address = new TextBox { Watermark = "Address, such as https://home.example.ts.net", Text = _controller.Settings.Address };
         var next = new Button { Content = "Next", Background = Accent, Foreground = Brushes.White };
@@ -428,7 +428,7 @@ public sealed class SetupWindow : Window
     /// <summary>Somebody signed in said no. Nothing changed here, and it can be asked again.</summary>
     private void ShowNotAdded(Uri address, string? hostName)
     {
-        Reset("This Mac wasn’t added", "Whoever was asked chose not to add it, so nothing has changed. If that was a mistake, start again.");
+        Reset("This Mac wasn’t added", "The request to add it was declined, so nothing changed. If that was a mistake, start again.");
         var again = new Button { Content = "Start Again", Background = Accent, Foreground = Brushes.White };
         again.Click += (_, _) => ShowConnect(address, hostName);
         var close = new Button { Content = "Close" };
@@ -504,7 +504,7 @@ public sealed class SetupWindow : Window
         }
 
         if (parsed is not null)
-            Reset("Connect this Mac", $"Connect to Uncloud at {parsed.Address.Host}, with the code Computers gave you.");
+            Reset("Connect this Mac", $"Connect to Uncloud at {parsed.Address.Host} with the pairing code from Computers.");
         else
             Reset("Type a pairing code",
                 "In Uncloud in your browser, open Computers, then Other ways to connect, and choose Get a pairing code.");
@@ -644,7 +644,7 @@ public sealed class SetupWindow : Window
         else if (_controller.HasKeptHost)
         {
             Reset("Turn Uncloud back on",
-                "Everyone’s files and accounts are still here, and pick up where they left off.");
+                "Everyone’s files and accounts are still here, just as they were.");
         }
         else
         {
@@ -696,7 +696,7 @@ public sealed class SetupWindow : Window
     {
         Reset("Keep everyone’s files private",
             "Right now, anyone signed in to this Mac can open everyone’s files. Uncloud can keep them in a separate account instead, and start when the Mac does.");
-        _body.Children.Add(Quiet("Accounts, files and synced computers carry on as they are. Files in your home folder move to a folder only Uncloud can open."));
+        _body.Children.Add(Quiet("Accounts, files and synced computers stay as they are. Files in your home folder move to a folder only Uncloud can open."));
         var awake = _controller.OffersToKeepAwake ? AwakeChoice() : null;
         var later = new Button { Content = "Not Now" };
         later.Click += (_, _) => Close();
@@ -729,7 +729,7 @@ public sealed class SetupWindow : Window
     private void ShowAnotherFolder()
     {
         Reset("Store files somewhere else",
-            "Choose a drive, or a folder outside your home folder. If it already has things in it, Uncloud makes its own folder inside.");
+            "Choose a drive, or a folder outside your home folder. If it already has things in it, Uncloud will make its own folder inside.");
         var choose = new Button { Content = "Choose Folder…", Background = Accent, Foreground = Brushes.White };
         choose.Click += async (_, _) =>
         {
@@ -932,7 +932,7 @@ public sealed class SetupWindow : Window
     private void OfferTerminal(string heading, Func<bool, CancellationToken, Task> work, Action again, Action done)
     {
         Reset(heading,
-            "macOS didn’t ask for your password, or the request was cancelled, so nothing has changed. You can finish in Terminal instead: a window opens where you type the same password, and this window carries on by itself once it’s done.");
+            "macOS didn’t ask for your password, or the request was cancelled, so nothing changed. You can finish in Terminal instead: a window will open for you to type the same password, and this window will continue once it’s done.");
         var waiting = new TextBlock
         {
             Text = "In the Terminal window that opened, type your Mac’s password and press Return. Nothing shows as you type.",
@@ -945,7 +945,7 @@ public sealed class SetupWindow : Window
             // Settled with Terminal rather than just stopped waiting: anything that has already begun
             // there finishes first, and this window carries on from however it ends.
             cancel.IsEnabled = false;
-            waiting.Text = "Stopping… If it has already begun in Terminal, it finishes there first.";
+            waiting.Text = "Stopping… If it already started in Terminal, it will finish there first.";
             _work?.Cancel();
         };
         var retry = new Button { Content = "Try Again" };

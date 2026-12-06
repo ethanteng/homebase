@@ -999,7 +999,7 @@ only when Mail is opened):
   ([Addresses to write to](#addresses-to-write-to)).
 
 - **Drafts** (phase 4): what's written is kept on the host a moment after each change, as a draft
-  (`POST /drafts`, then `PUT /drafts/{id}`), so **Close** keeps it ("Kept in Drafts") and
+  (`POST /drafts`, then `PUT /drafts/{id}`), so **Close** keeps it ("Saved to Drafts") and
   **Discard** throws it away, asking first when something's written. Drafts kept here are counted
   beside **Drafts** and listed at the top of it (an account's own in its Drafts), and open again in
   the sheet as they were, attachments included, and a forward says again which attachments of the

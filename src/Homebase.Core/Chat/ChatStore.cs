@@ -94,7 +94,7 @@ public sealed class ChatStore
     /// <summary>An upload's file, as <see cref="FileOf"/> is an attachment's.</summary>
     public string UploadOf(string id)
     {
-        if (!Ids.IsId(id)) throw new LibraryException("That file isn’t waiting to be sent any more. Attach it again.", "not_found");
+        if (!Ids.IsId(id)) throw new LibraryException("That file is no longer available. Attach it again.", "not_found");
         var path = Path.Combine(Uploads(), id);
         PathPolicy.RejectLink(path);
         return path;

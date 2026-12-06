@@ -616,7 +616,7 @@ public sealed class UploadTests : IDisposable
         if (ignoresCapitals)
         {
             Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
-            Assert.Contains("apart from capitals", (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+            Assert.Contains("apart from capital letters", (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
             Assert.Equal(["photo.jpg"], Directory.EnumerateFiles(photos).Select(Path.GetFileName));
         }
         else

@@ -862,7 +862,7 @@ export default function FileBrowser({
               {(term || !path) && (
                 <p>
                   {term
-                    ? `Nothing in ${nameOf(path)}, or in the folders in it, is called that. Try fewer letters, or another word.`
+                    ? `Nothing in ${nameOf(path)} or its subfolders matches that. Try fewer letters or another word.`
                     : "Add files from this device, Dropbox or a drive. Only you can see them."}
                 </p>
               )}

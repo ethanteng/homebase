@@ -51,7 +51,7 @@ public sealed class HostService
     public bool IsConfigured => RootPath is not null;
 
     public string RequireRoot() => RootPath ?? throw new LibraryException(
-        "This Uncloud doesn't have a folder yet. An administrator needs to choose one.", "not_configured");
+        "This Uncloud doesn't have a folder yet. An admin needs to choose one.", "not_configured");
 
     public string SelectRoot(string path)
     {
@@ -60,7 +60,7 @@ public sealed class HostService
         try { root = PathPolicy.NormalizeRoot(path); }
         catch (LibraryException missing) when (OwnAccount && missing.Code == "not_found") { throw NotOpenedToUs(); }
         if (root.Split(Path.DirectorySeparatorChar).Any(part => part.Equals(".homebase", StringComparison.OrdinalIgnoreCase)))
-            throw new LibraryException("Choose your files folder, not a .homebase metadata folder.");
+            throw new LibraryException("Choose your files folder, not the .homebase folder inside it.");
         // Made now rather than on the first sign-in, so a folder that can't hold accounts is
         // refused while somebody is still looking at the folder chooser.
         try { Directory.CreateDirectory(Path.Combine(root, UserPaths.UsersDirectory)); }
@@ -74,9 +74,9 @@ public sealed class HostService
     }
 
     private static LibraryException NotOpenedToUs() => new(
-        "Uncloud can’t use that folder. On this Mac it keeps everyone’s files in an account of its "
-        + "own, so it can only use a folder that’s been opened to it. On the host, choose Use Another "
-        + "Folder… in the Uncloud menu, then enter the folder it gives you here.",
+        "Uncloud can’t use that folder. On this Mac, Uncloud runs as its own user, so it can only use "
+        + "a folder that’s been opened to it. On the Uncloud computer, choose Use Another Folder… in "
+        + "the Uncloud menu, then enter the folder it gives you here.",
         "forbidden");
 
     private string? Read() => _database.Setting(RootKey);

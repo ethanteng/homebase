@@ -148,14 +148,14 @@ public sealed partial class UserStore(ControlDatabase database)
         Execute(connection, null, "UPDATE users SET display_name = $value WHERE id = $id", id, displayName.Trim());
     }
 
-    public void SetDisabled(string id, bool disabled) => Guarded(id, disabled ? "disable" : null,
+    public void SetDisabled(string id, bool disabled) => Guarded(id, disabled ? "blocked from signing in" : null,
         "UPDATE users SET disabled_at = $value WHERE id = $id",
         disabled ? DateTimeOffset.UtcNow.ToString("O") : null);
 
-    public void SetAdmin(string id, bool isAdmin) => Guarded(id, isAdmin ? null : "step down from",
+    public void SetAdmin(string id, bool isAdmin) => Guarded(id, isAdmin ? null : "made a member",
         "UPDATE users SET is_admin = $value WHERE id = $id", isAdmin ? 1 : 0);
 
-    public void Delete(string id) => Guarded(id, "delete", "DELETE FROM users WHERE id = $id", null);
+    public void Delete(string id) => Guarded(id, "deleted", "DELETE FROM users WHERE id = $id", null);
 
     /// <summary>
     /// Says now whether <see cref="Delete"/> would be refused, for callers with work to do before
@@ -165,7 +165,7 @@ public sealed partial class UserStore(ControlDatabase database)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        RequireAnotherAdmin(connection, transaction, id, "delete");
+        RequireAnotherAdmin(connection, transaction, id, "deleted");
     }
 
     /// <summary>
@@ -198,7 +198,7 @@ public sealed partial class UserStore(ControlDatabase database)
         command.Parameters.AddWithValue("$id", id);
         if (Convert.ToInt32(command.ExecuteScalar()) == 0)
             throw new LibraryException(
-                $"This is the only administrator left, so Uncloud won't {verb} it. Make somebody else an administrator first.",
+                $"This is the only admin left, so they can't be {verb}. Make somebody else an admin first.",
                 "conflict");
     }
 

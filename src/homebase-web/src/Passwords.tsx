@@ -96,7 +96,7 @@ export default function Passwords({ me, onOpenPeople }: { me: User; onOpenPeople
           <>
             <SettingsGroup
               title="Your vault"
-              note="A password manager kept on this Uncloud. You use Bitwarden’s free apps, pointed here instead of at Bitwarden."
+              note="A password manager that runs on this Uncloud. You use Bitwarden’s free apps, set up to connect here instead of to Bitwarden."
             >
               {!account ? (
                 <StatusLine tone="info">
@@ -119,7 +119,7 @@ export default function Passwords({ me, onOpenPeople }: { me: User; onOpenPeople
                 </StatusLine>
               ) : account.off ? (
                 <StatusLine tone="warn">
-                  Passwords is turned off for you, and your vault is kept as it was.{" "}
+                  Passwords is turned off for you. Your vault is saved as it was.{" "}
                   {me.isAdmin ? "Turn it on again under People." : `Ask ${ask || "whoever looks after this Uncloud"} to turn it on again.`}
                 </StatusLine>
               ) : (
@@ -188,7 +188,7 @@ export default function Passwords({ me, onOpenPeople }: { me: User; onOpenPeople
                       </>
                     ) : (
                       <p className="field-help">
-                        What you sign in to Bitwarden with, with your master password.
+                        Sign in to Bitwarden with this and your master password.
                         {address && (
                           <>
                             {" "}
@@ -222,12 +222,12 @@ export default function Passwords({ me, onOpenPeople }: { me: User; onOpenPeople
               <SettingsGroup title="If you forget your master password">
                 <SettingRow label="Emergency access">
                   <p className="field-help">
-                    Nobody can reset a master password, so name somebody you trust who has Passwords
+                    Nobody can reset a master password, so choose someone you trust who has Passwords
                     here too. In the web vault, go to <strong>Settings</strong>, then{" "}
                     <strong>Emergency access</strong>, add them, give them <strong>Takeover</strong>{" "}
                     access, and choose how long to wait. If you ever forget it, they ask for access,
-                    and once the wait is over they can set a new master password for you. You can say
-                    no while it waits, from any device you’re still signed in on.
+                    and once the wait is over they can set a new master password for you. You can turn
+                    down their request during the wait, from any device you’re still signed in on.
                   </p>
                   {address && (
                     <div className="setting-buttons">
@@ -328,8 +328,8 @@ function Household({
           <ol className="vault-steps">
             {!mine && <li>Make your own account first, with the address above.</li>}
             <li>
-              In the web vault, choose <strong>New organization</strong>. Only administrators here can
-              make one.
+              In the web vault, choose <strong>New organization</strong>. Only admins here can create
+              one.
             </li>
             <li>
               Add a collection for each set of shared things, then go to <strong>Members</strong> and
@@ -337,8 +337,8 @@ function Household({
               {members.length > 0 ? addresses(members) : " nobody has Passwords yet."}
             </li>
             <li>
-              Once they’ve joined, <strong>Confirm</strong> each of them under Members. That’s what
-              hands them the organization’s key; this page says who’s waiting.
+              Once they’ve joined, <strong>Confirm</strong> each of them under Members. That gives them
+              access to the organization. This page shows who’s waiting.
             </li>
             <li>
               Under <strong>Settings</strong>, then <strong>Policies</strong>, turn on{" "}
@@ -370,7 +370,7 @@ function Household({
               <StatusLine tone="warn">
                 Waiting to be confirmed:{" "}
                 {organization.waiting.map((member) => member.name).join(", ")}. Confirm them under{" "}
-                <strong>Members</strong> in the web vault, which hands them the organization’s key.
+                <strong>Members</strong> in the web vault to give them access.
               </StatusLine>
             ) : (
               <p className="field-help">Everybody in it is confirmed.</p>

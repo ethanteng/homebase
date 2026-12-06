@@ -49,8 +49,8 @@ public sealed class HostServer(
                 await Task.Delay(250, cancellationToken);
             if (await AnswersAsync(cancellationToken))
                 throw new IOException(LastError =
-                    $"Something else on this Mac is already answering at port {port}, so Uncloud can’t start there. "
-                    + "Quit whatever that is, or restart the Mac, then start Uncloud again.");
+                    $"Another app on this Mac is already using port {port}, so Uncloud can’t start. "
+                    + "Quit that app or restart the Mac, then start Uncloud again.");
         }
 
         var start = new ProcessStartInfo(Executable)
@@ -104,10 +104,10 @@ public sealed class HostServer(
             await Task.Delay(500, cancellationToken);
         }
         if (IsRunning)
-            throw new IOException("Uncloud started but isn’t answering.");
+            throw new IOException("Uncloud started but isn’t responding.");
         // Its last words arrive after it has gone; this waits for them.
         await process.WaitForExitAsync(cancellationToken);
-        throw new IOException($"Uncloud stopped as it started. {LastError}".Trim());
+        throw new IOException($"Uncloud stopped right after it started. {LastError}".Trim());
     }
 
     private async Task<bool> AnswersAsync(CancellationToken cancellationToken)

@@ -138,9 +138,9 @@ public sealed partial class MailStore
         var existing = id is null ? null : ReadDraft(id);
         if (id is not null && existing is null) throw new LibraryException("That draft isn’t here any more.", "not_found");
         if (id is null && ReadDrafts().Count() >= MostDrafts)
-            throw new LibraryException($"There are {MostDrafts} drafts kept already. Send or throw some away first.", "too_large");
+            throw new LibraryException($"You already have {MostDrafts} saved drafts. Send or delete some first.", "too_large");
         if (write is { InReplyTo: not null, Forward: not null })
-            throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
+            throw new LibraryException("A message can be a reply or a forward, not both.", "invalid");
         var kind = Kinds.Contains(write.Kind) ? write.Kind! : write.InReplyTo is not null ? "reply" : write.Forward is not null ? "forward" : "new";
         var attachments = (write.Attachments ?? []).Distinct().Select(upload => Upload(upload).Upload).ToList();
         var (inReplyTo, forward, answers, source) = AnswerOf(existing, write, kind);
@@ -166,7 +166,7 @@ public sealed partial class MailStore
         if (string.IsNullOrEmpty(sending.Draft) || (sending.InReplyTo ?? sending.Forward) is not { } named) return sending;
         if (!DraftId().IsMatch(sending.Draft) || ReadDraft(sending.Draft) is null) return sending;
         var resolved = Resolved(ReadDraft(sending.Draft)!);
-        if (resolved.Lost) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+        if (resolved.Lost) throw new LibraryException("The original message isn’t here any more.", "not_found");
         var found = resolved.Forward ?? resolved.InReplyTo;
         // The number still names it, so what the sheet asked (a reply, or a forward) stands.
         if (found is null || found == named) return sending;
@@ -195,7 +195,7 @@ public sealed partial class MailStore
             return (write.InReplyTo, write.Forward, known ?? index.MessageIdOf(id), SourceOf(stored));
         if (known is null && source is null)
         {
-            if (named is not null) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+            if (named is not null) throw new LibraryException("The original message isn’t here any more.", "not_found");
             return (null, null, null, null);
         }
         if (Find(index, known, source, Plain(write.Account) ?? existing?.Account) is { } found)
@@ -266,7 +266,7 @@ public sealed partial class MailStore
     private void WriteDraft(MailKeptDraft draft)
     {
         var json = JsonSerializer.Serialize(draft with { Lost = false, Passing = null });
-        if (json.Length > LongestDraft) throw new LibraryException("That draft is too long to keep.", "too_large");
+        if (json.Length > LongestDraft) throw new LibraryException("That draft is too long to save.", "too_large");
         var directory = DraftsDirectory();
         var path = Path.Combine(directory, draft.Id + ".json");
         PathPolicy.RejectLink(path);

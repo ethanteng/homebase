@@ -722,7 +722,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     } | null;
     const detail =
       problem?.detail ??
-      `Uncloud couldn’t complete this request (${response.status}).`;
+      `Something went wrong (error ${response.status}). Try again.`;
     if (response.status === 401) throw new SignedOutError(detail);
     throw new ProblemError(detail, response.status);
   }
@@ -837,7 +837,7 @@ export class StalePageError extends Error {
 
 async function problem(response: Response): Promise<string> {
   const body = (await response.json().catch(() => null)) as { detail?: string } | null;
-  return body?.detail ?? `Uncloud couldn’t complete this request (${response.status}).`;
+  return body?.detail ?? `Something went wrong (error ${response.status}). Try again.`;
 }
 
 /** One of your own pages. */

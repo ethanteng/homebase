@@ -147,10 +147,10 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
             _replacing = running is not null;
         }
         if (running is null) return;
-        var why = before.Domain != choices.Domain ? "its new address" : "who may make an organization";
+        var why = before.Domain != choices.Domain ? "its new address" : "new rules for who can create organizations";
         logger.LogInformation("Starting the vault again for {Why}", why);
         IsReady = false;
-        Unavailable = $"Uncloud is starting the vault again with {why}.";
+        Unavailable = $"Uncloud is restarting the vault with {why}.";
         try { ProcessTree.Kill(running); }
         catch (Exception error) when (error is InvalidOperationException or SystemException)
         {
@@ -169,9 +169,9 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
         // be how the next start, a new address or a crash, is run: it overrules the environment.
         if (File.Exists(Path.Combine(setup.Data, OverridingConfig)))
         {
-            Unavailable = $"Uncloud didn’t start the vault, because there’s a {OverridingConfig} in its folder "
-                + $"({setup.Data}) that would overrule how Uncloud sets it up. Vaultwarden’s admin page writes one; "
-                + "move it out of that folder and turn Passwords off and on again.";
+            Unavailable = $"Uncloud didn’t start the vault, because its folder ({setup.Data}) has a {OverridingConfig} "
+                + "that would override Uncloud’s settings. Vaultwarden’s admin page creates this file. "
+                + "Move it out of that folder, then turn Passwords off and on again.";
             logger.LogWarning("Not starting the vault: {File} is in its folder", OverridingConfig);
             return;
         }
@@ -253,8 +253,8 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
         try { code = process.ExitCode; }
         catch (InvalidOperationException) { }
         Unavailable = failures == 1
-            ? "The vault stopped, and Uncloud is starting it again."
-            : "The vault keeps stopping. Uncloud keeps starting it again, and what it said is in Uncloud’s log.";
+            ? "The vault stopped. Uncloud is restarting it."
+            : "The vault keeps stopping. Uncloud keeps restarting it. Uncloud’s log has the details.";
         _ = Task.Run(async () =>
         {
             using (var patience = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
@@ -290,7 +290,7 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
             catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException
                 or UnauthorizedAccessException or InvalidOperationException)
             {
-                Unavailable = $"Uncloud couldn’t start the vault again ({setup.Binary}), and keeps trying.";
+                Unavailable = $"Uncloud couldn’t restart the vault ({setup.Binary}). It will keep trying.";
                 logger.LogWarning(error, "The vault didn’t start again. Trying again in {Wait}", RestartWait(attempt + 1));
             }
         }
@@ -363,7 +363,7 @@ public sealed class VaultProcess(VaultSetup setup, ILogger logger, HttpClient cl
             catch (OperationCanceledException) { return; }
         }
         if (!HasExited(process))
-            Unavailable = "The vault started but doesn’t answer. What it said is in Uncloud’s log.";
+            Unavailable = "The vault started but isn’t responding. Uncloud’s log has the details.";
     }
 
     private static bool HasExited(Process process)

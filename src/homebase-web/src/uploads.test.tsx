@@ -578,7 +578,7 @@ describe("adding files from this device", () => {
 
     await click(screen.getByText("Send"));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Uncloud leaves hidden files out");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uncloud skips hidden files");
     expect(asked).toHaveLength(0);
   });
 });
@@ -900,7 +900,7 @@ describe("bringing everything home from an iCloud, Google or Notion export", () 
     await click(await screen.findByRole("button", { name: /Pages you export from Notion/ }));
     expect(
       await screen.findByText(
-        "312 files (3 MB) that came in from Notion have been deleted or moved since, so adding from Notion again leaves them out.",
+        "312 files (3 MB) from Notion have since been deleted or moved, so adding from Notion again skips them.",
       ),
     ).toBeInTheDocument();
     await click(await screen.findByRole("button", { name: /^Home/ }));
@@ -957,7 +957,7 @@ describe("adding more while some are on their way", () => {
     await click(screen.getByText("Send more"));
 
     expect(await screen.findByText("Waiting to add Taxes")).toBeInTheDocument();
-    expect(screen.getByText(/2 files · 2 B · into Trips, once\s+what’s ahead of it is in\./)).toBeInTheDocument();
+    expect(screen.getByText(/2 files · 2 B · into Trips, after\s+what’s ahead of it\./)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
     // Nothing of it is asked about, let alone sent, until its turn: what's ahead of it may change what's there.
     expect(asked.filter((request) => request.path === "/uploads/compare")).toHaveLength(1);
@@ -1368,7 +1368,7 @@ describe("when the connection or the page goes away partway", () => {
       await passes(GIVE_UP_AFTER + 60_000, 5000);
 
       expect(await screen.findByRole("status")).toHaveTextContent(
-        "What arrived is kept for a day: check you’re still connected, then add the same files again and only the rest is sent.",
+        "What arrived is kept for a day. Check that you’re still connected, then add the same files again to send the rest.",
       );
       expect(asked.some((request) => request.method === "DELETE")).toBe(false);
     } finally {
@@ -1489,14 +1489,14 @@ describe("when the connection or the page goes away partway", () => {
       await passes(5 * 60_000, 5000);
 
       // Still at it, and saying why it isn't getting anywhere.
-      expect(screen.getByText(/Waiting to carry on adding first.txt and second.txt/)).toBeInTheDocument();
-      expect(screen.getByText(/Uncloud isn’t answering. They carry on by themselves once it does./)).toBeInTheDocument();
+      expect(screen.getByText(/Waiting to resume adding first.txt and second.txt/)).toBeInTheDocument();
+      expect(screen.getByText(/Uncloud isn’t responding. They’ll continue once it is./)).toBeInTheDocument();
       expect(tries()).toBeGreaterThan(5);
 
       await passes(GIVE_UP_AFTER, 5000);
 
       expect(await screen.findByRole("status")).toHaveTextContent(
-        "What arrived is kept for a day: check you’re still connected, then add the same files again and only the rest is sent.",
+        "What arrived is kept for a day. Check that you’re still connected, then add the same files again to send the rest.",
       );
       expect(asked.some((request) => request.method === "DELETE")).toBe(false);
       expect(asked.some((request) => request.path.endsWith("/finish"))).toBe(false);
@@ -1520,7 +1520,7 @@ describe("when the connection or the page goes away partway", () => {
       await passes(GIVE_UP_AFTER * 2, 30_000);
 
       expect(FakeRequest.sent).toHaveLength(1);
-      expect(screen.getByText(/This device is offline. They carry on by themselves once it’s back./)).toBeInTheDocument();
+      expect(screen.getByText(/This device is offline. They’ll continue once it’s back online./)).toBeInTheDocument();
 
       reachable = true;
       goesOnline(true);
@@ -1554,7 +1554,7 @@ describe("when the connection or the page goes away partway", () => {
       await passes(1000);
 
       // Being offline isn't the file having gone. It's still to be sent, not skipped.
-      expect(screen.getByText(/This device is offline. They carry on by themselves once it’s back./)).toBeInTheDocument();
+      expect(screen.getByText(/This device is offline. They’ll continue once it’s back online./)).toBeInTheDocument();
       expect(reads).toBe(0);
       expect(screen.queryByRole("status")).toBeNull();
 
@@ -1596,7 +1596,7 @@ describe("when the connection or the page goes away partway", () => {
 
     await click(screen.getByText("Send"));
 
-    expect(await screen.findByText(/Putting notes.txt in place/)).toBeInTheDocument();
+    expect(await screen.findByText(/Finishing notes.txt…/)).toBeInTheDocument();
     expect(screen.getByText(/Keep this page open until they’re in\./)).toBeInTheDocument();
     expect(screen.queryByText(/If this computer sleeps/)).toBeNull();
 
@@ -1662,7 +1662,7 @@ describe("when the connection or the page goes away partway", () => {
     await click(screen.getByText("Send"));
 
     const status = await screen.findByRole("status");
-    expect(status).toHaveTextContent("This upload was put in place or thrown away somewhere else, or waited too long");
+    expect(status).toHaveTextContent("This upload was finished or cancelled somewhere else, or waited too long");
     // It isn't kept: it's gone.
     expect(status).not.toHaveTextContent("kept for a day");
   });
@@ -1683,13 +1683,13 @@ describe("when the connection or the page goes away partway", () => {
       await click(screen.getByText("Send"));
       await passes(3000);
       expect(screen.getByText(/Adding moving.mov and stuck.mov from this device/)).toBeInTheDocument();
-      expect(screen.queryByText(/Uncloud isn’t answering/)).toBeNull();
+      expect(screen.queryByText(/Uncloud isn’t responding/)).toBeNull();
 
       await act(async () => finishMoving());
       await passes(1000);
 
-      expect(screen.getByText(/Waiting to carry on adding moving.mov and stuck.mov/)).toBeInTheDocument();
-      expect(screen.getByText(/Uncloud isn’t answering/)).toBeInTheDocument();
+      expect(screen.getByText(/Waiting to resume adding moving.mov and stuck.mov/)).toBeInTheDocument();
+      expect(screen.getByText(/Uncloud isn’t responding/)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -1836,7 +1836,7 @@ describe("when the connection or the page goes away partway", () => {
     const holiday = (await screen.findByText("Adding Holiday didn’t finish.")).closest("section")!;
     expect(holiday).toHaveTextContent("201 files, 3.7 GB, arrived for Trips, the last at");
     // Another device can't tell a page closed from one on a laptop asleep, so it says so.
-    expect(holiday).toHaveTextContent("If the page sending them is still open, on a computer that’s asleep, say");
+    expect(holiday).toHaveTextContent("If the page sending them is still open (on a computer that’s asleep, for example)");
     const old = screen.getByText("Adding Old photos didn’t finish.").closest("section")!;
     // Where that one was going was never kept, so it can only be picked up, or thrown away.
     expect(within(old).queryByRole("button", { name: "Add what arrived" })).toBeNull();
@@ -1846,7 +1846,7 @@ describe("when the connection or the page goes away partway", () => {
     expect(asked).toContainEqual({ method: "POST", path: "/uploads/u9/finish", body: { destination: "Trips", merge: false } });
     expect(uploaded).toHaveBeenCalledTimes(1);
 
-    await click(within(old).getByRole("button", { name: "Throw away" }));
+    await click(within(old).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByText("Adding Old photos didn’t finish.")).not.toBeInTheDocument());
     expect(asked.at(-1)).toEqual({ method: "DELETE", path: "/uploads/u8", body: null });
   });
@@ -1863,13 +1863,13 @@ describe("when the connection or the page goes away partway", () => {
     expect(notebook).toHaveTextContent("Part of 1 file, 420 MB, arrived for Trips, the last at");
     // Nothing in it is whole, so there's nothing to put anywhere: adding the file again carries on.
     expect(within(notebook).queryByRole("button", { name: "Add what arrived" })).toBeNull();
-    expect(within(notebook).getByRole("button", { name: "Throw away" })).toBeInTheDocument();
+    expect(within(notebook).getByRole("button", { name: "Discard" })).toBeInTheDocument();
 
     const holiday = screen.getByText("Adding Holiday and film.mov didn’t finish.").closest("section")!;
     expect(holiday).toHaveTextContent("3 files, 12 MB, and part of 1 more file, 100 MB, arrived for Trips");
     expect(within(holiday).getByRole("button", { name: "Add what arrived" })).toHaveAttribute(
       "title",
-      "Put the files that arrived whole in Trips now. Part of a file stays here, so adding it again carries on.",
+      "Add the complete files to Trips now. Partly uploaded files stay here, so adding them again picks up where they left off.",
     );
   });
 

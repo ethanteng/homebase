@@ -75,7 +75,7 @@ public sealed class MailPictures : IDisposable
         {
             using var response = await _client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode)
-                throw new LibraryException($"The picture’s site answered {(int)response.StatusCode}.", "unavailable");
+                throw new LibraryException($"The picture’s site returned error {(int)response.StatusCode}.", "unavailable");
             var type = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
             if (type is null || !type.StartsWith("image/", StringComparison.Ordinal))
                 throw new LibraryException("That isn’t a picture.", "unreadable");

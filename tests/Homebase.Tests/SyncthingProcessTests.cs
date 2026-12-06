@@ -90,7 +90,7 @@ public sealed class SyncthingProcessTests : IDisposable
 
         File.WriteAllText(Started + ".go", "");
         await Until(() => !process.IsReady);
-        Assert.Equal("Syncthing stopped, and Uncloud is starting it again.", process.Unavailable);
+        Assert.Equal("Syncthing stopped. Uncloud is restarting it.", process.Unavailable);
 
         await Until(() => Starts == 2 && process.IsReady);
         Assert.Null(process.Unavailable);
@@ -151,7 +151,7 @@ public sealed class SyncthingProcessTests : IDisposable
         };
 
         await process.StartAsync(CancellationToken.None);
-        await Until(() => process.Unavailable?.Contains("couldn’t start Syncthing again") == true);
+        await Until(() => process.Unavailable?.Contains("couldn’t restart Syncthing") == true);
         Assert.Equal(1, Starts);
 
         File.SetUnixFileMode(syncthing, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);

@@ -49,7 +49,7 @@ struct ConversationView: View {
                 ContentUnavailableView {
                     Label(failure == nil ? "Not Here Any More" : "Can’t Show This Conversation", systemImage: "envelope")
                 } description: {
-                    Text(failure ?? "This conversation has been deleted, or moved somewhere Uncloud doesn’t keep.")
+                    Text(failure ?? "This conversation was deleted or moved.")
                 } actions: {
                     if failure != nil {
                         Button("Try Again") { Task { await load() } }
@@ -247,7 +247,7 @@ struct MessageView: View {
                     header
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(isOpen ? "Folds this message" : "Opens this message")
+                .accessibilityHint(isOpen ? "Collapses this message" : "Expands this message")
                 if isOpen, let subject {
                     AnswerMenu(message: message, subject: subject)
                         .labelStyle(.iconOnly)
@@ -284,7 +284,7 @@ struct MessageView: View {
                         Label("Only in Uncloud", systemImage: "externaldrive")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .accessibilityHint("Uncloud removed it from the provider once it had a copy and a backup held it.")
+                            .accessibilityHint("Uncloud removed it from your mail service after copying and backing it up.")
                     }
                 } else if let text = message.text {
                     Text(text.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
@@ -301,14 +301,14 @@ struct MessageView: View {
     @ViewBuilder
     private var content: some View {
         if !message.downloaded {
-            Text(message.waiting ?? "Uncloud is still copying this message. It shows up here once it has.")
+            Text(message.waiting ?? "Uncloud is still copying this message. It’ll show up here when it’s done.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal)
         } else {
             if message.pictures > 0 && !showsPictures {
                 HStack {
-                    Label(message.pictures == 1 ? "1 picture left out" : "\(message.pictures) pictures left out",
+                    Label(message.pictures == 1 ? "1 picture hidden" : "\(message.pictures) pictures hidden",
                           systemImage: "photo.badge.exclamationmark")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -326,7 +326,7 @@ struct MessageView: View {
                 .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
                 .padding(.horizontal)
                 .accessibilityElement(children: .combine)
-                .accessibilityHint("Shows the pictures this message asks for from the internet, fetched by Uncloud.")
+                .accessibilityHint("Loads this message’s pictures from the internet, through Uncloud.")
             }
             MessagePage(client: client, cache: mail.cache, conversation: conversation, message: message.id, pictures: showsPictures, height: $height)
                 .frame(height: max(height, 40))

@@ -381,7 +381,7 @@ export default function AddFiles({
       }
       setNotice(
         forgotten.files === 0
-          ? `Everything that came in from ${name} is back where it arrived, so there was nothing to forget.`
+          ? `Everything from ${name} is already where it was added, so there’s nothing to bring back.`
           : `Adding from ${name} again will bring ${forgotten.files === 1 ? "that file" : `those ${forgotten.files.toLocaleString()} files`} back in.`,
       );
     });
@@ -511,7 +511,7 @@ export default function AddFiles({
       await api(`/host/places/${encodeURIComponent(target.id)}`, { method: "DELETE" });
       await load();
       go({ at: "computer" });
-      setNotice(`${target.name} was taken off this list. Nothing on this computer or in your files changed.`);
+      setNotice(`${target.name} was removed from this list. Nothing on this computer or in your files changed.`);
     });
 
   const connect = (target: ImportAccount) => {
@@ -779,7 +779,7 @@ export default function AddFiles({
                             ? "Drive"
                             : kind === "cloud"
                               ? // Not to be mistaken for the online account of the same name.
-                                `Kept in step by the ${name} app`
+                                `Synced by the ${name} app`
                               : "Folder"}
                     </span>
                   </span>
@@ -1205,34 +1205,34 @@ export default function AddFiles({
           {evernote ? (
             <p className="field-help add-promise">
               <HardDrive size={13} /> Each notebook becomes a folder in <strong>{source.destination}</strong>,
-              in My files, with a page for each note. The exported files are kept there too. Adding a
-              notebook again brings only new notes.
+              in My files, with a page for each note. The exported files are saved there too. Adding a
+              notebook again brings in only new notes.
             </p>
           ) : exporting === NOTION ? (
             <p className="field-help add-promise">
               <HardDrive size={13} /> Everything goes into <strong>{source.destination}</strong> in My files, in
               the folders it had in Notion, with links between pages still working. Adding a newer export
-              brings only new pages. Delete the zip files once it’s all in.
+              brings in only new pages. You can delete the zip files once it’s all in.
             </p>
           ) : exporting ? (
             <p className="field-help add-promise">
               <HardDrive size={13} /> Everything goes into <strong>{source.destination}</strong> in My files.
-              Photos are sorted into a folder for each year and keep their original dates. Delete the zip
-              files once it’s all in.
+              Photos are sorted into a folder for each year and keep their original dates. You can delete the
+              zip files once it’s all in.
             </p>
           ) : (
             <p className="field-help add-promise">
               <HardDrive size={13} /> Copies go into My files, in a folder called{" "}
               <strong>{source.destination}</strong>. Nothing in {sourceName} is moved or changed,
-              and adding something twice only brings what’s new.
+              and adding something again only brings in what’s new.
             </p>
           )}
           {sourceId && gone?.source === sourceId && gone.files > 0 && (
             <div className="add-gone">
               <p className="field-help">
                 {gone.files === 1 ? "1 file" : `${gone.files.toLocaleString()} files`} ({formatSize(gone.bytes)})
-                that came in from {sourceName} {gone.files === 1 ? "has" : "have"} been deleted or moved since, so
-                adding from {sourceName} again leaves {gone.files === 1 ? "it" : "them"} out.
+                from {sourceName} {gone.files === 1 ? "has" : "have"} since been deleted or moved, so adding
+                from {sourceName} again skips {gone.files === 1 ? "it" : "them"}.
               </p>
               <button
                 className="link-button"
@@ -1256,7 +1256,7 @@ export default function AddFiles({
                 {place.shared ? "Make private again" : "Share this folder with everyone here"}
               </button>
               <button className="link-button" onClick={() => void forget(place)} disabled={busy !== ""}>
-                Take off this list
+                Remove from this list
               </button>
             </div>
           )}
@@ -1416,7 +1416,7 @@ function EvernoteSteps({
           Right-click a notebook, choose <strong>Export notebook…</strong>, then <strong>ENEX</strong>.
           Do this for each notebook.
         </li>
-        <li>Add the exported files here. They’re kept in <strong>{folder}</strong>, in My files.</li>
+        <li>Add the exported files here. They’re saved in <strong>{folder}</strong>, in My files.</li>
       </ol>
       <DeviceDrop
         busy={busy}

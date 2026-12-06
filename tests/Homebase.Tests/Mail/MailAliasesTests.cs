@@ -254,7 +254,7 @@ public sealed class MailAliasesTests : IAsyncDisposable
         Assert.Contains("doesn’t send as someone@else.test", stranger.Detail);
         foreach (var (state, words) in new[]
                  {
-                     (MailAliasStates.Unchecked, "hasn’t been seen to work"),
+                     (MailAliasStates.Unchecked, "hasn’t been confirmed to work"),
                      (MailAliasStates.Refused, "won’t send as"),
                      (MailAliasStates.Rewritten, "instead of hello@alias.test"),
                  })

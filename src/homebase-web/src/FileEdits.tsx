@@ -238,9 +238,9 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
               {shared && (
                 <p className="field-help">
                   {one && !edit.entries[0].isDirectory
-                    ? "It’s shared by link. Deleting it takes it off that link, which keeps working if it still shares something else."
-                    : "What’s deleted comes off its link, which keeps working if it still shares something else."}{" "}
-                  Restoring doesn’t share anything again.
+                    ? "It’s shared by link. Deleting it removes it from the link, which keeps working if it still shares anything else."
+                    : "Deleted items are removed from their links, which keep working if they still share anything else."}{" "}
+                  Restoring won’t share anything again.
                 </p>
               )}
             </div>

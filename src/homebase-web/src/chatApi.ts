@@ -125,7 +125,7 @@ export async function uploadAttachment(file: Blob, name: string, signal?: AbortS
   });
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    const detail = problem?.detail ?? `Uncloud couldn’t take “${name}” (${response.status}).`;
+    const detail = problem?.detail ?? `Couldn’t upload “${name}” (error ${response.status}).`;
     if (response.status === 401) throw new SignedOutError(detail);
     throw new ProblemError(detail, response.status);
   }

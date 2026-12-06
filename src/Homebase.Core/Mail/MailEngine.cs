@@ -210,8 +210,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     }
 
     internal const string BackupsFirst =
-        "Uncloud’s backups have to be on first, so there’s always another copy of what leaves the provider. An administrator " +
-        "turns them on in Settings, under Backups.";
+        "Uncloud’s backups need to be on first, so there’s always a second copy of mail removed from your provider. An admin " +
+        "can turn them on in Settings, under Offsite backup.";
 
     /// <summary>Whether the host's backups are on, which taking mail off a provider's server needs.</summary>
     public bool BackupsOn => options.BackupsNow().On;
@@ -295,7 +295,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             var (account, _, _, _, _) = index.Check(id, kind, target);
             if (!live.Contains(account) && kind != MailActionKinds.Forget)
-                throw new LibraryException("That account is disconnected, so its copy can only be read, or emptied from Trash.", "conflict");
+                throw new LibraryException("That account is disconnected, so you can only read its mail or empty its Trash.", "conflict");
         }
         void Delete(string owner, string file)
         {
@@ -356,14 +356,14 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         string? originalId = null;
         string? originalSubject = null;
         if (draft is { InReplyTo: not null, Forward: not null })
-            throw new LibraryException("A message answers one message or passes one on, not both at once.", "invalid");
+            throw new LibraryException("A message can be a reply or a forward, not both.", "invalid");
         // The draft knows which message this is, which the number alone may not once the index has been rebuilt.
         draft = store.ForSend(draft);
         if ((draft.InReplyTo ?? draft.Forward) is { } answered)
         {
             StoredMessage? stored;
             using (var index = store.OpenIndex()) stored = index.Message(answered);
-            if (stored is null) throw new LibraryException("The message this answers isn’t here any more.", "not_found");
+            if (stored is null) throw new LibraryException("The original message isn’t here any more.", "not_found");
             (from, originalId, originalSubject) = (stored.Account, stored.MessageId, stored.Subject);
             var path = store.FileOf(stored.Account, stored.File);
             if (stored.Downloaded && File.Exists(path))
@@ -372,7 +372,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                 catch (FormatException) { /* Answered all the same, from what the index knows. */ }
             }
             if (draft.Forward is not null && original is null)
-                throw new LibraryException("That message hasn’t been copied yet, so it can’t be passed on with what’s attached.", "unavailable");
+                throw new LibraryException("That message hasn’t been downloaded yet, so it can’t be forwarded with its attachments.", "unavailable");
             originalSubject = original?.Subject ?? originalSubject;
         }
         using (original)
@@ -381,19 +381,19 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             var account = connected.FirstOrDefault(candidate => candidate.Id == accountId)
                           ?? throw new LibraryException("There’s no such mail account to send from.", "not_found");
             var password = accounts.Password(account) ?? throw new LibraryException(
-                "Uncloud can no longer read the password it kept for this account. Disconnect it and connect it again.", "host_key");
+                "Uncloud can no longer read the password it saved for this account. Disconnect the account and connect it again.", "host_key");
             var uploads = (draft.Attachments ?? []).Distinct().Select(store.Upload).ToList();
             // Before they're read in: several files can each be under the limit and together far over it.
             var attached = uploads.Sum(item => new FileInfo(item.Path).Length);
             if (attached > options.LargestSend)
                 throw new LibraryException(
-                    $"That message is more than the {Storage.Describe(options.LargestSend)} most mail services take.", "too_large");
+                    $"That message is larger than {Storage.Describe(options.LargestSend)}, the limit for most mail services.", "too_large");
             var sender = Sender(account, draft.From, name);
             var now = options.Clock.GetUtcNow();
             using var message = MailComposer.Compose(account, sender, draft, original, originalId, originalSubject, uploads, now);
             if (MailComposer.SizeOf(message) is var size && size > options.LargestSend)
-                throw new LibraryException($"That message is {Storage.Describe(size)}, more than the {Storage.Describe(options.LargestSend)} " +
-                                           "most mail services take.", "too_large");
+                throw new LibraryException($"That message is {Storage.Describe(size)}, over the {Storage.Describe(options.LargestSend)} " +
+                                           "limit for most mail services.", "too_large");
 
             // Sent as an alias, it's looked at once the copy has the provider's own copy of it in Sent, for a From the
             // provider changed: an alias that worked can stop, and Gmail says nothing when it does. Named before it's sent,
@@ -478,11 +478,11 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         if (alias.State != MailAliasStates.Works)
             throw new LibraryException(alias.State switch
             {
-                MailAliasStates.Checking => $"{alias.Address} is still being checked. Send it once the check finds it works.",
+                MailAliasStates.Checking => $"{alias.Address} is still being checked. Send this once the check is done.",
                 MailAliasStates.Refused => $"{account.ProviderName} won’t send as {alias.Address}. Set it up there, then check it again under Accounts.",
                 MailAliasStates.Rewritten => $"{account.ProviderName} would send it from {account.Address} instead of {alias.Address}. " +
                                              "Set it up there, then check it again under Accounts.",
-                _ => $"{alias.Address} hasn’t been seen to work yet. Check it again under Accounts.",
+                _ => $"{alias.Address} hasn’t been confirmed to work yet. Check it again under Accounts.",
             }, "conflict");
         return new MimeKit.MailboxAddress(alias.Name ?? own, alias.Address);
     }
@@ -568,7 +568,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         try
         {
             var password = accounts.Password(account) ?? throw new LibraryException(
-                "Uncloud can no longer read the password it kept for this account. Disconnect it and connect it again.", "host_key");
+                "Uncloud can no longer read the password it saved for this account. Disconnect the account and connect it again.", "host_key");
             var check = new MailAliasCheck(account, password, alias, name, StoreFor(account.UserId), options,
                 (message, stop) => SendAsync(account, password, message, stop));
             (state, detail) = await check.RunAsync(_stop.Token);
@@ -609,7 +609,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
 
     internal const string DeletedFirst = "This message went into Trash before it was copied, so there’s no more of it to show.";
     internal const string Disconnected = "This message wasn’t copied before its account was disconnected.";
-    internal const string NotCopying = "Uncloud isn’t copying this message’s account just now.";
+    internal const string NotCopying = "Uncloud isn’t copying mail from this message’s account right now.";
 
     /// <summary>
     /// A conversation as somebody opens it. Its messages not downloaded yet are asked of their accounts' copies first,

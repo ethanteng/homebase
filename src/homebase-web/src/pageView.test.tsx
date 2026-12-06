@@ -96,7 +96,7 @@ describe("a page in the viewer", () => {
     const onIndex = open(host);
     const viewer = screen.getByRole("dialog");
     await click(await within(viewer).findByRole("button", { name: "Edit" }));
-    expect(within(viewer).getByText(/Saving keeps this page in Uncloud’s simpler layout/)).toBeInTheDocument();
+    expect(within(viewer).getByText(/Saving switches this page to Uncloud’s simpler layout/)).toBeInTheDocument();
     const save = within(viewer).getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();
 

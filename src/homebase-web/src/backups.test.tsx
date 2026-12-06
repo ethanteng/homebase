@@ -178,7 +178,7 @@ describe("backups in My files", () => {
     expect(confirm.mock.calls[0][0]).toMatch(/not your mail or passwords/);
     expect(asked.find((request) => request.route === "POST /api/backups/newest00/restore-all")?.body).toEqual({ path: "Photos" });
     expect(screen.getByRole("status").textContent).toMatch(
-      /Restored 5 files to Photos\. 2 of them had changed since, so the backup’s copies are beside the newer ones, with a number added to their names\. 1 file was already as in the backup\./,
+      /Restored 5 files to Photos\. 2 had changed since, so the backup’s copies were put next to them, with a number added to their names\. 1 file already matched the backup\./,
     );
     expect(onChanged).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Open Photos" }));
@@ -204,7 +204,7 @@ describe("backups in My files", () => {
       fireEvent.click(screen.getByRole("button", { name: "Restore all in My files" }));
     });
     expect(asked.find((request) => request.route === "POST /api/backups/newest00/restore-all")?.body).toEqual({ path: "" });
-    expect(screen.getByRole("status").textContent).toMatch(/Everything in My files is already as it was in this backup\./);
+    expect(screen.getByRole("status").textContent).toMatch(/Everything in My files already matches this backup\./);
     expect(onChanged).not.toHaveBeenCalled();
   });
 
@@ -222,7 +222,7 @@ describe("backups in My files", () => {
     });
 
     expect(screen.getByRole("status").textContent).toMatch(
-      /Restored 1 empty folder to My files\. 4 files were already as in the backup\./,
+      /Restored 1 empty folder to My files\. 4 files already matched the backup\./,
     );
     expect(onChanged).toHaveBeenCalled();
   });
@@ -258,7 +258,7 @@ describe("backups in My files", () => {
     const also = screen.getByRole("region", { name: "Also backed up" });
     expect(also.textContent).toMatch(/Your accounts me@home\.test and me@work\.test, every message Uncloud has copied from them/);
     expect(also.textContent).toMatch(/Your vault, still locked with your master password\./);
-    expect(also.textContent).toMatch(/They come back with everything else if Uncloud is ever rebuilt from its recovery kit/);
+    expect(also.textContent).toMatch(/They’re restored with everything else if Uncloud is ever rebuilt from its recovery kit/);
     // Nothing in it is put back from here.
     expect(within(also).queryByRole("button")).toBeNull();
   });
@@ -273,7 +273,7 @@ describe("backups in My files", () => {
     const also = screen.getByRole("region", { name: "Also backed up" });
     expect(also.textContent).not.toMatch(/Mail/);
     expect(also.textContent).toMatch(/The household’s vault, still locked with each person’s master password\./);
-    expect(also.textContent).toMatch(/It comes back with everything else/);
+    expect(also.textContent).toMatch(/It’s restored with everything else/);
   });
 
   it("says nothing else is kept when there's nothing else, or the host doesn't say", async () => {

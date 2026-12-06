@@ -40,14 +40,14 @@ public static class HostFoldersWire
 public sealed class BridgedHostFolders : IHostFolders, IDisposable
 {
     public const string AppNotOpen =
-        "The Uncloud app isn’t open on the host Mac, and Uncloud needs it to read that Mac’s folders. "
-        + "Open Uncloud there, then try again.";
+        "The Uncloud app needs to be open on the Uncloud computer to read its folders. "
+        + "Open it there, then try again.";
 
     private const string NotAnswering =
-        "The Uncloud app on the host Mac didn’t answer. Check it’s open there, then try again.";
+        "The Uncloud app on the Uncloud computer isn’t responding. Check that it’s open there, then try again.";
 
     private const string StoppedSending =
-        "The Uncloud app on the host Mac stopped sending this file. Check it’s still open there, then try again.";
+        "The Uncloud app on the Uncloud computer stopped sending this file. Check that it’s still open there, then try again.";
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
     private readonly HttpClient _http;

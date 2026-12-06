@@ -53,7 +53,7 @@ public sealed partial class LibraryService
                 AwayFromImport([], folder, "restored");
                 var name = Path.GetFileName(item.Path);
                 if (item.IsDirectory ? !Directory.Exists(item.Restored) : !File.Exists(item.Restored))
-                    throw new LibraryException($"“{name}” didn’t come back from the backup. Try again in a minute.", "unavailable");
+                    throw new LibraryException($"“{name}” couldn’t be restored from the backup. Try again in a minute.", "unavailable");
                 for (var above = folder; above.Length > root.Length; above = Path.GetDirectoryName(above)!)
                     if (File.Exists(above))
                         throw new LibraryException(
@@ -203,7 +203,7 @@ public sealed partial class LibraryService
                     $"Uncloud is still bringing files into “{NameOf(area)}”, so everything here can’t be restored yet. "
                     + "Try again once that’s finished, or stop it.", "busy");
             if (!Directory.Exists(restored))
-                throw new LibraryException("What was asked for didn’t come back from the backup. Try again in a minute.", "unavailable");
+                throw new LibraryException("Uncloud couldn’t restore that from the backup. Try again in a minute.", "unavailable");
             for (var above = into; above.Length > root.Length; above = Path.GetDirectoryName(above)!)
                 if (File.Exists(above))
                     throw new LibraryException(

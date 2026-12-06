@@ -336,8 +336,8 @@ export function removalChoiceWords(removal: MailRemoval | undefined) {
 /** Whether, and when, an account's mail leaves the provider's server, in a sentence. */
 export function removalWords(removal: MailRemoval | undefined, service: string) {
   if (!removal || removal.unit === "never") return `Mail stays on ${service}.`;
-  if (removal.amount === 0) return `Mail leaves ${service} once it’s copied and backed up.`;
-  return `Mail leaves ${service} ${removalAge(removal.amount, removal.unit)} after it arrives, once it’s copied and backed up.`;
+  if (removal.amount === 0) return `Mail is removed from ${service} once it’s copied and backed up.`;
+  return `Mail is removed from ${service} ${removalAge(removal.amount, removal.unit)} after it arrives, once it’s copied and backed up.`;
 }
 
 /** Asked before a removal setting is saved: how many messages it takes off the server. */
@@ -415,7 +415,7 @@ export async function uploadAttachment(file: File, signal?: AbortSignal): Promis
   });
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    const detail = problem?.detail ?? `Uncloud couldn’t take ${file.name} (${response.status}).`;
+    const detail = problem?.detail ?? `Couldn’t upload ${file.name} (error ${response.status}).`;
     if (response.status === 401) throw new SignedOutError(detail);
     throw new Error(detail);
   }

@@ -45,7 +45,7 @@ export async function bringNotesWhenFree(
         busy = 0;
       } catch (problem: unknown) {
         if (problem instanceof SignedOutError) throw problem;
-        const message = problem instanceof Error ? problem.message : "Uncloud didn’t answer.";
+        const message = problem instanceof Error ? problem.message : "Uncloud didn’t respond.";
         if (importAlreadyRunning(message)) {
           // The one already running can't see an export that landed after it looked.
           if (++busy >= BUSY_LIMIT) {

@@ -46,7 +46,7 @@ public sealed class DropboxApi(HttpClient client, IProviderTokens tokens, Func<s
             var key = appKey();
             return string.IsNullOrWhiteSpace(key)
                 ? throw new LibraryException(
-                    "This Uncloud isn’t set up for Dropbox yet. An administrator needs to add a Dropbox app key under Bringing files in.",
+                    "This Uncloud isn’t set up for Dropbox yet. An admin needs to add a Dropbox app key in Settings.",
                     "provider_unconfigured")
                 : key;
         }
@@ -58,7 +58,7 @@ public sealed class DropboxApi(HttpClient client, IProviderTokens tokens, Func<s
         // is in force now. A sign-in that began under another app has to be finished under it.
         var result = await DropboxOAuth.ExchangeAsync(client, appKey, code, verifier, redirectUri, cancellationToken);
         if (result.RefreshToken is null)
-            throw new LibraryException("Dropbox didn’t return a lasting connection. Try connecting again.", "provider_auth");
+            throw new LibraryException("Dropbox didn’t finish connecting. Try connecting again.", "provider_auth");
         _accessToken = result.AccessToken;
         _expiresAt = result.ExpiresAt;
         string? name = null;

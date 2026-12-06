@@ -583,7 +583,7 @@ public sealed class DesktopTests : IDisposable
     public async Task The_menu_bar_says_how_things_stand()
     {
         var computer = new ComputerSync(_computer, _paths);
-        Assert.Equal("Not paired with an Uncloud", (await computer.StatusAsync(FakeSyncthing.Self, CancellationToken.None)).Summary);
+        Assert.Equal("Not connected to an Uncloud", (await computer.StatusAsync(FakeSyncthing.Self, CancellationToken.None)).Summary);
 
         await computer.ApplyAsync(new PairingResult(FakeSyncthing.Self, "Ada", [new PairedFolder("root", "Uncloud", "")]), CancellationToken.None);
         Assert.Equal("Can’t reach your Uncloud right now", (await computer.StatusAsync(FakeSyncthing.Self, CancellationToken.None)).Summary);
@@ -759,7 +759,7 @@ public sealed class DesktopTests : IDisposable
         // the new one was fine. It says what is wrong instead, before starting anything.
         var failure = await Assert.ThrowsAsync<IOException>(() => host.StartAsync(CancellationToken.None));
 
-        Assert.Contains($"already answering at port {port}", failure.Message);
+        Assert.Contains($"already using port {port}", failure.Message);
         Assert.Equal(failure.Message, host.LastError);
         Assert.False(host.IsRunning);
         Assert.False(File.Exists(launched));

@@ -86,8 +86,8 @@ export function AccessHelp({ access }: { access: ShareAccess }) {
   return (
     <p className="field-help">
       {access === "edit"
-        ? "Editors can change notes and pages brought in from Evernote or Notion, or saved in Uncloud. What a page was before they changed it goes to your Trash."
-        : "Anything people can see, they can still keep a copy of, with a screenshot say."}
+        ? "Editors can change notes and pages brought in from Evernote or Notion, or saved in Uncloud. The version before each change goes to your Trash."
+        : "Anyone who can see something can still copy it, with a screenshot for example."}
     </p>
   );
 }

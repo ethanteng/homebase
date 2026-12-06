@@ -110,7 +110,7 @@ public sealed class VaultAdmin : IDisposable
         email = email.Trim();
         if (!LooksLikeAnAddress(email))
             throw new LibraryException(
-                "That doesn't look like an email address. Bitwarden's apps sign in with one, though nothing is ever sent to it.",
+                "That doesn't look like an email address. Bitwarden's apps use it to sign in, but nothing is sent to it.",
                 "invalid_email");
         // An invitation taken back is an account turned off (Withdraw): inviting the address again
         // turns it back on.
@@ -129,7 +129,7 @@ public sealed class VaultAdmin : IDisposable
         await Succeeded(response, "invite " + email, cancellation);
         var user = await JsonSerializer.DeserializeAsync<User>(
             await response.Content.ReadAsStreamAsync(cancellation), cancellationToken: cancellation);
-        return Describe(user ?? throw new LibraryException("The vault didn't say who it invited.", "vault_unavailable"));
+        return Describe(user ?? throw new LibraryException("The vault didn't confirm the invitation.", "vault_unavailable"));
     }
 
     /// <summary>
@@ -146,9 +146,9 @@ public sealed class VaultAdmin : IDisposable
             ?? throw new LibraryException("There's no such invitation.", "not_found");
         if (account.Registered)
             throw new LibraryException(
-                $"{account.Email} has made their account, so it holds their passwords now. It isn't an invitation to take back.",
+                $"{account.Email} has already set up their account, so the invitation can't be withdrawn.",
                 "registered");
-        await Turn(account, "disable", "take back the invitation for", cancellation);
+        await Turn(account, "disable", "withdraw the invitation for", cancellation);
     }
 
     /// <summary>
@@ -216,13 +216,13 @@ public sealed class VaultAdmin : IDisposable
             var cookies = response.Headers.TryGetValues("Set-Cookie", out var set) ? set : [];
             if (!cookies.Any(cookie => cookie.StartsWith("VW_ADMIN=", StringComparison.Ordinal)))
                 throw new LibraryException(
-                    "The vault didn't take Uncloud's admin token. Turning Passwords off and on again starts it with the token Uncloud has.",
+                    "The vault didn't accept Uncloud's admin token. Turn Passwords off and on again to fix this.",
                     "vault_unavailable");
             _signedIn = true;
         }
         catch (HttpRequestException)
         {
-            throw new LibraryException("The vault isn't answering. It may still be starting.", "vault_unavailable");
+            throw new LibraryException("The vault isn't responding. It may still be starting.", "vault_unavailable");
         }
         finally
         {

@@ -355,7 +355,7 @@ public sealed class ComputerSync(ISyncthingApi syncthing, DesktopPaths paths, IL
         var folders = await syncthing.FoldersAsync(cancellationToken);
         var connected = host is { Connected: true };
 
-        if (host is null) return new ComputerStatus(false, false, "Not paired with an Uncloud", folders);
+        if (host is null) return new ComputerStatus(false, false, "Not connected to an Uncloud", folders);
         if (host.Paused) return new ComputerStatus(false, false, "Paused", folders);
         if (folders.FirstOrDefault(folder => folder.Error is not null) is { } broken)
             return new ComputerStatus(connected, false, $"Problem with {broken.Label}: {broken.Error}", folders);

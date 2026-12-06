@@ -37,9 +37,9 @@ public sealed record MailRemoval(string Unit, int Amount, DateTimeOffset? Since)
         var chosen = (unit ?? "").Trim().ToLowerInvariant();
         if (chosen == Never) return Off;
         if (!Units.Contains(chosen))
-            throw new LibraryException("Say how long after it arrives: in hours, days, weeks, months or years, or never.", "invalid");
+            throw new LibraryException("Choose how long after it arrives: hours, days, weeks, months or years, or never.", "invalid");
         if (amount is not (>= 0 and <= Most))
-            throw new LibraryException($"Say a number from 0, for right away, to {Most}.", "invalid");
+            throw new LibraryException($"Enter a number from 0 (right away) to {Most}.", "invalid");
         return amount == 0 ? new MailRemoval("hours", 0, null) : new MailRemoval(chosen, amount.Value, null);
     }
 

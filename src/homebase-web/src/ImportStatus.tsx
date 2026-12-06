@@ -202,7 +202,7 @@ export default function ImportStatus({ job, onStop, onDismiss, onOpen }: Props) 
           {job.totalFiles === 0
             ? "Counting the files first."
             : `${progressText(job)} · ${formatSize(job.bytes)}`}
-          {" · "}You can close this page. It keeps going.
+          {" · "}You can close this page. It’ll keep going.
         </span>
       </section>
     );
@@ -222,7 +222,7 @@ export default function ImportStatus({ job, onStop, onDismiss, onOpen }: Props) 
         : more
           ? // Not "that's as many as one go brings": some of the batch may not have arrived, and
             // the count added is then smaller than the limit it stopped at.
-            `Added ${files(count)} from ${job.label} (${formatSize(job.result!.bytes)}). There’s more there than one go brings — add ${job.label} again for the rest.`
+            `Added ${files(count)} from ${job.label} (${formatSize(job.result!.bytes)}). There’s more than can be added in one go, so add ${job.label} again for the rest.`
           : count === 0
             ? `You already have everything in ${job.label}.`
             : `Added ${files(count)} from ${job.label} (${formatSize(job.result!.bytes)}).`;

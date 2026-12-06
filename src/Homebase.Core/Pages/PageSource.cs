@@ -59,12 +59,12 @@ public static partial class PageSource
     public static PageRead Read(byte[] bytes)
     {
         if (bytes.LongLength > Largest)
-            throw new LibraryException("This page is too long to open here. Download it to open it.", "too_large");
+            throw new LibraryException("This page is too long to open here. Download it instead.", "too_large");
         string html;
         try { html = Strict.GetString(bytes); }
         catch (DecoderFallbackException)
         {
-            throw new LibraryException("This page can’t be read here. Download it to open it.", "unreadable");
+            throw new LibraryException("This page can’t be opened here. Download it instead.", "unreadable");
         }
         if (html.StartsWith('﻿')) html = html[1..];
         return new PageRead(html, KindOf(html), Tag(bytes));

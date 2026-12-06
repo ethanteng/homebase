@@ -358,7 +358,7 @@ function Unshowable({
         {why}{" "}
         {download
           ? "Download it to open it."
-          : "Whoever shared it lets people look but not download, so it can’t be opened here."}
+          : "Whoever shared it allows viewing but not downloading, so it can’t be opened here."}
       </p>
       {download && (
         <a className="button primary" href={download} download>

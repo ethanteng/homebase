@@ -221,7 +221,7 @@ function send(
       } catch {
         // Not a problem Uncloud described; the status says enough.
       }
-      reject(new Refused(detail ?? `Uncloud couldn’t take this file (${request.status}).`, request.status));
+      reject(new Refused(detail ?? `Couldn’t upload this file (error ${request.status}).`, request.status));
     };
     request.onerror = () => {
       window.clearInterval(watch);
@@ -345,8 +345,8 @@ const called = (folder: string) => folder.split("/").at(-1) || "My files";
 const signedOut = "You were signed out, so nothing was added. Sign in, then add them again.";
 /** Said when Uncloud no longer has the upload a page was still sending: dealt with on another device while this one slept, say. */
 const gone =
-  "This upload was put in place or thrown away somewhere else, or waited too long, so the rest wasn’t sent. " +
-  "Add the same files again to send whatever isn’t there.";
+  "This upload was finished or cancelled somewhere else, or waited too long, so the rest wasn’t sent. " +
+  "Add the same files again to send what’s missing.";
 
 /**
  * Files on their way from this device into My files, watched from My files like an import. Unlike
@@ -619,7 +619,7 @@ export function useUpload(active: boolean, onUploaded: () => void) {
                   ask = inPieces;
                   continue;
                 }
-                giveUp("Uncloud stopped answering, so nothing was added. Check you’re still connected, then try again.", true);
+                giveUp("Uncloud stopped responding, so nothing was added. Check that you’re still connected, then try again.", true);
               } else
                 giveUp(
                   refused.status === 401
@@ -659,8 +659,8 @@ export function useUpload(active: boolean, onUploaded: () => void) {
         update(key, {
           stage: "failed",
           error:
-            "Uncloud stopped answering, so not all of it was added. What arrived is kept for a day: check " +
-            "you’re still connected, then add the same files again and only the rest is sent.",
+            "Uncloud stopped responding, so not all of it was added. What arrived is kept for a day. Check " +
+            "that you’re still connected, then add the same files again to send the rest.",
         });
         return;
       }
@@ -671,7 +671,7 @@ export function useUpload(active: boolean, onUploaded: () => void) {
           stage: "failed",
           error:
             fatal === signedOut
-              ? "You were signed out, so the rest wasn’t added. What had arrived is kept for a day. Sign in, then add the same files again and only the rest is sent."
+              ? "You were signed out, so the rest wasn’t added. What had arrived is kept for a day. Sign in, then add the same files again to send the rest."
               : `${fatal.replace("so nothing was added", "so not all of it was added")} What had arrived is kept for a day, so adding the same files again sends only the rest.`,
         });
         return;
@@ -718,14 +718,14 @@ export function useUpload(active: boolean, onUploaded: () => void) {
           " What had arrived is kept for a day, so adding the same files again sends only the rest.";
         const refused =
           problem instanceof SignedOutError
-            ? "You were signed out before they were put in place. Sign in, then add the same files again."
+            ? "You were signed out before they were saved. Sign in, then add the same files again."
             : problem instanceof Error
               ? problem.message
-              : "The files arrived but couldn’t be put in place.";
+              : "The files were uploaded but couldn’t be saved.";
         update(key, {
           stage: "failed",
           error: unanswered
-            ? "Uncloud didn’t answer while putting them in place, so they may already be in your files. Look there before adding them again." +
+            ? "Uncloud stopped responding while saving them, so they may already be in your files. Check there before adding them again." +
               (earlier ? " If they aren’t, what had arrived is kept for a day." : "")
             : heldBack || earlier
               ? refused + kept
@@ -733,7 +733,7 @@ export function useUpload(active: boolean, onUploaded: () => void) {
                 ? signedOut
                 : problem instanceof Error
                   ? problem.message
-                  : "The files arrived but couldn’t be put in place, so nothing was added.",
+                  : "The files were uploaded but couldn’t be saved, so nothing was added.",
         });
       }
     },
@@ -857,7 +857,7 @@ export function useUpload(active: boolean, onUploaded: () => void) {
       if (items.length === 0)
         throw new Error(
           chosen.length > 0
-            ? "There’s nothing here to add. Uncloud leaves hidden files out, and that’s all there was."
+            ? "There’s nothing to add. Uncloud skips hidden files, and that’s all there was."
             : "Nothing was chosen.",
         );
       const key = `upload-${++added.current}`;
@@ -1005,8 +1005,8 @@ export default function UploadStatus({ upload, onStop, onDismiss, onOpen, onDeci
           </button>
         </div>
         <span className="muted">
-          {files(upload.files)} · {formatSize(upload.bytes)} · into {called(upload.folder)}, once
-          what’s ahead of it is in.
+          {files(upload.files)} · {formatSize(upload.bytes)} · into {called(upload.folder)}, after
+          what’s ahead of it.
         </span>
       </section>
     );
@@ -1038,9 +1038,9 @@ export default function UploadStatus({ upload, onStop, onDismiss, onOpen, onDeci
           <strong>
             {upload.lost ? <Clock size={16} /> : <LoaderCircle size={16} className="spin" />}
             {upload.stage === "placing"
-              ? `Putting ${upload.label} in place…`
+              ? `Finishing ${upload.label}…`
               : upload.lost
-                ? `Waiting to carry on adding ${upload.label}`
+                ? `Waiting to resume adding ${upload.label}`
                 : `Adding ${upload.label} from this device`}
           </strong>
           {upload.stage === "sending" && (
@@ -1074,10 +1074,10 @@ export default function UploadStatus({ upload, onStop, onDismiss, onOpen, onDeci
           {upload.stage === "placing"
             ? "Keep this page open until they’re in."
             : upload.lost === "offline"
-              ? "This device is offline. They carry on by themselves once it’s back."
+              ? "This device is offline. They’ll continue once it’s back online."
               : upload.lost === "unanswered"
-                ? "Uncloud isn’t answering. They carry on by themselves once it does."
-                : "Keep this page open until they’re in. If this computer sleeps, they carry on when it wakes."}
+                ? "Uncloud isn’t responding. They’ll continue once it is."
+                : "Keep this page open until they’re in. If this computer sleeps, they’ll continue when it wakes."}
         </span>
       </section>
     );
@@ -1225,9 +1225,9 @@ export function UnfinishedStatus({ upload, onPlace, onThrowAway }: UnfinishedPro
       <span className="muted">
         {arrived}, arrived
         {upload.destination !== null && ` for ${called(upload.destination)}`}, the last at{" "}
-        {when.format(new Date(upload.lastArrived))}. If the page sending them is still open, on a computer
-        that’s asleep, say, it carries on by itself once it can. If not, add the same files again and only
-        the rest is sent. Uncloud keeps what arrived until {when.format(new Date(upload.keptUntil))}.
+        {when.format(new Date(upload.lastArrived))}. If the page sending them is still open (on a computer
+        that’s asleep, for example), it’ll continue on its own. If not, add the same files again to send the
+        rest. Uncloud keeps what arrived until {when.format(new Date(upload.keptUntil))}.
       </span>
       {problem && (
         <p className="error-message" role="alert">
@@ -1244,15 +1244,15 @@ export function UnfinishedStatus({ upload, onPlace, onThrowAway }: UnfinishedPro
             disabled={busy}
             title={
               partly > 0
-                ? `Put the files that arrived whole in ${called(upload.destination)} now. Part of a file stays here, so adding it again carries on.`
-                : `Put what arrived in ${called(upload.destination)} now, without the rest`
+                ? `Add the complete files to ${called(upload.destination)} now. Partly uploaded files stay here, so adding them again picks up where they left off.`
+                : `Add what arrived to ${called(upload.destination)} now, without the rest`
             }
           >
             Add what arrived
           </button>
         )}
         <button className="button secondary" onClick={() => run(onThrowAway)} disabled={busy}>
-          Throw away
+          Discard
         </button>
       </div>
     </section>
@@ -1277,7 +1277,7 @@ function Decision({ upload, review, onDecide, onDismiss }: DecisionProps) {
     })),
     ...review.newer.map((path) => ({
       path,
-      note: "Changed in Uncloud since this copy was, so it’s left as it is.",
+      note: "Changed in Uncloud more recently, so it’s left as it is.",
     })),
   ];
   const decide = (merge: boolean) => {
@@ -1325,7 +1325,7 @@ function Decision({ upload, review, onDecide, onDismiss }: DecisionProps) {
           className="button secondary"
           onClick={() => decide(false)}
           disabled={chosen}
-          title="Add all of it again, beside what’s there, under new names"
+          title="Add it all again next to what’s there, with new names"
         >
           Keep both
         </button>

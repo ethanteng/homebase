@@ -86,7 +86,7 @@ function Join({ token }: { token: string }) {
     api<ChatJoinInfo>(`/chat/join/${encodeURIComponent(token)}`, { signal: controller.signal })
       .then(setInfo)
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setFailure(error instanceof Error ? error.message : "Uncloud didn’t answer.");
+        if (!controller.signal.aborted) setFailure(error instanceof Error ? error.message : "Uncloud didn’t respond.");
       });
     return () => controller.abort();
   }, [token]);
@@ -137,7 +137,7 @@ function Join({ token }: { token: string }) {
       <Card icon={<MessagesSquare size={36} />} title={info.joined ? `You’re in ${channel}` : `Join ${channel}`}>
         {!info.joined && (
           <p>
-            {info.from ? `${info.from} asked you to chat in ${channel}.` : `You’ve been asked to chat in ${channel}.`}
+            {info.from ? `${info.from} invited you to chat in ${channel}.` : `You’ve been invited to chat in ${channel}.`}
             {info.channel.people > 0 &&
               ` ${info.channel.people.toLocaleString()} ${info.channel.people === 1 ? "person is" : "people are"} in it.`}
           </p>
@@ -182,8 +182,8 @@ function Join({ token }: { token: string }) {
               onChange={(event) => setName(event.target.value)}
             />
             <p className="muted">
-              Everybody in {channel} sees it, with Guest beside it. You don’t need an account, and you’ll get a link of your
-              own to come back by.
+              Everyone in {channel} will see it, marked as a guest. You don’t need an account, and you’ll get your own
+              link to come back with.
             </p>
             <button type="submit" className="button primary" disabled={busy || name.trim() === ""}>
               Join {channel}
@@ -213,7 +213,7 @@ function Back({ token }: { token: string }) {
       // The link is the whole of the key, so it doesn't stay in the address bar or the history. Somebody signed in to
       // Uncloud on this browser has their chat there, and isn't made the guest.
       .then((back) => navigation.replace(back.account ? "/?chat" : "/c"))
-      .catch((error: unknown) => setFailure(error instanceof Error ? error.message : "Uncloud didn’t answer."));
+      .catch((error: unknown) => setFailure(error instanceof Error ? error.message : "Uncloud didn’t respond."));
   }, [token]);
 
   return (
@@ -242,7 +242,7 @@ function Home() {
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof SignedOutError) setOut(true);
-        else setFailure(error instanceof Error ? error.message : "Uncloud didn’t answer.");
+        else setFailure(error instanceof Error ? error.message : "Uncloud didn’t respond.");
       });
     return () => controller.abort();
   }, []);
@@ -259,14 +259,14 @@ function Home() {
     return (
       <Frame>
         <Card icon={<KeyRound size={36} />} title="You’re not signed in here">
-          <p>Open the link you were given to come back by, or ask whoever asked you in for a new invitation.</p>
+          <p>Open the personal link you were given, or ask whoever invited you for a new invitation.</p>
         </Card>
       </Frame>
     );
   if (failure)
     return (
       <Frame>
-        <Card icon={<Link2Off size={36} />} title="Chat isn’t answering">
+        <Card icon={<Link2Off size={36} />} title="Chat isn’t responding">
           <p>{failure}</p>
         </Card>
       </Frame>
@@ -356,9 +356,9 @@ function YourLink({
           browser forgets you. Keep it to yourself: whoever has it can sign in as you.
         </p>
         {me.link ? (
-          <CopyLink url={me.link} label="Your link to come back by" />
+          <CopyLink url={me.link} label="Your personal link" />
         ) : (
-          <p className="muted">This link can’t be shown again. Make a new one to have one to keep.</p>
+          <p className="muted">This link can’t be shown again. If you didn’t save it, make a new one.</p>
         )}
         {!me.reachable && <StatusLine tone="info">For now, this link works only on the same network as this Uncloud.</StatusLine>}
         {said && <StatusLine tone="ok">{said}</StatusLine>}
@@ -390,7 +390,7 @@ function YourLink({
             className="button secondary"
             disabled={busy}
             onClick={() => {
-              if (!window.confirm("Sign out of this browser? Your link brings you back.")) return;
+              if (!window.confirm("Sign out of this browser? You can use your personal link to come back.")) return;
               void act(async () => {
                 await api("/chat/me", { method: "DELETE" });
                 onSignedOut();

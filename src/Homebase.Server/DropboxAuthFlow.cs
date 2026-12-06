@@ -94,8 +94,7 @@ public sealed class DropboxAuthFlow
             && DateTimeOffset.UtcNow <= pending.Expires)
             return (pending.Verifier, pending.AppKey);
         throw new LibraryException(
-            "That code didn't come from a sign-in Uncloud started, or it took too long. "
-            + "Press Connect again.", "provider_auth");
+            "That code has expired, or it's from a different sign-in. Press Connect again.", "provider_auth");
     }
 
     /// <summary>

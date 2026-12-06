@@ -103,7 +103,7 @@ describe("Joining by invitation", () => {
     };
     render(<ChatGuestPage route={{ page: "join", token: TOKEN }} />);
     expect(await screen.findByRole("heading", { name: "Join #trip" })).toBeInTheDocument();
-    expect(screen.getByText(/Sam asked you to chat in #trip\. 3 people are in it\./)).toBeInTheDocument();
+    expect(screen.getByText(/Sam invited you to chat in #trip\. 3 people are in it\./)).toBeInTheDocument();
     expect(screen.getByText("Spain in June")).toBeInTheDocument();
     const join = screen.getByRole("button", { name: "Join #trip" });
     expect(join).toBeDisabled();
@@ -187,10 +187,10 @@ describe("A guest's own page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Your link" }));
     const yours = await screen.findByRole("dialog", { name: "Your link" });
-    expect(within(yours).getByLabelText("Your link to come back by")).toHaveValue(`https://home.example/c/back/${"L".repeat(43)}`);
+    expect(within(yours).getByLabelText("Your personal link")).toHaveValue(`https://home.example/c/back/${"L".repeat(43)}`);
     fireEvent.click(within(yours).getByRole("button", { name: "Make a new link" }));
     await waitFor(() =>
-      expect(within(yours).getByLabelText("Your link to come back by")).toHaveValue(`https://home.example/c/back/${"N".repeat(43)}`),
+      expect(within(yours).getByLabelText("Your personal link")).toHaveValue(`https://home.example/c/back/${"N".repeat(43)}`),
     );
     expect(within(yours).getByText(/The old one doesn’t work any more/)).toBeInTheDocument();
   });
@@ -247,7 +247,7 @@ describe("Asking guests in", () => {
     expect(within(details).getByText("Guest")).toBeInTheDocument();
     fireEvent.click(within(details).getByRole("button", { name: "Invite a guest…" }));
     expect(await within(details).findByText(/until Access from anywhere is on/)).toBeInTheDocument();
-    fireEvent.change(within(details).getByLabelText("For"), { target: { value: "5" } });
+    fireEvent.change(within(details).getByLabelText("Can be used by"), { target: { value: "5" } });
     fireEvent.click(within(details).getByRole("button", { name: "Make a link" }));
     expect(await within(details).findByLabelText("Invitation to #trip")).toHaveValue(`https://home.example/c/${TOKEN}`);
     expect(sent).toContainEqual({ method: "POST", path: `/chat/conversations/${TRIP}/invitations`, body: { lasts: "week", maxPeople: 5 } });
@@ -308,7 +308,7 @@ describe("Guests in Settings", () => {
     };
     render(<HostChatGuests onSignedOut={() => {}} />);
     expect(await screen.findByText("Granny")).toBeInTheDocument();
-    expect(screen.getByText(/#trip · asked in by Sam · last here/)).toBeInTheDocument();
+    expect(screen.getByText(/#trip · invited by Sam · last here/)).toBeInTheDocument();
     expect(screen.getByText(/Made by Sam · works until it’s turned off · 2 joined/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Granny" }));

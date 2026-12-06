@@ -140,7 +140,7 @@ internal static class ChatGuestEndpoints
             {
                 throttle.RecordFailure(null, address);
                 throw new LibraryException(
-                    "This link doesn’t sign anybody in any more. Ask whoever asked you in for a new invitation.", "not_found");
+                    "This link doesn’t work any more. Ask whoever invited you for a new invitation.", "not_found");
             }
             Issue(context, session);
             return Results.Ok(new { name = (string?)session.Guest.Name, account = (string?)null });
