@@ -144,6 +144,9 @@ public sealed class ControlDatabase(string directory)
                     imap_host TEXT NOT NULL, imap_port INTEGER NOT NULL, imap_security TEXT NOT NULL,
                     smtp_host TEXT NOT NULL, smtp_port INTEGER NOT NULL, smtp_security TEXT NOT NULL,
                     secret BLOB NOT NULL, added_at TEXT NOT NULL,
+                    -- Whether its mail is taken off the provider's server once Uncloud has a safe copy, and how long
+                    -- after it arrived (MailRemoval): never, or hours, days, weeks, months or years; since when.
+                    remove_unit TEXT NOT NULL DEFAULT 'never', remove_amount INTEGER NOT NULL DEFAULT 0, remove_since TEXT,
                     UNIQUE (user_id, address)
                 );
                 -- Other addresses each mail account may send as (docs/mail.md, Sending as an alias), and what the
@@ -169,6 +172,7 @@ public sealed class ControlDatabase(string directory)
             command.ExecuteNonQuery();
             OwnPlaces(connection);
             KeepMailOn(connection);
+            RemoveMail(connection);
             // Password hashes and sealed tokens live here; nobody else on the host needs to read it.
             if (!OperatingSystem.IsWindows() && File.Exists(_path))
                 File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -205,6 +209,30 @@ public sealed class ControlDatabase(string directory)
             ALTER TABLE import_places ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
             UPDATE import_places SET shared = 1, owner_id = (
                 SELECT id FROM users WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY created_at, id LIMIT 1);
+            """;
+        migrate.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Mail accounts from before Uncloud could take mail off a provider's server get the setting, as never: nothing
+    /// leaves anybody's server until they say so (docs/mail.md, Removing mail from the provider).
+    /// </summary>
+    private static void RemoveMail(SqliteConnection connection)
+    {
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('mail_accounts') WHERE name = 'remove_unit'";
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        // Checked again under the write lock, as OwnPlaces is.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        columns.Transaction = transaction;
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        using var migrate = connection.CreateCommand();
+        migrate.Transaction = transaction;
+        migrate.CommandText = """
+            ALTER TABLE mail_accounts ADD COLUMN remove_unit TEXT NOT NULL DEFAULT 'never';
+            ALTER TABLE mail_accounts ADD COLUMN remove_amount INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE mail_accounts ADD COLUMN remove_since TEXT;
             """;
         migrate.ExecuteNonQuery();
         transaction.Commit();

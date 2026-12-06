@@ -3,8 +3,24 @@ import type { FormEvent } from "react";
 import { LoaderCircle, X } from "lucide-react";
 import { api } from "./api";
 import { StatusLine } from "./Settings";
-import { aliasState, copyState, isProtonAddress } from "./mailApi";
-import type { MailAccount, MailAlias, MailProvider } from "./mailApi";
+import {
+  aliasState,
+  copyState,
+  isProtonAddress,
+  onlyInUncloudWords,
+  removalChoiceWords,
+  removalQuestion,
+  removalWords,
+  serviceName,
+} from "./mailApi";
+import type {
+  MailAccount,
+  MailAlias,
+  MailProvider,
+  MailRemoval,
+  MailRemovalCount,
+  MailRemovalUnit,
+} from "./mailApi";
 
 /**
  * Connecting a mail account (docs/mail.md, Connecting accounts): the address and its password, and
@@ -393,9 +409,223 @@ function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (not
   );
 }
 
+/** The choices offered for removing mail from the provider, and "After…" for a time of your own. */
+type RemovalChoice = "never" | "now" | "7" | "30" | "custom";
+
+const REMOVAL_UNITS: MailRemovalUnit[] = ["hours", "days", "weeks", "months", "years"];
+
+function removalChoice(removal: MailRemoval): RemovalChoice {
+  if (removal.unit === "never") return "never";
+  if (removal.amount === 0) return "now";
+  if (removal.unit === "days" && (removal.amount === 7 || removal.amount === 30)) return removal.amount === 7 ? "7" : "30";
+  return "custom";
+}
+
+/**
+ * Whether the account's mail leaves the provider's server once Uncloud has a safe copy
+ * (docs/mail.md, Removing mail from the provider): never, right away, after 7 or 30 days, or after
+ * as many hours, days, weeks, months or years as somebody says. How many messages that takes off is
+ * said before anything is saved, and only a yes saves it. Not offered while backups are off.
+ */
+function RemovalSetting({
+  account,
+  backups,
+  onChanged,
+}: {
+  account: MailAccount;
+  /** Whether the host's backups are on, or null until it's known. */
+  backups: boolean | null;
+  onChanged: (notice: string) => void;
+}) {
+  const removal: MailRemoval = account.removal ?? { unit: "never", amount: 0, since: null };
+  const service = serviceName(account);
+  const [editing, setEditing] = useState(false);
+  const [choice, setChoice] = useState<RemovalChoice>("never");
+  const [amount, setAmount] = useState("3");
+  const [unit, setUnit] = useState<MailRemovalUnit>("months");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const id = (name: string) => `removal-${account.id}-${name}`;
+
+  function start() {
+    setChoice(removalChoice(removal));
+    if (removal.unit !== "never" && removal.amount > 0) {
+      setAmount(String(removal.amount));
+      setUnit(removal.unit);
+    }
+    setError("");
+    setEditing(true);
+  }
+
+  function chosen(): { unit: MailRemoval["unit"]; amount: number } | null {
+    switch (choice) {
+      case "never":
+        return { unit: "never", amount: 0 };
+      case "now":
+        return { unit: "hours", amount: 0 };
+      case "7":
+      case "30":
+        return { unit: "days", amount: Number(choice) };
+      case "custom": {
+        const number = Number(amount);
+        return Number.isInteger(number) && number >= 1 && number <= 1000 ? { unit, amount: number } : null;
+      }
+    }
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const setting = chosen();
+    if (!setting) {
+      setError("Say a whole number from 1 to 1,000.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      if (setting.unit !== "never") {
+        const count = await api<MailRemovalCount>(
+          `/mail/accounts/${account.id}/removal?unit=${setting.unit}&amount=${setting.amount}`,
+        );
+        if (!count.backups) {
+          setError(BACKUPS_FIRST);
+          return;
+        }
+        if (!window.confirm(removalQuestion(count, service))) return;
+      }
+      const saved = await api<MailAccount>(`/mail/accounts/${account.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ removal: setting }),
+      });
+      setEditing(false);
+      onChanged(
+        setting.unit === "never"
+          ? `Uncloud won’t remove any more of ${account.address}’s mail from ${service}. What it removed stays here.`
+          : `${account.address}: ${removalWords(saved.removal, service)}`,
+      );
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t change that setting.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const off = backups === false;
+  const picked = chosen();
+  const unchanged = picked !== null && picked.unit === removal.unit && picked.amount === removal.amount;
+  const only = onlyInUncloudWords(account.copy.onlyInUncloud);
+  return (
+    <div className="mail-removal">
+      {!editing && (
+        <div className="mail-removal-summary">
+          <span>Remove from {service} after it’s copied</span>
+          <span className="muted">{removalChoiceWords(removal)}</span>
+          {only && <span className="muted">{only}</span>}
+        </div>
+      )}
+      {off && <span className="muted">{removal.unit === "never" ? BACKUPS_FIRST : backupsOff(service)}</span>}
+      {editing ? (
+        <form className="mail-alias-form" onSubmit={save} aria-label={`When ${account.address}’s mail leaves ${service}`}>
+          <div className="field">
+            <label htmlFor={id("choice")}>Remove from {service} after it’s copied</label>
+            <select
+              id={id("choice")}
+              className="path-input"
+              value={choice}
+              onChange={(event) => setChoice(event.target.value as RemovalChoice)}
+              aria-describedby={id("help")}
+            >
+              <option value="never">Never</option>
+              <option value="now" disabled={off}>
+                Right away
+              </option>
+              <option value="7" disabled={off}>
+                After 7 days
+              </option>
+              <option value="30" disabled={off}>
+                After 30 days
+              </option>
+              <option value="custom" disabled={off}>
+                After…
+              </option>
+            </select>
+            {choice === "custom" && (
+              <div className="mail-removal-custom">
+                <input
+                  className="path-input"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step={1}
+                  inputMode="numeric"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  aria-label="How many"
+                  required
+                />
+                <select
+                  className="path-input"
+                  value={unit}
+                  onChange={(event) => setUnit(event.target.value as MailRemovalUnit)}
+                  aria-label="Hours, days, weeks, months or years"
+                >
+                  {REMOVAL_UNITS.map((each) => (
+                    <option key={each} value={each}>
+                      {each}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted">after it arrives</span>
+              </div>
+            )}
+            <p id={id("help")} className="field-help">
+              Mail leaves {service} only once Uncloud has copied it and a nightly backup holds it, so the space
+              is free there. Drafts stay. It’s still here to read, search and reply to, and in Uncloud’s backups.
+            </p>
+          </div>
+          <div className="mail-connect-actions">
+            <button type="button" className="button" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+            <button className="button primary" disabled={busy || unchanged}>
+              {busy && <LoaderCircle className="spin" size={16} />}
+              Save
+            </button>
+          </div>
+        </form>
+      ) : (
+        (!off || removal.unit !== "never") && (
+          <button
+            type="button"
+            className="row-action mail-alias-add"
+            onClick={start}
+            aria-label={`Change when ${account.address}’s mail leaves ${service}`}
+          >
+            Change…
+          </button>
+        )
+      )}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const BACKUPS_FIRST =
+  "Uncloud’s backups have to be on first, so there’s always another copy of what leaves the provider. An administrator turns them on in Settings, under Backups.";
+
+/** With the setting on and backups off since, only Never can be chosen, which this says why. */
+function backupsOff(service: string) {
+  return `Uncloud’s backups are off, so nothing more leaves ${service} until they’re back on. An administrator turns them on in Settings, under Backups.`;
+}
+
 /**
  * The person's mail accounts, in a sheet beside the page: how far each copy has got, the other
- * addresses each sends as, connecting another, and disconnecting one, with or without its copy.
+ * addresses each sends as, when its mail leaves the provider, connecting another, and
+ * disconnecting one, with or without its copy.
  */
 export function MailAccountsSheet({
   open,
@@ -411,7 +641,7 @@ export function MailAccountsSheet({
   marks: Map<string, number>;
   onClose: () => void;
   onChanged: (notice: string) => void;
-  /** An alias added, checked again or removed: only the accounts need reading again. */
+  /** An alias added, checked again or removed, or a setting changed: only the accounts need reading again. */
   onAliasesChanged: (notice: string) => void;
   /** For an administrator: opens Settings where Proton Mail Bridge is set up. */
   onSetUpBridge?: () => void;
@@ -419,10 +649,23 @@ export function MailAccountsSheet({
   const sheet = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [backups, setBackups] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (open && !sheet.current?.open) sheet.current?.showModal();
     if (!open && sheet.current?.open) sheet.current.close();
+  }, [open]);
+
+  // Whether removing mail from a provider can be offered: it needs backups on.
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    api<{ configured: boolean }>("/backups/available", { signal: controller.signal })
+      .then((available) => setBackups(available.configured))
+      .catch(() => {
+        // Not known: offered all the same, and saving says if backups are off.
+      });
+    return () => controller.abort();
   }, [open]);
 
   async function disconnect(account: MailAccount) {
@@ -433,8 +676,17 @@ export function MailAccountsSheet({
     )
       return;
     // Deleting the copy is asked on its own, and only a yes deletes it: anything else keeps it.
+    // Mail Uncloud removed from the provider may be only here, which is said plainly. The count takes in
+    // what Uncloud has started removing as well, which the provider may not have let go of yet.
+    const only = account.copy.onlyInUncloud ?? 0;
+    const service = serviceName(account);
+    const them = only === 1 ? "it" : "them";
     const keep = !window.confirm(
-      `Delete the copy of ${account.address}’s mail on this Uncloud too? OK deletes it from here for good. Cancel keeps it to read.`,
+      only > 0
+        ? `Delete the copy of ${account.address}’s mail on this Uncloud too? Uncloud has removed ${only.toLocaleString()} ${
+            only === 1 ? "message" : "messages"
+          } from ${service}, or is partway through removing ${them}, so ${only === 1 ? "it" : "they"} may be only here. OK deletes ${them} for good; only a backup made before still has ${them}. Cancel keeps the copy to read.`
+        : `Delete the copy of ${account.address}’s mail on this Uncloud too? OK deletes it from here for good. Cancel keeps it to read.`,
     );
     setBusy(account.id);
     setError("");
@@ -473,6 +725,7 @@ export function MailAccountsSheet({
                     {copyState(account.copy)}
                   </span>
                   <Aliases account={account} onChanged={onAliasesChanged} />
+                  <RemovalSetting account={account} backups={backups} onChanged={onAliasesChanged} />
                 </div>
                 <button
                   type="button"

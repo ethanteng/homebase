@@ -231,8 +231,8 @@ struct MailboxRow: View {
     }
 }
 
-/// The person's mail accounts and how far each copy has got. Connecting one, and the rest of managing
-/// them, is in the web app for now.
+/// The person's mail accounts, how far each copy has got, and when each one's mail leaves the provider. Connecting
+/// one, and the rest of managing them, is in the web app for now.
 struct MailAccountsSheet: View {
     let account: AppModel.Account
     @Environment(MailModel.self) private var mail
@@ -244,16 +244,28 @@ struct MailAccountsSheet: View {
                 if let accounts = mail.accounts {
                     Section {
                         ForEach(accounts) { each in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(each.address)
-                                Text(each.providerName)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(Self.copyState(each.copy))
-                                    .font(.caption)
-                                    .foregroundStyle(each.copy.state == "failed" ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                            NavigationLink {
+                                MailRemovalView(account: each)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(each.address)
+                                    Text(each.providerName)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(Self.copyState(each.copy))
+                                        .font(.caption)
+                                        .foregroundStyle(each.copy.state == "failed" ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                                    Text("Remove from \(each.serviceName) after it’s copied: \(each.removal.choiceWords)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    if let only = MailRemoval.onlyInUncloudWords(each.copy.onlyInUncloud) {
+                                        Text(only)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
                             }
-                            .accessibilityElement(children: .combine)
                         }
                     }
                 } else {

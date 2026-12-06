@@ -131,14 +131,27 @@ public sealed class MailOptions
     /// </summary>
     public TimeSpan PushGap { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The host's backups, as taking mail off a provider's server needs them (MailRemoval.cs). Without it, nothing is
+    /// ever taken off: backups are taken to be off.
+    /// </summary>
+    public Func<MailBackups>? Backups { get; init; }
+
+    /// <summary>How many messages one look takes off a provider's server at most, before it carries on at the next.</summary>
+    public int RemoveBatch { get; init; } = 500;
+
+    /// <summary>The host's backups as they stand, or off when nothing says.</summary>
+    internal MailBackups BackupsNow() => Backups?.Invoke() ?? new MailBackups(false, null);
+
     /// <summary>How long fetching a picture from the internet may take, from asking to its last byte.</summary>
     public TimeSpan PictureDeadline { get; init; } = TimeSpan.FromSeconds(20);
 
     public static string Fingerprint(string text) => string.Concat(text.Where(char.IsAsciiHexDigit)).ToUpperInvariant();
 
-    public static MailOptions From(string? pinned, MailBridge? bridge = null) => new()
+    public static MailOptions From(string? pinned, MailBridge? bridge = null, Func<MailBackups>? backups = null) => new()
     {
         Bridge = bridge,
+        Backups = backups,
         PinnedCertificates = (pinned ?? "")
             .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(Fingerprint).Where(print => print.Length == 64).ToArray(),

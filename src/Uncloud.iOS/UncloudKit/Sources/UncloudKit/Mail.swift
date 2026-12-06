@@ -152,6 +152,9 @@ public struct MailMessage: Codable, Sendable, Hashable, Identifiable {
     /// Until it's downloaded, what's happening to it, in words: on its way, since opening it asked for it, or why it
     /// can't be just now. Nil once it's here, and from a host older than this.
     public var waiting: String? = nil
+    /// Uncloud took it off the provider's server once it had a safe copy (docs/mail.md, Removing mail from the
+    /// provider): it's in Uncloud alone, and what's done to it is done there alone. False from a host older than this.
+    public var onlyInUncloud = false
 
     /// Whether it's in the inbox: on Gmail, labelled so; elsewhere, in the INBOX folder.
     public var inInbox: Bool {
@@ -162,7 +165,7 @@ public struct MailMessage: Codable, Sendable, Hashable, Identifiable {
 extension MailMessage {
     enum CodingKeys: String, CodingKey {
         case id, account, messageId, from, to, cc, replyTo, deliveredTo, subject, date, unread, flagged, labels, folders,
-             deletedAt, downloaded, text, html, attachments, pictures, waiting
+             deletedAt, downloaded, text, html, attachments, pictures, waiting, onlyInUncloud
     }
 
     /// Reply-To, Delivered-To and what's happening to one not downloaded are newer than the rest: a host from before
@@ -190,7 +193,8 @@ extension MailMessage {
             html: try container.decode(Bool.self, forKey: .html),
             attachments: try container.decode([MailAttachment].self, forKey: .attachments),
             pictures: try container.decode(Int.self, forKey: .pictures),
-            waiting: try container.decodeIfPresent(String.self, forKey: .waiting))
+            waiting: try container.decodeIfPresent(String.self, forKey: .waiting),
+            onlyInUncloud: try container.decodeIfPresent(Bool.self, forKey: .onlyInUncloud) ?? false)
     }
 
     /// The same message, marked read or unread, starred or not, as an action changes it before the host says.
@@ -199,7 +203,7 @@ extension MailMessage {
                     deliveredTo: deliveredTo, subject: subject, date: date, unread: unread ?? self.unread,
                     flagged: flagged ?? self.flagged, labels: labels, folders: folders, deletedAt: deletedAt,
                     downloaded: downloaded, text: text, html: html, attachments: attachments, pictures: pictures,
-                    waiting: waiting)
+                    waiting: waiting, onlyInUncloud: onlyInUncloud)
     }
 }
 
@@ -234,9 +238,13 @@ public struct MailAccount: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let address: String
     public let providerName: String
+    /// The provider as a sentence names it: "Remove from Gmail", "from the mail server".
+    public let serviceName: String
     public let copy: Copy
     /// Other addresses it sends as (docs/mail.md, Sending as an alias).
     public let aliases: [Alias]
+    /// Whether its mail is taken off the provider's server once Uncloud has a safe copy.
+    public let removal: MailRemoval
 
     public struct Copy: Codable, Sendable, Hashable {
         /// starting, reading, downloading, current, paused, failed or stopped.
@@ -244,6 +252,8 @@ public struct MailAccount: Codable, Sendable, Hashable, Identifiable {
         public let messages: Int64
         public let downloaded: Int64
         public let problem: String?
+        /// Taken off the provider's server by Uncloud, so in Uncloud alone. Nil from a host older than this.
+        public let onlyInUncloud: Int64?
     }
 
     public struct Alias: Codable, Sendable, Hashable {
@@ -257,16 +267,18 @@ public struct MailAccount: Codable, Sendable, Hashable, Identifiable {
         }
     }
 
-    enum CodingKeys: String, CodingKey { case id, address, providerName, copy, aliases }
+    enum CodingKeys: String, CodingKey { case id, address, providerName, serviceName, copy, aliases, removal }
 
-    /// Aliases are newer than the rest: a host from before them leaves them out.
+    /// Aliases and removal are newer than the rest: a host from before them leaves them out.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         address = try container.decode(String.self, forKey: .address)
         providerName = try container.decode(String.self, forKey: .providerName)
+        serviceName = try container.decodeIfPresent(String.self, forKey: .serviceName) ?? providerName
         copy = try container.decode(Copy.self, forKey: .copy)
         aliases = try container.decodeIfPresent([Alias].self, forKey: .aliases) ?? []
+        removal = try container.decodeIfPresent(MailRemoval.self, forKey: .removal) ?? .never
     }
 }
 
