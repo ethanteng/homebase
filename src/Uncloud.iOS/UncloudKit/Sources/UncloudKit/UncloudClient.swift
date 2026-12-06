@@ -86,6 +86,12 @@ public struct UncloudClient: Sendable {
         try await get("/api/files", query: ["path": path])
     }
 
+    /// What's in a folder of My files, or in any folder under it, with each word of `query` in its
+    /// name: case and accents aside, and in any order.
+    public func search(_ path: String, for query: String) async throws -> SearchResults {
+        try await get("/api/files/search", query: ["path": path, "q": query])
+    }
+
     /// The request that downloads one file, for `Transfers` to carry out.
     public func downloadRequest(for path: String) -> URLRequest {
         var request = request("GET", "/api/files/download", query: ["path": path])

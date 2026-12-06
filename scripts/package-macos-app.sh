@@ -169,9 +169,17 @@ if [[ "$identity" != "-" ]]; then codesign --force --timestamp -s "$identity" "$
 # The copy inside is the one people run. .NET's .dll files carry their signatures in extended
 # attributes, which a copy that dropped them would break, so the app is checked as it is there.
 check_inside() {
-  local mounted ok=true
+  local mounted ok=true attempt
   mounted="$(mktemp -d)"
-  hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mounted" >/dev/null
+  # Mounting it answers "Resource temporarily unavailable" now and then, as making it does.
+  for attempt in 1 2 3; do
+    hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mounted" >/dev/null && break
+    if ((attempt == 3)); then
+      echo "Couldn't open $dmg to check the app in it." >&2
+      return 1
+    fi
+    sleep 5
+  done
   "$@" "$mounted/Uncloud.app" || ok=false
   hdiutil detach "$mounted" >/dev/null
   [[ "$ok" == true ]]

@@ -831,7 +831,7 @@ h1 {
 .breadcrumbs button:hover {
   color: var(--text);
 }
-.filter-input {
+.search-input {
   display: flex;
   align-items: center;
   min-height: 44px;
@@ -842,10 +842,10 @@ h1 {
   gap: 8px;
   color: var(--muted);
 }
-.filter-input:focus-within {
+.search-input:focus-within {
   border-color: var(--accent-text);
 }
-.filter-input input {
+.search-input input {
   background: none;
   outline: none;
   border: 0;
@@ -854,7 +854,7 @@ h1 {
   font-size: 16px;
   color: var(--text);
 }
-.filter-input input::placeholder {
+.search-input input::placeholder {
   color: var(--muted);
 }
 .table-scroll {
@@ -925,6 +925,23 @@ tbody tr.selected {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Something search found further down, over the folders it's in. */
+.found-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.found-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Cut short at the start when it's long: the folder nearest the file says the most. */
+.found-in {
+  direction: rtl;
+  text-align: left;
+  font-size: 13px;
+  color: var(--muted);
 }
 .file-icon {
   width: 34px;
@@ -1467,10 +1484,10 @@ tbody tr.selected {
     align-items: stretch;
     flex-direction: column;
   }
-  .filter-input {
+  .search-input {
     max-width: 100%;
   }
-  .filter-input input {
+  .search-input input {
     width: 100%;
   }
   .refresh-button {

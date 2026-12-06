@@ -3,6 +3,10 @@ namespace Homebase.Core;
 public sealed record LibraryState(string? RootPath, string? Name);
 public sealed record LibraryEntry(string Name, string Path, bool IsDirectory, long? Size, DateTimeOffset ModifiedAt);
 public sealed record DirectoryListing(string Path, IReadOnlyList<LibraryEntry> Entries, int SkippedCount, DateTimeOffset IndexedAt);
+/// <summary>What a search of a folder and the folders under it found.</summary>
+/// <param name="Path">The folder searched.</param>
+/// <param name="Complete">False when there was more than <see cref="LibraryService.SearchLimit"/> to show, and the rest were left out.</param>
+public sealed record SearchResults(string Path, IReadOnlyList<LibraryEntry> Entries, bool Complete);
 /// <summary>Where one copied or moved item ended up, which is a different name when its own was taken.</summary>
 public sealed record EditedEntry(string From, string To);
 /// <summary>What a folder holds: the bytes and the number of files under it, however deep.</summary>

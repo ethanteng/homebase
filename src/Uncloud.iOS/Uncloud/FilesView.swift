@@ -56,8 +56,17 @@ struct FolderView: View {
     @Environment(AppModel.self) private var model
     @State private var listing: DirectoryListing?
     @State private var failure: String?
-    @State private var filter = ""
+    @State private var query = ""
+    /// What searching this folder and every folder under it last found, which stays on screen while
+    /// the next search, for more or less of the name, is on its way.
+    @State private var found: SearchResults?
+    /// What `found` was found for: until it's what's typed, it's narrowed here as typing goes on.
+    @State private var foundFor = ""
+    @State private var searching = false
+    @State private var searchFailure: String?
     @AppStorage("sort") private var sort: Sort = .name
+
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         List {
@@ -67,32 +76,47 @@ struct FolderView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            if let searchFailure, !term.isEmpty, !shown.isEmpty {
+                Label(searchFailure, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Section {
                 ForEach(shown) { entry in
                     if entry.isDirectory {
                         NavigationLink(value: Folder(path: entry.path, name: entry.name)) {
-                            EntryRow(entry: entry)
+                            EntryRow(entry: entry, location: location(of: entry))
                         }
                     } else {
                         Button {
                             model.open(entry)
                         } label: {
-                            EntryRow(entry: entry)
+                            EntryRow(entry: entry, location: location(of: entry))
                         }
                         .tint(.primary)
                     }
                 }
             } footer: {
-                if let skipped = listing?.skippedCount, skipped > 0, filter.isEmpty {
+                if !term.isEmpty {
+                    // Only for the words on screen. An earlier search that stopped at the limit is about
+                    // those words, and a newer one that failed must not keep saying it.
+                    if let found, foundFor == term, !found.complete, !searching {
+                        Text("Showing the first \(found.entries.count). Type more of the name to narrow it down.")
+                    }
+                } else if let skipped = listing?.skippedCount, skipped > 0 {
                     Text(skipped == 1 ? "1 item here can’t be shown." : "\(skipped) items here can’t be shown.")
                 }
             }
         }
         .listStyle(.plain)
         .navigationTitle(folder.name)
-        .searchable(text: $filter, prompt: "Filter this folder")
-        .refreshable { await load() }
+        .searchable(text: $query, prompt: "Search \(folder.name)")
+        .refreshable {
+            await load()
+            if !term.isEmpty { await search(waiting: false) }
+        }
         .task { await load() }
+        .task(id: term) { await search() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -124,19 +148,70 @@ struct FolderView: View {
                 ProgressView()
             }
         } else if shown.isEmpty {
-            if filter.isEmpty {
+            if term.isEmpty {
                 ContentUnavailableView("Nothing Here Yet", systemImage: "folder",
                                        description: Text("Files added to this folder in Uncloud show up here."))
+            } else if searching {
+                ProgressView("Searching \(folder.name)…")
+            } else if let searchFailure {
+                ContentUnavailableView {
+                    Label("Can’t Search \(folder.name)", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(searchFailure)
+                } actions: {
+                    Button("Try Again") { Task { await search(waiting: false) } }
+                }
             } else {
-                ContentUnavailableView.search(text: filter)
+                ContentUnavailableView.search(text: term)
             }
         }
     }
 
+    /// What the host found for exactly what's typed, whole: it sets aside more than this phone's
+    /// comparison does, such as hiragana against katakana. Anything else — what an earlier search
+    /// found, or until the first one answers, what's in this folder — keeps only what has every word
+    /// typed in its name, so it narrows as soon as it's typed.
     private var shown: [LibraryEntry] {
-        (listing?.entries ?? [])
-            .filter { filter.isEmpty || $0.name.localizedStandardContains(filter) }
+        if !term.isEmpty, let found, foundFor == term { return found.entries.sorted(by: sort.ordersBefore) }
+        let words = term.split(whereSeparator: \.isWhitespace).map(String.init)
+        return ((term.isEmpty ? nil : found?.entries) ?? listing?.entries ?? [])
+            .filter { entry in words.allSatisfy { entry.name.localizedStandardContains($0) } }
             .sorted(by: sort.ordersBefore)
+    }
+
+    /// Where something search found is, from this folder; nil when it's right here.
+    private func location(of entry: LibraryEntry) -> String? {
+        guard !term.isEmpty else { return nil }
+        let parent = entry.path.split(separator: "/").dropLast().joined(separator: "/")
+        guard parent != folder.path else { return nil }
+        let below = folder.path.isEmpty ? parent : String(parent.dropFirst(folder.path.count + 1))
+        return below.split(separator: "/").joined(separator: " › ")
+    }
+
+    /// Searches this folder and every folder under it. Typing is given a moment to stop first: a key
+    /// pressed meanwhile starts this over, which calls off the search before.
+    private func search(waiting: Bool = true) async {
+        searchFailure = nil
+        guard !term.isEmpty else {
+            found = nil
+            foundFor = ""
+            searching = false
+            return
+        }
+        searching = true
+        if waiting {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+        }
+        do {
+            let searched = term
+            found = try await model.search(folder.path, for: searched)
+            foundFor = searched
+        } catch is CancellationError {
+            return
+        } catch {
+            searchFailure = error.localizedDescription
+        }
+        searching = false
     }
 
     private func load() async {
@@ -187,6 +262,8 @@ enum Sort: String, CaseIterable {
 
 struct EntryRow: View {
     let entry: LibraryEntry
+    /// The folders it's in below the one on screen, when search found it there.
+    var location: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -197,10 +274,23 @@ struct EntryRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name)
                     .lineLimit(2)
+                // Not a Label: a list lines a row's divider up with a label's title, and spaces its
+                // icon as if it led the row.
+                if let location {
+                    HStack(spacing: 4) {
+                        Image(systemName: "folder")
+                        Text(location)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .accessibilityElement(children: .combine)
     }

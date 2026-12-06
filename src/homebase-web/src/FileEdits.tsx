@@ -19,7 +19,7 @@ export interface Edit {
 interface Props {
   /** What is being done, and to what. Null while nothing is. */
   edit: Edit | null;
-  /** The folder the entries are in, which is where choosing somewhere for them starts. */
+  /** The folder on screen, which is where choosing somewhere for the entries starts. */
   from: string;
   onClose: () => void;
   /** Called once the change is made, with a sentence saying what happened. */
@@ -177,7 +177,11 @@ export default function EditDialog({ edit, from, onClose, onDone, shared = false
       ? edit.entries.filter((entry) => entry.isDirectory).map((entry) => entry.path)
       : [],
   );
-  const alreadyThere = edit?.action === "move" && folder === from;
+  // Nothing to do where they all are already. Search finds things in folders under this one, and
+  // those can come up to it.
+  const alreadyThere =
+    edit?.action === "move" &&
+    edit.entries.every((entry) => entry.path.split("/").slice(0, -1).join("/") === folder);
   const one = edit?.entries.length === 1;
   const unnamed =
     naming &&

@@ -175,12 +175,12 @@ describe("editing My files", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it("acts only on what the filter leaves showing", async () => {
+  it("acts only on what a search leaves showing", async () => {
     await open();
     await click(screen.getByRole("checkbox", { name: "Select everything shown" }));
     expect(screen.getByText("3 selected")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "Filter this folder" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search this folder and the folders in it" }), {
       target: { value: "a." },
     });
     expect(screen.getByText("1 selected")).toBeInTheDocument();

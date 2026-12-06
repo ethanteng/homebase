@@ -107,11 +107,11 @@ describe("previewing My files", () => {
     expect(within(details).queryByRole("button", { name: /^Preview/ })).toBeNull();
   });
 
-  it("opens the file in the details even when a filter has hidden it", async () => {
+  it("opens the file in the details even when a search has hidden it", async () => {
     await open();
     await click(screen.getByRole("button", { name: "Details for beach.jpg" }));
     await act(async () => {
-      fireEvent.change(screen.getByRole("searchbox", { name: "Filter this folder" }), {
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search this folder and the folders in it" }), {
         target: { value: "notes" },
       });
     });
@@ -121,7 +121,7 @@ describe("previewing My files", () => {
     const viewer = screen.getByRole("dialog");
     expect(viewer).toHaveAttribute("open");
     expect(within(viewer).getByRole("img", { name: "beach.jpg" })).toBeInTheDocument();
-    // Just that file: the filter has hidden it, so it isn't one of a run through the folder.
+    // Just that file: the search has hidden it, so it isn't one of a run through the folder.
     expect(within(viewer).queryByRole("button", { name: "Next" })).toBeNull();
   });
 
