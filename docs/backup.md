@@ -298,6 +298,17 @@ pinned binary comes from `scripts/fetch-restic.sh`.
   out of sight in the account's own `.homebase` folder first, on the same drive, so putting it in
   place is a rename, and refused before anything is fetched if there isn't room. The account's
   folder is found from the session, never the request, so nobody can name anybody else's.
+  **Restore all** (`POST /api/backups/{id}/restore-all`) does the same for everything in the folder
+  showing, but fills in rather than copies: what's gone comes back where it was, and a file that's
+  changed since stays, with the backup's copy beside it as "name 2". A file that's here as the backup
+  has it (the same size and modified time, as the check compares) is left alone and not fetched,
+  nor is one whose copy an earlier restore already put beside it, so running it twice brings nothing
+  the second time. A folder with nothing of it left here is fetched whole. Nothing hidden at the top
+  of the folder comes back, as the page doesn't show it, which keeps the account's `.homebase` and
+  `.mail` out; something hidden further in that's here already stays as it is, with nothing beside
+  it. The answer is counts of files, not names: back where they were, beside a newer copy, and
+  already as they were. Like a restore of a few things, it's one request: closing the page stops it,
+  and nothing is put in place until everything asked for has been fetched.
   Under the files, the page says what else of theirs the backups keep, which comes back only with
   the whole host: their mail (the accounts' addresses; the copy is in their folder, but hidden) and
   the password vault, their own or, to an administrator without an account in it, the household's.

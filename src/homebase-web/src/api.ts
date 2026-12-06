@@ -392,6 +392,16 @@ export interface BackupFolderListing {
   }[];
 }
 
+/// How restoring everything in one folder from a backup went, in files: those that came back where
+/// they were, those that came back beside a newer copy with a number added to the name, and those
+/// already as they were, which weren't fetched.
+export interface RestoredAll {
+  folder: string;
+  back: number;
+  beside: number;
+  unchanged: number;
+}
+
 export interface ImportEstimate {
   fileCount: number;
   bytes: number;

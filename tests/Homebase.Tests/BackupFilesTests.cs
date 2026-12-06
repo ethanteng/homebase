@@ -156,6 +156,118 @@ public sealed class BackupFilesTests : IDisposable
         Assert.True(!Directory.Exists(restoring) || Directory.GetFileSystemEntries(restoring).Length == 0);
     }
 
+    private static async Task<(int Back, int Beside, int Unchanged)> RestoreAllAsync(HttpClient client, string backup, string path)
+    {
+        var answer = await client.PostAsJsonAsync($"/api/backups/{backup}/restore-all", new { path });
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        var result = await answer.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(path, result.GetProperty("folder").GetString());
+        return (result.GetProperty("back").GetInt32(), result.GetProperty("beside").GetInt32(), result.GetProperty("unchanged").GetInt32());
+    }
+
+    [Fact]
+    public async Task Restoring_everything_brings_back_what_is_gone_and_changed_and_leaves_the_rest()
+    {
+        using var app = Host();
+        var (admin, member, root, _) = await PeopleAsync(app);
+        File.WriteAllText(Path.Combine(root, "notes.txt"), "first draft");
+        Directory.CreateDirectory(Path.Combine(root, "Photos", "2024"));
+        var photo = RandomNumberGenerator.GetBytes(200 * 1024);
+        File.WriteAllBytes(Path.Combine(root, "Photos", "beach [1].jpg"), photo);
+        File.WriteAllText(Path.Combine(root, "Photos", "2024", "cost$HOME.jpg"), "a dollar in the name");
+        Directory.CreateDirectory(Path.Combine(root, "Docs"));
+        File.WriteAllText(Path.Combine(root, "Docs", "a.txt"), "gone later");
+        File.WriteAllText(Path.Combine(root, "Docs", "b.txt"), "never touched");
+        Directory.CreateDirectory(Path.Combine(root, "Code", ".git"));
+        File.WriteAllText(Path.Combine(root, "Code", ".git", "HEAD"), "ref: main");
+        File.WriteAllText(Path.Combine(root, "Code", "main.c"), "int main;");
+        File.WriteAllText(Path.Combine(root, ".top-secret"), "hidden at the top");
+        var backup = await BackUpAsync(admin);
+
+        File.WriteAllText(Path.Combine(root, "notes.txt"), "second draft");
+        Directory.Delete(Path.Combine(root, "Photos"), recursive: true);
+        File.Delete(Path.Combine(root, "Docs", "a.txt"));
+        File.WriteAllText(Path.Combine(root, "Code", ".git", "HEAD"), "ref: feature");
+        File.Delete(Path.Combine(root, ".top-secret"));
+        File.WriteAllText(Path.Combine(root, "new.txt"), "made since");
+
+        var (back, beside, unchanged) = await RestoreAllAsync(member, backup, "");
+
+        // Gone: both photos and a.txt. Changed: notes.txt. As they were: b.txt and main.c.
+        Assert.Equal((3, 1, 2), (back, beside, unchanged));
+        Assert.Equal("second draft", File.ReadAllText(Path.Combine(root, "notes.txt")));
+        Assert.Equal("first draft", File.ReadAllText(Path.Combine(root, "notes 2.txt")));
+        Assert.Equal(photo, File.ReadAllBytes(Path.Combine(root, "Photos", "beach [1].jpg")));
+        Assert.Equal("a dollar in the name", File.ReadAllText(Path.Combine(root, "Photos", "2024", "cost$HOME.jpg")));
+        Assert.Equal("gone later", File.ReadAllText(Path.Combine(root, "Docs", "a.txt")));
+        Assert.Equal(["a.txt", "b.txt"], Directory.GetFiles(Path.Combine(root, "Docs")).Select(file => Path.GetFileName(file)!).Order().ToArray());
+        // Something hidden that's here stays as it is, with nothing beside it; and nothing hidden at
+        // the top of one's folder comes back, as the page doesn't show it.
+        Assert.Equal(["HEAD"], Directory.GetFiles(Path.Combine(root, "Code", ".git")).Select(file => Path.GetFileName(file)!).ToArray());
+        Assert.Equal("ref: feature", File.ReadAllText(Path.Combine(root, "Code", ".git", "HEAD")));
+        Assert.False(File.Exists(Path.Combine(root, ".top-secret")));
+        Assert.Equal("made since", File.ReadAllText(Path.Combine(root, "new.txt")));
+        var restoring = Path.Combine(root, ".homebase", "restoring");
+        Assert.True(!Directory.Exists(restoring) || Directory.GetFileSystemEntries(restoring).Length == 0);
+
+        // Again, and nothing more comes back: the copy beside notes.txt counts as here already.
+        Assert.Equal((0, 0, 6), await RestoreAllAsync(member, backup, ""));
+        Assert.False(File.Exists(Path.Combine(root, "notes 3.txt")));
+    }
+
+    [Fact]
+    public async Task Restoring_everything_in_a_folder_that_is_gone_makes_it_again()
+    {
+        using var app = Host();
+        var (admin, member, root, _) = await PeopleAsync(app);
+        Directory.CreateDirectory(Path.Combine(root, "Photos", "2024", "Summer"));
+        File.WriteAllText(Path.Combine(root, "Photos", "2024", "Summer", "beach.jpg"), "sand");
+        File.WriteAllText(Path.Combine(root, "Photos", "2024", "list.txt"), "film");
+        File.WriteAllText(Path.Combine(root, "Photos", "elsewhere.jpg"), "not asked for");
+        var backup = await BackUpAsync(admin);
+        Directory.Delete(Path.Combine(root, "Photos"), recursive: true);
+
+        Assert.Equal((2, 0, 0), await RestoreAllAsync(member, backup, "Photos/2024"));
+
+        Assert.Equal("sand", File.ReadAllText(Path.Combine(root, "Photos", "2024", "Summer", "beach.jpg")));
+        Assert.Equal("film", File.ReadAllText(Path.Combine(root, "Photos", "2024", "list.txt")));
+        Assert.False(File.Exists(Path.Combine(root, "Photos", "elsewhere.jpg")), "only what's in the folder asked for");
+        // Never anything above one's own folder, nor anything hidden in it.
+        var adminId = Path.GetFileName(await TestHost.UserRootAsync(admin));
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await member.PostAsJsonAsync($"/api/backups/{backup}/restore-all", new { path = $"../{adminId}" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await member.PostAsJsonAsync($"/api/backups/{backup}/restore-all", new { path = ".homebase" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await member.PostAsJsonAsync($"/api/backups/{backup}/restore-all", new { path = "Gone" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Restoring_everything_needs_room_only_for_what_comes_back()
+    {
+        using var app = Host();
+        var (admin, member, root, _) = await PeopleAsync(app);
+        File.WriteAllBytes(Path.Combine(root, "big.bin"), RandomNumberGenerator.GetBytes(768 * 1024));
+        File.WriteAllText(Path.Combine(root, "small.txt"), "a little");
+        var backup = await BackUpAsync(admin);
+        File.Delete(Path.Combine(root, "small.txt"));
+        // Room for big.bin and a little more, not for it twice.
+        (await admin.PutAsJsonAsync("/api/host/storage", new { bytes = 1024 * 1024 })).EnsureSuccessStatusCode();
+
+        // big.bin is here as it was, so it isn't fetched or counted.
+        Assert.Equal((1, 0, 1), await RestoreAllAsync(member, backup, ""));
+        Assert.Equal("a little", File.ReadAllText(Path.Combine(root, "small.txt")));
+
+        File.Delete(Path.Combine(root, "big.bin"));
+        File.WriteAllBytes(Path.Combine(root, "since.bin"), RandomNumberGenerator.GetBytes(768 * 1024));
+        var answer = await member.PostAsJsonAsync($"/api/backups/{backup}/restore-all", new { path = "" });
+        Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
+        Assert.Contains("restore less at once", await answer.Content.ReadAsStringAsync());
+        Assert.False(File.Exists(Path.Combine(root, "big.bin")));
+        var restoring = Path.Combine(root, ".homebase", "restoring");
+        Assert.True(!Directory.Exists(restoring) || Directory.GetFileSystemEntries(restoring).Length == 0);
+    }
+
     [Fact]
     public async Task The_list_says_what_else_of_yours_the_backups_keep()
     {

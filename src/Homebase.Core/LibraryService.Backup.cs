@@ -3,6 +3,18 @@ using Homebase.Core.Backup;
 namespace Homebase.Core;
 
 /// <summary>
+/// What restoring everything in one folder needs from a backup: what to fetch, a folder named
+/// coming back whole, and how many files here are already as the backup has them.
+/// </summary>
+public sealed record RestoreAllPlan(string Folder, IReadOnlyList<string> Paths, int Unchanged);
+
+/// <summary>
+/// How restoring everything in a folder went, in files: those that came back where they were,
+/// those that came back beside a newer copy under a name of their own, and those already as they were.
+/// </summary>
+public sealed record RestoredAll(string Folder, int Back, int Beside, int Unchanged);
+
+/// <summary>
 /// Files coming back from a backup. restic restores them out of sight in the account's own
 /// <c>.homebase</c> folder, on the same drive, and from there they're put in place the way the bin
 /// puts things back: where they were, the folders above them made again if they've gone, and a
@@ -62,6 +74,175 @@ public sealed partial class LibraryService
         }
         finally { _edits.Release(); }
     }
+
+    /// <summary>
+    /// What of everything in <paramref name="folder"/> in a backup has to come back: what's gone
+    /// from here, and what's changed here since, whose copy from the backup will come back beside
+    /// it. A file that's here as the backup has it stays, and isn't fetched, nor is one whose copy
+    /// from the backup an earlier restore already put beside it. Something hidden that's here
+    /// already stays as it is too, however it differs: it's for the programs that keep it, and a
+    /// second copy beside it would only be in their way. A folder with nothing of it staying here is
+    /// fetched whole, one thing to ask for rather than every file in it.
+    /// </summary>
+    public RestoreAllPlan PlanRestoreAll(string folder, IReadOnlyList<BackedUpNode> nodes)
+    {
+        var children = nodes.ToLookup(node => ParentOf(node.Path), StringComparer.Ordinal);
+        var paths = new List<string>();
+
+        // How many files here are as they were, how many have to come back, and whether anything
+        // here is staying, which keeps a folder from being fetched whole.
+        (int Kept, int Needed, bool Stays) Visit(string directory, bool isHere)
+        {
+            int kept = 0, needed = 0;
+            var stays = false;
+            foreach (var node in children[directory])
+            {
+                var full = Path.Combine(root, node.Path);
+                if (isHere && NameOf(node.Path).StartsWith('.') && Taken(full))
+                {
+                    stays = true;
+                    continue;
+                }
+                if (!node.IsDirectory)
+                {
+                    if (isHere && AlreadyHere(full, node.Size, node.Modified))
+                    {
+                        kept++;
+                        stays = true;
+                    }
+                    else
+                    {
+                        needed++;
+                        paths.Add(node.Path);
+                    }
+                    continue;
+                }
+                var start = paths.Count;
+                var inside = isHere && IsFolder(full);
+                var (k, n, s) = Visit(node.Path, inside);
+                kept += k;
+                needed += n;
+                stays |= s;
+                if (!s && (n > 0 || !inside))
+                {
+                    paths.RemoveRange(start, paths.Count - start);
+                    paths.Add(node.Path);
+                }
+            }
+            return (kept, needed, stays);
+        }
+
+        var here = true;
+        var at = root;
+        foreach (var part in folder.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            at = Path.Combine(at, part);
+            here = here && IsFolder(at);
+        }
+        var (unchanged, _, _) = Visit(folder, here);
+        return new RestoreAllPlan(folder, paths, unchanged);
+    }
+
+    /// <summary>
+    /// Puts everything restored from a backup for <paramref name="folder"/>, in
+    /// <paramref name="restored"/>, in place there: what's gone where it was, the folders above
+    /// made again if they've gone, and what's changed here since beside it under a name of its own.
+    /// Nothing here is overwritten, and a folder that's here is filled in rather than copied.
+    /// </summary>
+    public async Task<RestoredAll> MergeFromBackupAsync(string folder, string? restored, int unchanged, CancellationToken cancellationToken)
+    {
+        if (restored is null) return new RestoredAll(folder, 0, 0, unchanged);
+        await _edits.WaitAsync(cancellationToken);
+        try
+        {
+            var into = PathPolicy.Resolve(root, folder);
+            AwayFromImport([], into, "restored");
+            if (_arrivingIn is { Length: > 0 } area && (folder.Length == 0 || Within(area, folder)))
+                throw new LibraryException(
+                    $"Uncloud is still bringing files into “{NameOf(area)}”, so everything here can’t be restored yet. "
+                    + "Try again once that’s finished, or stop it.", "busy");
+            if (!Directory.Exists(restored))
+                throw new LibraryException("What was asked for didn’t come back from the backup. Try again in a minute.", "unavailable");
+            for (var above = into; above.Length > root.Length; above = Path.GetDirectoryName(above)!)
+                if (File.Exists(above))
+                    throw new LibraryException(
+                        $"There’s a file called “{Path.GetFileName(above)}” where a folder was. Move or rename the file, then try again.",
+                        "conflict");
+
+            // Not abandoned partway. The slow work, fetching, is already done, and these are
+            // renames: stopping after the first would leave a partial restore.
+            Directory.CreateDirectory(into);
+            int back = 0, beside = 0;
+            void Merge(string from, string to)
+            {
+                foreach (var entry in new DirectoryInfo(from).EnumerateFileSystemInfos())
+                {
+                    var name = entry.Name;
+                    var there = Path.Combine(to, name);
+                    var hidden = name.StartsWith('.');
+                    if (hidden && Taken(there)) continue;
+                    var isDirectory = entry is DirectoryInfo && entry.LinkTarget is null;
+                    if (isDirectory && IsFolder(there))
+                    {
+                        Merge(entry.FullName, there);
+                        continue;
+                    }
+                    if (!isDirectory && entry.LinkTarget is null && AlreadyHere(there, ((FileInfo)entry).Length, entry.LastWriteTimeUtc))
+                    {
+                        if (!hidden) unchanged++;
+                        continue;
+                    }
+                    var counted = hidden || entry.LinkTarget is not null ? 0 : isDirectory ? FilesIn(entry.FullName) : 1;
+                    var placedAs = Place(entry.FullName, to, name, entry is DirectoryInfo, copy: false);
+                    if (placedAs == name) back += counted;
+                    else beside += counted;
+                }
+            }
+            Merge(restored, into);
+            return new RestoredAll(folder, back, beside, unchanged);
+        }
+        finally { _edits.Release(); }
+    }
+
+    /// <summary>
+    /// Whether the file a backup holds for <paramref name="path"/> is here already: there as it was,
+    /// or beside a newer copy under a name an earlier restore gave it, so restoring everything again
+    /// doesn't make another.
+    /// </summary>
+    private static bool AlreadyHere(string path, long size, DateTimeOffset modified)
+    {
+        if (!Taken(path)) return false;
+        if (!IsLink(path) && BackupService.SameAsBackedUp(new FileInfo(path), size, modified)) return true;
+        var folder = Path.GetDirectoryName(path)!;
+        var name = Path.GetFileName(path);
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var extension = Path.GetExtension(name);
+        for (var attempt = 2; ; attempt++)
+        {
+            var candidate = Path.Combine(folder, Fit(stem, $" {attempt}", extension));
+            if (!Taken(candidate)) return false;
+            if (!IsLink(candidate) && BackupService.SameAsBackedUp(new FileInfo(candidate), size, modified)) return true;
+        }
+    }
+
+    /// <summary>Whether there's a folder of its own at <paramref name="path"/>, not a link to one.</summary>
+    private static bool IsFolder(string path) => Directory.Exists(path) && !IsLink(path);
+
+    /// <summary>How many files are in a folder, at any depth, leaving out anything hidden, as My files does.</summary>
+    private static int FilesIn(string folder)
+    {
+        var count = 0;
+        foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+        {
+            if (entry.Name.StartsWith('.') || entry.LinkTarget is not null) continue;
+            count += entry is DirectoryInfo ? FilesIn(entry.FullName) : 1;
+        }
+        return count;
+    }
+
+    private static string ParentOf(string path) => path.LastIndexOf('/') is var at and >= 0 ? path[..at] : "";
+
+    private static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
 
     /// <summary>
     /// Takes away whatever of a restore is left in its folder: anything that couldn't be put in
