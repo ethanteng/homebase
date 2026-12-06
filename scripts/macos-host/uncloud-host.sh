@@ -246,7 +246,7 @@ is_uncloud_folder() {
   local entries
   entries="$(ls -A "$1")"
   grep -qx users <<<"$entries" || return 1
-  ! grep -qvxE 'users|\.homebase|\.DS_Store' <<<"$entries" || return 1
+  ! grep -qvxE 'users|\.homebase|\.chat|\.DS_Store' <<<"$entries" || return 1
   [[ -d "$1/users" && ! -L "$1/users" ]] || return 1
   entries="$(ls -A "$1/users")"
   [[ -z "$entries" ]] || ! grep -qvE '^[0-9a-f]{32}$' <<<"$entries"
@@ -386,7 +386,7 @@ set_root() {
 only_uncloud() {
   local entries
   entries="$(ls -A "$1")"
-  [[ -z "$entries" ]] || ! grep -qvxE 'users|\.homebase|\.DS_Store' <<<"$entries"
+  [[ -z "$entries" ]] || ! grep -qvxE 'users|\.homebase|\.chat|\.DS_Store' <<<"$entries"
 }
 
 # What this run has changed so far, so that if it stops part way — Uncloud doesn't start, a disk
@@ -463,7 +463,7 @@ undo() {
   if [[ -n "$made_root" ]]; then rmdir "$made_root" 2>/dev/null || true; fi
   # A new host's folder: what the server began in it goes, and so does the folder if this made it.
   for i in "$made_target" "$empty_target"; do
-    if [[ -n "$i" ]]; then rm -rf -- "$i/users" "$i/.homebase"; fi
+    if [[ -n "$i" ]]; then rm -rf -- "$i/users" "$i/.homebase" "$i/.chat"; fi
   done
   if [[ -n "$made_target" ]]; then rmdir "$made_target" 2>/dev/null || true; fi
   if [[ -n "$migrated_from" ]]; then
@@ -563,7 +563,7 @@ migrate() {
   else
     mkdir -p "$new_root"
     made_root="$new_root"
-    for entry in users .homebase; do
+    for entry in users .homebase .chat; do
       if [[ -e "$old/$entry" ]]; then move "$old/$entry" "$new_root/$entry"; fi
     done
     give "$new_root"

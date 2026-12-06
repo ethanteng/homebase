@@ -52,6 +52,7 @@ the same volume.
       .homebase/index.db          that user's metadata cache
       Dropbox/…                   that user's imports, one folder per source, beside their own
     9ab1…/                      another user; nothing above can see into it
+  .chat/                        the household's chat: everybody's, so in nobody's folder (chat.md)
 ```
 
 Directories are named by an opaque 32-character id, not by username, so renaming an account
@@ -231,8 +232,9 @@ creates and disables accounts, resets passwords, and sees each user's disk usage
 active admin cannot be deleted, disabled or demoted, so a host cannot be locked out of itself.
 
 **Member** — browses and downloads their own files, connects and disconnects their own
-provider accounts, runs their own imports, changes their own password. A member cannot see
-that other accounts exist.
+provider accounts, runs their own imports, changes their own password. Outside Chat, a member
+cannot see that other accounts exist. Inside it, everybody with Chat sees the names the others'
+accounts show, never their usernames, so they can talk to each other ([chat.md](chat.md#who-sees-whom)).
 
 ## Storage accounting
 

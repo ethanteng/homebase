@@ -1,0 +1,171 @@
+using Homebase.Core;
+using Homebase.Core.Accounts;
+using Homebase.Core.Chat;
+using Homebase.Core.Sharing;
+using Microsoft.AspNetCore.Http.Features;
+
+namespace Homebase.Server;
+
+/// <summary>
+/// The household's chat (docs/chat.md, The API): everything under /api/chat, for whoever has Chat, and under
+/// /api/host/chat for administrators. Who's asking comes from the session and nothing else, and every conversation is
+/// checked against them, so one they can't see answers <em>not found</em>.
+/// </summary>
+internal static class ChatEndpoints
+{
+    public static void MapChat(this WebApplication app)
+    {
+        // The list: the person's conversations, the open channels they could join, and the people they can see.
+        app.MapGet("/api/chat", (CurrentUser user, ChatService chat) => Results.Ok(chat.Overview(Caller(user))));
+
+        // A channel ({ name, topic, private, people }), or direct messages ({ kind: "direct", people }).
+        app.MapPost("/api/chat/conversations", (NewChatConversation request, CurrentUser user, ChatService chat) =>
+            Results.Ok(request.Kind == ChatService.Direct
+                ? chat.StartDirect(Caller(user), request.People)
+                : chat.CreateChannel(Caller(user), request.Name, request.Topic, request.Private, request.People)));
+        app.MapGet("/api/chat/conversations/{id}", (string id, CurrentUser user, ChatService chat) =>
+            Results.Ok(chat.Conversation(Caller(user), id)));
+        app.MapPatch("/api/chat/conversations/{id}", (string id, ChangeChatConversation request, CurrentUser user, ChatService chat) =>
+            Results.Ok(chat.Change(Caller(user), id, request.Name, request.Topic, request.Archived)));
+        app.MapPost("/api/chat/conversations/{id}/join", (string id, CurrentUser user, ChatService chat) =>
+            Results.Ok(chat.Join(Caller(user), id)));
+        app.MapPost("/api/chat/conversations/{id}/leave", (string id, CurrentUser user, ChatService chat) =>
+        {
+            chat.Leave(Caller(user), id);
+            return Results.Ok(new { left = true });
+        });
+        app.MapPost("/api/chat/conversations/{id}/close", (string id, CurrentUser user, ChatService chat) =>
+        {
+            chat.Close(Caller(user), id);
+            return Results.Ok(new { closed = true });
+        });
+        app.MapPost("/api/chat/conversations/{id}/people", (string id, ChatPeopleRequest request, CurrentUser user, ChatService chat) =>
+            Results.Ok(chat.AddPeople(Caller(user), id, request.People)));
+        app.MapDelete("/api/chat/conversations/{id}/people/{person}", (string id, string person, CurrentUser user, ChatService chat) =>
+        {
+            chat.RemovePerson(Caller(user), id, person);
+            return Results.Ok(new { removed = true });
+        });
+
+        // Messages: a page of them, newest unless before or after says where; sending one; and changing or deleting
+        // one's own.
+        app.MapGet("/api/chat/conversations/{id}/messages", (string id, long? before, long? after, int? limit, CurrentUser user, ChatService chat) =>
+            Results.Ok(chat.Messages(Caller(user), id, before, after, limit)));
+        app.MapPost("/api/chat/conversations/{id}/messages", (string id, PostChatMessage request, CurrentUser user, ChatService chat) =>
+            Results.Ok(chat.Post(Caller(user), id, request.Body, request.Attachments)));
+        app.MapPatch("/api/chat/messages/{id:long}", (long id, EditChatMessage request, CurrentUser user, ChatService chat) =>
+            Results.Ok(chat.Edit(Caller(user), id, request.Body)));
+        app.MapDelete("/api/chat/messages/{id:long}", (long id, CurrentUser user, ChatService chat) =>
+        {
+            chat.Delete(Caller(user), id);
+            return Results.Ok(new { deleted = true });
+        });
+        app.MapPost("/api/chat/conversations/{id}/read", (string id, ReadChat request, CurrentUser user, ChatService chat) =>
+        {
+            chat.Read(Caller(user), id, request.To);
+            return Results.Ok(new { read = true });
+        });
+
+        // A file to attach, as the request body. As big as the chat allows, which it checks itself as the file arrives,
+        // so the request's own limit is lifted.
+        app.MapPost("/api/chat/uploads", async (string? name, HttpContext context, CurrentUser user, ChatService chat,
+            CancellationToken cancellationToken) =>
+        {
+            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                limit.MaxRequestBodySize = null;
+            return Results.Ok(await chat.UploadAsync(Caller(user), context.Request.Body, name, cancellationToken));
+        });
+        // A copy of a file in the person's own folder, to attach. A copy: nothing the chat holds reaches into anybody's folder.
+        app.MapPost("/api/chat/uploads/from-files", async (AttachFromFiles request, CurrentUser user, ChatService chat,
+            UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+        {
+            var (stream, name) = await workspaces.For(user.Account).Library.OpenFileAsync(request.Path ?? "", cancellationToken);
+            await using (stream)
+                return Results.Ok(await chat.UploadAsync(Caller(user), stream, name, cancellationToken));
+        });
+
+        // An attachment: shown, for the kinds a shared link shows, with nothing in it able to run; otherwise, or when
+        // asked, downloaded. Kept in the browser a while, since an attachment never changes, but apart for each person.
+        app.MapGet("/api/chat/attachments/{id}", (string id, bool? download, HttpContext context, CurrentUser user, ChatService chat) =>
+        {
+            var (path, name, kind) = chat.Attachment(Caller(user), id);
+            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            context.Response.Headers.CacheControl = "private, max-age=86400";
+            context.Response.Headers.Vary = "Cookie";
+            if (download != true && kind is not null && SharePreview.ContentType(name) is { } type)
+            {
+                context.Response.Headers.ContentSecurityPolicy = SharePreview.Policy(kind);
+                context.Response.Headers.ContentDisposition =
+                    new Microsoft.Net.Http.Headers.ContentDispositionHeaderValue("inline") { FileNameStar = name }.ToString();
+                return Results.File(stream, type, enableRangeProcessing: true);
+            }
+            context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
+            return Results.File(stream, "application/octet-stream", name, enableRangeProcessing: true);
+        });
+        // A copy of an attachment in a folder of the person's own, under its own name, or "name 2" if that's taken.
+        app.MapPost("/api/chat/attachments/{id}/save", async (string id, SaveChatAttachment request, CurrentUser user, ChatService chat,
+            UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
+        {
+            var (path, name, _) = chat.Attachment(Caller(user), id);
+            var workspace = workspaces.For(user.Account);
+            var library = workspace.Library;
+            var size = new FileInfo(path).Length;
+            var upload = await library.BeginUploadAsync(request.Folder, size, cancellationToken);
+            try
+            {
+                await using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536,
+                                 FileOptions.Asynchronous | FileOptions.SequentialScan))
+                    await library.ReceiveAsync(upload, name, stream, size, null, cancellationToken);
+                var finished = await library.FinishUploadAsync(upload, request.Folder, merge: false, cancellationToken);
+                usage.Invalidate(workspace.Root);
+                return Results.Ok(new { items = finished.Items });
+            }
+            catch
+            {
+                await library.CancelUploadAsync(upload, CancellationToken.None);
+                throw;
+            }
+        });
+
+        // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers that
+        // nothing has, so the apps can stay current by asking again each time they're answered.
+        app.MapGet("/api/chat/changes", async (long? since, int? wait, CurrentUser user, ChatService chat, CancellationToken cancellationToken) =>
+        {
+            var caller = Caller(user);
+            var until = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(wait ?? 0, 0, 30));
+            while (true)
+            {
+                var next = chat.NextChange();
+                var changes = chat.Changes(caller, since);
+                var left = until - DateTimeOffset.UtcNow;
+                if (since is null || changes.Conversations.Count > 0 || changes.List || changes.Many || changes.Reset || left <= TimeSpan.Zero)
+                    return Results.Ok(changes);
+                // Asked again every few seconds whatever happens, for a change that came some other way.
+                try { await next.WaitAsync(left < TimeSpan.FromSeconds(5) ? left : TimeSpan.FromSeconds(5), cancellationToken); }
+                catch (TimeoutException) { }
+            }
+        });
+
+        // For administrators, under /api/host, which only they reach: every channel and how much the chat holds, never
+        // what anybody wrote; and deleting a channel.
+        app.MapGet("/api/host/chat", (ChatService chat) => Results.Ok(chat.Summary()));
+        app.MapDelete("/api/host/chat/channels/{id}", (string id, ChatService chat) =>
+        {
+            chat.DeleteChannel(id);
+            return Results.Ok(new { deleted = true });
+        });
+    }
+
+    /// <summary>Who's asking, from the session alone.</summary>
+    private static ChatCaller Caller(CurrentUser user) => new(user.Id, user.Account.DisplayName, user.IsAdmin);
+}
+
+public sealed record NewChatConversation(string? Kind, string? Name, string? Topic = null, bool Private = false, string[]? People = null);
+public sealed record ChangeChatConversation(string? Name = null, string? Topic = null, bool? Archived = null);
+public sealed record ChatPeopleRequest(string[]? People);
+public sealed record PostChatMessage(string? Body, string[]? Attachments = null);
+public sealed record EditChatMessage(string? Body);
+public sealed record ReadChat(long To);
+public sealed record SaveChatAttachment(string? Folder);
+public sealed record AttachFromFiles(string? Path);
