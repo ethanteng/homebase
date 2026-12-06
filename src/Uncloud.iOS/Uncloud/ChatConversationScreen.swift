@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -410,6 +411,8 @@ struct ChatComposer: View {
     @State private var choosingPhotos = false
     /// Set while text is changed here, so what's chosen isn't moved for it twice.
     @State private var inserting = false
+    /// Where the caret is, for an @ typed before it, as the web app asks: nil when nothing's said, taken as the end.
+    @State private var selection: TextSelection?
     @FocusState private var focused: Bool
 
     struct Waiting: Identifiable {
@@ -489,7 +492,7 @@ struct ChatComposer: View {
                     }
                     .accessibilityLabel("Attach")
                 }
-                TextField(placeholder, text: $text, axis: .vertical)
+                TextField(placeholder, text: $text, selection: $selection, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .padding(.horizontal, 12)
@@ -548,9 +551,17 @@ struct ChatComposer: View {
         !sending && !uploading && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (editing == nil && !ready.isEmpty))
     }
 
-    /// The people in it who could be mentioned, for what's typed after an @ at the end of the text.
+    /// How far into the text the caret is, in characters: where the selection starts, or the end. The selection can be
+    /// a step ahead of the text or behind it while it changes, so its position is only compared with the text's own,
+    /// never used to look into the text, which stops the app when it's past the end.
+    private var caret: Int {
+        guard case .selection(let range)? = selection?.indices else { return text.count }
+        return text.indices.prefix { $0 < range.lowerBound }.count
+    }
+
+    /// The people in it who could be mentioned, for what's typed after an @ just before the caret, wherever that is.
     private var suggestions: [ChatPerson] {
-        guard let asking = ChatMentions.asking(in: text) else { return [] }
+        guard let asking = ChatMentions.asking(in: String(text.prefix(caret))) else { return [] }
         let people = chat.people
         let candidates = conversation.everyone
             ? chat.others
@@ -558,12 +569,17 @@ struct ChatComposer: View {
         return ChatMentions.suggestions(for: asking.query, among: candidates)
     }
 
+    /// What was typed to ask, from the @ to the caret, gives way to the name, and the caret goes on after it; what was
+    /// after the caret stays.
     private func choose(_ person: ChatPerson) {
-        guard let asking = ChatMentions.asking(in: text) else { return }
-        let next = String(text.prefix(asking.at)) + "@\(person.name) "
+        let caret = caret
+        guard let asking = ChatMentions.asking(in: String(text.prefix(caret))) else { return }
+        let inserted = "@\(person.name) "
+        let next = String(text.prefix(asking.at)) + inserted + String(text.dropFirst(caret))
         chosen = ChatMentions.keep(chosen, from: text, to: next) + [ChatChosen(at: asking.at, name: person.name, id: person.id)]
         inserting = true
         text = next
+        selection = TextSelection(insertionPoint: next.index(next.startIndex, offsetBy: asking.at + inserted.count))
     }
 
     private func startEditing(_ message: ChatMessage, keepingDraft: Bool) {
@@ -572,6 +588,7 @@ struct ChatComposer: View {
         inserting = true
         text = written
         chosen = mentions
+        selection = TextSelection(insertionPoint: written.endIndex)
         focused = true
     }
 
@@ -581,6 +598,7 @@ struct ChatComposer: View {
         inserting = true
         text = draft.text
         chosen = draft.chosen
+        selection = nil
     }
 
     private func send() async {
@@ -604,6 +622,7 @@ struct ChatComposer: View {
             if left != now {
                 inserting = true
                 text = left
+                selection = nil
             }
             waiting.removeAll { item in files.contains { $0.id == item.upload?.id } }
             chat.drafts[conversation.id] = left.isEmpty ? nil : ChatModel.Draft(text: left, chosen: chosen)
@@ -618,10 +637,29 @@ struct ChatComposer: View {
         let name = video ? "Video.\(type?.preferredFilenameExtension ?? "mov")" : "Photo.jpg"
         upload(named: name) {
             guard let data = try await item.loadTransferable(type: Data.self) else { throw Refusal("That couldn’t be read.") }
-            // Pictures go as JPEG, which every browser shows; a phone's own HEIC isn't.
-            if !video, let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85) { return jpeg }
+            if video { return try await Self.withoutLocation(data, type: type) }
+            // Pictures go as JPEG, which every browser shows; a phone's own HEIC isn't. Drawn again, it keeps nothing of
+            // where it was taken, either.
+            if let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85) { return jpeg }
             return data
         }
+    }
+
+    /// A video as it's sent: as it was, not encoded again, but without where it was filmed or anything else that says
+    /// who took it, as a picture drawn again into JPEG has none.
+    nonisolated private static func withoutLocation(_ data: Data, type: UTType?) async throws -> Data {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = folder.appending(path: "original.\(type?.preferredFilenameExtension ?? "mov")")
+        let kept = folder.appending(path: "kept.\(type?.preferredFilenameExtension ?? "mov")")
+        try data.write(to: original)
+        guard let export = AVAssetExportSession(asset: AVURLAsset(url: original), presetName: AVAssetExportPresetPassthrough)
+        else { throw Refusal("That video couldn’t be read.") }
+        export.metadataItemFilter = .forSharing()
+        let wanted = AVFileType((type ?? .quickTimeMovie).identifier)
+        try await export.export(to: kept, as: export.supportedFileTypes.contains(wanted) ? wanted : .mov)
+        return try Data(contentsOf: kept)
     }
 
     private func add(_ url: URL) {
