@@ -163,7 +163,8 @@ struct ChatRow: View {
                             .frame(minWidth: 20, minHeight: 20)
                             .background(.tint, in: .capsule)
                             .accessibilityLabel("\(conversation.mentions) mentioning you")
-                    } else if conversation.unread > 0 {
+                    } else if !conversation.isChannel && conversation.unread > 0 {
+                        // New direct messages, as the badge counts them. A channel's new messages show as its name in bold.
                         Circle()
                             .fill(.tint)
                             .frame(width: 10, height: 10)

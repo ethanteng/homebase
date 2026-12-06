@@ -13,6 +13,13 @@ struct ChatConversationScreen: View {
     @State private var editing: ChatMessage?
     /// Where the person had read to when they opened it, for the line above what's new.
     @State private var newFrom: Int64?
+    /// Whether the newest message is on screen: what's read, and what's followed as more come.
+    @State private var atNewest = false
+    /// Placed where it opens, at the line above what's new or at the newest; nothing's read before that.
+    @State private var positioned = false
+
+    /// The line above what's new, to open at.
+    private static let newLine = "new-line"
 
     /// Messages by the same person this close together are drawn as one, with their name once.
     private static let together: TimeInterval = 5 * 60
@@ -128,6 +135,7 @@ struct ChatConversationScreen: View {
                             }
                             .padding(.horizontal)
                             .padding(.vertical, 4)
+                            .id(Self.newLine)
                         }
                         let together = !newDay && message.id != firstNew && before.map {
                             $0.author == message.author && !$0.deleted
@@ -139,18 +147,42 @@ struct ChatConversationScreen: View {
                                            && conversation?.archived == false && !message.deleted,
                                        onEdit: { editing = message })
                             .id(message.id)
-                            .onAppear {
-                                // The newest on screen: read as far as that.
-                                if message.id == shown.last?.id, scenePhase == .active { chat.read(id, to: message.id) }
-                            }
                     }
                 }
                 .padding(.bottom, 8)
             }
             .defaultScrollAnchor(.bottom)
+            // Whether it's scrolled to the end, where the newest is: from where the scroll view is, not from which rows
+            // are drawn, since a lazy stack keeps those just past the edge drawn too, and those under the composer and
+            // tab bar, which the scroll view runs beneath, aren't seen.
+            .onScrollGeometryChange(for: Bool.self) { scroll in
+                scroll.visibleRect.maxY - scroll.contentInsets.bottom >= scroll.contentSize.height - 24
+            } action: { _, atEnd in
+                atNewest = atEnd
+            }
+            // Opened with something new, as the web does: at the line above it, so it's seen from the start, rather
+            // than at the newest with everything before it counted as read.
+            .task {
+                guard !positioned else { return }
+                if newFrom == nil { newFrom = conversation?.readTo }
+                let from = newFrom ?? .max
+                if shown.contains(where: { $0.id > from && $0.author != me }) {
+                    // A moment for the line to be drawn, then there.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    proxy.scrollTo(Self.newLine, anchor: .top)
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                positioned = true
+            }
+            // More coming: followed only while the newest is in view, or when it's what the person sent. Scrolled up to
+            // read back, they stay where they are.
             .onChange(of: shown.last?.id) { _, last in
-                guard let last else { return }
+                guard let last, atNewest || shown.last?.author == me else { return }
                 withAnimation { proxy.scrollTo(last, anchor: .bottom) }
+            }
+            // Read as far as the newest once it's on screen, and only then.
+            .onChange(of: positioned && atNewest && scenePhase == .active ? shown.last?.id : nil, initial: true) { _, last in
+                if let last { chat.read(id, to: last) }
             }
         }
     }

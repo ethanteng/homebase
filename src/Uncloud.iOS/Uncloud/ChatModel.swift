@@ -60,6 +60,13 @@ final class ChatModel {
     @ObservationIgnored private let pictures = NSCache<NSString, UIImage>()
     /// How far each conversation has been told it was read, so the same isn't said twice.
     @ObservationIgnored private var toldRead: [String: Int64] = [:]
+    /// Conversations whose first page is on its way.
+    @ObservationIgnored private var firstPages: Set<String> = []
+    /// A change named one of those before its page had landed, so it has to be read again once the page is here.
+    /// Otherwise that change is the one nobody reads: the cursor moves on, and the page was asked for before it.
+    @ObservationIgnored private var pending: Set<String> = []
+    /// Pending reads that start again from the newest, because what changed was too much to follow on from.
+    @ObservationIgnored private var pendingAfresh: Set<String> = []
 
     /// How many pages of a hundred a conversation is read again through to catch up, before it's read afresh.
     private static let mostPages = 10
@@ -132,9 +139,26 @@ final class ChatModel {
                 if changes.list || changes.many || changes.reset || !changes.conversations.isEmpty {
                     complete = await load()
                 }
-                let again = changes.many || changes.reset ? Array(threads.keys) : changes.conversations
-                for id in again where threads[id]?.loaded == true {
-                    if !(await refresh(id, afresh: changes.many || changes.reset)) { complete = false }
+                let afresh = changes.many || changes.reset
+                // A page still on its way is read when it lands. One already loaded that couldn't be read is tried
+                // again here, and the cursor stays put until that read works.
+                for id in Array(pending) where threads[id]?.loaded == true {
+                    if await refresh(id, afresh: pendingAfresh.contains(id)) {
+                        pending.remove(id)
+                        pendingAfresh.remove(id)
+                    } else {
+                        complete = false
+                    }
+                }
+                var again: Set<String> = afresh ? Set(threads.keys) : Set(changes.conversations)
+                if afresh { again.formUnion(firstPages) }
+                for id in again {
+                    if threads[id]?.loaded == true {
+                        if !(await refresh(id, afresh: afresh)) { complete = false }
+                    } else if firstPages.contains(id) {
+                        pending.insert(id)
+                        if afresh { pendingAfresh.insert(id) }
+                    }
                 }
                 // On from here only once what changed has been read again. Otherwise the same changes are asked for
                 // again in a little while, and what couldn't be read is tried again, as Mail does.
@@ -157,9 +181,14 @@ final class ChatModel {
     /// The newest messages, the first time a conversation is opened.
     func open(_ id: String) async {
         if threads[id]?.loaded == true {
-            await refresh(id)
+            if await refresh(id, afresh: pendingAfresh.contains(id)) {
+                pending.remove(id)
+                pendingAfresh.remove(id)
+            }
             return
         }
+        firstPages.insert(id)
+        defer { firstPages.remove(id) }
         do {
             let page = try await ask { try await $0.chatMessages(in: id, limit: 50) }
             var thread = threads[id] ?? Thread()
@@ -169,6 +198,13 @@ final class ChatModel {
             thread.loaded = true
             thread.failure = nil
             threads[id] = thread
+            // What changed while this page was on its way: the page was asked for before it, so it isn't in there.
+            if pending.contains(id) {
+                if await refresh(id, afresh: pendingAfresh.contains(id)) {
+                    pending.remove(id)
+                    pendingAfresh.remove(id)
+                }
+            }
         } catch is CancellationError {
         } catch {
             threads[id, default: Thread()].failure = Self.words(error)

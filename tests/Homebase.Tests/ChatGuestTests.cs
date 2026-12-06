@@ -356,6 +356,27 @@ public sealed class ChatGuestTests : IDisposable
     }
 
     [Fact]
+    public async Task The_list_names_who_last_wrote_after_theyve_left()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip");
+        var guest = app.Anonymous();
+        await JoinAsync(guest, await InviteAsync(owner, trip), "Kit");
+        var kit = await IdAsync(guest);
+        await PostAsync(guest, trip, "The tomatoes are in");
+        await OkAsync(guest.PostAsync($"/api/chat/conversations/{trip}/leave", null));
+
+        var overview = await OkAsync(owner.GetAsync("/api/chat"));
+        var conversation = overview.GetProperty("conversations").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetString() == trip);
+        Assert.Equal(kit, conversation.GetProperty("last").GetProperty("author").GetString());
+        Assert.Equal("The tomatoes are in", conversation.GetProperty("last").GetProperty("text").GetString());
+        var named = overview.GetProperty("people").EnumerateArray().Single(person => person.GetProperty("id").GetString() == kit);
+        Assert.Equal("Kit", named.GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task An_administrator_sees_every_guest_and_can_take_one_out_of_everything()
     {
         var (app, owner) = await StartAsync();
