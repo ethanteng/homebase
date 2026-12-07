@@ -293,7 +293,7 @@ done
 if kill -0 "$app_pid" 2>/dev/null; then fail "The app didn't close when told to."; fi
 wait "$app_pid" 2>/dev/null || true
 app_pid=""
-[[ "$(api GET /api/imports/sources | json computerUnavailable)" == *"isn’t open on the host Mac"* ]] ||
+[[ "$(api GET /api/imports/sources | json computerUnavailable)" == *"needs to be open on the Uncloud computer"* ]] ||
   fail "With the app closed, nobody is told why."
 echo "This Mac's folders reached Uncloud through the app, and only Uncloud's account could ask."
 
