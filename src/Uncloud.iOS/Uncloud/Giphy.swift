@@ -141,9 +141,20 @@ enum Giphy {
         url.scheme == "https" && pictureHosts.contains(url.host?.lowercased() ?? "")
     }
 
-    /// A GIF's picture, moving, drawn no larger than it's shown: GIF or WebP, as ImageIO reads both.
+    /// Turns down a redirect off GIPHY's own picture hosts, as the web app's security policy does, so a picture is never
+    /// loaded from anywhere else on the way.
+    private final class StayOnGiphy: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            guard let url = request.url, Giphy.allowed(url) else { return nil }
+            return request
+        }
+    }
+
+    /// A GIF's picture, moving, drawn no larger than it's shown: GIF or WebP, as ImageIO reads both. A redirect turned
+    /// down leaves the answer a redirect, so nothing is drawn.
     static func image(_ url: URL, largest: Int) async -> UIImage? {
-        guard allowed(url), let (data, response) = try? await session.data(from: url),
+        guard allowed(url), let (data, response) = try? await session.data(from: url, delegate: StayOnGiphy()),
               ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
         else { return nil }
         return await Task.detached(priority: .userInitiated) { animated(data, largest: largest) }.value
