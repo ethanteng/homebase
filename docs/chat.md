@@ -9,16 +9,18 @@ It's Uncloud's own, kept on the host beside everybody's files, and in the nightl
 It isn't a chat server that other apps connect to, and it doesn't talk to other hosts.
 [Why not a chat server](#why-not-a-chat-server) says why.
 
-This document is the design. Phases 1 to 3 are built: the chat for accounts, in
+This document is the design. Phases 1 to 4 are built: the chat for accounts, in
 `src/Homebase.Core/Chat`, with [`/api/chat`](#the-api), the Chat switch under **People**, `.chat/` in
 the backup and in a host rebuilt from it, [the web app's screens](#the-web-app), and
-[guests](#guests) asked in by link, and the iPhone app's Chat tab with its notifications.
+[guests](#guests) asked in by link, and the iPhone app's Chat tab with its notifications. Phase 5,
+[threads](#threads), [reactions](#reactions) and [GIFs](#gifs), is designed here and being built.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
 - [Conversations](#conversations), [messages](#messages), [attachments](#attachments) and
   [where you were](#where-you-were)
+- [Threads](#threads), [reactions](#reactions) and [GIFs](#gifs)
 - [Staying current](#staying-current)
 - [Guests](#guests): [invitations](#invitations), [joining](#joining),
   [signed in as a guest](#signed-in-as-a-guest), [coming back](#coming-back),
@@ -38,13 +40,15 @@ the backup and in a host rebuilt from it, [the web app's screens](#the-web-app),
 | Who's in it | Every account, unless an administrator turns it off for somebody under **People**. Unlike Mail, it's on by default: a chat is only worth having if everybody's in it. Decided December 2026. |
 | Who can ask guests in | Anybody with Chat, to a channel they're in. An administrator can turn guests off for the whole host. Decided December 2026. |
 | What a guest can reach | The channels they were asked into, and the people in them. No direct messages, no list of everybody, and nothing else in Uncloud. Decided December 2026. |
-| Threads and reactions | Later. The first version is conversations without threads. Decided December 2026. |
+| Threads | Replies kept with the message they answer and out of the conversation, as Slack's are, and a **Threads** list of the ones you're in, in bold when there's something new. Decided December 2026, after a first version without them. |
+| Reactions | Any emoji, with six to hand: 👍 ❤️ 😂 😮 😢 🎉. Decided December 2026. |
+| GIFs | Searched on GIPHY with Uncloud's own production keys, carried in Uncloud's builds, and shown in place. GIPHY doesn't allow copies, so a GIF is loaded from GIPHY by whoever reads it. An administrator can turn GIFs off. Decided December 2026. |
 | Screens | Uncloud's own, in the web app first and then the iPhone app, as with Mail. |
 | Staying current | One request kept waiting, as Mail's `/changes` does. No WebSockets, so it works through every tunnel Uncloud can open. |
 | Where it's kept | `.chat/` under the host's folder: one database, and the attachments beside it. Not in anybody's own folder, since a channel is everybody's. |
 | Encryption | Not end to end. Like files, it's readable by whoever can read the host's disk. |
-| Notifications | On the iPhone, for direct messages and mentions, through the relay Mail uses, which says **New message** and nothing more. |
-| Libraries | None new. |
+| Notifications | On the iPhone, for direct messages, mentions and replies in threads you follow, through the relay Mail uses, which says **New message** and nothing more. |
+| Libraries | None new. The emoji to choose from are Unicode's own list, kept as data. |
 
 ### Why not a chat server
 
@@ -74,6 +78,8 @@ those would be Uncloud's to build either way, to have chat in Uncloud's own app.
                                └──▶ /changes, kept waiting ──▶ answers when anything changes
 
  the chat ──▶ the relay at uncloud.life ──▶ Apple ──▶ "New message" on the phone
+
+ browser, iPhone app ──▶ GIPHY: searching for GIFs, and the GIFs in messages (never through the host)
 ```
 
 Messages are written once, by the host, and both apps draw them from the same API, as Mail does.
@@ -109,9 +115,10 @@ about a conversation checks that they're in it.
 - **Text, up to 8,000 characters**, with a little formatting: `**bold**`, `_italics_`, `` `code` ``,
   blocks of code between three backticks, and `>` quotes. Addresses are made into links. What
   somebody typed is kept as typed, and the apps draw the formatting themselves. It never becomes
-  HTML, so a message can't run anything or load anything. Control characters are taken out, and
-  so are the ones that force text the other way round, so a message can't be drawn as something
-  it doesn't say; the marks that writing right to left can need stay.
+  HTML, so a message can't run anything or load anything, other than a [GIF](#gifs) from GIPHY.
+  Control characters are taken out, and so are the ones that force text the other way round, so a
+  message can't be drawn as something it doesn't say; the marks that writing right to left can need
+  stay.
 - **Links aren't fetched.** There are no previews of the pages messages link to, so nothing anybody
   writes, a guest included, makes the host fetch anything.
 - **Mentions.** Typing `@` offers the people in the conversation. A mention is kept as `<@id>` and
@@ -143,10 +150,105 @@ about a conversation checks that they're in it.
 - **They count towards the volume everybody shares**, not towards anybody's own usage, as a channel's
   attachments aren't anybody's alone. **Settings** shows how much Chat holds.
 
+## Threads
+
+A reply in a thread answers one message without adding to the conversation, so a side conversation
+doesn't carry everybody else's along with it.
+
+- **Any message can be replied to**, in a channel or in direct messages, by anybody who can write
+  there, guests included, and only a message in that same conversation. A reply to a reply goes in
+  the same thread: threads don't nest, and the host keeps the thread's first message.
+- **The message shows its thread**: how many replies there are, the pictures of the last few people
+  who replied, and when the last reply came. Opening it shows the message and its replies beside the
+  conversation, at the first reply you haven't seen, as a conversation does.
+- **Also in the conversation.** A reply can be sent to the conversation too, with a tick, for
+  something everybody should see. It shows there with the start of what it answers above it.
+- **Replies are messages.** Text, attachments, mentions, GIFs, reactions, editing and deleting work
+  as they do in the conversation, with the same limits.
+- **Deleting a message that has replies** keeps its place, which says **Message deleted**, and the
+  replies stay.
+- **An archived conversation's threads** are read-only too.
+
+### Following a thread
+
+- **You follow a thread** you started, replied in or were mentioned in, and you can follow or stop
+  following any thread from the thread itself, including one in a direct message. Replying, or being
+  mentioned, again follows it again. In direct messages everybody in them starts out following every
+  thread, since a thread there is as much theirs as the conversation is.
+- **Threads, at the top of Chat**, lists the threads you follow, the newest reply first, at most 100
+  at a time, each with its message and its newest reply. A thread with replies you haven't seen is in
+  bold. How many such threads there are is counted with Chat's new direct messages and mentions. A
+  reply that was also sent to the conversation is counted with the conversation and not again as a
+  thread, and it doesn't leave the thread bold on its own.
+- **How far you've read** in each thread you follow is kept on the host, as it is for a conversation,
+  so reading a thread on the phone marks it read in the browser. A reply you just wrote is already
+  read there, as a message you sent is.
+- **Leaving a conversation**, or being taken out of it, drops its threads. They leave the list, and
+  asking for one answers *not found*, as the conversation itself does.
+- **Replies don't make a conversation new.** Only what's said in it does, a reply sent there too
+  included. A reply that stays in the thread doesn't move how far anybody has read in the
+  conversation, doesn't change what the conversation last said or where it sits in the list, doesn't
+  bring closed direct messages back, and doesn't count as a mention on the conversation.
+
+## Reactions
+
+- **Any emoji**, on any message that's still there, by anybody who can write in the conversation,
+  guests included. 👍 ❤️ 😂 😮 😢 🎉 are offered first, and the rest are found by name, from
+  Unicode's own list of emoji with its names. Choosing one you've already reacted with takes it back.
+- **Shown under the message**: each emoji, how many reacted with it, and yours marked. Pointing at
+  one, or touching and holding it on the phone, says who.
+- **Up to 20 different emoji** on one message, and a 21st is refused. Each person can react with as
+  many of those as they like, one of each.
+- **Nobody is told.** A reaction doesn't notify anybody's phone and doesn't make a conversation new.
+  It shows for whoever is looking.
+- **Deleting a message** takes its reactions with it. The reactions of somebody who has gone stay,
+  under their name, as their messages do.
+- **What the host takes**: one emoji, skin tone and all, made only of the characters Unicode uses for
+  emoji, so a reaction can't be words.
+
+## GIFs
+
+- **GIF, beside the paperclip**, searches GIPHY, showing what's trending until something is typed,
+  and sends the one chosen as a message of its own. **Powered by GIPHY** shows wherever it's
+  searched, as GIPHY requires.
+- **Shown in place**, playing, as soon as the message is on screen, with its title for whoever can't
+  see it, and who put it on GIPHY when GIPHY says. The app asks GIPHY for the GIFs it's showing by
+  their ids, all of a page's at once, and loads the picture from the address GIPHY gives then, which
+  is only ever one of GIPHY's own (`i.giphy.com`, `media.giphy.com`, or `media0.giphy.com` through
+  `media4.giphy.com`). A GIF GIPHY no longer has shows as its title, saying it's gone.
+- **From GIPHY, not the host.** GIPHY's rules don't allow keeping a copy of a GIF, or searching or
+  loading GIFs through a server. So searching goes straight from the browser or the phone to GIPHY,
+  and a GIF in a message is loaded from GIPHY by everybody who reads it, guests included. GIPHY sees
+  their address, and what they search for. Pages already send no referrer. The search may send the
+  host's origin to `api.giphy.com` and nowhere else, so a key GIPHY limits to that origin still works,
+  and a shared link's address is not handed on. **Settings** says so beside the switch.
+- **Nothing else goes to GIPHY.** GIPHY suggests telling it each time a GIF is shown, chosen and
+  sent, with an id for each person. Uncloud doesn't.
+- **Uncloud's own keys**: a production key for the web and another for the iPhone, since GIPHY asks
+  for one for each platform. They come from secrets in CI and are built into the Mac app's host,
+  which gives each app only its own: the browser the web key, and the iPhone app, which says it's
+  asking (`GET /?app=iphone`), the iPhone key. They aren't in the code. A key an app uses can be read
+  out of it, as any app's can. A host built without them offers no GIFs. `Homebase:Chat:Giphy:WebKey` and
+  `Homebase:Chat:Giphy:IosKey` set them, such as to try a beta key.
+- **Rated PG to start with.** An administrator chooses G, PG, PG-13 or R, and GIPHY leaves out
+  anything rated higher.
+- **An administrator can turn GIFs off** under **Settings**, for everybody, guests included. GIFs
+  already sent then show as their title and a link to GIPHY's page for that id, not the picture's
+  address, and load nothing.
+- **What a message keeps**: the GIF's id at GIPHY, its size, to keep its place while it loads, its
+  title, for when GIPHY no longer has it, and who put it on GIPHY. Not the address of its picture:
+  GIPHY's rules don't allow keeping its media addresses, so a GIF GIPHY takes down stops being shown.
+  The id is only letters and digits, and names nothing but a GIF at GIPHY, so a message can't be
+  made to load anything else. The title and who put it on GIPHY are shown as text, as a message's
+  words are.
+- **In the list** a GIF's message says **GIF**, and it tells phones as any message does. A GIF sent
+  as a reply tells as that reply does.
+- **Not edited.** The host refuses an edit of one. A GIF can be deleted, and another sent.
+
 ## Where you were
 
 - **Each person's place in each conversation** is kept on the host, so reading on the phone marks it
-  read in the browser too.
+  read in the browser too. So is their place in each [thread they follow](#following-a-thread).
 - **The list** shows conversations with anything new in bold. Direct messages and mentions show a
   count.
 - **Opening a conversation** goes to the first message you haven't seen, with a line above it.
@@ -157,9 +259,11 @@ about a conversation checks that they're in it.
 changes for the person asking, or after the wait with nothing, and the apps ask again each time it's
 answered. Every list it gives carries a `cursor`.
 
-- **What's in an answer**: conversations with messages added, edited or deleted; conversations the
-  person has been added to or taken out of; their place in a conversation moved on another device;
-  and people renamed, turned off or removed. The app then reads those again.
+- **What's in an answer**: conversations with messages added, edited, deleted or reacted to, or
+  replied to in a thread; conversations the person has been added to or taken out of; their place in
+  a conversation moved on another device; and people renamed, turned off or removed. `threads` says
+  a thread they follow changed, or their place in one moved. The app then reads those again, and the
+  list, which is where the count of threads with something new lives.
 - **Each change is numbered** in `chat.db`. More than 500 since the cursor answers `many`, and a
   cursor from another database, such as one put back from a backup, answers `reset`. Either way, the
   app reads what it shows again.
@@ -241,7 +345,7 @@ back by**, for their other devices, or for when their browser forgets them.
 ### What a guest can reach
 
 - **The channels they're in**: reading them, writing, attaching, editing and deleting their own
-  messages, and seeing who's there.
+  messages, replying in threads, reacting, sending GIFs, and seeing who's there.
 - **Not** the list of open channels, #general, direct messages to or from anybody, anybody outside
   their channels, or Files, Mail, Passwords, Settings or anything else in Uncloud.
 - **The names people show**, and never their usernames.
@@ -270,9 +374,10 @@ The figures here are where to start, and kept in one place to change.
   (`LoginThrottle`), per client address, so ten in fifteen minutes refuses more. Through the tunnel the
   client's own address is used, as it is for signing in.
 - **Joining**: at most 20 people through one link in an hour.
-- **Writing**: a guest can send 30 messages a minute, and attach up to 1 GB a day.
-- **Nothing fetched, nothing run**: no link previews, no pictures loaded from the internet, and
-  formatting that never becomes HTML, as above.
+- **Writing**: a guest can send 30 messages a minute, replies included, react 60 times a minute, and
+  attach up to 1 GB a day.
+- **Nothing fetched, nothing run**: no link previews, no pictures loaded from the internet other than
+  GIFs from GIPHY's own addresses, and formatting that never becomes HTML, as above.
 
 ## Who sees whom
 
@@ -287,6 +392,8 @@ everybody who has it.
 - **Administrators** see every channel's name, open and private, how many people and guests are in
   it, and how much its attachments take. They manage guests and invitations, and archive and delete
   channels. Uncloud doesn't show them private channels they aren't in, or anybody's direct messages.
+- **GIPHY**, while GIFs are on, sees the address of whoever searches for a GIF or reads one, and
+  what they search for ([GIFs](#gifs)).
 - **Not end-to-end encrypted.** As with files and mail, whoever can read the host's disk, or use
   `sudo` on it, can read `chat.db`. Uncloud keeps people apart in Uncloud, not from the host's
   administrator.
@@ -333,16 +440,27 @@ chat_invitations(id, token_hash, token, conversation_id, created_by → users.id
                  created_at, expires_at, max_people, joined, turned_off_at)
 ```
 
+Whether GIFs are on, and the rating chosen, are two of the host's settings there, as whether guests
+are on is.
+
 In `chat.db`:
 
 ```sql
 conversations(id, kind, name, topic, private, everyone, created_by, created_at, archived_at)
                                                        -- kind: channel or direct; everyone: #general
 people(conversation_id, person_id, guest, joined_at, read_to, closed, notify)
-messages(id, conversation_id, author_id, body, created_at, edited_at, deleted_at)
+messages(id, conversation_id, author_id, body, created_at, edited_at, deleted_at,
+         thread, shown, gif)                           -- thread: the message the thread is on, even when
+                                                       -- this one answered a reply; shown: also in the
+                                                       -- conversation; gif: what a GIF keeps
 attachments(id, message_id, name, content_type, size)
+followers(message_id, person_id, read_to, following)   -- who follows a thread, and how far they've read it
+reactions(message_id, person_id, emoji, created_at)
 changes(number, conversation_id, kind, ref)            -- what /changes reads
 ```
+
+On a chat already kept, `thread`, `shown` and `gif`, and the `followers` and `reactions` tables, are
+added when it is opened, as `notify` was. `CREATE TABLE` alone does not add columns to `messages`.
 
 `people` names accounts and guests whose rows are in the other database, so nothing cascades between
 the two. Deleting an account or a guest is followed in code, which takes them out of their
@@ -362,8 +480,12 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `GET /conversations/{id}`, `PATCH /conversations/{id}` | One conversation as the caller sees it; and `{ name, topic, archived }`. Built. |
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
 | `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
-| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote or is mentioned in them, and how far the caller has read. **G**. Built. |
-| `POST /conversations/{id}/messages` | `{ body, attachments }`. **G**. Built. |
+| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote, is mentioned in or reacted to them, and how far the caller has read. Replies aren't in it, other than those sent to the conversation too. **G**. Built, but for threads, reactions and GIFs. |
+| `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it answers; or `{ gif }`, the GIF chosen (`{ id, width, height, title, user }`, as GIPHY gave them), which may be a reply too and otherwise has no text and no attachments. A reply to a reply names that reply, and the host keeps the thread's first message. The message it answers is in this conversation, or the host refuses. **G**. Built, but for replies and GIFs. |
+| `GET /messages/{id}/thread?before=&after=&limit=` | The message the thread is on and a page of its replies, at most 100, oldest first: the newest if neither is set, those before `before`, or after `after`, as a conversation's messages are. The id may be that message or one of its replies. With everybody who wrote, is mentioned in or reacted to them, how far the caller has read, and whether they follow it. **G**. |
+| `POST /messages/{id}/read`, `PUT /messages/{id}/follow` | `{ to }`: how far the caller has read in a thread; and `{ on }`: following it or not. The id is the message the thread is on, or one of its replies. **G**. |
+| `GET /threads?before=&limit=` | The threads the caller follows, the newest reply first, at most 100. `before` is that newest reply's id. Each comes with its message and its newest reply. **G**. |
+| `PUT /messages/{id}/reactions` | `{ emoji, on }`: reacting to a message, or taking the reaction back. **G**. |
 | `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G**. Built. |
 | `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G**. Built. |
 | `POST /uploads?name=` | A file to attach, as the request body. **G**. Built. |
@@ -374,6 +496,15 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `GET`, `POST /conversations/{id}/invitations`, `DELETE /invitations/{id}` | A channel's invitations that still work: listing them, making one (`{ lasts, maxPeople }`, `lasts` one of `day`, `week`, `month` or `forever`), and turning one off. Built. |
 | `PUT /device`, `DELETE /device` | `{ token, sandbox }`: this phone, to be told of new messages, or no longer ([Notifications](#notifications)). Built. |
 | `PUT /conversations/{id}/notify` | `{ notify }`: `all`, `mentions` or `none`, what the caller's phones are told of in a conversation they're in. Built. |
+
+Each message says the message its thread is on (`thread`), the thread's first message even when this
+one answered a reply, and whether it's in the conversation too (`shown`);
+for a message with replies, how many, when the last came, who last replied, and, for the caller,
+whether they follow it and how many they haven't seen (`replies`); its `reactions`, each emoji with
+who reacted with it, in the order they were first chosen; and its `gif`. `GET /` says how many
+threads the caller follows have unseen replies that stayed in the thread (`threads`), and, while
+GIFs are on, the key and rating to search GIPHY with (`gifs`): the web key, or with `?app=iphone` the
+iPhone key, each app getting only its own.
 
 For guests, with no session needed to start:
 
@@ -389,12 +520,14 @@ much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /gu
 `PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
 `chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
 has it. The guests and invitations are `GET /guests`, and an invitation turned off is
-`DELETE /invitations/{id}`. Built.
+`DELETE /invitations/{id}`. Built. `PUT /gifs` with `{ on, rating }` turns GIFs on or off and
+chooses their rating.
 
 ## The web app
 
 - **Chat in the sidebar**, beside Mail, for whoever has it, with how many new direct messages and
-  mentions there are. Loaded only when it's opened, as Mail is.
+  mentions there are. Threads with something new are counted there too, once they're built. Loaded
+  only when it's opened, as Mail is.
 - **On the left**, channels and then direct messages. **New channel** and **New message** are above,
   and **Find channels** lists the open ones to look in on or join.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
@@ -409,12 +542,19 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
 - **On a narrow window**, the list or the conversation, with a way back to the list.
 - **For guests**, `/c` is the same conversation without the rest of Uncloud: their channels, if
   they're in more than one, and their link to come back by.
+- **Threads**: **Reply in thread** beside each message, and the replies under one, open the thread
+  on the right beside the conversation, where its details go, and on a narrow window in its place.
+  **Threads** is at the top of the list. To be built.
+- **Reactions**: a smiley beside each message offers the six and a picker for the rest, searched by
+  name. The reactions under a message add yours, or take it back, when clicked. To be built.
+- **GIFs**: **GIF** beside the paperclip opens a picker to search GIPHY. To be built.
 
 ## The iPhone app
 
 - **A Chat tab** beside Files and Mail, for whoever has it, with how many new direct messages and
   mentions there are on it. Built (`ChatView.swift`, `ChatConversationScreen.swift`, `ChatModel.swift`,
-  and `Chat.swift` and `ChatMarkup.swift` in UncloudKit).
+  and `Chat.swift` and `ChatMarkup.swift` in UncloudKit). Threads with something new are counted
+  there too, once they're built.
 - **The list is the conversations, most recently used first**, each with what it last said
   ("Jo: tomatoes are in"), as Messages lists them: channels and direct messages together, a dot for new
   direct messages and an @ for a mention. The user chose this over the web's channels-then-direct-messages
@@ -428,6 +568,12 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
 - **Current while it's open** through the same `/changes`, and through [notifications](#notifications) when it
   isn't.
 - **Guests use the browser.** The app signs in with an account.
+- **Threads**: touch and hold a message for **Reply in Thread**, and tap the replies under one, to
+  open the thread as a screen of its own. **Threads** is at the top of the list. To be built.
+- **Reactions**: touch and hold a message for the six above it, as Messages offers its own, and **+**
+  for any emoji from the emoji keyboard. Tapping a reaction under a message adds yours or takes it
+  back. To be built.
+- **GIFs**: **+** offers **GIF**, a sheet to search GIPHY. To be built.
 
 ## Notifications
 
@@ -446,10 +592,14 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
   chat too (`PUT /api/chat/device`, kept in `chat_devices`, gone with the sign-in), so each can be
   turned off on its own: a switch for each under **Account**. The host tells each person's phones at
   most once every 30 seconds for chat, as for mail.
+- **Replies in threads** tell whoever follows the thread, and whoever they mention, unless they chose
+  nothing for the conversation. Whoever wrote the reply isn't told, as with any message. A reply sent
+  to the conversation too tells as a message there does, as well. Reactions tell nobody. To be built.
 - **Tapping one opens Chat.** Opening the conversation itself would mean telling the relay which, so
   that waits for the notification extension Mail is waiting for too ([Still open](#still-open)).
 - **Not shown while Chat is on screen**, where the message is already showing.
-- **In the browser**, Chat in the sidebar says how many new direct messages and mentions there are.
+- **In the browser**, Chat in the sidebar says how many new direct messages and mentions there are,
+  and threads with something new once those are built.
   The count in the tab's title, and notifications from the browser, are for later.
 
 ## What changes elsewhere
@@ -468,23 +618,32 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
 - **Deleting an account**: taken out of their conversations, their invitations turned off, and their
   messages kept under their name.
 - **The relay**: the second message, and `kind`.
+- **The web app's security policy**: pictures from the GIF hosts named above, and requests to
+  `api.giphy.com` for searching, allowed beside the host's own. Nothing else from outside. Playing a
+  GIF as video needs those same hosts for media too.
+- **CI**: the secrets `GIPHY_WEB_KEY` and `GIPHY_IOS_KEY`, built into the Mac app's host.
+- **Settings**: under Chat, GIFs on or off, and their rating, with what GIPHY sees.
 
 ## Still open
 
-1. **Threads and reactions**: whether replies open beside the conversation, as Slack's do, or inside
-   it, and which reactions to offer.
-2. **Somebody posting what they shouldn't**: who can delete another person's message. Perhaps
+1. **GIPHY's production keys**: applied for at developers.giphy.com, by Uncloud, for whatever GIPHY
+   charges. Until then a beta key, which allows 100 searches an hour for every host using it
+   together, is enough to build and try GIFs with, but not to ship them.
+2. **The App Store's privacy answers.** The iPhone app says it collects nothing. Searching GIPHY
+   from the app sends what's searched to GIPHY, which may count as what Apple calls a third party
+   collecting search history. To settle before the iPhone app's GIFs ship.
+3. **Somebody posting what they shouldn't**: who can delete another person's message. Perhaps
    whoever made the channel and administrators, but then administrators can do something to a
    private channel they can't read.
-3. **A guest writing to whoever asked them in**, in a direct message.
-4. **Search**, with SQLite's full-text search as Mail has it, guests searching only their own
+4. **A guest writing to whoever asked them in**, in a direct message.
+5. **Search**, with SQLite's full-text search as Mail has it, guests searching only their own
    channels.
-5. **Who it's from in notifications**, filled in on the phone by a notification extension that asks
+6. **Who it's from in notifications**, filled in on the phone by a notification extension that asks
    the host, so the relay and Apple still see nothing. Mail is waiting for the same thing.
-6. **Letting each guest in by hand**, instead of straight in from the link.
-7. **Typing, and who's here.**
-8. **Link previews**, fetched by the host as Mail's pictures are, if at all.
-9. **Taking a channel away**: a channel's messages and attachments as files.
+7. **Letting each guest in by hand**, instead of straight in from the link.
+8. **Typing, and who's here.**
+9. **Link previews**, fetched by the host as Mail's pictures are, if at all.
+10. **Taking a channel away**: a channel's messages and attachments as files.
 
 ## Phases
 
@@ -502,4 +661,11 @@ has it. The guests and invitations are `GET /guests`, and an invitation turned o
    Built (`ChatGuests.cs`, `ChatService.Guests.cs`, `ChatGuestEndpoints.cs`, `ChatGuestPage.tsx`,
    `ChatInvite.tsx`, `HostChatGuests.tsx`).
 4. **The iPhone app**: the Chat tab, and notifications through the relay. Built.
-5. **Later**: what's [still open](#still-open).
+5. **Threads, reactions and GIFs**, each built in the engine and the API first, then in the web app,
+   then in the iPhone app. Tested in `Homebase.Tests`, including that a reply, a reaction or a thread
+   is *not found* for anybody not in its conversation, that a guest reaches nothing of a thread
+   outside their channels, that a GIF can only name a picture at one of GIPHY's hosts above, that a
+   reply left in its thread does not mark the conversation read, move what it last said, bring closed
+   direct messages back or count as a mention there, and that following, reading and notifications
+   work as above.
+6. **Later**: what's [still open](#still-open).
