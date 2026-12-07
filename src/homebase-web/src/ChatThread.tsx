@@ -107,7 +107,16 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
         setThread(first);
         readTo.current = Math.max(readTo.current, first.readTo);
         shownTo.current = Math.max(shownTo.current, all.at(-1)?.id ?? 0);
-        setReplies(all);
+        // Anything that landed while this was reading — a reply just sent, whose answer came first —
+        // sits past the ids this read holds, and stays. What's inside those ids is what the host said.
+        setReplies((current) => {
+          const firstId = all[0]?.id ?? Number.POSITIVE_INFINITY;
+          const lastId = all.at(-1)?.id ?? 0;
+          return merge(
+            current.filter((message) => message.id < firstId || message.id > lastId),
+            all,
+          );
+        });
         setMore(further);
         setNamed((current) => ({ ...current, ...people }));
         setError("");
@@ -169,9 +178,13 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
   const following = thread?.following ?? false;
   useEffect(() => {
     if (!following || !visible || !atNewest || more || last <= readTo.current) return;
-    readTo.current = last;
-    api(`/chat/messages/${parent}/read`, { method: "POST", body: JSON.stringify({ to: last }) }).catch(() => {
-      // Read again next time something changes.
+    const marking = last;
+    const previous = readTo.current;
+    readTo.current = marking;
+    api(`/chat/messages/${parent}/read`, { method: "POST", body: JSON.stringify({ to: marking }) }).catch(() => {
+      // It didn't land. Put the place back so the next change tries again, unless a newer mark
+      // has already moved it on.
+      if (readTo.current === marking) readTo.current = previous;
     });
   }, [following, visible, atNewest, more, last, parent]);
 
