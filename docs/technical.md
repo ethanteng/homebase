@@ -1586,12 +1586,13 @@ Intel on every run and keeps both as the run's **Artifacts**; see [Signing the a
 which of those are signed. Every push to `main` that passes also
 updates the `mac-latest` release with them (never deleting it, and without being cancelled part way), so
 `https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-arm64.dmg` (and
-`…-osx-x64.dmg`) always serve the latest build; the README links there. Sometimes GitHub can't find a
+`…-osx-x64.dmg`) always serve the latest build; the README links there. A push that changed only the website runs no CI,
+so publishes nothing (see [Check](#check)). Sometimes GitHub can't find a
 macOS machine for a job and cancels it after twenty minutes or so without running it ("The job was not
 acquired by Runner of type hosted even after multiple attempts"), and then nothing publishes.
 `.github/workflows/rerun-unplaced.yml` re-runs such jobs, at most twice, with
 `scripts/rerun-unplaced-jobs.sh`. It only does so when every job that failed is one GitHub never started,
-and while the run is still for main's latest commit. Publishing never moves `mac-latest` back to an older
+and while no newer push to main has a CI run of its own (one that changed only the website has none). Publishing never moves `mac-latest` back to an older
 commit than the one it's on. Beside them is
 `version.json` (`{"version": "0.N", "build": "<sha>"}`, written by the packaging script), uploaded
 after the disk images so it never names a version that isn't there yet. The app fetches it at most
@@ -1679,7 +1680,7 @@ The front-end tests also cover reading pages from Evernote and Notion into the e
 
 The front-end tests cover the return path: what the app does when a browser comes back from Dropbox carrying how the sign-in went. Every bug found there has been in React's lifecycle rather than in a function worth calling directly — an effect that did not run again when the element it wanted appeared, a browser call whose answer was discarded, a value that outlived the dialog it belonged to — so they render the app and arrive at it the way a browser does, standing in for what the host answers and nothing else.
 
-GitHub Actions runs this same script on every pull request and push to `main`, on both macOS and Linux. The tests cover filesystem, indexing, and request-boundary behavior; the native macOS folder chooser isn't automatable and still needs a manual pass, as does completing a real Dropbox sign-in.
+GitHub Actions runs this same script on every pull request and push to `main`, on both macOS and Linux. A change to nothing but the website (`landing/`, `vercel.json` and `src/homebase-web/vite.landing.config.ts`) runs `.github/workflows/website.yml` instead: the site's tests and the build Vercel runs, on Linux, in a minute or two. None of those files is in the app: CI would only build and test the same app again and, on `main`, notarize and publish it under a higher version number that tells every Mac there's an update. A change to those and anything else runs both. The tests cover filesystem, indexing, and request-boundary behavior; the native macOS folder chooser isn't automatable and still needs a manual pass, as does completing a real Dropbox sign-in.
 
 ## Landing page
 

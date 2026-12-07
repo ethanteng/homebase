@@ -35,6 +35,8 @@ In the Vercel project's Build and Deployment settings, keep **Root Directory** a
 | Build Command | `npm --prefix src/homebase-web run build:landing` |
 | Output Directory | `artifacts/landing` |
 
+A pull request that changes only the site gets the **Website** check (`.github/workflows/website.yml`): the site's tests (`landing/*.test.cjs`) and the build above, in a minute or two, rather than the app's CI, which builds and tests the server and the Mac and iPhone apps in five jobs, four of them on macOS, for about a quarter of an hour. Changing the site and anything else runs both.
+
 Commit and push the configuration to trigger a new Git deployment. Redeploying an older commit will not include it. If the homepage returns 404 after a successful deployment, verify the root directory and that the deployment output contains `index.html` at its top level. The source page lives in `landing/`; it is not an index page at the repository root. The ordinary frontend `build` script builds the local file-browser app, so use `build:landing` for this website.
 
 ## Homepage teaser

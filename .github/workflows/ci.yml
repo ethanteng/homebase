@@ -1,10 +1,24 @@
 name: CI
 
+# A change to nothing but the website runs website.yml instead, which names the same files: none of
+# them is in the app, so building, notarizing, publishing and sending it to TestFlight again would
+# only make another copy of the same app, and a higher version number that tells every Mac there's an
+# update. Keep the two lists the same.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'landing/**'
+      - 'vercel.json'
+      - 'src/homebase-web/vite.landing.config.ts'
+      - '.github/workflows/website.yml'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'landing/**'
+      - 'vercel.json'
+      - 'src/homebase-web/vite.landing.config.ts'
+      - '.github/workflows/website.yml'
   workflow_dispatch:
 
 permissions:
