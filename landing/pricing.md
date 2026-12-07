@@ -49,7 +49,7 @@ Calculation in cents:
 
 The panel shows the exact total, struck through, above “Uncloud $99 once”. It is a conditional example, not a claim of typical household savings: all seven plans must be canceled for twelve months, and keeping any reduces the result. Electricity, additional drives, backup and tax are excluded. `homepage.test.cjs` checks that the rows add up to the total.
 
-This is a spending comparison, not feature equivalence. Moving files does not replace Evernote or Notion editing (Uncloud keeps their pages readable, not editable), Gmail/Outlook storage, iCloud device backups, or other bundled benefits. Uncloud’s password vaults do replace a password manager for a household that uses Bitwarden’s apps. Cancel only plans whose other features are no longer needed.
+This is a spending comparison, not feature equivalence. Moving files and notes does not replace everything Evernote or Notion do (Uncloud can read, change and share the notes and pages it imports, but can’t make new ones or add pictures), Gmail/Outlook storage, iCloud device backups, or other bundled benefits. Uncloud’s password vaults do replace a password manager for a household that uses Bitwarden’s apps. Cancel only plans whose other features are no longer needed.
 
 Before December 2, 2026 the example was the five storage plans alone, billed monthly: $41.95 a month, $503.40 a year, shown as “Five common storage plans cost $503 a year.” with the hero caption “Save up to $503 a year on cloud storage costs.”
 
@@ -69,6 +69,21 @@ Checked September 26, 2026 by web search (the official pricing pages were not re
 The pages say "Google One · 2 TB", not "Google AI Plus": Google has relabeled its $9.99 2 TB tier under the AI Plus name, but since June 2026 "Google AI Plus" is also sold as a separate $4.99, 400 GB plan, so that label would pair the wrong plan with the price. Microsoft 365 Family is $129.99 billed yearly; the monthly-billing price is used for consistency with the other rows. Dropbox Family's yearly-billing equivalent ($16.99) must not be substituted, as above.
 
 The same spending-not-feature-equivalence caveat applies: each page's FAQ says which bundled benefits (Gmail, Google Photos, iPhone backups, Office apps) Uncloud does not replace. When a price changes, update `monthly` and the price strings in `acquisition-pages.mjs` together; the test checks they agree.
+
+## Notes app pages
+
+Checked December 6, 2026. USD, U.S. consumer plans, before tax. Neither vendor’s own page could be read for its prices from the build environment: Evernote’s plans page draws its prices with scripts and its pricing FAQ refuses automated readers, and Notion’s pricing page shows $10 for Plus without saying which billing period it is. The figures below are what several independent pricing write-ups from November 2026 agree on; check both vendors’ pages in a browser before paid traffic.
+
+Both are sold billed monthly or yearly. The pages use the yearly-billing price, the least a subscriber pays, so the savings are understated rather than overstated. `monthly` in `acquisition-pages.mjs` is the per-month equivalent of the yearly price, as on the password manager pages.
+
+| Page | Plan | Per month, billed yearly | Billed monthly | Per year | 3 years | 5 years | 5 years minus $99 | Source |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Evernote alternative | Evernote Starter | $8.25 ($99 a year) | $14.99 | $99.00 | $297.00 | $495.00 | $396.00 | [Evernote plans](https://evernote.com/compare-plans) |
+| Notion alternative | Notion Plus (1 member) | $10.00 | $12.00 | $120.00 | $360.00 | $600.00 | $501.00 | [Notion pricing](https://www.notion.com/pricing) |
+
+The homepage’s household example counts Evernote Starter at its monthly-billing price ($179.88 a year), like the storage plans beside it; the Evernote page uses the yearly-billing price on its own. Both are true of the same plan.
+
+Each page’s **What you can do with your notes** (or **pages**) table lists what Uncloud doesn’t do yet beside what it does, because these pages compete on keeping the notes a household already has, not on replacing a notes app. Evernote’s free plan allows 50 notes and 1 notebook on 1 device, and Notion has a free plan for individuals; the pages compare against the paid plans, which are what someone leaving would stop paying for.
 
 ## Password manager pages
 
