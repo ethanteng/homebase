@@ -115,7 +115,9 @@ enum Giphy {
         case 401, 403: throw Failure.refused
         default: throw Failure.unreachable
         }
-        return (try? JSONDecoder().decode(Answer.self, from: data))?.data ?? []
+        // An answer that isn't GIPHY's isn't an empty page: a lookup would otherwise keep every id as gone.
+        guard let decoded = try? JSONDecoder().decode(Answer.self, from: data) else { throw Failure.unreachable }
+        return decoded.data ?? []
     }
 
     /// The picture to show, as GIPHY gave it, unchanged: WebP where there is one, as it's smaller.
