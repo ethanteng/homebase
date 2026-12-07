@@ -205,7 +205,7 @@ internal sealed partial class MailIndex : IDisposable
     /// <summary>
     /// The index's layout. 2 added conversations, the time to sort by, and the record of what changed; 3, what Uncloud
     /// takes off the server and keeps (MailRemoval.cs); 4, the order All Mail is read in, newest first, for every account
-    /// together and each on its own.
+    /// together and each on its own, and a change told of when mail marked as junk waits for the provider.
     /// </summary>
     private const int Version = 4;
 
@@ -429,6 +429,15 @@ internal sealed partial class MailIndex : IDisposable
         CREATE TRIGGER IF NOT EXISTS kept_added AFTER INSERT ON kept
         BEGIN {Touch("(SELECT conversation FROM messages WHERE id = NEW.message)")} END;
         CREATE TRIGGER IF NOT EXISTS kept_removed AFTER DELETE ON kept
+        BEGIN {Touch("(SELECT conversation FROM messages WHERE id = OLD.message)")} END;
+        -- Marked as junk and waiting for the provider, a message is out of All Mail already (MailReading.cs, InAllMail),
+        -- though nothing else of it may have changed, as for archived Gmail mail; and once that's done, or undone, it
+        -- may be back.
+        CREATE TRIGGER IF NOT EXISTS actions_added AFTER INSERT ON actions
+        WHEN NEW.kind IN ('{MailActionKinds.Spam}', '{MailActionKinds.NotSpam}', '{MailActionKinds.Move}')
+        BEGIN {Touch("(SELECT conversation FROM messages WHERE id = NEW.message)")} END;
+        CREATE TRIGGER IF NOT EXISTS actions_removed AFTER DELETE ON actions
+        WHEN OLD.kind IN ('{MailActionKinds.Spam}', '{MailActionKinds.NotSpam}', '{MailActionKinds.Move}')
         BEGIN {Touch("(SELECT conversation FROM messages WHERE id = OLD.message)")} END;
         """;
 

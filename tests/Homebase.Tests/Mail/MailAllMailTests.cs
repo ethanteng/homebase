@@ -160,6 +160,30 @@ public sealed class MailAllMailTests(ITestOutputHelper output) : IAsyncDisposabl
     }
 
     [Fact]
+    public void Archived_Gmail_mail_marked_as_junk_leaves_All_Mail_at_once_and_the_apps_are_told()
+    {
+        var store = Filled(Store());
+        var reader = new MailReader(store);
+        long id;
+        using (var index = store.OpenIndex()) id = index.Find(Gmail, "g-archived@elsewhere.test")!.Value.Id;
+        var cursor = reader.Changes(null).Cursor;
+
+        // Nothing of it changes but what's waiting for Gmail: no inbox label to take off, and All Mail is where it stays
+        // until Gmail has moved it to Spam.
+        using (var index = store.OpenIndex()) index.Act(id, MailActionKinds.Spam, null, Monday.AddDays(2), queue: true, delete: (_, _) => { });
+        Assert.DoesNotContain("g-archived@elsewhere.test", Subjects(reader, $"{Gmail}:all"));
+        var changed = reader.Changes(cursor);
+        long conversation;
+        using (var index = store.OpenIndex()) conversation = index.ConversationOf(id)!.Value;
+        Assert.Equal([conversation], changed.Conversations);
+
+        // Undone, as when Gmail refuses: back, and told of again.
+        Change(store, "DELETE FROM actions");
+        Assert.Contains("g-archived@elsewhere.test", Subjects(reader, $"{Gmail}:all"));
+        Assert.Equal([conversation], reader.Changes(changed.Cursor).Conversations);
+    }
+
+    [Fact]
     public void Pages_of_All_Mail_are_each_conversation_once_newest_first_by_its_newest_message_in_it()
     {
         var store = Store();

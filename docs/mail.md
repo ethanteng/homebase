@@ -921,7 +921,8 @@ labels on its All Mail; elsewhere they're folders.
 `/changes?since=<cursor>&wait=25` answers as soon as anything changes, with the conversations to read
 again and a new cursor, or after 25 seconds with none, so the web app can keep one request waiting.
 Each change to a conversation is numbered in the index (a message added, removed, moved, marked,
-downloaded or deleted, or two conversations joined), and only real ones: reading a message's flags
+downloaded or deleted, marked as junk or moved and waiting for the provider, which can change what's
+in All Mail, or two conversations joined), and only real ones: reading a message's flags
 again as they were isn't a change. Too many at once (more than 500) answer `many`, and a cursor from
 before the index was rebuilt answers `reset`: either way, read what's shown again.
 
