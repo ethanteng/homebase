@@ -145,9 +145,9 @@ struct ChatConversationScreen: View {
                         let writable = conversation?.joined == true && conversation?.archived == false
                         let open = { chat.path.append(.thread(conversation: id, parent: message.threadId)) }
                         ChatMessageRow(message: message, author: people[message.author], people: people, me: me,
-                                       together: together, canReact: writable, onThread: open) { frame in
+                                       together: together, canReact: writable && !message.deleted, onThread: open) { frame in
                             chat.hold(ChatModel.Held(message: message, frame: frame, together: together, people: people, me: me,
-                                                       canReact: writable,
+                                                       canReact: writable && !message.deleted,
                                                        canChange: message.author == me && writable && !message.deleted,
                                                        onReply: writable || message.replies != nil ? open : nil,
                                                        onEdit: { editing = message }))
@@ -280,7 +280,9 @@ struct ChatMessageRow: View {
         .contentShape(.rect)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .onLongPressGesture(minimumDuration: 0.35) {
-            if let onHold { onHold(frame) }
+            // A deleted message has nothing that can be done with it: the host refuses a reaction on one.
+            guard !message.deleted, let onHold else { return }
+            onHold(frame)
         }
     }
 }

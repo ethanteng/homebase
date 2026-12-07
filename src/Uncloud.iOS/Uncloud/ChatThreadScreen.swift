@@ -162,10 +162,10 @@ struct ChatThreadScreen: View {
     private func row(_ message: ChatMessage, together: Bool, people: [String: ChatPerson], me: String, writable: Bool)
         -> some View {
         ChatMessageRow(message: message, author: people[message.author], people: people, me: me, together: together,
-                       canReact: writable, onThread: nil) { frame in
+                       canReact: writable && !message.deleted, onThread: nil) { frame in
             chat.hold(ChatModel.Held(message: message, frame: frame, together: together, people: people, me: me,
-                                       canReact: writable,
-                                       canChange: message.author == me && writable, onReply: nil,
+                                       canReact: writable && !message.deleted,
+                                       canChange: message.author == me && writable && !message.deleted, onReply: nil,
                                        onEdit: { editing = message }))
         }
     }
