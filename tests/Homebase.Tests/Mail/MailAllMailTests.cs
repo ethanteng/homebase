@@ -217,6 +217,37 @@ public sealed class MailAllMailTests(ITestOutputHelper output) : IAsyncDisposabl
     }
 
     [Fact]
+    public void Gmail_spam_marked_not_junk_is_back_in_All_Mail_at_once_on_the_server_or_kept()
+    {
+        var store = Filled(Store());
+        // Labelled Spam as Gmail says it: one still on Gmail's server, one Uncloud took off and keeps, whose labels it
+        // doesn't read again.
+        using (var index = store.OpenIndex())
+            index.Record(Gmail, "[Gmail]/Spam", 1, Details(2, "g-labelled@elsewhere.test", 16, gmailId: 7, labels: [@"\Spam"]));
+        Change(store, $"""
+            INSERT INTO messages(account, file, message_id, gmail_id, subject, received_at, received, conversation, removed)
+            VALUES ('{Gmail}', 'kept-spam', 'g-kept-spam@elsewhere.test', 8, 'g-kept-spam@elsewhere.test', '2026-11-30T09:00:00Z', 3, NULL, 1);
+            UPDATE messages SET conversation = id WHERE file = 'kept-spam';
+            INSERT INTO kept(message, folder, role) SELECT id, '[Gmail]/Spam', 'junk' FROM messages WHERE file = 'kept-spam';
+            INSERT INTO labels(message, label) SELECT id, '\Spam' FROM messages WHERE file = 'kept-spam';
+            INSERT INTO search(rowid, sender, recipients, subject, body, attachments)
+            SELECT id, '', '', subject, '', '' FROM messages WHERE file = 'kept-spam';
+            """);
+        var reader = new MailReader(store);
+        Assert.Equal(["g-kept-spam@elsewhere.test", "g-labelled@elsewhere.test", "g-spam@elsewhere.test"], Subjects(reader, $"{Gmail}:junk"));
+
+        using (var index = store.OpenIndex())
+            foreach (var messageId in new[] { "g-labelled@elsewhere.test", "g-kept-spam@elsewhere.test" })
+                index.Act(index.Find(Gmail, messageId)!.Value.Id, MailActionKinds.NotSpam, null, Monday.AddDays(2), queue: true,
+                    delete: (_, _) => { });
+
+        Assert.Equal(["g-spam@elsewhere.test"], Subjects(reader, $"{Gmail}:junk"));
+        Assert.Equal(["g-inbox@elsewhere.test", "g-kept-spam@elsewhere.test", "g-labelled@elsewhere.test"], Subjects(reader, $"{Gmail}:inbox"));
+        Assert.Equal([.. Gmails.Append("g-kept-spam@elsewhere.test").Append("g-labelled@elsewhere.test").Order()],
+            Subjects(reader, $"{Gmail}:all"));
+    }
+
+    [Fact]
     public void Pages_of_All_Mail_are_each_conversation_once_newest_first_by_its_newest_message_in_it()
     {
         var store = Store();
