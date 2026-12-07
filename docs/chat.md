@@ -212,7 +212,10 @@ doesn't carry everybody else's along with it.
   and sends the one chosen as a message of its own. **Powered by GIPHY** shows wherever it's
   searched, as GIPHY requires.
 - **Shown in place**, playing, as soon as the message is on screen, with its title for whoever can't
-  see it, and who put it on GIPHY when GIPHY says.
+  see it, and who put it on GIPHY when GIPHY says. The app asks GIPHY for the GIFs it's showing by
+  their ids, all of a page's at once, and loads the picture from the address GIPHY gives then, which
+  is only ever one of GIPHY's own (`i.giphy.com`, `media.giphy.com`, or `media0.giphy.com` through
+  `media4.giphy.com`). A GIF GIPHY no longer has shows as its title, saying it's gone.
 - **From GIPHY, not the host.** GIPHY's rules don't allow keeping a copy of a GIF, or searching or
   loading GIFs through a server. So searching goes straight from the browser or the phone to GIPHY,
   and a GIF in a message is loaded from GIPHY by everybody who reads it, guests included. GIPHY sees
@@ -223,20 +226,21 @@ doesn't carry everybody else's along with it.
   sent, with an id for each person. Uncloud doesn't.
 - **Uncloud's own keys**: a production key for the web and another for the iPhone, since GIPHY asks
   for one for each platform. They come from secrets in CI and are built into the Mac app's host,
-  which gives them to its apps, and aren't in the code. A key an app uses can be read out of it, as
-  any app's can. A host built without them offers no GIFs. `Homebase:Chat:Giphy:WebKey` and
+  which gives each app only its own: the browser the web key, and the iPhone app, which says it's
+  asking (`GET /?app=iphone`), the iPhone key. They aren't in the code. A key an app uses can be read
+  out of it, as any app's can. A host built without them offers no GIFs. `Homebase:Chat:Giphy:WebKey` and
   `Homebase:Chat:Giphy:IosKey` set them, such as to try a beta key.
 - **Rated PG to start with.** An administrator chooses G, PG, PG-13 or R, and GIPHY leaves out
   anything rated higher.
 - **An administrator can turn GIFs off** under **Settings**, for everybody, guests included. GIFs
   already sent then show as their title and a link to GIPHY's page for that id, not the picture's
   address, and load nothing.
-- **What a message keeps**: the GIF's id at GIPHY, the address GIPHY gave for its picture, unchanged,
-  query and all, as GIPHY asks, its size, its title, and who put it on GIPHY. The id is GIPHY's id
-  for it, not an address. The host takes a picture only when that address is parsed as a URL whose
-  scheme is HTTPS and whose host is exactly `i.giphy.com`, `media.giphy.com`, or `media0.giphy.com`
-  through `media4.giphy.com`, so a message can't be made to load anything else. The title and who put
-  it on GIPHY are shown as text, as a message's words are.
+- **What a message keeps**: the GIF's id at GIPHY, its size, to keep its place while it loads, its
+  title, for when GIPHY no longer has it, and who put it on GIPHY. Not the address of its picture:
+  GIPHY's rules don't allow keeping its media addresses, so a GIF GIPHY takes down stops being shown.
+  The id is only letters and digits, and names nothing but a GIF at GIPHY, so a message can't be
+  made to load anything else. The title and who put it on GIPHY are shown as text, as a message's
+  words are.
 - **In the list** a GIF's message says **GIF**, and it tells phones as any message does. A GIF sent
   as a reply tells as that reply does.
 - **Not edited.** The host refuses an edit of one. A GIF can be deleted, and another sent.
@@ -477,7 +481,7 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
 | `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
 | `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote, is mentioned in or reacted to them, and how far the caller has read. Replies aren't in it, other than those sent to the conversation too. **G**. Built, but for threads, reactions and GIFs. |
-| `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it answers; or `{ gif }`, what GIPHY gave for the GIF chosen, which may be a reply too and otherwise has no text and no attachments. A reply to a reply names that reply, and the host keeps the thread's first message. The message it answers is in this conversation, or the host refuses. **G**. Built, but for replies and GIFs. |
+| `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it answers; or `{ gif }`, the GIF chosen (`{ id, width, height, title, user }`, as GIPHY gave them), which may be a reply too and otherwise has no text and no attachments. A reply to a reply names that reply, and the host keeps the thread's first message. The message it answers is in this conversation, or the host refuses. **G**. Built, but for replies and GIFs. |
 | `GET /messages/{id}/thread?before=&after=&limit=` | The message the thread is on and a page of its replies, at most 100, oldest first: the newest if neither is set, those before `before`, or after `after`, as a conversation's messages are. The id may be that message or one of its replies. With everybody who wrote, is mentioned in or reacted to them, how far the caller has read, and whether they follow it. **G**. |
 | `POST /messages/{id}/read`, `PUT /messages/{id}/follow` | `{ to }`: how far the caller has read in a thread; and `{ on }`: following it or not. The id is the message the thread is on, or one of its replies. **G**. |
 | `GET /threads?before=&limit=` | The threads the caller follows, the newest reply first, at most 100. `before` is that newest reply's id. Each comes with its message and its newest reply. **G**. |
@@ -499,7 +503,8 @@ for a message with replies, how many, when the last came, who last replied, and,
 whether they follow it and how many they haven't seen (`replies`); its `reactions`, each emoji with
 who reacted with it, in the order they were first chosen; and its `gif`. `GET /` says how many
 threads the caller follows have unseen replies that stayed in the thread (`threads`), and, while
-GIFs are on, the keys and rating to search GIPHY with (`gifs`).
+GIFs are on, the key and rating to search GIPHY with (`gifs`): the web key, or with `?app=iphone` the
+iPhone key, each app getting only its own.
 
 For guests, with no session needed to start:
 
