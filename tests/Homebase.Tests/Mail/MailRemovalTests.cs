@@ -444,9 +444,21 @@ public sealed class MailRemovalTests : IAsyncDisposable
         await using var app = CreateApp();
         var (client, id, root) = await ConnectAsync(app);
         var file = new MailStore(root).FileOf(id, Find(root, id, "fragile@elsewhere.test")!.Value.File);
-        File.Delete(file);
-        (await ChooseAsync(client, id, "hours")).EnsureSuccessStatusCode();
-        BackedUp();
+        // The server waits to answer until the backup has started: choosing pokes the copy, which could otherwise copy
+        // the file again and list it before then, and a backup that started after that would rightly let it go.
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _server.HoldCommands = hold.Task;
+        try
+        {
+            File.Delete(file);
+            (await ChooseAsync(client, id, "hours")).EnsureSuccessStatusCode();
+            BackedUp();
+        }
+        finally
+        {
+            _server.HoldCommands = null;
+            hold.TrySetResult();
+        }
         await LookAsync(app, id);
 
         Assert.Single(_server.Uids("INBOX"));
