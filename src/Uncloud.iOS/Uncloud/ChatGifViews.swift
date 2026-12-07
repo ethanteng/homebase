@@ -154,8 +154,16 @@ struct ChatGifView: View {
     }
 
     private func link(_ title: String) -> some View {
-        Link("GIF: \(title)", destination: URL(string: "https://giphy.com/gifs/\(gif.id)")!)
-            .font(.subheadline)
+        let path = gif.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        let destination = URL(string: "https://giphy.com/gifs/\(path)")
+        return Group {
+            if let destination {
+                Link("GIF: \(title)", destination: destination)
+            } else {
+                Text("GIF: \(title)")
+            }
+        }
+        .font(.subheadline)
     }
 }
 

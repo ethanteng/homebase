@@ -76,6 +76,13 @@ enum Giphy {
     /// How many ids GIPHY takes in one request.
     private static let mostIds = 100
 
+    /// Where a GIF's picture is loaded from (docs/chat.md, GIFs). The web app's security policy names the same hosts.
+    /// The phone has no such policy, so a picture addressed anywhere else is not loaded.
+    private static let pictureHosts: Set<String> = [
+        "i.giphy.com", "media.giphy.com", "media0.giphy.com", "media1.giphy.com", "media2.giphy.com",
+        "media3.giphy.com", "media4.giphy.com",
+    ]
+
     /// What's trending, or what's found for the words typed, exactly as typed, at the rating chosen.
     static func search(_ words: String, settings: ChatGifSettings) async throws -> [Gif] {
         var parts = URLComponents(string: "https://api.giphy.com/v1/gifs/\(words.isEmpty ? "trending" : "search")")!
@@ -120,17 +127,23 @@ enum Giphy {
         return decoded.data ?? []
     }
 
-    /// The picture to show, as GIPHY gave it, unchanged: WebP where there is one, as it's smaller.
+    /// The picture to show, as GIPHY gave it, unchanged: WebP where there is one, as it's smaller. Only from a host
+    /// GIPHY's pictures are served from.
     static func picture(_ rendition: Rendition?) -> (url: URL, width: Int, height: Int)? {
-        guard let address = rendition?.webp ?? rendition?.url, let url = URL(string: address),
+        guard let address = rendition?.webp ?? rendition?.url, let url = URL(string: address), allowed(url),
               let width = Int(rendition?.width ?? ""), let height = Int(rendition?.height ?? ""), width > 0, height > 0
         else { return nil }
         return (url, width, height)
     }
 
+    /// Whether this address is a GIF picture on one of GIPHY's own hosts, over HTTPS.
+    static func allowed(_ url: URL) -> Bool {
+        url.scheme == "https" && pictureHosts.contains(url.host?.lowercased() ?? "")
+    }
+
     /// A GIF's picture, moving, drawn no larger than it's shown: GIF or WebP, as ImageIO reads both.
     static func image(_ url: URL, largest: Int) async -> UIImage? {
-        guard let (data, response) = try? await session.data(from: url),
+        guard allowed(url), let (data, response) = try? await session.data(from: url),
               ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
         else { return nil }
         return await Task.detached(priority: .userInitiated) { animated(data, largest: largest) }.value
