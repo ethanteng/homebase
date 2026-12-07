@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ClipboardEvent, DragEvent, KeyboardEvent, RefObject } from "react";
+import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import {
   ArrowLeft,
   Archive,
@@ -10,10 +10,12 @@ import {
   Hash,
   LoaderCircle,
   Lock,
+  MessageSquareReply,
   Paperclip,
   Pencil,
   SendHorizontal,
   Settings2,
+  SmilePlus,
   Trash2,
   Users,
   X,
@@ -29,9 +31,22 @@ import {
   timeLabel,
   uploadAttachment,
 } from "./chatApi";
-import type { ChatAttachment, ChatConversation, ChatMessage, ChatMessages, ChatPerson, ChatUpload } from "./chatApi";
+import type {
+  ChatAttachment,
+  ChatConversation,
+  ChatGif,
+  ChatGifSettings,
+  ChatMessage,
+  ChatMessages,
+  ChatPerson,
+  ChatUpload,
+} from "./chatApi";
 import { ChatText, keepChosen, mentionsAsNames, namesAsMentions } from "./chatText";
 import type { Chosen } from "./chatText";
+import GifPicker from "./ChatGifPicker";
+import { EmojiPicker, Reactions } from "./ChatReactions";
+import { lookUp } from "./giphy";
+import type { Looked } from "./giphy";
 
 /** Messages by the same person this close together are drawn as one, with their name once. */
 const TOGETHER_MS = 5 * 60 * 1000;
@@ -51,7 +66,7 @@ export function Avatar({ person, small = false }: { person: ChatPerson | undefin
   );
 }
 
-function merge(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+export function merge(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
   const byId = new Map(current.map((message) => [message.id, message]));
   for (const message of incoming) byId.set(message.id, message);
   return [...byId.values()].sort((a, b) => a.id - b.id);
@@ -71,7 +86,44 @@ interface Props {
   onBack: () => void;
   onNotice: (text: string) => void;
   onSignedOut: () => void;
+  /** What to search GIPHY with, or null while GIFs are off here. */
+  gifs: ChatGifSettings | null;
+  /** The message whose thread is open beside the conversation, if one is. */
+  openThread: number | null;
+  onThread: (message: number) => void;
 }
+
+/** What to send: words and files, or a GIF on its own, and, for a reply, its thread. */
+export interface Outgoing {
+  body?: string;
+  attachments?: string[];
+  gif?: ChatGif;
+  thread?: number;
+  shown?: boolean;
+}
+
+/** Sends a message, and answers it as the host kept it. */
+export function postMessage(conversation: string, outgoing: Outgoing): Promise<ChatMessage> {
+  return api<ChatMessage>(`/chat/conversations/${conversation}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ body: outgoing.body ?? "", attachments: outgoing.attachments ?? [], ...outgoing }),
+  });
+}
+
+/** Reacts to a message, or takes the reaction back, and answers the message as it is now. */
+export function reactTo(message: number, emoji: string, on: boolean): Promise<ChatMessage> {
+  return api<ChatMessage>(`/chat/messages/${message}/reactions`, { method: "PUT", body: JSON.stringify({ emoji, on }) });
+}
+
+/** A message deleted, as it shows until it's read again. */
+export const deletedAs = (message: ChatMessage): ChatMessage => ({
+  ...message,
+  body: "",
+  deleted: true,
+  attachments: [],
+  reactions: [],
+  gif: null,
+});
 
 /**
  * One conversation (docs/chat.md, The web app): oldest at the top and newest at the bottom, each
@@ -89,6 +141,9 @@ export default function ChatConversationView({
   onBack,
   onNotice,
   onSignedOut,
+  gifs,
+  openThread,
+  onThread,
 }: Props) {
   const id = conversation.id;
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
@@ -270,13 +325,10 @@ export default function ChatConversationView({
     }
   }
 
-  async function send(body: string, attachments: string[]): Promise<boolean> {
+  async function send(outgoing: Outgoing): Promise<boolean> {
     setError("");
     try {
-      const sent = await api<ChatMessage>(`/chat/conversations/${id}/messages`, {
-        method: "POST",
-        body: JSON.stringify({ body, attachments }),
-      });
+      const sent = await postMessage(id, outgoing);
       atBottom.current = true;
       setMessages((current) => merge(current ?? [], [sent]));
       onRead(id, sent.id);
@@ -284,6 +336,15 @@ export default function ChatConversationView({
     } catch (failure) {
       failed(failure);
       return false;
+    }
+  }
+
+  async function react(message: ChatMessage, emoji: string, on: boolean) {
+    try {
+      const reacted = await reactTo(message.id, emoji, on);
+      setMessages((current) => merge(current ?? [], [reacted]));
+    } catch (failure) {
+      failed(failure);
     }
   }
 
@@ -301,11 +362,7 @@ export default function ChatConversationView({
     if (!window.confirm("Delete this message and its attachments for everyone?")) return;
     try {
       await api(`/chat/messages/${message.id}`, { method: "DELETE" });
-      setMessages((current) =>
-        (current ?? []).map((shown) =>
-          shown.id === message.id ? { ...shown, body: "", deleted: true, attachments: [] } : shown,
-        ),
-      );
+      setMessages((current) => (current ?? []).map((shown) => (shown.id === message.id ? deletedAs(shown) : shown)));
     } catch (failure) {
       failed(failure);
     }
@@ -420,6 +477,7 @@ export default function ChatConversationView({
               !newDay &&
               !fresh &&
               !before.deleted &&
+              !message.shown &&
               before.author === message.author &&
               new Date(message.createdAt).getTime() - new Date(before.createdAt).getTime() < TOGETHER_MS;
             return (
@@ -449,6 +507,11 @@ export default function ChatConversationView({
                   onSaveAttachment={me.guest ? undefined : (attachment) => void save(attachment)}
                   onShown={settle}
                   candidates={candidates}
+                  canReact={writable}
+                  onReact={(emoji, on) => void react(message, emoji, on)}
+                  gifs={gifs}
+                  threadOpen={openThread === message.id}
+                  onThread={() => onThread(message.thread ?? message.id)}
                 />
               </div>
             );
@@ -479,6 +542,7 @@ export default function ChatConversationView({
           placeholder={channel ? `Message #${title}` : `Message ${title}`}
           candidates={candidates}
           handle={composer}
+          gifs={gifs}
           onSend={send}
           onSignedOut={onSignedOut}
         />
@@ -487,7 +551,12 @@ export default function ChatConversationView({
   );
 }
 
-function Message({
+/**
+ * One message, in a conversation or a thread: who and when, unless it's with the one before; what it
+ * says, attached or the GIF it is; its reactions; and, in the conversation, its thread. Pointing at it
+ * shows what can be done with it.
+ */
+export function Message({
   message,
   author,
   people,
@@ -502,6 +571,11 @@ function Message({
   onSaveAttachment,
   onShown,
   candidates,
+  canReact,
+  onReact,
+  gifs,
+  threadOpen = false,
+  onThread,
 }: {
   message: ChatMessage;
   author: ChatPerson | undefined;
@@ -518,11 +592,24 @@ function Message({
   onSaveAttachment?: (attachment: ChatAttachment) => void;
   onShown: () => void;
   candidates: ChatPerson[];
+  canReact: boolean;
+  onReact: (emoji: string, on: boolean) => void;
+  /** What to ask GIPHY with while GIFs are on here; off, a GIF already sent shows as its title and loads nothing. */
+  gifs: ChatGifSettings | null;
+  /** Whether this message's thread is the one open beside the conversation. */
+  threadOpen?: boolean;
+  /** Absent in a thread, where replies don't have threads of their own. */
+  onThread?: () => void;
 }) {
   const time = timeLabel(message.createdAt);
   const when = new Date(message.createdAt).toLocaleString();
+  const picking = useRef<HTMLButtonElement>(null);
+  const [reacting, setReacting] = useState(false);
+  const replies = onThread ? message.replies : null;
   return (
-    <article className={`chat-message${together ? " together" : ""}${message.author === me ? " mine" : ""}`}>
+    <article
+      className={`chat-message${together ? " together" : ""}${message.author === me ? " mine" : ""}${threadOpen ? " threaded" : ""}${reacting ? " picking" : ""}`}
+    >
       {together ? (
         <time className="chat-gutter-time" dateTime={message.createdAt} title={when}>
           {time}
@@ -541,6 +628,21 @@ function Message({
             </time>
           </div>
         )}
+        {message.shown && message.answers && onThread && (
+          <button type="button" className="chat-answers" onClick={onThread}>
+            <MessageSquareReply size={14} aria-hidden="true" />
+            <span className="muted">Replied to a thread:</span>
+            <span className="chat-answers-text">
+              {message.answers.text ? (
+                <ChatText body={message.answers.text} people={people} me={me} />
+              ) : message.answers.attachments > 0 ? (
+                "a file"
+              ) : (
+                "a deleted message"
+              )}
+            </span>
+          </button>
+        )}
         {message.deleted ? (
           <p className="muted chat-deleted">Message deleted</p>
         ) : editing ? (
@@ -553,6 +655,7 @@ function Message({
                 {message.editedAt && <span className="muted chat-edited"> (edited)</span>}
               </div>
             )}
+            {message.gif && <Gif gif={message.gif} settings={gifs} onShown={onShown} />}
             {message.attachments.length > 0 && (
               <div className="chat-attachments">
                 {message.attachments.map((attachment) => (
@@ -565,20 +668,116 @@ function Message({
                 ))}
               </div>
             )}
+            <Reactions reactions={message.reactions ?? []} me={me} people={people} canReact={canReact} onToggle={onReact} />
           </>
         )}
+        {replies && (
+          <button type="button" className={`chat-replies${replies.unread > 0 ? " unread" : ""}`} onClick={onThread}>
+            <span className="chat-replies-people" aria-hidden="true">
+              {replies.people.map((person) => (
+                <Avatar key={person} person={people[person]} small />
+              ))}
+            </span>
+            <strong>
+              {replies.count.toLocaleString()} {replies.count === 1 ? "reply" : "replies"}
+            </strong>
+            {replies.unread > 0 && <span className="chat-replies-new">{replies.unread.toLocaleString()} new</span>}
+            {replies.lastAt && (
+              <span className="muted chat-replies-when">
+                Last reply {isSameDay(replies.lastAt, new Date().toISOString()) ? timeLabel(replies.lastAt) : dayLabel(replies.lastAt)}
+              </span>
+            )}
+          </button>
+        )}
       </div>
-      {canChange && !message.deleted && !editing && (
+      {!message.deleted && !editing && (canReact || onThread || canChange) && (
         <div className="chat-message-tools">
-          <button type="button" className="icon-button" aria-label="Edit message" title="Edit" onClick={onEdit}>
-            <Pencil size={16} />
-          </button>
-          <button type="button" className="icon-button" aria-label="Delete message" title="Delete" onClick={onDelete}>
-            <Trash2 size={16} />
-          </button>
+          {canReact && (
+            <button
+              ref={picking}
+              type="button"
+              className="icon-button"
+              aria-label="React"
+              title="React"
+              onClick={() => setReacting(true)}
+            >
+              <SmilePlus size={16} />
+            </button>
+          )}
+          {onThread && (canReact || replies) && (
+            <button type="button" className="icon-button" aria-label="Reply in thread" title="Reply in thread" onClick={onThread}>
+              <MessageSquareReply size={16} />
+            </button>
+          )}
+          {canChange && !message.gif && (
+            <button type="button" className="icon-button" aria-label="Edit message" title="Edit" onClick={onEdit}>
+              <Pencil size={16} />
+            </button>
+          )}
+          {canChange && (
+            <button type="button" className="icon-button" aria-label="Delete message" title="Delete" onClick={onDelete}>
+              <Trash2 size={16} />
+            </button>
+          )}
         </div>
       )}
+      {reacting && (
+        <EmojiPicker
+          anchor={picking}
+          onClose={() => setReacting(false)}
+          onChoose={(emoji) => {
+            setReacting(false);
+            const mine = (message.reactions ?? []).find((reaction) => reaction.emoji === emoji)?.people.includes(me) ?? false;
+            onReact(emoji, !mine);
+          }}
+        />
+      )}
     </article>
+  );
+}
+
+/**
+ * A GIF from GIPHY (docs/chat.md, GIFs), asked of GIPHY by its id and loaded from the address GIPHY
+ * gives then, as GIPHY requires. Until then its place is kept at its size. With GIFs turned off here,
+ * it's only its title and a link to it at GIPHY, and nothing is loaded from GIPHY; one GIPHY no longer
+ * has says so.
+ */
+function Gif({ gif, settings, onShown }: { gif: ChatGif; settings: ChatGifSettings | null; onShown: () => void }) {
+  const [looked, setLooked] = useState<{ id: string; looked: Looked } | null>(null);
+  const key = settings?.key ?? null;
+  useEffect(() => {
+    if (key === null) return;
+    let current = true;
+    void lookUp(gif.id, key).then((found) => current && setLooked({ id: gif.id, looked: found }));
+    return () => {
+      current = false;
+    };
+  }, [gif.id, key]);
+  const title = gif.title ?? "GIF";
+  const now = looked?.id === gif.id ? looked.looked : null;
+  const link = (said: string) => (
+    <p className="chat-gif-off">
+      <a href={`https://giphy.com/gifs/${encodeURIComponent(gif.id)}`} target="_blank" rel="noopener noreferrer">
+        {said}
+      </a>
+    </p>
+  );
+  if (key === null || (now !== null && "failed" in now)) return link(`GIF: ${title}`);
+  if (now !== null && "gone" in now) return <p className="muted chat-gif-off">{title}: no longer on GIPHY</p>;
+  // As tall as GIPHY made it, up to a size that suits a conversation, and as wide as that makes it.
+  const height = Math.min(gif.height, 200);
+  const width = Math.round((gif.width * height) / gif.height);
+  return (
+    <figure className="chat-gif">
+      {now !== null && "picture" in now ? (
+        <img src={now.picture.url} alt={title} width={width} height={height} referrerPolicy="no-referrer" onLoad={onShown} />
+      ) : (
+        <div className="chat-gif-waiting" style={{ width, height }} role="img" aria-label={title} />
+      )}
+      <figcaption className="muted">
+        GIPHY{gif.user ? ` · ${gif.user}` : ""}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -722,11 +921,13 @@ interface Waiting {
 
 let nextKey = 1;
 
-function Composer({
+export function Composer({
   draftKey,
   placeholder,
   candidates,
   handle,
+  gifs,
+  below,
   onSend,
   onSignedOut,
 }: {
@@ -734,7 +935,11 @@ function Composer({
   placeholder: string;
   candidates: ChatPerson[];
   handle: RefObject<{ add: (files: File[]) => void } | null>;
-  onSend: (body: string, attachments: string[]) => Promise<boolean>;
+  /** What to search GIPHY with, or null while GIFs are off. */
+  gifs: ChatGifSettings | null;
+  /** Anything to show under where it's written, such as sending a reply to the conversation too. */
+  below?: ReactNode;
+  onSend: (outgoing: Outgoing) => Promise<boolean>;
   onSignedOut: () => void;
 }) {
   const [text, setText] = useState(() => drafts.get(draftKey)?.text ?? "");
@@ -743,6 +948,8 @@ function Composer({
   const chosen = useRef(drafts.get(draftKey)?.chosen ?? []);
   const field = useRef<HTMLTextAreaElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
+  const gifButton = useRef<HTMLButtonElement>(null);
+  const [choosingGif, setChoosingGif] = useState(false);
   const typed = useRef(text);
   typed.current = text;
   const picker = useMentions(field, text, setText, candidates, chosen);
@@ -794,10 +1001,10 @@ function Composer({
     setSending(true);
     const sentText = text;
     const sentFiles = new Set(ready.map((item) => item.key));
-    const sent = await onSend(
-      namesAsMentions(sentText, chosen.current).trim(),
-      ready.map((item) => item.upload!.id),
-    );
+    const sent = await onSend({
+      body: namesAsMentions(sentText, chosen.current).trim(),
+      attachments: ready.map((item) => item.upload!.id),
+    });
     setSending(false);
     if (!sent) return;
     // Only what was sent goes: anything typed or attached while it was on its way stays, to send next.
@@ -869,6 +1076,18 @@ function Composer({
             event.target.value = "";
           }}
         />
+        {gifs && (
+          <button
+            ref={gifButton}
+            type="button"
+            className="icon-button chat-gif-button"
+            aria-label="Send a GIF"
+            title="Send a GIF"
+            onClick={() => setChoosingGif((open) => !open)}
+          >
+            GIF
+          </button>
+        )}
         <textarea
           ref={field}
           className="chat-textarea"
@@ -897,6 +1116,18 @@ function Composer({
           <SendHorizontal size={19} />
         </button>
       </div>
+      {below}
+      {choosingGif && gifs && (
+        <GifPicker
+          anchor={gifButton}
+          settings={gifs}
+          onClose={() => setChoosingGif(false)}
+          onChoose={(gif) => {
+            setChoosingGif(false);
+            void onSend({ gif }).then(() => field.current?.focus());
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -39,6 +39,25 @@ export interface ChatOverview {
   /** Open channels the person isn't in, to look in on and join. */
   channels: ChatConversation[];
   people: ChatPerson[];
+  /** How many threads they follow have replies they haven't seen (docs/chat.md, Following a thread). */
+  threads: number;
+  /** What to search GIPHY with while GIFs are on here, or null while they're off (docs/chat.md, GIFs). */
+  gifs: ChatGifSettings | null;
+}
+
+export interface ChatGifSettings {
+  /** This app's own key: the web's, here. */
+  key: string;
+  /** The highest rating to ask GIPHY for: g, pg, pg-13 or r. */
+  rating: string;
+}
+
+/** GIFs as Settings shows them. */
+export interface ChatGifState {
+  /** Whether this copy of Uncloud was built with GIPHY's keys at all. */
+  available: boolean;
+  on: boolean;
+  rating: string;
 }
 
 export interface ChatAttachment {
@@ -59,6 +78,69 @@ export interface ChatMessage {
   editedAt: string | null;
   deleted: boolean;
   attachments: ChatAttachment[];
+  /** For a reply, the message it replies to. */
+  thread: number | null;
+  /** For a reply, whether it was sent to the conversation too. */
+  shown: boolean;
+  /** For a message with replies, its thread as the person asking sees it. */
+  replies: ChatReplies | null;
+  /** Each emoji somebody reacted with, in the order they were first chosen. */
+  reactions: ChatReaction[];
+  gif: ChatGif | null;
+  /** For a reply shown in the conversation too, the start of what it replies to. */
+  answers: ChatPreview | null;
+}
+
+export interface ChatReplies {
+  count: number;
+  lastAt: string | null;
+  /** Who last replied, the most recent first, up to three. */
+  people: string[];
+  following: boolean;
+  /** Replies from others the person hasn't seen, while they follow it. */
+  unread: number;
+}
+
+export interface ChatReaction {
+  emoji: string;
+  people: string[];
+}
+
+/**
+ * A GIF as GIPHY gave it: its id, its size, to keep its place while it loads, and its title. Never the
+ * address of its picture, which GIPHY's rules don't allow keeping: it's asked for by id when it's shown.
+ */
+export interface ChatGif {
+  id: string;
+  width: number;
+  height: number;
+  title: string | null;
+  /** Who put it on GIPHY, when GIPHY says. */
+  user: string | null;
+}
+
+/** What a message says, on one line: who, the start of it, and how many files. */
+export interface ChatPreview {
+  author: string;
+  text: string;
+  attachments: number;
+}
+
+/** A thread: the message, and a page of its replies. */
+export interface ChatThread {
+  message: ChatMessage;
+  replies: ChatMessage[];
+  people: Record<string, ChatPerson>;
+  more: boolean;
+  readTo: number;
+  following: boolean;
+}
+
+/** The threads somebody follows, the one with the newest reply first. */
+export interface ChatThreads {
+  threads: { message: ChatMessage; latest: ChatMessage }[];
+  people: Record<string, ChatPerson>;
+  more: boolean;
 }
 
 export interface ChatMessages {
@@ -74,6 +156,8 @@ export interface ChatChanges {
   list: boolean;
   many: boolean;
   reset: boolean;
+  /** A thread they follow changed, or how far they've read in one. */
+  threads: boolean;
 }
 
 export interface ChatUpload {
@@ -96,19 +180,23 @@ export function conversationTitle(
 }
 
 /**
- * What needs the person's attention, for Chat in the sidebar: new direct messages, and mentions in
- * channels. Everything else new in a channel shows only as bold in the list. Direct messages they've
- * closed are out of the list until somebody writes in them again, so they don't count until then:
- * the number would otherwise point at a conversation they can't open.
+ * What needs the person's attention, for Chat in the sidebar: new direct messages, mentions in
+ * channels, and threads they follow with new replies. Everything else new in a channel shows only as
+ * bold in the list. Direct messages they've closed are out of the list until somebody writes in them
+ * again, so they don't count until then: the number would otherwise point at a conversation they
+ * can't open.
  */
 export function needsAttention(overview: ChatOverview): number {
   return overview.conversations.reduce(
     (total, conversation) =>
       total +
       (conversation.closed ? 0 : conversation.kind === "direct" ? conversation.unread : conversation.mentions),
-    0,
+    overview.threads ?? 0,
   );
 }
+
+/** The six reactions offered first (docs/chat.md, Reactions). */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🎉"] as const;
 
 export function attachmentUrl(id: string, download = false): string {
   return `/api/chat/attachments/${encodeURIComponent(id)}${download ? "?download=true" : ""}`;

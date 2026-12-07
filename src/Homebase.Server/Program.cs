@@ -513,8 +513,10 @@ ForwardedHeadersOptions Forwarded(bool aboutTheClient)
     return forwarded;
 }
 
-// The web app's security policy: nothing from anywhere but the host, and, while GIFs are on, GIPHY's pictures and
-// its search, which GIPHY requires to come straight from the browser (docs/chat.md, GIFs).
+// The web app's security policy: nothing from anywhere but the host, and, in a copy of Uncloud built with GIPHY's keys,
+// GIPHY's pictures and its search, which GIPHY requires to come straight from the browser (docs/chat.md, GIFs). It
+// goes by the keys, not by whether GIFs are on: a page keeps the policy it was loaded with, so one loaded while GIFs
+// were off couldn't show them once they're turned on. While they're off, the apps load nothing from GIPHY.
 const string ContentPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 var contentPolicyWithGifs = ContentPolicy
     .Replace("img-src 'self' data:;",
@@ -543,7 +545,7 @@ app.Use(async (context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
     context.Response.Headers["Content-Security-Policy"] =
-        context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatGifs>().On ? contentPolicyWithGifs : ContentPolicy;
+        context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatGifs>().State.Available ? contentPolicyWithGifs : ContentPolicy;
     // A shared link's address is the whole of its key, so nothing that shows one is to be indexed. Nor an
     // invitation into a channel, or a guest's link to come back by.
     if (request.Path.StartsWithSegments("/s") || request.Path.StartsWithSegments("/api/shared")

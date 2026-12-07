@@ -14,7 +14,7 @@ This document is the design. Phases 1 to 4 are built: the chat for accounts, in
 the backup and in a host rebuilt from it, [the web app's screens](#the-web-app), and
 [guests](#guests) asked in by link, and the iPhone app's Chat tab with its notifications. Phase 5,
 [threads](#threads), [reactions](#reactions) and [GIFs](#gifs), is built in the engine and the API,
-and the web app and the iPhone app are next.
+and in the web app, and the iPhone app is next.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
@@ -235,9 +235,9 @@ doesn't carry everybody else's along with it.
   `Homebase:Chat:Giphy:IosKey` set them, such as to try a beta key.
 - **Rated PG to start with.** An administrator chooses G, PG, PG-13 or R, and GIPHY leaves out
   anything rated higher.
-- **An administrator can turn GIFs off** under **Settings**, for everybody, guests included. GIFs
-  already sent then show as their title and a link to GIPHY's page for that id, not the picture's
-  address, and load nothing.
+- **An administrator can turn GIFs off** under **Settings**, for everybody, guests included, and
+  every app open is told at once. GIFs already sent then show as their title and a link to GIPHY's
+  page for that id, not the picture's address, and load nothing.
 - **What a message keeps**: the GIF's id at GIPHY, its size, to keep its place while it loads, its
   title, for when GIPHY no longer has it, and who put it on GIPHY. Not the address of its picture:
   GIPHY's rules don't allow keeping its media addresses, so a GIF GIPHY takes down stops being shown.
@@ -546,11 +546,17 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 - **For guests**, `/c` is the same conversation without the rest of Uncloud: their channels, if
   they're in more than one, and their link to come back by.
 - **Threads**: **Reply in thread** beside each message, and the replies under one, open the thread
-  on the right beside the conversation, where its details go, and on a narrow window in its place.
-  **Threads** is at the top of the list. To be built.
-- **Reactions**: a smiley beside each message offers the six and a picker for the rest, searched by
-  name. The reactions under a message add yours, or take it back, when clicked. To be built.
-- **GIFs**: **GIF** beside the paperclip opens a picker to search GIPHY. To be built.
+  in a column on the right beside the conversation (layout A, chosen in December 2026 over the thread
+  in place of the conversation or opened under the message), and on a narrow window in its place. A
+  bell there follows it or stops. **Threads** is at the top of the list, with how many have
+  something new. Built (`ChatThread.tsx`, `ChatThreads.tsx`).
+- **Reactions**: a smiley beside each message offers the six and a picker for the rest, from
+  Unicode's list (`emoji.json`, made by `scripts/emoji-data.py`, and loaded only when a picker opens),
+  searched by name, with a skin tone kept for next time. An emoji from the computer's own picker can
+  be typed into its search too. The reactions under a message add yours, or take it back, when
+  clicked. Built (`ChatReactions.tsx`).
+- **GIFs**: **GIF** beside the paperclip opens a picker to search GIPHY. Built (`ChatGifPicker.tsx`),
+  and **Chat GIFs** in **Settings** (`HostChatGifs.tsx`).
 
 ## The iPhone app
 
@@ -622,8 +628,10 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
   messages kept under their name.
 - **The relay**: the second message, and `kind`.
 - **The web app's security policy**: pictures from the GIF hosts named above, and requests to
-  `api.giphy.com` for searching, allowed beside the host's own. Nothing else from outside. Playing a
-  GIF as video needs those same hosts for media too.
+  `api.giphy.com` for searching and for the GIFs shown, allowed beside the host's own in a copy of
+  Uncloud built with GIPHY's keys, whether GIFs are on or not, since a page keeps the policy it was
+  loaded with. Nothing else from outside. Playing a GIF as video would need those same hosts for media
+  too.
 - **CI**: the secrets `GIPHY_WEB_KEY` and `GIPHY_IOS_KEY`, built into the Mac app's host.
 - **Settings**: under Chat, GIFs on or off, and their rating, with what GIPHY sees.
 
@@ -632,21 +640,23 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 1. **GIPHY's production keys**: applied for at developers.giphy.com, by Uncloud, for whatever GIPHY
    charges. Until then a beta key, which allows 100 searches an hour for every host using it
    together, is enough to build and try GIFs with, but not to ship them.
-2. **The App Store's privacy answers.** The iPhone app says it collects nothing. Searching GIPHY
+2. **GIPHY's own mark.** The pickers say **Powered by GIPHY** in words. GIPHY asks for its own
+   attribution marks, which come from its developer site, before a production key is given.
+3. **The App Store's privacy answers.** The iPhone app says it collects nothing. Searching GIPHY
    from the app sends what's searched to GIPHY, which may count as what Apple calls a third party
    collecting search history. To settle before the iPhone app's GIFs ship.
-3. **Somebody posting what they shouldn't**: who can delete another person's message. Perhaps
+4. **Somebody posting what they shouldn't**: who can delete another person's message. Perhaps
    whoever made the channel and administrators, but then administrators can do something to a
    private channel they can't read.
-4. **A guest writing to whoever asked them in**, in a direct message.
-5. **Search**, with SQLite's full-text search as Mail has it, guests searching only their own
+5. **A guest writing to whoever asked them in**, in a direct message.
+6. **Search**, with SQLite's full-text search as Mail has it, guests searching only their own
    channels.
-6. **Who it's from in notifications**, filled in on the phone by a notification extension that asks
+7. **Who it's from in notifications**, filled in on the phone by a notification extension that asks
    the host, so the relay and Apple still see nothing. Mail is waiting for the same thing.
-7. **Letting each guest in by hand**, instead of straight in from the link.
-8. **Typing, and who's here.**
-9. **Link previews**, fetched by the host as Mail's pictures are, if at all.
-10. **Taking a channel away**: a channel's messages and attachments as files.
+8. **Letting each guest in by hand**, instead of straight in from the link.
+9. **Typing, and who's here.**
+10. **Link previews**, fetched by the host as Mail's pictures are, if at all.
+11. **Taking a channel away**: a channel's messages and attachments as files.
 
 ## Phases
 

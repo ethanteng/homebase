@@ -154,6 +154,8 @@ describe("A guest's own page", () => {
     conversations: [conversation(TRIP)],
     channels: [],
     people: [person(ME, "Sam"), person(ALEX, "Alex"), person(GUEST, "Granny", { guest: true })],
+    threads: 0,
+    gifs: null,
   });
 
   it("shows their channels and nothing else, with their link to come back by", async () => {
@@ -213,6 +215,8 @@ describe("Asking guests in", () => {
           conversations: [conversation(GENERAL, { name: "general", everyone: true, private: false }), conversation(TRIP)],
           channels: [],
           people: [person(ME, "Sam"), person(ALEX, "Alex"), person(GUEST, "Granny", { guest: true })],
+          threads: 0,
+          gifs: null,
         } satisfies ChatOverview);
       if (path === `/chat/conversations/${TRIP}/invitations` && method === "GET")
         return json({ on: true, reachable: false, invitations });
@@ -267,6 +271,8 @@ describe("Asking guests in", () => {
             conversations: [conversation(GENERAL, { name: "general", everyone: true, private: false })],
             channels: [],
             people: [person(ME, "Sam")],
+            threads: 0,
+            gifs: null,
           } satisfies ChatOverview)
         : undefined;
     await act(async () => {
