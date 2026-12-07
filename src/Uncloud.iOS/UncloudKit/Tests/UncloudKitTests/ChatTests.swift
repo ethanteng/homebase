@@ -71,6 +71,74 @@ struct ChatTests {
         #expect(host.requests[1].url?.query == "after=4&limit=100")
     }
 
+    @Test func readsThreadsReactionsAndGifsAndSendsReplies() async throws {
+        let reply = #"{"id":7,"conversation":"g","author":"\#(Self.alex)","body":"Me!","createdAt":"2026-12-06T10:01:00+00:00","editedAt":null,"deleted":false,"attachments":[],"thread":5,"shown":true,"replies":null,"reactions":[],"gif":null,"answers":{"author":"\#(Self.me)","text":"Picnic?","attachments":0}}"#
+        let parent = #"{"id":5,"conversation":"g","author":"\#(Self.me)","body":"Picnic?","createdAt":"2026-12-06T10:00:00+00:00","editedAt":null,"deleted":false,"attachments":[],"thread":null,"shown":false,"replies":{"count":1,"lastAt":"2026-12-06T10:01:00+00:00","people":["\#(Self.alex)"],"following":true,"unread":1},"reactions":[{"emoji":"👍","people":["\#(Self.alex)","\#(Self.me)"]}],"gif":null,"answers":null}"#
+        let gif = #"{"id":9,"conversation":"g","author":"\#(Self.alex)","body":"","createdAt":"2026-12-06T10:02:00+00:00","editedAt":null,"deleted":false,"attachments":[],"thread":null,"shown":false,"replies":null,"reactions":[],"gif":{"id":"abc123","width":356,"height":200,"title":"Dance","user":"giphy"},"answers":null}"#
+        let host = StubHost { request in
+            switch request.url?.path {
+            case "/api/chat/messages/5/thread":
+                return .json(#"{"message":\#(parent),"replies":[\#(reply)],"people":{},"more":false,"readTo":0,"following":true}"#)
+            case "/api/chat/threads":
+                return .json(#"{"threads":[{"message":\#(parent),"latest":\#(reply)}],"people":{},"more":false}"#)
+            case "/api/chat/messages/5/reactions":
+                return .json(parent)
+            case "/api/chat/conversations/g/messages":
+                return .json(request.httpBody.map { String(decoding: $0, as: UTF8.self) }?.contains("abc123") == true ? gif : reply)
+            default:
+                return .json(#"{"read":true,"following":false}"#)
+            }
+        }
+        let client = host.client(token: "t")
+
+        let thread = try await client.chatThread(5, after: 0, limit: 100)
+        #expect(thread.message.replies?.unread == 1)
+        #expect(thread.message.reactions?.first?.people.count == 2)
+        #expect(thread.replies.first?.isShownReply == true)
+        #expect(thread.replies.first?.threadId == 5)
+        #expect(thread.replies.first?.answers?.text == "Picnic?")
+        #expect(host.requests[0].url?.query == "after=0&limit=100")
+
+        let followed = try await client.chatThreads()
+        #expect(followed.threads.first?.latest.body == "Me!")
+
+        let reacted = try await client.reactChat(5, emoji: "👍", on: true)
+        #expect(reacted.reactions?.first?.emoji == "👍")
+        let reaction = try JSONSerialization.jsonObject(with: host.requests[2].httpBody!) as? [String: Any]
+        #expect(reaction?["emoji"] as? String == "👍" && reaction?["on"] as? Bool == true)
+        #expect(host.requests[2].httpMethod == "PUT")
+
+        // A reply names its thread, and whether it goes to the conversation too; a message that isn't one says neither.
+        _ = try await client.sendChat("Me!", thread: 5, shown: true, in: "g")
+        let replied = try JSONSerialization.jsonObject(with: host.requests[3].httpBody!) as? [String: Any]
+        #expect(replied?["thread"] as? Int == 5 && replied?["shown"] as? Bool == true)
+        _ = try await client.sendChat("Plain", in: "g")
+        let plain = try JSONSerialization.jsonObject(with: host.requests[4].httpBody!) as? [String: Any]
+        #expect(plain?["thread"] == nil && plain?["shown"] == nil)
+
+        // A GIF goes as GIPHY's id for it, and its size and title: never an address.
+        let sent = try await client.sendChat("", gif: ChatGif(id: "abc123", width: 356, height: 200, title: "Dance"), in: "g")
+        #expect(sent.gif?.id == "abc123")
+        let posted = try JSONSerialization.jsonObject(with: host.requests[5].httpBody!) as? [String: Any]
+        let posting = posted?["gif"] as? [String: Any]
+        #expect(posting?["id"] as? String == "abc123" && posting?["url"] == nil)
+
+        try await client.readChatThread(5, to: 7)
+        try await client.followChatThread(5, false)
+        #expect(host.requests[6...7].map { "\($0.httpMethod!) \($0.url!.path)" }
+            == ["POST /api/chat/messages/5/read", "PUT /api/chat/messages/5/follow"])
+    }
+
+    @Test func countsThreadsWithSomethingNewAndAsksForTheIphonesOwnKey() async throws {
+        let withThreads = Self.overview.replacingOccurrences(of: #""channels":[],"#,
+            with: #""channels":[],"threads":3,"gifs":{"key":"ios-key","rating":"pg"},"#)
+        let host = StubHost { _ in .json(withThreads) }
+        let overview = try await host.client(token: "t").chat()
+        #expect(overview.attention == 5)
+        #expect(overview.gifs?.key == "ios-key")
+        #expect(host.requests.first?.url?.query == "app=iphone")
+    }
+
     @Test func uploadsAFileAsItIsByItsName() async throws {
         let host = StubHost { _ in .json(#"{"id":"u","name":"IMG 1.jpg","size":4,"kind":"image"}"#) }
         let upload = try await host.client(token: "t").uploadChat(Data([1, 2, 3, 4]), name: "IMG 1.jpg")

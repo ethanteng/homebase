@@ -114,6 +114,18 @@ public struct ChatConversation: Codable, Sendable, Hashable, Identifiable {
     public var attention: Int { closed ? 0 : isChannel ? mentions : unread }
 }
 
+/// What this app searches GIPHY with while GIFs are on: its own key, and the highest rating to ask for (docs/chat.md, GIFs).
+public struct ChatGifSettings: Codable, Sendable, Equatable {
+    public let key: String
+    /// g, pg, pg-13 or r.
+    public let rating: String
+
+    public init(key: String, rating: String) {
+        self.key = key
+        self.rating = rating
+    }
+}
+
 /// `GET /api/chat`.
 public struct ChatOverview: Codable, Sendable, Equatable {
     public let cursor: Int64
@@ -122,14 +134,26 @@ public struct ChatOverview: Codable, Sendable, Equatable {
     /// Open channels the person isn't in, to look in on and join.
     public let channels: [ChatConversation]
     public let people: [ChatPerson]
+    /// How many threads the person follows have replies they haven't seen. Nil from a host from before threads.
+    public let threads: Int?
+    /// What to search GIPHY with, while GIFs are on here and this host has the iPhone's key; nil otherwise.
+    public let gifs: ChatGifSettings?
 
     public init(cursor: Int64, me: ChatPerson, conversations: [ChatConversation], channels: [ChatConversation] = [],
-                people: [ChatPerson]) {
+                people: [ChatPerson], threads: Int? = nil, gifs: ChatGifSettings? = nil) {
         self.cursor = cursor
         self.me = me
         self.conversations = conversations
         self.channels = channels
         self.people = people
+        self.threads = threads
+        self.gifs = gifs
+    }
+
+    /// The same list with something changed: conversations, or how many threads have something new.
+    public func with(conversations: [ChatConversation]? = nil, threads: Int? = nil) -> ChatOverview {
+        ChatOverview(cursor: cursor, me: me, conversations: conversations ?? self.conversations, channels: channels,
+                     people: people, threads: threads ?? self.threads, gifs: gifs)
     }
 
     /// The list as the app shows it: what's been used most recently first, without direct messages that were closed.
@@ -137,8 +161,8 @@ public struct ChatOverview: Codable, Sendable, Equatable {
         conversations.filter { !$0.closed }.sorted { ($0.lastMessage, $0.id) > ($1.lastMessage, $1.id) }
     }
 
-    /// For the badge on the Chat tab.
-    public var attention: Int { conversations.reduce(0) { $0 + $1.attention } }
+    /// For the badge on the Chat tab: new direct messages, mentions, and threads with something new.
+    public var attention: Int { conversations.reduce(threads ?? 0) { $0 + $1.attention } }
 }
 
 /// A file sent with a message.
@@ -157,7 +181,55 @@ public struct ChatAttachment: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// A message, with mentions in its body as `<@id>`. A deleted one keeps its place, with nothing in it.
+/// A message's thread, as the person asking sees it (docs/chat.md, Threads): how many replies, when the last came, who
+/// last replied (the most recent first, up to three), whether they follow it, and how many they haven't seen.
+public struct ChatReplies: Codable, Sendable, Hashable {
+    public let count: Int
+    public let lastAt: Date?
+    public let people: [String]
+    public let following: Bool
+    public let unread: Int
+
+    public init(count: Int, lastAt: Date? = nil, people: [String] = [], following: Bool = false, unread: Int = 0) {
+        self.count = count
+        self.lastAt = lastAt
+        self.people = people
+        self.following = following
+        self.unread = unread
+    }
+}
+
+/// One emoji on a message, and who reacted with it, the first first.
+public struct ChatReaction: Codable, Sendable, Hashable, Identifiable {
+    public let emoji: String
+    public let people: [String]
+    public var id: String { emoji }
+
+    public init(emoji: String, people: [String]) {
+        self.emoji = emoji
+        self.people = people
+    }
+}
+
+/// A GIF, as GIPHY gave it: its id there, its size, its title, and who put it on GIPHY. Never the address of its picture,
+/// which GIPHY's rules don't allow keeping: the app asks GIPHY for it by id when it shows the GIF.
+public struct ChatGif: Codable, Sendable, Hashable {
+    public let id: String
+    public let width: Int
+    public let height: Int
+    public let title: String?
+    public let user: String?
+
+    public init(id: String, width: Int, height: Int, title: String? = nil, user: String? = nil) {
+        self.id = id
+        self.width = width
+        self.height = height
+        self.title = title
+        self.user = user
+    }
+}
+
+/// A message, with mentions in its body as `<@id>`. A deleted one keeps its place, with nothing in it, and its thread.
 public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
     public let id: Int64
     public let conversation: String
@@ -167,9 +239,22 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
     public let editedAt: Date?
     public let deleted: Bool
     public let attachments: [ChatAttachment]
+    /// For a reply, the message its thread is on.
+    public let thread: Int64?
+    /// For a reply, whether it was sent to the conversation too. Nil from a host from before threads.
+    public let shown: Bool?
+    /// For a message with replies, its thread as the person asking sees it.
+    public let replies: ChatReplies?
+    /// Each emoji somebody reacted with, in the order first chosen. Nil from a host from before reactions.
+    public let reactions: [ChatReaction]?
+    /// For a message that's a GIF.
+    public let gif: ChatGif?
+    /// For a reply shown in the conversation too, the start of what it answers.
+    public let answers: ChatPreview?
 
     public init(id: Int64, conversation: String, author: String, body: String, createdAt: Date, editedAt: Date? = nil,
-                deleted: Bool = false, attachments: [ChatAttachment] = []) {
+                deleted: Bool = false, attachments: [ChatAttachment] = [], thread: Int64? = nil, shown: Bool? = nil,
+                replies: ChatReplies? = nil, reactions: [ChatReaction]? = nil, gif: ChatGif? = nil, answers: ChatPreview? = nil) {
         self.id = id
         self.conversation = conversation
         self.author = author
@@ -178,6 +263,49 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
         self.editedAt = editedAt
         self.deleted = deleted
         self.attachments = attachments
+        self.thread = thread
+        self.shown = shown
+        self.replies = replies
+        self.reactions = reactions
+        self.gif = gif
+        self.answers = answers
+    }
+
+    /// A reply sent to the conversation too, shown there with what it answers.
+    public var isShownReply: Bool { thread != nil && shown == true }
+
+    /// The message whose thread this is in: its own, or for a reply, the one it replies in.
+    public var threadId: Int64 { thread ?? id }
+}
+
+/// `GET /api/chat/messages/{id}/thread`: the message a thread is on and a page of its replies, oldest first.
+public struct ChatThread: Codable, Sendable {
+    public let message: ChatMessage
+    public let replies: [ChatMessage]
+    public let people: [String: ChatPerson]
+    /// Whether there are more in the direction asked.
+    public let more: Bool
+    public let readTo: Int64
+    public let following: Bool
+}
+
+/// A thread the person follows: its message and its newest reply.
+public struct ChatFollowed: Codable, Sendable, Hashable, Identifiable {
+    public let message: ChatMessage
+    public let latest: ChatMessage
+    public var id: Int64 { message.id }
+}
+
+/// `GET /api/chat/threads`: the threads the person follows, the one with the newest reply first.
+public struct ChatThreads: Codable, Sendable {
+    public let threads: [ChatFollowed]
+    public let people: [String: ChatPerson]
+    public let more: Bool
+
+    public init(threads: [ChatFollowed], people: [String: ChatPerson], more: Bool) {
+        self.threads = threads
+        self.people = people
+        self.more = more
     }
 }
 
@@ -198,6 +326,8 @@ public struct ChatChanges: Codable, Sendable {
     public let list: Bool
     public let many: Bool
     public let reset: Bool
+    /// A thread the person follows changed, or how far they've read in one. Nil from a host from before threads.
+    public let threads: Bool?
 }
 
 /// A file on its way to being attached, by the id to send it with.
@@ -210,9 +340,9 @@ public struct ChatUpload: Codable, Sendable, Hashable, Identifiable {
 
 extension UncloudClient {
     /// The person's conversations, the open channels they could join, and the people they can see. Opening Chat puts an
-    /// account in #general.
+    /// account in #general. Asked as the iPhone app, which is given its own GIPHY key, never the web's.
     public func chat() async throws -> ChatOverview {
-        try await get("/api/chat")
+        try await get(request("GET", "/api/chat", items: [("app", "iphone")]))
     }
 
     public func chatConversation(_ id: String) async throws -> ChatConversation {
@@ -227,10 +357,52 @@ extension UncloudClient {
                                       ("limit", limit.map(String.init))]))
     }
 
-    public func sendChat(_ body: String, attachments: [String] = [], in conversation: String) async throws -> ChatMessage {
-        struct Message: Encodable { let body: String; let attachments: [String] }
-        return try await send(json: Message(body: body, attachments: attachments), "POST",
-                              "/api/chat/conversations/\(conversation)/messages")
+    /// Sends a message: words and files, or a GIF on its own. With `thread`, it's a reply in the thread of that message,
+    /// sent to the conversation too when `shown`.
+    public func sendChat(_ body: String, attachments: [String] = [], gif: ChatGif? = nil, thread: Int64? = nil, shown: Bool = false,
+                         in conversation: String) async throws -> ChatMessage {
+        struct Message: Encodable {
+            let body: String
+            let attachments: [String]
+            let gif: ChatGif?
+            let thread: Int64?
+            let shown: Bool?
+        }
+        return try await send(json: Message(body: body, attachments: attachments, gif: gif, thread: thread,
+                                            shown: thread == nil ? nil : shown),
+                              "POST", "/api/chat/conversations/\(conversation)/messages")
+    }
+
+    /// A thread, from its message or any reply in it: the message and a page of replies, the newest, or those before or
+    /// after one.
+    public func chatThread(_ message: Int64, before: Int64? = nil, after: Int64? = nil, limit: Int? = nil) async throws
+        -> ChatThread {
+        try await get(request("GET", "/api/chat/messages/\(message)/thread",
+                              items: [("before", before.map(String.init)), ("after", after.map(String.init)),
+                                      ("limit", limit.map(String.init))]))
+    }
+
+    /// How far the person has read in a thread.
+    public func readChatThread(_ message: Int64, to reply: Int64) async throws {
+        struct Read: Encodable { let to: Int64 }
+        try await acknowledged(request("POST", "/api/chat/messages/\(message)/read", body: try JSONEncoder().encode(Read(to: reply))))
+    }
+
+    /// Follows a thread, or stops following it.
+    public func followChatThread(_ message: Int64, _ on: Bool) async throws {
+        struct Follow: Encodable { let on: Bool }
+        try await acknowledged(request("PUT", "/api/chat/messages/\(message)/follow", body: try JSONEncoder().encode(Follow(on: on))))
+    }
+
+    /// The threads the person follows, the newest reply first, or the page after a thread whose newest reply is `before`.
+    public func chatThreads(before: Int64? = nil) async throws -> ChatThreads {
+        try await get(request("GET", "/api/chat/threads", items: [("before", before.map(String.init))]))
+    }
+
+    /// Reacts to a message with an emoji, or takes the reaction back; the message as it is now.
+    public func reactChat(_ message: Int64, emoji: String, on: Bool) async throws -> ChatMessage {
+        struct Reaction: Encodable { let emoji: String; let on: Bool }
+        return try await send(json: Reaction(emoji: emoji, on: on), "PUT", "/api/chat/messages/\(message)/reactions")
     }
 
     public func editChat(_ message: Int64, body: String) async throws -> ChatMessage {
