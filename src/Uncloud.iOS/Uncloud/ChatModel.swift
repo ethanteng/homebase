@@ -83,6 +83,8 @@ final class ChatModel {
     /// The threads the person follows, for Threads at the top of the list, once it's been opened.
     private(set) var followed: ChatThreads?
     private(set) var followedFailure: String?
+    /// The newest-reply id a further page of followed threads was asked from, while that page is on its way.
+    @ObservationIgnored private var loadingFollowedBefore: Int64?
     /// Where the Chat tab is: a conversation, a thread in one, or the threads followed.
     var path: [ChatRoute] = []
     /// The message held down, while its reactions and actions are showing.
@@ -575,13 +577,19 @@ final class ChatModel {
         }
     }
 
-    /// More of the threads followed, past those shown.
+    /// More of the threads followed, past those shown. One page at a time, and only appended if the list still ends
+    /// where this page was asked from: a refresh that replaced the list while it was on its way is left as it is.
     func moreFollowed() async {
-        guard let shown = followed, shown.more, let before = shown.threads.last?.latest.id else { return }
+        guard let shown = followed, shown.more, let before = shown.threads.last?.latest.id,
+              loadingFollowedBefore != before else { return }
+        loadingFollowedBefore = before
+        defer { if loadingFollowedBefore == before { loadingFollowedBefore = nil } }
         do {
             let page = try await ask { try await $0.chatThreads(before: before) }
-            followed = ChatThreads(threads: shown.threads + page.threads, people: shown.people.merging(page.people) { _, new in new },
-                                   more: page.more)
+            guard let current = followed, current.more, current.threads.last?.latest.id == before else { return }
+            let seen = Set(current.threads.map(\.id))
+            followed = ChatThreads(threads: current.threads + page.threads.filter { !seen.contains($0.id) },
+                                   people: current.people.merging(page.people) { _, new in new }, more: page.more)
         } catch is CancellationError {
         } catch {
             failure = Self.words(error)
