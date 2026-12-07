@@ -157,10 +157,11 @@ A reply in a thread answers one message without adding to the conversation, so a
 doesn't carry everybody else's along with it.
 
 - **Any message can be replied to**, in a channel or in direct messages, by anybody who can write
-  there, guests included. A reply to a reply goes in the same thread: threads don't nest.
+  there, guests included, and only a message in that same conversation. A reply to a reply goes in
+  the same thread: threads don't nest, and the host keeps the thread's first message.
 - **The message shows its thread**: how many replies there are, the pictures of the last few people
   who replied, and when the last reply came. Opening it shows the message and its replies beside the
-  conversation.
+  conversation, at the first reply you haven't seen, as a conversation does.
 - **Also in the conversation.** A reply can be sent to the conversation too, with a tick, for
   something everybody should see. It shows there with the start of what it answers above it.
 - **Replies are messages.** Text, attachments, mentions, GIFs, reactions, editing and deleting work
@@ -172,16 +173,23 @@ doesn't carry everybody else's along with it.
 ### Following a thread
 
 - **You follow a thread** you started, replied in or were mentioned in, and you can follow or stop
-  following any thread from the thread itself. Replying, or being mentioned, again follows it again.
-  In direct messages everybody in them follows every thread, since a thread there is as much theirs
-  as the conversation is.
-- **Threads, at the top of Chat**, lists the threads you follow, the one with the newest reply first,
-  each with its message and its newest reply. A thread with replies you haven't seen is in bold, and
-  how many such threads there are is counted with Chat's new direct messages and mentions.
+  following any thread from the thread itself, including one in a direct message. Replying, or being
+  mentioned, again follows it again. In direct messages everybody in them starts out following every
+  thread, since a thread there is as much theirs as the conversation is.
+- **Threads, at the top of Chat**, lists the threads you follow, the newest reply first, at most 100
+  at a time, each with its message and its newest reply. A thread with replies you haven't seen is in
+  bold. How many such threads there are is counted with Chat's new direct messages and mentions. A
+  reply that was also sent to the conversation is counted with the conversation and not again as a
+  thread, and it doesn't leave the thread bold on its own.
 - **How far you've read** in each thread you follow is kept on the host, as it is for a conversation,
-  so reading a thread on the phone marks it read in the browser.
+  so reading a thread on the phone marks it read in the browser. A reply you just wrote is already
+  read there, as a message you sent is.
+- **Leaving a conversation**, or being taken out of it, drops its threads. They leave the list, and
+  asking for one answers *not found*, as the conversation itself does.
 - **Replies don't make a conversation new.** Only what's said in it does, a reply sent there too
-  included.
+  included. A reply that stays in the thread doesn't move how far anybody has read in the
+  conversation, doesn't change what the conversation last said or where it sits in the list, doesn't
+  bring closed direct messages back, and doesn't count as a mention on the conversation.
 
 ## Reactions
 
@@ -190,8 +198,8 @@ doesn't carry everybody else's along with it.
   Unicode's own list of emoji with its names. Choosing one you've already reacted with takes it back.
 - **Shown under the message**: each emoji, how many reacted with it, and yours marked. Pointing at
   one, or touching and holding it on the phone, says who.
-- **Up to 20 different emoji** on one message. Each person can react with as many of those as they
-  like.
+- **Up to 20 different emoji** on one message, and a 21st is refused. Each person can react with as
+  many of those as they like, one of each.
 - **Nobody is told.** A reaction doesn't notify anybody's phone and doesn't make a conversation new.
   It shows for whoever is looking.
 - **Deleting a message** takes its reactions with it. The reactions of somebody who has gone stay,
@@ -205,28 +213,38 @@ doesn't carry everybody else's along with it.
   and sends the one chosen as a message of its own. **Powered by GIPHY** shows wherever it's
   searched, as GIPHY requires.
 - **Shown in place**, playing, as soon as the message is on screen, with its title for whoever can't
-  see it, and who put it on GIPHY when GIPHY says.
+  see it, and who put it on GIPHY when GIPHY says. The app asks GIPHY for the GIFs it's showing by
+  their ids, all of a page's at once, and loads the picture from the address GIPHY gives then, which
+  is only ever one of GIPHY's own (`i.giphy.com`, `media.giphy.com`, or `media0.giphy.com` through
+  `media4.giphy.com`). A GIF GIPHY no longer has shows as its title, saying it's gone.
 - **From GIPHY, not the host.** GIPHY's rules don't allow keeping a copy of a GIF, or searching or
   loading GIFs through a server. So searching goes straight from the browser or the phone to GIPHY,
   and a GIF in a message is loaded from GIPHY by everybody who reads it, guests included. GIPHY sees
-  their address, and what they search for. **Settings** says so beside the switch.
+  their address, and what they search for. Pages already send no referrer. The search may send the
+  host's origin to `api.giphy.com` and nowhere else, so a key GIPHY limits to that origin still works,
+  and a shared link's address is not handed on. **Settings** says so beside the switch.
 - **Nothing else goes to GIPHY.** GIPHY suggests telling it each time a GIF is shown, chosen and
   sent, with an id for each person. Uncloud doesn't.
 - **Uncloud's own keys**: a production key for the web and another for the iPhone, since GIPHY asks
   for one for each platform. They come from secrets in CI and are built into the Mac app's host,
-  which gives them to its apps, and aren't in the code. A key an app uses can be read out of it, as
-  any app's can. A host built without them offers no GIFs. `Homebase:Chat:Giphy:WebKey` and
+  which gives each app only its own: the browser the web key, and the iPhone app, which says it's
+  asking (`GET /?app=iphone`), the iPhone key. They aren't in the code. A key an app uses can be read
+  out of it, as any app's can. A host built without them offers no GIFs. `Homebase:Chat:Giphy:WebKey` and
   `Homebase:Chat:Giphy:IosKey` set them, such as to try a beta key.
 - **Rated PG to start with.** An administrator chooses G, PG, PG-13 or R, and GIPHY leaves out
   anything rated higher.
 - **An administrator can turn GIFs off** under **Settings**, for everybody, guests included. GIFs
-  already sent then show as their title and a link to GIPHY, and load nothing.
-- **What a message keeps**: the GIF's id at GIPHY, the address GIPHY gave for its picture, unchanged
-  as GIPHY asks, its size, its title, and who put it on GIPHY. The host takes a picture only from
-  GIPHY's own addresses (`i.giphy.com`, and `media.giphy.com` with `media0` to `media4`), over
-  HTTPS, so a message can't be made to load anything else.
-- **In the list** a GIF's message says **GIF**, and it tells phones as any message does.
-- **Not edited.** A GIF can be deleted, and another sent.
+  already sent then show as their title and a link to GIPHY's page for that id, not the picture's
+  address, and load nothing.
+- **What a message keeps**: the GIF's id at GIPHY, its size, to keep its place while it loads, its
+  title, for when GIPHY no longer has it, and who put it on GIPHY. Not the address of its picture:
+  GIPHY's rules don't allow keeping its media addresses, so a GIF GIPHY takes down stops being shown.
+  The id is only letters and digits, and names nothing but a GIF at GIPHY, so a message can't be
+  made to load anything else. The title and who put it on GIPHY are shown as text, as a message's
+  words are.
+- **In the list** a GIF's message says **GIF**, and it tells phones as any message does. A GIF sent
+  as a reply tells as that reply does.
+- **Not edited.** The host refuses an edit of one. A GIF can be deleted, and another sent.
 
 ## Where you were
 
@@ -245,7 +263,8 @@ answered. Every list it gives carries a `cursor`.
 - **What's in an answer**: conversations with messages added, edited, deleted or reacted to, or
   replied to in a thread; conversations the person has been added to or taken out of; their place in
   a conversation moved on another device; and people renamed, turned off or removed. `threads` says
-  a thread they follow changed, or their place in one moved. The app then reads those again.
+  a thread they follow changed, or their place in one moved. The app then reads those again, and the
+  list, which is where the count of threads with something new lives.
 - **Each change is numbered** in `chat.db`. More than 500 since the cursor answers `many`, and a
   cursor from another database, such as one put back from a backup, answers `reset`. Either way, the
   app reads what it shows again.
@@ -432,13 +451,17 @@ conversations(id, kind, name, topic, private, everyone, created_by, created_at, 
                                                        -- kind: channel or direct; everyone: #general
 people(conversation_id, person_id, guest, joined_at, read_to, closed, notify)
 messages(id, conversation_id, author_id, body, created_at, edited_at, deleted_at,
-         thread, shown, gif)                           -- thread: the message it replies to; shown: a reply
-                                                       -- in the conversation too; gif: what a GIF keeps
+         thread, shown, gif)                           -- thread: the message the thread is on, even when
+                                                       -- this one answered a reply; shown: also in the
+                                                       -- conversation; gif: what a GIF keeps
 attachments(id, message_id, name, content_type, size)
 followers(message_id, person_id, read_to, following)   -- who follows a thread, and how far they've read it
 reactions(message_id, person_id, emoji, created_at)
 changes(number, conversation_id, kind, ref)            -- what /changes reads
 ```
+
+On a chat already kept, `thread`, `shown` and `gif`, and the `followers` and `reactions` tables, are
+added when it is opened, as `notify` was. `CREATE TABLE` alone does not add columns to `messages`.
 
 `people` names accounts and guests whose rows are in the other database, so nothing cascades between
 the two. Deleting an account or a guest is followed in code, which takes them out of their
@@ -459,10 +482,10 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
 | `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
 | `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote, is mentioned in or reacted to them, and how far the caller has read. Replies aren't in it, other than those sent to the conversation too. **G**. Built. |
-| `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it replies to; or `{ gif }`, what GIPHY gave for the GIF chosen (`{ id, url, width, height, title, user }`). **G**. Built. |
-| `GET /messages/{id}/thread?after=&limit=` | A message and its replies, oldest first, at most 100 at once, with everybody who wrote, is mentioned in or reacted to them, how far the caller has read, and whether they follow it. Asked with a reply, the thread it's in. **G**. Built. |
-| `POST /messages/{id}/read`, `PUT /messages/{id}/follow` | `{ to }`: how far the caller has read in a thread; and `{ on }`: following it or not. **G**. Built. |
-| `GET /threads?before=` | The threads the caller follows, the newest reply first, each with its message and its newest reply (`latest`), `before` being the newest reply of the last one shown. **G**. Built. |
+| `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it answers; or `{ gif }`, the GIF chosen (`{ id, width, height, title, user }`, as GIPHY gave them), which may be a reply too and otherwise has no text and no attachments. A reply to a reply names that reply, and the host keeps the thread's first message. The message it answers is in this conversation, or the host refuses. **G**. Built. |
+| `GET /messages/{id}/thread?before=&after=&limit=` | The message the thread is on and a page of its replies, at most 100, oldest first: the newest if neither is set, those before `before`, or after `after`, as a conversation's messages are. The id may be that message or one of its replies. With everybody who wrote, is mentioned in or reacted to them, how far the caller has read, and whether they follow it. **G**. Built. |
+| `POST /messages/{id}/read`, `PUT /messages/{id}/follow` | `{ to }`: how far the caller has read in a thread; and `{ on }`: following it or not. The id is the message the thread is on, or one of its replies. **G**. Built. |
+| `GET /threads?before=&limit=` | The threads the caller follows, the newest reply first, at most 100. `before` is that newest reply's id. Each comes with its message and its newest reply. **G**. Built. |
 | `PUT /messages/{id}/reactions` | `{ emoji, on }`: reacting to a message, or taking the reaction back. **G**. Built. |
 | `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G**. Built. |
 | `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G**. Built. |
@@ -475,12 +498,14 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `PUT /device`, `DELETE /device` | `{ token, sandbox }`: this phone, to be told of new messages, or no longer ([Notifications](#notifications)). Built. |
 | `PUT /conversations/{id}/notify` | `{ notify }`: `all`, `mentions` or `none`, what the caller's phones are told of in a conversation they're in. Built. |
 
-Each message says what it replies to (`thread`) and whether it's in the conversation too (`shown`);
+Each message says the message its thread is on (`thread`), the thread's first message even when this
+one answered a reply, and whether it's in the conversation too (`shown`);
 for a message with replies, how many, when the last came, who last replied, and, for the caller,
 whether they follow it and how many they haven't seen (`replies`); its `reactions`, each emoji with
 who reacted with it, in the order they were first chosen; and its `gif`. `GET /` says how many
-threads the caller follows have replies they haven't seen (`threads`), and, while GIFs are on, the
-keys and rating to search GIPHY with (`gifs`).
+threads the caller follows have unseen replies that stayed in the thread (`threads`), and, while
+GIFs are on, the key and rating to search GIPHY with (`gifs`): the web key, or with `?app=iphone` the
+iPhone key, each app getting only its own.
 
 For guests, with no session needed to start:
 
@@ -502,7 +527,8 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 ## The web app
 
 - **Chat in the sidebar**, beside Mail, for whoever has it, with how many new direct messages and
-  mentions there are. Loaded only when it's opened, as Mail is.
+  mentions there are. Threads with something new are counted there too, once they're built. Loaded
+  only when it's opened, as Mail is.
 - **On the left**, channels and then direct messages. **New channel** and **New message** are above,
   and **Find channels** lists the open ones to look in on or join.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
@@ -528,7 +554,8 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 
 - **A Chat tab** beside Files and Mail, for whoever has it, with how many new direct messages and
   mentions there are on it. Built (`ChatView.swift`, `ChatConversationScreen.swift`, `ChatModel.swift`,
-  and `Chat.swift` and `ChatMarkup.swift` in UncloudKit).
+  and `Chat.swift` and `ChatMarkup.swift` in UncloudKit). Threads with something new are counted
+  there too, once they're built.
 - **The list is the conversations, most recently used first**, each with what it last said
   ("Jo: tomatoes are in"), as Messages lists them: channels and direct messages together, a dot for new
   direct messages and an @ for a mention. The user chose this over the web's channels-then-direct-messages
@@ -567,12 +594,13 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
   turned off on its own: a switch for each under **Account**. The host tells each person's phones at
   most once every 30 seconds for chat, as for mail.
 - **Replies in threads** tell whoever follows the thread, and whoever they mention, unless they chose
-  nothing for the conversation. A reply sent to the conversation too tells as a message there does,
-  as well. Reactions tell nobody. Built.
+  nothing for the conversation. Whoever wrote the reply isn't told, as with any message. A reply sent
+  to the conversation too tells as a message there does, as well. Reactions tell nobody. Built.
 - **Tapping one opens Chat.** Opening the conversation itself would mean telling the relay which, so
   that waits for the notification extension Mail is waiting for too ([Still open](#still-open)).
 - **Not shown while Chat is on screen**, where the message is already showing.
-- **In the browser**, Chat in the sidebar says how many new direct messages and mentions there are.
+- **In the browser**, Chat in the sidebar says how many new direct messages and mentions there are,
+  and threads with something new once those are built.
   The count in the tab's title, and notifications from the browser, are for later.
 
 ## What changes elsewhere
@@ -591,8 +619,9 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 - **Deleting an account**: taken out of their conversations, their invitations turned off, and their
   messages kept under their name.
 - **The relay**: the second message, and `kind`.
-- **The web app's security policy**: pictures from GIPHY's addresses, and requests to
-  `api.giphy.com` for searching, allowed beside the host's own. Nothing else from outside.
+- **The web app's security policy**: pictures from the GIF hosts named above, and requests to
+  `api.giphy.com` for searching, allowed beside the host's own. Nothing else from outside. Playing a
+  GIF as video needs those same hosts for media too.
 - **CI**: the secrets `GIPHY_WEB_KEY` and `GIPHY_IOS_KEY`, built into the Mac app's host.
 - **Settings**: under Chat, GIFs on or off, and their rating, with what GIPHY sees.
 
@@ -636,7 +665,9 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 5. **Threads, reactions and GIFs**, each built in the engine and the API first, then in the web app,
    then in the iPhone app. Tested in `Homebase.Tests`, including that a reply, a reaction or a thread
    is *not found* for anybody not in its conversation, that a guest reaches nothing of a thread
-   outside their channels, that a GIF can only name a picture at GIPHY, and that following, reading
-   and notifications work as above. The engine and the API are built (`ChatService.Threads.cs`,
-   `ChatGifs.cs`, `ChatEmoji.cs`, and `ChatThreadTests`).
+   outside their channels, that a GIF can only name a picture at one of GIPHY's hosts above, that a
+   reply left in its thread does not mark the conversation read, move what it last said, bring closed
+   direct messages back or count as a mention there, and that following, reading and notifications
+   work as above. The engine and the API are built (`ChatService.Threads.cs`, `ChatGifs.cs`,
+   `ChatEmoji.cs`, and `ChatThreadTests`).
 6. **Later**: what's [still open](#still-open).
