@@ -11,8 +11,8 @@ interface Props {
   open: (folder: string) => void;
   /** Opens a file in My files, in the viewer, where its comments are. */
   openFile?: (path: string) => void;
-  /** After the comments listed here have been seen, so the sidebar stops counting them. */
-  onSeen?: () => void;
+  /** After the comments listed here have been seen, with how many are still new, for the sidebar. */
+  onSeen?: (unseen: number) => void;
   onOpenSettings?: () => void;
 }
 
@@ -243,7 +243,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
  * What people have said lately on your files, newest first, the ones since you last looked marked
  * new. Opening this page is looking: the sidebar stops counting them.
  */
-function RecentList({ openFile, onSeen }: { openFile?: (path: string) => void; onSeen?: () => void }) {
+function RecentList({ openFile, onSeen }: { openFile?: (path: string) => void; onSeen?: (unseen: number) => void }) {
   const [recent, setRecent] = useState<RecentComments | null>(null);
   const seen = useRef(onSeen);
   seen.current = onSeen;
@@ -254,9 +254,14 @@ function RecentList({ openFile, onSeen }: { openFile?: (path: string) => void; o
       .then(async (result) => {
         if (controller.signal.aborted) return;
         setRecent(result);
-        if (result.unseen > 0) {
-          await api("/comments/seen", { method: "POST", signal: controller.signal });
-          seen.current?.();
+        // Seen up to the newest one listed: one that arrives meanwhile is still new.
+        if (result.unseen > 0 && result.comments.length > 0) {
+          const left = await api<{ unseen: number }>("/comments/seen", {
+            method: "POST",
+            signal: controller.signal,
+            body: JSON.stringify({ through: result.comments[0].id }),
+          });
+          seen.current?.(left.unseen);
         }
       })
       // Without them the links are still worth showing.

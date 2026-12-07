@@ -1444,10 +1444,13 @@ app.MapGet("/api/comments/recent", (CurrentUser user, UserWorkspaces workspaces,
 app.MapGet("/api/comments/unseen", (CurrentUser user, ShareComments comments) =>
     Results.Ok(new { unseen = comments.Unseen(user.Id) }));
 
-app.MapPost("/api/comments/seen", (CurrentUser user, ShareComments comments) =>
+// Seen, up to the newest comment Shared links showed: one that arrived since stays new. Answers how
+// many are still new, for the sidebar.
+app.MapPost("/api/comments/seen", (SeenComments request, CurrentUser user, ShareComments comments) =>
 {
-    comments.MarkSeen(user.Id);
-    return Results.Ok(new { unseen = 0 });
+    if (string.IsNullOrEmpty(request.Through)) throw new LibraryException("Say which comment was the newest one shown.");
+    comments.MarkSeen(user.Id, request.Through);
+    return Results.Ok(new { unseen = comments.Unseen(user.Id) });
 });
 
 // Each person's own files in this Uncloud's backups: which backups there are, what was in their
@@ -2558,6 +2561,8 @@ public sealed record ChangeShare(string? Access);
 public sealed record NewComment(string? Body, string? Author, string? Quote, string? Prefix, string? Suffix, string? ReplyTo);
 /// <param name="Name">Who is resolving it, for a comment read through a link.</param>
 public sealed record ResolveComment(bool Resolved, string? Name);
+/// <param name="Through">The newest comment Shared links showed: it, and every one before it, has been seen.</param>
+public sealed record SeenComments(string? Through);
 public sealed record SetDropboxAppKey(string? AppKey);
 public sealed record PasteDropboxCode(string? Code);
 public sealed record PairDevice(string DeviceId, string? Name);

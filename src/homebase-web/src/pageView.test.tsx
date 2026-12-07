@@ -265,7 +265,7 @@ describe("a shared page", () => {
         );
       return Promise.resolve(
         new Response(
-          JSON.stringify({ sharedBy: "Ethan", canDownload: false, items: [entry("Soup.html", "page")] }),
+          JSON.stringify({ sharedBy: "Ethan", access: "view", items: [entry("Soup.html", "page")] }),
           { headers: { "Content-Type": "application/json" } },
         ),
       );

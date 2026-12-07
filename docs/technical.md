@@ -288,15 +288,20 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   with control and direction-changing characters taken out, and shown as theirs, marked as through
   the link, never as checked. Their browser also keeps 32 random bytes it sends as
   `X-Uncloud-Commenter`; a comment keeps the key's SHA-256, which is how that browser, and only that
-  one, can delete it again. A comment shows readers `{ id, replyTo, author, byOwner, mine, body, quote,
+  one, can delete it again. A comment through a link without a well-formed key is refused (`400`),
+  since nobody but the owner could ever delete it. A browser that won't keep anything uses one key for
+  as long as the page is open. A comment shows readers `{ id, replyTo, author, byOwner, mine, body, quote,
   prefix, suffix, resolvedAt, resolvedBy, createdAt }`: nothing of where the file is in its owner's
   folder, which link it came by, or which browser.
 - In My files, `GET /api/files/comments?path=` answers `{ comments, commenting }`, `commenting` saying
   whether any link lets people comment on the file now, and `POST`, `…/{id}/resolve` and `DELETE` do
   the same for the owner, who signs as themselves and can delete anybody's. `GET /api/comments/recent`
-  answers the latest 30 by anybody else, `{ unseen, seenAt, comments }`, for **Shared links**;
-  `/api/comments/unseen` counts those since `POST /api/comments/seen`, which that page sends when it's
-  opened, for the count beside it in the sidebar. Nothing is sent anywhere else yet.
+  answers the latest 30 by anybody else, or every new one up to 200, `{ unseen, seenAt, comments }`,
+  for **Shared links**. When that page has shown them it sends `POST /api/comments/seen` with
+  `{ through }`, the newest it showed: that one and everything before it are seen, never going back
+  to an older one, and one that arrived meanwhile is still new. It answers how many are, and
+  `/api/comments/unseen` counts the same for the number beside **Shared links** in the sidebar.
+  Nothing is sent anywhere else yet.
 - A comment is up to 5,000 characters and a file holds up to 500, replies included, so a link can't
   fill the database. Comments follow their file when it's moved or renamed in Uncloud and are deleted
   with it, as links are, and don't come back when it's restored from the bin. Deleting a comment

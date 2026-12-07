@@ -227,6 +227,7 @@ describe("the comments beside a file", () => {
 describe("comments in Shared links", () => {
   it("lists what people said lately, marks it seen, and opens the file it's about", async () => {
     const posted: string[] = [];
+    let seenThrough = "";
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input).replace(/^.*\/api/, "");
       if (init?.method === "POST") posted.push(path);
@@ -242,7 +243,10 @@ describe("comments in Shared links", () => {
             ],
           }),
         );
-      if (path === "/comments/seen") return Promise.resolve(json({ unseen: 0 }));
+      if (path === "/comments/seen") {
+        seenThrough = JSON.parse(String(init!.body)).through;
+        return Promise.resolve(json({ unseen: 0 }));
+      }
       return Promise.resolve(json({ detail: "No." }, 404));
     });
     const onSeen = vi.fn();
@@ -254,8 +258,10 @@ describe("comments in Shared links", () => {
     expect(recent).toHaveTextContent("Alice commented on Soup.html");
     expect(recent).toHaveTextContent("Bob replied on Old.txt");
     expect(within(recent).getByText("(new)", { exact: false })).toBeInTheDocument();
-    await waitFor(() => expect(onSeen).toHaveBeenCalled());
+    await waitFor(() => expect(onSeen).toHaveBeenCalledWith(0));
     expect(posted).toEqual(["/comments/seen"]);
+    // Seen up to the newest one listed, and no further.
+    expect(seenThrough).toBe("c2");
     // A file that's gone can't be opened; one that's there opens where its comments are.
     expect(within(recent).queryByRole("button", { name: "Old.txt" })).toBeNull();
     await click(within(recent).getByRole("button", { name: "Soup.html" }));

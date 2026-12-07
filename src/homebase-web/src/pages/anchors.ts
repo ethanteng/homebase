@@ -3,8 +3,8 @@ import type { Passage } from "../comments";
 
 /** The longest passage a comment can be about, as the host counts it. */
 export const MAX_QUOTE = 1000;
-/** How much of what comes either side of a passage is kept with it. */
-const CONTEXT = 32;
+/** How much of what comes either side of a passage is kept with it: as much as the host keeps. */
+const CONTEXT = 64;
 /** A letter or digit in any language, or what joins one to the next in a word. */
 const WORD = /[\p{L}\p{N}\p{M}'’_-]/u;
 

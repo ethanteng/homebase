@@ -66,6 +66,8 @@ public sealed partial class ShareComments(ControlDatabase database)
     public const int MaxContext = 64;
     /// <summary>How many comments one file can have, replies included, so a link can't fill the host's database.</summary>
     public const int MaxPerFile = 500;
+    /// <summary>The most comments Shared links lists at once, however many are new.</summary>
+    public const int MaxRecent = 200;
 
     /// <summary>The setting saying when somebody last looked at the comments on their files.</summary>
     private const string SeenKey = "comments_seen";
@@ -108,6 +110,11 @@ public sealed partial class ShareComments(ControlDatabase database)
             if (quote.Length > MaxQuote)
                 throw new LibraryException($"Choose a shorter passage to comment on, up to {MaxQuote:N0} characters.");
         }
+        // A comment through a link is the browser's to delete, by the key it keeps: one without a key
+        // could only ever be deleted by the owner, so it isn't taken. The app always sends one.
+        var key = writer.IsOwner ? null : Fingerprint(writer.Key);
+        if (!writer.IsOwner && key is null)
+            throw new LibraryException("Open the link again in your browser, then comment.");
         var prefix = quote is null ? null : Context(draft.Prefix, nearestLast: true);
         var suffix = quote is null ? null : Context(draft.Suffix, nearestLast: false);
 
@@ -130,7 +137,7 @@ public sealed partial class ShareComments(ControlDatabase database)
 
         var comment = new ShareComment(
             Guid.NewGuid().ToString("N"), userId, path, draft.ReplyTo, writer.LinkId, name, writer.IsOwner,
-            writer.IsOwner ? null : Fingerprint(writer.Key), body, quote, prefix, suffix, null, null, DateTimeOffset.UtcNow);
+            key, body, quote, prefix, suffix, null, null, DateTimeOffset.UtcNow);
         using var insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """
@@ -195,40 +202,46 @@ public sealed partial class ShareComments(ControlDatabase database)
     }
 
     /// <summary>
-    /// The latest comments on this account's files by anybody but them, newest first, how many are
-    /// new to them, and when they last looked, if they have.
+    /// The latest comments on this account's files by anybody but them, newest first: at least
+    /// <paramref name="atLeast"/>, and every one that's new to them, up to <see cref="MaxRecent"/>.
+    /// With how many are new, and when they last looked, if they have.
     /// </summary>
-    public (IReadOnlyList<ShareComment> Comments, int Unseen, DateTimeOffset? SeenAt) Recent(string userId, int count)
+    public (IReadOnlyList<ShareComment> Comments, int Unseen, DateTimeOffset? SeenAt) Recent(string userId, int atLeast)
     {
         using var connection = database.Open();
         var seen = Seen(connection, userId);
-        using var command = connection.CreateCommand();
-        command.CommandText = $"{Columns} WHERE user_id = $user AND by_owner = 0 ORDER BY created_at DESC, id LIMIT $count";
-        command.Parameters.AddWithValue("$user", userId);
-        command.Parameters.AddWithValue("$count", count);
-        var comments = ReadAll(command);
         using var unseen = connection.CreateCommand();
         unseen.CommandText = "SELECT COUNT(*) FROM share_comments WHERE user_id = $user AND by_owner = 0 AND created_at > $seen";
         unseen.Parameters.AddWithValue("$user", userId);
         unseen.Parameters.AddWithValue("$seen", seen);
-        return (comments, Convert.ToInt32(unseen.ExecuteScalar()), seen.Length == 0 ? null : DateTimeOffset.Parse(seen));
+        var count = Convert.ToInt32(unseen.ExecuteScalar());
+        using var command = connection.CreateCommand();
+        command.CommandText = $"{Columns} WHERE user_id = $user AND by_owner = 0 ORDER BY created_at DESC, id LIMIT $count";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$count", Math.Max(atLeast, Math.Min(count, MaxRecent)));
+        return (ReadAll(command), count, seen.Length == 0 ? null : DateTimeOffset.Parse(seen));
     }
 
     /// <summary>How many comments on this account's files are new since they last looked.</summary>
     public int Unseen(string userId) => Recent(userId, 0).Unseen;
 
-    /// <summary>Everything said on this account's files until now has been seen by them.</summary>
-    public void MarkSeen(string userId)
+    /// <summary>
+    /// The comments on this account's files up to this one, which they've been shown, are seen: one
+    /// that arrived since, or wasn't on the list, is still new. Never goes back to an older one, and a
+    /// comment that isn't theirs, or isn't there any more, changes nothing.
+    /// </summary>
+    public void MarkSeen(string userId, string through)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO user_settings(user_id, key, value) VALUES ($user, $key, $now)
-            ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value
+            INSERT INTO user_settings(user_id, key, value)
+            SELECT $user, $key, created_at FROM share_comments WHERE id = $id AND user_id = $user
+            ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value WHERE excluded.value > user_settings.value
             """;
         command.Parameters.AddWithValue("$user", userId);
         command.Parameters.AddWithValue("$key", SeenKey);
-        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$id", through);
         command.ExecuteNonQuery();
     }
 

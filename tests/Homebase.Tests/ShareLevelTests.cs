@@ -216,6 +216,10 @@ public sealed class ShareLevelTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, (await bob.DeleteAsync($"/api/shared/{token}/comments/{id}?path={Q("Recipes/Soup.html")}")).StatusCode);
         using var keyless = Visitor(app);
         Assert.Equal(HttpStatusCode.Forbidden, (await keyless.DeleteAsync($"/api/shared/{token}/comments/{id}?path={Q("Recipes/Soup.html")}")).StatusCode);
+        // Nor can a browser without a key comment at all: nobody but the owner could ever delete it.
+        Assert.Equal(HttpStatusCode.BadRequest, (await CommentAsync(keyless, token, "Recipes/notes.txt", new { author = "Eve", body = "x" })).StatusCode);
+        using var badKey = Visitor(app, "short");
+        Assert.Equal(HttpStatusCode.BadRequest, (await CommentAsync(badKey, token, "Recipes/notes.txt", new { author = "Eve", body = "x" })).StatusCode);
         // Named under another file, it isn't found there.
         Assert.Equal(HttpStatusCode.NotFound, (await alice.DeleteAsync($"/api/shared/{token}/comments/{id}?path={Q("Recipes/notes.txt")}")).StatusCode);
         (await alice.DeleteAsync($"/api/shared/{token}/comments/{id}?path={Q("Recipes/Soup.html")}")).EnsureSuccessStatusCode();
@@ -348,8 +352,20 @@ public sealed class ShareLevelTests : IDisposable
         var latest = recent.GetProperty("comments").EnumerateArray().Single();
         Assert.Equal("Recipes/Soup.html", latest.GetProperty("path").GetString());
         Assert.Equal("Alice", latest.GetProperty("author").GetString());
-        (await owner.PostAsync("/api/comments/seen", null)).EnsureSuccessStatusCode();
+        // Seen up to the newest one shown: one that arrives meanwhile is still new.
+        (await CommentAsync(bob, single, "Soup.html", new { author = "Bob", body = "While you looked" })).EnsureSuccessStatusCode();
+        var marked = await owner.PostAsJsonAsync("/api/comments/seen", new { through = latest.GetProperty("id").GetString() });
+        marked.EnsureSuccessStatusCode();
+        Assert.Equal(1, (await marked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("unseen").GetInt32());
+        // Never back to an older one, and somebody else's comment marks nothing.
+        var newest = (await owner.GetFromJsonAsync<JsonElement>("/api/comments/recent")).GetProperty("comments")[0].GetProperty("id").GetString();
+        (await member.PostAsJsonAsync("/api/comments/seen", new { through = newest })).EnsureSuccessStatusCode();
+        Assert.Equal(1, (await owner.GetFromJsonAsync<JsonElement>("/api/comments/unseen")).GetProperty("unseen").GetInt32());
+        (await owner.PostAsJsonAsync("/api/comments/seen", new { through = newest })).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync("/api/comments/seen", new { through = latest.GetProperty("id").GetString() })).EnsureSuccessStatusCode();
         Assert.Equal(0, (await owner.GetFromJsonAsync<JsonElement>("/api/comments/unseen")).GetProperty("unseen").GetInt32());
+        var bobs2 = (await OwnCommentsAsync(owner, "Recipes/Soup.html")).Single(c => c.GetProperty("body").GetString() == "While you looked");
+        (await owner.DeleteAsync($"/api/files/comments/{bobs2.GetProperty("id").GetString()}?path={Q("Recipes/Soup.html")}")).EnsureSuccessStatusCode();
         Assert.Equal(0, (await member.GetFromJsonAsync<JsonElement>("/api/comments/unseen")).GetProperty("unseen").GetInt32());
 
         // Renamed in Uncloud, the file keeps its comments, and its links still read them.
