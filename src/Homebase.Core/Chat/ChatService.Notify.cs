@@ -68,6 +68,21 @@ public sealed partial class ChatService
             _ => false, person => mentioned.Contains(person));
     }
 
+    /// <summary>
+    /// Who a reply in a thread is to be told of: whoever follows the thread, and whoever it mentions, unless they chose
+    /// nothing for the conversation. A reply sent to the conversation too tells whoever is told of everything there as
+    /// well, as a message there would (docs/chat.md, Notifications).
+    /// </summary>
+    private List<string> ToTellOfReply(SqliteConnection connection, SqliteTransaction transaction, Row row, string author,
+        long messageId, long parent, bool shown, Dictionary<string, ChatPerson> directory)
+    {
+        if (push is null) return [];
+        var mentioned = Mentioned(connection, transaction, messageId);
+        mentioned.UnionWith(Following(connection, transaction, parent));
+        return Told(connection, transaction, row, author, directory,
+            notify => shown && notify == NotifyAll, person => mentioned.Contains(person));
+    }
+
     /// <summary>Who a message mentions, as it was recorded.</summary>
     private static HashSet<string> Mentioned(SqliteConnection connection, SqliteTransaction transaction, long messageId) =>
         Sql.Rows(connection, transaction, "SELECT person FROM mentions WHERE message = $message",

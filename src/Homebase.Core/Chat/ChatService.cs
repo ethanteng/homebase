@@ -36,7 +36,7 @@ public sealed record ChatOptions(long LargestAttachment = ChatOptions.DefaultLar
 /// </summary>
 public sealed partial class ChatService(
     HostService host, UserStore users, ChatPeople chatPeople, ChatDeletions deletions, ChatOptions options, ChatGuests guests,
-    ChatPush? push = null)
+    ChatGifs gifs, ChatPush? push = null)
 {
     public const string Channel = "channel";
     public const string Direct = "direct";
@@ -97,9 +97,11 @@ public sealed partial class ChatService(
         var mine = Sql.Rows(connection, null, $"""
             SELECT {Columns}, p.read_to, p.closed, p.notify,
                 (SELECT COUNT(*) FROM messages m
-                    WHERE m.conversation = c.id AND m.id > p.read_to AND m.author <> $me AND m.deleted_at IS NULL),
+                    WHERE m.conversation = c.id AND m.id > p.read_to AND m.author <> $me AND m.deleted_at IS NULL
+                      AND (m.thread IS NULL OR m.shown = 1)),
                 (SELECT COUNT(*) FROM mentions n JOIN messages m ON m.id = n.message
-                    WHERE n.person = $me AND m.conversation = c.id AND m.id > p.read_to AND m.deleted_at IS NULL)
+                    WHERE n.person = $me AND m.conversation = c.id AND m.id > p.read_to AND m.deleted_at IS NULL
+                      AND (m.thread IS NULL OR m.shown = 1))
             FROM conversations c JOIN people p ON p.conversation = c.id AND p.person = $me
             ORDER BY c.last_message DESC, c.created_at DESC
             """, reader => (Row: ReadRow(reader), ReadTo: reader.GetInt64(10), Closed: reader.GetInt64(11) != 0,
@@ -141,7 +143,8 @@ public sealed partial class ChatService(
                 seen[preview.Author] = Person(connection, directory, preview.Author);
 
         return new ChatOverview(cursor, Person(connection, directory, caller.Id), conversations, channels,
-            seen.Values.OrderBy(person => person.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
+            seen.Values.OrderBy(person => person.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
+            UnreadThreads(connection, caller.Id), gifs.ForApps);
     }
 
     /// <summary>One conversation as the person sees it, for after they've made, joined or changed it.</summary>
@@ -399,58 +402,49 @@ public sealed partial class ChatService(
         using var connection = Store().Open();
         var (row, standing) = Reach(connection, null, caller, id);
         var forward = after is not null;
+        // What's in the conversation: replies only where they were sent to it too (docs/chat.md, Threads).
         var rows = Sql.Rows(connection, null, forward
-                ? "SELECT id, author, body, created_at, edited_at, deleted_at FROM messages WHERE conversation = $id AND id > $after ORDER BY id LIMIT $most"
-                : "SELECT id, author, body, created_at, edited_at, deleted_at FROM messages WHERE conversation = $id AND ($before IS NULL OR id < $before) ORDER BY id DESC LIMIT $most",
-            reader => (Id: reader.GetInt64(0), Author: reader.GetString(1), Body: reader.GetString(2), CreatedAt: reader.Time(3)!.Value,
-                EditedAt: reader.Time(4), Deleted: !reader.IsDBNull(5)),
-            ("$id", row.Id), ("$after", after), ("$before", before), ("$most", most + 1));
+                ? $"""
+                    SELECT {MessageColumns} FROM messages m
+                    WHERE m.conversation = $id AND (m.thread IS NULL OR m.shown = 1) AND m.id > $after ORDER BY m.id LIMIT $most
+                    """
+                : $"""
+                    SELECT {MessageColumns} FROM messages m
+                    WHERE m.conversation = $id AND (m.thread IS NULL OR m.shown = 1) AND ($before IS NULL OR m.id < $before)
+                    ORDER BY m.id DESC LIMIT $most
+                    """,
+            ReadStored, ("$id", row.Id), ("$after", after), ("$before", before), ("$most", most + 1));
         var more = rows.Count > most;
         if (more) rows.RemoveAt(rows.Count - 1);
         if (!forward) rows.Reverse();
-
-        var attachments = rows.Count == 0
-            ? []
-            : Sql.Rows(connection, null, """
-                SELECT a.id, a.message, a.name, a.size FROM attachments a JOIN messages m ON m.id = a.message
-                WHERE m.conversation = $id AND a.message BETWEEN $first AND $last ORDER BY a.message, a.position
-                """, reader => (Message: reader.GetInt64(1), Attachment: Attachment(reader.GetString(0), reader.GetString(2), reader.GetInt64(3))),
-                ("$id", row.Id), ("$first", rows[0].Id), ("$last", rows[^1].Id));
-        var byMessage = attachments.ToLookup(pair => pair.Message, pair => pair.Attachment);
-        var messages = rows.Select(message => new ChatMessage(message.Id, row.Id, message.Author,
-            message.Deleted ? "" : message.Body, message.CreatedAt, message.EditedAt, message.Deleted,
-            message.Deleted ? [] : byMessage[message.Id].ToList())).ToList();
-
-        // A guest sees only the people in their own channels: anybody else a message names is somebody, unnamed, as an
-        // id nobody knows is. The people in it and whoever wrote what's shown, they can see already.
-        var known = caller.Guest
-            ? Sql.Rows(connection, null, "SELECT person FROM people WHERE conversation = $id", reader => reader.GetString(0), ("$id", row.Id))
-                .Concat(messages.Select(message => message.Author)).ToHashSet(StringComparer.Ordinal)
-            : null;
-        var named = new Dictionary<string, ChatPerson>(StringComparer.Ordinal);
-        foreach (var message in messages)
-            foreach (var person in Mentioned(message.Body).Prepend(message.Author))
-                if (!named.ContainsKey(person))
-                    named[person] = known is null || known.Contains(person)
-                        ? Person(connection, directory, person)
-                        : new ChatPerson(person, "Somebody", Guest: false, Active: false);
+        var messages = Build(connection, caller.Id, rows);
         var readTo = standing == Standing.Member
             ? Sql.Number(connection, null, "SELECT read_to FROM people WHERE conversation = $id AND person = $me", ("$id", row.Id), ("$me", caller.Id))
             : 0;
-        return new ChatMessages(messages, named, more, readTo);
+        return new ChatMessages(messages, Named(connection, caller, [row.Id], messages, directory), more, readTo);
     }
 
     /// <summary>
-    /// Sends a message: text, files uploaded for it by the person sending it, or both. Mentions of anybody who can see
-    /// it count towards what they're told about.
+    /// Sends a message: text, files uploaded for it by the person sending it, or both; or a GIF on its own. With
+    /// <paramref name="thread"/>, it's a reply in the thread of that message, kept out of the conversation unless
+    /// <paramref name="shown"/> sends it there too. Mentions of anybody who can see it count towards what they're told
+    /// about.
     /// </summary>
-    public ChatMessage Post(ChatCaller caller, string id, string? body, IReadOnlyList<string>? attachments)
+    public ChatMessage Post(ChatCaller caller, string id, string? body, IReadOnlyList<string>? attachments, long? thread = null,
+        bool shown = false, ChatGifInput? gif = null)
     {
         var text = Body(body);
         var files = (attachments ?? []).Distinct(StringComparer.Ordinal).ToList();
         if (files.Count > MostAttachments)
             throw new LibraryException($"A message can have up to {MostAttachments} files. Send the rest in another message.", "invalid");
-        if (text.Length == 0 && files.Count == 0) throw new LibraryException("Write something to send.", "invalid");
+        string? kept = null;
+        if (gif is not null)
+        {
+            if (!gifs.On) throw new LibraryException("GIFs are turned off here.", "forbidden");
+            if (text.Length > 0 || files.Count > 0) throw new LibraryException("A GIF is sent on its own.", "invalid");
+            kept = ChatGifs.Keep(ChatGifs.Check(gif));
+        }
+        else if (text.Length == 0 && files.Count == 0) throw new LibraryException("Write something to send.", "invalid");
         var directory = Everybody();
         var store = Store();
         using var connection = store.Open();
@@ -467,14 +461,33 @@ public sealed partial class ChatService(
             if (caller.Guest && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM messages WHERE author = $me AND created_at > $since",
                     ("$me", caller.Id), ("$since", Sql.Time(now.AddMinutes(-1)))) >= GuestMessagesAMinute)
                 throw new LibraryException("That’s a lot of messages at once. Wait a minute, then send this again.", "too_many_attempts");
+            long? parent = null;
+            if (thread is { } asked)
+            {
+                var answering = Sql.Rows(connection, transaction, "SELECT conversation, thread, deleted_at FROM messages WHERE id = $id",
+                        reader => (Conversation: reader.GetString(0), Thread: reader.IsDBNull(1) ? (long?)null : reader.GetInt64(1),
+                            Deleted: !reader.IsDBNull(2)), ("$id", asked))
+                    .Cast<(string Conversation, long? Thread, bool Deleted)?>().FirstOrDefault();
+                // Threads don't nest: a reply to a reply goes in the same thread. A deleted message keeps the thread it
+                // had, but can't start one.
+                if (answering is not { } found || found.Conversation != row.Id
+                    || (found.Thread is null && found.Deleted
+                        && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM messages WHERE thread = $id", ("$id", asked)) == 0))
+                    throw new LibraryException("That message isn’t here any more.", "not_found");
+                parent = found.Thread ?? asked;
+            }
+            var visible = parent is null || shown;
             var uploads = files.Select(file => Sql.Rows(connection, transaction,
                     "SELECT name, size FROM uploads WHERE id = $id AND person = $me",
                     reader => (Id: file, Name: reader.GetString(0), Size: reader.GetInt64(1)), ("$id", file), ("$me", caller.Id))
                 .Cast<(string Id, string Name, long Size)?>().FirstOrDefault()
                 ?? throw new LibraryException("One of the attachments is no longer available. Attach it again.", "not_found")).ToList();
 
-            Sql.Run(connection, transaction, "INSERT INTO messages(conversation, author, body, created_at) VALUES ($id, $me, $body, $at)",
-                ("$id", row.Id), ("$me", caller.Id), ("$body", text), ("$at", Sql.Time(now)));
+            Sql.Run(connection, transaction, """
+                INSERT INTO messages(conversation, author, body, created_at, thread, shown, gif)
+                VALUES ($id, $me, $body, $at, $thread, $shown, $gif)
+                """, ("$id", row.Id), ("$me", caller.Id), ("$body", text), ("$at", Sql.Time(now)), ("$thread", parent),
+                ("$shown", parent is not null && shown ? 1 : 0), ("$gif", kept));
             messageId = Sql.Number(connection, transaction, "SELECT last_insert_rowid()");
             var position = 0;
             foreach (var upload in uploads)
@@ -486,19 +499,29 @@ public sealed partial class ChatService(
                 Sql.Run(connection, transaction, "DELETE FROM uploads WHERE id = $id", ("$id", upload.Id));
             }
             Mention(connection, transaction, row, messageId, text, directory);
-            Sql.Run(connection, transaction, "UPDATE conversations SET last_message = $message WHERE id = $id",
-                ("$id", row.Id), ("$message", messageId));
-            // What somebody wrote, they've seen.
-            Sql.Run(connection, transaction, "UPDATE people SET read_to = $message WHERE conversation = $id AND person = $me",
-                ("$id", row.Id), ("$me", caller.Id), ("$message", messageId));
             Remember(connection, transaction, caller.Id, directory, caller.Guest);
-            // Direct messages somebody closed come back into their list.
-            foreach (var person in Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND closed = 1",
-                         reader => reader.GetString(0), ("$id", row.Id)))
-                Change(connection, transaction, row.Id, person, "opened");
-            Sql.Run(connection, transaction, "UPDATE people SET closed = 0 WHERE conversation = $id", ("$id", row.Id));
+            // A reply kept to its thread doesn't move the conversation on: it isn't the newest there, nor anything to read.
+            if (visible)
+            {
+                Sql.Run(connection, transaction, "UPDATE conversations SET last_message = $message WHERE id = $id",
+                    ("$id", row.Id), ("$message", messageId));
+                // What somebody wrote, they've seen.
+                Sql.Run(connection, transaction, "UPDATE people SET read_to = $message WHERE conversation = $id AND person = $me",
+                    ("$id", row.Id), ("$me", caller.Id), ("$message", messageId));
+                // Direct messages somebody closed come back into their list.
+                foreach (var person in Sql.Rows(connection, transaction, "SELECT person FROM people WHERE conversation = $id AND closed = 1",
+                             reader => reader.GetString(0), ("$id", row.Id)))
+                    Change(connection, transaction, row.Id, person, "opened");
+                Sql.Run(connection, transaction, "UPDATE people SET closed = 0 WHERE conversation = $id", ("$id", row.Id));
+            }
             Change(connection, transaction, row.Id, null, "message");
-            told = ToTell(connection, transaction, row, caller.Id, messageId, directory);
+            if (parent is { } replied)
+            {
+                FollowReply(connection, transaction, row, replied, caller.Id, messageId);
+                ThreadChanged(connection, transaction, row, replied);
+                told = ToTellOfReply(connection, transaction, row, caller.Id, messageId, replied, shown, directory);
+            }
+            else told = ToTell(connection, transaction, row, caller.Id, messageId, directory);
             transaction.Commit();
             moved.Clear();
         }
@@ -511,7 +534,7 @@ public sealed partial class ChatService(
         }
         Changed();
         foreach (var person in told) push?.Arrived(person);
-        return Message(connection, messageId);
+        return Message(connection, caller.Id, messageId);
     }
 
     /// <summary>Changes the text of one of the person's own messages. What it said before isn't kept.</summary>
@@ -524,6 +547,9 @@ public sealed partial class ChatService(
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             var row = Own(connection, transaction, caller, messageId);
+            var (thread, isGif) = Sql.Rows(connection, transaction, "SELECT thread, gif IS NOT NULL FROM messages WHERE id = $message",
+                reader => (reader.IsDBNull(0) ? (long?)null : reader.GetInt64(0), reader.GetInt64(1) != 0), ("$message", messageId)).Single();
+            if (isGif) throw new LibraryException("A GIF can’t be changed. Delete it and send another.", "invalid");
             if (text.Length == 0
                 && Sql.Number(connection, transaction, "SELECT COUNT(*) FROM attachments WHERE message = $message", ("$message", messageId)) == 0)
                 throw new LibraryException("A message can’t be empty. Delete it instead.", "invalid");
@@ -534,11 +560,17 @@ public sealed partial class ChatService(
             Mention(connection, transaction, row, messageId, text, directory);
             told = ToTellOfEdit(connection, transaction, row, caller.Id, messageId, before, directory);
             Change(connection, transaction, row.Id, null, "message");
+            if (thread is { } parent)
+            {
+                // Whoever the edit mentions follows the thread now, as if they'd been mentioned when it came.
+                FollowMentioned(connection, transaction, parent, messageId);
+                ThreadChanged(connection, transaction, row, parent);
+            }
             transaction.Commit();
         }
         Changed();
         foreach (var person in told) push?.Arrived(person);
-        return Message(connection, messageId);
+        return Message(connection, caller.Id, messageId);
     }
 
     /// <summary>
@@ -557,9 +589,14 @@ public sealed partial class ChatService(
                 reader => reader.GetString(0), ("$message", messageId));
             Sql.Run(connection, transaction, "DELETE FROM attachments WHERE message = $message", ("$message", messageId));
             Sql.Run(connection, transaction, "DELETE FROM mentions WHERE message = $message", ("$message", messageId));
-            Sql.Run(connection, transaction, "UPDATE messages SET body = '', deleted_at = $at WHERE id = $message",
+            Sql.Run(connection, transaction, "DELETE FROM reactions WHERE message = $message", ("$message", messageId));
+            Sql.Run(connection, transaction, "UPDATE messages SET body = '', gif = NULL, deleted_at = $at WHERE id = $message",
                 ("$message", messageId), ("$at", Sql.Time(options.Clock.GetUtcNow())));
             Change(connection, transaction, row.Id, null, "message");
+            // A reply's thread, and a message's own thread once it has one, show it gone to whoever follows them.
+            var thread = Sql.Number(connection, transaction, "SELECT COALESCE(thread, id) FROM messages WHERE id = $message",
+                ("$message", messageId));
+            ThreadChanged(connection, transaction, row, thread);
             transaction.Commit();
         }
         DeleteFiles(store, files);
@@ -725,11 +762,14 @@ public sealed partial class ChatService(
                 watching.Add(id);
         var conversations = new HashSet<string>(StringComparer.Ordinal);
         var list = false;
+        var threads = false;
         foreach (var row in rows)
         {
             if (row.Person is { } person)
             {
-                if (person == caller.Id) list = true;
+                if (person != caller.Id) continue;
+                if (row.Kind == "thread") threads = true;
+                else list = true;
             }
             else if (row.Kind == "channels")
             {
@@ -743,7 +783,7 @@ public sealed partial class ChatService(
                 else list = true;
             }
         }
-        return new ChatChanges(cursor, conversations.ToList(), list, false, false);
+        return new ChatChanges(cursor, conversations.ToList(), list, false, false, threads);
     }
 
     // ───────────────────────────── For administrators, and for accounts going ─────────────────────────────
@@ -820,6 +860,7 @@ public sealed partial class ChatService(
                 RemovePerson(connection, transaction, conversation, userId);
             uploads = Sql.Rows(connection, transaction, "SELECT id FROM uploads WHERE person = $id", reader => reader.GetString(0), ("$id", userId));
             Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", userId));
+            Sql.Run(connection, transaction, "DELETE FROM followers WHERE person = $id", ("$id", userId));
             Change(connection, transaction, null, null, "people");
             transaction.Commit();
         }
@@ -874,6 +915,7 @@ public sealed partial class ChatService(
                     uploads.AddRange(Sql.Rows(connection, transaction, "SELECT id FROM uploads WHERE person = $id",
                         reader => reader.GetString(0), ("$id", person)));
                     Sql.Run(connection, transaction, "DELETE FROM uploads WHERE person = $id", ("$id", person));
+                    Sql.Run(connection, transaction, "DELETE FROM followers WHERE person = $id", ("$id", person));
                 }
                 if (gone.Count > 0) Change(connection, transaction, null, null, "people");
                 transaction.Commit();
@@ -1246,10 +1288,13 @@ public sealed partial class ChatService(
         // (conversation, id) index: never once for every message, which a long run of deleted ones would make slow for
         // everybody's list.
         Sql.Rows(connection, null, $"""
-            SELECT c.id, m.author, m.body, (SELECT COUNT(*) FROM attachments a WHERE a.message = m.id), m.created_at
+            SELECT c.id, m.author, CASE WHEN m.gif IS NOT NULL THEN '{GifText}' ELSE m.body END,
+                (SELECT COUNT(*) FROM attachments a WHERE a.message = m.id), m.created_at
             FROM conversations c
             JOIN messages m ON m.id = (
-                SELECT x.id FROM messages x WHERE x.conversation = c.id AND x.deleted_at IS NULL ORDER BY x.id DESC LIMIT 1)
+                SELECT x.id FROM messages x
+                WHERE x.conversation = c.id AND x.deleted_at IS NULL AND (x.thread IS NULL OR x.shown = 1)
+                ORDER BY x.id DESC LIMIT 1)
             {(only is null ? "" : "WHERE c.id = $only")}
             """, reader => (Conversation: reader.GetString(0),
                 Said: new Said(new ChatPreview(reader.GetString(1), Excerpt(reader.GetString(2)), reader.GetInt32(3)), reader.Time(4)!.Value)),
@@ -1266,17 +1311,6 @@ public sealed partial class ChatService(
         var open = cut.LastIndexOf("<@", StringComparison.Ordinal);
         if (open >= 0 && cut.IndexOf('>', open) < 0) cut = cut[..open];
         return cut.TrimEnd() + "…";
-    }
-
-    private ChatMessage Message(SqliteConnection connection, long id)
-    {
-        var message = Sql.Rows(connection, null, "SELECT conversation, author, body, created_at, edited_at, deleted_at FROM messages WHERE id = $id",
-            reader => (Conversation: reader.GetString(0), Author: reader.GetString(1), Body: reader.GetString(2),
-                CreatedAt: reader.Time(3)!.Value, EditedAt: reader.Time(4), Deleted: !reader.IsDBNull(5)), ("$id", id)).Single();
-        var attachments = Sql.Rows(connection, null, "SELECT id, name, size FROM attachments WHERE message = $id ORDER BY position",
-            reader => Attachment(reader.GetString(0), reader.GetString(1), reader.GetInt64(2)), ("$id", id));
-        return new ChatMessage(id, message.Conversation, message.Author, message.Body, message.CreatedAt, message.EditedAt,
-            message.Deleted, attachments);
     }
 
     // ───────────────────────────── Changes ─────────────────────────────

@@ -511,4 +511,42 @@ public sealed class ChatGuestTests : IDisposable
 
     private static async Task<string> IdAsync(HttpClient client) =>
         (await OkAsync(client.GetAsync("/api/chat"))).GetProperty("me").GetProperty("id").GetString()!;
+
+    [Fact]
+    public async Task A_guest_replies_and_reacts_in_their_channel_and_reaches_no_thread_outside_it()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var trip = await ChannelAsync(owner, "trip", isPrivate: true);
+        var other = await ChannelAsync(owner, "secret-plans", isPrivate: true);
+        Task<JsonElement> SendAsync(HttpClient client, string conversation, string body, long? thread = null) =>
+            OkAsync(client.PostAsJsonAsync($"/api/chat/conversations/{conversation}/messages", new { body, thread }));
+        var flights = (await SendAsync(owner, trip, "Flights are booked")).GetProperty("id").GetInt64();
+        var hidden = (await SendAsync(owner, other, "Granny's present")).GetProperty("id").GetInt64();
+        await SendAsync(owner, other, "A scarf", hidden);
+        var granny = app.Anonymous();
+        await JoinAsync(granny, await InviteAsync(owner, trip), "Granny");
+
+        // In their channel: replying, reacting, following, and their list of threads.
+        await SendAsync(granny, trip, "Window seat please", flights);
+        await OkAsync(granny.PutAsJsonAsync($"/api/chat/messages/{flights}/reactions", new { emoji = "✈️", on = true }));
+        var thread = await OkAsync(granny.GetAsync($"/api/chat/messages/{flights}/thread"));
+        Assert.True(thread.GetProperty("following").GetBoolean());
+        Assert.Equal("Window seat please", Assert.Single(thread.GetProperty("replies").EnumerateArray()).GetProperty("body").GetString());
+        await SendAsync(owner, trip, "Done", flights);
+        Assert.Equal(1, (await OkAsync(granny.GetAsync("/api/chat"))).GetProperty("threads").GetInt32());
+        Assert.Equal([flights], (await OkAsync(granny.GetAsync("/api/chat/threads"))).GetProperty("threads").EnumerateArray()
+            .Select(followed => followed.GetProperty("message").GetProperty("id").GetInt64()).ToArray());
+
+        // Outside it, nothing: not the thread, nor following, reacting or replying.
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(granny.GetAsync($"/api/chat/messages/{hidden}/thread")));
+        Assert.Equal(HttpStatusCode.NotFound,
+            await StatusAsync(granny.PutAsJsonAsync($"/api/chat/messages/{hidden}/follow", new { on = true })));
+        Assert.Equal(HttpStatusCode.NotFound,
+            await StatusAsync(granny.PutAsJsonAsync($"/api/chat/messages/{hidden}/reactions", new { emoji = "👀", on = true })));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(granny.PostAsJsonAsync($"/api/chat/conversations/{trip}/messages",
+            new { body = "Peek", thread = hidden })));
+        // And a guest has no session outside /api/chat, so Settings' GIFs don't answer them at all.
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.GetAsync("/api/host/chat/gifs")));
+    }
 }
