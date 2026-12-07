@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import UIKit
 import UncloudKit
 
@@ -33,9 +34,61 @@ final class ChatModel {
         var chosen: [ChatChosen] = []
     }
 
+    /// A thread's replies, as far as they've been read (docs/chat.md, Threads): the message it's on, and its replies
+    /// from the first.
+    struct Replies {
+        var message: ChatMessage?
+        var replies: [ChatMessage] = []
+        var people: [String: ChatPerson] = [:]
+        /// Whether there are later replies than those read, past what's read when it opens.
+        var more = false
+        var loaded = false
+        var failure: String?
+        var following = false
+        /// How far the person had read in it, as the host last said.
+        var readTo: Int64 = 0
+    }
+
+    /// A message held down, for the reactions above it and what can be done with it below (docs/chat.md, The iPhone app).
+    struct Held: Identifiable {
+        let id = UUID()
+        let message: ChatMessage
+        /// Where it was on screen, to show it there again over everything else.
+        let frame: CGRect
+        /// Whether it was shown with the one before, without who wrote it, so it's shown the same way again.
+        let together: Bool
+        let people: [String: ChatPerson]
+        let me: String
+        let canReact: Bool
+        let canChange: Bool
+        /// Opens its thread; nil in a thread, where replies have none of their own.
+        let onReply: (() -> Void)?
+        let onEdit: () -> Void
+    }
+
+    /// What a GIF in a message is now, asked of GIPHY by its id.
+    enum GifLook {
+        case picture(UIImage)
+        /// GIPHY no longer has it.
+        case gone
+        /// GIPHY couldn't be asked just now.
+        case failed
+    }
+
     private(set) var overview: ChatOverview?
     private(set) var overviewFailure: String?
     private(set) var threads: [String: Thread] = [:]
+    /// Threads opened, by the message each is on.
+    private(set) var replies: [Int64: Replies] = [:]
+    /// The threads the person follows, for Threads at the top of the list, once it's been opened.
+    private(set) var followed: ChatThreads?
+    private(set) var followedFailure: String?
+    /// The newest-reply id a further page of followed threads was asked from, while that page is on its way.
+    @ObservationIgnored private var loadingFollowedBefore: Int64?
+    /// Where the Chat tab is: a conversation, a thread in one, or the threads followed.
+    var path: [ChatRoute] = []
+    /// The message held down, while its reactions and actions are showing.
+    var held: Held?
     private(set) var opening: Opening?
     /// The downloaded attachment Quick Look is showing.
     var preview: URL?
@@ -67,6 +120,17 @@ final class ChatModel {
     @ObservationIgnored private var pending: Set<String> = []
     /// Pending reads that start again from the newest, because what changed was too much to follow on from.
     @ObservationIgnored private var pendingAfresh: Set<String> = []
+    /// Threads on screen, read again as they change.
+    @ObservationIgnored private var watched: [Int64: Int] = [:]
+    /// How far each thread has been told it was read, so the same isn't said twice.
+    @ObservationIgnored private var toldThreadRead: [Int64: Int64] = [:]
+    /// GIFs' pictures, kept while the app runs; GIFs GIPHY no longer has; and those being asked for.
+    @ObservationIgnored private let gifPictures = NSCache<NSString, UIImage>()
+    @ObservationIgnored private var goneGifs: Set<String> = []
+    @ObservationIgnored private var gifTasks: [String: Task<GifLook, Never>] = [:]
+    /// GIFs waiting to be asked of GIPHY together, and the ask they'll be in.
+    @ObservationIgnored private var gifQueue: Set<String> = []
+    @ObservationIgnored private var gifBatch: Task<[String: Giphy.Gif], any Error>?
 
     /// How many pages of a hundred a conversation is read again through to catch up, before it's read afresh.
     private static let mostPages = 10
@@ -76,6 +140,7 @@ final class ChatModel {
         self.attachments = attachments
         self.signedOut = signedOut
         pictures.totalCostLimit = 64 * 1024 * 1024
+        gifPictures.totalCostLimit = 48 * 1024 * 1024
     }
 
     // MARK: The list
@@ -86,6 +151,8 @@ final class ChatModel {
     var people: [String: ChatPerson] {
         var everybody: [String: ChatPerson] = [:]
         for thread in threads.values { everybody.merge(thread.people) { _, new in new } }
+        for thread in replies.values { everybody.merge(thread.people) { _, new in new } }
+        if let followed { everybody.merge(followed.people) { _, new in new } }
         for person in overview?.people ?? [] { everybody[person.id] = person }
         if let me { everybody[me.id] = me }
         return everybody
@@ -99,6 +166,9 @@ final class ChatModel {
     func conversation(_ id: String) -> ChatConversation? {
         overview?.conversations.first { $0.id == id } ?? overview?.channels.first { $0.id == id }
     }
+
+    /// What to search GIPHY with, while GIFs are on here and this host has the iPhone's key.
+    var gifs: ChatGifSettings? { overview?.gifs }
 
     @discardableResult
     func load() async -> Bool {
@@ -136,10 +206,21 @@ final class ChatModel {
                 let changes = try await ask { try await $0.chatChanges(since: cursor) }
                 waitBeforeAsking = .zero
                 var complete = true
-                if changes.list || changes.many || changes.reset || !changes.conversations.isEmpty {
+                let threadsChanged = changes.threads == true
+                if changes.list || changes.many || changes.reset || threadsChanged || !changes.conversations.isEmpty {
                     complete = await load()
                 }
                 let afresh = changes.many || changes.reset
+                // Threads on screen in a conversation that changed, or any if a thread followed did, are read again,
+                // and the list of them.
+                for (parent, thread) in replies where watched[parent, default: 0] > 0 {
+                    if afresh || threadsChanged || changes.conversations.contains(thread.message?.conversation ?? "") {
+                        if !(await refreshThread(parent)) { complete = false }
+                    }
+                }
+                if followed != nil, afresh || threadsChanged {
+                    if !(await loadFollowed()) { complete = false }
+                }
                 // A page still on its way is read when it lands. One already loaded that couldn't be read is tried
                 // again here, and the cursor stays put until that read works.
                 for id in Array(pending) where threads[id]?.loaded == true {
@@ -260,7 +341,9 @@ final class ChatModel {
         defer { threads[id]?.loadingEarlier = false }
         do {
             let page = try await ask { try await $0.chatMessages(in: id, before: first, limit: 50) }
-            threads[id]?.messages = Self.merge(page.messages, threads[id]?.messages ?? [])
+            // Read into a copy first: an optional-chained write to the same dictionary would overlap its own read.
+            let shown = threads[id]?.messages ?? []
+            threads[id]?.messages = Self.merge(page.messages, shown)
             threads[id]?.people.merge(page.people) { _, new in new }
             threads[id]?.more = page.more
         } catch is CancellationError {
@@ -278,8 +361,7 @@ final class ChatModel {
         toldRead[id] = message
         var conversations = overview.conversations
         conversations[index] = conversation.read(to: message)
-        self.overview = ChatOverview(cursor: overview.cursor, me: overview.me, conversations: conversations,
-                                     channels: overview.channels, people: overview.people)
+        self.overview = overview.with(conversations: conversations)
         Task {
             do {
                 try await ask { try await $0.readChat(id, to: message) }
@@ -293,12 +375,27 @@ final class ChatModel {
 
     // MARK: Writing
 
-    /// Sends a message, and shows it at once. False when it wasn't sent, with why in `failure`.
-    func send(_ body: String, attachments: [String], in id: String) async -> Bool {
+    /// Sends a message, and shows it at once: words and files, or a GIF on its own; with `thread`, a reply in the thread
+    /// of that message, in the conversation too when `shown`. False when it wasn't sent, with why in `failure`.
+    func send(_ body: String, attachments: [String], gif: ChatGif? = nil, thread: Int64? = nil, shown: Bool = false,
+              in id: String) async -> Bool {
         do {
-            let sent = try await ask { try await $0.sendChat(body, attachments: attachments, in: id) }
-            threads[id, default: Thread()].messages = Self.merge(threads[id]?.messages ?? [], [sent])
-            toldRead[id] = max(toldRead[id] ?? 0, sent.id)
+            let sent = try await ask {
+                try await $0.sendChat(body, attachments: attachments, gif: gif, thread: thread, shown: shown, in: id)
+            }
+            if thread == nil || shown {
+                let shown = threads[id]?.messages ?? []
+                threads[id, default: Thread()].messages = Self.merge(shown, [sent])
+                toldRead[id] = max(toldRead[id] ?? 0, sent.id)
+            }
+            if let parent = thread {
+                var shown = replies[parent] ?? Replies()
+                shown.replies = Self.merge(shown.replies, [sent])
+                // Replying follows the thread, and what's written is read.
+                shown.following = true
+                replies[parent] = shown
+                toldThreadRead[parent] = max(toldThreadRead[parent] ?? 0, sent.id)
+            }
             return true
         } catch is CancellationError {
             return false
@@ -311,7 +408,7 @@ final class ChatModel {
     func edit(_ message: ChatMessage, body: String) async -> Bool {
         do {
             let edited = try await ask { try await $0.editChat(message.id, body: body) }
-            threads[message.conversation]?.messages = Self.merge(threads[message.conversation]?.messages ?? [], [edited])
+            replace(edited)
             return true
         } catch is CancellationError {
             return false
@@ -325,9 +422,220 @@ final class ChatModel {
         do {
             try await ask { try await $0.deleteChat(message.id) }
             await refresh(message.conversation)
+            if replies[message.threadId] != nil { await refreshThread(message.threadId) }
         } catch is CancellationError {
         } catch {
             failure = Self.words(error)
+        }
+    }
+
+    /// Reacts to a message with an emoji, or takes the reaction back, and shows it at once wherever the message is.
+    func react(_ message: ChatMessage, emoji: String, on: Bool) async {
+        do {
+            replace(try await ask { try await $0.reactChat(message.id, emoji: emoji, on: on) })
+        } catch is CancellationError {
+        } catch {
+            failure = Self.words(error)
+        }
+    }
+
+    /// A message as it is now, put wherever it's shown: in its conversation, and in its thread.
+    private func replace(_ message: ChatMessage) {
+        if var shown = threads[message.conversation], shown.messages.contains(where: { $0.id == message.id }) {
+            shown.messages = Self.merge(shown.messages, [message])
+            threads[message.conversation] = shown
+        }
+        guard var thread = replies[message.threadId] else { return }
+        if thread.message?.id == message.id {
+            thread.message = message
+        } else if thread.replies.contains(where: { $0.id == message.id }) {
+            thread.replies = Self.merge(thread.replies, [message])
+        }
+        replies[message.threadId] = thread
+    }
+
+    /// Holds a message down, or lets it go: at once, not sliding up as a sheet would.
+    func hold(_ held: Held?) {
+        var quietly = Transaction()
+        quietly.disablesAnimations = true
+        withTransaction(quietly) { self.held = held }
+    }
+
+    // MARK: Threads
+
+    /// A thread on screen, or no longer, so it's read again as it changes.
+    func watching(_ parent: Int64, _ on: Bool) {
+        watched[parent, default: 0] += on ? 1 : -1
+    }
+
+    /// A thread, read from its first reply.
+    func openThread(_ parent: Int64) async {
+        if !(await refreshThread(parent)), replies[parent]?.loaded != true {
+            replies[parent, default: Replies()].failure = failure ?? "Uncloud couldn’t read this thread. Try again."
+            failure = nil
+        }
+    }
+
+    /// A thread read again from its first reply, a hundred at a time, as far as ten pages or as far as is shown already,
+    /// whichever is further. Replies shown past what was read, one just sent, stay.
+    @discardableResult
+    func refreshThread(_ parent: Int64) async -> Bool {
+        let shownTo = replies[parent]?.replies.last?.id ?? 0
+        var after: Int64 = 0
+        var first: ChatThread?
+        var read: [ChatMessage] = []
+        var people: [String: ChatPerson] = [:]
+        var further = false
+        do {
+            for page in 0... {
+                let since = after
+                let answer = try await ask { try await $0.chatThread(parent, after: since, limit: 100) }
+                first = first ?? answer
+                read += answer.replies
+                people.merge(answer.people) { _, new in new }
+                further = answer.more && !answer.replies.isEmpty
+                guard further else { break }
+                after = answer.replies.last!.id
+                if page + 1 >= Self.mostPages && after >= shownTo { break }
+            }
+        } catch is CancellationError {
+            return false
+        } catch {
+            if replies[parent]?.loaded != true { failure = Self.words(error) }
+            return false
+        }
+        guard let first else { return false }
+        var thread = replies[parent] ?? Replies()
+        let from = read.first?.id ?? .max, to = read.last?.id ?? 0
+        thread.message = first.message
+        thread.replies = Self.merge(thread.replies.filter { $0.id < from || $0.id > to }, read)
+        thread.people.merge(people) { _, new in new }
+        thread.more = further
+        thread.loaded = true
+        thread.failure = nil
+        thread.following = first.following
+        thread.readTo = first.readTo
+        replies[parent] = thread
+        return true
+    }
+
+    /// Later replies, past what was read when the thread opened.
+    func laterReplies(_ parent: Int64) async {
+        guard let thread = replies[parent], thread.more, let last = thread.replies.last?.id else { return }
+        do {
+            let page = try await ask { try await $0.chatThread(parent, after: last, limit: 100) }
+            let shown = replies[parent]?.replies ?? []
+            replies[parent]?.replies = Self.merge(shown, page.replies)
+            replies[parent]?.people.merge(page.people) { _, new in new }
+            replies[parent]?.more = page.more
+        } catch is CancellationError {
+        } catch {
+            failure = Self.words(error)
+        }
+    }
+
+    /// Says how far the person has read in a thread they follow, once its newest reply is on screen.
+    func readThread(_ parent: Int64, to reply: Int64) {
+        guard let thread = replies[parent], thread.following, reply > max(thread.readTo, toldThreadRead[parent] ?? 0) else { return }
+        let before = toldThreadRead[parent]
+        toldThreadRead[parent] = reply
+        Task {
+            do {
+                try await ask { try await $0.readChatThread(parent, to: reply) }
+            } catch {
+                // Not heard: said again the next time it's on screen.
+                if toldThreadRead[parent] == reply { toldThreadRead[parent] = before }
+            }
+        }
+    }
+
+    /// Follows a thread, or stops following it.
+    func follow(_ parent: Int64, _ on: Bool) async {
+        do {
+            try await ask { try await $0.followChatThread(parent, on) }
+            replies[parent]?.following = on
+            notice = on ? "You’ll hear about new replies here." : "You won’t hear about this thread unless someone mentions you."
+        } catch is CancellationError {
+        } catch {
+            failure = Self.words(error)
+        }
+    }
+
+    /// The threads the person follows, the newest reply first.
+    /// The threads followed, read again; whether that worked, so staying current can try again until it does.
+    @discardableResult
+    func loadFollowed() async -> Bool {
+        do {
+            followed = try await ask { try await $0.chatThreads() }
+            followedFailure = nil
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            if followed == nil { followedFailure = Self.words(error) }
+            return false
+        }
+    }
+
+    /// More of the threads followed, past those shown. One page at a time, and only appended if the list still ends
+    /// where this page was asked from: a refresh that replaced the list while it was on its way is left as it is.
+    func moreFollowed() async {
+        guard let shown = followed, shown.more, let before = shown.threads.last?.latest.id,
+              loadingFollowedBefore != before else { return }
+        loadingFollowedBefore = before
+        defer { if loadingFollowedBefore == before { loadingFollowedBefore = nil } }
+        do {
+            let page = try await ask { try await $0.chatThreads(before: before) }
+            guard let current = followed, current.more, current.threads.last?.latest.id == before else { return }
+            let seen = Set(current.threads.map(\.id))
+            followed = ChatThreads(threads: current.threads + page.threads.filter { !seen.contains($0.id) },
+                                   people: current.people.merging(page.people) { _, new in new }, more: page.more)
+        } catch is CancellationError {
+        } catch {
+            failure = Self.words(error)
+        }
+    }
+
+    // MARK: GIFs
+
+    /// A GIF in a message, as GIPHY has it now, asked for by its id: never kept by its address, as GIPHY's rules require
+    /// (docs/chat.md, GIFs). The GIFs a screen shows are asked for together.
+    func gifLook(_ gif: ChatGif) async -> GifLook {
+        if let picture = gifPictures.object(forKey: gif.id as NSString) { return .picture(picture) }
+        if goneGifs.contains(gif.id) { return .gone }
+        if let asking = gifTasks[gif.id] { return await asking.value }
+        let asking = Task { await self.lookUp(gif) }
+        gifTasks[gif.id] = asking
+        let looked = await asking.value
+        gifTasks[gif.id] = nil
+        return looked
+    }
+
+    private func lookUp(_ gif: ChatGif) async -> GifLook {
+        guard let key = gifs?.key else { return .failed }
+        gifQueue.insert(gif.id)
+        if gifBatch == nil {
+            gifBatch = Task {
+                // A moment for the rest of what's on screen to ask too, then all of them at once.
+                try? await Task.sleep(for: .milliseconds(30))
+                let ids = Array(gifQueue)
+                gifQueue = []
+                gifBatch = nil
+                return try await Giphy.lookUp(ids, key: key)
+            }
+        }
+        guard let batch = gifBatch else { return .failed }
+        do {
+            guard let found = try await batch.value[gif.id] else {
+                goneGifs.insert(gif.id)
+                return .gone
+            }
+            guard let address = Giphy.picture(found.images.fixedHeight), let picture = await Giphy.image(address.url, largest: 400)
+            else { return .failed }
+            gifPictures.setObject(picture, forKey: gif.id as NSString, cost: picture.cost)
+            return .picture(picture)
+        } catch {
+            return .failed
         }
     }
 
@@ -416,6 +724,7 @@ final class ChatModel {
     func forget() {
         cancelOpening()
         pictures.removeAllObjects()
+        gifPictures.removeAllObjects()
         try? FileManager.default.removeItem(at: attachments)
     }
 
@@ -459,6 +768,13 @@ final class ChatModel {
         for message in more { byId[message.id] = message }
         return byId.values.sorted { $0.id < $1.id }
     }
+}
+
+/// Where the Chat tab can go: a conversation, a thread in one, or the threads followed.
+enum ChatRoute: Hashable {
+    case conversation(String)
+    case thread(conversation: String, parent: Int64)
+    case threads
 }
 
 extension ChatConversation {

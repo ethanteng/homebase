@@ -6,7 +6,6 @@ import UncloudKit
 /// stays current while it's on screen and the app is in front.
 struct ChatView: View {
     @Bindable var chat: ChatModel
-    @State private var path: [String] = []
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -16,13 +15,24 @@ struct ChatView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $chat.path) {
             ChatListView(sheet: $sheet)
-                .navigationDestination(for: String.self) { id in
-                    ChatConversationScreen(id: id)
+                .navigationDestination(for: ChatRoute.self) { route in
+                    switch route {
+                    case .conversation(let id): ChatConversationScreen(id: id)
+                    case .thread(let conversation, let parent): ChatThreadScreen(conversationId: conversation, parent: parent)
+                    case .threads: ChatThreadsScreen()
+                    }
                 }
         }
         .environment(chat)
+        // A message held down: its reactions and what can be done with it, over the whole tab, the tab bar too. In and
+        // out at once, not sliding up as a sheet would.
+        .fullScreenCover(item: $chat.held) { held in
+            ChatHoldOverlay(held: held)
+                .environment(chat)
+                .presentationBackground(.clear)
+        }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
             await chat.stayCurrent()
@@ -39,16 +49,16 @@ struct ChatView: View {
                 }
             }
             // Above a conversation's own box for writing, which the tab's safe area doesn't know about.
-            .padding(.bottom, path.isEmpty ? 0 : 64)
+            .padding(.bottom, chat.path.last.map { $0 == .threads ? 0 : 64 } ?? 0)
         }
         .sheet(item: $sheet) { shown in
             switch shown {
             case .direct:
-                NewDirectSheet { id in path = [id] }
+                NewDirectSheet { id in chat.path = [.conversation(id)] }
             case .channel:
-                NewChannelSheet { id in path = [id] }
+                NewChannelSheet { id in chat.path = [.conversation(id)] }
             case .find:
-                FindChannelsSheet { id in path = [id] }
+                FindChannelsSheet { id in chat.path = [.conversation(id)] }
             }
         }
         .quickLookPreview($chat.preview)
@@ -69,8 +79,13 @@ struct ChatListView: View {
         Group {
             if let overview = chat.overview {
                 let people = chat.people
-                List(overview.recent) { conversation in
-                    NavigationLink(value: conversation.id) {
+                List {
+                    // Threads followed, first, as Slack puts them (the iPhone's design A).
+                    NavigationLink(value: ChatRoute.threads) {
+                        ChatThreadsRow(unread: overview.threads ?? 0)
+                    }
+                    ForEach(overview.recent) { conversation in
+                    NavigationLink(value: ChatRoute.conversation(conversation.id)) {
                         ChatRow(conversation: conversation, me: overview.me.id, people: people)
                     }
                     .swipeActions(edge: .trailing) {
@@ -83,6 +98,7 @@ struct ChatListView: View {
                                 }
                             }
                         }
+                    }
                     }
                 }
                 .listStyle(.plain)
@@ -117,6 +133,31 @@ struct ChatListView: View {
                     Label("New", systemImage: "square.and.pencil")
                 }
                 .disabled(chat.overview == nil)
+            }
+        }
+    }
+}
+
+/// Threads at the top of the list: in bold, with how many have something new, while any do.
+struct ChatThreadsRow: View {
+    let unread: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bubble.left.and.text.bubble.right")
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 44, height: 32)
+            Text("Threads").font(.body.weight(unread > 0 ? .semibold : .regular))
+            Spacer()
+            if unread > 0 {
+                Text(unread, format: .number)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .padding(.horizontal, 4)
+                    .background(.tint, in: .capsule)
+                    .accessibilityLabel("\(unread) with new replies")
             }
         }
     }

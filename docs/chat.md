@@ -14,7 +14,7 @@ This document is the design. Phases 1 to 4 are built: the chat for accounts, in
 the backup and in a host rebuilt from it, [the web app's screens](#the-web-app), and
 [guests](#guests) asked in by link, and the iPhone app's Chat tab with its notifications. Phase 5,
 [threads](#threads), [reactions](#reactions) and [GIFs](#gifs), is built in the engine and the API,
-and in the web app, and the iPhone app is next.
+in the web app and in the iPhone app.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
@@ -529,8 +529,7 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 ## The web app
 
 - **Chat in the sidebar**, beside Mail, for whoever has it, with how many new direct messages and
-  mentions there are. Threads with something new are counted there too, once they're built. Loaded
-  only when it's opened, as Mail is.
+  mentions there are, and threads with something new. Loaded only when it's opened, as Mail is.
 - **On the left**, channels and then direct messages. **New channel** and **New message** are above,
   and **Find channels** lists the open ones to look in on or join.
 - **On the right**, the conversation: oldest at the top and newest at the bottom, each person's
@@ -561,9 +560,9 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 ## The iPhone app
 
 - **A Chat tab** beside Files and Mail, for whoever has it, with how many new direct messages and
-  mentions there are on it. Built (`ChatView.swift`, `ChatConversationScreen.swift`, `ChatModel.swift`,
-  and `Chat.swift` and `ChatMarkup.swift` in UncloudKit). Threads with something new are counted
-  there too, once they're built.
+  mentions there are on it, and threads with something new. Built (`ChatView.swift`,
+  `ChatConversationScreen.swift`, `ChatModel.swift`, and `Chat.swift` and `ChatMarkup.swift` in
+  UncloudKit).
 - **The list is the conversations, most recently used first**, each with what it last said
   ("Jo: tomatoes are in"), as Messages lists them: channels and direct messages together, a dot for new
   direct messages and an @ for a mention. The user chose this over the web's channels-then-direct-messages
@@ -571,18 +570,26 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
   messages, or finds open channels to look in on and join.
 - **A conversation reads as it does on the web**: each person's messages together under their picture
   and name, the day between days, the line where you'd read to, **Guest** beside a guest, and the same
-  formatting, with pictures shown in place. Touch and hold your own message to edit or delete it.
+  formatting, with pictures shown in place. Touch and hold a message for what can be done with it
+  (below).
 - **Writing**: `@` offers the people in the conversation, and **+** attaches photos, which are sent as
   JPEG without where they were taken, or files. Each is sent to the host as it's added.
 - **Current while it's open** through the same `/changes`, and through [notifications](#notifications) when it
   isn't.
 - **Guests use the browser.** The app signs in with an account.
-- **Threads**: touch and hold a message for **Reply in Thread**, and tap the replies under one, to
-  open the thread as a screen of its own. **Threads** is at the top of the list. To be built.
-- **Reactions**: touch and hold a message for the six above it, as Messages offers its own, and **+**
-  for any emoji from the emoji keyboard. Tapping a reaction under a message adds yours or takes it
-  back. To be built.
-- **GIFs**: **+** offers **GIF**, a sheet to search GIPHY. To be built.
+- **Touch and hold a message** (design A, chosen in December 2026 over the thread as a sheet over the
+  conversation, and over swiping to reply with the phone's own menu): everything else dims, the
+  message stays where it was, the six reactions are above it with **+** for any emoji from the emoji
+  keyboard, and below it **Reply in Thread**, **Copy**, and for your own **Edit** and **Delete**, as
+  Messages shows its own. Built (`ChatHold.swift`).
+- **Threads**: **Reply in Thread**, or a tap on the replies under a message, opens the thread as a
+  screen of its own, with the line above what's new, a bell to follow it or stop, and **Also send to**
+  the conversation. **Threads** is at the top of the list, the ones followed with the newest reply
+  first. Built (`ChatThreadScreen.swift`).
+- **Reactions**: under each message, tapped to add yours or take it back. Built (`ChatHold.swift`).
+- **GIFs**: **+** offers **GIF**, a sheet to search GIPHY straight from the phone with the iPhone's
+  own key, and a GIF in a message is asked of GIPHY by its id and shown moving in place, or as a link
+  to it with GIFs off. Built (`ChatGifViews.swift`, `Giphy.swift`).
 
 ## Notifications
 
@@ -680,6 +687,6 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
    outside their channels, that a GIF can only name a picture at one of GIPHY's hosts above, that a
    reply left in its thread does not mark the conversation read, move what it last said, bring closed
    direct messages back or count as a mention there, and that following, reading and notifications
-   work as above. The engine and the API are built (`ChatService.Threads.cs`, `ChatGifs.cs`,
-   `ChatEmoji.cs`, and `ChatThreadTests`).
+   work as above. Built: the engine and the API (`ChatService.Threads.cs`, `ChatGifs.cs`,
+   `ChatEmoji.cs`, and `ChatThreadTests`), the web app, and the iPhone app.
 6. **Later**: what's [still open](#still-open).

@@ -142,17 +142,25 @@ struct ChatConversationScreen: View {
                             $0.author == message.author && !$0.deleted
                                 && message.createdAt.timeIntervalSince($0.createdAt) < Self.together
                         } ?? false
+                        let writable = conversation?.joined == true && conversation?.archived == false
+                        let open = { chat.path.append(.thread(conversation: id, parent: message.threadId)) }
                         ChatMessageRow(message: message, author: people[message.author], people: people, me: me,
-                                       together: together,
-                                       canChange: message.author == me && conversation?.joined == true
-                                           && conversation?.archived == false && !message.deleted,
-                                       onEdit: { editing = message })
-                            .id(message.id)
+                                       together: together, canReact: writable && !message.deleted, onThread: open) { frame in
+                            chat.hold(ChatModel.Held(message: message, frame: frame, together: together, people: people, me: me,
+                                                       canReact: writable && !message.deleted,
+                                                       canChange: message.author == me && writable && !message.deleted,
+                                                       onReply: writable || message.replies != nil ? open : nil,
+                                                       onEdit: { editing = message }))
+                        }
+                        .id(message.id)
                     }
                 }
                 .padding(.bottom, 8)
             }
             .defaultScrollAnchor(.bottom)
+            // A row that grows or shrinks once it's drawn, a picture or a GIF arriving, keeps what's below it where it
+            // was, so the newest isn't pushed under the box for writing.
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             // Whether it's scrolled to the end, where the newest is: from where the scroll view is, not from which rows
             // are drawn, since a lazy stack keeps those just past the edge drawn too, and those under the composer and
             // tab bar, which the scroll view runs beneath, aren't seen.
@@ -189,17 +197,26 @@ struct ChatConversationScreen: View {
     }
 }
 
-/// One message: who and when, unless it's with the one before; what it says; and what came with it.
+/// One message: who and when, unless it's with the one before; what it answers, for a reply in the conversation too;
+/// what it says, the GIF it is, or what came with it; its reactions; and, in the conversation, its thread. Touching and
+/// holding it shows its reactions and what can be done with it (docs/chat.md, The iPhone app).
 struct ChatMessageRow: View {
     let message: ChatMessage
     let author: ChatPerson?
     let people: [String: ChatPerson]
     let me: String
     let together: Bool
-    let canChange: Bool
-    let onEdit: () -> Void
-    @Environment(ChatModel.self) private var chat
-    @State private var confirmingDelete = false
+    /// Whether the person can react here: in it, and not archived.
+    var canReact = false
+    /// Opens its thread; nil in a thread, where replies have none of their own.
+    var onThread: (() -> Void)?
+    /// Held down, with where it is on screen; nil where it's only shown.
+    var onHold: ((CGRect) -> Void)?
+    @State private var frame: CGRect = .zero
+
+    /// The room above a message, and above one with the one before.
+    static let space: CGFloat = 10
+    static let togetherSpace: CGFloat = 2
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -221,38 +238,51 @@ struct ChatMessageRow: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                if message.isShownReply, let answers = message.answers, let onThread {
+                    Button(action: onThread) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrowshape.turn.up.left")
+                            Text("Replied to a thread:")
+                            Text(answers.text.isEmpty
+                                 ? (answers.attachments > 0 ? "a file" : "a deleted message")
+                                 : ChatMarkup.plain(answers.text, people: people))
+                                .lineLimit(1)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
                 if message.deleted {
                     Text("This message was deleted.").italic().foregroundStyle(.secondary)
                 } else {
-                    if !message.body.isEmpty { ChatTextView(markup: message.body, people: people, me: me) }
+                    if !message.body.isEmpty {
+                        ChatTextView(markup: message.body, people: people, me: me, selectable: onHold == nil)
+                    }
+                    if let gif = message.gif { ChatGifView(gif: gif) }
                     ForEach(message.attachments) { attachment in
                         ChatAttachmentView(attachment: attachment)
                     }
                     if message.editedAt != nil {
                         Text("(edited)").font(.caption2).foregroundStyle(.secondary)
                     }
+                    ChatReactionsView(message: message, people: people, me: me, canReact: canReact)
+                }
+                if let replies = message.replies, let onThread {
+                    ChatRepliesLine(replies: replies, people: people, onOpen: onThread)
+                        .padding(.top, 2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal)
-        .padding(.top, together ? 2 : 10)
+        .padding(.top, together ? Self.togetherSpace : Self.space)
         .contentShape(.rect)
-        .contextMenu {
-            if !message.deleted {
-                Button("Copy", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = ChatMarkup.plain(message.body, people: people)
-                }
-                if canChange {
-                    Button("Edit", systemImage: "pencil", action: onEdit)
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
-                }
-            }
-        }
-        .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { Task { await chat.delete(message) } }
-        } message: {
-            Text("Everyone in the conversation will see that it was deleted.")
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .onLongPressGesture(minimumDuration: 0.35) {
+            // A deleted message has nothing that can be done with it: the host refuses a reaction on one.
+            guard !message.deleted, let onHold else { return }
+            onHold(frame)
         }
     }
 }
@@ -273,6 +303,8 @@ struct ChatTextView: View {
     let markup: String
     let people: [String: ChatPerson]
     let me: String
+    /// Whether its text can be picked out to copy: not where touching and holding the message does something else.
+    var selectable = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -294,7 +326,14 @@ struct ChatTextView: View {
                 }
             }
         }
-        .textSelection(.enabled)
+        .modifier(Selectable(on: selectable))
+    }
+
+    private struct Selectable: ViewModifier {
+        let on: Bool
+        func body(content: Content) -> some View {
+            if on { content.textSelection(.enabled) } else { content }
+        }
     }
 
     private func text(_ lines: [[ChatSpan]]) -> AttributedString {
@@ -400,8 +439,13 @@ struct ChatAttachmentView: View {
 /// here too.
 struct ChatComposer: View {
     let conversation: ChatConversation
+    /// For a reply, the message whose thread it's in.
+    var thread: Int64? = nil
     @Binding var editing: ChatMessage?
     @Environment(ChatModel.self) private var chat
+    /// A reply sent to the conversation too.
+    @State private var alsoShown = false
+    @State private var choosingGif = false
     @State private var text = ""
     @State private var chosen: [ChatChosen] = []
     @State private var waiting: [Waiting] = []
@@ -484,6 +528,9 @@ struct ChatComposer: View {
                         // Opened from here rather than put in the menu itself, which closes before it can show.
                         Button("Photos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                         Button("Files", systemImage: "folder") { choosingFiles = true }
+                        if chat.gifs != nil {
+                            Button("GIF", systemImage: "play.rectangle.on.rectangle") { choosingGif = true }
+                        }
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .font(.title2)
@@ -507,16 +554,38 @@ struct ChatComposer: View {
                 .accessibilityLabel(editing == nil ? "Send" : "Save")
             }
             .padding(.horizontal)
+            if thread != nil, editing == nil {
+                Button { alsoShown.toggle() } label: {
+                    Label(conversation.isChannel ? "Also send to #\(conversation.name ?? "")" : "Also send to the conversation",
+                          systemImage: alsoShown ? "checkmark.square.fill" : "square")
+                        .font(.footnote)
+                        .foregroundStyle(alsoShown ? Color.accentColor : .secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal)
+            }
         }
         .padding(.vertical, 8)
         .background(.bar)
         .onAppear {
-            let draft = chat.drafts[conversation.id] ?? ChatModel.Draft()
+            let draft = chat.drafts[draftKey] ?? ChatModel.Draft()
             text = draft.text
             chosen = draft.chosen
         }
         .onDisappear {
-            if editing == nil { chat.drafts[conversation.id] = ChatModel.Draft(text: text, chosen: chosen) }
+            if editing == nil { chat.drafts[draftKey] = ChatModel.Draft(text: text, chosen: chosen) }
+        }
+        .sheet(isPresented: $choosingGif) {
+            if let settings = chat.gifs {
+                ChatGifSheet(settings: settings) { gif in
+                    Task {
+                        if await chat.send("", attachments: [], gif: gif, thread: thread, shown: alsoShown, in: conversation.id) {
+                            alsoShown = false
+                        }
+                    }
+                }
+            }
         }
         // Each message chosen to edit puts its own text here, one straight after another included. The draft that was
         // being written is kept from before the first, to come back to when editing's done.
@@ -541,8 +610,12 @@ struct ChatComposer: View {
     }
 
     private var placeholder: String {
-        conversation.isChannel ? "Message #\(conversation.name ?? "")" : "Message"
+        if thread != nil { return "Reply" }
+        return conversation.isChannel ? "Message #\(conversation.name ?? "")" : "Message"
     }
+
+    /// Where what's being written is kept while it's away: the conversation's, or each thread's own.
+    private var draftKey: String { thread.map { "\(conversation.id)/\($0)" } ?? conversation.id }
 
     private var uploading: Bool { waiting.contains { $0.upload == nil && $0.problem == nil } }
     private var ready: [ChatUpload] { waiting.compactMap(\.upload) }
@@ -584,7 +657,7 @@ struct ChatComposer: View {
 
     private func startEditing(_ message: ChatMessage, keepingDraft: Bool) {
         let (written, mentions) = ChatMentions.names(message.body, people: chat.people)
-        if keepingDraft { chat.drafts[conversation.id] = ChatModel.Draft(text: text, chosen: chosen) }
+        if keepingDraft { chat.drafts[draftKey] = ChatModel.Draft(text: text, chosen: chosen) }
         inserting = true
         text = written
         chosen = mentions
@@ -594,7 +667,7 @@ struct ChatComposer: View {
 
     private func stopEditing() {
         editing = nil
-        let draft = chat.drafts[conversation.id] ?? ChatModel.Draft()
+        let draft = chat.drafts[draftKey] ?? ChatModel.Draft()
         inserting = true
         text = draft.text
         chosen = draft.chosen
@@ -612,7 +685,8 @@ struct ChatComposer: View {
         }
         let files = ready
         let sentText = text
-        if await chat.send(body, attachments: files.map(\.id), in: conversation.id) {
+        if await chat.send(body, attachments: files.map(\.id), thread: thread, shown: alsoShown, in: conversation.id) {
+            alsoShown = false
             // Only what was sent goes: anything typed while it was on its way stays, to send next.
             let now = text
             let left = now == sentText ? "" : now.hasPrefix(sentText)
@@ -625,7 +699,7 @@ struct ChatComposer: View {
                 selection = nil
             }
             waiting.removeAll { item in files.contains { $0.id == item.upload?.id } }
-            chat.drafts[conversation.id] = left.isEmpty ? nil : ChatModel.Draft(text: left, chosen: chosen)
+            chat.drafts[draftKey] = left.isEmpty ? nil : ChatModel.Draft(text: left, chosen: chosen)
         }
     }
 
