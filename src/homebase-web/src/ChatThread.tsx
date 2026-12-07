@@ -6,8 +6,12 @@ import type { ChatConversation, ChatGifSettings, ChatMessage, ChatPerson, ChatTh
 import { Composer, deletedAs, merge, Message, postMessage, reactTo } from "./ChatConversation";
 import type { Outgoing } from "./ChatConversation";
 
-/** How many pages of a hundred replies a thread is read through to show it all. */
+/**
+ * How many pages of a hundred replies a thread is read through when it's opened. Past that, the rest
+ * come when asked for, and once shown are read again with the rest whenever the thread changes.
+ */
 const MOST_PAGES = 10;
+const PAGE = 100;
 
 interface Props {
   conversation: ChatConversation;
@@ -36,8 +40,15 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
   const [editing, setEditing] = useState<number | null>(null);
   const [alsoShown, setAlsoShown] = useState(false);
   const [visible, setVisible] = useState(!document.hidden);
+  // Whether there are later replies than those shown, past what's read when it's opened.
+  const [more, setMore] = useState(false);
+  const [later, setLater] = useState(false);
+  // Whether the newest reply is in view, which is when it counts as read.
+  const [atNewest, setAtNewest] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
+  // The newest reply shown: reading the thread again goes at least that far, so nothing shown drops away.
+  const shownTo = useRef(0);
   const composer = useRef<{ add: (files: File[]) => void } | null>(null);
   const readTo = useRef(0);
 
@@ -61,8 +72,8 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
     return () => document.removeEventListener("visibilitychange", seen);
   }, []);
 
-  // The whole thread, read again whenever something in it may have changed: a thread is short enough
-  // to read from the start each time, a hundred replies at a time.
+  // The thread, read again from the start whenever something in it may have changed, a hundred replies
+  // at a time: as far as MOST_PAGES go, or as far as what's shown already, whichever is further.
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -70,23 +81,28 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
       try {
         let after: number | null = null;
         let first: ChatThread | null = null;
+        let further = false;
         const all: ChatMessage[] = [];
         const people: Record<string, ChatPerson> = {};
-        for (let pages = 0; pages < MOST_PAGES; pages++) {
+        for (let pages = 0; ; pages++) {
           const page: ChatThread = await api<ChatThread>(
-            `/chat/messages/${parent}/thread?limit=100${after === null ? "" : `&after=${after}`}`,
+            `/chat/messages/${parent}/thread?limit=${PAGE}${after === null ? "" : `&after=${after}`}`,
             { signal },
           );
           first ??= page;
           all.push(...page.replies);
           Object.assign(people, page.people);
-          if (!page.more || page.replies.length === 0) break;
+          further = page.more && page.replies.length > 0;
+          if (!further) break;
           after = page.replies.at(-1)!.id;
+          if (pages + 1 >= MOST_PAGES && after >= shownTo.current) break;
         }
         if (signal.aborted || first === null) return;
         setThread(first);
         readTo.current = Math.max(readTo.current, first.readTo);
+        shownTo.current = Math.max(shownTo.current, all.at(-1)?.id ?? 0);
         setReplies(all);
+        setMore(further);
         setNamed((current) => ({ ...current, ...people }));
         setError("");
       } catch (failure) {
@@ -96,6 +112,23 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
     return () => controller.abort();
   }, [parent, revision, failed]);
 
+  async function showLater() {
+    const after = replies.at(-1)?.id;
+    if (after === undefined) return;
+    setLater(true);
+    try {
+      const page = await api<ChatThread>(`/chat/messages/${parent}/thread?limit=${PAGE}&after=${after}`);
+      shownTo.current = Math.max(shownTo.current, page.replies.at(-1)?.id ?? 0);
+      setReplies((current) => merge(current, page.replies));
+      setNamed((current) => ({ ...current, ...page.people }));
+      setMore(page.more);
+    } catch (failure) {
+      failed(failure);
+    } finally {
+      setLater(false);
+    }
+  }
+
   useLayoutEffect(() => {
     const box = scroller.current;
     if (box && atBottom.current) box.scrollTop = box.scrollHeight;
@@ -103,19 +136,27 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
 
   const measure = useCallback(() => {
     const box = scroller.current;
-    if (box) atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    if (!box) return;
+    const at = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    atBottom.current = at;
+    setAtNewest(at);
   }, []);
 
-  // Read as far as the newest reply while it's on screen, for somebody who follows the thread.
+  // Measured again as replies come and go, not only as the person scrolls: a thread too short to scroll
+  // has its newest reply in view.
+  useLayoutEffect(() => measure(), [replies, thread, measure]);
+
+  // Read as far as the newest reply once it's in view, for somebody who follows the thread: the page in
+  // sight, the person not scrolled up through earlier replies, and no later replies still to be shown.
   const last = replies.at(-1)?.id ?? 0;
   const following = thread?.following ?? false;
   useEffect(() => {
-    if (!following || !visible || last <= readTo.current) return;
+    if (!following || !visible || !atNewest || more || last <= readTo.current) return;
     readTo.current = last;
     api(`/chat/messages/${parent}/read`, { method: "POST", body: JSON.stringify({ to: last }) }).catch(() => {
       // Read again next time something changes.
     });
-  }, [following, visible, last, parent]);
+  }, [following, visible, atNewest, more, last, parent]);
 
   const channel = conversation.kind === "channel";
   const title = conversationTitle(conversation, me.id, people);
@@ -138,6 +179,7 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
       const sent = await postMessage(conversation.id, { ...outgoing, thread: parent, shown: alsoShown });
       atBottom.current = true;
       readTo.current = Math.max(readTo.current, sent.id);
+      shownTo.current = Math.max(shownTo.current, sent.id);
       setReplies((current) => merge(current, [sent]));
       // Replying follows the thread.
       setThread((current) => current && { ...current, following: true });
@@ -278,6 +320,12 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
                 new Date(reply.createdAt).getTime() - new Date(before.createdAt).getTime() < 5 * 60 * 1000;
               return row(reply, together);
             })}
+            {more && (
+              <button type="button" className="button secondary chat-earlier" onClick={() => void showLater()} disabled={later}>
+                {later ? <LoaderCircle className="spin" size={16} /> : null}
+                Show later replies
+              </button>
+            )}
           </>
         )}
       </div>

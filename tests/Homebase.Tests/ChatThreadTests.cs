@@ -468,11 +468,15 @@ public sealed class ChatThreadTests : IDisposable
         var changed = await OkAsync(owner.PutAsJsonAsync("/api/host/chat/gifs", new { rating = "g" }));
         Assert.Equal("g", changed.GetProperty("rating").GetString());
         Assert.Equal("g", (await OverviewAsync(alex)).GetProperty("gifs").GetProperty("rating").GetString());
+        // Turned off, everybody's apps are told to read the list again, which no longer carries the keys.
+        var before = (await OverviewAsync(alex)).GetProperty("cursor").GetInt64();
         var off = await OkAsync(owner.PutAsJsonAsync("/api/host/chat/gifs", new { on = false }));
         Assert.False(off.GetProperty("on").GetBoolean());
+        Assert.True((await OkAsync(alex.GetAsync($"/api/chat/changes?since={before}"))).GetProperty("list").GetBoolean());
         Assert.Equal(JsonValueKind.Null, (await OverviewAsync(alex)).GetProperty("gifs").ValueKind);
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(SendGifAsync(alex, general, Gif())));
-        Assert.DoesNotContain("giphy", (await alex.GetAsync("/api/chat")).Headers.GetValues("Content-Security-Policy").Single());
+        // The policy still allows GIPHY, so a page loaded now can show GIFs if they're turned on again.
+        Assert.Contains("https://media2.giphy.com", (await alex.GetAsync("/api/chat")).Headers.GetValues("Content-Security-Policy").Single());
         await OkAsync(owner.PutAsJsonAsync("/api/host/chat/gifs", new { on = true }));
         await OkAsync(SendGifAsync(alex, general, Gif()));
     }

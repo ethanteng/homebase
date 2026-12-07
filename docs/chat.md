@@ -219,8 +219,9 @@ doesn't carry everybody else's along with it.
   `Homebase:Chat:Giphy:IosKey` set them, such as to try a beta key.
 - **Rated PG to start with.** An administrator chooses G, PG, PG-13 or R, and GIPHY leaves out
   anything rated higher.
-- **An administrator can turn GIFs off** under **Settings**, for everybody, guests included. GIFs
-  already sent then show as their title and a link to GIPHY, and load nothing.
+- **An administrator can turn GIFs off** under **Settings**, for everybody, guests included, and
+  every app open is told at once. GIFs already sent then show as their title and a link to GIPHY,
+  and load nothing.
 - **What a message keeps**: the GIF's id at GIPHY, the address GIPHY gave for its picture, unchanged
   as GIPHY asks, its size, its title, and who put it on GIPHY. The host takes a picture only from
   GIPHY's own addresses (`i.giphy.com`, and `media.giphy.com` with `media0` to `media4`), over
@@ -598,7 +599,9 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
   messages kept under their name.
 - **The relay**: the second message, and `kind`.
 - **The web app's security policy**: pictures from GIPHY's addresses, and requests to
-  `api.giphy.com` for searching, allowed beside the host's own. Nothing else from outside.
+  `api.giphy.com` for searching, allowed beside the host's own in a copy of Uncloud built with
+  GIPHY's keys, whether GIFs are on or not, since a page keeps the policy it was loaded with.
+  Nothing else from outside.
 - **CI**: the secrets `GIPHY_WEB_KEY` and `GIPHY_IOS_KEY`, built into the Mac app's host.
 - **Settings**: under Chat, GIFs on or off, and their rating, with what GIPHY sees.
 

@@ -192,7 +192,13 @@ internal static class ChatEndpoints
         app.MapGet("/api/host/chat", (ChatService chat) => Results.Ok(chat.Summary()));
         // GIFs from GIPHY: whether this host can have them, whether they're on, and their rating; and changing those.
         app.MapGet("/api/host/chat/gifs", (ChatGifs gifs) => Results.Ok(gifs.State));
-        app.MapPut("/api/host/chat/gifs", (ChangeChatGifs request, ChatGifs gifs) => Results.Ok(gifs.Change(request.On, request.Rating)));
+        app.MapPut("/api/host/chat/gifs", (ChangeChatGifs request, ChatGifs gifs, ChatService chat) =>
+        {
+            var state = gifs.Change(request.On, request.Rating);
+            // Apps keep what they were given until the list is read again, so they're told to.
+            chat.SettingsChanged();
+            return Results.Ok(state);
+        });
         app.MapDelete("/api/host/chat/channels/{id}", (string id, ChatService chat) =>
         {
             chat.DeleteChannel(id);

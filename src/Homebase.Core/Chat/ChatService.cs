@@ -875,12 +875,20 @@ public sealed partial class ChatService(
     /// off or on, added, or had Chat turned off or on. Everybody's list is read again. Nothing to do for a host whose
     /// chat nobody has opened yet.
     /// </summary>
-    public void PeopleChanged()
+    public void PeopleChanged() => Everybody("people");
+
+    /// <summary>
+    /// Something about Chat for the whole host changed in Settings, such as whether GIFs are on or their rating:
+    /// everybody's apps, guests' included, read the list again, which carries it.
+    /// </summary>
+    public void SettingsChanged() => Everybody("settings");
+
+    private void Everybody(string kind)
     {
         if (host.RootPath is not { } root) return;
         var store = new ChatStore(root);
         if (!File.Exists(Path.Combine(store.Root, ChatStore.DatabaseName))) return;
-        using (var connection = store.Open()) Change(connection, null, null, null, "people");
+        using (var connection = store.Open()) Change(connection, null, null, null, kind);
         Changed();
     }
 
