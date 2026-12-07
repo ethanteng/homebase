@@ -1105,8 +1105,15 @@ public sealed partial class ChatService(
     {
         Sql.Run(connection, transaction, "DELETE FROM people WHERE conversation = $conversation AND person = $person",
             ("$conversation", conversation), ("$person", person));
+        // A thread is only followed while you're in its conversation. The row stays, with how far you'd read, so a
+        // mention after you rejoin follows it again from there instead of from the beginning (docs/chat.md).
+        var stopped = Sql.Run(connection, transaction, """
+            UPDATE followers SET following = 0
+            WHERE person = $person AND following = 1 AND message IN (SELECT id FROM messages WHERE conversation = $conversation)
+            """, ("$person", person), ("$conversation", conversation));
         Change(connection, transaction, conversation, person, "left");
         Change(connection, transaction, conversation, null, "people");
+        if (stopped > 0) Change(connection, transaction, conversation, person, "thread");
     }
 
     /// <summary>Keeps the name somebody has now, for their messages after they've gone.</summary>
