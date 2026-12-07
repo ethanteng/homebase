@@ -512,4 +512,42 @@ public sealed class ChatThreadTests : IDisposable
         await OkAsync(owner.PutAsJsonAsync("/api/host/chat/gifs", new { on = true }));
         await OkAsync(SendGifAsync(alex, general, Gif()));
     }
+
+    [Fact]
+    public async Task Leaving_a_channel_stops_following_its_threads_and_keeps_how_far_they_were_read()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var jo = await app.AddUserAsync(owner, "jo");
+        var recipes = await ChannelAsync(owner, "recipes");
+        await OkAsync(alex.PostAsync($"/api/chat/conversations/{recipes}/join", null));
+        await OkAsync(jo.PostAsync($"/api/chat/conversations/{recipes}/join", null));
+        var alexId = await IdAsync(alex);
+
+        var soup = await PostAsync(owner, recipes, "Soup");
+        await PostAsync(alex, recipes, "With bread", thread: soup);
+        var butter = await PostAsync(jo, recipes, "And butter", thread: soup);
+        await OkAsync(alex.PostAsJsonAsync($"/api/chat/messages/{soup}/read", new { to = butter }));
+        Assert.Equal(0, await UnreadThreadsAsync(alex));
+
+        // Gone from the channel: its threads leave the list, and what's said there meanwhile isn't new.
+        await OkAsync(alex.PostAsync($"/api/chat/conversations/{recipes}/leave", null));
+        await PostAsync(owner, recipes, "More salt", thread: soup);
+        Assert.Equal(0, await UnreadThreadsAsync(alex));
+        Assert.Empty((await OkAsync(alex.GetAsync("/api/chat/threads"))).GetProperty("threads").EnumerateArray());
+        Assert.False((await ThreadAsync(alex, soup)).GetProperty("following").GetBoolean());
+
+        // Back in, still not following, and not catching up on what was said while they were gone.
+        await OkAsync(alex.PostAsync($"/api/chat/conversations/{recipes}/join", null));
+        Assert.Equal(0, await UnreadThreadsAsync(alex));
+        Assert.Empty((await OkAsync(alex.GetAsync("/api/chat/threads"))).GetProperty("threads").EnumerateArray());
+
+        // Mentioned again, they follow from where they'd read: the reply they had seen stays seen.
+        await PostAsync(owner, recipes, $"<@{alexId}> taste this", thread: soup);
+        Assert.Equal(1, await UnreadThreadsAsync(alex));
+        var replies = (await ThreadAsync(alex, soup)).GetProperty("message").GetProperty("replies");
+        Assert.True(replies.GetProperty("following").GetBoolean());
+        Assert.Equal(2, replies.GetProperty("unread").GetInt32());
+    }
 }

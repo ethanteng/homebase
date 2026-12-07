@@ -175,7 +175,9 @@ doesn't carry everybody else's along with it.
 - **You follow a thread** you started, replied in or were mentioned in, and you can follow or stop
   following any thread from the thread itself, including one in a direct message. Replying, or being
   mentioned, again follows it again. In direct messages everybody in them starts out following every
-  thread, since a thread there is as much theirs as the conversation is.
+  thread, since a thread there is as much theirs as the conversation is. **Leaving a channel stops
+  following its threads.** How far you'd read is kept, so being mentioned after you rejoin follows it
+  again from there, not from the first reply.
 - **Threads, at the top of Chat**, lists the threads you follow, the newest reply first, at most 100
   at a time, each with its message and its newest reply. A thread with replies you haven't seen is in
   bold. How many such threads there are is counted with Chat's new direct messages and mentions. A
