@@ -124,6 +124,12 @@ License: https://creativecommons.org/publicdomain/zero/1.0/
 Colors are supplied by the stylesheet. These brand icons do not imply endorsement;
 trademark rights remain separate. See landing/icons/README.md.
 
+Chat's emoji: **Unicode emoji-test.txt 16.0**, © 2024 Unicode®, Inc., a Unicode Data File, used
+under the Unicode License (https://www.unicode.org/license.txt; the agreement is reproduced in
+THIRD_PARTY_LICENSES.txt under Unicode). scripts/emoji-data.py makes src/homebase-web/src/emoji.json
+from it, keeping each emoji, its name and group, and its skin-tone forms, with Unicode's notice.
+Source: https://unicode.org/Public/emoji/16.0/emoji-test.txt
+
 ## Distribution and audit limits
 
 package-macos-app.sh copies LICENSE and all root THIRD_PARTY_* files into the app's

@@ -6,6 +6,8 @@ import { conversationTitle, needsAttention } from "./chatApi";
 import type { ChatChanges, ChatConversation, ChatOverview, ChatPerson } from "./chatApi";
 import ChatConversationView, { Avatar } from "./ChatConversation";
 import InviteGuests from "./ChatInvite";
+import ChatThreadView from "./ChatThread";
+import ChatThreadsView from "./ChatThreads";
 import Notice from "./Notice";
 
 const pause = (ms: number, signal: AbortSignal) =>
@@ -70,6 +72,11 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
   const narrow = useNarrow();
   const [revisions, setRevisions] = useState<Record<string, number>>({});
   const [everything, setEverything] = useState(0);
+  // Threads (docs/chat.md, Threads): the list of the ones the person follows, in place of a conversation,
+  // and the one open beside the conversation, by the message it replies to.
+  const [threadsShown, setThreadsShown] = useState(false);
+  const [thread, setThread] = useState<number | null>(null);
+  const [threadsRevision, setThreadsRevision] = useState(0);
   const dismissNotice = useCallback(() => setNotice(""), []);
 
   const failed = useCallback(
@@ -117,7 +124,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
         const asked = Date.now();
         try {
           const changes = await api<ChatChanges>(`/chat/changes?since=${since}&wait=25`, { signal });
-          if (changes.conversations.length > 0 || changes.list || changes.many || changes.reset) {
+          if (changes.conversations.length > 0 || changes.list || changes.threads || changes.many || changes.reset) {
             await load(signal);
             if (changes.many || changes.reset) setEverything((value) => value + 1);
             else if (changes.conversations.length > 0)
@@ -126,6 +133,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
                 for (const id of changes.conversations) next[id] = (next[id] ?? 0) + 1;
                 return next;
               });
+            if (changes.threads || changes.many || changes.reset) setThreadsRevision((value) => value + 1);
           } else if (Date.now() - asked < 1000) await pause(1000, signal);
           // The cursor the changes came with, not the list's: anything after it is asked about next.
           since = changes.cursor;
@@ -161,8 +169,10 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
     }
   }, [open]);
 
-  function show(id: string) {
+  function show(id: string, withThread: number | null = null) {
+    if (id !== open?.id || withThread !== null) setThread(withThread);
     setOpenId(id);
+    setThreadsShown(false);
     setReading(true);
   }
 
@@ -226,7 +236,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
   const row = (conversation: ChatConversation) => {
     const title = conversationTitle(conversation, me.id, people);
     const count = conversation.kind === "direct" ? conversation.unread : conversation.mentions;
-    const active = conversation.id === open?.id;
+    const active = !threadsShown && conversation.id === open?.id;
     const withWhom = conversation.people.filter((id) => id !== me.id);
     return (
       <button
@@ -278,8 +288,25 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
           {error}
         </p>
       )}
-      <div className={`chat-layout${reading ? " reading" : ""}`}>
+      <div className={`chat-layout${reading ? " reading" : ""}${thread !== null && !threadsShown && open ? " threaded" : ""}`}>
         <nav className="chat-list" aria-label="Conversations">
+          <button
+            type="button"
+            className={`mail-box chat-row chat-threads-row${threadsShown ? " active" : ""}${overview.threads > 0 ? " unread" : ""}`}
+            aria-current={threadsShown ? "page" : undefined}
+            onClick={() => {
+              setThreadsShown(true);
+              setReading(true);
+            }}
+          >
+            <MessagesSquare size={16} aria-hidden="true" />
+            <span className="mail-box-name">Threads</span>
+            {overview.threads > 0 && (
+              <span className="chat-count" aria-label={`${overview.threads.toLocaleString()} with new replies`}>
+                {overview.threads > 99 ? "99+" : overview.threads}
+              </span>
+            )}
+          </button>
           <h2 className="chat-list-head">Channels</h2>
           {channels.map(row)}
           {!guest && (
@@ -300,26 +327,54 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
             </>
           )}
         </nav>
-        {open ? (
+        {threadsShown ? (
+          <ChatThreadsView
+            me={me}
+            people={people}
+            conversations={[...overview.conversations, ...overview.channels]}
+            revision={threadsRevision + everything}
+            onOpen={(conversation, message) => show(conversation, message)}
+            onBack={() => setReading(false)}
+            onSignedOut={onSignedOut}
+          />
+        ) : open ? (
           <ChatConversationView
             key={open.id}
             conversation={open}
             me={me}
             people={people}
-            revision={(revisions[open.id] ?? 0) + everything}
-            onScreen={!narrow || reading}
+            // A thread changing changes what its message says of it: how many replies, and how many are new.
+            revision={(revisions[open.id] ?? 0) + everything + threadsRevision}
+            onScreen={(!narrow || reading) && !(narrow && thread !== null)}
             onRead={read}
             onJoin={() => void join(open)}
             onDetails={() => setDialog("details")}
             onBack={() => setReading(false)}
             onNotice={setNotice}
             onSignedOut={onSignedOut}
+            gifs={overview.gifs}
+            openThread={thread}
+            onThread={setThread}
           />
         ) : (
           <section className="chat-conversation chat-welcome">
             <MessagesSquare size={32} aria-hidden="true" />
             <p>Choose a conversation.</p>
           </section>
+        )}
+        {open && thread !== null && !threadsShown && (
+          <ChatThreadView
+            key={`${open.id}/${thread}`}
+            conversation={open}
+            parent={thread}
+            me={me}
+            people={people}
+            revision={(revisions[open.id] ?? 0) + everything + threadsRevision}
+            gifs={overview.gifs}
+            onClose={() => setThread(null)}
+            onNotice={setNotice}
+            onSignedOut={onSignedOut}
+          />
         )}
       </div>
       {dialog === "channel" && (
@@ -376,6 +431,7 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
           onLeft={async (said) => {
             setDialog(null);
             setOpenId(null);
+            setThread(null);
             setReading(false);
             await load().catch(failed);
             setNotice(said);

@@ -40,6 +40,7 @@ import FileBrowser from "./FileBrowser";
 import Bin from "./Bin";
 import SharedLinks from "./SharedLinks";
 import HostChatGuests from "./HostChatGuests";
+import HostChatGifs from "./HostChatGifs";
 import Backups from "./Backups";
 import SyncPanel from "./SyncPanel";
 import HostSetup, { LocationSetting, RemoteAccessSetting } from "./HostSetup";
@@ -825,6 +826,7 @@ export default function App() {
                   <HostPasswords onOpenPeople={() => show("users")} />
                   {/* Also after Access: guests are outside the house, so their links need it. */}
                   {hasFolder && <HostChatGuests onSignedOut={signedOut} />}
+                  {hasFolder && <HostChatGifs onSignedOut={signedOut} />}
                   <HostProtonBridge expanded={bridgeFocus} />
                   <HostPower />
                   {/* Backups set up from here appear in My files without a reload. */}

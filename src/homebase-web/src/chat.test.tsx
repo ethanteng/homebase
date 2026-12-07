@@ -58,8 +58,14 @@ function message(id: number, author: string, body: string, fields: Partial<ChatM
     editedAt: null,
     deleted: false,
     attachments: [],
+    thread: null,
+    shown: false,
+    replies: null,
+    reactions: [],
+    gif: null,
+    answers: null,
     ...fields,
-  };
+  } as ChatMessage;
 }
 
 const GENERAL = "1".repeat(32);
@@ -69,6 +75,8 @@ const BOOKS = "4".repeat(32);
 
 let overview: ChatOverview;
 let pages: Record<string, ChatMessage[]>;
+// Each thread's replies, by the message they reply to.
+let threads: Record<number, ChatMessage[]>;
 let sent: { method: string; path: string; body?: unknown }[];
 let answerChanges: ((body: unknown) => void) | null;
 // Set, a message sent waits for the test to let it through.
@@ -91,6 +99,8 @@ beforeEach(() => {
       conversation(DIRECT, { kind: "direct", name: null, people: [ME, ALEX], unread: 4 }),
     ],
     channels: [conversation(BOOKS, { name: "books", joined: false, people: [JO], topic: "What we're reading" })],
+    threads: 0,
+    gifs: null,
   };
   pages = {
     [GENERAL]: [
@@ -99,6 +109,7 @@ beforeEach(() => {
       message(3, JO, "**Great** see https://example.com."),
     ],
   };
+  threads = {};
   sent = [];
   answerChanges = null;
   holdSending = false;
@@ -141,14 +152,51 @@ beforeEach(() => {
       return Promise.resolve(page);
     }
     if (messages && method === "POST") {
-      const posted = body as { body: string; attachments: string[] };
-      const answer = () => json(message(900, ME, posted.body, { conversation: messages[1] }));
+      const posted = body as { body: string; attachments: string[]; thread?: number; shown?: boolean };
+      const answer = () =>
+        json(message(900, ME, posted.body, { conversation: messages[1], thread: posted.thread ?? null, shown: posted.shown ?? false }));
       if (holdSending)
         return new Promise<Response>((resolve) => {
           letSendingThrough = () => resolve(answer());
         });
       return Promise.resolve(answer());
     }
+    const reacting = /^\/chat\/messages\/(\d+)\/reactions$/.exec(path);
+    if (reacting && method === "PUT") {
+      const { emoji, on } = body as { emoji: string; on: boolean };
+      const all = Object.values(pages).flat();
+      const reacted = all.find((one) => one.id === Number(reacting[1]))!;
+      const others = reacted.reactions.filter((reaction) => reaction.emoji !== emoji);
+      const people = (reacted.reactions.find((reaction) => reaction.emoji === emoji)?.people ?? []).filter((id) => id !== ME);
+      const now = on ? [...people, ME] : people;
+      reacted.reactions = now.length > 0 ? [...others, { emoji, people: now }] : others;
+      return Promise.resolve(json(reacted));
+    }
+    const threading = /^\/chat\/messages\/(\d+)\/thread/.exec(path);
+    if (threading) {
+      const parent = Object.values(pages).flat().find((one) => one.id === Number(threading[1]))!;
+      return Promise.resolve(
+        json({
+          message: parent,
+          replies: threads[parent.id] ?? [],
+          people: Object.fromEntries(overview.people.map((one) => [one.id, one])),
+          more: false,
+          readTo: 0,
+          following: true,
+        }),
+      );
+    }
+    if (path === "/chat/threads")
+      return Promise.resolve(
+        json({
+          threads: Object.entries(threads).map(([parent, replies]) => ({
+            message: Object.values(pages).flat().find((one) => one.id === Number(parent))!,
+            latest: replies.at(-1)!,
+          })),
+          people: Object.fromEntries(overview.people.map((one) => [one.id, one])),
+          more: false,
+        }),
+      );
     if (path.endsWith("/read")) return Promise.resolve(json({ read: true }));
     if (path.startsWith("/chat/uploads"))
       return Promise.resolve(json({ id: "f".repeat(32), name: "beach.png", size: 5, kind: "image" }));
@@ -383,6 +431,80 @@ describe("Keeping up", () => {
     fireEvent.change(box, { target: { value: "First\nSecond" } });
     await act(async () => letSendingThrough!());
     await waitFor(() => expect(box).toHaveValue("Second"));
+  });
+});
+
+describe("Threads, reactions and GIFs", () => {
+  it("reacts with an emoji, and takes it back by choosing it again", async () => {
+    pages[GENERAL][0].reactions = [{ emoji: "👍", people: [ALEX] }];
+    await show();
+    const log = await screen.findByRole("log", { name: "Messages" });
+    const chip = await within(log).findByRole("button", { name: /^👍 1: Alex/ });
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(chip);
+    const mine = await within(log).findByRole("button", { name: /^👍 2: Alex and You/ });
+    expect(mine).toHaveAttribute("aria-pressed", "true");
+    expect(sent.at(-1)).toEqual({ method: "PUT", path: "/chat/messages/1/reactions", body: { emoji: "👍", on: true } });
+    fireEvent.click(mine);
+    await within(log).findByRole("button", { name: /^👍 1: Alex/ });
+    expect(sent.at(-1)!.body).toEqual({ emoji: "👍", on: false });
+  });
+
+  it("opens a thread beside the conversation, and replies in it, to the conversation too when ticked", async () => {
+    pages[GENERAL][0].replies = { count: 1, lastAt: "2026-12-06T10:05:00Z", people: [JO], following: true, unread: 1 };
+    threads[1] = [message(4, JO, "Can I bring dessert?", { thread: 1 })];
+    await show();
+    const log = await screen.findByRole("log", { name: "Messages" });
+    fireEvent.click(await within(log).findByRole("button", { name: /1 reply\s*1 new/ }));
+    const thread = await screen.findByRole("region", { name: "Thread in #general" });
+    expect(await within(thread).findByText("Can I bring dessert?")).toBeInTheDocument();
+    expect(within(thread).getByText("Dinner at seven")).toBeInTheDocument();
+
+    const box = within(thread).getByRole("textbox", { name: "Reply…" });
+    fireEvent.change(box, { target: { value: "Yes please" } });
+    fireEvent.click(within(thread).getByRole("checkbox", { name: "Also send to #general" }));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await within(thread).findByText("Yes please");
+    expect(sent.find((one) => one.method === "POST" && one.path === `/chat/conversations/${GENERAL}/messages`)?.body).toMatchObject({
+      body: "Yes please",
+      thread: 1,
+      shown: true,
+    });
+    // Read as far as the newest reply, for somebody who follows it.
+    await waitFor(() => expect(sent.some((one) => one.path === "/chat/messages/1/read")).toBe(true));
+  });
+
+  it("lists the threads the person follows, and counts the ones with something new for the sidebar", async () => {
+    overview.threads = 2;
+    pages[GENERAL][0].replies = { count: 1, lastAt: "2026-12-06T10:05:00Z", people: [JO], following: true, unread: 1 };
+    threads[1] = [message(4, JO, "Can I bring dessert?", { thread: 1 })];
+    const attention = vi.fn();
+    const list = await show(attention);
+    expect(attention).toHaveBeenLastCalledWith(8);
+    const entry = within(list).getByRole("button", { name: /Threads/ });
+    expect(entry).toHaveTextContent("2");
+    fireEvent.click(entry);
+    const view = await screen.findByRole("region", { name: "Threads" });
+    fireEvent.click(await within(view).findByRole("button", { name: /#general/ }));
+    expect(await screen.findByRole("region", { name: "Thread in #general" })).toBeInTheDocument();
+  });
+
+  it("shows a GIF from GIPHY while GIFs are on, and only a link to it while they're off", async () => {
+    const gif = { id: "abc123", url: "https://media2.giphy.com/media/abc123/200.webp", width: 300, height: 200, title: "Dancing cat", user: "giphy" };
+    pages[GENERAL].push(message(4, ALEX, "", { gif }));
+    overview.gifs = { web: "key", ios: null, rating: "pg" };
+    const { unmount } = await act(async () => render(<Chat onSignedOut={() => {}} onAttention={() => {}} />));
+    const picture = await screen.findByRole("img", { name: "Dancing cat" });
+    expect(picture).toHaveAttribute("src", gif.url);
+    expect(screen.getByRole("button", { name: "Send a GIF" })).toBeInTheDocument();
+    unmount();
+
+    overview.gifs = null;
+    await show();
+    const link = await screen.findByRole("link", { name: "GIF: Dancing cat" });
+    expect(link).toHaveAttribute("href", "https://giphy.com/gifs/abc123");
+    expect(screen.queryByRole("img", { name: "Dancing cat" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send a GIF" })).toBeNull();
   });
 });
 
