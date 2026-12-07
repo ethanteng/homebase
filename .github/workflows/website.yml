@@ -1,0 +1,51 @@
+name: Website
+
+# The site at uncloud.life: landing/, built by vite.landing.config.ts and deployed by Vercel
+# (vercel.json). None of it is in the app, so a change to nothing else runs this instead of CI, whose
+# paths-ignore names the same files: there's no app to build, notarize, publish or send to TestFlight
+# that would differ from the last one. A change to these and anything else runs both. Keep the two
+# lists the same.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'landing/**'
+      - 'vercel.json'
+      - 'src/homebase-web/vite.landing.config.ts'
+      - '.github/workflows/website.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'landing/**'
+      - 'vercel.json'
+      - 'src/homebase-web/vite.landing.config.ts'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  site:
+    name: website
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/homebase-web/package-lock.json
+
+      # The site's own tests, the same ones scripts/check.sh runs. They need nothing installed.
+      - run: node --test "landing/*.test.cjs"
+
+      # Then the build Vercel runs, so a page that doesn't build fails here too.
+      - run: npm --prefix src/homebase-web ci
+      - run: npm --prefix src/homebase-web run build:landing

@@ -14,9 +14,10 @@
 #
 # - Every job that failed or was cancelled is one GitHub never started. A job that ran and failed
 #   needs somebody to look at it, so nothing gets re-run along with it.
-# - The run is for the commit main is on now. Once main has moved on, the newer run builds and
-#   publishes. A re-run of this one would wait behind that run in CI's concurrency group, where it
-#   would cancel any newer run already waiting there.
+# - No newer push to main has a run of its own. Once one does, that run builds and publishes. A
+#   re-run of this one would wait behind it in CI's concurrency group, where it would cancel any newer
+#   run already waiting there. A push that changed only the website has no CI run (ci.yml leaves it to
+#   website.yml), so main moving on by one of those still leaves this run's app the newest.
 #
 #   scripts/rerun-unplaced-jobs.sh <run id> [--dry-run]
 #
@@ -36,7 +37,8 @@ repo="${GH_REPO:?GH_REPO names the repository, as owner/name}"
 
 unplaced='The job was not acquired by Runner of type hosted'
 
-IFS=$'\t' read -r sha branch < <(gh api "repos/$repo/actions/runs/$run" --jq '[.head_sha, .head_branch] | @tsv')
+IFS=$'\t' read -r sha branch workflow number < <(gh api "repos/$repo/actions/runs/$run" \
+  --jq '[.head_sha, .head_branch, .workflow_id, .run_number] | @tsv')
 
 # The jobs of the run's latest attempt that didn't succeed, sorted into those GitHub never started and
 # those that ran. A job's ID is also its check run's, which carries the annotation.
@@ -65,9 +67,11 @@ if (( ${#ran[@]} > 0 )); then
   exit 0
 fi
 
-latest="$(gh api "repos/$repo/commits/$branch" --jq .sha)"
-if [[ "$latest" != "$sha" ]]; then
-  echo "::notice::Not re-running run $run: $branch has moved on from ${sha::7} to ${latest::7}, whose own run builds and publishes."
+# Runs are listed newest first, and a run's number is never reused or changed by a re-run.
+newer="$(gh api "repos/$repo/actions/workflows/$workflow/runs?branch=$branch&event=push&per_page=20" \
+  --jq "[.workflow_runs[] | select(.run_number > $number)] | first | .head_sha // empty")"
+if [[ -n "$newer" ]]; then
+  echo "::notice::Not re-running run $run: $branch has moved on from ${sha::7} to ${newer::7}, whose own run builds and publishes."
   exit 0
 fi
 
