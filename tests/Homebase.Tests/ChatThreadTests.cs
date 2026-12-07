@@ -159,6 +159,30 @@ public sealed class ChatThreadTests : IDisposable
     }
 
     [Fact]
+    public async Task A_reply_kept_to_its_thread_makes_nothing_new_in_the_conversation_however_it_is_asked_for()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var general = await GeneralAsync(owner);
+        await GeneralAsync(alex);
+        var alexId = await IdAsync(alex);
+        var question = await PostAsync(alex, general, "Bins tonight?");
+        await PostAsync(owner, general, $"<@{alexId}> yes, yours", thread: question);
+
+        // The list and the conversation on its own say the same: nothing new, nobody mentioned.
+        var listed = await ConversationIn(alex, general);
+        var described = await OkAsync(alex.GetAsync($"/api/chat/conversations/{general}"));
+        foreach (var conversation in new[] { listed, described })
+        {
+            Assert.Equal(0, conversation.GetProperty("unread").GetInt32());
+            Assert.Equal(0, conversation.GetProperty("mentions").GetInt32());
+        }
+        // The thread has it instead.
+        Assert.Equal(1, await UnreadThreadsAsync(alex));
+    }
+
+    [Fact]
     public async Task Whoever_started_replied_or_was_mentioned_follows_the_thread_and_their_list_says_what_is_new()
     {
         var (app, owner) = await StartAsync();

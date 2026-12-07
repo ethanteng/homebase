@@ -546,6 +546,12 @@ public sealed class ChatGuestTests : IDisposable
             await StatusAsync(granny.PutAsJsonAsync($"/api/chat/messages/{hidden}/reactions", new { emoji = "👀", on = true })));
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(granny.PostAsJsonAsync($"/api/chat/conversations/{trip}/messages",
             new { body = "Peek", thread = hidden })));
+        // Adding a reaction and taking it back counts both times: taking one back gives nothing back. With ✈️ above,
+        // 59 more reach the 60 a guest has in a minute.
+        for (var turn = 0; turn < 59; turn++)
+            await OkAsync(granny.PutAsJsonAsync($"/api/chat/messages/{flights}/reactions", new { emoji = "😀", on = turn % 2 == 0 }));
+        Assert.Equal((HttpStatusCode)429,
+            await StatusAsync(granny.PutAsJsonAsync($"/api/chat/messages/{flights}/reactions", new { emoji = "😀", on = true })));
         // And a guest has no session outside /api/chat, so Settings' GIFs don't answer them at all.
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(granny.GetAsync("/api/host/chat/gifs")));
     }

@@ -229,7 +229,6 @@ public sealed class ChatStore
             created_at TEXT NOT NULL,
             PRIMARY KEY (message, person, emoji)
         );
-        CREATE INDEX IF NOT EXISTS ix_reactions_person ON reactions(person, created_at);
         -- Attachments on their way, and whose: only whoever sent one can attach it.
         CREATE TABLE IF NOT EXISTS uploads (
             id TEXT PRIMARY KEY, person TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL

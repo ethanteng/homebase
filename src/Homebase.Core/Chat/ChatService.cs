@@ -1254,12 +1254,15 @@ public sealed partial class ChatService(
         var (readTo, closed, notify) = Sql.Rows(connection, null,
             "SELECT read_to, closed, notify FROM people WHERE conversation = $id AND person = $me",
             reader => (reader.GetInt64(0), reader.GetInt64(1) != 0, reader.Text(2)), ("$id", row.Id), ("$me", caller.Id)).Single();
-        var unread = (int)Sql.Number(connection, null,
-            "SELECT COUNT(*) FROM messages WHERE conversation = $id AND id > $read AND author <> $me AND deleted_at IS NULL",
-            ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
+        // As the list counts them: what's in the conversation, which a reply kept to its thread isn't.
+        var unread = (int)Sql.Number(connection, null, """
+            SELECT COUNT(*) FROM messages
+            WHERE conversation = $id AND id > $read AND author <> $me AND deleted_at IS NULL AND (thread IS NULL OR shown = 1)
+            """, ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
         var mentions = (int)Sql.Number(connection, null, """
             SELECT COUNT(*) FROM mentions n JOIN messages m ON m.id = n.message
             WHERE n.person = $me AND m.conversation = $id AND m.id > $read AND m.deleted_at IS NULL
+              AND (m.thread IS NULL OR m.shown = 1)
             """, ("$id", row.Id), ("$read", readTo), ("$me", caller.Id));
         return View(caller, row, joined: true, people, readTo, unread, mentions, closed, last, Notifying(row, notify));
     }
