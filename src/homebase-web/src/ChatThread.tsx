@@ -190,6 +190,17 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
 
   const channel = conversation.kind === "channel";
   const title = conversationTitle(conversation, me.id, people);
+  // How many replies there are, as the host counts them (deleted ones aren't), or what's shown here if
+  // that's more, as it is for a moment after one's sent; and while later replies are still to be
+  // shown, how many of them are.
+  const shownReplies = replies.filter((reply) => !reply.deleted).length;
+  const allReplies = Math.max(thread?.message.replies?.count ?? 0, more ? 0 : shownReplies);
+  const repliesSaid =
+    allReplies === 0
+      ? "No replies yet"
+      : more
+        ? `Showing ${shownReplies.toLocaleString()} of ${allReplies.toLocaleString()} replies`
+        : `${allReplies.toLocaleString()} ${allReplies === 1 ? "reply" : "replies"}`;
   // The line goes above the first reply from somebody else the person hadn't seen when they opened it.
   const firstNew = replies.findIndex((reply) => reply.id > (newFrom.current ?? Number.POSITIVE_INFINITY) && reply.author !== me.id);
   const writable = conversation.joined && !conversation.archived;
@@ -337,11 +348,7 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
           <>
             {row(thread.message, false)}
             <div className="chat-day chat-thread-count" role="separator">
-              <span>
-                {replies.length === 0
-                  ? "No replies yet"
-                  : `${replies.length.toLocaleString()} ${replies.length === 1 ? "reply" : "replies"}`}
-              </span>
+              <span>{repliesSaid}</span>
             </div>
             {replies.map((reply, index) => {
               const before = replies[index - 1];
