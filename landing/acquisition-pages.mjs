@@ -33,6 +33,14 @@ const PW = {
 };
 const turnOn = { title: "Turn on Passwords", body: "In Settings, turn on the password vault. In People, give each person a vault." };
 
+// The notes pages share these: the price note, sharing, the layout a saved page takes, and what else comes with Uncloud.
+// Both prices are the yearly-billing ones, the least a subscriber pays, so the savings are understated, not overstated.
+const NOTES_SRC = "U.S. price · USD · billed yearly · checked December 2026";
+const shareNotes = (it) => ({ title: "Change it, and share it.", body: `Edit text, lists and checklists. Send a link to look at, comment on or edit a ${it}.` });
+const shareFaq = (it) => ({ q: `Can I share a ${it}?`, a: `Yes. Make a link that lets people look at it, comment on it or edit it. They don’t need an account.` });
+const layoutFaq = (them, from, lost) => ({ q: `What happens to my ${them === "Notes" ? "formatting" : "toggles and colors"}?`, a: `${them} open as they looked in ${from}. The first time you save one, it’s kept in Uncloud’s simpler layout: ${lost} don’t carry over, but their text does. Uncloud tells you what will change before you save.` });
+const filesToo = { title: "$99 once, files included.", body: "No yearly fee. Uncloud keeps your household’s files, passwords, emails and chats too." };
+
 const install = { title: "Install Uncloud", body: "It runs on a Mac with macOS 12 or later. Windows is coming soon." };
 const noFee = (body) => ({ title: "No monthly fee.", body });
 const anywhere = { title: "Open files from anywhere.", body: "Use any phone, computer or browser. Each person gets their own private account." };
@@ -143,6 +151,85 @@ export const PAGES = {
       { q: "Does Uncloud replace Word, Excel or Outlook?", a: "No. Uncloud stores your files. Microsoft 365 apps and Outlook mail are separate." },
       A.family, A.storage, A.cost, A.platform,
     ],
+  },
+  "evernote-alternative": {
+    label: "Evernote alternative",
+    title: "Evernote Alternative With No Yearly Fee | Uncloud",
+    description: "An Evernote alternative on your own Mac. Uncloud imports your notebooks, and each note opens as a page you can read, change and share. $99 once.",
+    h1a: "An Evernote alternative", h1b: "for the notes you already have.",
+    lede: "Your notes and files on a Mac you already own.",
+    detail: "Uncloud imports your Evernote notebooks. Each note opens as a page you can read, change and share, from any phone or computer.",
+    benefits: ["5-minute setup", "Change your notes", "Share with a link"],
+    why: [
+      { title: "Every note, still open.", body: "Each note opens as a page in any browser, with its attachments beside it." },
+      shareNotes("note"),
+      filesToo,
+    ],
+    monthly: 825,
+    cmp: { heading: "Evernote Starter vs. Uncloud over 5 years", intro: "Evernote Starter renews every year. Uncloud is one purchase, and it keeps your household’s files and passwords too.", caption: "Example: Evernote Starter", captionSub: NOTES_SRC, colA: "Evernote Starter", colB: "Uncloud", align: "right", rows: priceRows("$99.00", "$297.00", "$495.00"), boxBig: "$396.00", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://evernote.com/compare-plans", sourceLabel: "Evernote plans" },
+    vs: { heading: "What you can do with your notes", intro: "Uncloud keeps the notes you have, on your Mac. It doesn’t do everything Evernote does.", caption: "Evernote vs. Uncloud", colA: "Evernote", colB: "Uncloud", rows: [
+      { label: "Notes are kept", a: "On Evernote’s servers", b: "On your Mac" },
+      { label: "Read and change notes", a: "Yes", b: "Yes" },
+      { label: "Share a note", a: "Yes", b: "Yes, by link" },
+      { label: "Make new notes", a: "Yes", b: "Not yet" },
+      { label: "Add pictures to a note", a: "Yes", b: "Not yet" },
+      { label: "Tasks and reminders", a: "Yes", b: "No" },
+    ], note: "Evernote’s features as its plans page lists them.", source: "https://evernote.com/compare-plans", sourceLabel: "Evernote plans" },
+    sw: { section: "evernote", more: { href: "/help#from-evernote", label: "How importing from Evernote works" }, heading: "How to move from Evernote", intro: "Setup takes about 5 minutes. Then bring your notebooks over.",
+      steps: [
+        install,
+        { title: "Export your notebooks", body: "In the Evernote app on a Mac or PC, export each notebook as an ENEX file. The website and phone app can’t export." },
+        { title: "Add them to Uncloud", body: "Choose Add files, then Evernote. Each notebook becomes a folder, with a page for each note." },
+      ] },
+    faq: [
+      { q: "How do I move my notes from Evernote?", a: "In the Evernote app on a Mac or PC, right-click a notebook, choose Export notebook…, then ENEX. In Uncloud, choose Add files, then Evernote, and add the files. Each notebook becomes a folder, and each note a page, with its attachments beside it. Compare the number of notes Uncloud shows with Evernote before you cancel." },
+      { q: "Can I make new notes in Uncloud?", a: "Not yet. You can change the text, headings, lists and checklists of the notes you bring over, and tick things off, but you can’t make a new note or add pictures yet." },
+      layoutFaq("Notes", "Evernote", "colors, columns and callout boxes"),
+      shareFaq("note"),
+      { q: "What about encrypted text in my notes?", a: "It stays encrypted. You need your Evernote passphrase to read it." },
+      A.cost, A.platform,
+    ],
+    close: "Pay $99 once for your notes, files and passwords.",
+  },
+  "notion-alternative": {
+    label: "Notion alternative",
+    title: "Notion Alternative for Your Pages, $99 Once | Uncloud",
+    description: "A Notion alternative on your own Mac. Uncloud imports your workspace with its folders and links, and you can read, change and share pages. $99 once.",
+    h1a: "A Notion alternative", h1b: "for the pages you already have.",
+    lede: "Your pages and files on a Mac you already own.",
+    detail: "Uncloud imports your Notion workspace, with its folders and the links between pages. Each page opens in any browser, ready to read, change and share.",
+    benefits: ["5-minute setup", "Change your pages", "Share with a link"],
+    why: [
+      { title: "Your workspace, as it was.", body: "Pages keep their folders and names, and links between them still work." },
+      shareNotes("page"),
+      filesToo,
+    ],
+    monthly: 1000,
+    cmp: { heading: "Notion Plus vs. Uncloud over 5 years", intro: "Notion Plus renews every year. Uncloud is one purchase, and it keeps your household’s files and passwords too.", caption: "Example: Notion Plus · 1 member", captionSub: NOTES_SRC, colA: "Notion Plus", colB: "Uncloud", align: "right", rows: priceRows("$120.00", "$360.00", "$600.00"), boxBig: "$501.00", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.notion.com/pricing", sourceLabel: "Notion pricing" },
+    vs: { heading: "What you can do with your pages", intro: "Uncloud keeps the pages you have, on your Mac. It doesn’t do everything Notion does.", caption: "Notion vs. Uncloud", colA: "Notion", colB: "Uncloud", rows: [
+      { label: "Pages are kept", a: "On Notion’s servers", b: "On your Mac" },
+      { label: "Folders and links between pages", a: "Yes", b: "Yes" },
+      { label: "Read and change pages", a: "Yes", b: "Yes" },
+      { label: "Share a page", a: "Yes", b: "Yes, by link" },
+      { label: "Make new pages", a: "Yes", b: "Not yet" },
+      { label: "Toggles, columns and colors", a: "Yes", b: "Text only, once you save" },
+      { label: "Edit together at the same time", a: "Yes", b: "No" },
+    ], note: "Notion’s features as its pricing page lists them.", source: "https://www.notion.com/pricing", sourceLabel: "Notion pricing" },
+    sw: { section: "notion", more: { href: "/help#from-notion", label: "How importing from Notion works" }, heading: "How to move from Notion", intro: "Setup takes about 5 minutes. Then bring your pages over.",
+      steps: [
+        install,
+        { title: "Export from Notion", body: "In Notion on a computer, choose Settings, General, then Export all workspace content, as HTML. Notion emails you when it’s ready." },
+        { title: "Add the zip to Uncloud", body: "Choose Add files, then Notion, and add the zip file as it is. Your pages keep their folders and links." },
+      ] },
+    faq: [
+      { q: "How do I move my pages from Notion?", a: "In Notion on a computer, go to Settings, then General, and choose Export all workspace content. Choose HTML and keep Include subpages on. For one page and the pages inside it, choose ••• at the top of the page, then Export. In Uncloud, choose Add files, then Notion, and add the zip file without opening it first. Compare the number of pages Uncloud shows with Notion before you cancel." },
+      { q: "Can I make new pages in Uncloud?", a: "Not yet. You can change the text, headings, lists, checklists and tables of the pages you bring over, but you can’t make a new page or add pictures yet." },
+      layoutFaq("Pages", "Notion", "colors, columns, callout boxes and toggles"),
+      shareFaq("page"),
+      { q: "Can we edit a page together?", a: "Not at the same time. If a page changes somewhere else while you’re editing it, Uncloud doesn’t save over it. It offers to save yours as a copy beside it." },
+      A.cost, A.platform,
+    ],
+    close: "Pay $99 once for your pages, files and passwords.",
   },
   "1password-alternative": {
     label: "1Password alternative",
