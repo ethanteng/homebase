@@ -57,10 +57,14 @@ struct ChatGifSheet: View {
                 if !words.isEmpty { try? await Task.sleep(for: .milliseconds(350)) }
                 guard !Task.isCancelled else { return }
                 do {
-                    found = try await Giphy.search(words, settings: settings)
+                    let results = try await Giphy.search(words, settings: settings)
+                    // A newer word cancelled this search: its answer, or its failure, must not replace that one's.
+                    guard !Task.isCancelled else { return }
+                    found = results
                     problem = nil
                 } catch is CancellationError {
                 } catch {
+                    guard !Task.isCancelled else { return }
                     problem = (error as? LocalizedError)?.errorDescription ?? "Uncloud couldn’t reach GIPHY."
                 }
             }

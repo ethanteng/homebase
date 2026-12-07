@@ -103,6 +103,9 @@ enum Giphy {
             (data, response) = try await session.data(from: url)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            // The session says a stop this way, rather than as CancellationError. It isn't GIPHY being out of reach.
+            throw CancellationError()
         } catch {
             throw Failure.unreachable
         }
