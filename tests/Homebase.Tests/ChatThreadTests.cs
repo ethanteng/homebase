@@ -90,8 +90,8 @@ public sealed class ChatThreadTests : IDisposable
     private static Task<HttpResponseMessage> ReactAsync(HttpClient client, long message, string emoji, bool on = true) =>
         client.PutAsJsonAsync($"/api/chat/messages/{message}/reactions", new { emoji, on });
 
-    private static object Gif(string url = "https://media2.giphy.com/media/v1.Y2lk/abc123XYZ/200.webp?cid=x&rid=200.webp&ct=g") =>
-        new { id = "abc123XYZ", url, width = 356, height = 200, title = "Happy Dance GIF", user = "somebody" };
+    private static object Gif(string id = "abc123XYZ") =>
+        new { id, width = 356, height = 200, title = "Happy Dance GIF", user = "somebody" };
 
     private static Task<HttpResponseMessage> SendGifAsync(HttpClient client, string conversation, object gif, string body = "") =>
         client.PostAsJsonAsync($"/api/chat/conversations/{conversation}/messages", new { body, gif });
@@ -243,6 +243,38 @@ public sealed class ChatThreadTests : IDisposable
         await PostAsync(owner, general, "Done", thread: other);
         Assert.Equal([other, question], (await OkAsync(jo.GetAsync("/api/chat/threads"))).GetProperty("threads").EnumerateArray()
             .Select(thread => thread.GetProperty("message").GetProperty("id").GetInt64()).ToArray());
+    }
+
+    [Fact]
+    public async Task A_thread_pages_as_a_conversation_does_and_counts_only_what_stayed_in_it_as_new()
+    {
+        var (app, owner) = await StartAsync();
+        using var _ = app;
+        var alex = await app.AddUserAsync(owner, "alex");
+        var general = await GeneralAsync(owner);
+        await GeneralAsync(alex);
+        var question = await PostAsync(owner, general, "Twelve days of Christmas?");
+        var ids = new List<long>();
+        for (var day = 1; day <= 12; day++) ids.Add(await PostAsync(alex, general, $"Day {day}", thread: question));
+        string[] Bodies(JsonElement page) => page.GetProperty("replies").EnumerateArray().Select(m => m.GetProperty("body").GetString()!).ToArray();
+
+        // The newest first, oldest first within the page; then those before; or, from a reply, those after.
+        var newest = await OkAsync(owner.GetAsync($"/api/chat/messages/{question}/thread?limit=5"));
+        Assert.Equal(["Day 8", "Day 9", "Day 10", "Day 11", "Day 12"], Bodies(newest));
+        Assert.True(newest.GetProperty("more").GetBoolean());
+        var before = await OkAsync(owner.GetAsync($"/api/chat/messages/{question}/thread?limit=5&before={ids[7]}"));
+        Assert.Equal(["Day 3", "Day 4", "Day 5", "Day 6", "Day 7"], Bodies(before));
+        var after = await OkAsync(owner.GetAsync($"/api/chat/messages/{question}/thread?limit=5&after=0"));
+        Assert.Equal(["Day 1", "Day 2", "Day 3", "Day 4", "Day 5"], Bodies(after));
+        Assert.Equal("Twelve days of Christmas?", after.GetProperty("message").GetProperty("body").GetString());
+
+        // Read to the end, a reply also sent to the conversation is new there, and not again in the thread.
+        await OkAsync(owner.PostAsJsonAsync($"/api/chat/messages/{question}/read", new { to = ids[^1] }));
+        Assert.Equal(0, await UnreadThreadsAsync(owner));
+        await PostAsync(alex, general, "Five gold rings!", thread: question, shown: true);
+        Assert.Equal(0, await UnreadThreadsAsync(owner));
+        Assert.Equal(0, (await MessageIn(owner, general, question)).GetProperty("replies").GetProperty("unread").GetInt32());
+        Assert.Equal(1, (await ConversationIn(owner, general)).GetProperty("unread").GetInt32());
     }
 
     [Fact]
@@ -428,34 +460,38 @@ public sealed class ChatThreadTests : IDisposable
 
         // The apps are given the keys to search with, and the rating to start at.
         var settings = (await OverviewAsync(alex)).GetProperty("gifs");
-        Assert.Equal(WebKey, settings.GetProperty("web").GetString());
-        Assert.Equal("ios-key-for-tests", settings.GetProperty("ios").GetString());
+        // Each app is given only its own key: the browser the web's, the iPhone app the iPhone's.
+        Assert.Equal(WebKey, settings.GetProperty("key").GetString());
+        Assert.DoesNotContain("ios-key-for-tests", await (await alex.GetAsync("/api/chat")).Content.ReadAsStringAsync());
+        Assert.Equal("ios-key-for-tests",
+            (await OkAsync(alex.GetAsync("/api/chat?app=iphone"))).GetProperty("gifs").GetProperty("key").GetString());
         Assert.Equal("pg", settings.GetProperty("rating").GetString());
         var page = await alex.GetAsync("/api/chat");
         var policy = page.Headers.GetValues("Content-Security-Policy").Single();
         Assert.Contains("https://media2.giphy.com", policy);
         Assert.Contains("connect-src 'self' https://api.giphy.com", policy);
 
-        // Sent, it's kept as GIPHY gave it, and the list says GIF.
-        var sent = await OkAsync(SendGifAsync(alex, general, Gif()));
+        // Sent, it's kept as GIPHY's id for it, its size, title and who put it there, never an address, even one sent
+        // along with it; and the list says GIF.
+        var sent = await OkAsync(SendGifAsync(alex, general,
+            new { id = "abc123XYZ", url = "https://example.com/tracker.gif", width = 356, height = 200, title = "Happy Dance GIF", user = "somebody" }));
         var gif = sent.GetProperty("gif");
         Assert.Equal("abc123XYZ", gif.GetProperty("id").GetString());
-        Assert.Equal("https://media2.giphy.com/media/v1.Y2lk/abc123XYZ/200.webp?cid=x&rid=200.webp&ct=g", gif.GetProperty("url").GetString());
+        Assert.Equal(356, gif.GetProperty("width").GetInt32());
+        Assert.False(gif.TryGetProperty("url", out var _));
+        Assert.DoesNotContain("example.com", sent.GetRawText());
         Assert.Equal("Happy Dance GIF", gif.GetProperty("title").GetString());
         Assert.Equal("GIF", (await ConversationIn(owner, general)).GetProperty("last").GetProperty("text").GetString());
         // It can't be edited, and deleting it takes it away.
         var id = sent.GetProperty("id").GetInt64();
         Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(alex.PatchAsJsonAsync($"/api/chat/messages/{id}", new { body = "hi" })));
 
-        // Anything but a picture at GIPHY over HTTPS is refused, and so is a GIF with words or files.
-        foreach (var url in new[]
-                 {
-                     "https://example.com/dance.gif", "http://media.giphy.com/media/abc/200.gif", "https://media.giphy.com.example.com/a.gif",
-                     "https://user@media.giphy.com/a.gif", "https://media.giphy.com:8443/a.gif", "javascript:alert(1)", "//media.giphy.com/a.gif",
-                     "https://media9.giphy.com/a.gif",
-                 })
-            Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(SendGifAsync(alex, general, Gif(url))));
-        Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(SendGifAsync(alex, general, new { id = "../x", url = "https://i.giphy.com/x.webp", width = 1, height = 1 })));
+        // An id is only letters and digits, so it names nothing but a GIF at GIPHY; and a GIF has a size. A GIF with
+        // words or files is refused too.
+        foreach (var wrong in new[] { "", "../x", "https://example.com/a.gif", "abc 123", "abc%2F", new string('a', 65) })
+            Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(SendGifAsync(alex, general, Gif(wrong))));
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(SendGifAsync(alex, general, new { id = "abc", width = 0, height = 1 })));
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(SendGifAsync(alex, general, new { id = "abc", width = 1, height = 5000 })));
         Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(SendGifAsync(alex, general, Gif(), body: "look")));
 
         await OkAsync(alex.DeleteAsync($"/api/chat/messages/{id}"));

@@ -46,9 +46,8 @@ export interface ChatOverview {
 }
 
 export interface ChatGifSettings {
-  /** The web app's key, or null in a host built without one. */
-  web: string | null;
-  ios: string | null;
+  /** This app's own key: the web's, here. */
+  key: string;
   /** The highest rating to ask GIPHY for: g, pg, pg-13 or r. */
   rating: string;
 }
@@ -107,10 +106,12 @@ export interface ChatReaction {
   people: string[];
 }
 
-/** A GIF as GIPHY gave it: its picture's address, unchanged, as GIPHY asks. */
+/**
+ * A GIF as GIPHY gave it: its id, its size, to keep its place while it loads, and its title. Never the
+ * address of its picture, which GIPHY's rules don't allow keeping: it's asked for by id when it's shown.
+ */
 export interface ChatGif {
   id: string;
-  url: string;
   width: number;
   height: number;
   title: string | null;

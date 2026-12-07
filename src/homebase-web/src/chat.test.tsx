@@ -77,6 +77,8 @@ let overview: ChatOverview;
 let pages: Record<string, ChatMessage[]>;
 // Each thread's replies, by the message they reply to.
 let threads: Record<number, ChatMessage[]>;
+// The GIFs GIPHY has, as its API answers them.
+let giphy: { id: string; images: { fixed_height: { webp: string; width: string; height: string } } }[];
 let sent: { method: string; path: string; body?: unknown }[];
 let answerChanges: ((body: unknown) => void) | null;
 // Set, a message sent waits for the test to let it through.
@@ -110,6 +112,7 @@ beforeEach(() => {
     ],
   };
   threads = {};
+  giphy = [];
   sent = [];
   answerChanges = null;
   holdSending = false;
@@ -117,6 +120,11 @@ beforeEach(() => {
   holdMessages = false;
   letMessagesThrough = null;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    // GIPHY, asked for GIFs by id: those it still has.
+    if (String(input).startsWith("https://api.giphy.com/v1/gifs?")) {
+      const ids = new URL(String(input)).searchParams.get("ids")!.split(",");
+      return Promise.resolve(json({ data: giphy.filter((gif) => ids.includes(gif.id)) }));
+    }
     const path = String(input).replace(/^.*\/api/, "");
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
@@ -489,17 +497,27 @@ describe("Threads, reactions and GIFs", () => {
     expect(await screen.findByRole("region", { name: "Thread in #general" })).toBeInTheDocument();
   });
 
-  it("shows a GIF from GIPHY while GIFs are on, and only a link to it while they're off", async () => {
-    const gif = { id: "abc123", url: "https://media2.giphy.com/media/abc123/200.webp", width: 300, height: 200, title: "Dancing cat", user: "giphy" };
+  it("shows a GIF from GIPHY, asked for by id, while GIFs are on, and only a link to it while they're off", async () => {
+    const gif = { id: "abc123", width: 300, height: 200, title: "Dancing cat", user: "giphy" };
+    const address = "https://media2.giphy.com/media/abc123/200.webp?cid=1";
+    giphy = [{ id: "abc123", images: { fixed_height: { webp: address, width: "300", height: "200" } } }];
     pages[GENERAL].push(message(4, ALEX, "", { gif }));
-    overview.gifs = { web: "key", ios: null, rating: "pg" };
+    // One GIPHY has taken down since.
+    pages[GENERAL].push(message(5, JO, "", { gif: { ...gif, id: "gone456", title: "Old meme" } }));
+    overview.gifs = { key: "key", rating: "pg" };
     const { unmount } = await act(async () => render(<Chat onSignedOut={() => {}} onAttention={() => {}} />));
-    const picture = await screen.findByRole("img", { name: "Dancing cat" });
-    expect(picture).toHaveAttribute("src", gif.url);
+    const picture = await waitFor(() => {
+      const shown = screen.getAllByRole("img", { name: "Dancing cat" }).find((element) => element.tagName === "IMG");
+      expect(shown).toBeDefined();
+      return shown!;
+    });
+    expect(picture).toHaveAttribute("src", address);
+    expect(await screen.findByText("Old meme: no longer on GIPHY")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send a GIF" })).toBeInTheDocument();
     unmount();
 
     overview.gifs = null;
+    giphy = [];
     await show();
     const link = await screen.findByRole("link", { name: "GIF: Dancing cat" });
     expect(link).toHaveAttribute("href", "https://giphy.com/gifs/abc123");

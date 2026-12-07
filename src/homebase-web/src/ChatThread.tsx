@@ -49,6 +49,10 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
   const atBottom = useRef(true);
   // The newest reply shown: reading the thread again goes at least that far, so nothing shown drops away.
   const shownTo = useRef(0);
+  // Where the person had read to when they opened it, for somebody following it: the line stays there
+  // while they're here, and it opens there.
+  const newFrom = useRef<number | null>(null);
+  const placed = useRef(false);
   const composer = useRef<{ add: (files: File[]) => void } | null>(null);
   const readTo = useRef(0);
 
@@ -79,14 +83,15 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
     const { signal } = controller;
     void (async () => {
       try {
-        let after: number | null = null;
+        // From the start: without it, a thread answers its newest replies.
+        let after = 0;
         let first: ChatThread | null = null;
         let further = false;
         const all: ChatMessage[] = [];
         const people: Record<string, ChatPerson> = {};
         for (let pages = 0; ; pages++) {
           const page: ChatThread = await api<ChatThread>(
-            `/chat/messages/${parent}/thread?limit=${PAGE}${after === null ? "" : `&after=${after}`}`,
+            `/chat/messages/${parent}/thread?limit=${PAGE}&after=${after}`,
             { signal },
           );
           first ??= page;
@@ -98,6 +103,7 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
           if (pages + 1 >= MOST_PAGES && after >= shownTo.current) break;
         }
         if (signal.aborted || first === null) return;
+        newFrom.current ??= first.following ? first.readTo : Number.POSITIVE_INFINITY;
         setThread(first);
         readTo.current = Math.max(readTo.current, first.readTo);
         shownTo.current = Math.max(shownTo.current, all.at(-1)?.id ?? 0);
@@ -129,9 +135,20 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
     }
   }
 
+  // Opened, it shows the first reply the person hadn't seen, or the newest; after that it stays at the
+  // newest while they're there, and stays put while they read further up.
   useLayoutEffect(() => {
     const box = scroller.current;
-    if (box && atBottom.current) box.scrollTop = box.scrollHeight;
+    if (!box || thread === null) return;
+    if (!placed.current) {
+      placed.current = true;
+      const line = box.querySelector<HTMLElement>(".chat-new-line");
+      if (line && typeof line.scrollIntoView === "function") {
+        line.scrollIntoView({ block: "center" });
+        return;
+      }
+    }
+    if (atBottom.current) box.scrollTop = box.scrollHeight;
   }, [replies, thread]);
 
   const measure = useCallback(() => {
@@ -160,6 +177,8 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
 
   const channel = conversation.kind === "channel";
   const title = conversationTitle(conversation, me.id, people);
+  // The line goes above the first reply from somebody else the person hadn't seen when they opened it.
+  const firstNew = replies.findIndex((reply) => reply.id > (newFrom.current ?? Number.POSITIVE_INFINITY) && reply.author !== me.id);
   const writable = conversation.joined && !conversation.archived;
   const candidates = useMemo(() => {
     const ids = conversation.everyone ? [...people.keys()] : conversation.people;
@@ -259,7 +278,7 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
       candidates={candidates}
       canReact={writable}
       onReact={(emoji, on) => void react(message, emoji, on)}
-      gifsOn={gifs !== null}
+      gifs={gifs}
     />
   );
 
@@ -313,12 +332,23 @@ export default function ChatThreadView({ conversation, parent, me, people, revis
             </div>
             {replies.map((reply, index) => {
               const before = replies[index - 1];
+              const fresh = index === firstNew;
               const together =
                 before !== undefined &&
+                !fresh &&
                 !before.deleted &&
                 before.author === reply.author &&
                 new Date(reply.createdAt).getTime() - new Date(before.createdAt).getTime() < 5 * 60 * 1000;
-              return row(reply, together);
+              return (
+                <div key={reply.id}>
+                  {fresh && (
+                    <div className="chat-new-line" role="separator">
+                      <span>New</span>
+                    </div>
+                  )}
+                  {row(reply, together)}
+                </div>
+              );
             })}
             {more && (
               <button type="button" className="button secondary chat-earlier" onClick={() => void showLater()} disabled={later}>

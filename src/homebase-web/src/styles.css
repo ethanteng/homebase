@@ -6305,6 +6305,11 @@ dialog.side-sheet.mail-compose {
   border-radius: 8px;
   background: var(--surface-2);
 }
+.chat-gif-waiting {
+  max-width: 100%;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
 .chat-gif figcaption {
   margin-top: 2px;
   font-size: 11px;

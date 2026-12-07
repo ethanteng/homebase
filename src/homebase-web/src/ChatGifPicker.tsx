@@ -3,43 +3,19 @@ import type { RefObject } from "react";
 import { LoaderCircle, Search } from "lucide-react";
 import type { ChatGif, ChatGifSettings } from "./chatApi";
 import { Popover } from "./ChatReactions";
+import { picture } from "./giphy";
+import type { GiphyGif } from "./giphy";
 
 /** How long after the last key a search is sent, so a word typed is one search and not one for each letter. */
 const SEARCH_PAUSE_MS = 350;
 const PAGE = 24;
 
-/** One of GIPHY's renditions of a GIF, as its API gives it: sizes come as text. */
-interface Rendition {
-  url?: string;
-  webp?: string;
-  width?: string;
-  height?: string;
-}
-
-interface GiphyGif {
-  id: string;
-  title?: string;
-  username?: string;
-  user?: { username?: string } | null;
-  images: { fixed_height?: Rendition; fixed_width_small?: Rendition; fixed_height_small?: Rendition };
-}
-
-/** The picture to show and send, as GIPHY gave it, and unchanged: WebP where there is one, as it's smaller. */
-function picture(rendition: Rendition | undefined): { url: string; width: number; height: number } | null {
-  const url = rendition?.webp || rendition?.url;
-  const width = Number(rendition?.width);
-  const height = Number(rendition?.height);
-  if (!url || !(width > 0) || !(height > 0)) return null;
-  return { url, width, height };
-}
-
-/** A GIF as it's sent: what GIPHY gave for it, for the host to check (docs/chat.md, GIFs). */
+/** A GIF as it's sent: GIPHY's id for it, its size and title, never its address (docs/chat.md, GIFs). */
 function chosen(gif: GiphyGif): ChatGif | null {
   const shown = picture(gif.images.fixed_height);
   if (!shown) return null;
   return {
     id: gif.id,
-    url: shown.url,
     width: shown.width,
     height: shown.height,
     title: gif.title?.trim() || null,
@@ -72,7 +48,7 @@ export default function GifPicker({
     const words = query.trim();
     const timer = window.setTimeout(
       () => {
-        const parameters = new URLSearchParams({ api_key: settings.web ?? "", limit: String(PAGE), rating: settings.rating });
+        const parameters = new URLSearchParams({ api_key: settings.key, limit: String(PAGE), rating: settings.rating });
         if (words) parameters.set("q", words);
         fetch(`https://api.giphy.com/v1/gifs/${words ? "search" : "trending"}?${parameters}`, {
           signal: controller.signal,
@@ -99,7 +75,7 @@ export default function GifPicker({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, settings.web, settings.rating]);
+  }, [query, settings.key, settings.rating]);
 
   return (
     <Popover anchor={anchor} label="Choose a GIF" className="chat-gif-picker" onClose={onClose}>

@@ -27,10 +27,11 @@ public sealed partial class ChatService
     // ───────────────────────────── Threads ─────────────────────────────
 
     /// <summary>
-    /// A thread: the message it answers and a page of its replies, oldest first, from the start or after a reply. Asking
-    /// with a reply finds the thread it's in. Anybody who can read the conversation can read its threads.
+    /// A thread: the message it's on and a page of its replies, oldest first: the newest, those before a reply, or those
+    /// after one, as a conversation's messages are paged. Asking with a reply finds the thread it's in. Anybody who can
+    /// read the conversation can read its threads.
     /// </summary>
-    public ChatThread Thread(ChatCaller caller, long messageId, long? after, int? limit)
+    public ChatThread Thread(ChatCaller caller, long messageId, long? before, long? after, int? limit)
     {
         var most = Math.Clamp(limit ?? LargestPage, 1, LargestPage);
         var directory = Everybody();
@@ -38,12 +39,20 @@ public sealed partial class ChatService
         var (row, _, parent) = ThreadOf(connection, null, caller, messageId);
         var stored = Sql.Rows(connection, null, $"SELECT {MessageColumns} FROM messages m WHERE m.id = $id", ReadStored, ("$id", parent))
             .Single();
-        var replies = Sql.Rows(connection, null, $"""
-            SELECT {MessageColumns} FROM messages m
-            WHERE m.thread = $parent AND ($after IS NULL OR m.id > $after) ORDER BY m.id LIMIT $most
-            """, ReadStored, ("$parent", parent), ("$after", after), ("$most", most + 1));
+        var forward = after is not null;
+        var replies = Sql.Rows(connection, null, forward
+                ? $"""
+                    SELECT {MessageColumns} FROM messages m
+                    WHERE m.thread = $parent AND m.id > $after ORDER BY m.id LIMIT $most
+                    """
+                : $"""
+                    SELECT {MessageColumns} FROM messages m
+                    WHERE m.thread = $parent AND ($before IS NULL OR m.id < $before) ORDER BY m.id DESC LIMIT $most
+                    """,
+            ReadStored, ("$parent", parent), ("$after", after), ("$before", before), ("$most", most + 1));
         var more = replies.Count > most;
         if (more) replies.RemoveAt(replies.Count - 1);
+        if (!forward) replies.Reverse();
         var messages = Build(connection, caller.Id, [stored, .. replies]);
         var follower = Follower(connection, null, parent, caller.Id);
         return new ChatThread(messages[0], messages.Skip(1).ToList(), Named(connection, caller, [row.Id], messages, directory), more,
@@ -132,7 +141,10 @@ public sealed partial class ChatService
             more);
     }
 
-    /// <summary>How many threads the person follows, in conversations they're in, have replies from others they haven't seen.</summary>
+    /// <summary>
+    /// How many threads the person follows, in conversations they're in, have replies from others they haven't seen. A
+    /// reply sent to the conversation too is new there, and isn't counted again here.
+    /// </summary>
     private static int UnreadThreads(SqliteConnection connection, string me) =>
         (int)Sql.Number(connection, null, """
             SELECT COUNT(*) FROM followers f
@@ -140,7 +152,8 @@ public sealed partial class ChatService
             JOIN people pe ON pe.conversation = p.conversation AND pe.person = f.person
             WHERE f.person = $me AND f.following = 1 AND EXISTS (
                 SELECT 1 FROM messages r
-                WHERE r.thread = f.message AND r.id > f.read_to AND r.author <> $me AND r.deleted_at IS NULL)
+                WHERE r.thread = f.message AND r.id > f.read_to AND r.author <> $me AND r.deleted_at IS NULL
+                  AND r.shown = 0)
             """, ("$me", me));
 
     /// <summary>
@@ -343,7 +356,7 @@ public sealed partial class ChatService
                     SELECT r.thread, COUNT(*) FROM messages r
                     JOIN followers f ON f.message = r.thread AND f.person = $me AND f.following = 1
                     WHERE r.thread IN (SELECT value FROM json_each($ids)) AND r.id > f.read_to AND r.author <> $me
-                      AND r.deleted_at IS NULL
+                      AND r.deleted_at IS NULL AND r.shown = 0
                     GROUP BY r.thread
                     """, reader => (Thread: reader.GetInt64(0), Count: reader.GetInt32(1)), ("$me", me), ("$ids", parents))
                 .ToDictionary(pair => pair.Thread, pair => pair.Count);

@@ -85,7 +85,8 @@ public sealed partial class ChatService(
     /// The person's conversations, the open channels they could join, and the people they can see. Opening Chat puts
     /// an account in #general, and makes #general if nobody has opened Chat before.
     /// </summary>
-    public ChatOverview Overview(ChatCaller caller)
+    /// <param name="iphone">Whether the iPhone app is asking, which is given its own GIPHY key rather than the web's.</param>
+    public ChatOverview Overview(ChatCaller caller, bool iphone = false)
     {
         var directory = Everybody();
         using var connection = Store().Open();
@@ -144,7 +145,7 @@ public sealed partial class ChatService(
 
         return new ChatOverview(cursor, Person(connection, directory, caller.Id), conversations, channels,
             seen.Values.OrderBy(person => person.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
-            UnreadThreads(connection, caller.Id), gifs.ForApps);
+            UnreadThreads(connection, caller.Id), gifs.For(iphone));
     }
 
     /// <summary>One conversation as the person sees it, for after they've made, joined or changed it.</summary>

@@ -45,6 +45,8 @@ import { ChatText, keepChosen, mentionsAsNames, namesAsMentions } from "./chatTe
 import type { Chosen } from "./chatText";
 import GifPicker from "./ChatGifPicker";
 import { EmojiPicker, Reactions } from "./ChatReactions";
+import { lookUp } from "./giphy";
+import type { Looked } from "./giphy";
 
 /** Messages by the same person this close together are drawn as one, with their name once. */
 const TOGETHER_MS = 5 * 60 * 1000;
@@ -507,7 +509,7 @@ export default function ChatConversationView({
                   candidates={candidates}
                   canReact={writable}
                   onReact={(emoji, on) => void react(message, emoji, on)}
-                  gifsOn={gifs !== null}
+                  gifs={gifs}
                   threadOpen={openThread === message.id}
                   onThread={() => onThread(message.thread ?? message.id)}
                 />
@@ -571,7 +573,7 @@ export function Message({
   candidates,
   canReact,
   onReact,
-  gifsOn,
+  gifs,
   threadOpen = false,
   onThread,
 }: {
@@ -592,8 +594,8 @@ export function Message({
   candidates: ChatPerson[];
   canReact: boolean;
   onReact: (emoji: string, on: boolean) => void;
-  /** Whether GIFs are on here: off, a GIF already sent shows as its title and loads nothing. */
-  gifsOn: boolean;
+  /** What to ask GIPHY with while GIFs are on here; off, a GIF already sent shows as its title and loads nothing. */
+  gifs: ChatGifSettings | null;
   /** Whether this message's thread is the one open beside the conversation. */
   threadOpen?: boolean;
   /** Absent in a thread, where replies don't have threads of their own. */
@@ -653,7 +655,7 @@ export function Message({
                 {message.editedAt && <span className="muted chat-edited"> (edited)</span>}
               </div>
             )}
-            {message.gif && <Gif gif={message.gif} on={gifsOn} onShown={onShown} />}
+            {message.gif && <Gif gif={message.gif} settings={gifs} onShown={onShown} />}
             {message.attachments.length > 0 && (
               <div className="chat-attachments">
                 {message.attachments.map((attachment) => (
@@ -735,25 +737,43 @@ export function Message({
 }
 
 /**
- * A GIF from GIPHY, loaded from GIPHY's own address, as GIPHY requires (docs/chat.md, GIFs). With GIFs
- * turned off here, it's only its title, and a link to it at GIPHY, so nothing is loaded from GIPHY.
+ * A GIF from GIPHY (docs/chat.md, GIFs), asked of GIPHY by its id and loaded from the address GIPHY
+ * gives then, as GIPHY requires. Until then its place is kept at its size. With GIFs turned off here,
+ * it's only its title and a link to it at GIPHY, and nothing is loaded from GIPHY; one GIPHY no longer
+ * has says so.
  */
-function Gif({ gif, on, onShown }: { gif: ChatGif; on: boolean; onShown: () => void }) {
+function Gif({ gif, settings, onShown }: { gif: ChatGif; settings: ChatGifSettings | null; onShown: () => void }) {
+  const [looked, setLooked] = useState<{ id: string; looked: Looked } | null>(null);
+  const key = settings?.key ?? null;
+  useEffect(() => {
+    if (key === null) return;
+    let current = true;
+    void lookUp(gif.id, key).then((found) => current && setLooked({ id: gif.id, looked: found }));
+    return () => {
+      current = false;
+    };
+  }, [gif.id, key]);
   const title = gif.title ?? "GIF";
-  if (!on)
-    return (
-      <p className="chat-gif-off">
-        <a href={`https://giphy.com/gifs/${encodeURIComponent(gif.id)}`} target="_blank" rel="noopener noreferrer">
-          GIF: {title}
-        </a>
-      </p>
-    );
+  const now = looked?.id === gif.id ? looked.looked : null;
+  const link = (said: string) => (
+    <p className="chat-gif-off">
+      <a href={`https://giphy.com/gifs/${encodeURIComponent(gif.id)}`} target="_blank" rel="noopener noreferrer">
+        {said}
+      </a>
+    </p>
+  );
+  if (key === null || (now !== null && "failed" in now)) return link(`GIF: ${title}`);
+  if (now !== null && "gone" in now) return <p className="muted chat-gif-off">{title}: no longer on GIPHY</p>;
   // As tall as GIPHY made it, up to a size that suits a conversation, and as wide as that makes it.
   const height = Math.min(gif.height, 200);
   const width = Math.round((gif.width * height) / gif.height);
   return (
     <figure className="chat-gif">
-      <img src={gif.url} alt={title} width={width} height={height} loading="lazy" referrerPolicy="no-referrer" onLoad={onShown} />
+      {now !== null && "picture" in now ? (
+        <img src={now.picture.url} alt={title} width={width} height={height} referrerPolicy="no-referrer" onLoad={onShown} />
+      ) : (
+        <div className="chat-gif-waiting" style={{ width, height }} role="img" aria-label={title} />
+      )}
       <figcaption className="muted">
         GIPHY{gif.user ? ` · ${gif.user}` : ""}
       </figcaption>
@@ -1056,7 +1076,7 @@ export function Composer({
             event.target.value = "";
           }}
         />
-        {gifs?.web && (
+        {gifs && (
           <button
             ref={gifButton}
             type="button"
