@@ -204,9 +204,10 @@ internal sealed partial class MailIndex : IDisposable
 
     /// <summary>
     /// The index's layout. 2 added conversations, the time to sort by, and the record of what changed; 3, what Uncloud
-    /// takes off the server and keeps (MailRemoval.cs).
+    /// takes off the server and keeps (MailRemoval.cs); 4, the order All Mail is read in, newest first, for every account
+    /// together and each on its own.
     /// </summary>
-    private const int Version = 3;
+    private const int Version = 4;
 
     public MailIndex(string path)
     {
@@ -369,6 +370,8 @@ internal sealed partial class MailIndex : IDisposable
             CREATE INDEX IF NOT EXISTS ix_messages_conversation ON messages(conversation, received);
             CREATE INDEX IF NOT EXISTS ix_messages_thread ON messages(account, gmail_thread);
             CREATE INDEX IF NOT EXISTS ix_messages_removed ON messages(account, removed);
+            CREATE INDEX IF NOT EXISTS ix_messages_received ON messages(received);
+            CREATE INDEX IF NOT EXISTS ix_messages_account_received ON messages(account, received);
             """);
         if (version == 1)
         {

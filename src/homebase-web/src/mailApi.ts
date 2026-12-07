@@ -217,14 +217,32 @@ export interface MailChanges {
   reset: boolean;
 }
 
-/** A page of a mailbox's conversations, or, given a search, of every conversation that matches it. */
+/**
+ * Uncloud's All Mail (docs/mail.md, All Mail): every account's together, `all`, or one account's,
+ * `<account>:all`. Everything but Trash and Junk, whatever the provider has.
+ */
+export function isAllMail(mailbox: string) {
+  return mailbox === "all" || /^[^:]+:all$/.test(mailbox);
+}
+
+/** What a search asks for: everything but Trash, or, searched from All Mail, what's in it. */
+function searching(mailbox: string, query: string) {
+  const params = new URLSearchParams({ q: query });
+  if (isAllMail(mailbox)) params.set("mailbox", mailbox);
+  return params;
+}
+
+/**
+ * A page of a mailbox's conversations, or, given a search, of every conversation that matches it:
+ * of those in All Mail alone when it's searched from there.
+ */
 export function conversations(
   mailbox: string,
   query: string,
   before: string | null,
   signal?: AbortSignal,
 ): Promise<MailConversationPage> {
-  const params = query ? new URLSearchParams({ q: query }) : new URLSearchParams({ mailbox });
+  const params = query ? searching(mailbox, query) : new URLSearchParams({ mailbox });
   if (before) params.set("before", before);
   return api<MailConversationPage>(`/mail/${query ? "search" : "conversations"}?${params}`, { signal });
 }
@@ -239,7 +257,7 @@ export const MOST_ASKED_ABOUT = 100;
 export async function conversationsAmong(mailbox: string, query: string, ids: number[]): Promise<MailConversationSummary[]> {
   const found: MailConversationSummary[] = [];
   for (let start = 0; start < ids.length; start += MOST_ASKED_ABOUT) {
-    const params = query ? new URLSearchParams({ q: query }) : new URLSearchParams({ mailbox });
+    const params = query ? searching(mailbox, query) : new URLSearchParams({ mailbox });
     params.set("ids", ids.slice(start, start + MOST_ASKED_ABOUT).join(","));
     const page = await api<MailConversationPage>(`/mail/${query ? "search" : "conversations"}?${params}`);
     found.push(...page.conversations);

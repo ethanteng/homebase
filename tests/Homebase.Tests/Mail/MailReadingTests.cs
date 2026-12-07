@@ -261,7 +261,7 @@ public sealed class MailReadingTests : IAsyncDisposable
         // What the upgrade wrote isn't a change to tell the apps of.
         Assert.Empty(reader.Changes(0).Conversations);
         using var index = store.OpenIndex();
-        Assert.Equal(3L, index.Layout());
+        Assert.Equal(4L, index.Layout());
     }
 
     [Fact]
@@ -333,7 +333,7 @@ public sealed class MailReadingTests : IAsyncDisposable
         var account = mailboxes.GetProperty("accounts").EnumerateArray().Single();
         Assert.Equal((id, true), (account.GetProperty("id").GetString(), account.GetProperty("connected").GetBoolean()));
         var boxes = account.GetProperty("mailboxes").EnumerateArray().Select(box => box.GetProperty("id").GetString()).ToList();
-        Assert.Equal([$"{id}:inbox", $"{id}:starred", $"{id}:sent", $"{id}:trash", $"{id}:folder:Receipts"], boxes);
+        Assert.Equal([$"{id}:inbox", $"{id}:starred", $"{id}:sent", $"{id}:all", $"{id}:trash", $"{id}:folder:Receipts"], boxes);
 
         var page = await client.GetFromJsonAsync<JsonElement>("/api/mail/conversations?mailbox=inbox&limit=1");
         Assert.Equal(["Your invoice"], Subjects(page));

@@ -1,8 +1,8 @@
 import SwiftUI
 import UncloudKit
 
-/// A mailbox's conversations, newest first, or what a search across all the person's mail found. More
-/// load as the end comes near; pulling down asks again; swiping acts on one.
+/// A mailbox's conversations, newest first, or what a search across all the person's mail found (from All
+/// Mail, across what's in it). More load as the end comes near; pulling down asks again; swiping acts on one.
 struct ConversationListView: View {
     let mailbox: MailboxRoute
     @Environment(MailModel.self) private var mail
@@ -15,8 +15,15 @@ struct ConversationListView: View {
     @State private var throwingAway: MailDraftSummary?
 
     private var key: MailModel.ListKey {
-        // A search looks through all the person's mail, as the web's does.
-        searched.map { MailModel.ListKey(mailbox: nil, query: $0) } ?? .mailbox(mailbox.id)
+        searched.map(searchKey) ?? .mailbox(mailbox.id)
+    }
+
+    /// Whether this is Uncloud's All Mail, every account's or one's: everything but Trash and Junk.
+    private var allMail: Bool { mail.role(of: mailbox.id) == "all" }
+
+    /// A search looks through all the person's mail, as the web's does; from All Mail, through what's in it.
+    private func searchKey(_ query: String) -> MailModel.ListKey {
+        MailModel.ListKey(mailbox: allMail ? mailbox.id : nil, query: query)
     }
 
     /// This mailbox's account, when it's one account's.
@@ -107,15 +114,15 @@ struct ConversationListView: View {
         }
         .listStyle(.plain)
         .navigationTitle(mailbox.name)
-        .searchable(text: $typed, prompt: "Search all mail")
+        .searchable(text: $typed, prompt: allMail ? "Search All Mail" : "Search all mail")
         .onSubmit(of: .search) {
             let query = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let searched, searched != query { mail.forget(MailModel.ListKey(mailbox: nil, query: searched)) }
+            if let searched, searched != query { mail.forget(searchKey(searched)) }
             searched = query.isEmpty ? nil : query
         }
         .onChange(of: typed) { _, now in
             if now.isEmpty, let searched {
-                mail.forget(MailModel.ListKey(mailbox: nil, query: searched))
+                mail.forget(searchKey(searched))
                 self.searched = nil
             }
         }

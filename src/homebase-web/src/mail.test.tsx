@@ -194,7 +194,9 @@ beforeEach(() => {
     if (path === "/mail/mailboxes") return Promise.resolve(json(boxes));
     if (path.startsWith("/mail/conversations/1")) return Promise.resolve(json(CONVERSATION));
     if (path.startsWith("/mail/conversations"))
-      return Promise.resolve(json({ cursor: 5, conversations: path.includes("mailbox=inbox") ? inbox : [], next: null }));
+      return Promise.resolve(
+        json({ cursor: 5, conversations: /mailbox=(inbox|all)(&|$)/.test(path) ? inbox : [], next: null }),
+      );
     if (path.startsWith("/mail/search"))
       return Promise.resolve(json({ cursor: 5, conversations: [summary(2, "Tickets")], next: null }));
     if (path === "/mail/messages/actions") return Promise.resolve(json({ messages: 1 }));
@@ -3080,5 +3082,70 @@ describe("Removing mail from the provider", () => {
     });
     const reader = screen.getByRole("region", { name: "Conversation" });
     expect(await within(reader).findByText("Only in Uncloud")).toBeInTheDocument();
+  });
+});
+
+describe("All Mail", () => {
+  beforeEach(() => {
+    boxes.together.push({ id: "all", name: "All Mail", role: "all", unread: null });
+  });
+
+  async function allMail() {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "All Mail" }).click();
+    });
+    expect(await screen.findByRole("heading", { name: "All Mail" })).toBeInTheDocument();
+    return screen.getByRole("region", { name: "Conversations" });
+  }
+
+  it("is listed with the mailboxes, without a count, and read like any other", async () => {
+    const list = await allMail();
+    expect(asked).toContain("/mail/conversations?mailbox=all");
+    expect(await within(list).findByText("Lunch")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All Mail" })).not.toHaveTextContent(/\d/);
+  });
+
+  it("keeps what's archived from it, which is still in All Mail, and lets go of what's deleted", async () => {
+    const list = await allMail();
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    const reader = screen.getByRole("region", { name: "Conversation" });
+    await within(reader).findByRole("heading", { name: "Lunch" });
+    await act(async () => {
+      within(within(reader).getByRole("toolbar", { name: "Conversation" })).getByRole("button", { name: "Archive" }).click();
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/mail/messages/actions", body: { action: "archive", conversations: [1] } });
+    expect(within(list).getByText("Lunch")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Archived.");
+
+    await act(async () => {
+      within(within(reader).getByRole("toolbar", { name: "Conversation" })).getByRole("button", { name: "Delete" }).click();
+    });
+    expect(within(list).queryByText("Lunch")).not.toBeInTheDocument();
+  });
+
+  it("searches what's in it from there, and everything from anywhere else", async () => {
+    await allMail();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search All Mail" }), { target: { value: "tickets" } });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("search"));
+    });
+    expect(asked).toContain("/mail/search?q=tickets&mailbox=all");
+    expect(await screen.findByRole("heading", { name: "Results for “tickets” in All Mail" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All Mail" })).toHaveAttribute("aria-current", "page");
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Clear search" }).click();
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: /^Inbox/ }).click();
+    });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search mail" }), { target: { value: "tickets" } });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("search"));
+    });
+    expect(asked.filter((path) => path.startsWith("/mail/search"))).toEqual(["/mail/search?q=tickets&mailbox=all", "/mail/search?q=tickets"]);
   });
 });

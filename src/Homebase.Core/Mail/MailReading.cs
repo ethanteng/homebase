@@ -13,7 +13,8 @@ public sealed record MailAttachment(int Part, string? Name, string Type, long? S
 
 /// <summary>A place to look for mail, as the apps list it.</summary>
 /// <param name="Id">What to ask for its conversations by. Opaque to the apps: they give back what they were given.</param>
-/// <param name="Role">What it's for (inbox, starred, sent, drafts, junk, trash, all, archive), or null for a folder or label.</param>
+/// <param name="Role">What it's for (inbox, starred, sent, drafts, junk, trash, all, archive), or null for a folder or label.
+/// All is Uncloud's All Mail, the same for every provider (<see cref="MailIndex.InAllMail"/>).</param>
 /// <param name="Unread">Conversations in it with a message not yet read, where that's worth showing.</param>
 public sealed record MailMailbox(string Id, string Name, string? Role, long? Unread);
 
@@ -99,7 +100,8 @@ public sealed record MailChanges(long Cursor, IReadOnlyList<long> Conversations,
 /// <summary>
 /// A mailbox as an id names it: one of what every account has (its role), for all accounts together or one of them,
 /// or one account's folder or Gmail label by name. <c>inbox</c>, <c>&lt;account&gt;:inbox</c>,
-/// <c>&lt;account&gt;:folder:&lt;name&gt;</c>, <c>&lt;account&gt;:label:&lt;name&gt;</c>.
+/// <c>&lt;account&gt;:folder:&lt;name&gt;</c>, <c>&lt;account&gt;:label:&lt;name&gt;</c>. <c>all</c> and
+/// <c>&lt;account&gt;:all</c> are Uncloud's All Mail, not the provider's folder of that name.
 /// </summary>
 internal sealed record MailboxKey(string? Account, string Kind, string? Name)
 {
@@ -219,6 +221,7 @@ internal sealed partial class MailIndex
     public IReadOnlyList<(long Conversation, long Latest)> Page(MailboxKey? mailbox, string? match, (long Latest, long Conversation)? before,
         int limit, IReadOnlyCollection<long>? only = null)
     {
+        if (mailbox?.Kind == MailRoles.All && match is null && only is null) return AllMailPage(mailbox.Account, before, limit);
         var parameters = new List<(string, object?)> { ("$limit", limit) };
         var where = new List<string>
         {
@@ -231,7 +234,17 @@ internal sealed partial class MailIndex
             where.Add(names.Count == 0 ? "0" : $"m.conversation IN ({string.Join(", ", names)})");
             parameters.AddRange(only.Select((id, number) => ($"$only{number}", (object?)id)));
         }
-        if (mailbox is not null)
+        if (mailbox?.Kind == MailRoles.All)
+        {
+            // Said of the message itself, rather than as a list of ids to look in, which would be every message there is.
+            where.Add(InAllMail("m"));
+            if (mailbox.Account is not null)
+            {
+                where.Add("m.account = $account");
+                parameters.Add(("$account", mailbox.Account));
+            }
+        }
+        else if (mailbox is not null)
         {
             var (source, sourceParameters) = Source(mailbox);
             where.Add($"m.id IN ({source})");
@@ -261,6 +274,87 @@ internal sealed partial class MailIndex
         var page = new List<(long, long)>();
         while (reader.Read()) page.Add((reader.GetInt64(0), reader.GetInt64(1)));
         return page;
+    }
+
+    /// <summary>
+    /// Whether a message, as <paramref name="m"/> names it, is in Uncloud's All Mail: everything in the copy but what's
+    /// in Uncloud's Trash and what's in Junk (Gmail's Spam). The same for every provider, as Gmail's All Mail is: the
+    /// inbox, archived mail, Sent, Drafts, every folder and label, and what's only in Uncloud. A message in several
+    /// folders is one message here, so it's there once. What the provider has only in its Trash is in Uncloud's Trash
+    /// once the copy settles, which is why Zoho's and Proton's All Mail, which hold their Trash too, aren't what's shown.
+    /// Marked as junk and waiting for the provider, it's out already, as it's out of the inbox: in Junk once the provider
+    /// has moved it there.
+    /// </summary>
+    /// <remarks>
+    /// The <c>+</c> keeps SQLite from reading "not deleted" through the index of when things were deleted, which nearly
+    /// every message matches, in place of the index on when they arrived that a page is read in order by.
+    /// </remarks>
+    internal static string InAllMail(string m) => $"""
+        +{m}.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM locations {m}l JOIN folders {m}f ON {m}f.account = {m}l.account AND {m}f.name = {m}l.folder
+                        WHERE {m}l.message = {m}.id AND {m}f.role = '{MailRoles.Junk}')
+        AND NOT EXISTS (SELECT 1 FROM kept {m}k WHERE {m}k.message = {m}.id AND {m}k.role = '{MailRoles.Junk}')
+        AND NOT EXISTS (SELECT 1 FROM labels {m}b WHERE {m}b.message = {m}.id AND {m}b.label = '\Spam')
+        AND NOT EXISTS (SELECT 1 FROM actions {m}a WHERE {m}a.message = {m}.id AND {m}a.kind = '{MailActionKinds.Spam}'
+                        AND NOT EXISTS (SELECT 1 FROM actions {m}z WHERE {m}z.message = {m}.id AND {m}z.id > {m}a.id
+                                        AND {m}z.kind IN ('{MailActionKinds.NotSpam}', '{MailActionKinds.Move}')))
+        """;
+
+    /// <summary>
+    /// A page of All Mail, as <see cref="Page"/> gives one. All Mail together may be every message in the copy, so this
+    /// doesn't group them all to find each conversation's newest: it reads messages newest first by when they arrived,
+    /// and keeps each one that's the newest of its conversation in All Mail, until the page is full.
+    /// </summary>
+    private IReadOnlyList<(long Conversation, long Latest)> AllMailPage(string? account, (long Latest, long Conversation)? before, int limit)
+    {
+        var (sql, parameters) = AllMailQuery(account, before, limit);
+        using var command = Command(sql, parameters);
+        using var reader = command.ExecuteReader();
+        var page = new List<(long, long)>();
+        while (reader.Read()) page.Add((reader.GetInt64(0), reader.GetInt64(1)));
+        return page;
+    }
+
+    private static (string Sql, (string, object?)[] Parameters) AllMailQuery(string? account, (long Latest, long Conversation)? before,
+        int limit)
+    {
+        var parameters = new List<(string, object?)> { ("$limit", limit) };
+        var where = new List<string> { "+m.conversation IS NOT NULL", InAllMail("m") };
+        if (account is not null)
+        {
+            where.Add("m.account = $account");
+            parameters.Add(("$account", account));
+        }
+        if (before is { } after)
+        {
+            where.Add("(m.received < $latest OR (m.received = $latest AND m.conversation < $conversation))");
+            parameters.Add(("$latest", after.Latest));
+            parameters.Add(("$conversation", after.Conversation));
+        }
+        // Nothing newer in its conversation that's in All Mail too; of two that arrived at once, the later numbered. Looked
+        // for along the conversation's own messages (the + keeps SQLite from going by the account's instead).
+        where.Add($"""
+            NOT EXISTS (SELECT 1 FROM messages n
+                        WHERE n.conversation = m.conversation AND n.received >= m.received
+                          AND (n.received > m.received OR n.id > m.id) AND +n.account = m.account AND {InAllMail("n")})
+            """);
+        return ($"""
+            SELECT m.conversation, m.received FROM messages m
+            WHERE {string.Join(" AND ", where)}
+            ORDER BY m.received DESC, m.conversation DESC
+            LIMIT $limit
+            """, [.. parameters]);
+    }
+
+    /// <summary>The plan SQLite makes for a page of All Mail, the first or a later one, for the tests to check it walks an index.</summary>
+    internal IReadOnlyList<string> AllMailPlan(string? account, bool later)
+    {
+        var (sql, parameters) = AllMailQuery(account, later ? (1, 1) : null, 51);
+        using var command = Command("EXPLAIN QUERY PLAN " + sql, parameters);
+        using var reader = command.ExecuteReader();
+        var plan = new List<string>();
+        while (reader.Read()) plan.Add(reader.GetString(3));
+        return plan;
     }
 
     /// <summary>
@@ -439,7 +533,8 @@ internal sealed partial class MailIndex
             MailRoles.Sent => $"{ByRole(MailRoles.Sent)} UNION {ByLabel(@"'\Sent'")}",
             MailRoles.Drafts => $"{ByRole(MailRoles.Drafts)} UNION {ByLabel(@"'\Draft', '\Drafts'")}",
             MailRoles.Junk => $"{ByRole(MailRoles.Junk)} UNION {ByLabel(@"'\Spam'")}",
-            MailRoles.All or MailRoles.Archive => ByRole(mailbox.Kind),
+            MailRoles.All => $"SELECT m.id FROM messages m WHERE {InAllMail("m")}{(account is null ? "" : " AND m.account = $account")}",
+            MailRoles.Archive => ByRole(mailbox.Kind),
             MailboxKey.Starred => $"SELECT id FROM messages WHERE (flags & {(int)MessageFlags.Flagged}) != 0{own}",
             MailRoles.Trash => $"SELECT id FROM messages WHERE deleted_at IS NOT NULL{own}",
             MailboxKey.Folder => """
@@ -577,6 +672,8 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
             Box(new MailboxKey(null, MailboxKey.Starred, null), "Starred"),
             Box(new MailboxKey(null, MailRoles.Sent, null), "Sent"),
             Box(new MailboxKey(null, MailRoles.Drafts, null), "Drafts"),
+            // Uncloud's own, as Gmail's is, with nothing counted: what's unread is the inbox's to say.
+            Box(new MailboxKey(null, MailRoles.All, null), "All Mail"),
             Box(new MailboxKey(null, MailRoles.Junk, null), "Junk", counted: true),
             Box(new MailboxKey(null, MailRoles.Trash, null), "Trash"),
         };
@@ -601,7 +698,8 @@ public sealed class MailReader(MailStore store, MailPictures? pictures = null)
             if (gmail || roles.Contains(MailRoles.Sent)) boxes.Add(Box(new MailboxKey(id, MailRoles.Sent, null), "Sent"));
             if (gmail || roles.Contains(MailRoles.Drafts)) boxes.Add(Box(new MailboxKey(id, MailRoles.Drafts, null), "Drafts"));
             if (roles.Contains(MailRoles.Archive)) boxes.Add(Box(new MailboxKey(id, MailRoles.Archive, null), "Archive", counted: true));
-            if (roles.Contains(MailRoles.All)) boxes.Add(Box(new MailboxKey(id, MailRoles.All, null), "All Mail"));
+            // Every account's, whether or not its provider has a folder of all mail.
+            boxes.Add(Box(new MailboxKey(id, MailRoles.All, null), "All Mail"));
             if (gmail || roles.Contains(MailRoles.Junk))
                 boxes.Add(Box(new MailboxKey(id, MailRoles.Junk, null), gmail ? "Spam" : "Junk", counted: true));
             boxes.Add(Box(new MailboxKey(id, MailRoles.Trash, null), "Trash"));
