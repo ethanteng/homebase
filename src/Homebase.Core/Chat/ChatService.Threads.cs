@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
@@ -13,8 +14,12 @@ public sealed partial class ChatService
     /// <summary>How many threads a page of somebody's list of them has.</summary>
     public const int ThreadsPage = 30;
 
-    /// <summary>How many reactions a guest can add in a minute (docs/chat.md, Keeping it from being abused).</summary>
+    /// <summary>How many times a guest can react, or take a reaction back, in a minute (docs/chat.md, Keeping it from being abused).</summary>
     private const int GuestReactionsAMinute = 60;
+
+    // When each guest last reacted or took a reaction back, kept apart from the reactions themselves: counted from
+    // those, taking one back would give back what adding it used, and a guest could add and take back for ever.
+    private readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _reacted = new(StringComparer.Ordinal);
 
     /// <summary>How many of the people who last replied a thread names.</summary>
     private const int RepliersShown = 3;
@@ -234,10 +239,10 @@ public sealed partial class ChatService
                 if (!there.Contains(chosen, StringComparer.Ordinal) && there.Count >= ChatEmoji.MostOnAMessage)
                     throw new LibraryException(
                         $"A message can have up to {ChatEmoji.MostOnAMessage} different reactions. Choose one it has already.", "invalid");
-                if (caller.Guest && Sql.Number(connection, transaction,
-                        "SELECT COUNT(*) FROM reactions WHERE person = $me AND created_at > $since",
-                        ("$me", caller.Id), ("$since", Sql.Time(now.AddMinutes(-1)))) >= GuestReactionsAMinute)
-                    throw new LibraryException("That’s a lot of reactions at once. Wait a minute, then try again.", "too_many_attempts");
+            }
+            if (caller.Guest) Reacting(caller.Id, now);
+            if (on)
+            {
                 changed = Sql.Run(connection, transaction, """
                     INSERT OR IGNORE INTO reactions(message, person, emoji, created_at) VALUES ($message, $me, $emoji, $at)
                     """, ("$message", messageId), ("$me", caller.Id), ("$emoji", chosen), ("$at", Sql.Time(now))) > 0;
@@ -252,6 +257,22 @@ public sealed partial class ChatService
         }
         if (changed) Changed();
         return Message(connection, caller.Id, messageId);
+    }
+
+    /// <summary>
+    /// Counts a guest's reacting, adding or taking back alike, and refuses it past <see cref="GuestReactionsAMinute"/>
+    /// in a minute.
+    /// </summary>
+    private void Reacting(string guest, DateTimeOffset now)
+    {
+        var recent = _reacted.GetOrAdd(guest, _ => new Queue<DateTimeOffset>());
+        lock (recent)
+        {
+            while (recent.Count > 0 && recent.Peek() <= now.AddMinutes(-1)) recent.Dequeue();
+            if (recent.Count >= GuestReactionsAMinute)
+                throw new LibraryException("That’s a lot of reactions at once. Wait a minute, then try again.", "too_many_attempts");
+            recent.Enqueue(now);
+        }
     }
 
     // ───────────────────────────── A message, put together ─────────────────────────────
