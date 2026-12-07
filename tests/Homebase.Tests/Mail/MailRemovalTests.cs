@@ -77,16 +77,21 @@ public sealed class MailRemovalTests : IAsyncDisposable
         await MailCopyTests.PassesAsync(app, id, passes + 2);
     }
 
-    /// <summary>Waits until everything the account has is copied and named in its removal list.</summary>
+    /// <summary>
+    /// Waits until everything on the account's server is copied and named in its removal list, mail delivered just now
+    /// included. Until a look has read it, the index doesn't know of new mail, and what it does know may all be listed
+    /// already: so a whole look first, then more until it's listed, which a look does once an earlier one has copied it.
+    /// </summary>
     private static async Task ListedAsync(TestHost app, string root, string id)
     {
-        app.Services.GetRequiredService<MailEngine>().Poke(id);
-        await MailCopyTests.Until(() =>
+        for (var looks = 1; ; looks++)
         {
+            await LookAsync(app, id);
             using var index = new MailStore(root).OpenIndex();
             var counts = index.Counts(id);
-            return counts.Downloaded == counts.Messages && index.Unlisted(id, 1).Count == 0;
-        }, () => "The account's messages weren't all copied and listed.");
+            if (counts.Downloaded == counts.Messages && index.Unlisted(id, 1).Count == 0) return;
+            Assert.True(looks < 10, "The account's messages weren't all copied and listed.");
+        }
     }
 
     /// <summary>A backup that read every file, starting now.</summary>
@@ -439,9 +444,21 @@ public sealed class MailRemovalTests : IAsyncDisposable
         await using var app = CreateApp();
         var (client, id, root) = await ConnectAsync(app);
         var file = new MailStore(root).FileOf(id, Find(root, id, "fragile@elsewhere.test")!.Value.File);
-        File.Delete(file);
-        (await ChooseAsync(client, id, "hours")).EnsureSuccessStatusCode();
-        BackedUp();
+        // The server waits to answer until the backup has started: choosing pokes the copy, which could otherwise copy
+        // the file again and list it before then, and a backup that started after that would rightly let it go.
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _server.HoldCommands = hold.Task;
+        try
+        {
+            File.Delete(file);
+            (await ChooseAsync(client, id, "hours")).EnsureSuccessStatusCode();
+            BackedUp();
+        }
+        finally
+        {
+            _server.HoldCommands = null;
+            hold.TrySetResult();
+        }
         await LookAsync(app, id);
 
         Assert.Single(_server.Uids("INBOX"));
