@@ -181,7 +181,8 @@ internal sealed partial class MailIndex
                 LeavePlaces(id, places.Where(place => place.Role is not (MailRoles.Junk or MailRoles.All or MailRoles.Trash)));
                 break;
             case MailActionKinds.NotSpam:
-                if (gmail) Execute("INSERT OR IGNORE INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", Inbox));
+                // On Gmail, back in the inbox and no longer labelled Spam, as Gmail does it: in All Mail again at once.
+                if (gmail) NotSpamLabels(id);
                 LeavePlaces(id, places.Where(place => place.Role == MailRoles.Junk));
                 break;
             case MailActionKinds.Move:
@@ -211,6 +212,13 @@ internal sealed partial class MailIndex
             VALUES ($account, $id, $kind, $target, $gmail, $places, $now)
             """, ("$account", account), ("$id", id), ("$kind", kind), ("$target", target), ("$gmail", (long?)gmailId),
             ("$places", JsonSerializer.Serialize(places)), ("$now", now.ToString("O")));
+    }
+
+    /// <summary>A Gmail message that isn't spam: labelled Inbox, and not Spam.</summary>
+    private void NotSpamLabels(long id)
+    {
+        Execute("INSERT OR IGNORE INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", @"\Inbox"));
+        Execute("DELETE FROM labels WHERE message = $id AND label = $label", ("$id", id), ("$label", @"\Spam"));
     }
 
     /// <summary>
@@ -264,7 +272,8 @@ internal sealed partial class MailIndex
                 Leave(place => place.Role == MailRoles.Junk);
                 if (gmail)
                 {
-                    Execute("INSERT OR IGNORE INTO labels(message, label) VALUES ($id, $label)", ("$id", id), ("$label", Inbox));
+                    // Its labels aren't read again once Uncloud keeps it, so Spam has to come off here or it never would.
+                    NotSpamLabels(id);
                     Enter(FolderFor(account, MailRoles.All), MailRoles.All);
                 }
                 else Enter(FolderFor(account, MailRoles.Inbox) ?? "INBOX", MailRoles.Inbox);
@@ -380,6 +389,28 @@ internal sealed partial class MailIndex
 
     /// <summary>Done at the provider, or given up on: what the copy reads from there counts for the message again.</summary>
     public void Finished(long action) => Execute("DELETE FROM actions WHERE id = $id", ("$id", action));
+
+    /// <summary>
+    /// The provider has moved this message to Junk, and the spam action is done. The Junk place is written in the same
+    /// step as dropping the action: All Mail keeps a waiting spam action out, and would take the message back in the
+    /// gap before Junk is read — including one left nowhere, which All Mail otherwise holds. A UID already taken by
+    /// another message is left as it is. Where the new UID couldn't be learned, only the action is dropped.
+    /// </summary>
+    public void SpamFinished(string account, long message, long action, IReadOnlyList<MailPlace> places)
+    {
+        using var transaction = Begin();
+        foreach (var place in places)
+        {
+            if (place.Role != MailRoles.Junk) continue;
+            Execute("""
+                INSERT OR IGNORE INTO locations(account, folder, uid, message)
+                VALUES ($account, $folder, $uid, $id)
+                """,
+                ("$account", account), ("$folder", place.Folder), ("$uid", (long)place.Uid), ("$id", message));
+        }
+        Finished(action);
+        transaction.Commit();
+    }
 
     /// <summary>
     /// Where a message is after an action, for whatever is still waiting on it. A look that stops before it gets there,

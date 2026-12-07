@@ -24,8 +24,8 @@ what other checks have to settle.
 - [What the spike found](#what-the-spike-found)
 - [Connecting accounts](#connecting-accounts), and [Proton](#proton)
 - [Keeping a copy](#keeping-a-copy), [deleted mail](#deleted-mail),
-  [removing mail from the provider](#removing-mail-from-the-provider), [where it's kept](#where-its-kept) and
-  [conversations](#conversations)
+  [removing mail from the provider](#removing-mail-from-the-provider), [where it's kept](#where-its-kept),
+  [conversations](#conversations) and [All Mail](#all-mail)
 - [Reading a message safely](#reading-a-message-safely), [writing and sending](#writing-and-sending),
   [sending as an alias](#sending-as-an-alias) and [search](#search)
 - [Everybody's own](#everybodys-own)
@@ -48,6 +48,7 @@ what other checks have to settle.
 | Pictures in mail | Not loaded until somebody asks, and then fetched by the host, not the phone or browser. |
 | Deleted mail | Follows the provider. What's deleted there, or moved to its Trash, goes into Uncloud's own Trash for 30 days and is then gone, as files are. Mail Uncloud took off the provider itself is the exception: it's kept. Decided December 2026. |
 | Removing mail from the provider | Off until somebody turns it on, for each account: never, right away, after 7 or 30 days, or after as many hours, days, weeks, months or years as they say. Only once the message is copied and a backup that started afterwards has read every file; not offered while backups are off. How many messages it takes off is said first, and nothing is saved without a yes. Every folder but Drafts. What leaves stays in Uncloud, and what's done to it is done there alone ([Removing mail from the provider](#removing-mail-from-the-provider)). Decided December 2026. |
+| All Mail | Uncloud's own, the same for every provider, as Gmail's is: everything in the copy but Uncloud's Trash and Junk, for each account and for all of them together, whether or not the provider has a folder of all mail ([All Mail](#all-mail)). Decided December 2026. |
 | Off by default | An administrator turns mail on for each person under **People**, as with Passwords. |
 
 ### Why not a mail server
@@ -513,7 +514,8 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
   messages and search back, but not the flags and labels only the server knew.
 - **An index made by an earlier version is brought up to date in place**, not thrown away, which
   would mean reading every kept message again and losing flags and labels until the server was read.
-  The index says which layout it's in (`PRAGMA user_version`, now 3).
+  The index says which layout it's in (`PRAGMA user_version`, now 4: 4 added the indexes All Mail is
+  read in order by).
 
 ## Conversations
 
@@ -812,6 +814,39 @@ the address being typed where the cursor is (after the last comma); ↑ and ↓ 
 or Tab, or a click, puts that person in its place with a comma after, and Escape puts the list away
 without closing the sheet. Somebody already in the field isn't offered again.
 
+## All Mail
+
+Every account has an **All Mail**, and so do all of them together, after Drafts and before Junk, as
+on Gmail. It's Uncloud's own, worked out from the copy, the same whoever the provider is:
+
+- **Everything in the copy but Uncloud's Trash and Junk** (Gmail's Spam): the inbox, archived mail,
+  Sent, Drafts, every folder and label, and what's only in Uncloud. Mail in Junk that's only in
+  Uncloud is left out as well.
+- **Each message once.** A message in several folders, matched by Gmail's id or by its Message-ID, is
+  one message in the copy, so it's there once, in its conversation.
+- **Not the provider's folder.** Gmail's, Proton's and Zoho's All Mail each mean something a little
+  different: Proton's and Zoho's hold their Trash too. Uncloud's leaves Trash out for all of them:
+  what's only in the provider's Trash is in Uncloud's Trash once the copy has read it. iCloud,
+  Fastmail, Yahoo and other servers with no such folder have All Mail all the same. The provider's
+  folder is still what the copy reads on Gmail and Proton ([Keeping a copy](#keeping-a-copy)); it just
+  isn't listed.
+- **Nothing counted.** What's unread is the inbox's to say, as on Gmail, so neither the list of
+  mailboxes nor the badges and notifications change.
+- **What's done there is done as anywhere.** Archived, a message leaves the inbox and stays in All
+  Mail; moved to a folder, likewise. Deleted, it goes to Trash, and marked as junk, out to Junk: out of
+  All Mail at once, as out of the inbox, and in Junk when the provider has moved it there.
+- **Searching from All Mail** looks through what's in it, for that account or all of them together.
+  Searching from anywhere else still looks through everything but Trash.
+- **Its ids** are `all` for every account together and `<account id>:all` for one, which named the
+  provider's folder before and now name Uncloud's.
+
+It's read without gathering up every message to find each conversation's newest: messages are read
+newest first along an index on when they arrived (`ix_messages_received`, and
+`ix_messages_account_received` for one account), keeping each one that's the newest of its
+conversation in All Mail, until the page is full. On a copy of 150,000 messages a page took 12 to
+30 ms, the first or one halfway down, where grouping them all to find each conversation's newest took
+over 100 ms, and longer the larger the copy (`MailAllMailTests`). A search in All Mail starts from what the search found, as any search does.
+
 ## Search
 
 SQLite's full-text search (FTS5, which the SQLite Uncloud ships includes) over sender, recipients,
@@ -820,7 +855,8 @@ index, across all their accounts at once. Searching inside attachments comes lat
 
 What's built: every word typed has to be found, each as the start of a word (`invoi` finds
 *invoice*), and nothing typed is read as FTS5's own syntax. It finds conversations, newest first,
-across everything but Trash, or within one mailbox.
+across everything but Trash, or within one mailbox. The apps search everything but Trash from any
+mailbox except All Mail, where they search what's in it.
 
 ## Everybody's own
 
@@ -857,7 +893,7 @@ a copy kept after its account was disconnected is read like any other.
 | `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Each says when its mail leaves the provider (`removal`: `unit`, `amount`, `since`), how a sentence names the provider (`serviceName`), and how many messages are only in Uncloud (`copy.onlyInUncloud`). Built. |
 | `PATCH /accounts/{id}` | `{ removal: { unit, amount } }`: when its mail leaves the provider's server once copied and backed up ([Removing mail from the provider](#removing-mail-from-the-provider)). `unit` is `never`, or `hours`, `days`, `weeks`, `months` or `years`, as many as `amount` (0 is right away, at most 1,000). Refused while backups are off, unless to never. Built. |
 | `GET /accounts/{id}/removal?unit=&amount=` | What that setting would take off, asked before it's saved: `messages` copied, which go after the next backup, `notCopied`, which follow, and whether `backups` are on. Without `unit`, the account's setting as it is. Built. |
-| `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, Junk and Trash likewise, then each account's own: its inbox, Sent, Drafts, Archive, All Mail and Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing. Built. |
+| `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, All Mail, Junk and Trash likewise, then each account's own: its inbox, Starred, Sent, Drafts and Archive where it has them, All Mail always ([All Mail](#all-mail)), Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing (not All Mail). Built. |
 | `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
 | `GET /conversations/{id}` | Its messages, oldest first, those in Uncloud's Trash included and marked: who, when, who replies go to, who the provider delivered it to (`deliveredTo`), flags, labels, folders, its text, whether it was HTML, its attachments, and whether it's only in Uncloud (`onlyInUncloud`). Reading it asks for any message not downloaded yet to be downloaded first, and each of those says in `waiting` what's happening to it. Built. |
 | `GET /search?q=&mailbox=` | The same, of the conversations with a message that matches, `ids=` included. Built. |
@@ -875,16 +911,18 @@ a copy kept after its account was disconnected is read like any other.
 | `PUT /device`, `DELETE /device` | `{ token, sandbox }`: the phone this session is signed in on, to tell of new mail ([Notifications](#notifications)), and no longer. Built. |
 
 **Mailboxes are named by Uncloud**, and the apps give back what they were given: `inbox` (and
-`starred`, `sent`, `drafts`, `junk`, `trash`) for every account together; `<account id>:inbox` and the
-like for one account, with `all` and `archive` too; `<account id>:folder:<name>` and
-`<account id>:label:<name>` for a folder or a Gmail label. On Gmail the inbox, Sent and Drafts are
-labels on All Mail; elsewhere they're folders.
+`starred`, `sent`, `drafts`, `all`, `junk`, `trash`) for every account together; `<account id>:inbox`
+and the like for one account, with `archive` too; `<account id>:folder:<name>` and
+`<account id>:label:<name>` for a folder or a Gmail label. `all` and `<account id>:all` are
+Uncloud's All Mail, not the provider's folder of that name. On Gmail the inbox, Sent and Drafts are
+labels on its All Mail; elsewhere they're folders.
 
 **Staying current**: every answer that lists something carries a `cursor`. Asking
 `/changes?since=<cursor>&wait=25` answers as soon as anything changes, with the conversations to read
 again and a new cursor, or after 25 seconds with none, so the web app can keep one request waiting.
 Each change to a conversation is numbered in the index (a message added, removed, moved, marked,
-downloaded or deleted, or two conversations joined), and only real ones: reading a message's flags
+downloaded or deleted, marked as junk or moved and waiting for the provider, which can change what's
+in All Mail, or two conversations joined), and only real ones: reading a message's flags
 again as they were isn't a change. Too many at once (more than 500) answer `many`, and a cursor from
 before the index was rebuilt answers `reset`: either way, read what's shown again.
 
@@ -914,8 +952,8 @@ only when Mail is opened):
   which says how many messages a choice takes off before saving it), connecting another, and
   disconnecting one, keeping its copy or not: deleting a copy with mail only in Uncloud says how many
   messages it deletes for good. A message only in Uncloud is marked so in the conversation.
-- **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, Junk and Trash, then
-  each account's own; with one account, only what's its own is under it. A copy kept after its
+- **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, All Mail, Junk and
+  Trash, then each account's own; with one account, only what's its own is under it. A copy kept after its
   account was disconnected is there too. Clicking an account's address folds its folders and labels
   away under it, which this browser remembers; folded, it still shows how many conversations in its
   inbox are unread. A narrower window has them in a menu above the list.
@@ -946,7 +984,7 @@ only when Mail is opened):
   Star or Unstar, and, when they're all one account's, a folder to move them to or a Gmail label to
   put on, or the label being looked at to take off. In Trash, Put back and Delete forever, which asks
   first. What takes them out of the mailbox lets go of them; anything else leaves them chosen.
-- **Search** across every mailbox, at the top.
+- **Search** across every mailbox, at the top; from All Mail, across what's in it.
 - **Staying current**: one `/changes?wait=25` request waits at a time; when it answers, the
   mailboxes, the accounts, the top of the list and the open conversation are read again, at most
   every two seconds while a copy is filling. The conversations that changed are asked about by id
@@ -1033,14 +1071,15 @@ What's built is reading, acting, writing, and mail kept on the phone. The **Mail
 person under **People**; the app asks again each time it comes to the front, so turning it off
 there takes the tab away. It has:
 
-- **Mailboxes:** every inbox together, with Starred, Sent, Drafts, Junk and Trash, then each
+- **Mailboxes:** every inbox together, with Starred, Sent, Drafts, All Mail, Junk and Trash, then each
   account's own folders (and labels, for Gmail), with what's unread. A disconnected account's copy
   is still there to read. Connecting, disconnecting and aliases stay in the web app for now: the
   accounts sheet says how far each copy has got and opens the host in Safari. Each account there opens
   when its mail leaves the provider ([Removing mail from the provider](#removing-mail-from-the-provider)),
   asked as the web app asks it, and a message only in Uncloud says so.
 - **A mailbox's conversations,** newest first, more loading as the end comes near, and pulling down
-  to ask again. A search goes through all the person's mail, as the web's does.
+  to ask again. A search goes through all the person's mail, as the web's does; from All Mail,
+  through what's in it.
 - **Swiping:** right to mark read or unread; left to archive (delete where there's no archive), or
   **More** for star, move, junk and delete. In Trash, **Put Back**, and **Delete Forever** after
   asking.

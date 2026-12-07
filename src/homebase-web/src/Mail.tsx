@@ -10,6 +10,7 @@ import {
   Inbox,
   LoaderCircle,
   Mail as MailIcon,
+  Mails,
   RefreshCw,
   Search,
   SquarePen,
@@ -21,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong, ownAddresses, shortDate } from "./mailApi";
+import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong, isAllMail, ownAddresses, shortDate } from "./mailApi";
 import type {
   MailDraftSummary,
   MailKeptDraft,
@@ -84,6 +85,11 @@ const DONE_MANY: Record<MailAction["action"], (count: number, change: MailAction
 /** What takes a conversation out of the mailbox it's in. */
 const LEAVES: ReadonlySet<MailAction["action"]> = new Set(["archive", "delete", "restore", "forget", "spam", "notspam", "move"]);
 
+/** Whether an action takes conversations out of the list they're in. Archived or moved, they're still in All Mail. */
+function leavesList(action: MailAction["action"], mailbox: string) {
+  return LEAVES.has(action) && !(isAllMail(mailbox) && (action === "archive" || action === "move"));
+}
+
 const NONE: ReadonlySet<number> = new Set();
 
 /** How many of those chosen are named beside what can be done to them, before the rest are counted. */
@@ -99,7 +105,7 @@ const ICONS: Record<string, ReactNode> = {
   drafts: <FileText size={18} />,
   junk: <ShieldAlert size={18} />,
   trash: <Trash2 size={18} />,
-  all: <Archive size={18} />,
+  all: <Mails size={18} />,
   archive: <Archive size={18} />,
 };
 
@@ -453,7 +459,7 @@ export default function Mail({
         method: "POST",
         body: JSON.stringify({ action: change.action, conversations: [id], folder: change.folder, label: change.label }),
       });
-      const leaves = LEAVES.has(change.action);
+      const leaves = leavesList(change.action, mailbox);
       setList((current) => {
         if (!current) return current;
         if (leaves) return { ...current, items: current.items.filter((item) => item.id !== id) };
@@ -522,7 +528,7 @@ export default function Mail({
       });
       // A label taken off them takes them out of that label's mailbox, too.
       const leaves =
-        LEAVES.has(change.action) ||
+        leavesList(change.action, mailbox) ||
         (change.action === "unlabel" && !query && mailbox.endsWith(`:label:${change.label}`));
       const done = new Set(ids);
       setList((current) => {
@@ -854,12 +860,14 @@ export default function Mail({
   const copying = accounts.some((account) => ["starting", "reading", "downloading"].includes(account.copy.state));
   const showMarks = marks.size > 1;
 
+  // A search is of everything, so no mailbox is the one shown; but searched from All Mail, it's of that.
+  const shownIn = (box: MailMailbox) => box.id === mailbox && (!query || isAllMail(mailbox));
   const mailboxButton = (box: MailMailbox) => (
     <button
       key={box.id}
       type="button"
-      className={`mail-box${!query && box.id === mailbox ? " active" : ""}`}
-      aria-current={!query && box.id === mailbox ? "page" : undefined}
+      className={`mail-box${shownIn(box) ? " active" : ""}`}
+      aria-current={shownIn(box) ? "page" : undefined}
       onClick={() => choose(box.id)}
     >
       {mailboxIcon(box)}
@@ -882,8 +890,8 @@ export default function Mail({
             <Search size={17} aria-hidden="true" />
             <input
               type="search"
-              aria-label="Search mail"
-              placeholder="Search mail"
+              aria-label={isAllMail(mailbox) ? "Search All Mail" : "Search mail"}
+              placeholder={isAllMail(mailbox) ? "Search All Mail" : "Search mail"}
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
             />
@@ -990,7 +998,11 @@ export default function Mail({
         </select>
         <section className="mail-list" aria-label="Conversations" aria-busy={list === null}>
           <div className="mail-list-head">
-            <h2>{query ? `Results for “${query}”` : (current?.name ?? "Mail")}</h2>
+            <h2>
+              {query
+                ? `Results for “${query}”${isAllMail(mailbox) ? " in All Mail" : ""}`
+                : (current?.name ?? "Mail")}
+            </h2>
           </div>
           {keptHere.length > 0 && (
             <ul className="mail-kept" aria-label="Drafts saved here">

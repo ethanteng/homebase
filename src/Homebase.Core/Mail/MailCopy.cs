@@ -405,6 +405,13 @@ internal sealed class MailCopy : IAsyncDisposable
                         now[action.Message] = at;
                         index.Carry(action.Message, at);
                     }
+                    // In Junk in the copy before the action is dropped. All Mail treats a waiting spam action as
+                    // already out; dropping it first would put the message back until Junk is read.
+                    if (action.Kind == MailActionKinds.Spam)
+                    {
+                        index.SpamFinished(_account.Id, action.Message, action.Id, at);
+                        continue;
+                    }
                 }
                 index.Finished(action.Id);
             }
