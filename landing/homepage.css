@@ -61,7 +61,7 @@
 .flow-arrows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; place-items: center; height: 38px; color: #9aabbf; }
 .flow-arrows svg { stroke-width: 2; }
 /* Under the three tiles: the Mac's 16px padding and the tiles' 10px gap. */
-.flow-arrows--sources { padding-inline: 16px; }
+.flow-arrows--sources { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-inline: 16px; }
 .flow-arrows--sources span { color: #b9c6d6; transition: color .4s; }
 .household-mac { display: grid; gap: 14px; padding: 16px; border-radius: 20px; background: var(--ink); color: #fff; }
 .household-mac-title { display: flex; align-items: center; gap: 12px; }
@@ -69,24 +69,32 @@
 .household-mac-title p { display: grid; gap: 2px; }
 .household-mac-title strong { font-size: .94rem; }
 .household-mac-title span { color: #b8c3d6; font-size: .78rem; }
-.household-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.household-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .household-tiles p { display: grid; gap: 5px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(143, 184, 255, .25); transition: background .4s, box-shadow .4s; }
 .household-tiles svg { color: #8fb8ff; }
 .household-tiles strong { font-size: .94rem; }
 .household-tiles span { color: #b8c3d6; font-size: .75rem; line-height: 1.35; }
-.household-sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-inline: 16px; }
+.household-sources { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding-inline: 16px; }
 .source-logos { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 10px 12px; padding: 12px 8px; border: 1px solid var(--soft-line); border-radius: 16px; background: var(--wash); transition: background .4s, border-color .4s; }
 .source-logos .bill-mark { display: block; width: 20px; height: 20px; background: #475a76; }
 .source-logos span { flex-basis: 100%; color: var(--quiet); font-size: .7rem; font-weight: 600; text-align: center; }
 .household-tiles p.is-lit { background: rgba(143, 184, 255, .2); box-shadow: inset 0 0 0 1px rgba(143, 184, 255, .95); }
 .flow-arrows--sources span.is-lit { color: var(--accent); }
 .source-logos.is-lit { border-color: var(--accent); background: #eef4fe; }
+/* While the headline says notes, the Files column shows only where notes come from. */
+.source-logos .bill-mark { transition: opacity .4s; }
+.source-logos.is-notes .bill-mark:not(.bill-evernote, .bill-notion) { opacity: .25; }
+/* Chat has nothing to bring in: its column shows who can join by link. */
+.source-guests { gap: 6px 4px; }
+.guest-face { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #dfe6ef; color: #475a76; font-size: .58rem; font-style: normal; font-weight: 800; }
+.guest-face + .guest-face { margin-left: -8px; box-shadow: 0 0 0 2px var(--wash); }
 
 /* Stop paying every month: the same $695 again each year, against $99 once. */
 .money { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 40px 72px; align-items: center; padding-block: clamp(64px, 8vw, 104px); scroll-margin-top: 24px; }
-.money-rows { display: grid; gap: 34px; min-width: 0; }
+.money-rows { display: grid; gap: 28px; min-width: 0; }
 .money-row { display: grid; gap: 12px; }
-.money-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+/* Each price sits under what it's for, on the left, so the two line up and are easy to compare. */
+.money-top { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .money-label { display: inline-flex; align-items: center; gap: 14px; }
 .money-label > span:first-child { display: grid; gap: 1px; }
 .money-label strong { color: var(--ink); font-size: 1rem; }
@@ -99,6 +107,16 @@
 .money-amount { display: inline-flex; align-items: center; gap: 12px; }
 .money-amount strong { color: var(--ink); font-size: 2.25rem; line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .money-amount--ours strong { color: var(--accent); }
+/* Uncloud's row is the bigger one: a card, with a larger name and price. */
+.money-row--ours { gap: 0; padding: 28px 30px 30px; border: 1px solid rgba(31, 111, 229, .3); border-radius: 22px; background: #f4f8fe; box-shadow: 0 18px 44px rgba(31, 111, 229, .12); }
+.money-row--ours .money-top { gap: 16px; }
+.money-row--ours .money-label { flex-direction: row-reverse; gap: 14px; }
+.money-row--ours .money-label img { width: 44px; height: 44px; border-radius: 12px; }
+.money-row--ours .money-label strong { font-size: 1.375rem; letter-spacing: -.01em; }
+.money-row--ours .money-label small { font-size: .94rem; }
+.money-amount--ours { gap: 14px; }
+.money-amount--ours strong { font-size: 3.75rem; }
+.money-amount--ours .money-badge { padding: 8px 15px; font-size: 1rem; }
 .money-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: .875rem; font-weight: 800; }
 .money-badge svg { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .money-badge--yearly { background: #fff4e5; color: #b45309; }
@@ -109,6 +127,9 @@
 .money-years span:nth-child(3) { opacity: .5; }
 .money-years i { flex: none; padding-left: 6px; color: #b7c0cc; font-size: 1.4rem; font-style: normal; font-weight: 800; letter-spacing: .1em; }
 .money .savings-details { margin-top: -10px; }
+.money-note { display: flex; align-items: flex-start; gap: 12px; margin-top: -6px; padding: 14px 16px; border-radius: 14px; background: #f5f7fa; color: var(--body); font-size: .92rem; line-height: 1.5; }
+.money-note svg { flex: none; margin-top: 1px; fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.money-note strong { color: var(--ink); }
 .savings-details summary { width: fit-content; color: var(--accent-ink); font-size: .875rem; font-weight: 650; cursor: pointer; }
 .savings-details summary:hover { text-decoration: underline; text-underline-offset: 3px; }
 .savings-details .subscription-prices { margin-top: 12px; }
@@ -121,7 +142,7 @@
 .tour { padding-block: clamp(64px, 8vw, 104px) clamp(64px, 8vw, 112px); scroll-margin-top: 24px; }
 .tour-tabs { display: none; width: fit-content; gap: 4px; margin-top: 40px; padding: 5px; border: 1px solid var(--line); border-radius: 999px; background: #fff; }
 .tour.is-ready .tour-tabs { display: inline-flex; }
-.tour-tabs button { min-height: 44px; padding: 0 24px; border: 0; border-radius: 999px; background: transparent; color: #3c475c; font-size: .94rem; font-weight: 700; cursor: pointer; transition: background .3s, color .3s; }
+.tour-tabs button { flex: none; min-height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: transparent; color: #3c475c; font-size: .94rem; font-weight: 700; cursor: pointer; transition: background .3s, color .3s; }
 .tour-tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
 .tour-tabs button:focus-visible { outline: 3px solid rgba(42, 127, 240, .5); outline-offset: 2px; }
 .tour-stage { position: relative; display: grid; gap: 56px; margin-top: 28px; }
@@ -138,13 +159,13 @@
 
 /* Everything stays on your Mac: three points, each under a rule. */
 .kept { padding-block: clamp(64px, 8vw, 104px); scroll-margin-top: 24px; }
-.kept-points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; margin-top: 48px; }
+.kept-points { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 36px; margin-top: 48px; }
 .kept-point { display: grid; align-content: start; gap: 12px; padding-top: 26px; border-top: 2px solid #e6ebf1; }
 .kept-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-ink); }
 .kept-icon svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .kept-point h3 { font-size: 1.25rem; letter-spacing: -.015em; }
 .kept-point p { color: var(--body); line-height: 1.6; }
-.kept-badge { margin-left: 8px; padding: 3px 9px; border-radius: 999px; background: #eef3f8; color: var(--body); font-size: .75rem; font-weight: 600; vertical-align: 3px; }
+.kept-badge { margin-left: 8px; padding: 3px 9px; white-space: nowrap; border-radius: 999px; background: #eef3f8; color: var(--body); font-size: .75rem; font-weight: 600; vertical-align: 3px; }
 .kept-more { margin-top: 32px; }
 .kept-more a { color: var(--accent-ink); font-weight: 650; }
 .kept-more a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -182,6 +203,7 @@
   .how-grid { grid-template-columns: 1fr; }
   .tour.is-ready .tour-text { position: static; text-align: left; }
   .tour.is-ready .tour-stage { margin-top: 20px; }
+  .kept-points { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 48px; }
 }
 
 @media (max-width: 860px) {
@@ -216,26 +238,29 @@
   .household :is(.household-label, .household-devices, .flow-arrows, .household-sources) { display: none; }
   .household-mac { padding: 14px; border-radius: 20px; }
   .household-mac-title span { display: none; }
-  .household-tiles { gap: 8px; }
-  .household-tiles p { padding: 12px 8px; }
-  /* Small enough for "Passwords" to fit its tile on a 320px-wide phone. */
-  .household-tiles strong { font-size: min(.94rem, 3.7vw); }
+  /* Four tiles, two by two, each an icon beside its name. */
+  .household-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .household-tiles p { display: flex; align-items: center; gap: 10px; padding: 11px 12px; }
+  .household-tiles svg { flex: none; }
+  .household-tiles strong { font-size: .94rem; }
   .household-tiles span { display: none; }
 
   /* The two prices as two cards built the same way: what it is, then what it costs. */
   .money-rows { gap: 12px; }
   .money-row { gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
-  .money-row--ours { border-color: rgba(31, 111, 229, .28); background: #f4f8fe; }
+  .money-row--ours { padding: 22px; border-color: rgba(31, 111, 229, .3); background: #f4f8fe; }
+  .money-amount--ours strong { font-size: 3rem; }
   .money-top { flex-direction: column; align-items: flex-start; gap: 14px; }
   .money-label { flex-direction: column; align-items: flex-start; gap: 10px; }
-  .money-row--ours .money-label { flex-direction: row-reverse; gap: 12px; }
   .money-years span { padding: 0 8px; font-size: .72rem; }
   .money-years i { display: none; }
   .money .savings-details { margin-top: 0; }
 
   /* Tour: the phone alone, big enough to read, fading out at the bottom. */
-  .tour-tabs { margin-top: 28px; }
-  .tour-tabs button { padding: 0 16px; }
+  /* Five tabs: they scroll sideways on the narrowest phones rather than wrap. */
+  .tour-tabs { max-width: 100%; gap: 2px; margin-top: 28px; overflow-x: auto; scrollbar-width: none; }
+  .tour-tabs::-webkit-scrollbar { display: none; }
+  .tour-tabs button { padding: 0 9px; font-size: .85rem; }
   .tour-panel picture { display: flex; justify-content: center; }
   .tour-panel picture img { width: min(320px, 100%); height: 400px; object-fit: cover; object-position: top; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
   .tour-captions > span:not(.tour-fine) { display: none; }
