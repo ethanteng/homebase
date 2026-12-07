@@ -216,7 +216,9 @@ final class ChatModel {
                         if !(await refreshThread(parent)) { complete = false }
                     }
                 }
-                if followed != nil, afresh || threadsChanged { await loadFollowed() }
+                if followed != nil, afresh || threadsChanged {
+                    if !(await loadFollowed()) { complete = false }
+                }
                 // A page still on its way is read when it lands. One already loaded that couldn't be read is tried
                 // again here, and the cursor stays put until that read works.
                 for id in Array(pending) where threads[id]?.loaded == true {
@@ -558,13 +560,18 @@ final class ChatModel {
     }
 
     /// The threads the person follows, the newest reply first.
-    func loadFollowed() async {
+    /// The threads followed, read again; whether that worked, so staying current can try again until it does.
+    @discardableResult
+    func loadFollowed() async -> Bool {
         do {
             followed = try await ask { try await $0.chatThreads() }
             followedFailure = nil
+            return true
         } catch is CancellationError {
+            return false
         } catch {
             if followed == nil { followedFailure = Self.words(error) }
+            return false
         }
     }
 

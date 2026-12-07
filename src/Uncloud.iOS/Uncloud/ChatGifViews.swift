@@ -112,7 +112,7 @@ struct ChatGifView: View {
         let height = min(CGFloat(gif.height), 200)
         let width = min(CGFloat(gif.width) * height / CGFloat(max(gif.height, 1)), 280)
         Group {
-            switch looked {
+            switch chat.gifs == nil ? nil : looked {
             case .picture(let picture):
                 VStack(alignment: .leading, spacing: 2) {
                     AnimatedImage(image: picture)
@@ -141,7 +141,11 @@ struct ChatGifView: View {
                 looked = nil
                 return
             }
-            looked = await chat.gifLook(gif)
+            let found = await chat.gifLook(gif)
+            // Asked of GIPHY by a task of the model's own, which goes on when this one is cancelled: what it finds once
+            // GIFs are turned off, or the key changes, or the row is gone, isn't shown.
+            guard !Task.isCancelled, chat.gifs != nil else { return }
+            looked = found
         }
     }
 
