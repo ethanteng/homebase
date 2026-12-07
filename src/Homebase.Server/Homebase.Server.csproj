@@ -5,4 +5,12 @@
   <ItemGroup>
     <ProjectReference Include="../Homebase.Core/Homebase.Core.csproj" />
   </ItemGroup>
+  <!-- GIPHY's keys for Uncloud's apps (docs/chat.md, GIFs): from CI's secrets when the Mac app is built, and none
+       otherwise, so they're never in the code. Program.cs reads them back with BuiltIn. -->
+  <ItemGroup Condition="'$(GIPHY_WEB_KEY)' != ''">
+    <AssemblyMetadata Include="GiphyWebKey" Value="$(GIPHY_WEB_KEY)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GIPHY_IOS_KEY)' != ''">
+    <AssemblyMetadata Include="GiphyIosKey" Value="$(GIPHY_IOS_KEY)" />
+  </ItemGroup>
 </Project>

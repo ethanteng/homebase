@@ -61,20 +61,31 @@ public sealed record ChatPreview(string Author, string Text, int Attachments);
 /// Everything the list beside the conversation needs at once: the person's own conversations, the open channels they
 /// could join, and the people they can see, with a <paramref name="Cursor"/> to ask what changed after.
 /// </summary>
+/// <param name="Threads">How many threads they follow have replies they haven't seen (docs/chat.md, Following a thread).</param>
+/// <param name="Gifs">What to search GIPHY with, while GIFs are on here; null while they're off (docs/chat.md, GIFs).</param>
 public sealed record ChatOverview(
     long Cursor,
     ChatPerson Me,
     IReadOnlyList<ChatConversation> Conversations,
     IReadOnlyList<ChatConversation> Channels,
-    IReadOnlyList<ChatPerson> People);
+    IReadOnlyList<ChatPerson> People,
+    int Threads = 0,
+    ChatGifSettings? Gifs = null);
 
 /// <summary>A file sent with a message. <paramref name="Kind"/> says how it's shown, or is null when it's only downloaded.</summary>
 public sealed record ChatAttachment(string Id, string Name, long Size, string? Kind);
 
 /// <summary>
 /// A message as it was sent, or as it was last edited. Mentions are in <paramref name="Body"/> as <c>&lt;@id&gt;</c>,
-/// to be drawn with the person's name as it is now. A deleted message keeps its place, with no text and nothing attached.
+/// to be drawn with the person's name as it is now. A deleted message keeps its place, with no text, nothing attached,
+/// no reactions and no GIF, and the replies it had.
 /// </summary>
+/// <param name="Thread">For a reply, the message it replies to.</param>
+/// <param name="Shown">For a reply, whether it was sent to the conversation too.</param>
+/// <param name="Replies">For a message with replies, what its thread is like now, as the person asking sees it.</param>
+/// <param name="Reactions">Each emoji somebody reacted with, in the order they were first chosen.</param>
+/// <param name="Gif">For a message that's a GIF, what GIPHY gave for it.</param>
+/// <param name="Answers">For a reply shown in the conversation too, the start of what it replies to.</param>
 public sealed record ChatMessage(
     long Id,
     string Conversation,
@@ -83,7 +94,57 @@ public sealed record ChatMessage(
     DateTimeOffset CreatedAt,
     DateTimeOffset? EditedAt,
     bool Deleted,
-    IReadOnlyList<ChatAttachment> Attachments);
+    IReadOnlyList<ChatAttachment> Attachments,
+    long? Thread = null,
+    bool Shown = false,
+    ChatReplies? Replies = null,
+    IReadOnlyList<ChatReaction>? Reactions = null,
+    ChatGif? Gif = null,
+    ChatPreview? Answers = null);
+
+/// <summary>
+/// A message's thread: how many replies are still there, when the last came, who last replied (the most recent first,
+/// up to three), and, for the person asking, whether they follow it and how many replies from others they haven't seen,
+/// of those kept to the thread: one sent to the conversation too is new there instead.
+/// </summary>
+public sealed record ChatReplies(int Count, DateTimeOffset? LastAt, IReadOnlyList<string> People, bool Following, int Unread);
+
+/// <summary>One emoji on a message, and who reacted with it, the first first.</summary>
+public sealed record ChatReaction(string Emoji, IReadOnlyList<string> People);
+
+/// <summary>
+/// A GIF, as GIPHY gave it: its id there, its size, to keep its place while it loads, its title, for when GIPHY no longer
+/// has it, and who put it on GIPHY, when GIPHY says. Not the address of its picture, which GIPHY's rules don't allow
+/// keeping: the apps ask GIPHY for it by the id when they show the GIF (docs/chat.md, GIFs).
+/// </summary>
+public sealed record ChatGif(string Id, int Width, int Height, string? Title, string? User);
+
+/// <summary>A GIF as an app sends it, chosen from what GIPHY gave it, and checked before it's kept.</summary>
+public sealed record ChatGifInput(string? Id = null, int? Width = null, int? Height = null, string? Title = null,
+    string? User = null);
+
+/// <summary>
+/// A thread: the message it's on and a page of the replies, oldest first, with everybody they were written by, mention
+/// or were reacted to by. <paramref name="More"/> says there are older replies than these (or, when reading on from a
+/// reply, newer ones), as for a conversation's messages. <paramref name="ReadTo"/> and <paramref name="Following"/> are
+/// the person asking's.
+/// </summary>
+public sealed record ChatThread(
+    ChatMessage Message,
+    IReadOnlyList<ChatMessage> Replies,
+    IReadOnlyDictionary<string, ChatPerson> People,
+    bool More,
+    long ReadTo,
+    bool Following);
+
+/// <summary>A thread somebody follows, for their list of threads: the message, and its newest reply.</summary>
+public sealed record ChatFollowed(ChatMessage Message, ChatMessage Latest);
+
+/// <summary>
+/// The threads somebody follows, the one with the newest reply first. <paramref name="More"/> says there are more
+/// after these.
+/// </summary>
+public sealed record ChatThreads(IReadOnlyList<ChatFollowed> Threads, IReadOnlyDictionary<string, ChatPerson> People, bool More);
 
 /// <summary>
 /// A page of a conversation's messages, oldest first, with everybody they were written by or mention. <paramref name="More"/>
@@ -96,12 +157,14 @@ public sealed record ChatMessages(
     long ReadTo);
 
 /// <summary>
-/// What changed since a cursor: the conversations whose messages changed, to read again, and whether the list itself
-/// needs reading again (<paramref name="List"/>: something was made, renamed, archived or deleted, somebody joined or
-/// left, or where they'd read to moved). <paramref name="Many"/> and <paramref name="Reset"/> mean read everything
-/// shown again, as Mail's changes do.
+/// What changed since a cursor: the conversations whose messages changed, to read again, threads open in them included,
+/// and whether the list itself needs reading again (<paramref name="List"/>: something was made, renamed, archived or
+/// deleted, somebody joined or left, or where they'd read to moved). <paramref name="Threads"/> says a thread they follow
+/// changed, or how far they've read in one, so their list of threads, and how many have something new, are to be read
+/// again. <paramref name="Many"/> and <paramref name="Reset"/> mean read everything shown again, as Mail's changes do.
 /// </summary>
-public sealed record ChatChanges(long Cursor, IReadOnlyList<string> Conversations, bool List, bool Many, bool Reset);
+public sealed record ChatChanges(long Cursor, IReadOnlyList<string> Conversations, bool List, bool Many, bool Reset,
+    bool Threads = false);
 
 /// <summary>A file on its way to being attached, by the id to send it with.</summary>
 public sealed record ChatUpload(string Id, string Name, long Size, string? Kind);

@@ -90,6 +90,13 @@ builder.WebHost.ConfigureKestrel(options => options.Listen(startup.Address, star
 }));
 // Read through the container, not from the builder: a test host replaces this configuration
 // after the builder is made, and reading it eagerly would quietly ignore that.
+// A value built into this copy of the server from the environment it was built in (Homebase.Server.csproj), such as
+// GIPHY's keys from CI's secrets; null when it was built without it.
+static string? BuiltIn(string key) => typeof(Program).Assembly
+    .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+    .Cast<System.Reflection.AssemblyMetadataAttribute>()
+    .FirstOrDefault(metadata => metadata.Key == key)?.Value is { Length: > 0 } value ? value : null;
+
 static string ConfigDirectory(IServiceProvider provider, string fallback) =>
     provider.GetRequiredService<IConfiguration>()["Homebase:ConfigDirectory"] ?? fallback;
 
@@ -139,6 +146,12 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatOptions(pro
     PushGap = TimeSpan.FromSeconds(provider.GetRequiredService<IConfiguration>().GetValue("Homebase:Chat:PushGapSeconds", 30))
 });
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatGuests>();
+// GIFs from GIPHY (docs/chat.md, GIFs): Uncloud's own keys, built in from CI's secrets, unless configuration sets others,
+// such as a beta key to try them with.
+builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatGifs(provider.GetRequiredService<ControlDatabase>(),
+    new Homebase.Core.Chat.ChatGifKeys(
+        provider.GetRequiredService<IConfiguration>()["Homebase:Chat:Giphy:WebKey"] ?? BuiltIn("GiphyWebKey"),
+        provider.GetRequiredService<IConfiguration>()["Homebase:Chat:Giphy:IosKey"] ?? BuiltIn("GiphyIosKey"))));
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatDevices>();
 // Chat notifications on people's phones, through the relay Mail uses (docs/chat.md, Notifications).
 builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatPush(
@@ -500,6 +513,14 @@ ForwardedHeadersOptions Forwarded(bool aboutTheClient)
     return forwarded;
 }
 
+// The web app's security policy: nothing from anywhere but the host, and, while GIFs are on, GIPHY's pictures and
+// its search, which GIPHY requires to come straight from the browser (docs/chat.md, GIFs).
+const string ContentPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+var contentPolicyWithGifs = ContentPolicy
+    .Replace("img-src 'self' data:;",
+        $"img-src 'self' data: {string.Join(' ', Homebase.Core.Chat.ChatGifs.PictureHosts.Order(StringComparer.Ordinal).Select(host => "https://" + host))};")
+    .Replace("connect-src 'self';", $"connect-src 'self' {Homebase.Core.Chat.ChatGifs.SearchOrigin};");
+
 var throughTheTunnel = Forwarded(aboutTheClient: true);
 var throughAProxy = Forwarded(aboutTheClient: false);
 app.UseWhen(context => remote.Answers(context.Request.Host.Host),
@@ -521,7 +542,8 @@ app.Use(async (context, next) =>
     }
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
-    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+    context.Response.Headers["Content-Security-Policy"] =
+        context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatGifs>().On ? contentPolicyWithGifs : ContentPolicy;
     // A shared link's address is the whole of its key, so nothing that shows one is to be indexed. Nor an
     // invitation into a channel, or a guest's link to come back by.
     if (request.Path.StartsWithSegments("/s") || request.Path.StartsWithSegments("/api/shared")

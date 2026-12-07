@@ -1656,6 +1656,23 @@ To make them, as the Apple Developer account holder:
 Notarizing fails until the account holder has accepted any new agreement waiting at
 developer.apple.com, which Apple adds from time to time.
 
+### GIPHY's keys
+
+Chat's GIFs ([chat.md](chat.md#gifs)) are searched with Uncloud's own GIPHY keys, which CI builds
+into the host the Mac app carries (`Homebase.Server.csproj` reads them from the environment, as
+assembly metadata), so they're never in the code. Two repository secrets, beside the signing ones:
+
+| Secret | What it is |
+| --- | --- |
+| `GIPHY_WEB_KEY` | The key for the web app, from an app of the **API** kind at [developers.giphy.com](https://developers.giphy.com/dashboard/). |
+| `GIPHY_IOS_KEY` | The key for the iPhone app, from another app there, since GIPHY asks for one for each platform. |
+
+Each starts as a beta key, limited to 100 searches an hour for every host using it, which is
+enough to build and try GIFs with. Before GIFs ship, each has to be upgraded to a production key
+from the same dashboard, which GIPHY charges for. A build without them offers no GIFs.
+`Homebase:Chat:Giphy:WebKey` and `Homebase:Chat:Giphy:IosKey` set them for one host instead, such
+as to try a beta key while developing.
+
 ### Desktop packaging
 
 To build only the server as a self-contained macOS executable, without the app:

@@ -47,7 +47,7 @@ public sealed class ChatStore
             using var command = connection.CreateCommand();
             command.CommandText = Schema;
             command.ExecuteNonQuery();
-            AddNotify(connection);
+            Upgrade(connection);
             return connection;
         }
         catch
@@ -58,22 +58,51 @@ public sealed class ChatStore
     }
 
     /// <summary>
-    /// A chat from before notifications has no say in each conversation of what its phone is told of. Added once,
-    /// checked again under the write lock so two requests opening the database at once don't both add it.
+    /// Columns a chat from before them doesn't have: what each person's phone is told of in each conversation, from
+    /// notifications, and a message's thread, whether a reply is in the conversation too, and its GIF, from threads and
+    /// GIFs. Added once, checked again under the write lock so two requests opening the database at once don't both add
+    /// them.
     /// </summary>
-    private static void AddNotify(SqliteConnection connection)
+    private static readonly (string Table, string Column, string Definition)[] Added =
+    [
+        ("people", "notify", "TEXT"),
+        ("messages", "thread", "INTEGER"),
+        ("messages", "shown", "INTEGER NOT NULL DEFAULT 0"),
+        ("messages", "gif", "TEXT"),
+    ];
+
+    private static void Upgrade(SqliteConnection connection)
     {
-        using var columns = connection.CreateCommand();
-        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('people') WHERE name = 'notify'";
-        if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) > 0) return;
-        using var transaction = connection.BeginTransaction(deferred: false);
-        columns.Transaction = transaction;
-        if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) > 0) return;
-        using var add = connection.CreateCommand();
-        add.Transaction = transaction;
-        add.CommandText = "ALTER TABLE people ADD COLUMN notify TEXT";
-        add.ExecuteNonQuery();
-        transaction.Commit();
+        if (Missing(connection, null).Count > 0)
+        {
+            using var transaction = connection.BeginTransaction(deferred: false);
+            foreach (var (table, column, definition) in Missing(connection, transaction))
+            {
+                using var add = connection.CreateCommand();
+                add.Transaction = transaction;
+                add.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
+                add.ExecuteNonQuery();
+            }
+            transaction.Commit();
+        }
+        // A thread's replies, found from the message they answer. Made here, not with the table, because a chat from
+        // before threads has no column to make it on until it's been added.
+        using var index = connection.CreateCommand();
+        index.CommandText = "CREATE INDEX IF NOT EXISTS ix_messages_thread ON messages(thread, id) WHERE thread IS NOT NULL";
+        index.ExecuteNonQuery();
+    }
+
+    private static List<(string Table, string Column, string Definition)> Missing(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        var missing = new List<(string, string, string)>();
+        foreach (var (table, column, definition) in Added)
+        {
+            using var columns = connection.CreateCommand();
+            columns.Transaction = transaction;
+            columns.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'";
+            if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0) missing.Add((table, column, definition));
+        }
+        return missing;
     }
 
     /// <summary>Where attachments are kept, made if need be.</summary>
@@ -162,7 +191,12 @@ public sealed class ChatStore
             conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
             author TEXT NOT NULL,
             body TEXT NOT NULL,
-            created_at TEXT NOT NULL, edited_at TEXT, deleted_at TEXT
+            created_at TEXT NOT NULL, edited_at TEXT, deleted_at TEXT,
+            -- A reply in a thread: the message it replies to, never itself a reply, and whether it was sent to the
+            -- conversation too (docs/chat.md, Threads).
+            thread INTEGER, shown INTEGER NOT NULL DEFAULT 0,
+            -- A GIF from GIPHY, as what GIPHY gave for it, for a message that's one (docs/chat.md, GIFs).
+            gif TEXT
         );
         CREATE INDEX IF NOT EXISTS ix_messages_conversation ON messages(conversation, id);
         CREATE TABLE IF NOT EXISTS mentions (
@@ -177,6 +211,24 @@ public sealed class ChatStore
             position INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS ix_attachments_message ON attachments(message);
+        -- Who follows a thread, by the message it replies to, and the newest reply they've seen there. Somebody who
+        -- stopped following stays, so being in the thread again doesn't follow it again on its own.
+        CREATE TABLE IF NOT EXISTS followers (
+            message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            person TEXT NOT NULL,
+            read_to INTEGER NOT NULL DEFAULT 0,
+            following INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (message, person)
+        );
+        CREATE INDEX IF NOT EXISTS ix_followers_person ON followers(person, following);
+        -- Who reacted to a message with which emoji, and when, which orders them.
+        CREATE TABLE IF NOT EXISTS reactions (
+            message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            person TEXT NOT NULL,
+            emoji TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (message, person, emoji)
+        );
         -- Attachments on their way, and whose: only whoever sent one can attach it.
         CREATE TABLE IF NOT EXISTS uploads (
             id TEXT PRIMARY KEY, person TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL

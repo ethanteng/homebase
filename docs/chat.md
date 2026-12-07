@@ -13,7 +13,8 @@ This document is the design. Phases 1 to 4 are built: the chat for accounts, in
 `src/Homebase.Core/Chat`, with [`/api/chat`](#the-api), the Chat switch under **People**, `.chat/` in
 the backup and in a host rebuilt from it, [the web app's screens](#the-web-app), and
 [guests](#guests) asked in by link, and the iPhone app's Chat tab with its notifications. Phase 5,
-[threads](#threads), [reactions](#reactions) and [GIFs](#gifs), is designed here and being built.
+[threads](#threads), [reactions](#reactions) and [GIFs](#gifs), is built in the engine and the API,
+and the web app and the iPhone app are next.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the order it's built in.
 
 - [Decisions](#decisions)
@@ -174,7 +175,9 @@ doesn't carry everybody else's along with it.
 - **You follow a thread** you started, replied in or were mentioned in, and you can follow or stop
   following any thread from the thread itself, including one in a direct message. Replying, or being
   mentioned, again follows it again. In direct messages everybody in them starts out following every
-  thread, since a thread there is as much theirs as the conversation is.
+  thread, since a thread there is as much theirs as the conversation is. **Leaving a channel stops
+  following its threads.** How far you'd read is kept, so being mentioned after you rejoin follows it
+  again from there, not from the first reply.
 - **Threads, at the top of Chat**, lists the threads you follow, the newest reply first, at most 100
   at a time, each with its message and its newest reply. A thread with replies you haven't seen is in
   bold. How many such threads there are is counted with Chat's new direct messages and mentions. A
@@ -480,12 +483,12 @@ conversation that isn't the caller's. **G** marks what guests can use, limited t
 | `GET /conversations/{id}`, `PATCH /conversations/{id}` | One conversation as the caller sees it; and `{ name, topic, archived }`. Built. |
 | `POST /conversations/{id}/join`, `POST /conversations/{id}/leave`, `POST /conversations/{id}/close` | Joining an open channel, leaving one, and closing direct messages. **G** can leave. Built. |
 | `POST /conversations/{id}/people`, `DELETE /conversations/{id}/people/{person}` | Adding people with Chat to a channel, and taking somebody out of it: a guest, by anybody in it; an account, only by themself or an administrator. Built. |
-| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote, is mentioned in or reacted to them, and how far the caller has read. Replies aren't in it, other than those sent to the conversation too. **G**. Built, but for threads, reactions and GIFs. |
-| `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it answers; or `{ gif }`, the GIF chosen (`{ id, width, height, title, user }`, as GIPHY gave them), which may be a reply too and otherwise has no text and no attachments. A reply to a reply names that reply, and the host keeps the thread's first message. The message it answers is in this conversation, or the host refuses. **G**. Built, but for replies and GIFs. |
-| `GET /messages/{id}/thread?before=&after=&limit=` | The message the thread is on and a page of its replies, at most 100, oldest first: the newest if neither is set, those before `before`, or after `after`, as a conversation's messages are. The id may be that message or one of its replies. With everybody who wrote, is mentioned in or reacted to them, how far the caller has read, and whether they follow it. **G**. |
-| `POST /messages/{id}/read`, `PUT /messages/{id}/follow` | `{ to }`: how far the caller has read in a thread; and `{ on }`: following it or not. The id is the message the thread is on, or one of its replies. **G**. |
-| `GET /threads?before=&limit=` | The threads the caller follows, the newest reply first, at most 100. `before` is that newest reply's id. Each comes with its message and its newest reply. **G**. |
-| `PUT /messages/{id}/reactions` | `{ emoji, on }`: reacting to a message, or taking the reaction back. **G**. |
+| `GET /conversations/{id}/messages?before=&after=&limit=` | A page of messages, at most 100, with everybody who wrote, is mentioned in or reacted to them, and how far the caller has read. Replies aren't in it, other than those sent to the conversation too. **G**. Built. |
+| `POST /conversations/{id}/messages` | `{ body, attachments }`; `{ thread, shown }` for a reply, `thread` being the message it answers; or `{ gif }`, the GIF chosen (`{ id, width, height, title, user }`, as GIPHY gave them), which may be a reply too and otherwise has no text and no attachments. A reply to a reply names that reply, and the host keeps the thread's first message. The message it answers is in this conversation, or the host refuses. **G**. Built. |
+| `GET /messages/{id}/thread?before=&after=&limit=` | The message the thread is on and a page of its replies, at most 100, oldest first: the newest if neither is set, those before `before`, or after `after`, as a conversation's messages are. The id may be that message or one of its replies. With everybody who wrote, is mentioned in or reacted to them, how far the caller has read, and whether they follow it. **G**. Built. |
+| `POST /messages/{id}/read`, `PUT /messages/{id}/follow` | `{ to }`: how far the caller has read in a thread; and `{ on }`: following it or not. The id is the message the thread is on, or one of its replies. **G**. Built. |
+| `GET /threads?before=&limit=` | The threads the caller follows, the newest reply first, at most 100. `before` is that newest reply's id. Each comes with its message and its newest reply. **G**. Built. |
+| `PUT /messages/{id}/reactions` | `{ emoji, on }`: reacting to a message, or taking the reaction back. **G**. Built. |
 | `PATCH /messages/{id}`, `DELETE /messages/{id}` | Editing and deleting one's own. **G**. Built. |
 | `POST /conversations/{id}/read` | `{ to }`: how far the caller has read. **G**. Built. |
 | `POST /uploads?name=` | A file to attach, as the request body. **G**. Built. |
@@ -520,8 +523,8 @@ much they hold, `DELETE /channels/{id}`, the guests and invitations, `DELETE /gu
 `PUT /guests` with `{ on }`. Under **People**, `PUT /api/users/{id}/chat` with `{ on }`, each person's
 `chat` in `GET /api/users`, and `chat` in `GET /api/session` for the apps to show it only to whoever
 has it. The guests and invitations are `GET /guests`, and an invitation turned off is
-`DELETE /invitations/{id}`. Built. `PUT /gifs` with `{ on, rating }` turns GIFs on or off and
-chooses their rating.
+`DELETE /invitations/{id}`. Built. `GET /gifs` says whether this host can have GIFs, whether they're
+on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
 
 ## The web app
 
@@ -594,7 +597,7 @@ chooses their rating.
   most once every 30 seconds for chat, as for mail.
 - **Replies in threads** tell whoever follows the thread, and whoever they mention, unless they chose
   nothing for the conversation. Whoever wrote the reply isn't told, as with any message. A reply sent
-  to the conversation too tells as a message there does, as well. Reactions tell nobody. To be built.
+  to the conversation too tells as a message there does, as well. Reactions tell nobody. Built.
 - **Tapping one opens Chat.** Opening the conversation itself would mean telling the relay which, so
   that waits for the notification extension Mail is waiting for too ([Still open](#still-open)).
 - **Not shown while Chat is on screen**, where the message is already showing.
@@ -667,5 +670,6 @@ chooses their rating.
    outside their channels, that a GIF can only name a picture at one of GIPHY's hosts above, that a
    reply left in its thread does not mark the conversation read, move what it last said, bring closed
    direct messages back or count as a mention there, and that following, reading and notifications
-   work as above.
+   work as above. The engine and the API are built (`ChatService.Threads.cs`, `ChatGifs.cs`,
+   `ChatEmoji.cs`, and `ChatThreadTests`).
 6. **Later**: what's [still open](#still-open).

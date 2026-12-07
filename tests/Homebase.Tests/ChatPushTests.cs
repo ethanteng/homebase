@@ -178,4 +178,50 @@ public sealed class ChatPushTests : IDisposable
         await EditAsync(another, $"<@{joId}> recycling too");
         Assert.Empty(await ToldAsync(0));
     }
+
+    [Fact]
+    public async Task A_reply_tells_whoever_follows_its_thread_and_a_reaction_tells_nobody()
+    {
+        var samPhone = new string('c', 64);
+        using var app = new TestHost(Path.Combine(_temporary, "Config"), mailPush: _relay,
+            settings: new Dictionary<string, string?> { ["Homebase:Chat:PushGapSeconds"] = "0" });
+        var owner = await app.SignUpAsync();
+        await TestHost.SetHostRootAsync(owner, _host);
+        var alex = await app.AddUserAsync(owner, "alex");
+        var jo = await app.AddUserAsync(owner, "jo");
+        var sam = await app.AddUserAsync(owner, "sam");
+        var joId = await IdAsync(jo);
+        await IdAsync(sam);
+        await OkAsync(alex.PutAsJsonAsync("/api/chat/device", new { token = AlexPhone }));
+        await OkAsync(jo.PutAsJsonAsync("/api/chat/device", new { token = JoPhone }));
+        await OkAsync(sam.PutAsJsonAsync("/api/chat/device", new { token = samPhone }));
+        var general = (await OkAsync(owner.GetAsync("/api/chat"))).GetProperty("conversations").EnumerateArray()
+            .Single(conversation => conversation.GetProperty("everyone").GetBoolean()).GetProperty("id").GetString()!;
+        // Sam is told of everything said in #general, but isn't in the thread.
+        await OkAsync(sam.PutAsJsonAsync($"/api/chat/conversations/{general}/notify", new { notify = "all" }));
+        Task<JsonElement> ReplyAsync(HttpClient client, long thread, string body, bool shown = false) =>
+            OkAsync(client.PostAsJsonAsync($"/api/chat/conversations/{general}/messages", new { body, thread, shown }));
+
+        var plans = (await PostAsync(alex, general, "Plans for Saturday?")).GetProperty("id").GetInt64();
+        Assert.Equal([samPhone], await ToldAsync(1));
+
+        // Whoever wrote the message follows its thread, and is told of the replies; nobody else is.
+        await ReplyAsync(owner, plans, "Zoo?");
+        Assert.Equal([AlexPhone], await ToldAsync(1));
+        // A reaction tells nobody.
+        await OkAsync(jo.PutAsJsonAsync($"/api/chat/messages/{plans}/reactions", new { emoji = "👍", on = true }));
+        Assert.Empty(await ToldAsync(0));
+        // Whoever a reply mentions is told, and follows it from then on.
+        await ReplyAsync(owner, plans, $"<@{joId}> can you drive?");
+        Assert.Equal([AlexPhone, JoPhone], await ToldAsync(2));
+        await ReplyAsync(owner, plans, "We leave at ten");
+        Assert.Equal([AlexPhone, JoPhone], await ToldAsync(2));
+        // Somebody who chose nothing for the conversation isn't told of its threads either.
+        await OkAsync(alex.PutAsJsonAsync($"/api/chat/conversations/{general}/notify", new { notify = "none" }));
+        await ReplyAsync(owner, plans, "Bring snacks");
+        Assert.Equal([JoPhone], await ToldAsync(1));
+        // Sent to the conversation too, it tells whoever is told of everything there as well.
+        await ReplyAsync(owner, plans, "Zoo it is!", shown: true);
+        Assert.Equal([JoPhone, samPhone], await ToldAsync(2));
+    }
 }

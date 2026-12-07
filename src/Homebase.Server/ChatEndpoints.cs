@@ -22,7 +22,9 @@ internal static class ChatEndpoints
         app.MapChatGuests(linkBase, reachable);
 
         // The list: the person's conversations, the open channels they could join, and the people they can see.
-        app.MapGet("/api/chat", (ChatAsker asker, ChatService chat) => Results.Ok(chat.Overview(asker.Caller)));
+        // The iPhone app says so (?app=iphone), and is given its own GIPHY key rather than the web's.
+        app.MapGet("/api/chat", (string? app, ChatAsker asker, ChatService chat) =>
+            Results.Ok(chat.Overview(asker.Caller, iphone: app == "iphone")));
 
         // A channel ({ name, topic, private, people }), or direct messages ({ kind: "direct", people }).
         app.MapPost("/api/chat/conversations", (NewChatConversation request, CurrentUser user, ChatService chat) =>
@@ -58,7 +60,7 @@ internal static class ChatEndpoints
         app.MapGet("/api/chat/conversations/{id}/messages", (string id, long? before, long? after, int? limit, ChatAsker asker, ChatService chat) =>
             Results.Ok(chat.Messages(asker.Caller, id, before, after, limit)));
         app.MapPost("/api/chat/conversations/{id}/messages", (string id, PostChatMessage request, ChatAsker asker, ChatService chat) =>
-            Results.Ok(chat.Post(asker.Caller, id, request.Body, request.Attachments)));
+            Results.Ok(chat.Post(asker.Caller, id, request.Body, request.Attachments, request.Thread, request.Shown == true, request.Gif)));
         app.MapPatch("/api/chat/messages/{id:long}", (long id, EditChatMessage request, ChatAsker asker, ChatService chat) =>
             Results.Ok(chat.Edit(asker.Caller, id, request.Body)));
         app.MapDelete("/api/chat/messages/{id:long}", (long id, ChatAsker asker, ChatService chat) =>
@@ -71,6 +73,25 @@ internal static class ChatEndpoints
             chat.Read(asker.Caller, id, request.To);
             return Results.Ok(new { read = true });
         });
+
+        // Threads (docs/chat.md, Threads): one, from its message or any reply in it; how far the person has read in it;
+        // following it or not; and the threads they follow, the newest reply first.
+        app.MapGet("/api/chat/messages/{id:long}/thread", (long id, long? before, long? after, int? limit, ChatAsker asker,
+                ChatService chat) =>
+            Results.Ok(chat.Thread(asker.Caller, id, before, after, limit)));
+        app.MapPost("/api/chat/messages/{id:long}/read", (long id, ReadChat request, ChatAsker asker, ChatService chat) =>
+        {
+            chat.ReadThread(asker.Caller, id, request.To);
+            return Results.Ok(new { read = true });
+        });
+        app.MapPut("/api/chat/messages/{id:long}/follow", (long id, FollowChatThread request, ChatAsker asker, ChatService chat) =>
+            Results.Ok(new { following = chat.Follow(asker.Caller, id, request.On) }));
+        app.MapGet("/api/chat/threads", (long? before, int? limit, ChatAsker asker, ChatService chat) =>
+            Results.Ok(chat.Threads(asker.Caller, before, limit)));
+
+        // Reacting to a message with an emoji, or taking the reaction back (docs/chat.md, Reactions).
+        app.MapPut("/api/chat/messages/{id:long}/reactions", (long id, ChatReactionRequest request, ChatAsker asker, ChatService chat) =>
+            Results.Ok(chat.React(asker.Caller, id, request.Emoji, request.On)));
 
         // A file to attach, as the request body. As big as the chat allows, which it checks itself as the file arrives,
         // so the request's own limit is lifted.
@@ -145,7 +166,8 @@ internal static class ChatEndpoints
                 var next = chat.NextChange();
                 var changes = chat.Changes(caller, since);
                 var left = until - DateTimeOffset.UtcNow;
-                if (since is null || changes.Conversations.Count > 0 || changes.List || changes.Many || changes.Reset || left <= TimeSpan.Zero)
+                if (since is null || changes.Conversations.Count > 0 || changes.List || changes.Threads || changes.Many || changes.Reset
+                    || left <= TimeSpan.Zero)
                     return Results.Ok(changes);
                 // Asked again every few seconds whatever happens, for a change that came some other way.
                 try { await next.WaitAsync(left < TimeSpan.FromSeconds(5) ? left : TimeSpan.FromSeconds(5), cancellationToken); }
@@ -171,6 +193,9 @@ internal static class ChatEndpoints
         // For administrators, under /api/host, which only they reach: every channel and how much the chat holds, never
         // what anybody wrote; and deleting a channel.
         app.MapGet("/api/host/chat", (ChatService chat) => Results.Ok(chat.Summary()));
+        // GIFs from GIPHY: whether this host can have them, whether they're on, and their rating; and changing those.
+        app.MapGet("/api/host/chat/gifs", (ChatGifs gifs) => Results.Ok(gifs.State));
+        app.MapPut("/api/host/chat/gifs", (ChangeChatGifs request, ChatGifs gifs) => Results.Ok(gifs.Change(request.On, request.Rating)));
         app.MapDelete("/api/host/chat/channels/{id}", (string id, ChatService chat) =>
         {
             chat.DeleteChannel(id);
@@ -185,7 +210,11 @@ internal static class ChatEndpoints
 public sealed record NewChatConversation(string? Kind, string? Name, string? Topic = null, bool Private = false, string[]? People = null);
 public sealed record ChangeChatConversation(string? Name = null, string? Topic = null, bool? Archived = null);
 public sealed record ChatPeopleRequest(string[]? People);
-public sealed record PostChatMessage(string? Body, string[]? Attachments = null);
+public sealed record PostChatMessage(string? Body, string[]? Attachments = null, long? Thread = null, bool? Shown = null,
+    ChatGifInput? Gif = null);
+public sealed record FollowChatThread(bool On);
+public sealed record ChatReactionRequest(string? Emoji, bool On = true);
+public sealed record ChangeChatGifs(bool? On = null, string? Rating = null);
 public sealed record EditChatMessage(string? Body);
 public sealed record ReadChat(long To);
 public sealed record SaveChatAttachment(string? Folder);
