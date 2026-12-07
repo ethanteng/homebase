@@ -184,6 +184,39 @@ public sealed class MailAllMailTests(ITestOutputHelper output) : IAsyncDisposabl
     }
 
     [Fact]
+    public void Once_the_provider_has_moved_it_to_Junk_dropping_the_action_leaves_it_out_of_All_Mail()
+    {
+        var store = Filled(Store());
+        var reader = new MailReader(store);
+        long archived;
+        long inbox;
+        using (var index = store.OpenIndex())
+        {
+            archived = index.Find(Gmail, "g-archived@elsewhere.test")!.Value.Id;
+            inbox = index.Find(Account, "inbox@elsewhere.test")!.Value.Id;
+        }
+
+        // Archived Gmail mail stays in the provider's All Mail until Junk is read, so the action was all that kept it
+        // out. A plain inbox message loses that place at once and would otherwise be nowhere, which All Mail holds.
+        void Finish(string account, long message, MailPlace junk)
+        {
+            using var index = store.OpenIndex();
+            index.Act(message, MailActionKinds.Spam, null, Monday.AddDays(2), queue: true, delete: (_, _) => { });
+            var action = index.Pending(account).Single(pending => pending.Message == message).Id;
+            index.SpamFinished(account, message, action, [junk]);
+        }
+
+        Finish(Gmail, archived, new MailPlace("[Gmail]/Spam", MailRoles.Junk, 1, 99));
+        Finish(Account, inbox, new MailPlace("Junk", MailRoles.Junk, 1, 99));
+
+        Assert.DoesNotContain("g-archived@elsewhere.test", Subjects(reader, $"{Gmail}:all"));
+        Assert.DoesNotContain("inbox@elsewhere.test", Subjects(reader, $"{Account}:all"));
+        Assert.DoesNotContain("g-archived@elsewhere.test", Subjects(reader, "all"));
+        Assert.Equal(["g-archived@elsewhere.test", "g-spam@elsewhere.test", "inbox@elsewhere.test", "junk@elsewhere.test"],
+            Subjects(reader, "junk"));
+    }
+
+    [Fact]
     public void Pages_of_All_Mail_are_each_conversation_once_newest_first_by_its_newest_message_in_it()
     {
         var store = Store();

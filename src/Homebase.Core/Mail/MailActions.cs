@@ -382,6 +382,28 @@ internal sealed partial class MailIndex
     public void Finished(long action) => Execute("DELETE FROM actions WHERE id = $id", ("$id", action));
 
     /// <summary>
+    /// The provider has moved this message to Junk, and the spam action is done. The Junk place is written in the same
+    /// step as dropping the action: All Mail keeps a waiting spam action out, and would take the message back in the
+    /// gap before Junk is read — including one left nowhere, which All Mail otherwise holds. A UID already taken by
+    /// another message is left as it is. Where the new UID couldn't be learned, only the action is dropped.
+    /// </summary>
+    public void SpamFinished(string account, long message, long action, IReadOnlyList<MailPlace> places)
+    {
+        using var transaction = Begin();
+        foreach (var place in places)
+        {
+            if (place.Role != MailRoles.Junk) continue;
+            Execute("""
+                INSERT OR IGNORE INTO locations(account, folder, uid, message)
+                VALUES ($account, $folder, $uid, $id)
+                """,
+                ("$account", account), ("$folder", place.Folder), ("$uid", (long)place.Uid), ("$id", message));
+        }
+        Finished(action);
+        transaction.Commit();
+    }
+
+    /// <summary>
     /// Where a message is after an action, for whatever is still waiting on it. A look that stops before it gets there,
     /// or one the provider refuses, would otherwise do the next where the message no longer is.
     /// </summary>
