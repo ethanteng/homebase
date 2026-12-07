@@ -42,11 +42,29 @@ export const QUESTIONS = [
   {
     q: "Does Uncloud replace a notes app like Evernote or Notion?",
     a: [
-      "Not entirely. Uncloud keeps your Evernote notes and Notion pages, and you can read and change them in Uncloud, but you can’t make new ones there yet.",
+      "Partly. Uncloud keeps your Evernote notes and Notion pages, and you can read, change and share them in Uncloud, but you can’t make new ones there yet.",
       "Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page that opens in Uncloud and in any web browser, and the exported files are kept in case you want to import them into another notes app.",
       "The same goes for Notion. Export your pages, or your whole workspace, and add the zip file. Your pages keep their folders, and the links between them still work.",
       "In Uncloud you can change the text, headings, lists and checklists of a note or page. Colours, columns and Notion’s toggles aren’t kept once you save one, and you can’t add pictures yet.",
+      "To get comments or changes from someone else, share a note with a Commenter or Editor link. They don’t need an account.",
       "Ideas for how notes should work? Email hello@uncloud.life.",
+    ],
+  },
+  {
+    q: "Can Uncloud free up space in my email account?",
+    a: [
+      "Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there.",
+      "It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes.",
+      "Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider.",
+      "It needs the offsite backup add-on, so there’s always a second copy of anything removed.",
+    ],
+  },
+  {
+    q: "Can family and friends without an account join our chats?",
+    a: [
+      "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make.",
+      "Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone.",
+      "Chats are kept on your Mac, not with a chat company. Admins can’t read anyone’s direct messages, or private channels they aren’t in.",
     ],
   },
 ];

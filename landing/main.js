@@ -57,19 +57,23 @@ if (teaser && window.IntersectionObserver && !reducedMotion.matches && !window.n
   watcher.observe(teaser);
 }
 
-// The homepage headline turns through files, passwords and emails. The fourth line repeats the
-// first, so the turn never runs backwards: once it's showing, the track jumps back to the first
-// without moving. The word under it and the matching column of the hero's picture light up with it.
-// It stays on files for anyone who asks for reduced motion, and the heading itself always says all three.
+// The homepage headline turns through files, notes, passwords, emails and chats. The last line repeats
+// the first, so the turn never runs backwards: once it's showing, the track jumps back to the first
+// without moving. The word under it and the matching column of the hero's picture light up with it;
+// notes light the Files column, with only Evernote and Notion in it.
+// It stays on files for anyone who asks for reduced motion, and the heading itself always says all five.
 const words = document.querySelector(".hero-words-track");
 
 if (words && !reducedMotion.matches) {
   const labels = [...document.querySelectorAll(".hero-words-list span")];
   const columns = [...document.querySelectorAll(".household [data-col]")];
+  const fileSources = document.querySelector('.source-logos[data-col="0"]');
+  const COLUMN = [0, 0, 1, 2, 3];
   let turn = 0;
   const light = (index) => {
     labels.forEach((label, n) => label.classList.toggle("is-on", n === index));
-    columns.forEach((column) => column.classList.toggle("is-lit", Number(column.dataset.col) === index));
+    columns.forEach((column) => column.classList.toggle("is-lit", Number(column.dataset.col) === COLUMN[index]));
+    fileSources?.classList.toggle("is-notes", index === 1);
   };
   light(0);
   window.setInterval(() => {
@@ -77,8 +81,8 @@ if (words && !reducedMotion.matches) {
     turn += 1;
     words.style.transition = "";
     words.style.transform = `translateY(${-1.12 * turn}em)`;
-    light(turn % 3);
-    if (turn === 3) {
+    light(turn % COLUMN.length);
+    if (turn === COLUMN.length) {
       window.setTimeout(() => {
         words.style.transition = "none";
         words.style.transform = "translateY(0)";
@@ -88,7 +92,7 @@ if (words && !reducedMotion.matches) {
   }, 2400);
 }
 
-// The homepage tour: three tabs, one laptop-and-phone picture each. Without this script all three
+// The homepage tour: five tabs, one laptop-and-phone picture each. Without this script all five
 // pictures show, one after another, and the tabs stay hidden. With it, the tabs take turns every six
 // seconds until someone picks one, or for anyone who asks for reduced motion, not at all.
 const tour = document.querySelector(".tour");
