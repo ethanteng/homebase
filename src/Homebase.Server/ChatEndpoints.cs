@@ -22,7 +22,9 @@ internal static class ChatEndpoints
         app.MapChatGuests(linkBase, reachable);
 
         // The list: the person's conversations, the open channels they could join, and the people they can see.
-        app.MapGet("/api/chat", (ChatAsker asker, ChatService chat) => Results.Ok(chat.Overview(asker.Caller)));
+        // The iPhone app says so (?app=iphone), and is given its own GIPHY key rather than the web's.
+        app.MapGet("/api/chat", (string? app, ChatAsker asker, ChatService chat) =>
+            Results.Ok(chat.Overview(asker.Caller, iphone: app == "iphone")));
 
         // A channel ({ name, topic, private, people }), or direct messages ({ kind: "direct", people }).
         app.MapPost("/api/chat/conversations", (NewChatConversation request, CurrentUser user, ChatService chat) =>
@@ -74,8 +76,9 @@ internal static class ChatEndpoints
 
         // Threads (docs/chat.md, Threads): one, from its message or any reply in it; how far the person has read in it;
         // following it or not; and the threads they follow, the newest reply first.
-        app.MapGet("/api/chat/messages/{id:long}/thread", (long id, long? after, int? limit, ChatAsker asker, ChatService chat) =>
-            Results.Ok(chat.Thread(asker.Caller, id, after, limit)));
+        app.MapGet("/api/chat/messages/{id:long}/thread", (long id, long? before, long? after, int? limit, ChatAsker asker,
+                ChatService chat) =>
+            Results.Ok(chat.Thread(asker.Caller, id, before, after, limit)));
         app.MapPost("/api/chat/messages/{id:long}/read", (long id, ReadChat request, ChatAsker asker, ChatService chat) =>
         {
             chat.ReadThread(asker.Caller, id, request.To);

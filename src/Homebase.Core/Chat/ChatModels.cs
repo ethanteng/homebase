@@ -104,7 +104,8 @@ public sealed record ChatMessage(
 
 /// <summary>
 /// A message's thread: how many replies are still there, when the last came, who last replied (the most recent first,
-/// up to three), and, for the person asking, whether they follow it and how many replies from others they haven't seen.
+/// up to three), and, for the person asking, whether they follow it and how many replies from others they haven't seen,
+/// of those kept to the thread: one sent to the conversation too is new there instead.
 /// </summary>
 public sealed record ChatReplies(int Count, DateTimeOffset? LastAt, IReadOnlyList<string> People, bool Following, int Unread);
 
@@ -112,19 +113,21 @@ public sealed record ChatReplies(int Count, DateTimeOffset? LastAt, IReadOnlyLis
 public sealed record ChatReaction(string Emoji, IReadOnlyList<string> People);
 
 /// <summary>
-/// A GIF, as GIPHY gave it: its id there, the address of its picture, unchanged, as GIPHY asks, the picture's size, its
-/// title, and who put it on GIPHY, when GIPHY says.
+/// A GIF, as GIPHY gave it: its id there, its size, to keep its place while it loads, its title, for when GIPHY no longer
+/// has it, and who put it on GIPHY, when GIPHY says. Not the address of its picture, which GIPHY's rules don't allow
+/// keeping: the apps ask GIPHY for it by the id when they show the GIF (docs/chat.md, GIFs).
 /// </summary>
-public sealed record ChatGif(string Id, string Url, int Width, int Height, string? Title, string? User);
+public sealed record ChatGif(string Id, int Width, int Height, string? Title, string? User);
 
 /// <summary>A GIF as an app sends it, chosen from what GIPHY gave it, and checked before it's kept.</summary>
-public sealed record ChatGifInput(string? Id = null, string? Url = null, int? Width = null, int? Height = null,
-    string? Title = null, string? User = null);
+public sealed record ChatGifInput(string? Id = null, int? Width = null, int? Height = null, string? Title = null,
+    string? User = null);
 
 /// <summary>
-/// A thread: the message it replies to and a page of the replies, oldest first, with everybody they were written by,
-/// mention or were reacted to by. <paramref name="More"/> says there are newer replies than these. <paramref name="ReadTo"/>
-/// and <paramref name="Following"/> are the person asking's.
+/// A thread: the message it's on and a page of the replies, oldest first, with everybody they were written by, mention
+/// or were reacted to by. <paramref name="More"/> says there are older replies than these (or, when reading on from a
+/// reply, newer ones), as for a conversation's messages. <paramref name="ReadTo"/> and <paramref name="Following"/> are
+/// the person asking's.
 /// </summary>
 public sealed record ChatThread(
     ChatMessage Message,

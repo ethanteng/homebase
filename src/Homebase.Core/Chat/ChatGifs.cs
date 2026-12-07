@@ -13,8 +13,8 @@ public sealed record ChatGifKeys(string? Web, string? Ios)
     public bool Any => !string.IsNullOrWhiteSpace(Web) || !string.IsNullOrWhiteSpace(Ios);
 }
 
-/// <summary>What the apps search GIPHY with, while GIFs are on: their keys, and the highest rating to ask for.</summary>
-public sealed record ChatGifSettings(string? Web, string? Ios, string Rating);
+/// <summary>What an app searches GIPHY with, while GIFs are on: its own key, and the highest rating to ask for.</summary>
+public sealed record ChatGifSettings(string Key, string Rating);
 
 /// <summary>GIFs as Settings shows them: whether this host can have them at all, whether they're on, and their rating.</summary>
 public sealed record ChatGifState(bool Available, bool On, string Rating);
@@ -22,8 +22,9 @@ public sealed record ChatGifState(bool Available, bool On, string Rating);
 /// <summary>
 /// GIFs from GIPHY (docs/chat.md, GIFs). Searching and loading them is between each person's browser or phone and GIPHY,
 /// never through the host, as GIPHY's rules require. The host keeps whether an administrator has turned them off and
-/// the rating chosen, hands the apps the keys to search with, and checks that what's sent as a GIF names a picture at
-/// GIPHY and nothing else.
+/// the rating chosen, hands each app its own key to search with, and keeps of a GIF sent only GIPHY's id for it and
+/// what's shown while it loads or once it's gone: never the address of its picture, which GIPHY's rules don't allow
+/// keeping.
 /// </summary>
 public sealed class ChatGifs(ControlDatabase database, ChatGifKeys keys)
 {
@@ -36,7 +37,7 @@ public sealed class ChatGifs(ControlDatabase database, ChatGifKeys keys)
     /// <summary>The rating GIFs start at, for a household that may have children in it.</summary>
     public const string FirstRating = "pg";
 
-    /// <summary>Where GIPHY's pictures are, and the only places a GIF in a message can be loaded from.</summary>
+    /// <summary>Where GIPHY's pictures are, which the web app's security policy lets it load GIFs from.</summary>
     public static readonly IReadOnlySet<string> PictureHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "i.giphy.com", "media.giphy.com", "media0.giphy.com", "media1.giphy.com", "media2.giphy.com", "media3.giphy.com",
@@ -48,7 +49,6 @@ public sealed class ChatGifs(ControlDatabase database, ChatGifKeys keys)
 
     public const int LongestTitle = 200;
     public const int LongestUser = 100;
-    private const int LongestUrl = 1000;
     private const int LargestSide = 4096;
 
     // Read once and kept, since the web app's security policy asks on every response; changed only through Change.
@@ -60,10 +60,14 @@ public sealed class ChatGifs(ControlDatabase database, ChatGifKeys keys)
     /// <summary>Whether GIFs are on: this host has keys, and no administrator has turned them off.</summary>
     public bool On => State.On;
 
-    /// <summary>The keys and rating for the apps, or null while GIFs are off.</summary>
-    public ChatGifSettings? ForApps => State is { On: true, Rating: var rating }
-        ? new ChatGifSettings(Blank(keys.Web), Blank(keys.Ios), rating)
-        : null;
+    /// <summary>
+    /// The key and rating for one app, the iPhone app's or the web's, each only its own; or null while GIFs are off, or
+    /// when this copy of Uncloud has no key for that app.
+    /// </summary>
+    public ChatGifSettings? For(bool iphone) =>
+        State is { On: true, Rating: var rating } && Blank(iphone ? keys.Ios : keys.Web) is { } key
+            ? new ChatGifSettings(key, rating)
+            : null;
 
     /// <summary>Turns GIFs on or off for everybody, guests included, and chooses their rating.</summary>
     public ChatGifState Change(bool? on, string? rating)
@@ -90,24 +94,15 @@ public sealed class ChatGifs(ControlDatabase database, ChatGifKeys keys)
     private static string? Blank(string? key) => string.IsNullOrWhiteSpace(key) ? null : key.Trim();
 
     /// <summary>
-    /// What's kept for a GIF sent: its id at GIPHY, the address of a picture at one of GIPHY's own addresses over HTTPS,
-    /// unchanged as GIPHY asks, its size, and its title and who put it on GIPHY, made plain and cut to length. Anything
-    /// else is refused, so a message can't be made to load anything but a picture at GIPHY.
+    /// What's kept for a GIF sent: GIPHY's id for it, only letters and digits, so it names nothing but a GIF at GIPHY; its
+    /// size; and its title and who put it on GIPHY, made plain and cut to length. Anything else is refused.
     /// </summary>
     internal static ChatGif Check(ChatGifInput gif)
     {
         static LibraryException Wrong() => new("That isn’t a GIF from GIPHY. Choose one again.", "invalid");
         if (gif.Id is not { Length: > 0 and <= 64 } id || !id.All(char.IsAsciiLetterOrDigit)) throw Wrong();
-        if (gif.Url is not { Length: > 0 and <= LongestUrl } url
-            || !Uri.TryCreate(url, UriKind.Absolute, out var address)
-            || address.Scheme != Uri.UriSchemeHttps
-            || !address.IsDefaultPort
-            || address.UserInfo.Length > 0
-            || !PictureHosts.Contains(address.Host)
-            || url.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
-            throw Wrong();
         if (gif.Width is not (> 0 and <= LargestSide) || gif.Height is not (> 0 and <= LargestSide)) throw Wrong();
-        return new ChatGif(id, url, gif.Width.Value, gif.Height.Value, Cut(gif.Title, LongestTitle), Cut(gif.User, LongestUser));
+        return new ChatGif(id, gif.Width.Value, gif.Height.Value, Cut(gif.Title, LongestTitle), Cut(gif.User, LongestUser));
     }
 
     private static string? Cut(string? text, int longest)
