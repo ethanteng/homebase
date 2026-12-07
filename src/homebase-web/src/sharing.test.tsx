@@ -47,11 +47,11 @@ describe("sharing from My files", () => {
       if (method !== "GET") sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
       if (path === "/shares" && method === "GET") return Promise.resolve(json({ reachable, links }));
       if (path === "/shares" && method === "POST") {
-        const body = JSON.parse(String(init!.body)) as { paths: string[]; canDownload: boolean };
+        const body = JSON.parse(String(init!.body)) as { paths: string[]; access: ShareLink["access"] };
         const link: ShareLink = {
           id: "link-1",
           url: "https://uncloud.example.ts.net/s/abc",
-          canDownload: body.canDownload,
+          access: body.access,
           createdAt: "2026-11-01T00:00:00Z",
           items: body.paths.map((item) => ({ path: item, name: item, isDirectory: false, here: true })),
         };
@@ -59,8 +59,8 @@ describe("sharing from My files", () => {
         return Promise.resolve(json(link));
       }
       if (path.startsWith("/shares/") && method === "PATCH") {
-        const { canDownload } = JSON.parse(String(init!.body)) as { canDownload: boolean };
-        links = links.map((link) => ({ ...link, canDownload }));
+        const { access } = JSON.parse(String(init!.body)) as { access: ShareLink["access"] };
+        links = links.map((link) => ({ ...link, access }));
         return Promise.resolve(json(links[0]));
       }
       if (path.startsWith("/shares/") && method === "DELETE") {
@@ -105,11 +105,12 @@ describe("sharing from My files", () => {
     expect(within(dialog).getByRole("heading")).toHaveTextContent("Share 2 items");
     await within(dialog).findByRole("button", { name: /Create link/ });
     // Looking only is what a new link allows until somebody chooses otherwise.
-    expect(within(dialog).getByRole("radio", { name: /View only/ })).toBeChecked();
-    expect(within(dialog).getByRole("radio", { name: /View and download/ })).not.toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /Viewer/ })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /Commenter/ })).not.toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /Editor/ })).not.toBeChecked();
     await click(within(dialog).getByRole("button", { name: /Create link/ }));
 
-    expect(sent).toEqual([{ method: "POST", path: "/shares", body: { paths: ["a.txt", "b.txt"], canDownload: false } }]);
+    expect(sent).toEqual([{ method: "POST", path: "/shares", body: { paths: ["a.txt", "b.txt"], access: "view" } }]);
     const field = await within(dialog).findByRole("textbox", { name: "Link" });
     expect(field).toHaveValue("https://uncloud.example.ts.net/s/abc");
     expect(dialog).toHaveTextContent("Anyone with this link can look at them, without an account.");
@@ -122,12 +123,12 @@ describe("sharing from My files", () => {
     await waitFor(() => expect(screen.getAllByLabelText("Shared by link")).toHaveLength(2));
   });
 
-  it("lets a link be changed to allow downloading, and turned off", async () => {
+  it("lets a link be changed to let people comment or edit, and turned off", async () => {
     links = [
       {
         id: "link-1",
         url: "https://uncloud.example.ts.net/s/abc",
-        canDownload: false,
+        access: "view",
         createdAt: "2026-11-01T00:00:00Z",
         items: [{ path: "a.txt", name: "a.txt", isDirectory: false, here: true }],
       },
@@ -139,12 +140,15 @@ describe("sharing from My files", () => {
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByRole("textbox", { name: "Link" });
 
-    await click(within(dialog).getByRole("radio", { name: /View and download/ }));
-    await waitFor(() =>
-      expect(sent).toEqual([{ method: "PATCH", path: "/shares/link-1", body: { canDownload: true } }]),
-    );
-    await waitFor(() => expect(within(dialog).getByRole("radio", { name: /View and download/ })).toBeChecked());
-    expect(dialog).toHaveTextContent("Anyone with this link can look at and download it");
+    await click(within(dialog).getByRole("radio", { name: /Commenter/ }));
+    await waitFor(() => expect(sent).toEqual([{ method: "PATCH", path: "/shares/link-1", body: { access: "comment" } }]));
+    await waitFor(() => expect(dialog).toHaveTextContent("Anyone with this link can look at and comment on it"));
+    await click(within(dialog).getByRole("radio", { name: /Editor/ }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ method: "PATCH", path: "/shares/link-1", body: { access: "edit" } }));
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: /Editor/ })).toBeChecked());
+    expect(dialog).toHaveTextContent("Anyone with this link can look at, comment on, edit and download it");
+    // What an editor can change, and where a page's older version goes, is said before anybody's sent the link.
+    expect(dialog).toHaveTextContent("goes to your Trash");
 
     await click(within(dialog).getByRole("button", { name: /Stop sharing/ }));
     expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/shares/link-1", body: null });
@@ -169,7 +173,7 @@ describe("sharing from My files", () => {
       {
         id: "link-1",
         url: "https://uncloud.example.ts.net/s/abc",
-        canDownload: true,
+        access: "edit",
         createdAt: "2026-11-01T00:00:00Z",
         items: [{ path: "Docs/report.pdf", name: "report.pdf", isDirectory: false, here: true }],
       },
@@ -189,11 +193,11 @@ describe("sharing from My files", () => {
 });
 
 describe("opening a shared link", () => {
-  let canDownload: boolean;
+  let access: ShareLink["access"];
   let missing: boolean;
 
   beforeEach(() => {
-    canDownload = false;
+    access = "view";
     missing = false;
     window.location.hash = "";
     vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
@@ -205,7 +209,7 @@ describe("opening a shared link", () => {
         );
       if (path === "/shared/T")
         return Promise.resolve(
-          json({ sharedBy: "Sam", canDownload, items: [{ ...entry("Photos", true), preview: null }] }),
+          json({ sharedBy: "Sam", access, items: [{ ...entry("Photos", true), preview: null }] }),
         );
       if (path.startsWith("/shared/T/files"))
         return Promise.resolve(
@@ -221,9 +225,23 @@ describe("opening a shared link", () => {
           }),
         );
       if (path.startsWith("/shared/T/size")) return Promise.resolve(json({ bytes: 100, files: 2 }));
+      if (path.startsWith("/shared/T/comments")) return Promise.resolve(json({ comments: [] }));
       if (path.startsWith("/shared/T/file")) return Promise.resolve(new Response("<b>not bold</b>"));
       return Promise.resolve(json({ detail: "No." }, 404));
     });
+  });
+
+  it("lets commenters comment and download nothing", async () => {
+    access = "comment";
+    render(<SharedPage token="T" />);
+
+    await screen.findByText("beach.jpg");
+    expect(screen.getByText("You can comment")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
+    await click(screen.getByRole("button", { name: "View beach.jpg" }));
+    const viewer = screen.getByRole("dialog");
+    expect(within(viewer).queryByRole("link", { name: /Download/ })).toBeNull();
+    expect(await within(viewer).findByRole("complementary", { name: "Comments" })).toHaveTextContent("No comments yet.");
   });
 
   it("shows a folder that's only to look at, with nothing to download", async () => {
@@ -255,12 +273,12 @@ describe("opening a shared link", () => {
     expect(within(viewer).queryByRole("link", { name: /Download/ })).toBeNull();
   });
 
-  it("offers each file, and the whole folder as a zip, when downloading is allowed", async () => {
-    canDownload = true;
+  it("offers each file, and the whole folder as a zip, to editors", async () => {
+    access = "edit";
     render(<SharedPage token="T" />);
 
     await screen.findByText("beach.jpg");
-    expect(screen.getByText("You can download")).toBeInTheDocument();
+    expect(screen.getByText("You can edit")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Download all/ })).toHaveAttribute("href", "/api/shared/T/zip?path=Photos");
     expect(screen.getByRole("link", { name: "Download beach.jpg" })).toHaveAttribute(
       "href",

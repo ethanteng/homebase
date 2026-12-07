@@ -7,12 +7,16 @@ import {
   FolderOpen,
   Link2Off,
   LoaderCircle,
+  MessageSquare,
   Moon,
+  Pencil,
   RefreshCw,
   Sun,
 } from "lucide-react";
 import { api, formatSize, sharedPath, sharedUrl } from "./api";
 import type { SharedLinkInfo, SharedListing } from "./api";
+import { Commented } from "./CommentsPanel";
+import { sharedComments } from "./comments";
 import { useFolderSizes } from "./folderSizes";
 import { EntryIcon, Preview, Viewer } from "./Preview";
 import { sharedPages } from "./pages/hosts";
@@ -72,14 +76,17 @@ function Frame({ children }: { children: ReactNode }) {
 
 /**
  * What a shared link leads to, for anybody who has it, signed in or not: a file, a folder to look
- * through, or several things somebody picked together. Pictures, video, sound, PDFs and text are
- * shown here; anything can be downloaded, a folder as a zip, only when whoever shared it said so.
+ * through, or several things somebody picked together. Pictures, video, sound, PDFs, text and pages
+ * are shown here. What else people can do is what whoever shared it chose: comment on the files,
+ * or, as editors, comment, change pages and download, a folder as a zip.
  */
 export default function SharedPage({ token }: Props) {
   const [info, setInfo] = useState<SharedLinkInfo | null>(null);
   const [failure, setFailure] = useState("");
   const [path, setPath] = useState(readPath);
-  const pages = useMemo(() => sharedPages(token, info?.canDownload ?? false), [token, info?.canDownload]);
+  const pages = useMemo(() => sharedPages(token, info?.access ?? "view"), [token, info?.access]);
+  const comments = useMemo(() => (info && info.access !== "view" ? sharedComments(token) : undefined), [token, info]);
+  const canDownload = info?.access === "edit";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,8 +152,8 @@ export default function SharedPage({ token }: Props) {
 
   const access = (
     <span className="private-chip">
-      {info.canDownload ? <ArrowDownToLine size={15} /> : <Eye size={15} />}
-      {info.canDownload ? "You can download" : "View only"}
+      {info.access === "edit" ? <Pencil size={15} /> : info.access === "comment" ? <MessageSquare size={15} /> : <Eye size={15} />}
+      {info.access === "edit" ? "You can edit" : info.access === "comment" ? "You can comment" : "View only"}
     </span>
   );
   const heading = (actions?: ReactNode) => (
@@ -167,7 +174,7 @@ export default function SharedPage({ token }: Props) {
     return (
       <Frame>
         {heading(
-          info.canDownload && (
+          canDownload && (
             <a className="button primary" href={sharedUrl(token, "download", only.path)} download>
               <ArrowDownToLine size={16} />
               Download
@@ -175,12 +182,26 @@ export default function SharedPage({ token }: Props) {
           ),
         )}
         <div className={only.preview === "page" ? "shared-single shared-page" : "shared-single"}>
-          <Preview
-            entry={only}
-            src={sharedUrl(token, "file", only.path)}
-            download={info.canDownload ? sharedUrl(token, "download", only.path) : null}
-            pages={pages}
-          />
+          {comments ? (
+            <Commented host={comments} path={only.path} page={only.preview === "page"}>
+              {(annotations) => (
+                <Preview
+                  entry={only}
+                  src={sharedUrl(token, "file", only.path)}
+                  download={canDownload ? sharedUrl(token, "download", only.path) : null}
+                  pages={pages}
+                  annotations={annotations}
+                />
+              )}
+            </Commented>
+          ) : (
+            <Preview
+              entry={only}
+              src={sharedUrl(token, "file", only.path)}
+              download={canDownload ? sharedUrl(token, "download", only.path) : null}
+              pages={pages}
+            />
+          )}
         </div>
       </Frame>
     );
@@ -221,7 +242,9 @@ function SharedFolder({
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [viewing, setViewing] = useState<number | null>(null);
-  const pages = useMemo(() => sharedPages(token, info.canDownload), [token, info.canDownload]);
+  const pages = useMemo(() => sharedPages(token, info.access), [token, info.access]);
+  const comments = useMemo(() => (info.access !== "view" ? sharedComments(token) : undefined), [token, info.access]);
+  const canDownload = info.access === "edit";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -254,7 +277,7 @@ function SharedFolder({
   return (
     <>
       {heading(
-        info.canDownload && entries.length > 0 && (
+        canDownload && entries.length > 0 && (
           <a className="button primary" href={sharedUrl(token, "zip", path)} download>
             <ArrowDownToLine size={16} />
             {path === base ? "Download all" : "Download this folder"}
@@ -363,7 +386,7 @@ function SharedFolder({
                             <ChevronRight size={17} />
                           </button>
                         ) : (
-                          info.canDownload && (
+                          canDownload && (
                             <a
                               className="icon-button"
                               href={sharedUrl(token, "download", entry.path)}
@@ -396,8 +419,9 @@ function SharedFolder({
         index={viewing}
         onIndex={setViewing}
         src={(entry) => sharedUrl(token, "file", entry.path)}
-        download={info.canDownload ? (entry) => sharedUrl(token, "download", entry.path) : null}
+        download={canDownload ? (entry) => sharedUrl(token, "download", entry.path) : null}
         pages={pages}
+        comments={comments}
       />
     </>
   );

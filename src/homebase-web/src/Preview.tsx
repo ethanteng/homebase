@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 import { formatSize } from "./api";
 import type { PreviewKind } from "./api";
-import type { PageHost } from "./pages/PageView";
+import { Commented } from "./CommentsPanel";
+import type { CommentHost } from "./comments";
+import type { Annotations, PageHost } from "./pages/PageView";
 
 // The page editor is most of the app's size, and only somebody opening a page needs it.
 const PageView = lazy(() => import("./pages/PageView").then((module) => ({ default: module.PageView })));
@@ -60,6 +62,7 @@ export function Viewer<Entry extends Showable>({
   src,
   download,
   pages,
+  comments,
 }: {
   files: Entry[];
   index: number | null;
@@ -70,6 +73,8 @@ export function Viewer<Entry extends Showable>({
   download: ((entry: Entry) => string) | null;
   /** Where web pages are read from, and saved to when they're yours. Without it they aren't shown. */
   pages?: PageHost;
+  /** Where the files' comments are, when there are any to show. */
+  comments?: CommentHost;
 }) {
   const [element, setElement] = useState<HTMLDialogElement | null>(null);
   const entry = index === null ? null : (files[index] ?? null);
@@ -175,15 +180,32 @@ export function Viewer<Entry extends Showable>({
             </div>
           </div>
           <div className={entry.preview === "page" && pages ? "viewer-body viewer-page" : "viewer-body"}>
-            <Preview
-              key={entry.path}
-              entry={entry}
-              src={src(entry)}
-              download={download && download(entry)}
-              pages={pages}
-              onDirty={setDirty}
-              onPage={setShown}
-            />
+            {comments ? (
+              <Commented host={comments} path={onScreen!.path} page={entry.preview === "page" && !!pages}>
+                {(annotations) => (
+                  <Preview
+                    key={entry.path}
+                    entry={entry}
+                    src={src(entry)}
+                    download={download && download(entry)}
+                    pages={pages}
+                    onDirty={setDirty}
+                    onPage={setShown}
+                    annotations={annotations}
+                  />
+                )}
+              </Commented>
+            ) : (
+              <Preview
+                key={entry.path}
+                entry={entry}
+                src={src(entry)}
+                download={download && download(entry)}
+                pages={pages}
+                onDirty={setDirty}
+                onPage={setShown}
+              />
+            )}
           </div>
         </>
       )}
@@ -202,6 +224,7 @@ export function Preview({
   pages,
   onDirty,
   onPage,
+  annotations,
 }: {
   entry: Showable;
   src: string;
@@ -211,6 +234,8 @@ export function Preview({
   onDirty?: (dirty: boolean) => void;
   /** Told which page is on the screen, when a page links on to others. */
   onPage?: (path: string) => void;
+  /** Comments on a page's passages. */
+  annotations?: Annotations;
 }) {
   const [broken, setBroken] = useState(false);
   const lookOnly = download ? {} : { onContextMenu: (event: { preventDefault: () => void }) => event.preventDefault() };
@@ -260,7 +285,14 @@ export function Preview({
     case "page":
       return pages ? (
         <Suspense fallback={<Opening />}>
-          <PageView path={entry.path} host={pages} download={download} onDirty={onDirty} onPage={onPage} />
+          <PageView
+            path={entry.path}
+            host={pages}
+            download={download}
+            onDirty={onDirty}
+            onPage={onPage}
+            annotations={annotations}
+          />
         </Suspense>
       ) : (
         <Unshowable entry={entry} download={download} />

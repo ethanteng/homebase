@@ -203,14 +203,18 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
 
 **Sharing by link**
 
-- Anybody can share files and folders of their own by link, for people without an account to look
-  at, or to download as well. `POST /api/shares` with `{ paths, canDownload }` makes one for one or
-  more things in the account's folder (checked as a copy's would be: there, inside it, not the whole
-  of it, and something inside another of them left out). The same set again is the same link, set to
-  allow downloading or not as asked now. `GET /api/shares` answers `{ reachable, links }`, each link
-  `{ id, url, canDownload, createdAt, items: [{ path, name, isDirectory, here }] }`;
-  `PATCH /api/shares/{id}` with `{ canDownload }` changes one, and `DELETE /api/shares/{id}` turns it
-  off. Only the account that made a link can see or change it; any other gets `404`.
+- Anybody can share files and folders of their own by link, for people without an account, at one of
+  three levels, each with everything the one before has: `view` (**Viewer**: look, nothing to
+  download), `comment` (**Commenter**: also read and leave comments, below) and `edit` (**Editor**:
+  also change the pages their owner could change, and download, a folder as a zip). Only an Editor
+  link downloads. `POST /api/shares` with `{ paths, access }` makes one for one or more things in the
+  account's folder (checked as a copy's would be: there, inside it, not the whole of it, and something
+  inside another of them left out). `access` left out is `view`, so a request never gets more than it
+  named; anything but the three words is `400`. The same set again is the same link, set to the level
+  asked for now. `GET /api/shares` answers `{ reachable, links }`, each link
+  `{ id, url, access, createdAt, items: [{ path, name, isDirectory, here }] }`;
+  `PATCH /api/shares/{id}` with `{ access }` changes one, and `DELETE /api/shares/{id}` turns it off.
+  Only the account that made a link can see or change it; any other gets `404`.
 - A link's address is `<address>/s/<token>`, the token 32 random bytes in base64url. `<address>` is
   where other computers reach this Uncloud — `Homebase__PublicUrl`, or the tunnel's — and only
   failing both the address the page was opened at, in which case `reachable` is false and **Share…**
@@ -218,11 +222,14 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   in `homebase.db`, found by the token's SHA-256 as sessions are. The token itself is kept too,
   sealed with AES-256-GCM under `host.key` against its owner and its own id, only so that its owner
   can copy it again; a database moved without its key still works, and its links can't be shown
-  again. Deleting an account deletes its links, and a disabled account's links answer as though they
-  weren't there until it's enabled again.
+  again. The level is the `access` column; `can_download` is kept beside it, true only for `edit`,
+  for a host taken back to a version from before levels. Links from then were looked at, or looked at
+  and downloaded: on upgrade every one becomes `view` and loses downloading, since downloading is an
+  editor's now and nobody chose to let those people edit. Deleting an account deletes its links, and
+  a disabled account's links answer as though they weren't there until it's enabled again.
 - Opening a link needs no session: `/s/<token>` is the app's page, which reads `/api/shared/{token}`
-  (`{ sharedBy, canDownload, items }`), `/files?path=` and `/size?path=` to look around,
-  `/file?path=` to show a file, and, only when the link allows it, `/download?path=` and `/zip?path=`
+  (`{ sharedBy, access, items }`), `/files?path=` and `/size?path=` to look around,
+  `/file?path=` to show a file, and, only on an Editor link, `/download?path=` and `/zip?path=`
   (a folder, or with no path everything, written as one zip as it's read; ZipArchive's few remaining
   synchronous writes are held and sent ahead of the next asynchronous one). Paths are inside what was
   shared: their first part is the name of something the link shares (numbered when two would share a
@@ -230,7 +237,20 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   above it, hidden, or behind a link can be named. A link turned off, one that never was, and one
   whose owner is turned off all answer the same `404`. Everything under `/s` and `/api/shared` is
   sent with `X-Robots-Tag: noindex`, and like every page with `Referrer-Policy: no-referrer`, so an
-  address isn't passed on to anywhere a shared page links to.
+  address isn't passed on to anywhere a shared page links to. What a link's level doesn't allow is
+  refused there with `403`, whatever the page shows: downloads on a Viewer or Commenter link
+  (`/download`, `/zip`, and `/page-file?download=true`), comments on a Viewer link, and saving pages on
+  anything but an Editor link. Changes through a link need the same `X-Homebase-Request: 1` header and
+  same-origin request as every other change, so another site can't make them in a visitor's browser.
+- An Editor link changes pages as their owner does, under the same rules ([Notes and pages](#notes-and-pages)):
+  `GET /api/shared/{token}/page` says `editable` only when the link is an Editor's and the page is one
+  Uncloud brought in or saved; `PUT /api/shared/{token}/page?path=` with `If-Match` saves over the
+  version it was opened as (`412` if it changed), with the version before in its owner's bin, and
+  `POST /api/shared/{token}/page/copy?path=` saves what was typed as a copy beside it. It answers
+  `{ path, name }`: the copy's path in the link when the page is in a shared folder, or `path: null`
+  for a page shared on its own, whose copy is in its owner's folder and not in the link. What's saved
+  is what the editor makes and nothing else, and takes its owner's room. A link never adds, renames,
+  moves or deletes files.
 - What's shown in the page, here and in My files, is a short list of kinds that can't run anything on Uncloud's address
   (`SharePreview`): pictures, video, audio, PDFs, and text (`.txt`, `.md`, `.csv`, `.json` and the
   like, sent as `text/plain` and put on the page as text). Each is sent `inline` with
@@ -238,7 +258,7 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   open under one, `sandbox`. Anything else — HTML and SVG above all — is refused with `415` and only
   ever downloaded, as everywhere else in Uncloud, so a page somebody shares can't run as a visitor who
   is signed in to this Uncloud in the same browser. A shared web page is shown only as the app reads it,
-  never sent as a page ([Notes and pages](#notes-and-pages)). A view-only link has no download buttons, keeps the
+  never sent as a page ([Notes and pages](#notes-and-pages)). A Viewer or Commenter link has no download buttons, keeps the
   browser's own save menu off pictures and players, and asks Chrome's PDF viewer to leave its toolbar
   out; anything shown can still be kept, which **Share…** says.
 - A link follows what it shares when it's moved or renamed in Uncloud (`/api/files/move` and
@@ -247,6 +267,45 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   doesn't see what a synced computer does, so something renamed or deleted there leaves its link
   pointing at the old path, which shares whatever is next put there under that name; the owner's list
   says when something a link shares is no longer there.
+
+**Comments**
+
+- Comments belong to a file, not to a link: `share_comments` in `homebase.db`, keyed by the owner and
+  the file's path in their folder, with which link each came through kept but never shown or used to
+  decide who reads it. Everybody who can comment on the file through any link reads all of them, and
+  so does its owner; a Viewer link reads none. A comment can answer one that starts a conversation
+  (one level, `replyTo`), and a conversation can be resolved and reopened. On a page a comment can be
+  about a passage: the words picked (`quote`, up to 1,000 characters) and up to 64 characters either
+  side (`prefix`, `suffix`), from the page's text with a line between blocks. The app finds them again
+  in the page as it is now, picking among repeats by what's either side, and highlights them; a
+  passage no longer there is said to be gone, and its comment stays. Other files take comments on the
+  whole file.
+- Through a link: `GET /api/shared/{token}/comments?path=` lists a file's comments, `POST` adds one
+  with `{ author, body, quote?, prefix?, suffix?, replyTo? }`, `POST …/comments/{id}/resolve?path=`
+  with `{ resolved, name }` resolves or reopens, and `DELETE …/comments/{id}?path=` deletes. All of
+  them need a Commenter or Editor link, and a file the link reaches. Somebody with a link signs with a
+  name they give once, which the browser keeps in `localStorage`; it's trimmed, up to 60 characters,
+  with control and direction-changing characters taken out, and shown as theirs, marked as through
+  the link, never as checked. Their browser also keeps 32 random bytes it sends as
+  `X-Uncloud-Commenter`; a comment keeps the key's SHA-256, which is how that browser, and only that
+  one, can delete it again. A comment through a link without a well-formed key is refused (`400`),
+  since nobody but the owner could ever delete it. A browser that won't keep anything uses one key for
+  as long as the page is open. A comment shows readers `{ id, replyTo, author, byOwner, mine, body, quote,
+  prefix, suffix, resolvedAt, resolvedBy, createdAt }`: nothing of where the file is in its owner's
+  folder, which link it came by, or which browser.
+- In My files, `GET /api/files/comments?path=` answers `{ comments, commenting }`, `commenting` saying
+  whether any link lets people comment on the file now, and `POST`, `…/{id}/resolve` and `DELETE` do
+  the same for the owner, who signs as themselves and can delete anybody's. `GET /api/comments/recent`
+  answers the latest 30 by anybody else, or every new one up to 200, `{ unseen, seenAt, comments }`,
+  for **Shared links**. When that page has shown them it sends `POST /api/comments/seen` with
+  `{ through }`, the newest it showed: that one and everything before it are seen, never going back
+  to an older one, and one that arrived meanwhile is still new. It answers how many are, and
+  `/api/comments/unseen` counts the same for the number beside **Shared links** in the sidebar.
+  Nothing is sent anywhere else yet.
+- A comment is up to 5,000 characters and a file holds up to 500, replies included, so a link can't
+  fill the database. Comments follow their file when it's moved or renamed in Uncloud and are deleted
+  with it, as links are, and don't come back when it's restored from the bin. Deleting a comment
+  deletes its replies.
 
 **Bringing files in** — several sources, one import engine
 
@@ -1212,7 +1271,8 @@ whether it may be changed, never what's shown (`PageSource`): a note Uncloud wro
 export (Uncloud's policy, which every page carries as it arrives, and no generator), and a page the
 editor saved (`generator` "Uncloud"). An album page an export wrote ("Uncloud, from an export of …")
 is rewritten by the next export, so it isn't, and nor is any other web page in somebody's folder:
-those open to read. Only a page's owner can change it, in My files; nothing through a link can.
+those open to read. A page's owner can change it, in My files, and so can whoever has an Editor link
+to it ([Sharing by link](#whats-built)), under the same rules; no other link can.
 
 **Saving.** `PUT /api/files/page?path=` with `If-Match` sends the editor's content as XHTML. The
 server reads it with an `XmlReader` that knows no DTD, against the same short list of elements the
@@ -1613,9 +1673,9 @@ Open http://127.0.0.1:5210. The bundled tunnel is built beside it, so turning on
 ./scripts/check.sh
 ```
 
-Builds/type-checks the frontend, runs its tests, and runs backend integration tests for accounts (first-run setup, sign-in refusals that say nothing about who exists, throttled guessing, password changes that sign out everywhere else, disabling and deleting accounts, and keeping the last administrator), isolation (separate folders, every path by which one account might name another's files, administrator-only endpoints, nothing readable without signing in, per-account provider connections and import queues, sealed tokens refused under another account, and shared free space with private usage), the storage allotment (a share that stays the same size as Uncloud fills it, a set amount the drive can't give changing nothing, one below what Uncloud holds leaving no room and deleting nothing, writes between walks coming out of the room at once, a stale walk retaken in the background, only an administrator setting it, every account held to it, and Syncthing told how much of the drive to leave free — on new folders, at startup and when the allotment changes, back to its own 1% without one, and not again for a few megabytes' drift), the upgrade path from a single-user library, host binding rules, remote access over a tunnel (the announced address becoming the one this host answers to and where Dropbox returns the browser, a configured public URL not being overruled, an address only administrators are shown, refusing to let the first account be claimed over the internet, counting a stranger's guessing against the stranger rather than the whole household, refusing to take a client's word for its own address through a proxy that isn't a tunnel, following a tunnel that reconnects under a new name without opening the door to one it never carried, and refusing to start when the tunnel program isn't there), persistence, indexing, file integrity/downloads, sharing by link (a view-only link showing a folder to anyone with nothing to download, pictures and text shown under a policy that runs nothing and a page refused, nothing beside or above what's shared reachable by any path, files and folders as zips that leave hidden entries and links out, only the owner seeing, changing or turning off a link, the same things shared twice being one link, a link following a move or rename and letting go of what's deleted, and links stopping while their owner is turned off and going with them), folder sizes (counting only what browsing or an import would see, however deep, measured from one recursive Dropbox listing, and remembered for a while), copying, moving, renaming and deleting (never overwriting, keeping both under a new name, a rename refused rather than given a name already in use, names that would hide or break a file refused, copies built out of sight and left without hidden entries or links, a folder refused as its own destination, the same path refusals as browsing, synced folders and the folders holding them left alone, and the folder an import is writing into left alone until it finishes), the bin (deleting into it, putting back where things were with missing folders made again and nothing overwritten, deleting for good one at a time or all at once, letting go after 30 days, and ids that are only ever matched), host folder switching, unavailable folders, symlinks, traversal, request boundaries, imports (single files, whole folders, skipping what's already here, forgetting only what was deleted or moved after it came in — never while an import is running — so it comes in again as the place has it now, refusing to overwrite anything it didn't write, carrying on past a file that fails or times out while still stopping when cancelled, retrying a listing Dropbox rate-limits, refusing a folder that wouldn't fit on the drive, and running an import as a job that reports its progress, refuses a second one and stops when asked), places on the host's computer (bringing a folder home, the refusals that keep a place from reaching the host's folder or the preference directory — including after the host's folder moves — only an administrator adding one, paths that try to walk out of one, links left unfollowed, and two places kept from sharing a folder in the library), in-app Dropbox setup (setting the host's app key and an account's own, an account's key winning over the host's and falling back to it when cleared, the environment variable behind both, signing out only the connections a changed key would have broken, the redirect address to register, and a sign-in returning to the address it started from), Uncloud's own Dropbox app (connecting with nothing set up, a key somebody here chose winning over it, the exchange presenting the app and address the sign-in began with rather than whatever is in force when it returns, the three ways the one-click hop cannot arrive — another computer, a proxy Uncloud cannot see past, a host on its own https — each falling back to a sign-in Dropbox shows a code for, and that code being good once, refused when nothing is waiting for it, and retypeable when mistyped), and syncing with your own computers (device-ID checks, one account per computer, each account seeing and using only its own computers, folders and offers, folders confined to the account's space and never nested, Uncloud's index ignored before Syncthing first scans, offered names held to the same rules, pausing a disabled account's computers and removing a deleted one's, adopting folders from the administrator-only version, following a moved host folder, pairing codes that are single-use, expiring, throttled and bound to the account that asked, pairing requests that only a signed-in person can approve, only the asking computer can collect, and that run out, replace each other and are bounded per address and per host, and a computer letting itself go only with its own Syncthing key, of each kind Syncthing makes, its device ID worked out as Syncthing does, each challenge good for one try, and a wrong key, a spent challenge and a computer the host doesn't have refused alike), pages (where a page came from deciding only whether it can be changed, notes and pages brought in before pages could be edited opening and saving as they are, a save replacing the page in place with the version before in the bin once per ten minutes, a page changed since it was opened left as it is and what was typed saved as a copy, only what the editor makes ever saved and nothing in it able to run, links reaching only what's beside a page, pages too long or not in UTF-8 only downloaded, an edited page left alone by a newer export, a page reaching the app only as text and never as a page, and a shared page showing its own pictures and nothing else the link doesn't share), and finding a host on the network over Bonjour. Tests use disposable fixtures and isolated settings, never your real library or accounts.
+Builds/type-checks the frontend, runs its tests, and runs backend integration tests for accounts (first-run setup, sign-in refusals that say nothing about who exists, throttled guessing, password changes that sign out everywhere else, disabling and deleting accounts, and keeping the last administrator), isolation (separate folders, every path by which one account might name another's files, administrator-only endpoints, nothing readable without signing in, per-account provider connections and import queues, sealed tokens refused under another account, and shared free space with private usage), the storage allotment (a share that stays the same size as Uncloud fills it, a set amount the drive can't give changing nothing, one below what Uncloud holds leaving no room and deleting nothing, writes between walks coming out of the room at once, a stale walk retaken in the background, only an administrator setting it, every account held to it, and Syncthing told how much of the drive to leave free — on new folders, at startup and when the allotment changes, back to its own 1% without one, and not again for a few megabytes' drift), the upgrade path from a single-user library, host binding rules, remote access over a tunnel (the announced address becoming the one this host answers to and where Dropbox returns the browser, a configured public URL not being overruled, an address only administrators are shown, refusing to let the first account be claimed over the internet, counting a stranger's guessing against the stranger rather than the whole household, refusing to take a client's word for its own address through a proxy that isn't a tunnel, following a tunnel that reconnects under a new name without opening the door to one it never carried, and refusing to start when the tunnel program isn't there), persistence, indexing, file integrity/downloads, sharing by link (a view-only link showing a folder to anyone with nothing to download, pictures and text shown under a policy that runs nothing and a page refused, nothing beside or above what's shared reachable by any path, files and folders as zips that leave hidden entries and links out, only the owner seeing, changing or turning off a link, the same things shared twice being one link, a link following a move or rename and letting go of what's deleted, and links stopping while their owner is turned off and going with them), link levels and comments (a Viewer link refused every download, comment and save through the API, a Commenter link reading and leaving comments and changing and downloading nothing, an Editor link saving the pages its owner could, only over the version it opened and only what the editor makes, and downloading, a copy beside a page shared on its own staying out of the link, comments shared by every link to a file and read by its owner, deleted only by the browser that wrote them or the owner, following a rename or move and going with a delete, new ones counted for the owner until seen, changes without the request header refused, and links from before levels becoming view-only), folder sizes (counting only what browsing or an import would see, however deep, measured from one recursive Dropbox listing, and remembered for a while), copying, moving, renaming and deleting (never overwriting, keeping both under a new name, a rename refused rather than given a name already in use, names that would hide or break a file refused, copies built out of sight and left without hidden entries or links, a folder refused as its own destination, the same path refusals as browsing, synced folders and the folders holding them left alone, and the folder an import is writing into left alone until it finishes), the bin (deleting into it, putting back where things were with missing folders made again and nothing overwritten, deleting for good one at a time or all at once, letting go after 30 days, and ids that are only ever matched), host folder switching, unavailable folders, symlinks, traversal, request boundaries, imports (single files, whole folders, skipping what's already here, forgetting only what was deleted or moved after it came in — never while an import is running — so it comes in again as the place has it now, refusing to overwrite anything it didn't write, carrying on past a file that fails or times out while still stopping when cancelled, retrying a listing Dropbox rate-limits, refusing a folder that wouldn't fit on the drive, and running an import as a job that reports its progress, refuses a second one and stops when asked), places on the host's computer (bringing a folder home, the refusals that keep a place from reaching the host's folder or the preference directory — including after the host's folder moves — only an administrator adding one, paths that try to walk out of one, links left unfollowed, and two places kept from sharing a folder in the library), in-app Dropbox setup (setting the host's app key and an account's own, an account's key winning over the host's and falling back to it when cleared, the environment variable behind both, signing out only the connections a changed key would have broken, the redirect address to register, and a sign-in returning to the address it started from), Uncloud's own Dropbox app (connecting with nothing set up, a key somebody here chose winning over it, the exchange presenting the app and address the sign-in began with rather than whatever is in force when it returns, the three ways the one-click hop cannot arrive — another computer, a proxy Uncloud cannot see past, a host on its own https — each falling back to a sign-in Dropbox shows a code for, and that code being good once, refused when nothing is waiting for it, and retypeable when mistyped), and syncing with your own computers (device-ID checks, one account per computer, each account seeing and using only its own computers, folders and offers, folders confined to the account's space and never nested, Uncloud's index ignored before Syncthing first scans, offered names held to the same rules, pausing a disabled account's computers and removing a deleted one's, adopting folders from the administrator-only version, following a moved host folder, pairing codes that are single-use, expiring, throttled and bound to the account that asked, pairing requests that only a signed-in person can approve, only the asking computer can collect, and that run out, replace each other and are bounded per address and per host, and a computer letting itself go only with its own Syncthing key, of each kind Syncthing makes, its device ID worked out as Syncthing does, each challenge good for one try, and a wrong key, a spent challenge and a computer the host doesn't have refused alike), pages (where a page came from deciding only whether it can be changed, notes and pages brought in before pages could be edited opening and saving as they are, a save replacing the page in place with the version before in the bin once per ten minutes, a page changed since it was opened left as it is and what was typed saved as a copy, only what the editor makes ever saved and nothing in it able to run, links reaching only what's beside a page, pages too long or not in UTF-8 only downloaded, an edited page left alone by a newer export, a page reaching the app only as text and never as a page, and a shared page showing its own pictures and nothing else the link doesn't share), and finding a host on the network over Bonjour. Tests use disposable fixtures and isolated settings, never your real library or accounts.
 
-The front-end tests also cover reading pages from Evernote and Notion into the editor — nothing that could run, no styles, classes or addresses it shouldn't have, and Notion's way of writing a page made plain — and the page in the viewer: following links between pages, saving over the version opened, keeping what was typed when the page changed elsewhere, asking before closing or stepping away from changes, and a shared page only ever looked at.
+The front-end tests also cover reading pages from Evernote and Notion into the editor — nothing that could run, no styles, classes or addresses it shouldn't have, and Notion's way of writing a page made plain — and the page in the viewer: following links between pages, saving over the version opened, keeping what was typed when the page changed elsewhere, asking before closing or stepping away from changes, and a shared page looked at unless its link lets people edit. They cover comments too: finding the words a comment is about again after the page around them changes, asking somebody with a link for their name once, the owner seeing comments only once somebody can comment, and Shared links listing what's new and opening the file it's about.
 
 The front-end tests cover the return path: what the app does when a browser comes back from Dropbox carrying how the sign-in went. Every bug found there has been in React's lifecycle rather than in a function worth calling directly — an effect that did not run again when the element it wanted appeared, a browser call whose answer was discarded, a value that outlived the dialog it belonged to — so they render the app and arrive at it the way a browser does, standing in for what the host answers and nothing else.
 

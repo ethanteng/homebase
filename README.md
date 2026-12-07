@@ -62,7 +62,7 @@ plugged into it.
 - Add pages exported from Notion, a whole workspace at once, with their folders and links.
 - Read notes from Evernote and pages from Notion in Uncloud, follow the links between them, and
   change them: text, headings, lists and checklists. See [Notes and pages](#notes-and-pages).
-- Share files and folders with anyone by link, to look at or to download as well, and turn a link
+- Share files and folders with anyone by link, as a Viewer, a Commenter or an Editor, and turn a link
   off whenever you like. Nobody needs an account to open one.
 - See how much room is left on the host at a glance, on every page.
 - Sync folders on your own computers with your space.
@@ -334,14 +334,19 @@ Good to know:
 
 To let somebody see files of yours, such as holiday photos for a grandparent, tick them in **My
 files** (or open a file's details) and choose **Share…**. Then choose what people with the link can
-do:
+do, as in Google Docs:
 
-- **View only**: look at them in their browser. Photos, videos, music, PDFs, text files and notes and
+- **Viewer**: look at them in their browser. Photos, videos, music, PDFs, text files and notes and
   pages from Evernote and Notion open on the page; other kinds of file are listed but can't be opened.
-  Nobody with a link can change a page. There are no download buttons, but
-  anything somebody can see they can still keep a copy of, with a screenshot say, so only share what
-  you're happy for them to have.
-- **View and download**: download them too, a folder as a zip.
+  There are no download buttons, but anything somebody can see they can still keep a copy of, with a
+  screenshot say, so only share what you're happy for them to have.
+- **Commenter**: look, and read and leave comments, on any file they can open. On a note or page
+  they can pick some words and comment on just those.
+- **Editor**: comment, change notes and pages, and download them, a folder as a zip. An editor can
+  change the same notes and pages you can: the ones Uncloud brought in from Evernote or Notion, and
+  pages saved in Uncloud. Each time, the page as it was goes to your **Trash**. If you changed it
+  meanwhile, their version is kept as a copy beside it instead of saving over yours. An editor can't
+  add, rename or delete files.
 
 Click **Create link**, then **Copy link**, and send it however you like. Whoever has it can open it
 without an account. A link to a folder shows everything in it, including what you add later. Things
@@ -351,11 +356,23 @@ ticked together share one link.
 you can copy a link, change what it allows, or click **Stop sharing**, after which it stops working
 straight away. Something you've shared has a small link beside its name in **My files**.
 
+**Comments.** The first time somebody with a link comments, they're asked for their name, and their
+browser remembers it. Nobody checks it, so each comment says it came through a link. Comments belong
+to the file, so everybody who can comment on it sees all of them, whichever link they came by. You see
+them beside the file when you open it in **My files**, and you can reply under your own name.
+Anybody who can comment can reply and mark a comment **Resolved**. Only you can delete any comment;
+others can delete their own, from the browser they wrote it in. Shared links shows the latest
+comments at the top, and the number of new ones appears beside **Shared links** in the sidebar until
+you look. Comments go with a file when you move or rename it in Uncloud, and are deleted with it.
+
+Links made before Uncloud had these levels are Viewer links now, including ones that let people
+download: only Editors can download. To let somebody download again, make their link an Editor link.
+
 A link goes with what it shares when you move or rename it in Uncloud. Deleting something stops
 sharing it, and getting it back from the **Trash** doesn't share it again. Uncloud doesn't see what
 you do on a synced computer, though: rename or delete something there and its link stays on the old
-name, sharing whatever you put there under that name next. A link stops working while its owner's
-account is turned off.
+name, sharing whatever you put there under that name next. The same goes for its comments. A link
+stops working while its owner's account is turned off.
 
 People away from the host can only open links once [Access from anywhere](#6-let-everyone-in) is on.
 Until then **Share…** says so. Anybody who gets hold of a link can open it, so send it only to the
@@ -682,7 +699,8 @@ still to come.
   after Uncloud: they manage accounts, but can't browse anyone else's files. They can give someone
   a new password, but that signs the person out, so they'd notice.
 - Files you [share by link](#share-files-by-link) can be opened by anyone who has the link, without
-  an account. **Shared links** lists them, and **Stop sharing** ends one at once.
+  an account, and an Editor link lets them change your notes and pages. **Shared links** lists them,
+  and **Stop sharing** ends one at once.
 - On a Mac host set up with the app, nobody signed in to the Mac can look through anybody's files,
   you included. Uncloud runs in an account of its own, and everyone's files, the accounts and
   Uncloud's settings belong to that account. Finder and Terminal say you don't have permission.

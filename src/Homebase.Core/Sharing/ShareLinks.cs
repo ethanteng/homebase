@@ -7,9 +7,41 @@ using Microsoft.Data.Sqlite;
 
 namespace Homebase.Core.Sharing;
 
+/// <summary>What the people with a link can do, each level everything the one before it can and more.</summary>
+public enum ShareAccess
+{
+    /// <summary>Look at what it shares in their browser, with nothing to download.</summary>
+    View,
+    /// <summary>Look, and read and leave comments on its files.</summary>
+    Comment,
+    /// <summary>Look and comment, change the pages its owner could change, and download.</summary>
+    Edit
+}
+
+/// <summary>The words a link's access is sent and stored as.</summary>
+public static class ShareAccessNames
+{
+    public static string Name(ShareAccess access) => access switch
+    {
+        ShareAccess.Comment => "comment",
+        ShareAccess.Edit => "edit",
+        _ => "view"
+    };
+
+    /// <summary>What a request asked for. Nothing said is only to look: a link never gets more than was chosen.</summary>
+    public static ShareAccess Parse(string? name) => name?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "view" => ShareAccess.View,
+        "comment" => ShareAccess.Comment,
+        "edit" => ShareAccess.Edit,
+        _ => throw new LibraryException("Choose whether people with the link can view, comment or edit.")
+    };
+}
+
 /// <summary>
 /// A link somebody made to files and folders of theirs, which anyone who has it can open without an
-/// account: to look at them, and to download them too if <paramref name="CanDownload"/>.
+/// account: to look at them, to comment on them as well, or to edit and download them too, as
+/// <paramref name="Access"/> says.
 /// </summary>
 /// <param name="Token">
 /// What the link's address ends in, or null when it can't be read back any more (host.key replaced).
@@ -17,8 +49,17 @@ namespace Homebase.Core.Sharing;
 /// </param>
 /// <param name="Paths">What it shares, inside its owner's folder: one thing, or several picked together.</param>
 public sealed record ShareLink(
-    string Id, string UserId, string? Token, IReadOnlyList<string> Paths, bool CanDownload, DateTimeOffset CreatedAt)
+    string Id, string UserId, string? Token, IReadOnlyList<string> Paths, ShareAccess Access, DateTimeOffset CreatedAt)
 {
+    /// <summary>Whether its files can be downloaded, a folder as a zip: only an editor's can.</summary>
+    public bool CanDownload => Access == ShareAccess.Edit;
+
+    /// <summary>Whether people with it see the comments on its files, and leave their own.</summary>
+    public bool CanComment => Access >= ShareAccess.Comment;
+
+    /// <summary>Whether people with it can change the pages its owner could.</summary>
+    public bool CanEdit => Access == ShareAccess.Edit;
+
     /// <summary>
     /// What it shares under the names its visitors see, which are the names of the things themselves.
     /// Two from different folders can come to share a name, after one is moved; the later one is
@@ -68,7 +109,7 @@ public sealed record SharedItem(string Name, string Path);
 
 /// <summary>
 /// Everybody's links. Each belongs to the account that made it, and only that account can see it,
-/// change who may download, or turn it off; nothing here takes an owner from anywhere but a session.
+/// change what it lets people do, or turn it off; nothing here takes an owner from anywhere but a session.
 /// A link is found by the hash of its token, as a session is, so its address is the whole of the key.
 /// </summary>
 public sealed partial class ShareLinks(ControlDatabase database, SecretProtector secrets)
@@ -82,10 +123,10 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
 
     /// <summary>
     /// A link to these, which have to be in the owner's folder already (the library checks that). One
-    /// to exactly the same things is the same link, made to allow downloading or not as asked now, so
-    /// sharing something twice doesn't leave two addresses to keep track of and turn off.
+    /// to exactly the same things is the same link, made to allow what's asked now, so sharing
+    /// something twice doesn't leave two addresses to keep track of and turn off.
     /// </summary>
-    public ShareLink Create(string userId, IReadOnlyList<string> paths, bool canDownload)
+    public ShareLink Create(string userId, IReadOnlyList<string> paths, ShareAccess access)
     {
         if (paths.Count == 0) throw new LibraryException("Choose at least one file or folder to share.");
         if (paths.Count > MaxItems)
@@ -95,9 +136,9 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         foreach (var link in Read(connection, transaction, userId, id: null))
             if (link.Paths.Count == paths.Count && link.Paths.ToHashSet(StringComparer.Ordinal).SetEquals(paths))
             {
-                if (link.CanDownload != canDownload) SetAccess(connection, transaction, link.Id, canDownload);
+                if (link.Access != access) SetAccess(connection, transaction, link.Id, access);
                 transaction.Commit();
-                return link with { CanDownload = canDownload };
+                return link with { Access = access };
             }
         var id = Guid.NewGuid().ToString("N");
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
@@ -105,19 +146,21 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO share_links(id, token_hash, token, user_id, paths, can_download, created_at)
-            VALUES ($id, $hash, $token, $user, $paths, $download, $created)
+            INSERT INTO share_links(id, token_hash, token, user_id, paths, access, can_download, created_at)
+            VALUES ($id, $hash, $token, $user, $paths, $access, $download, $created)
             """;
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$hash", Fingerprint(token));
         command.Parameters.AddWithValue("$token", secrets.Seal(token, Context(userId, id)));
         command.Parameters.AddWithValue("$user", userId);
         command.Parameters.AddWithValue("$paths", JsonSerializer.Serialize(paths));
-        command.Parameters.AddWithValue("$download", canDownload ? 1 : 0);
+        command.Parameters.AddWithValue("$access", ShareAccessNames.Name(access));
+        // Kept alongside, for a host taken back to a version from before access levels.
+        command.Parameters.AddWithValue("$download", access == ShareAccess.Edit ? 1 : 0);
         command.Parameters.AddWithValue("$created", now.ToString("O"));
         command.ExecuteNonQuery();
         transaction.Commit();
-        return new ShareLink(id, userId, token, paths, canDownload, now);
+        return new ShareLink(id, userId, token, paths, access, now);
     }
 
     /// <summary>This account's links, newest first.</summary>
@@ -139,15 +182,27 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         return reader.Read() ? Row(reader) with { Token = token } : null;
     }
 
-    /// <summary>Lets the people with this link download, or only look.</summary>
-    public ShareLink SetAccess(string userId, string id, bool canDownload)
+    /// <summary>Lets the people with this link view, comment or edit from now on.</summary>
+    public ShareLink SetAccess(string userId, string id, ShareAccess access)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var link = Read(connection, transaction, userId, id).SingleOrDefault() ?? throw NoSuchLink();
-        SetAccess(connection, transaction, id, canDownload);
+        SetAccess(connection, transaction, id, access);
         transaction.Commit();
-        return link with { CanDownload = canDownload };
+        return link with { Access = access };
+    }
+
+    /// <summary>
+    /// Every link of this account's that reaches the file at <paramref name="path"/>: one to the file
+    /// itself, or to a folder it's in.
+    /// </summary>
+    public IReadOnlyList<ShareLink> Reaching(string userId, string path)
+    {
+        using var connection = database.Open();
+        return Read(connection, null, userId, id: null)
+            .Where(link => link.Paths.Any(shared => path == shared || path.StartsWith(shared + "/", StringComparison.Ordinal)))
+            .ToArray();
     }
 
     /// <summary>Turns a link off: its address stops working at once, and for good.</summary>
@@ -220,7 +275,7 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         transaction.Commit();
     }
 
-    private const string Columns = "SELECT id, user_id, token, paths, can_download, created_at FROM share_links";
+    private const string Columns = "SELECT id, user_id, token, paths, access, created_at FROM share_links";
 
     private IEnumerable<ShareLink> Read(SqliteConnection connection, SqliteTransaction? transaction, string userId, string? id)
     {
@@ -245,15 +300,17 @@ public sealed partial class ShareLinks(ControlDatabase database, SecretProtector
         reader.GetString(1),
         null,
         JsonSerializer.Deserialize<string[]>(reader.GetString(3)) ?? [],
-        reader.GetInt64(4) != 0,
+        // A word this version doesn't know, from a newer one, is taken as the least a link can do.
+        reader.GetString(4) switch { "comment" => ShareAccess.Comment, "edit" => ShareAccess.Edit, _ => ShareAccess.View },
         DateTimeOffset.Parse(reader.GetString(5)));
 
-    private static void SetAccess(SqliteConnection connection, SqliteTransaction transaction, string id, bool canDownload)
+    private static void SetAccess(SqliteConnection connection, SqliteTransaction transaction, string id, ShareAccess access)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE share_links SET can_download = $download WHERE id = $id";
-        command.Parameters.AddWithValue("$download", canDownload ? 1 : 0);
+        command.CommandText = "UPDATE share_links SET access = $access, can_download = $download WHERE id = $id";
+        command.Parameters.AddWithValue("$access", ShareAccessNames.Name(access));
+        command.Parameters.AddWithValue("$download", access == ShareAccess.Edit ? 1 : 0);
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }

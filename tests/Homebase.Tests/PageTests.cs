@@ -382,7 +382,7 @@ public sealed class PageTests : IDisposable
         WriteIn(root, "Evernote/Bread files/secret.txt", "not shared");
         WriteIn(root, "Evernote/Bread.html", Note());
 
-        var created = await owner.PostAsJsonAsync("/api/shares", new { paths = new[] { "Evernote/Soup.html" }, canDownload = false });
+        var created = await owner.PostAsJsonAsync("/api/shares", new { paths = new[] { "Evernote/Soup.html" }, access = "view" });
         created.EnsureSuccessStatusCode();
         var url = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!;
         var token = url[(url.IndexOf("/s/", StringComparison.Ordinal) + 3)..];

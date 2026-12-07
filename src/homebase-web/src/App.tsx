@@ -51,6 +51,7 @@ import Passwords from "./Passwords";
 import AccountPanel from "./AccountPanel";
 import { useMailUnread } from "./mailUnread";
 import { useChatAttention } from "./chatAttention";
+import { useUnseenComments } from "./comments";
 import { useTheme } from "./theme";
 import { versionLabel } from "./version";
 
@@ -411,6 +412,14 @@ export default function App() {
     chatOn && !chatOpen && library?.rootPath != null,
     signedOut,
   );
+  // Comments people left on your files since you last looked, beside Shared links, which lists them.
+  const [commentsUnseen, setCommentsUnseen] = useUnseenComments(
+    library?.rootPath != null ? (signedIn ?? null) : null,
+    signedOut,
+  );
+  // A file to open in My files once its folder is listed, from a comment on it.
+  const [opening, setOpening] = useState<string | null>(null);
+  const opened = useCallback(() => setOpening(null), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -671,9 +680,17 @@ export default function App() {
       </div>
     );
 
-  const navItem = (target: View, icon: ReactNode, label: string, disabled = false, unread: number | null = null) => {
+  const navItem = (
+    target: View,
+    icon: ReactNode,
+    label: string,
+    disabled = false,
+    unread: number | null = null,
+    /** What the count is of, as a screen reader and the compact sidebar's tooltip say it. */
+    kind = "unread",
+  ) => {
     const counted = unread !== null && unread > 0;
-    const said = counted ? `${unread.toLocaleString()} unread` : "";
+    const said = counted ? `${unread.toLocaleString()} ${kind}` : "";
     return (
       <button
         className={`nav-item${view === target ? " active" : ""}`}
@@ -735,7 +752,7 @@ export default function App() {
         <aside className={`sidebar${sidebar.compact ? " compact" : ""}`} id="sidebar">
           <nav className="sidebar-section" aria-label="Main">
             {navItem("files", <Files size={20} />, "My files")}
-            {navItem("shares", <Link2 size={20} />, "Shared links", !hasFolder)}
+            {navItem("shares", <Link2 size={20} />, "Shared links", !hasFolder, view === "shares" ? null : commentsUnseen, "new comments")}
             {navItem("sync", <Laptop size={20} />, "Computers", !hasFolder)}
             {(mailOn || view === "mail") && navItem("mail", <MailIcon size={20} />, "Mail", !hasFolder, mailUnread)}
             {(chatOn || view === "chat") && navItem("chat", <MessagesSquare size={20} />, "Chat", !hasFolder, chatAttention)}
@@ -873,6 +890,12 @@ export default function App() {
                   setView("files");
                   navigate(folder);
                 }}
+                openFile={(file) => {
+                  setView("files");
+                  navigate(file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "");
+                  setOpening(file);
+                }}
+                onSeen={setCommentsUnseen}
                 onOpenSettings={me.isAdmin ? () => show("settings") : undefined}
               />
             ) : hasFolder && view === "bin" ? (
@@ -897,6 +920,8 @@ export default function App() {
                 onShowLinks={() => show("shares")}
                 onOpenSettings={me.isAdmin ? () => show("settings") : undefined}
                 onSignedOut={signedOut}
+                opening={opening}
+                onOpened={opened}
                 // The storage meter, too: copying fills the drive and deleting frees it.
                 onChanged={() => setRevision((value) => value + 1)}
                 status={

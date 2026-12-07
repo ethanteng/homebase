@@ -30,6 +30,7 @@ beforeEach(() => {
     if (path.startsWith("/files/file")) return Promise.resolve(new Response("<b>not bold</b>"));
     if (path.startsWith("/files/size")) return Promise.resolve(json({ bytes: 0, files: 0 }));
     if (path.startsWith("/shares")) return Promise.resolve(json({ reachable: false, links: [] }));
+    if (path.startsWith("/files/comments")) return Promise.resolve(json({ comments: [], commenting: false }));
     return Promise.resolve(json({ path: "Photos", entries: PHOTOS, skippedCount: 0, indexedAt: "" }));
   });
 });

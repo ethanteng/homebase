@@ -6236,3 +6236,355 @@ dialog.side-sheet.mail-compose {
 .chat-dialog .status-line {
   font-size: 14px;
 }
+
+/* Comments on a shared file (CommentsPanel.tsx): beside it in the viewer, and on a link's page that
+   shares one file. The file keeps its place whether they're open or not. */
+.commented {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.commented-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+}
+.viewer-page .commented-main,
+.shared-page .commented-main {
+  align-items: stretch;
+  justify-content: stretch;
+}
+.comments-panel {
+  flex: 0 0 340px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--paper);
+  border-left: 1px solid var(--line);
+  font-size: 15px;
+}
+.shared-single .comments-panel {
+  max-height: 80vh;
+  margin: -16px -16px -16px 16px;
+  border-radius: 0 14px 14px 0;
+}
+.shared-single.shared-page .comments-panel {
+  margin: 0;
+}
+.comments-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.comments-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+}
+.comment-name,
+.comment-signer {
+  margin: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.comment-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.comment-name label {
+  font-weight: 600;
+}
+.comments-panel .error-message {
+  margin: 10px 16px 0;
+}
+.comments-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.comments-empty {
+  margin: 4px;
+}
+.comments-foot {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+.comment-thread {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--paper);
+}
+.comment-thread.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.comment-thread.resolved {
+  opacity: 0.85;
+}
+.comment-quote {
+  display: block;
+  margin: 0 0 8px;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid #e3b400;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 6.5em;
+  overflow: hidden;
+  quotes: "“" "”";
+}
+.comment-changed {
+  margin: -4px 0 8px;
+  color: var(--warn);
+  font-size: 13px;
+}
+.comment + .comment {
+  margin-top: 10px;
+}
+.comment.reply {
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+.comment-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 14px;
+}
+.comment-tag {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+}
+.comment-delete {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+}
+.comment-body {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comment-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+.comment-resolved {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.comment-resolved .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.comments-resolved summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 4px;
+}
+.comments-resolved[open] summary {
+  margin-bottom: 8px;
+}
+.comments-resolved .comment-thread + .comment-thread {
+  margin-top: 10px;
+}
+.comment-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.comment-thread .comment-composer {
+  margin-top: 10px;
+}
+.comment-composer textarea {
+  width: 100%;
+  min-height: 3.2em;
+  resize: vertical;
+  font: inherit;
+}
+.comment-composer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.comments-rail {
+  position: relative;
+  flex: 0 0 48px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+  cursor: pointer;
+}
+.comments-rail:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+.comments-rail .nav-count {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  margin: 0;
+}
+.comments-rail-label {
+  display: none;
+}
+.shared-single .comments-rail {
+  margin: -16px -16px -16px 16px;
+  border-radius: 0 14px 14px 0;
+}
+.shared-single.shared-page .comments-rail {
+  margin: 0;
+}
+/* The words a comment is about, in the page, and the one picked most of all. */
+.page-content .comment-mark {
+  background: rgba(255, 196, 0, 0.26);
+  border-bottom: 2px solid rgba(214, 160, 0, 0.7);
+  cursor: pointer;
+}
+.page-content .comment-mark.active {
+  background: rgba(255, 196, 0, 0.5);
+}
+.page-scroll {
+  position: relative;
+}
+.comment-on-passage {
+  position: absolute;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  font-size: 14px;
+  box-shadow: 0 6px 20px var(--shadow-strong);
+}
+@media (max-width: 760px) {
+  /* No room beside the file on a phone: the comments go under it, folded to a bar or open. */
+  .commented {
+    flex-direction: column;
+  }
+  .comments-rail {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    font: inherit;
+    font-weight: 600;
+  }
+  .comments-rail-label {
+    display: inline;
+  }
+  .comments-rail .nav-count {
+    position: static;
+  }
+  .shared-single .comments-rail {
+    margin: 16px -16px -16px;
+    border-radius: 0 0 14px 14px;
+  }
+  .shared-single.shared-page .comments-rail {
+    margin: 0;
+    border-radius: 0 0 14px 14px;
+  }
+  .commented.open .comments-panel {
+    flex: 0 0 auto;
+    max-height: 55%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    margin: 0;
+  }
+  .shared-single .commented.open .comments-panel {
+    max-height: none;
+    margin: 16px -16px -16px;
+    border-radius: 0 0 14px 14px;
+  }
+  .shared-single.shared-page .commented.open .comments-panel {
+    margin: 0;
+  }
+}
+
+/* What people said lately on your files, at the top of Shared links. */
+.recent-comments {
+  margin-bottom: 16px;
+  padding: 14px 18px;
+}
+.recent-comments h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+.recent-comments h2 .nav-count {
+  margin-left: 4px;
+}
+.recent-comments ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 22rem;
+  overflow: auto;
+}
+.recent-comments li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.recent-comments li.fresh .recent-who strong::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+.recent-comments .comment-quote {
+  margin: 0;
+}
+.recent-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

@@ -101,6 +101,7 @@ builder.Services.AddSingleton(provider => new SettingsStore(ConfigDirectory(prov
 builder.Services.AddSingleton<UserStore>();
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<ShareLinks>();
+builder.Services.AddSingleton<ShareComments>();
 builder.Services.AddSingleton<ConnectorStore>();
 // Mail (docs/mail.md): each person's own mail accounts. Mail servers this computer runs itself are refused unless
 // their certificates are trusted: Proton Mail Bridge's from Settings (MailBridge), or any pinned in
@@ -443,8 +444,9 @@ string[] anonymous =
     "/api/sync/computers/release-challenge",
     "/api/sync/computers/release",
     "/api/sync/computers/folders",
-    // Files somebody shared by link, for whoever has the link. The link is the authority, and it only
-    // ever reads: what it shares, and nothing beside or above that.
+    // Files somebody shared by link, for whoever has the link. The link is the authority, for what it
+    // shares and nothing beside or above that, and for only what it lets people do: look, comment, or
+    // change pages too.
     "/api/shared",
     // An invitation into a channel, and a guest's own link to come back by (docs/chat.md, Guests). Each
     // token is the authority, for that one channel, or that one guest.
@@ -927,7 +929,7 @@ app.MapPost("/api/files/copy", async (EditFiles request, CurrentUser user, UserW
 
 // A link to something moved or renamed here goes with it, so the address somebody was sent still works.
 // Each item is followed as it moves, so a move that fails partway still takes along what did go.
-app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, ShareComments comments, CancellationToken cancellationToken) =>
 {
     var moved = new List<EditedEntry>();
     try
@@ -938,14 +940,19 @@ app.MapPost("/api/files/move", async (EditFiles request, CurrentUser user, UserW
                 request.Paths, request.Destination, Synced(ownership, user), cancellationToken, moved.Add)
         });
     }
-    finally { links.Follow(user.Id, moved); }
+    finally
+    {
+        links.Follow(user.Id, moved);
+        comments.Follow(user.Id, moved);
+    }
 });
 
-app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, CancellationToken cancellationToken) =>
+app.MapPost("/api/files/rename", async (RenameFile request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, ShareComments comments, CancellationToken cancellationToken) =>
 {
     var renamed = await workspaces.For(user.Account).Library.RenameAsync(
         request.Path, request.Name, Synced(ownership, user), cancellationToken);
     links.Follow(user.Id, [renamed]);
+    comments.Follow(user.Id, [renamed]);
     return Results.Ok(renamed);
 });
 
@@ -954,8 +961,9 @@ app.MapPost("/api/files/folder", async (NewFolder request, CurrentUser user, Use
 
 // Deleting moves things into the bin, which is still this account's folder and still takes room,
 // so nothing is freed until the bin lets go of it. Whatever was deleted stops being shared: a new
-// file given its name later is a different file, and nobody chose to share that.
-app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, CancellationToken cancellationToken) =>
+// file given its name later is a different file, and nobody chose to share that. Its comments go
+// with it, so they aren't read as being about whatever is given its name next.
+app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, UserWorkspaces workspaces, SyncOwnership ownership, ShareLinks links, ShareComments comments, CancellationToken cancellationToken) =>
 {
     // Only what the library says went into the bin, as it goes: a delete that stops partway lets go
     // of what did go, and one that never starts — the drive unplugged, say — leaves every link alone.
@@ -968,7 +976,11 @@ app.MapPost("/api/files/delete", async (EditFiles request, CurrentUser user, Use
                 request.Paths, Synced(ownership, user), cancellationToken, deleted.Add)
         });
     }
-    finally { links.Forget(user.Id, deleted); }
+    finally
+    {
+        links.Forget(user.Id, deleted);
+        comments.Forget(user.Id, deleted);
+    }
 });
 
 // Files sent from the browser, from whichever computer or phone somebody is using, into their own
@@ -1057,8 +1069,9 @@ app.MapPost("/api/bin/empty", async (CurrentUser user, UserWorkspaces workspaces
 });
 
 // Sharing by link. Somebody picks files or folders of their own and gets an address anyone can open
-// without an account, to look at them, or to download them too if they say so. They can change that,
-// or turn the link off, whenever they like; the address then stops working at once.
+// without an account, to look at them (Viewer), to comment on them as well (Commenter), or to change
+// the pages they could change themselves and download (Editor). They can change that, or turn the
+// link off, whenever they like; the address then stops working at once.
 
 // The address links are opened at: wherever other computers reach this Uncloud, or failing that the
 // one this page is open at, which is the best there is and works at least here.
@@ -1069,7 +1082,7 @@ static object LinkView(ShareLink link, LibraryService library, string at) => new
 {
     link.Id,
     url = link.Token is null ? null : $"{at}/s/{link.Token}",
-    link.CanDownload,
+    access = ShareAccessNames.Name(link.Access),
     link.CreatedAt,
     items = link.Paths.Select(path => library.Find(path) is { } entry
         ? new { path, name = entry.Name, isDirectory = entry.IsDirectory, here = true }
@@ -1091,12 +1104,12 @@ app.MapGet("/api/shares", (HttpContext context, CurrentUser user, ShareLinks lin
 app.MapPost("/api/shares", (ShareFiles request, HttpContext context, CurrentUser user, ShareLinks links, UserWorkspaces workspaces) =>
 {
     var library = workspaces.For(user.Account).Library;
-    var link = links.Create(user.Id, library.ShareablePaths(request.Paths), request.CanDownload);
+    var link = links.Create(user.Id, library.ShareablePaths(request.Paths), ShareAccessNames.Parse(request.Access));
     return Results.Ok(LinkView(link, library, LinkBase(context.Request)));
 });
 
 app.MapPatch("/api/shares/{id}", (string id, ChangeShare request, HttpContext context, CurrentUser user, ShareLinks links, UserWorkspaces workspaces) =>
-    Results.Ok(LinkView(links.SetAccess(user.Id, id, request.CanDownload), workspaces.For(user.Account).Library, LinkBase(context.Request))));
+    Results.Ok(LinkView(links.SetAccess(user.Id, id, ShareAccessNames.Parse(request.Access)), workspaces.For(user.Account).Library, LinkBase(context.Request))));
 
 app.MapDelete("/api/shares/{id}", (string id, CurrentUser user, ShareLinks links) =>
 {
@@ -1114,7 +1127,13 @@ app.MapDelete("/api/shares/{id}", (string id, CurrentUser user, ShareLinks links
             "Nothing is shared at this address. The link may have been turned off, or part of it may be missing.", "not_found");
 
 static LibraryException OnlyToLookAt() =>
-    new("This was shared for viewing only, so it can’t be downloaded.", "forbidden");
+    new("This link doesn’t allow downloading. Only editors can download.", "forbidden");
+
+static LibraryException NotToComment() =>
+    new("This link doesn’t allow comments.", "forbidden");
+
+static LibraryException NotToChange() =>
+    new("This link doesn’t allow editing.", "forbidden");
 
 // Where a visitor asked to look, once it's known to be something the link actually shares. A hidden
 // name, a link, or a path that climbs out is answered the same as a name that isn't there: saying
@@ -1149,7 +1168,7 @@ static object[] SharedItems(ShareLink link, LibraryService library) =>
 app.MapGet("/api/shared/{token}", (string token, ShareLinks links, UserStore users, UserWorkspaces workspaces) =>
 {
     var (link, owner, library) = Shared(token, links, users, workspaces);
-    return Results.Ok(new { sharedBy = owner.DisplayName, link.CanDownload, items = SharedItems(link, library) });
+    return Results.Ok(new { sharedBy = owner.DisplayName, access = ShareAccessNames.Name(link.Access), items = SharedItems(link, library) });
 });
 
 app.MapGet("/api/shared/{token}/files", async (string token, string? path, ShareLinks links, UserStore users, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
@@ -1185,14 +1204,45 @@ app.MapGet("/api/shared/{token}/file", (string token, string? path, HttpContext 
     return ShowAsync(context, library, inside, previews, cancellationToken);
 });
 
-// A shared web page, as text for the app to show, the same as one of your own and never changeable.
+// A shared web page, as text for the app to show, the same as one of your own. It can be changed
+// through the link only when the link lets people edit, and only if its owner could change it.
 app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
 {
     var (link, _, library) = Shared(token, links, users, workspaces);
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
     var page = await library.ReadPageAsync(inside, cancellationToken);
     context.Response.Headers.ETag = page.Tag;
-    return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), editable = false });
+    return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), editable = link.CanEdit && page.Editable });
+});
+
+// A page saved by somebody with a link that lets people edit, exactly as its owner saves one: in
+// place of the version it was opened as, which goes to its owner's Trash, and only if it hasn't
+// changed since. Its owner's room is what it takes.
+app.MapPut("/api/shared/{token}/page", async (string token, string? path, SavePage request, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
+{
+    var (link, owner, library) = Shared(token, links, users, workspaces);
+    if (!link.CanEdit) throw NotToChange();
+    var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
+    var tag = await library.SavePageAsync(inside, request.Content ?? "", context.Request.Headers.IfMatch.ToString(), cancellationToken);
+    usage.Invalidate(workspaces.For(owner).Root);
+    context.Response.Headers.ETag = tag;
+    return Results.Ok(new { etag = tag });
+});
+
+// A page saved as a new one beside it, for when it changed while it was being edited. Beside a page
+// in a shared folder, the copy is in the link too; beside a page shared on its own, it's in its
+// owner's folder only, for them to look at, and the link says it isn't in what was shared.
+app.MapPost("/api/shared/{token}/page/copy", async (string token, string? path, SavePage request, ShareLinks links, UserStore users, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
+{
+    var (link, owner, library) = Shared(token, links, users, workspaces);
+    if (!link.CanEdit) throw NotToChange();
+    var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
+    var saved = await library.SavePageCopyAsync(inside, request.Content ?? "", cancellationToken);
+    usage.Invalidate(workspaces.For(owner).Root);
+    var name = saved[(saved.LastIndexOf('/') + 1)..];
+    var at = path!.Trim('/');
+    var folder = at.Contains('/') ? at[..at.LastIndexOf('/')] : null;
+    return Results.Ok(new { path = folder is null ? null : $"{folder}/{name}", name });
 });
 
 // A picture a shared page shows, or a file it links to, named as the page names it. A page shared on
@@ -1250,6 +1300,157 @@ app.MapGet("/api/shared/{token}/zip", async (string token, string? path, HttpCon
         new Microsoft.Net.Http.Headers.ContentDispositionHeaderValue("attachment") { FileNameStar = $"{zipName}.zip" }.ToString();
     await library.ZipAsync(items, context.Response.Body, cancellationToken);
     return Results.Empty;
+});
+
+// Comments on files (docs/technical.md, Comments): through a link that lets people comment, and by
+// the files' owner in My files. They belong to the file, so whoever can comment on it reads the same
+// ones whichever link they came by. A link only to look at reads none, and leaves none.
+
+// The key a browser keeps to delete its own comments again, sent with each request that needs it.
+const string CommenterHeader = "X-Uncloud-Commenter";
+
+// A comment as somebody reading it sees it. Never where the file is in its owner's folder, nor which
+// link it came by, nor anything that tells one browser from another: only whether it's theirs.
+static object CommentView(ShareComment comment, bool mine) => new
+{
+    comment.Id,
+    comment.ReplyTo,
+    comment.Author,
+    comment.ByOwner,
+    mine,
+    comment.Body,
+    comment.Quote,
+    comment.Prefix,
+    comment.Suffix,
+    comment.ResolvedAt,
+    comment.ResolvedBy,
+    comment.CreatedAt
+};
+
+// The file a link's visitor is commenting on, once it's known the link lets them and it's a file.
+(ShareLink Link, UserAccount Owner, string Path) Commentable(string token, string? path, ShareLinks links, UserStore users, UserWorkspaces workspaces)
+{
+    var (link, owner, library) = Shared(token, links, users, workspaces);
+    if (!link.CanComment) throw NotToComment();
+    var inside = SharedInside(link, library, path, "Choose a file in what was shared.");
+    var entry = library.Find(inside)!;
+    if (entry.IsDirectory) throw new LibraryException("Choose a file to comment on.");
+    return (link, owner, entry.Path);
+}
+
+static Func<ShareComment, bool> Visitors(HttpContext context)
+{
+    var key = ShareComments.Fingerprint(context.Request.Headers[CommenterHeader].ToString());
+    return comment => !comment.ByOwner && key is not null && comment.AuthorKey == key;
+}
+
+app.MapGet("/api/shared/{token}/comments", (string token, string? path, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, ShareComments comments) =>
+{
+    var (_, owner, inside) = Commentable(token, path, links, users, workspaces);
+    var mine = Visitors(context);
+    return Results.Ok(new { comments = comments.List(owner.Id, inside).Select(comment => CommentView(comment, mine(comment))) });
+});
+
+app.MapPost("/api/shared/{token}/comments", (string token, string? path, NewComment request, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, ShareComments comments) =>
+{
+    var (link, owner, inside) = Commentable(token, path, links, users, workspaces);
+    var writer = new CommentWriter(request.Author ?? "", IsOwner: false, context.Request.Headers[CommenterHeader].ToString(), link.Id);
+    var comment = comments.Add(owner.Id, inside, new CommentDraft(request.Body, request.Quote, request.Prefix, request.Suffix, request.ReplyTo), writer);
+    return Results.Ok(CommentView(comment, comment.AuthorKey is not null));
+});
+
+app.MapPost("/api/shared/{token}/comments/{id}/resolve", (string token, string id, string? path, ResolveComment request, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, ShareComments comments) =>
+{
+    var (_, owner, inside) = Commentable(token, path, links, users, workspaces);
+    var comment = comments.Resolve(owner.Id, inside, id, request.Resolved, request.Name ?? "");
+    return Results.Ok(CommentView(comment, Visitors(context)(comment)));
+});
+
+app.MapDelete("/api/shared/{token}/comments/{id}", (string token, string id, string? path, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, ShareComments comments) =>
+{
+    var (_, owner, inside) = Commentable(token, path, links, users, workspaces);
+    comments.Remove(owner.Id, inside, id, Visitors(context));
+    return Results.Ok(new { removed = true });
+});
+
+// The same for a file of your own, in My files: every comment on it, from every link, under your own
+// name. Yours to resolve and delete, whoever wrote them.
+static string OwnFile(LibraryService library, string? path) =>
+    library.Find(path ?? "") switch
+    {
+        null => throw new LibraryException("This file is no longer here.", "not_found"),
+        { IsDirectory: true } => throw new LibraryException("Choose a file to comment on."),
+        var entry => entry.Path
+    };
+
+app.MapGet("/api/files/comments", (string? path, CurrentUser user, UserWorkspaces workspaces, ShareComments comments, ShareLinks links) =>
+{
+    var inside = OwnFile(workspaces.For(user.Account).Library, path);
+    return Results.Ok(new
+    {
+        comments = comments.List(user.Id, inside).Select(comment => CommentView(comment, comment.ByOwner)),
+        // Whether anybody but its owner can comment on it now, through any link.
+        commenting = links.Reaching(user.Id, inside).Any(link => link.CanComment)
+    });
+});
+
+app.MapPost("/api/files/comments", (string? path, NewComment request, CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>
+{
+    var inside = OwnFile(workspaces.For(user.Account).Library, path);
+    var comment = comments.Add(user.Id, inside, new CommentDraft(request.Body, request.Quote, request.Prefix, request.Suffix, request.ReplyTo),
+        CommentWriter.Owner(user.Account.DisplayName));
+    return Results.Ok(CommentView(comment, true));
+});
+
+app.MapPost("/api/files/comments/{id}/resolve", (string id, string? path, ResolveComment request, CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>
+{
+    var inside = OwnFile(workspaces.For(user.Account).Library, path);
+    var comment = comments.Resolve(user.Id, inside, id, request.Resolved, user.Account.DisplayName);
+    return Results.Ok(CommentView(comment, comment.ByOwner));
+});
+
+app.MapDelete("/api/files/comments/{id}", (string id, string? path, CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>
+{
+    var inside = OwnFile(workspaces.For(user.Account).Library, path);
+    comments.Remove(user.Id, inside, id, _ => true);
+    return Results.Ok(new { removed = true });
+});
+
+// What people have said lately on your files, for Shared links, with how many are new since you last
+// looked: there's no other telling. Each says which file, in My files, and whether it's still there.
+app.MapGet("/api/comments/recent", (CurrentUser user, UserWorkspaces workspaces, ShareComments comments) =>
+{
+    var library = workspaces.For(user.Account).Library;
+    var (recent, unseen, seenAt) = comments.Recent(user.Id, 30);
+    return Results.Ok(new
+    {
+        unseen,
+        seenAt,
+        comments = recent.Select(comment => new
+        {
+            comment.Id,
+            comment.Path,
+            name = comment.Path[(comment.Path.LastIndexOf('/') + 1)..],
+            here = library.Find(comment.Path) is { IsDirectory: false },
+            comment.Author,
+            comment.Body,
+            comment.Quote,
+            reply = comment.ReplyTo is not null,
+            comment.CreatedAt
+        })
+    });
+});
+
+app.MapGet("/api/comments/unseen", (CurrentUser user, ShareComments comments) =>
+    Results.Ok(new { unseen = comments.Unseen(user.Id) }));
+
+// Seen, up to the newest comment Shared links showed: one that arrived since stays new. Answers how
+// many are still new, for the sidebar.
+app.MapPost("/api/comments/seen", (SeenComments request, CurrentUser user, ShareComments comments) =>
+{
+    if (string.IsNullOrEmpty(request.Through)) throw new LibraryException("Say which comment was the newest one shown.");
+    comments.MarkSeen(user.Id, request.Through);
+    return Results.Ok(new { unseen = comments.Unseen(user.Id) });
 });
 
 // Each person's own files in this Uncloud's backups: which backups there are, what was in their
@@ -2351,8 +2552,17 @@ public sealed record RestoreAllFromBackup(string? Path);
 public sealed record SharePlace(bool Shared);
 /// <param name="Paths">Files and folders in My files, shared together under one link.</param>
 /// <param name="CanDownload">Whether people with the link can download them, or only look.</param>
-public sealed record ShareFiles(IReadOnlyList<string>? Paths, bool CanDownload);
-public sealed record ChangeShare(bool CanDownload);
+/// <param name="Access">What people with the link can do: <c>view</c>, <c>comment</c> or <c>edit</c>. Nothing is <c>view</c>.</param>
+public sealed record ShareFiles(IReadOnlyList<string>? Paths, string? Access);
+public sealed record ChangeShare(string? Access);
+/// <param name="Author">The name a comment through a link is signed with. A file's owner signs with their own.</param>
+/// <param name="Quote">The words of a page the comment is about, with a little of what came before and after.</param>
+/// <param name="ReplyTo">The comment this answers, instead.</param>
+public sealed record NewComment(string? Body, string? Author, string? Quote, string? Prefix, string? Suffix, string? ReplyTo);
+/// <param name="Name">Who is resolving it, for a comment read through a link.</param>
+public sealed record ResolveComment(bool Resolved, string? Name);
+/// <param name="Through">The newest comment Shared links showed: it, and every one before it, has been seen.</param>
+public sealed record SeenComments(string? Through);
 public sealed record SetDropboxAppKey(string? AppKey);
 public sealed record PasteDropboxCode(string? Code);
 public sealed record PairDevice(string DeviceId, string? Name);
