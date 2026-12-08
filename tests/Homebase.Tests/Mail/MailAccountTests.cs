@@ -304,6 +304,83 @@ public sealed class MailAccountTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_account_is_marked_with_a_color_its_owner_can_change()
+    {
+        await using var app = CreateApp();
+        var client = await app.SignUpAsync(mail: true);
+        (await client.PostAsJsonAsync("/api/mail/accounts", Connection())).EnsureSuccessStatusCode();
+        var account = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray());
+        var id = account.GetProperty("id").GetString();
+        Assert.Equal("blue", account.GetProperty("color").GetString());
+
+        var changed = await client.PatchAsJsonAsync($"/api/mail/accounts/{id}", new { color = "teal" });
+        changed.EnsureSuccessStatusCode();
+        Assert.Equal("teal", (await changed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("color").GetString());
+        account = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/mail/accounts")).EnumerateArray());
+        Assert.Equal("teal", account.GetProperty("color").GetString());
+        // Its removal setting is left as it was.
+        Assert.Equal("never", account.GetProperty("removal").GetProperty("unit").GetString());
+
+        var refused = await client.PatchAsJsonAsync($"/api/mail/accounts/{id}", new { color = "chartreuse" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("Choose one of these colors", await ProblemAsync(refused));
+    }
+
+    [Fact]
+    public void A_new_account_takes_the_first_color_none_of_its_owners_others_has()
+    {
+        var database = new ControlDatabase(Config);
+        var users = new UserStore(database);
+        var ada = users.CreateFirstAdmin("ada", "Ada", TestHost.Password);
+        var bo = users.Create("bo", "Bo", TestHost.Password, isAdmin: false);
+        var store = new MailAccountStore(database, new SecretProtector(Config));
+        var server = new MailServer("imap.example.test", 993, MailSecurity.Tls);
+        MailAccount Add(string userId, string address) =>
+            store.Add(userId, address, MailProviders.Custom, address, server, server, "secret");
+
+        var first = Add(ada.Id, "one@example.test");
+        Assert.Equal("blue", first.Color);
+        store.SetColor(Add(ada.Id, "two@example.test"), "green");
+        // Orange is the first none of Ada's has; Bo's are his own and start again at blue.
+        Assert.Equal("orange", Add(ada.Id, "three@example.test").Color);
+        Assert.Equal("blue", Add(bo.Id, "bo@example.test").Color);
+        Assert.Equal(["blue", "green", "orange"], store.For(ada.Id).Select(account => account.Color));
+
+        // Every color once, then round again.
+        foreach (var number in Enumerable.Range(4, 5)) Add(ada.Id, $"{number}@example.test");
+        Assert.Equal(MailColors.All.Order(), store.For(ada.Id).Select(account => account.Color).Order());
+        Assert.Equal("blue", Add(ada.Id, "nine@example.test").Color);
+
+        Assert.Equal("invalid", Assert.Throws<LibraryException>(() => store.SetColor(first, "chartreuse")).Code);
+    }
+
+    [Fact]
+    public void Accounts_from_before_colors_could_be_chosen_keep_the_ones_they_were_shown_with()
+    {
+        var database = new ControlDatabase(Config);
+        var users = new UserStore(database);
+        var ada = users.CreateFirstAdmin("ada", "Ada", TestHost.Password);
+        var bo = users.Create("bo", "Bo", TestHost.Password, isAdmin: false);
+        var store = new MailAccountStore(database, new SecretProtector(Config));
+        var server = new MailServer("imap.example.test", 993, MailSecurity.Tls);
+        foreach (var number in Enumerable.Range(1, 7))
+            store.Add(ada.Id, $"{number}@example.test", MailProviders.Custom, $"{number}@example.test", server, server, "secret");
+        store.Add(bo.Id, "bo@example.test", MailProviders.Custom, "bo@example.test", server, server, "secret");
+        using (var connection = database.Open())
+        using (var command = connection.CreateCommand())
+        {
+            // As a host was then, with nothing to say what color each is.
+            command.CommandText = "ALTER TABLE mail_accounts DROP COLUMN color";
+            command.ExecuteNonQuery();
+        }
+
+        // In the order each person connected them, as the web app gave them out: six, then round again.
+        Assert.Equal(["blue", "orange", "green", "purple", "pink", "teal", "blue"],
+            store.For(ada.Id).Select(account => account.Color));
+        Assert.Equal("blue", Assert.Single(store.For(bo.Id)).Color);
+    }
+
+    [Fact]
     public void One_address_is_connected_once_whatever_its_case()
     {
         var database = new ControlDatabase(Config);

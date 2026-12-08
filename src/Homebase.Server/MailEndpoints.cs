@@ -94,11 +94,13 @@ internal static class MailEndpoints
 
         // Changes an account's settings. removal says whether its mail is taken off the provider's server once Uncloud
         // has a safe copy (docs/mail.md, Removing mail from the provider): {"unit": "never"}, or a number of hours, days,
-        // weeks, months or years after each message arrived, 0 being right away. Refused while backups are off.
+        // weeks, months or years after each message arrived, 0 being right away. Refused while backups are off. color is
+        // what the apps mark it with, one of MailColors (docs/mail.md, Account colors).
         app.MapPatch("/api/mail/accounts/{id}", (string id, UpdateMailAccount request, CurrentUser user, MailAccountStore accounts,
             MailEngine engine) =>
         {
             var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
+            if (request.Color is not null) account = accounts.SetColor(account, request.Color);
             var removal = request.Removal is { } asked
                 ? engine.SetRemoval(account, MailRemoval.Choose(asked.Unit, asked.Amount))
                 : accounts.RemovalOf(account.Id);
@@ -352,6 +354,8 @@ internal static class MailEndpoints
             providerName = account.ProviderName,
             // The provider as a sentence names it: "Remove from Gmail".
             account.ServiceName,
+            // What the apps mark it with: one of MailColors, chosen or given when it was connected.
+            account.Color,
             // Whether its mail is taken off the provider's server, how long after it arrives, and since when.
             removal = new { removal.Unit, removal.Amount, removal.Since },
             imap = Describe(account.Imap),
@@ -428,7 +432,7 @@ public sealed record TrustMailBridge(int? ImapPort = null, int? SmtpPort = null,
 public sealed record MailDeviceRequest(string? Token, bool? Sandbox = null);
 
 /// <summary>Changes to a mail account's settings. What's left out stays as it is.</summary>
-public sealed record UpdateMailAccount(MailRemovalRequest? Removal = null);
+public sealed record UpdateMailAccount(MailRemovalRequest? Removal = null, string? Color = null);
 
 /// <summary>
 /// Whether mail is taken off the provider's server once Uncloud has a safe copy: unit never, or hours, days, weeks, months
