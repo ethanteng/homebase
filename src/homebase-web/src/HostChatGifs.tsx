@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, SignedOutError } from "./api";
 import type { ChatGifState } from "./chatApi";
-import { SettingRow, SettingsGroup, StatusLine } from "./Settings";
+import { SettingRow, SettingsGroup, StatusLine, Switch } from "./Settings";
 
 const RATINGS: { value: string; label: string }[] = [
   { value: "g", label: "G" },
@@ -51,40 +51,43 @@ export default function HostChatGifs({ onSignedOut }: { onSignedOut: () => void 
   if ((state === null || !state.available) && !problem) return null;
 
   return (
-    <SettingsGroup
-      title="Chat GIFs"
-      note="GIFs come from GIPHY. While they’re on, GIPHY sees the address of anyone who searches for a GIF or looks at one, guests included, and what they search for."
-    >
+    <SettingsGroup title="GIFs">
       {state && (
         <>
           <SettingRow
-            label="GIFs"
-            value={state.on ? "Anyone in Chat can send GIFs" : "Off: nobody can send GIFs, and ones already sent aren’t loaded"}
+            label={<span id="chat-gifs-label">Allow GIFs</span>}
+            value={
+              state.on
+                ? "People can search for and send GIFs from GIPHY."
+                : "Nobody can send GIFs, and ones already sent aren’t shown."
+            }
             action={
-              <button type="button" className="button secondary" disabled={busy} onClick={() => void change({ on: !state.on })}>
-                {state.on ? "Turn off" : "Turn on"}
-              </button>
+              <Switch on={state.on} onChange={(on) => void change({ on })} labelledBy="chat-gifs-label" disabled={busy} />
             }
           />
-          <SettingRow
-            label="Rating"
-            value="The highest rating searched for"
-            action={
-              <select
-                className="path-input"
-                aria-label="Highest GIF rating"
-                value={state.rating}
-                disabled={busy}
-                onChange={(event) => void change({ rating: event.target.value })}
-              >
+          <div className="setting-row">
+            <fieldset className="setting-main segmented-row" disabled={busy || !state.on}>
+              <legend className="setting-label">Highest rating</legend>
+              <span className="segmented">
                 {RATINGS.map((rating) => (
-                  <option key={rating.value} value={rating.value}>
+                  <label key={rating.value} className={state.rating === rating.value ? "chosen" : undefined}>
+                    <input
+                      type="radio"
+                      name="gif-rating"
+                      value={rating.value}
+                      checked={state.rating === rating.value}
+                      onChange={() => void change({ rating: rating.value })}
+                    />
                     {rating.label}
-                  </option>
+                  </label>
                 ))}
-              </select>
-            }
-          />
+              </span>
+            </fieldset>
+          </div>
+          <StatusLine tone="info">
+            GIPHY can see the IP address of anyone who searches for or views a GIF, guests included, and what they search
+            for.
+          </StatusLine>
         </>
       )}
       {problem && <StatusLine tone="warn">{problem}</StatusLine>}

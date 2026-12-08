@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowRight, Check, Copy, ExternalLink, FolderOpen, LoaderCircle, PackageOpen } from "lucide-react";
+import { ArrowRight, Check, Copy, ExternalLink, FolderOpen, LoaderCircle, Minus, PackageOpen } from "lucide-react";
 import { api } from "./api";
 import type { ClaimResult, HostState, RemoteAccessState } from "./api";
-import { SettingRow } from "./Settings";
+import { SettingRow, SettingsGroup, Switch } from "./Settings";
 import { WizardSteps } from "./Wizard";
 
 interface Props {
@@ -110,8 +110,8 @@ function UnclaimedFiles({ location }: { location: Location }) {
   return (
     <div className="notice-card">
       <p>
-        {unclaimed.length === 1 ? "1 item here" : `${unclaimed.length} items here`} don’t belong to
-        anyone yet: <strong>{unclaimed.slice(0, 5).join(", ")}</strong>
+        {unclaimed.length === 1 ? "1 item in this folder isn’t" : `${unclaimed.length} items in this folder aren’t`} in
+        anyone’s files yet: <strong>{unclaimed.slice(0, 5).join(", ")}</strong>
         {unclaimed.length > 5 ? ", and more" : ""}.
       </p>
       <button
@@ -121,7 +121,7 @@ function UnclaimedFiles({ location }: { location: Location }) {
         disabled={busy !== null}
       >
         {busy === "claiming" ? <LoaderCircle size={16} className="spin" /> : <PackageOpen size={16} />}
-        Move them into my files
+        Move into my files
       </button>
     </div>
   );
@@ -217,8 +217,13 @@ export function LocationSetting({ onSaved }: Props) {
 
   return (
     <SettingRow
-      label="Location"
-      value={location.host?.rootPath ?? "Not chosen"}
+      label="Files folder"
+      value={
+        <>
+          <span className="setting-path">{location.host?.rootPath ?? "Not chosen"}</span>
+          <small className="setting-sub">Each person has a private folder inside it.</small>
+        </>
+      }
       action={
         <button
           type="button"
@@ -233,7 +238,7 @@ export function LocationSetting({ onSaved }: Props) {
       {editing ? (
         <form className="setting-form" onSubmit={(event) => void submit(event)}>
           <LocationFields location={location} />
-          <p className="field-help">Files already stored stay where they are until you move them.</p>
+          <p className="field-help">Files already stored aren’t moved. They stay in the old folder until you move them.</p>
           <button
             className="button primary"
             disabled={location.busy !== null || !location.path.trim()}
@@ -262,7 +267,7 @@ export function LocationSetting({ onSaved }: Props) {
 }
 
 /** Settings: whether people can sign in from outside the home network, and the address if so. */
-export function RemoteAccessSetting() {
+export function RemoteAccessSetting({ passwords = false }: { passwords?: boolean } = {}) {
   const [remote, setRemote] = useState<RemoteAccessState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -317,84 +322,112 @@ export function RemoteAccessSetting() {
 
   if (!remote) return null;
   const on = remote.status !== "off";
+  const waiting = remote.status === "needs_sign_in" || remote.status === "needs_funnel";
   const copyButton = (url: string, label: string) => (
     <button type="button" className="button secondary" onClick={() => void copy(url)}>
       {copied ? <Check size={15} /> : <Copy size={15} />}
       {copied ? "Copied" : label}
     </button>
   );
+  // What stops working without it, said wherever it's off: it's needed even at home.
+  const needs = [
+    { what: "Computers", how: "syncing, even at home" },
+    { what: "Shared links", how: "opening for anyone" },
+    { what: "Chat", how: "guest invitations" },
+    ...(passwords ? [{ what: "Passwords", how: "in Bitwarden’s apps" }] : []),
+  ];
 
   return (
-    <SettingRow
-      label={<span id="remote-access-label">Access from anywhere</span>}
-      value={
-        remote.status === "off"
-          ? "Off · home Wi-Fi only"
-          : remote.status === "on" && remote.url
-            ? <a className="setting-link" href={remote.url} target="_blank" rel="noreferrer">{remote.url}</a>
-            : remote.status === "needs_sign_in" || remote.status === "needs_funnel"
-              ? "Almost on · one more step"
-              : "Turning on…"
-      }
-      action={
-        remote.canChange && (
-          <button
-            type="button"
-            role="switch"
-            className="switch"
-            aria-checked={on}
-            aria-labelledby="remote-access-label"
-            onClick={() => void turn(!on)}
-            disabled={busy}
-          />
-        )
-      }
-    >
-      {error && (
-        <p className="error-message" role="alert">
-          {error}
-        </p>
-      )}
-      {!remote.canChange && (
-        <p className="field-help">
-          Set when Uncloud started (<code>Homebase__RemoteAccess__Provider</code>).
-        </p>
-      )}
-      {remote.status === "needs_sign_in" && remote.signInUrl && (
-        <>
-          <p>Approve this Uncloud in Tailscale. You only do this once.</p>
-          <div className="setting-buttons">
-            <a className="button primary" href={remote.signInUrl} target="_blank" rel="noreferrer">
-              <ExternalLink size={15} />
-              Approve in Tailscale
-            </a>
-            {copyButton(remote.signInUrl, "Copy link")}
-          </div>
-        </>
-      )}
-      {remote.status === "needs_funnel" && remote.signInUrl && (
-        <>
-          <p>Let Tailscale open it to the internet. You only do this once.</p>
-          <div className="setting-buttons">
-            <a className="button primary" href={remote.signInUrl} target="_blank" rel="noreferrer">
-              <ExternalLink size={15} />
-              Open in Tailscale
-            </a>
-            {copyButton(remote.signInUrl, "Copy link")}
-          </div>
-        </>
-      )}
+    <SettingsGroup>
+      <SettingRow
+        label={<span id="remote-access-label">Access from anywhere</span>}
+        value={
+          remote.status === "off" ? (
+            "Off"
+          ) : remote.status === "on" ? (
+            <span className="ok">On</span>
+          ) : waiting ? (
+            "Almost on: one more step"
+          ) : (
+            "Turning on…"
+          )
+        }
+        action={
+          remote.canChange && (
+            <Switch on={on} onChange={(next) => void turn(next)} labelledBy="remote-access-label" disabled={busy} />
+          )
+        }
+      >
+        {error && (
+          <p className="error-message" role="alert">
+            {error}
+          </p>
+        )}
+        {!remote.canChange && (
+          <p className="field-help">Set in Uncloud’s server configuration, so it can’t be changed here.</p>
+        )}
+        {remote.status === "needs_sign_in" && remote.signInUrl && (
+          <>
+            <p>Approve this Uncloud in Tailscale, the service that gives it its address. You only do this once.</p>
+            <div className="setting-buttons">
+              <a className="button primary" href={remote.signInUrl} target="_blank" rel="noreferrer">
+                <ExternalLink size={15} />
+                Approve in Tailscale
+              </a>
+              {copyButton(remote.signInUrl, "Copy link")}
+            </div>
+          </>
+        )}
+        {remote.status === "needs_funnel" && remote.signInUrl && (
+          <>
+            <p>Let Tailscale make this Uncloud reachable from the internet. You only do this once.</p>
+            <div className="setting-buttons">
+              <a className="button primary" href={remote.signInUrl} target="_blank" rel="noreferrer">
+                <ExternalLink size={15} />
+                Open in Tailscale
+              </a>
+              {copyButton(remote.signInUrl, "Copy link")}
+            </div>
+          </>
+        )}
+        {(remote.status === "opening" || remote.status === "reconnecting") && (
+          <p className="field-help">
+            <LoaderCircle size={15} className="spin" /> {remote.detail ?? "Turning on. Everyone at home can keep working."}
+          </p>
+        )}
+      </SettingRow>
       {remote.status === "on" && remote.url && (
-        <div className="setting-buttons">
-          {copyButton(remote.url, "Copy address")}
-          <span className="field-help">Same usernames and passwords as at home.</span>
-        </div>
+        <SettingRow
+          label="Address"
+          value={
+            <>
+              <a className="setting-link" href={remote.url} target="_blank" rel="noreferrer">
+                {remote.url}
+              </a>
+              <small className="setting-sub">People sign in with the same username and password as at home.</small>
+            </>
+          }
+          action={copyButton(remote.url, "Copy")}
+        />
       )}
-      {(remote.status === "opening" || remote.status === "reconnecting") && (
-        <p className="field-help">
-          <LoaderCircle size={15} className="spin" /> {remote.detail ?? "Turning on. Everyone at home can keep working."}
-        </p>
-      )}
-    </SettingRow>
+      <SettingRow
+        label="Needed for"
+        value={
+          <>
+            <ul className={`needs-list${remote.status === "on" ? " ok" : ""}`}>
+              {needs.map((need) => (
+                <li key={need.what}>
+                  {remote.status === "on" ? <Check size={16} aria-hidden="true" /> : <Minus size={16} aria-hidden="true" />}
+                  <span>
+                    <strong>{need.what}</strong> {need.how}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {remote.status !== "on" && <small className="setting-sub">None of these work until it’s on.</small>}
+          </>
+        }
+      />
+    </SettingsGroup>
   );
 }

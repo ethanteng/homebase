@@ -3,7 +3,7 @@ import { Check, LoaderCircle } from "lucide-react";
 import { api } from "./api";
 import type { DropboxAppSettings } from "./api";
 import DropboxAppSteps, { AppKeyReassurance } from "./DropboxAppForm";
-import { SettingRow } from "./Settings";
+import { SettingRow, SettingsGroup } from "./Settings";
 
 interface Props {
   /** Open straight onto the steps, when somebody came here to set Dropbox up. */
@@ -55,7 +55,7 @@ export default function HostDropbox({ expanded = false }: Props) {
       setNotice(
         !result.configured
           ? dropbox?.relayProvides
-            ? "Removed. Uncloud’s built-in Dropbox connection is back."
+            ? "Removed. People can connect Dropbox only from this Mac again."
             : "Removed. People can set up Dropbox themselves in My account."
           : result.disconnected > 0
             ? `Saved. ${result.disconnected} ${result.disconnected === 1 ? "person was" : "people were"} signed out of Dropbox and can reconnect from Add files.`
@@ -77,74 +77,92 @@ export default function HostDropbox({ expanded = false }: Props) {
   const builtIn = dropbox.relayProvides && !dropbox.appKey && !dropbox.fromEnvironment;
 
   return (
-    <SettingRow
-      id="dropbox-setup"
-      label="Dropbox"
-      value={
-        builtIn ? (
-          <>
-            Works on the Uncloud computer
-            <small className="setting-sub">Add a Dropbox app to connect from any device</small>
-          </>
-        ) : dropbox.configured ? (
-          <span className="ok">On for everyone</span>
-        ) : (
-          "Not set up"
-        )
-      }
-      action={
-        <button
-          type="button"
-          className="button secondary"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-        >
-          {open ? "Cancel" : builtIn || !dropbox.configured ? "Set up" : "Change"}
-        </button>
-      }
-    >
-      {notice && (
-        <p className="library-note" role="status">
-          {notice}
-        </p>
-      )}
-      {open && (
-        <>
-          <DropboxAppSteps redirectUri={dropbox.redirectUri} scopes={dropbox.scopes} idPrefix="host-dropbox" />
-          <label htmlFor="dropbox-app-key">App key</label>
-          <input
-            id="dropbox-app-key"
-            className="path-input"
-            value={appKey}
-            onChange={(event) => setAppKey(event.target.value)}
-            placeholder="Paste the app key here"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={busy}
-            aria-describedby="app-key-help"
-          />
-          <p id="app-key-help" className="field-help">
-            <AppKeyReassurance /> Changing it signs out people who connected with the old key.
-          </p>
-          {dropbox.fromEnvironment && (
-            <p className="field-help">A key was set when Uncloud started. Saving one here replaces it.</p>
-          )}
-          {error && (
-            <p className="error-message" role="alert">
-              {error}
-            </p>
-          )}
+    <SettingsGroup>
+      <SettingRow
+        id="dropbox-setup"
+        label="Connecting"
+        value={
+          builtIn ? (
+            <>
+              Only from this Mac
+              <small className="setting-sub">
+                To let people connect Dropbox from any computer or phone, register a free Dropbox app. It takes about 5
+                minutes.
+              </small>
+            </>
+          ) : dropbox.configured ? (
+            <>
+              <span className="ok">From any device</span>
+              <small className="setting-sub">
+                {dropbox.fromEnvironment && !dropbox.appKey
+                  ? "Using the Dropbox app set in Uncloud’s server configuration. People connect from Add files."
+                  : "Using your Dropbox app. People connect from Add files."}
+              </small>
+            </>
+          ) : (
+            <>
+              Not set up
+              <small className="setting-sub">
+                Register a free Dropbox app so people can connect their Dropbox. It takes about 5 minutes.
+              </small>
+            </>
+          )
+        }
+        action={
           <button
             type="button"
-            className="button primary"
-            onClick={() => void save()}
-            disabled={busy || appKey.trim() === (dropbox.appKey ?? "")}
+            className="button secondary"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
           >
-            {busy ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
-            {appKey.trim() === "" && dropbox.appKey ? "Remove it" : "Save"}
+            {open ? "Cancel" : builtIn ? "Set up for all devices" : dropbox.configured ? "Change key" : "Set up"}
           </button>
-        </>
-      )}
-    </SettingRow>
+        }
+      >
+        {notice && (
+          <p className="library-note" role="status">
+            {notice}
+          </p>
+        )}
+        {open && (
+          <>
+            <h3 className="setting-detail-title">Register a Dropbox app</h3>
+            <DropboxAppSteps redirectUri={dropbox.redirectUri} scopes={dropbox.scopes} idPrefix="host-dropbox" />
+            <label htmlFor="dropbox-app-key">App key</label>
+            <input
+              id="dropbox-app-key"
+              className="path-input"
+              value={appKey}
+              onChange={(event) => setAppKey(event.target.value)}
+              placeholder="Paste the app key here"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              aria-describedby="app-key-help"
+            />
+            <p id="app-key-help" className="field-help">
+              <AppKeyReassurance /> Changing the key signs out everyone who connected with the old one.
+            </p>
+            {dropbox.fromEnvironment && (
+              <p className="field-help">A key is set in Uncloud’s server configuration. Saving one here replaces it.</p>
+            )}
+            {error && (
+              <p className="error-message" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => void save()}
+              disabled={busy || appKey.trim() === (dropbox.appKey ?? "")}
+            >
+              {busy ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
+              {appKey.trim() === "" && dropbox.appKey ? "Remove key" : "Save app key"}
+            </button>
+          </>
+        )}
+      </SettingRow>
+    </SettingsGroup>
   );
 }
