@@ -248,7 +248,7 @@ You might still register your own Dropbox app if you would rather your household
 go through an app somebody else registered, or you'd rather nobody ever copied a code. Anybody can
 set theirs under **My account** without waiting for you.
 
-If you want your own, open **Settings** and, under **Access**, click **Set up** next to **Dropbox**.
+If you want your own, open **Settings** → **Dropbox** and click **Skip the code step**.
 It is four steps:
 
 1. Go to [dropbox.com/developers/apps](https://www.dropbox.com/developers/apps) and click
