@@ -15,9 +15,9 @@ export function backupCallout(headingId = "backup-reassurance-heading") {
   <div class="backup-reassurance-icon">${icon("shield")}</div>
   <div class="backup-reassurance-copy"><p class="backup-eyebrow">Uncloud Backup · IDrive e2</p>
     <h2 id="${headingId}">What if my Mac crashes?</h2>
-    <p>Optional nightly backups are encrypted on your Mac and stored offsite with IDrive. Use your recovery kit and a successful backup to rebuild Uncloud on a replacement Mac.</p>
+    <p>Optional encrypted offsite backup with IDrive lets you restore your data or rebuild Uncloud on a replacement Mac using your recovery kit and a successful backup.</p>
+    <a class="backup-action" href="/backup">How backup and recovery work <span aria-hidden="true">→</span></a>
   </div>
-  <a class="backup-action" href="/backup">See how recovery works <span aria-hidden="true">→</span></a>
 </section>`;
 }
 

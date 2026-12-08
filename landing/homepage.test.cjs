@@ -35,3 +35,13 @@ test("first visit keeps the homepage short and the calculator opt-in", () => {
   assert.ok(main.includes('id="early-access"'));
   assert.ok(main.includes('href="/video"'));
 });
+
+test("homepage has a restrained action hierarchy and one late backup explanation", () => {
+  const main=home.slice(home.indexOf("<main"),home.indexOf("</main>"));
+  const section=(id)=>main.slice(main.indexOf(id),main.indexOf("</section>",main.indexOf(id)));
+  assert.equal((section('id="tour"').match(/<a /g)||[]).length,1,"one product-tour link");
+  assert.equal((section('id="how"').match(/<a /g)||[]).length,1,"one setup link");
+  assert.equal((main.match(/href="\/backup"/g)||[]).length,1,"one backup link");
+  assert.ok(main.indexOf('id="how"')<main.indexOf('class="backup-reassurance"'));
+  assert.doesNotMatch(main,/scan-end-links|backup-hero-link|savings-pricing-link/);
+});

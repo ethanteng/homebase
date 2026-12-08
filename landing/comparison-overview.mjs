@@ -11,11 +11,11 @@ export function renderComparisonOverview(hub = false) {
   if (!hub) return `<section class="pc-section pc-compare home-compare" aria-labelledby="different-heading">
   <div class="pc-heading"><p class="pc-kicker">Compare alternatives</p><h2 id="different-heading">A personal cloud, not a server project.</h2><p>Uncloud is one Mac app. Here’s how it differs from other personal cloud products.</p></div>
   <div class="home-compare-grid">
-    <a href="/uncloud-vs-nextcloud" class="home-compare-link"><span>Uncloud vs. Nextcloud</span><strong>One app, not a server stack.</strong><span class="home-compare-arrow" aria-hidden="true">→</span></a>
-    <a href="/uncloud-vs-umbrel" class="home-compare-link"><span>Uncloud vs. Umbrel</span><strong>Keep your existing macOS.</strong><span class="home-compare-arrow" aria-hidden="true">→</span></a>
-    <a href="/uncloud-vs-beestation" class="home-compare-link"><span>Uncloud vs. BeeStation</span><strong>No dedicated appliance.</strong><span class="home-compare-arrow" aria-hidden="true">→</span></a>
+    <div class="home-compare-item"><span>Uncloud vs. Nextcloud</span><strong>One app, not a server stack.</strong></div>
+    <div class="home-compare-item"><span>Uncloud vs. Umbrel</span><strong>Keep your existing macOS.</strong></div>
+    <div class="home-compare-item"><span>Uncloud vs. BeeStation</span><strong>No dedicated appliance.</strong></div>
   </div>
-  <a class="pc-overview-all" href="/compare">See all comparisons →</a>
+  <a class="pc-overview-all" href="/compare">Compare all alternatives →</a>
 </section>`;
   const heading = hub ? "features-heading" : "different-heading";
   const header = PRODUCTS.map((p,i) => '<th scope="col" class="'+(i===0?"pc-overview-ours":"pc-overview-other")+'"><div class="pc-overview-product">'+(i===0?'<img src="./uncloud.png" width="30" height="30" alt="" />':"")+'<span>'+p.name+'</span></div><small>'+p.label+'</small></th>').join("");
