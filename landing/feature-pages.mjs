@@ -1,0 +1,850 @@
+// Generated feature and category pages. Edit this source, then run node landing/feature-pages.mjs.
+import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { headerActions, footerNavigation } from "./site-navigation.mjs";
+import { renderComparisonOverview } from "./comparison-overview.mjs";
+import { backupCallout, backupDiagram, recoverySteps, backupHistory } from "./backup-marketing.mjs";
+export const PAGES = {
+  "files": {
+    "label": "Files",
+    "title": "Private File Storage on Your Mac | Uncloud",
+    "description": "Keep files on your own Mac, sync folders, share documents by link and access your personal space from any browser with Uncloud.",
+    "headline": "Your files. Your own storage.",
+    "lede": "Your documents, downloads, projects and family archives live on a Mac you already own. Everyone gets their own space, with remote access and file sync.",
+    "image": "files",
+    "art": "File browser and mobile file view",
+    "cards": [
+      [
+        "Your own private space",
+        "Each household member has their own account and files. Choose an internal or connected drive for the household’s storage."
+      ],
+      [
+        "Files on your computers",
+        "Connect your Mac to sync files in both directions. Windows and other supported Syncthing clients can be set up manually; browsers work on any device."
+      ],
+      [
+        "Share without another account",
+        "Send links to view or comment on files, or edit supported imported notes. Revoke links when you’re done."
+      ],
+      [
+        "Open things where they are",
+        "Preview photos, videos, audio, PDFs and text files in the browser. Organize, search within folders, move and rename files."
+      ],
+      [
+        "Bring existing files home",
+        "Copy Dropbox, exported Google Drive and iCloud files, or local folders. Imports do not delete your originals."
+      ],
+      [
+        "Recover accidental deletions",
+        "Files deleted in Uncloud go to Trash for 30 days. With optional Uncloud Backup via IDrive, you can also restore individual files and folders from retained offsite snapshots."
+      ]
+    ],
+    "detailTitle": "Move at your own pace.",
+    "detail": "Keep your old services until you have verified the files you moved. You decide what to bring over, which subscriptions you can cancel, and what to keep.",
+    "links": [
+      [
+        "switch",
+        "Migration guide"
+      ],
+      [
+        "photos",
+        "Photos"
+      ],
+      [
+        "backup",
+        "Backup & recovery"
+      ]
+    ],
+    "faq": [
+      [
+        "How much storage do I get?",
+        "As much as your Mac and its connected drives can hold. There are no Uncloud storage tiers."
+      ],
+      [
+        "Does my Mac need to stay on?",
+        "Yes, for remote access. Files already synced to a computer remain available on that computer."
+      ],
+      [
+        "Can I share a file with someone outside the household?",
+        "Yes. Send a revocable link. Anyone who has the link can open it subject to its permissions."
+      ]
+    ]
+  },
+  "photos": {
+    "label": "Photos",
+    "title": "Bring Your Photos Home | Uncloud Personal Cloud",
+    "description": "Import Google Photos and iCloud Photos exports into your personal cloud. Keep originals on your Mac, organized by year, and browse them remotely.",
+    "headline": "Bring your photo library home.",
+    "lede": "Keep the photos and videos you already have on your own computer. Import existing libraries from Google and iCloud, then browse and share them from Uncloud.",
+    "image": "files",
+    "art": "Photos and other files in the Uncloud file browser",
+    "cards": [
+      [
+        "Preserve your existing library",
+        "Bring in Google Takeout or Apple data exports, with the original photos and videos they contain."
+      ],
+      [
+        "Organized by year",
+        "Imports use photo dates to organize files into year folders, with album pages linking to their contents where supported."
+      ],
+      [
+        "Browse your originals",
+        "Open photos and videos from My files in a browser. Share selected files and folders by link."
+      ],
+      [
+        "Storage you control",
+        "Use space on the Mac or add a compatible external drive. Your library is not tied to a fixed subscription tier."
+      ],
+      [
+        "Protect your photo library with IDrive",
+        "Optional Uncloud Backup encrypts your imported originals on your Mac and keeps a second copy offsite in IDrive e2. Recover them if a drive fails or the Mac is lost."
+      ]
+    ],
+    "detailTitle": "Import first. Verify second.",
+    "detail": "Export your current library, add it to Uncloud, and check counts, dates and albums before changing your existing photo plan. Apple’s Advanced Data Protection may require an export from Photos rather than its data download.",
+    "links": [
+      [
+        "switch",
+        "Photo import instructions"
+      ],
+      [
+        "icloud-alternative",
+        "iCloud alternative"
+      ],
+      [
+        "google-drive-alternative",
+        "Google Drive alternative"
+      ],
+      [
+        "backup",
+        "Backup & recovery"
+      ]
+    ],
+    "faq": [
+      [
+        "How are imported photos organized?",
+        "Uncloud organizes imported photos and videos into folders by year and recreates album pages where supported."
+      ],
+      [
+        "Can I share photos with my family?",
+        "Yes. Browse your photo files and share selected files or folders using links."
+      ],
+      [
+        "How do I keep my photos safe?",
+        "Enable optional Uncloud Backup with IDrive to keep an encrypted copy of your library away from home. A separate local backup adds another layer of protection."
+      ]
+    ]
+  },
+  "notes": {
+    "label": "Notes",
+    "title": "Keep Your Evernote and Notion Notes | Uncloud",
+    "description": "Import Evernote notebooks and Notion pages, keep their content and attachments on your Mac, edit supported pages and share them by link.",
+    "headline": "Give years of notes a new home.",
+    "lede": "You shouldn’t have to leave your notebooks and pages behind when you change services. Bring existing Evernote and Notion content into your household’s personal cloud.",
+    "image": "notes",
+    "art": "Imported Notion page with editing and comments",
+    "cards": [
+      [
+        "Import Evernote notebooks",
+        "Export notebooks from Evernote on a computer. Uncloud converts the notes to browser-readable pages and keeps their attachments."
+      ],
+      [
+        "Bring over Notion pages",
+        "Import a workspace or individual pages as HTML exports, retaining folders, links and attachments where supported."
+      ],
+      [
+        "Keep making changes",
+        "Edit text, headings, lists, checklists, links and existing table content. Share a note for viewing, comments or edits."
+      ],
+      [
+        "Keep your originals",
+        "The export remains available, so you can use it with another compatible app in the future."
+      ],
+      [
+        "One household cloud",
+        "Your imported notes live beside your other files, not in a separate server or subscription."
+      ]
+    ],
+    "detailTitle": "A practical way to preserve what you’ve written.",
+    "detail": "Keep years of notebooks and pages close at hand. Read, update and share imported notes from your own cloud, with the original exports available whenever you need them.",
+    "links": [
+      [
+        "evernote-alternative",
+        "Evernote comparison"
+      ],
+      [
+        "notion-alternative",
+        "Notion comparison"
+      ],
+      [
+        "switch",
+        "Migration guide"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
+      ]
+    ],
+    "faq": [
+      [
+        "What can I edit in an imported note?",
+        "Edit text, headings, links, lists, checklists and existing table content. Uncloud previews formatting changes before you save."
+      ],
+      [
+        "Can someone without an account comment?",
+        "Yes. Share the note using a Commenter link."
+      ],
+      [
+        "Can I keep my original exports?",
+        "Yes. Your original exports remain available alongside the imported content."
+      ]
+    ]
+  },
+  "passwords": {
+    "label": "Passwords",
+    "title": "Your Own Password Vault | Uncloud",
+    "description": "Host your household’s password vaults on your Mac using integrated Vaultwarden and compatible Bitwarden apps, with device-side encryption.",
+    "headline": "Your passwords. Your own vault.",
+    "lede": "Give everyone at home a password vault that lives on your Mac, with familiar autofill and browser extensions through Bitwarden’s free apps.",
+    "image": "passwords",
+    "art": "Uncloud password setup and compatible mobile autofill",
+    "cards": [
+      [
+        "Encrypted on your devices",
+        "Your master password protects your vault before it reaches the host. Neither Uncloud nor household administrators can decrypt it without the key."
+      ],
+      [
+        "Autofill where you need it",
+        "Point Bitwarden’s free clients and browser extensions at your Uncloud vault."
+      ],
+      [
+        "Bring your logins over",
+        "Export and import passwords from compatible password managers or browsers. Delete any plaintext export after verifying it."
+      ],
+      [
+        "Private and shared vaults",
+        "Each person has a private vault; use an organization to share household logins such as Wi-Fi or streaming accounts."
+      ],
+      [
+        "Passwords when the Mac is offline",
+        "Compatible clients retain a local vault copy; changes sync when your host is available again."
+      ],
+      [
+        "Prepare for recovery",
+        "Set up emergency access with someone you trust. Nobody can simply reset a forgotten master password."
+      ]
+    ],
+    "detailTitle": "An established password-manager ecosystem, hosted at home.",
+    "detail": "Uncloud bundles Vaultwarden and guides household setup, instead of asking you to configure a separate password server. Bitwarden clients are separate applications. Uncloud isn’t affiliated with Bitwarden.",
+    "links": [
+      [
+        "1password-alternative",
+        "1Password comparison"
+      ],
+      [
+        "lastpass-alternative",
+        "LastPass comparison"
+      ],
+      [
+        "help#passwords",
+        "Password setup guide"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
+      ]
+    ],
+    "faq": [
+      [
+        "Do I need a paid Bitwarden subscription?",
+        "Uncloud’s vault works with Bitwarden’s free apps and browser extensions. Uncloud isn’t affiliated with Bitwarden."
+      ],
+      [
+        "Can the person running the Mac read my passwords?",
+        "The password vault is encrypted on your own devices with your master password. Protect your devices and recovery information."
+      ],
+      [
+        "Can I share passwords?",
+        "Yes. An administrator can set up a Bitwarden-compatible organization for shared logins."
+      ]
+    ]
+  },
+  "email": {
+    "label": "Email",
+    "title": "Keep Your Email at Home | Uncloud Personal Cloud",
+    "description": "Connect compatible email accounts in one inbox, search and send mail, keep local copies, and optionally reclaim provider storage with backup.",
+    "headline": "Keep your email address. Bring your email home.",
+    "lede": "Read and send email through the accounts you already use, from a single inbox. Keep a searchable copy on your own Mac instead of depending entirely on your provider’s storage.",
+    "image": "email",
+    "art": "Unified Mail in the web and native app layouts",
+    "cards": [
+      [
+        "One inbox, multiple accounts",
+        "Connect compatible Gmail, iCloud, Fastmail, Yahoo, Zoho and other IMAP/SMTP accounts. Each person connects their own accounts."
+      ],
+      [
+        "Read, search and send",
+        "Search the local archive, read conversations, write replies and send through your existing providers."
+      ],
+      [
+        "Keep a local copy",
+        "Your Mac retains the mail it has copied. Your provider still handles sending and receiving new messages."
+      ],
+      [
+        "Reclaim provider storage",
+        "Opt in per account to remove mail from the provider after it has been copied and successfully backed up through Uncloud Backup with IDrive. Preview the affected messages before enabling removal."
+      ],
+      [
+        "Protect your inbox",
+        "Remote images are not loaded until requested. Mail content and attachments are kept with your household data."
+      ],
+      [
+        "Connect the accounts you use",
+        "Connect supported IMAP and SMTP accounts using compatible credentials or app passwords. Proton users can connect through Proton Mail Bridge with an eligible plan."
+      ]
+    ],
+    "detailTitle": "Running out of Gmail storage?",
+    "detail": "Rather than automatically buying more storage, you can choose to remove safely backed-up messages from the provider while retaining them in Uncloud. This workflow requires optional offsite backup with IDrive to be enabled and successful. It is off by default.",
+    "links": [
+      [
+        "backup",
+        "How backup works"
+      ],
+      [
+        "help#emails",
+        "Email setup guide"
+      ],
+      [
+        "personal-cloud",
+        "Explore all features"
+      ]
+    ],
+    "faq": [
+      [
+        "Is Uncloud a mail provider?",
+        "No. It is a mail client and local archive. You keep your email address and provider; the provider delivers and sends mail."
+      ],
+      [
+        "Can it delete mail from my provider automatically?",
+        "Only if you opt in for that account, and only after Uncloud has copied and successfully backed up the message. Drafts are excluded."
+      ],
+      [
+        "Can each person connect their own email accounts?",
+        "Yes. Each household member connects and manages their own compatible accounts."
+      ]
+    ]
+  },
+  "chat": {
+    "label": "Chats",
+    "title": "Private Household Chat and Guest Channels | Uncloud",
+    "description": "Create household channels, send direct messages, share files, use threads and reactions, and invite guests by link. Chats stay on your Mac.",
+    "headline": "A private place for family and friends.",
+    "lede": "Create channels for everyday conversations, send direct messages, and share the files that matter. Invite someone into a channel by link without asking them to create a full Uncloud account.",
+    "image": "chat",
+    "art": "Chat channels, conversations and guest invitations",
+    "cards": [
+      [
+        "Channels and direct messages",
+        "Create open or private household channels, or message individuals and small groups."
+      ],
+      [
+        "Invite guests by link",
+        "Relatives and friends can join an invited channel from a browser without a full Uncloud account. Guests cannot browse household files or direct messages."
+      ],
+      [
+        "Threads and reactions",
+        "Keep side conversations in threads, mention people, react with emoji and send GIFs where enabled."
+      ],
+      [
+        "Files belong together",
+        "Attach documents, photos and other files, copy attachments from My files and save chat attachments to your own files."
+      ],
+      [
+        "Keep your conversations at home",
+        "Messages and ordinary attachments are stored on your household host and included in optional encrypted offsite backup through IDrive."
+      ],
+      [
+        "Notifications on iPhone",
+        "Receive chat notifications in the iPhone app. Guests can join an invited channel from their browser. See the help guide for app setup and access."
+      ]
+    ],
+    "detailTitle": "Family group chat, without another account for guests.",
+    "detail": "Create a channel for a trip, a family gathering or a shared project. Invite people who need to participate, and remove their access when the conversation is over. Messages and ordinary attachments live on your household host. GIFs are fetched from GIPHY and notifications use an external relay.",
+    "links": [
+      [
+        "files",
+        "File storage"
+      ],
+      [
+        "help#chats",
+        "Chat help"
+      ],
+      [
+        "backup",
+        "Backup & recovery"
+      ]
+    ],
+    "faq": [
+      [
+        "Can a guest read our other conversations?",
+        "No. Guests are limited to invited channels and cannot access the rest of Uncloud."
+      ],
+      [
+        "Where are my chats stored?",
+        "Messages and ordinary attachments are stored on your household’s Mac and access is controlled by channel membership and household accounts."
+      ],
+      [
+        "Can I save an attachment to My files?",
+        "Yes. Copy chat attachments into your own file space, or attach documents directly from My files."
+      ]
+    ]
+  },
+  "backup": {
+    "label": "Backup & recovery",
+    "title": "Uncloud Backup with IDrive | Encrypted Offsite Recovery",
+    "description": "Recover your personal cloud if your Mac fails. Uncloud Backup uses IDrive e2 for encrypted nightly offsite backups and recovery on a replacement Mac.",
+    "headline": "If your Mac fails, get your Uncloud back.",
+    "lede": "Uncloud Backup uses IDrive e2 to keep an encrypted copy of your household’s digital life away from home. If your Mac crashes, a drive fails, or your computer is lost, restore your files or rebuild your personal cloud on a replacement Mac using your recovery kit.",
+    "cards": [
+      [
+        "A safe copy away from home",
+        "Your everyday data lives on your Mac. Uncloud Backup keeps an encrypted second copy in IDrive e2 cloud storage, so a drive failure, theft or damage at home does not have to mean losing your household’s data."
+      ],
+      [
+        "Encrypted before it leaves your Mac",
+        "Uncloud encrypts the backup locally, including file names, before uploading. Your household holds the backup password; neither IDrive nor Uncloud has that password."
+      ],
+      [
+        "Automatic nightly backups",
+        "Once enabled, Uncloud backs up new and changed data each night. It manages the IDrive e2 storage for you, so there’s no separate IDrive account to set up or sign into."
+      ],
+      [
+        "Recover your household’s digital life",
+        "A host rebuild brings back backed-up files, imported notes, household accounts, password vaults, email and chats, not just a folder of documents."
+      ],
+      [
+        "Restore individual files and folders",
+        "Pick a retained backup date in Backups and restore what you need. A newer copy is kept rather than overwritten."
+      ],
+      [
+        "Check that your backup is working",
+        "See backup progress and the last successful backup in Uncloud. Use Verify the backup to test recovery and keep your recovery kit somewhere safe."
+      ]
+    ],
+    "detailTitle": "Your personal cloud stays yours.",
+    "detail": "Uncloud Backup is the optional offsite protection built into your personal cloud. IDrive e2 provides the cloud storage; Uncloud handles encryption, scheduling and recovery. You can also use a separate Time Machine drive for an additional local copy. Syncing alone is not a backup.",
+    "links": [
+      [
+        "help#offsite-backup",
+        "Set up Uncloud Backup"
+      ],
+      [
+        "switch#backup",
+        "Protect your data before switching"
+      ],
+      [
+        "hardware",
+        "Choose storage for your Mac"
+      ]
+    ],
+    "faq": [
+      [
+        "What happens if my Mac crashes or the drive fails?",
+        "If you have a successful Uncloud Backup with IDrive, use your recovery kit to rebuild Uncloud on a compatible replacement Mac with enough storage. Your household accounts and backed-up files, password vaults, mail and chats can return from that backup."
+      ],
+      [
+        "What does IDrive do?",
+        "IDrive e2 provides the offsite cloud storage. Uncloud manages that storage, encrypts data on your Mac before upload, schedules backups and handles restores. You do not need a separate IDrive account."
+      ],
+      [
+        "Can IDrive or Uncloud read my backup?",
+        "The backup is encrypted on your host before uploading, including file names. The backup password stays with your household. Keep the password and recovery token somewhere safe, separate from your Mac."
+      ],
+      [
+        "What if I delete a file by mistake?",
+        "Open Backups, pick an available date and restore your file or folder. Existing newer files are not overwritten. The default retention policy keeps 7 daily, 4 weekly and 12 monthly snapshots."
+      ],
+      [
+        "How much data can I get back?",
+        "Recovery returns data from a successful backup. Keep your Mac connected, check backup status and save the recovery kit. The first backup and a full rebuild can take time for large libraries."
+      ],
+      [
+        "Do I need to configure backup before removing mail from my email provider?",
+        "Yes. Uncloud’s email storage cleanup requires a successful offsite backup of the messages before they are removed from your provider."
+      ]
+    ]
+  },
+  "personal-cloud": {
+    "label": "Personal cloud",
+    "title": "Your Household’s Personal Cloud | Uncloud",
+    "description": "Learn what a personal cloud is and how Uncloud turns a Mac into one for household files, notes, passwords, email and chats.",
+    "headline": "A personal cloud for everyday life.",
+    "lede": "A personal cloud keeps your digital life on a computer you control, while making it accessible from your other devices. Uncloud brings the everyday pieces together in one Mac app.",
+    "cards": [
+      [
+        "Files and photos",
+        "Keep your documents and existing photo libraries at home.",
+        "files"
+      ],
+      [
+        "Notes",
+        "Read, edit and share imported Evernote and Notion pages.",
+        "notes"
+      ],
+      [
+        "Passwords",
+        "Private vaults with familiar autofill through compatible apps.",
+        "passwords"
+      ],
+      [
+        "Email",
+        "Connect compatible accounts and retain a searchable copy at home.",
+        "email"
+      ],
+      [
+        "Chats",
+        "Channels, direct messages, threads and guest invitations.",
+        "chat"
+      ],
+      [
+        "Backup with IDrive",
+        "Optional encrypted nightly offsite backup protects your household’s data and lets you rebuild Uncloud if your Mac fails.",
+        "backup"
+      ]
+    ],
+    "detailTitle": "You don’t need to become a server administrator.",
+    "detail": "Install Uncloud on a Mac you already have. Keep macOS, choose the storage that makes sense for your household, and set up each person with their own account. Remote access requires an awake, connected host.",
+    "links": [
+      [
+        "mac-personal-cloud",
+        "Personal cloud for Mac"
+      ],
+      [
+        "personal-cloud-software",
+        "Personal cloud software"
+      ],
+      [
+        "compare",
+        "Compare approaches"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
+      ]
+    ],
+    "faq": [
+      [
+        "How is a personal cloud different from cloud storage?",
+        "Instead of renting storage on someone else’s infrastructure, you control the host and drives. A personal cloud may also include apps for other everyday data."
+      ],
+      [
+        "What does Uncloud cost?",
+        "Uncloud Home is $99 once for one primary Mac and unlimited household members and devices."
+      ]
+    ]
+  },
+  "compare": {
+    "label": "Compare personal clouds",
+    "title": "Compare Personal Clouds | Uncloud, Nextcloud, Umbrel",
+    "description": "Compare Uncloud with Nextcloud, Umbrel and BeeStation, and find alternatives to your existing cloud storage, notes and password subscriptions.",
+    "headline": "Compare Uncloud with other personal clouds.",
+    "lede": "See how Uncloud’s integrated Mac application compares with Nextcloud, Umbrel and Synology BeeStation. Each offers a different approach to owning your digital life.",
+    "cards": [],
+    "detailTitle": "Already paying for cloud services?",
+    "detail": "Bring over the files, photos, notes and passwords you already have. See the migration and service comparisons below to find the workflows that fit your household.",
+    "links": [
+      [
+        "dropbox-alternative",
+        "Dropbox alternative"
+      ],
+      [
+        "google-drive-alternative",
+        "Google Drive alternative"
+      ],
+      [
+        "icloud-alternative",
+        "iCloud alternative"
+      ],
+      [
+        "onedrive-alternative",
+        "OneDrive alternative"
+      ],
+      [
+        "evernote-alternative",
+        "Evernote alternative"
+      ],
+      [
+        "notion-alternative",
+        "Notion alternative"
+      ],
+      [
+        "1password-alternative",
+        "1Password alternative"
+      ],
+      [
+        "lastpass-alternative",
+        "LastPass alternative"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
+      ]
+    ],
+    "faq": [
+      [
+        "Is Uncloud open source?",
+        "The repository is publicly visible and the product is proprietary licensed. It uses separately licensed components."
+      ],
+      [
+        "Which should I choose?",
+        "Choose Nextcloud for a broader collaborative workspace, Umbrel for an extensible home server, BeeStation for a storage appliance, or Uncloud for an integrated household app on a compatible Mac."
+      ]
+    ]
+  },
+  "personal-cloud-software": {
+    "label": "Personal cloud software",
+    "title": "Personal Cloud Software Without a New OS | Uncloud",
+    "description": "Compare personal cloud software approaches: a native Mac application, a self-hosted server stack, a home server OS, or a storage appliance.",
+    "headline": "Personal cloud software, not a new infrastructure project.",
+    "lede": "A private cloud can be assembled from self-hosted applications or purchased as a dedicated appliance. Uncloud offers another approach: install one app on a compatible Mac and give everyone their own account.",
+    "cards": [
+      [
+        "Keep your operating system",
+        "Use an existing Mac with macOS 12 or later. No separate operating system installation is needed."
+      ],
+      [
+        "One integrated set of tools",
+        "Files, imported notes, password vaults, mail and chat share household administration."
+      ],
+      [
+        "Remote access",
+        "Approve built-in remote access through Tailscale. No router port forwarding or custom domain required for the standard setup."
+      ],
+      [
+        "Choose storage and protection",
+        "Use an internal or connected drive and keep the host awake. Enable optional encrypted offsite backup with IDrive to protect your household’s data.",
+        "backup"
+      ]
+    ],
+    "detailTitle": "Choose the approach that matches your needs.",
+    "detail": "Uncloud brings everyday household tools together in one app on a Mac you already own. Choose your storage, connect your devices and manage everyone’s accounts from one place.",
+    "links": [
+      [
+        "compare",
+        "Compare personal clouds"
+      ],
+      [
+        "mac-personal-cloud",
+        "Set up on a Mac"
+      ],
+      [
+        "personal-cloud",
+        "Explore features"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
+      ]
+    ],
+    "faq": [
+      [
+        "Is the host just a normal Mac?",
+        "Yes, the consumer installer runs on a compatible Mac. It installs background services and uses the storage you choose."
+      ],
+      [
+        "Does that mean there is nothing to maintain?",
+        "No. Keep the host awake and connected, install updates, monitor available space and test your backups."
+      ]
+    ]
+  },
+  "mac-personal-cloud": {
+    "label": "Personal cloud for Mac",
+    "title": "Turn Your Mac Into a Personal Cloud | Uncloud",
+    "description": "Reuse a compatible Mac or Mac mini as your household’s private personal cloud. Install Uncloud, choose storage and turn on remote access.",
+    "headline": "Give the Mac you already own a second job.",
+    "lede": "An old Mac mini, desktop or suitable laptop can become the personal cloud for your household. Install Uncloud like a normal Mac app, rather than buying a dedicated storage device.",
+    "cards": [
+      [
+        "Check compatibility",
+        "Use a Mac running macOS 12 or later, Intel or Apple silicon, with enough storage for your data."
+      ],
+      [
+        "Choose the drive",
+        "Use internal storage or a connected Mac-compatible drive. Plan enough capacity for imports and growth."
+      ],
+      [
+        "Keep it online",
+        "The host needs to be awake and connected for remote access. A closed laptop lid can make it sleep; FileVault may require a local unlock after restart."
+      ],
+      [
+        "Set up in minutes",
+        "Install the app, choose the host storage, create accounts and approve remote access. Large data imports take longer."
+      ],
+      [
+        "Access it from your other devices",
+        "Use browsers on computers, tablets and phones. Mac sync is built in; compatible Windows sync is available through Syncthing."
+      ],
+      [
+        "Recover if your Mac fails",
+        "Enable optional Uncloud Backup with IDrive, keep your recovery kit somewhere safe and use it to rebuild Uncloud on a replacement Mac.",
+        "backup"
+      ]
+    ],
+    "detailTitle": "Already have a Mac mini gathering dust?",
+    "detail": "Start with the equipment you have. You can add storage later rather than paying for a larger cloud storage plan. For a laptop, make sure the power and sleep configuration suits an always-available host.",
+    "links": [
+      [
+        "hardware",
+        "Recommended storage"
+      ],
+      [
+        "help#set-up",
+        "Setup guide"
+      ],
+      [
+        "compare",
+        "Compare appliances"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
+      ]
+    ],
+    "faq": [
+      [
+        "Does a Mac need to be dedicated to Uncloud?",
+        "No, but it must remain awake and online whenever household members need remote access."
+      ],
+      [
+        "Which devices can access my personal cloud?",
+        "With remote access enabled, household members can sign in from a browser on their computers, tablets and phones, including Windows and Android devices."
+      ]
+    ]
+  },
+  "about": {
+    "label": "About Uncloud",
+    "title": "Why I Built Uncloud | Uncloud",
+    "description": "Meet the founder and learn why Uncloud was built to help ordinary households own their digital lives without another home server project.",
+    "headline": "I wanted my digital life back at home.",
+    "lede": "I’m Ethan Teng, the founder of Uncloud. I built it because I wanted to stop renting storage I already owned, without spending my weekends maintaining another home server.",
+    "cards": [
+      [
+        "It started with my own data",
+        "I had files and notes spread across Dropbox, Evernote, Google Drive and iCloud. I wanted to bring them together on a computer I already owned."
+      ],
+      [
+        "Make ownership approachable",
+        "There are powerful ways to self-host, but not everyone wants to install an operating system, configure a server stack or buy specialized hardware."
+      ],
+      [
+        "Build around everyday life",
+        "Uncloud has grown from file storage into a household personal cloud for notes, passwords, email and chats. The goal is to make owning your digital life a practical option."
+      ]
+    ],
+    "detailTitle": "A small product with a clear purpose.",
+    "detail": "I’ve moved my own data over and canceled subscriptions. I’m building Uncloud for people who want that same outcome, and I welcome feedback about what makes switching easier or harder.",
+    "links": [
+      [
+        "personal-cloud",
+        "Explore Uncloud"
+      ],
+      [
+        "switch",
+        "How to switch"
+      ],
+      [
+        "compare",
+        "Compare alternatives"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
+      ]
+    ],
+    "faq": [
+      [
+        "Who builds Uncloud?",
+        "Uncloud is built by Ethan Teng through Ethan Teng Consulting LLC. Reach out at hello@uncloud.life."
+      ],
+      [
+        "Can I see the project code?",
+        "Yes, the source is publicly visible on GitHub. Uncloud is proprietary software; third-party components have their own licenses."
+      ]
+    ]
+  }
+};
+export const FEATURE_SLUGS = Object.keys(PAGES);
+const ORIGIN = "https://www.uncloud.life";
+const TRACKING = "<!-- Only the public landing site sends measurement. Local/preview builds stay quiet. -->\n    <script>\n      window.dataLayer = window.dataLayer || [];\n      function gtag() { dataLayer.push(arguments); }\n      gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });\n      if (new URLSearchParams(location.search).get('measurement_debug') === '1') {\n        gtag('set', { debug_mode: true });\n      }\n      if (['uncloud.life', 'www.uncloud.life'].includes(location.hostname)) {\n        (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':\n        new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],\n        j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=\n        'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);\n        })(window,document,'script','dataLayer','GTM-KS2XST5Z');\n      }\n    </script>";
+const FOOTER = "<footer class=\"site-footer\">\n        <nav class=\"compare-nav site-directory\" aria-label=\"Explore Uncloud\"><div><strong>Personal cloud</strong><a href=\"/personal-cloud\">Overview</a>\n<a href=\"/files\">Files</a>\n<a href=\"/photos\">Photos</a>\n<a href=\"/notes\">Notes</a>\n<a href=\"/passwords\">Passwords</a>\n<a href=\"/email\">Email</a>\n<a href=\"/chat\">Chats</a>\n<a href=\"/backup\">Backup & recovery</a></div><div><strong>Compare</strong><a href=\"/compare\">All comparisons</a>\n<a href=\"/uncloud-vs-nextcloud\">Uncloud vs. Nextcloud</a>\n<a href=\"/uncloud-vs-umbrel\">Uncloud vs. Umbrel</a>\n<a href=\"/uncloud-vs-beestation\">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href=\"/dropbox-alternative\">Dropbox alternative</a>\n<a href=\"/google-drive-alternative\">Google Drive alternative</a>\n<a href=\"/icloud-alternative\">iCloud alternative</a>\n<a href=\"/onedrive-alternative\">OneDrive alternative</a>\n<a href=\"/evernote-alternative\">Evernote alternative</a>\n<a href=\"/notion-alternative\">Notion alternative</a>\n<a href=\"/1password-alternative\">1Password alternative</a>\n<a href=\"/lastpass-alternative\">LastPass alternative</a></div><div><strong>Resources</strong><a href=\"/switch\">Switching to Uncloud</a>\n<a href=\"/personal-cloud-software\">Personal cloud software</a>\n<a href=\"/mac-personal-cloud\">Personal cloud for Mac</a>\n<a href=\"/about\">About Uncloud</a><a href=\"/#pricing\">Pricing</a></div></nav>\n        <div class=\"footer-links\">\n          <a class=\"partners-link\" href=\"/help\">Help</a>\n          <a class=\"partners-link\" href=\"/faq\">FAQ</a>\n          <a class=\"partners-link\" href=\"/hardware\">Buy more storage</a>\n          <a class=\"partners-link\" href=\"/partners\">For Partners</a>\n          <span class=\"social-links\">\n            <a id=\"instagram-footer\" class=\"instagram-link\" href=\"https://www.instagram.com/uncloudlife/\" aria-label=\"Uncloud on Instagram\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\"><rect x=\"2.6\" y=\"2.6\" width=\"18.8\" height=\"18.8\" rx=\"5.4\"/><circle cx=\"12\" cy=\"12\" r=\"4.4\"/></g><circle cx=\"17.5\" cy=\"6.5\" r=\"1.35\" fill=\"currentColor\"/></svg>\n            </a>\n            <a id=\"x-footer\" class=\"x-link\" href=\"https://x.com/uncloudlife\" aria-label=\"Uncloud on X\">\n              <svg viewBox=\"-1.5 -1.5 27 27\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z\"/></svg>\n            </a>\n            <a id=\"youtube-footer\" class=\"youtube-link\" href=\"https://www.youtube.com/@Uncloud-life\" aria-label=\"Uncloud on YouTube\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z\"/></svg>\n            </a>\n            <a id=\"github-footer\" class=\"github-link\" href=\"https://github.com/ethanteng/homebase\" aria-label=\"Uncloud on GitHub\">\n              <svg viewBox=\"0 0 16 16\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg>\n            </a>\n          </span>\n        </div>\n        <div class=\"footer-legal\">\n          <p>© 2026 Ethan Teng Consulting LLC</p>\n          <a href=\"/privacy\">Privacy</a>\n          <a href=\"/terms\">Terms</a>\n        </div>\n      </footer>";
+const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const link = (slug, label) => '<a href="/'+esc(slug)+'">'+esc(label)+' →</a>';
+const buy = (where) => '<a class="primary-link" id="buy-'+where+'" href="/buy" rel="nofollow" data-buy>Buy now</a>';
+export function renderFeature(slug) {
+  const p = PAGES[slug], url = ORIGIN+"/"+slug;
+  const ld = {"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#webpage",url,name:p.title,description:p.description,inLanguage:"en",isPartOf:{"@id":ORIGIN+"/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem",position:1,name:"Uncloud",item:ORIGIN+"/"},{"@type":"ListItem",position:2,name:p.label,item:url}]},{"@type":"FAQPage",mainEntity:p.faq.map(([q,a])=>({"@type":"Question",name:q,acceptedAnswer:{"@type":"Answer",text:a}}))}]};
+  const image = slug === "backup" ? backupDiagram() : p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : '<div class="pc-feature-art"><div class="pc-card"><p class="pc-kicker">Your Mac at home</p><img src="./uncloud.png" alt="" width="72" height="72" style="width:72px;height:72px"/><h3>One app. Your household’s cloud.</h3><p>Files · Photos · Notes · Passwords · Email · Chats</p><p>Use the storage you own. Access your cloud from any browser when your host is online.</p></div></div>';
+  const cards = p.cards.map(([title,body,dest])=>'<article class="pc-card"><h3>'+esc(title)+'</h3><p>'+esc(body)+'</p>'+(dest?link(dest,title):"")+'</article>').join("\n");
+  const faq = p.faq.map(([q,a])=>'<details><summary>'+esc(q)+'</summary><p>'+esc(a)+'</p></details>').join("\n");
+  const related = p.links.map(([dest,label])=>'<li>'+link(dest,label)+'</li>').join("\n");
+  return `<!doctype html>
+<!-- Generated by feature-pages.mjs. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+${TRACKING}
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#ffffff" />
+<title>${esc(p.title)}</title>
+<meta name="description" content="${esc(p.description)}" />
+<meta property="og:title" content="${esc(p.title)}" />
+<meta property="og:description" content="${esc(p.description)}" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Uncloud" />
+<meta property="og:url" content="${url}" />
+<meta property="og:image" content="${ORIGIN}/social-card.png" />
+<meta property="og:image:alt" content="Uncloud — your own personal cloud" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="${esc(p.title)}" />
+<meta name="twitter:description" content="${esc(p.description)}" />
+<meta name="twitter:image" content="${ORIGIN}/social-card.png" />
+<link rel="canonical" href="${url}" />
+<script type="application/ld+json">${JSON.stringify(ld).replace(/</g,"\\u003c")}</script>
+<link rel="icon" type="image/png" href="./uncloud.png" />
+<link rel="stylesheet" href="./styles.css" />
+<link rel="stylesheet" href="./personal-cloud.css" />
+<script type="module" src="./main.js"></script>
+    <script type="module" src="./navigation.js"></script>
+</head>
+<body class="pc-feature-page">
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="page">
+<header class="site-header">
+<a class="wordmark" href="/" aria-label="Uncloud home"><img src="./uncloud.png" width="32" height="32" alt="" />Uncloud</a>
+${headerActions(slug)}
+</header>
+<main id="main">
+<section class="pc-feature-hero" aria-labelledby="hero-heading">
+<div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1><p class="pc-lede">${esc(p.lede)}</p>${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a><a class="pc-button" href="/help#offsite-backup">Set up backup</a></div><p class="pc-small" style="margin-top:16px">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<a class="pc-button" href="/#tour">See how it works</a></div><p class="pc-small" style="margin-top:16px">$99 once for Uncloud Home · macOS 12 or later</p>'}</div>
+${image}
+</section>
+${slug==="compare"?renderComparisonOverview(true):`<section class="pc-section" aria-labelledby="features-heading">
+<div class="pc-heading"><p class="pc-kicker">${slug==="backup"?"Built for peace of mind":"What you can do"}</p><h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":"Made for everyday life."}</h2></div>
+<div class="pc-grid">${cards}</div>
+</section>`}
+${slug==="backup"?recoverySteps()+backupHistory():backupCallout()}
+<section class="pc-section"><div class="pc-band pc-split"><div><p class="pc-kicker">Good to know</p><h2>${esc(p.detailTitle)}</h2><p>${esc(p.detail)}</p></div><div><h3>Explore more</h3><ul class="pc-list">${related}</ul></div></div></section>
+<section class="pc-section" aria-labelledby="questions-heading"><div class="pc-faq"><div class="pc-heading"><h2 id="questions-heading">Common questions</h2></div>${faq}</div></section>
+<section class="pc-close" id="early-access" aria-labelledby="close-heading"><h2 id="close-heading">Bring your digital life home.</h2><p>One app on a Mac you already own. $99 once for your household.</p>${buy("close")}<p><a href="/switch">How to switch</a> · <a href="/#pricing">What’s included</a></p></section>
+</main>
+${FOOTER.replace("__DIRECTORY__",footerNavigation(slug))}
+</div>
+</body>
+</html>
+`;
+}
+export const file = slug => fileURLToPath(new URL("./"+slug+".html",import.meta.url));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  for (const slug of FEATURE_SLUGS) writeFileSync(file(slug), renderFeature(slug));
+  console.log("Wrote "+FEATURE_SLUGS.join(", "));
+}

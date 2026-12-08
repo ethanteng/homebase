@@ -1,52 +1,98 @@
-/* Sections only the comparison pages have. The hero, setup, price and close are shared with the
-   homepage, in styles.css. */
-
-/* The hero's card: what Uncloud does, in three points, and the computers it runs on. */
-.why-uncloud { flex: 1 1 420px; min-width: 0; display: grid; gap: 4px; padding: 28px 32px; border: 1px solid var(--line); border-radius: 28px; background: #fff; box-shadow: var(--shadow); }
-.why-uncloud > h2 { color: var(--quiet); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.why-reasons { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
-.why-reasons li { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--soft-line); }
-.why-reasons li::before { content: ""; grid-row: 1 / 3; width: 22px; height: 22px; margin-top: 2px; background: var(--check-mark) center / contain no-repeat; }
-.why-reasons h3 { font-size: 1.12rem; line-height: 1.35; letter-spacing: -.015em; }
-.why-reasons p { margin-top: 4px; color: var(--body); font-size: .94rem; line-height: 1.55; }
-.why-uncloud .platforms { padding-top: 16px; }
-
-/* The cost over 5 years, and on the password pages where the vault is kept. */
-.acquisition .savings { margin-bottom: 0; padding: clamp(24px, 4vw, 44px); border-color: var(--line); scroll-margin-top: 24px; }
-.acquisition .savings h2 { margin-top: 0; font-size: clamp(1.9rem, 3.2vw, 2.6rem); line-height: 1.1; letter-spacing: -.04em; font-weight: 800; }
-.acquisition .versus { margin-top: 20px; }
-.section-intro { max-width: 460px; margin-top: 16px; color: var(--body); font-size: 1.02rem; line-height: 1.6; text-wrap: pretty; }
-.acquisition .annual-total { background: var(--accent-soft); }
-.acquisition .annual-total strong { color: var(--accent-ink); }
-.comparison-source { margin-top: 14px; color: var(--quiet); font-size: .78rem; }
-.comparison-source a { white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
-
-.cost-table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
-.cost-table caption { padding-bottom: 20px; text-align: left; font-weight: 700; line-height: 1.4; }
-.cost-table caption span { display: block; margin-top: 6px; color: var(--quiet); font-size: .8rem; font-weight: 400; }
-.cost-table th, .cost-table td { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--soft-line); vertical-align: top; }
-.cost-table :is(th, td):last-child { padding-right: 0; }
-.cost-table thead :is(th, td) { color: var(--quiet); font-size: .75rem; font-weight: 500; }
-.cost-table thead th:last-child { color: var(--accent-ink); font-weight: 700; }
-.cost-table tbody th { font-size: .95rem; font-weight: 650; }
-.cost-table tbody td { color: var(--body); font-size: .92rem; line-height: 1.5; }
-.cost-table tbody td:last-child { color: var(--ink); font-weight: 650; }
-.cost-table--right :is(thead, tbody) :is(th, td):not(:first-child) { text-align: right; white-space: nowrap; }
-.cost-table--right thead th:not(:first-child) { white-space: normal; }
-
-/* Questions, between the price and the close. */
-.acquisition .faq { padding-top: clamp(64px, 9vw, 112px); scroll-margin-top: 24px; }
-.acquisition .faq > h2 { max-width: 860px; margin: 0 auto; font-size: clamp(1.9rem, 3.4vw, 2.8rem); line-height: 1.08; letter-spacing: -.04em; font-weight: 800; }
-.acquisition .faq-list { margin-top: 24px; }
-
-@media (max-width: 1024px) {
-  .acquisition .savings { grid-template-columns: 1fr; }
+/* Comparison pages: Uncloud is the protagonist. Neutral competitor references, a
+   prominent branded product panel, and a highlighted Uncloud column throughout. */
+/* Lead with the competitor's specific friction, followed by the corresponding Uncloud benefit. */
+.acquisition .hero.comparison-hero { display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:clamp(24px,3vw,38px);padding-bottom:clamp(38px,5vw,64px); }
+.acquisition .comparison-hero .hero-copy { max-width:960px;gap:18px; }
+.acquisition .comparison-hero h1 { font-size:clamp(2.45rem,4.6vw,4rem);text-wrap:pretty;line-height:1.06; }
+.acquisition .comparison-hero h1 span { display:block;margin-top:7px; }
+.acquisition .comparison-hero .hero-description { max-width:830px; }
+.acquisition .hero-kicker.comparison-kicker { padding:0;border-radius:0;background:none; }
+.comparison-kicker { color:var(--accent);font-size:.78rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;line-height:1.4; }
+.comparison-contrast { display:grid;gap:14px;min-width:0; }
+.comparison-contrast > h2 { color:var(--ink);font-size:clamp(1.18rem,2vw,1.48rem);font-weight:750;letter-spacing:-.025em;line-height:1.25; }
+.comparison-contrast-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px; }
+.comparison-contrast-card { display:grid;grid-template-rows:auto 1fr 1fr;gap:8px;min-width:0;border:1px solid #dce5ef;border-radius:20px;padding:8px;background:#f1f6fc; }
+.comparison-contrast-card h3 { margin:5px 10px 4px;font-size:.85rem;line-height:1.35;font-weight:750;color:#394a64; }
+.comparison-contrast-other,.comparison-contrast-ours { display:grid;align-content:start;gap:8px;min-width:0;border-radius:13px;padding:clamp(16px,2.2vw,23px); }
+.comparison-contrast-other { background:#fff;border:1px solid #dce5ef;color:#17233a; }
+.comparison-contrast-ours { background:#152b4e;color:#fff; }
+.comparison-contrast-label { font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;line-height:1.4; }
+.comparison-contrast-other .comparison-contrast-label { color:#52617a; }
+.comparison-contrast-ours .comparison-contrast-label { color:#b6d1f6; }
+.comparison-contrast-card h4 { margin:0;font-size:clamp(1.1rem,1.7vw,1.35rem);font-weight:750;letter-spacing:-.025em;line-height:1.2; }
+.comparison-contrast-card p:not(.comparison-contrast-label) { font-size:.91rem;line-height:1.55; }
+.comparison-contrast-other p:not(.comparison-contrast-label) { color:#52617a; }
+.comparison-contrast-ours p:not(.comparison-contrast-label) { color:#d9e7f8; }
+.comparison-contrast .comparison-source { margin-top:0; }
+.comparison-hero-cta { display:flex;align-items:center;justify-content:space-between;gap:14px 28px;flex-wrap:wrap; }
+.comparison-hero-cta .hero-actions { padding:0; }
+.comparison-hero-cta .backup-hero-link { align-self:center; }
+@media(max-width:850px) {
+  .comparison-contrast-grid { grid-template-columns:1fr; }
+  .comparison-contrast-card { grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr; }
+  .comparison-contrast-card h3 { grid-column:1/-1; }
+}
+@media(max-width:540px) {
+  .acquisition .comparison-hero h1 { font-size:clamp(2.05rem,8.6vw,2.65rem); }
+  .comparison-contrast-card { grid-template-columns:1fr;grid-template-rows:auto auto auto; }
+  .comparison-hero-cta,.comparison-hero-cta .hero-actions { width:100%; }
 }
 
-@media (max-width: 620px) {
-  .why-uncloud { padding: 22px 20px; border-radius: 22px; }
-  .acquisition .savings { padding: 24px 20px; border-radius: 22px; }
-  .cost-table th, .cost-table td { padding-right: 10px; }
-  .cost-table tbody th { font-size: .8rem; }
-  .cost-table tbody td { font-size: .82rem; }
+.acquisition .savings.comparison-section { margin-bottom: 0; padding: clamp(22px,4vw,44px); border-color: var(--line); scroll-margin-top: 24px; align-items: start; grid-template-columns: minmax(0,.9fr) minmax(0,1.25fr); gap: clamp(22px,4vw,52px); }
+.acquisition .comparison-section h2 { margin-top: 10px; font-size: clamp(1.9rem,3.2vw,2.6rem); line-height: 1.1; letter-spacing: -.04em; font-weight: 800; }
+.acquisition .versus { margin-top: 20px; }
+.section-intro { max-width: 460px; margin-top: 14px; color: var(--body); font-size: 1.02rem; line-height: 1.6; text-wrap: pretty; }
+.comparison-proof { display: grid; gap: 6px; margin-top: 24px; padding: 19px 20px; border: 1px solid #b7d0f3; background: #fff; border-radius: 15px; }
+.comparison-proof strong { color: var(--accent); font-size: clamp(1.8rem,3vw,2.6rem); letter-spacing: -.045em; line-height: 1.08; }
+.comparison-proof span { color: #52617a; font-size: .95rem; line-height: 1.45; }
+.comparison-saving { display: grid; gap: 8px; margin-top: 24px; padding: 22px; background: #152b4e; color: #fff; border-radius: 17px; }
+.comparison-saving-label { color: #c5d7ef; font-size: .82rem; font-weight: 700; }
+.comparison-saving > strong { color: #fff; font-size: clamp(2.2rem,3.8vw,3.3rem); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.055em; line-height: 1.1; }
+.comparison-saving > p:not(.comparison-saving-label) { color: #d9e7f8; font-size: .84rem; line-height: 1.5; }
+.comparison-bars { display: grid; gap: 13px; padding-top: 10px; margin-top: 6px; border-top: 1px solid #ffffff30; }
+.comparison-bar-row { display: grid; gap: 6px; }
+.comparison-bar-row > div:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: .82rem; color: #d9e7f8; }
+.comparison-bar-row b { color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.comparison-track { height: 9px; background: #ffffff1b; border-radius: 3px; overflow: hidden; }
+.comparison-track span { display: block; height: 100%; background: #93a4bd; border-radius: 3px; }
+.comparison-bar-row--ours .comparison-track span { background: #79b5ff; }
+.comparison-bar-row--ours > div:first-child { color: #b6d1f6; font-weight: 750; }
+
+.cost-table.comparison-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: left; font-variant-numeric: tabular-nums; background: #fff; border: 1px solid #dce5ef; border-radius: 16px; overflow: hidden; }
+.comparison-table caption { padding: 0 0 13px; text-align: left; font-size: .85rem; font-weight: 700; line-height: 1.4; }
+.comparison-table caption span { display: block; margin-top: 4px; color: #52617a; font-size: .76rem; font-weight: 400; }
+.comparison-label-col { width: 26%; }
+.comparison-ours-col { width: 39%; }
+.comparison-other-col { width: 35%; }
+.comparison-table th,.comparison-table td { padding: 14px 12px; border-bottom: 1px solid #e1e8f2; vertical-align: middle; overflow-wrap: anywhere; text-align: left; }
+.comparison-table thead th { background: #f8fafc; font-size: .82rem; line-height: 1.35; color: #52617a; font-weight: 650; }
+.comparison-table tbody th { font-size: .83rem; line-height: 1.4; font-weight: 650; color: #394a64; }
+.comparison-table tbody td { font-size: .89rem; line-height: 1.5; color: #52617a; }
+.comparison-table .comparison-ours { background: #e7f0fd; color: #164d9f; font-weight: 700; border-left: 1px solid #c2d9f8; border-right: 1px solid #c2d9f8; }
+.comparison-table thead .comparison-ours { background: #1f62cb; border-color: #1f62cb; color: #fff; font-size: .94rem; }
+.comparison-table thead .comparison-brand { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.comparison-brand img { flex: none; border-radius: 6px; }
+.comparison-table .comparison-other { color: #52617a; }
+.comparison-table tbody tr:last-child > * { border-bottom: 0; }
+.comparison-table--price tbody td { font-size: 1.03rem; font-weight: 650; }
+.comparison-table--price tbody .comparison-other { font-weight: 500; }
+.comparison-source,.comparison-assumption { margin-top: 12px; color: #52617a; font-size: .78rem; line-height: 1.5; }
+.comparison-source a { text-decoration: underline; text-underline-offset: 3px; color: #1c5dbd; }
+
+.acquisition .faq { padding-top: clamp(64px,9vw,112px); scroll-margin-top: 24px; }
+.acquisition .faq > h2 { max-width: 860px; margin: 0 auto; font-size: clamp(1.9rem,3.4vw,2.8rem); line-height: 1.08; letter-spacing: -.04em; font-weight: 800; }
+.acquisition .faq-list { margin-top: 24px; }
+@media(max-width:1024px) { .acquisition .savings.comparison-section { grid-template-columns: 1fr; } .comparison-saving { max-width: none; } }
+@media(max-width:620px) {
+  .acquisition .hero h1 { font-size: clamp(2.15rem,9vw,2.8rem); }
+  .acquisition .hero-benefits { justify-content: flex-start; }
+  .acquisition .savings.comparison-section { padding: 20px 12px; }
+  .acquisition .savings-copy { padding-inline: 6px; }
+  .comparison-table th,.comparison-table td { padding: 11px 7px; }
+  .comparison-table thead th,.comparison-table tbody th { font-size: .73rem; }
+  .comparison-table tbody td { font-size: .78rem; }
+  .comparison-table thead .comparison-ours { font-size: .79rem; }
+  .comparison-table--price tbody td { font-size: .86rem; }
+  .comparison-table .comparison-brand img { width: 18px; height: 18px; }
+  .comparison-saving { padding: 18px; }
 }

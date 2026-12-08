@@ -32,7 +32,7 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Frequently Asked Questions | Uncloud" />
     <meta name="twitter:description" content="Answers to common questions about Uncloud: when your computer is off, offsite backup, notes from Evernote, freeing email space, and chats." />
@@ -85,10 +85,18 @@
             "mainEntity": [
               {
                 "@type": "Question",
-                "name": "Does Uncloud work on Windows?",
+                "name": "What happens if my Mac crashes or my drive fails?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Not yet. Uncloud runs on a Mac with macOS 12 or later. Windows is coming soon. The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can open their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can also keep a folder in sync with it today, using the free Syncthing app. The help guide shows how. To hear when Windows support is ready, email hello@uncloud.life."
+                  "text": "Uncloud Backup is our optional encrypted offsite backup solution, using IDrive e2 cloud storage. It keeps a nightly copy of your household’s data away from home, encrypted on your Mac before it is uploaded. With a successful backup and your recovery kit, you can rebuild Uncloud on a replacement Mac and recover backed-up files, household accounts, password vaults, email and chats. You can also restore individual files and folders from retained backup dates. Uncloud manages the IDrive storage for you. Download your recovery kit and keep it somewhere safe, separate from your Mac. A separate local Time Machine backup adds another layer of protection."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What devices can I use with Uncloud?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Install Uncloud on a Mac with macOS 12 or later. The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can open their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can also keep a folder in sync with it today, using the free Syncthing app. The help guide shows how."
                 }
               },
               {
@@ -96,7 +104,7 @@
                 "name": "What happens when my computer is off or asleep and I need a file from my phone?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine. On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in. If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on. Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on."
+                  "text": "Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine. Keep the Mac awake. Uncloud restarts automatically, but with FileVault enabled someone must unlock the Mac after a restart. If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on. Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on."
                 }
               },
               {
@@ -109,18 +117,10 @@
               },
               {
                 "@type": "Question",
-                "name": "If my computer’s disk dies, are my files gone?",
+                "name": "What can I do with my Evernote and Notion notes in Uncloud?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Only if you have no backup. Uncloud keeps one copy of your files, on your host computer. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder. Uncloud also offers an optional offsite backup add-on with IDrive. It backs up everyone’s files every night, encrypted on your Mac first, and keeps a copy from each of the last 7 days, 4 weeks and 12 months. If the Mac is lost, you can set up a new one from your recovery kit. Laptops that keep a folder in sync have their own copy too, but syncing isn’t a backup: a file deleted on one computer is deleted on the others."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Does Uncloud replace a notes app like Evernote or Notion?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Partly. Uncloud keeps your Evernote notes and Notion pages, and you can read, change and share them in Uncloud, but you can’t make new ones there yet. Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page that opens in Uncloud and in any web browser, and the exported files are kept in case you want to import them into another notes app. The same goes for Notion. Export your pages, or your whole workspace, and add the zip file. Your pages keep their folders, and the links between them still work. In Uncloud you can change the text, headings, lists and checklists of a note or page. Colours, columns and Notion’s toggles aren’t kept once you save one, and you can’t add pictures yet. To get comments or changes from someone else, share a note with a Commenter or Editor link. They don’t need an account. Ideas for how notes should work? Email hello@uncloud.life."
+                  "text": "Uncloud brings your existing Evernote notes and Notion pages home so you can read, edit and share them. Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page that opens in Uncloud and in any web browser, and the exported files are kept in case you want to import them into another notes app. The same goes for Notion. Export your pages, or your whole workspace, and add the zip file. Your pages keep their folders, and the links between them still work. In Uncloud you can change the text, headings, lists and checklists of an imported note or page. Uncloud previews formatting changes before you save. To get comments or changes from someone else, share a note with a Commenter or Editor link. They don’t need an account."
                 }
               },
               {
@@ -128,7 +128,7 @@
                 "name": "Can Uncloud free up space in my email account?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there. It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes. Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider. It needs the offsite backup add-on, so there’s always a second copy of anything removed."
+                  "text": "Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there. It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes. Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider. This requires a successful Uncloud Backup with IDrive for each message before it can be removed from your provider."
                 }
               },
               {
@@ -136,7 +136,7 @@
                 "name": "Can family and friends without an account join our chats?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make. Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone. Chats are kept on your Mac, not with a chat company. Admins can’t read anyone’s direct messages, or private channels they aren’t in."
+                  "text": "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make. Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone. Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are stored on your Mac, with access controlled by channel membership and household accounts. See the help guide for host-level access details."
                 }
               }
             ]
@@ -153,7 +153,7 @@
             "name": "Uncloud Home",
             "url": "https://www.uncloud.life/",
             "applicationCategory": "UtilitiesApplication",
-            "applicationSubCategory": "Private cloud storage",
+            "applicationSubCategory": "Personal cloud",
             "operatingSystem": [
               "macOS"
             ]
@@ -165,8 +165,10 @@
     <link rel="icon" type="image/png" href="./uncloud.png" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./faq.css" />
+    <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
-  </head>
+      <script type="module" src="./navigation.js"></script>
+</head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="page">
@@ -175,12 +177,19 @@
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <div class="header-actions">
-          <a class="how-link" href="/#how">How it works</a>
-          <a class="pricing-link" href="/#pricing">Pricing</a>
-          <a class="faq-link" href="/faq" aria-current="page">FAQ</a>
-          <a class="header-cta" href="/#early-access">Buy now</a>
-        </div>
+        <nav class="header-actions site-nav" aria-label="Main navigation"><button type="button" class="site-nav-toggle" aria-expanded="false" aria-controls="site-nav-items" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button><div class="site-nav-items" id="site-nav-items"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><a class="faq-link" href="/faq" aria-current="page">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
+<a href="/hardware">Storage hardware</a>
+<a href="/about">About Uncloud</a></div></details></div><a class="header-cta" href="/#early-access">Buy now</a></nav>
       </header>
 
       <main id="main">
@@ -192,19 +201,32 @@
           <p class="hero-detail">Setting up or using Uncloud? See the <a href="/help">help guide</a>. Don’t see your question? Email us at <a href="mailto:hello@uncloud.life">hello@uncloud.life</a> and we’ll get back to you.</p>
         </section>
 
-        <section class="faq-questions" aria-label="Questions and answers">
+        <section class="backup-reassurance" aria-labelledby="backup-reassurance-heading">
+  <div class="backup-reassurance-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+  <div class="backup-reassurance-copy"><p class="backup-eyebrow">Uncloud Backup · IDrive e2</p>
+    <h2 id="backup-reassurance-heading">What if my Mac crashes?</h2>
+    <p>With optional encrypted offsite backup through IDrive, your household’s files, notes, passwords, email and chats have a recovery copy away from home. If your Mac is lost or its drive fails, use your recovery kit to rebuild Uncloud on a replacement Mac from a successful backup.</p>
+  </div>
+  <a class="backup-action" href="/backup">See how recovery works <span aria-hidden="true">→</span></a>
+</section>
+<section class="faq-questions" aria-label="Questions and answers">
           <div class="faq-list">
             <!-- questions:start (generated by faq-questions.mjs) -->
             <details>
-              <summary><h2>Does Uncloud work on Windows?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Not yet. Uncloud runs on a Mac with macOS 12 or later. Windows is coming soon.</p>
+              <summary><h2>What happens if my Mac crashes or my drive fails?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Uncloud Backup is our optional encrypted offsite backup solution, using IDrive e2 cloud storage. It keeps a nightly copy of your household’s data away from home, encrypted on your Mac before it is uploaded.</p>
+              <p>With a successful backup and your recovery kit, you can rebuild Uncloud on a replacement Mac and recover backed-up files, household accounts, password vaults, email and chats. You can also restore individual files and folders from retained backup dates.</p>
+              <p>Uncloud manages the IDrive storage for you. Download your recovery kit and keep it somewhere safe, separate from your Mac. A separate local Time Machine backup adds another layer of protection.</p>
+            </details>
+            <details>
+              <summary><h2>What devices can I use with Uncloud?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Install Uncloud on a Mac with macOS 12 or later.</p>
               <p>The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can open their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can also keep a folder in sync with it today, using the free Syncthing app. The help guide shows how.</p>
-              <p>To hear when Windows support is ready, email hello@uncloud.life.</p>
             </details>
             <details>
               <summary><h2>What happens when my computer is off or asleep and I need a file from my phone?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine.</p>
-              <p>On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in.</p>
+              <p>Keep the Mac awake. Uncloud restarts automatically, but with FileVault enabled someone must unlock the Mac after a restart.</p>
               <p>If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on.</p>
               <p>Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on.</p>
             </details>
@@ -214,32 +236,25 @@
               <p>Your Uncloud address stays the same, so everyone in your household keeps using the same link at home and away. You don’t need a domain name, router settings or open ports.</p>
             </details>
             <details>
-              <summary><h2>If my computer’s disk dies, are my files gone?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Only if you have no backup. Uncloud keeps one copy of your files, on your host computer. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder.</p>
-              <p>Uncloud also offers an optional offsite backup add-on with IDrive. It backs up everyone’s files every night, encrypted on your Mac first, and keeps a copy from each of the last 7 days, 4 weeks and 12 months. If the Mac is lost, you can set up a new one from your recovery kit.</p>
-              <p>Laptops that keep a folder in sync have their own copy too, but syncing isn’t a backup: a file deleted on one computer is deleted on the others.</p>
-            </details>
-            <details>
-              <summary><h2>Does Uncloud replace a notes app like Evernote or Notion?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Partly. Uncloud keeps your Evernote notes and Notion pages, and you can read, change and share them in Uncloud, but you can’t make new ones there yet.</p>
+              <summary><h2>What can I do with my Evernote and Notion notes in Uncloud?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Uncloud brings your existing Evernote notes and Notion pages home so you can read, edit and share them.</p>
               <p>Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page that opens in Uncloud and in any web browser, and the exported files are kept in case you want to import them into another notes app.</p>
               <p>The same goes for Notion. Export your pages, or your whole workspace, and add the zip file. Your pages keep their folders, and the links between them still work.</p>
-              <p>In Uncloud you can change the text, headings, lists and checklists of a note or page. Colours, columns and Notion’s toggles aren’t kept once you save one, and you can’t add pictures yet.</p>
+              <p>In Uncloud you can change the text, headings, lists and checklists of an imported note or page. Uncloud previews formatting changes before you save.</p>
               <p>To get comments or changes from someone else, share a note with a Commenter or Editor link. They don’t need an account.</p>
-              <p>Ideas for how notes should work? Email hello@uncloud.life.</p>
             </details>
             <details>
               <summary><h2>Can Uncloud free up space in my email account?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there.</p>
               <p>It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes.</p>
               <p>Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider.</p>
-              <p>It needs the offsite backup add-on, so there’s always a second copy of anything removed.</p>
+              <p>This requires a successful Uncloud Backup with IDrive for each message before it can be removed from your provider.</p>
             </details>
             <details>
               <summary><h2>Can family and friends without an account join our chats?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make.</p>
               <p>Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone.</p>
-              <p>Chats are kept on your Mac, not with a chat company. Admins can’t read anyone’s direct messages, or private channels they aren’t in.</p>
+              <p>Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are stored on your Mac, with access controlled by channel membership and household accounts. See the help guide for host-level access details.</p>
             </details>
             <!-- questions:end -->
           </div>
@@ -253,18 +268,27 @@
       </main>
 
       <footer class="site-footer">
-        <nav class="compare-nav" aria-label="Compare Uncloud">
-          <a href="/switch">Switching to Uncloud</a>
-          <a href="/dropbox-alternative">Dropbox alternative</a>
-          <a href="/google-drive-alternative">Google Drive alternative</a>
-          <a href="/icloud-alternative">iCloud alternative</a>
-          <a href="/onedrive-alternative">OneDrive alternative</a>
-          <a href="/evernote-alternative">Evernote alternative</a>
-          <a href="/notion-alternative">Notion alternative</a>
-          <a href="/1password-alternative">1Password alternative</a>
-          <a href="/lastpass-alternative">LastPass alternative</a>
-          <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
-        </nav>
+        <nav class="compare-nav site-directory" aria-label="Explore Uncloud"><div><strong>Personal cloud</strong><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div><div><strong>Compare</strong><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href="/dropbox-alternative">Dropbox alternative</a>
+<a href="/google-drive-alternative">Google Drive alternative</a>
+<a href="/icloud-alternative">iCloud alternative</a>
+<a href="/onedrive-alternative">OneDrive alternative</a>
+<a href="/evernote-alternative">Evernote alternative</a>
+<a href="/notion-alternative">Notion alternative</a>
+<a href="/1password-alternative">1Password alternative</a>
+<a href="/lastpass-alternative">LastPass alternative</a></div><div><strong>Resources</strong><a href="/switch">Switching to Uncloud</a>
+<a href="/personal-cloud-software">Personal cloud software</a>
+<a href="/mac-personal-cloud">Personal cloud for Mac</a>
+<a href="/about">About Uncloud</a><a href="/#pricing">Pricing</a></div></nav>
         <div class="footer-links">
           <a class="partners-link" href="/help">Help</a>
           <a class="partners-link" href="/faq" aria-current="page">FAQ</a>

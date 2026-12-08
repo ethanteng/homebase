@@ -2,8 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-// Uncloud runs on a Mac. Windows is coming soon; Linux isn't promised. The site must say so and
-// claim nothing more.
+// Market the supported Mac host and browser access without promising future platforms.
 const read = (name) => fs.readFileSync(`${__dirname}/${name}`, 'utf8');
 
 async function pages() {
@@ -25,12 +24,12 @@ test('no page claims Windows or Linux support', async () => {
   assert.ok(!/linux|PC/i.test(read('social-card.svg').match(/<text[^>]*y="550"[^>]*>(.*?)<\/text>/)[1]), 'the social card lists PC or Linux');
 });
 
-test('the homepage and comparison pages show Windows as coming soon', async () => {
+test('the homepage and comparison pages describe the supported Mac host', async () => {
   const { all, SLUGS } = await pages();
-  for (const name of ['index', ...SLUGS]) assert.ok(all[name].includes('Windows <small>coming soon</small>'), `${name} lacks Windows coming soon`);
+  for (const name of ['index', ...SLUGS]) assert.match(all[name], /macOS 12 or later/i, name);
 });
 
-test('the FAQ and every comparison page answer the Windows question', async () => {
+test('the FAQ and every comparison page answer the supported devices question', async () => {
   const { all, SLUGS } = await pages();
-  for (const name of ['faq', ...SLUGS]) assert.ok(all[name].includes('Does Uncloud work on Windows?'), `${name} lacks the Windows question`);
+  for (const name of ['faq', ...SLUGS]) assert.ok(all[name].includes('What devices can I use with Uncloud?'), name);
 });

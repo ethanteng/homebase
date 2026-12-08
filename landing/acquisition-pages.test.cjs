@@ -83,3 +83,33 @@ test('every page charges the full $99: no $79 offer, and every buy button just s
     for (const [label] of html.matchAll(/data-buy>[^<]*</g)) assert.equal(label, 'data-buy>Buy now<', name);
   }
 });
+
+test('comparison pages establish competitor-specific trade-offs before the matching Uncloud benefits and CTA', async () => {
+  const {SLUGS,PAGES,render}=await load();
+  for(const slug of SLUGS){
+    const html=render(slug), p=PAGES[slug];
+    assert.ok(p.h1a.includes(p.comparison.name) || slug === "google-drive-alternative" && p.h1a.includes("Google") || slug === "onedrive-alternative" && p.h1a.includes("Microsoft 365"),slug);
+    assert.match(p.h1b,/^Uncloud\b/,slug);
+    assert.ok(html.includes('Uncloud vs. '+p.comparison.name),slug);
+    const cards=[...html.matchAll(/<article class="comparison-contrast-card">([\s\S]*?)<\/article>/g)];
+    assert.equal(cards.length,3,slug);
+    for(const [,card] of cards){
+      assert.ok(card.indexOf('class="comparison-contrast-other"') < card.indexOf('class="comparison-contrast-ours"'),slug);
+      assert.ok(card.includes(p.comparison.name),slug);
+      assert.match(card,/<p class="comparison-contrast-label">Uncloud<\/p>/,slug);
+    }
+    assert.ok(html.indexOf('class="comparison-contrast-grid"') < html.indexOf('id="buy-hero"'),slug);
+    assert.ok(p.comparison.sources.length>0,slug);
+    for(const [,table] of html.matchAll(/<table class="cost-table comparison-table[^"]*">([\s\S]*?)<\/table>/g)){
+      assert.ok(table.indexOf('class="comparison-ours" scope="col"') < table.indexOf('class="comparison-other" scope="col"'),slug);
+      assert.match(table, /class="comparison-ours"/,slug);
+    }
+    if(p.monthly){
+      assert.match(html,/Potential savings over 5 years/,slug);
+      assert.match(html,/class="comparison-bar-row comparison-bar-row--ours"/,slug);
+      assert.match(html,/assuming you can cancel the plan/,slug);
+    }else{
+      assert.doesNotMatch(html,/class="comparison-saving"/,slug);
+    }
+  }
+});

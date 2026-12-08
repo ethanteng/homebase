@@ -32,12 +32,12 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Move From Dropbox, Google Drive, iCloud, Evernote | Uncloud" />
     <meta name="twitter:description" content="A Dropbox, Google, iCloud, Evernote and Notion alternative on your own Mac: how your files come over, and how the optional IDrive backup works. $99 once." />
     <meta name="twitter:image" content="https://www.uncloud.life/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta name="twitter:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <link rel="canonical" href="https://www.uncloud.life/switch" />
     <script type="application/ld+json">
       {
@@ -120,7 +120,7 @@
                 "name": "Do I need a Mac?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Uncloud runs on a Mac with macOS 12 or later, Apple silicon or Intel. Windows is coming soon. Everyone else in your household can open their files from any browser, including on Windows and Android."
+                  "text": "Yes. Uncloud runs on a Mac with macOS 12 or later, Apple silicon or Intel. Everyone else in your household can open their files from any browser, including on Windows and Android."
                 }
               },
               {
@@ -128,7 +128,7 @@
                 "name": "Do I need the backup add-on?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "You need some backup. Uncloud keeps one copy of everyone’s files, on one drive. Time Machine with a second drive protects you from a failed drive. The IDrive add-on also keeps a copy offsite, which protects you from fire, theft or a lost Mac."
+                  "text": "Uncloud Backup with IDrive is our recommended offsite recovery solution. It keeps an encrypted copy away from your Mac, so you can restore backed-up data after a drive failure, theft or loss. A separate Time Machine drive adds another layer of protection."
                 }
               }
             ]
@@ -145,7 +145,7 @@
             "name": "Uncloud Home",
             "url": "https://www.uncloud.life/",
             "applicationCategory": "UtilitiesApplication",
-            "applicationSubCategory": "Private cloud storage",
+            "applicationSubCategory": "Personal cloud",
             "operatingSystem": [
               "macOS"
             ]
@@ -157,8 +157,10 @@
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./hero-visual.css" />
     <link rel="stylesheet" href="./switch.css" />
+    <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
-  </head>
+      <script type="module" src="./navigation.js"></script>
+</head>
   <body class="switching">
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="page">
@@ -167,18 +169,25 @@
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <div class="header-actions">
-          <a class="how-link" href="/#how">How it works</a>
-          <a class="pricing-link" href="/#pricing">Pricing</a>
-          <a class="faq-link" href="/faq">FAQ</a>
-          <a class="header-cta" href="#early-access">Buy now</a>
-        </div>
+        <nav class="header-actions site-nav" aria-label="Main navigation"><button type="button" class="site-nav-toggle" aria-expanded="false" aria-controls="site-nav-items" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button><div class="site-nav-items" id="site-nav-items"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
+<a href="/hardware">Storage hardware</a>
+<a href="/about">About Uncloud</a></div></details></div><a class="header-cta" href="/#early-access">Buy now</a></nav>
       </header>
 
       <main id="main">
         <section class="move-hero" aria-labelledby="hero-heading">
           <h1 id="hero-heading">Moving to Uncloud <span>from other services</span></h1>
-          <p class="move-lede">How Uncloud copies your files from Dropbox, Google Drive, iCloud, Evernote and Notion to your Mac, and how the optional IDrive backup works.</p>
+          <p class="move-lede">Copy your existing files and notes from the services you use. Check what arrived and protect your data before canceling any subscriptions.</p>
           <nav class="move-jump" aria-label="On this page">
             <a href="#dropbox"><i class="bill-mark bill-dropbox" aria-hidden="true"></i>Dropbox</a>
             <a href="#google"><i class="bill-mark bill-drive" aria-hidden="true"></i>Google Drive</a>
@@ -187,7 +196,7 @@
             <a href="#notion"><i class="bill-mark bill-notion" aria-hidden="true"></i>Notion</a>
             <a class="move-jump-backup" href="#backup"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 8.5M12 21v-8m-3 3 3-3 3 3"/></svg>Backup</a>
           </nav>
-          <p class="move-mac"><span class="platform-mark platform-mac" aria-hidden="true"></span>Uncloud runs on a Mac with macOS 12 or later. Windows is coming soon.</p>
+          <p class="move-mac"><span class="platform-mark platform-mac" aria-hidden="true"></span>Uncloud runs on a Mac with macOS 12 or later.</p>
         </section>
 
         <section class="move-service" id="dropbox" aria-labelledby="dropbox-heading">
@@ -244,8 +253,8 @@
         <section class="move-service" id="evernote" aria-labelledby="evernote-heading">
           <div class="move-copy">
             <h2 id="evernote-heading">Moving from Evernote</h2>
-            <p>Export your notebooks from the Evernote app on a Mac or PC, then add the exported files to Uncloud. The Evernote website and phone app can’t export.</p>
-            <p>Each notebook becomes a folder, and each note a page you can open in any browser, with its attachments beside it. You can read and change your notes in Uncloud, but not make new ones there yet. The exported files are kept too, in case you want them in another notes app later.</p>
+            <p>Export your notebooks from the Evernote app on a Mac or PC, then add the exported files to Uncloud.</p>
+            <p>Each notebook becomes a folder, and each note a page you can open in any browser, with its attachments beside it. You can read, edit and share your imported notes in Uncloud. The exported files are kept too, in case you want them in another notes app later.</p>
             <a class="move-link" href="/evernote-alternative">Evernote alternative: costs compared <span aria-hidden="true">→</span></a>
           </div>
           <div class="move-card">
@@ -262,7 +271,7 @@
           <div class="move-copy">
             <h2 id="notion-heading">Moving from Notion</h2>
             <p>Export your whole workspace from Notion’s settings, or any page with the pages inside it, as HTML. Notion emails you a link when a big export is ready. Add the zip file to Uncloud as it is.</p>
-            <p>Your pages arrive in the folders they had, under the names they had, and links between them still work. Each page opens in any browser, with its pictures and files beside it. You can read and change your pages in Uncloud, but not make new ones there yet.</p>
+            <p>Your pages arrive in the folders they had, under the names they had, and links between them still work. Each page opens in any browser, with its pictures and files beside it. You can read, edit and share your imported pages in Uncloud.</p>
             <a class="move-link" href="/notion-alternative">Notion alternative: costs compared <span aria-hidden="true">→</span></a>
           </div>
           <div class="move-card">
@@ -278,14 +287,14 @@
 
         <section class="move-other" id="other" aria-labelledby="other-heading">
           <h2 id="other-heading">OneDrive and other services</h2>
-          <p>Uncloud can’t sign in to OneDrive yet. Install the OneDrive app on your Mac, set your files to stay on the Mac, and add the OneDrive folder to Uncloud. The same works for any service whose Mac app keeps your files in a folder.</p>
+          <p>Install the OneDrive app on your Mac, set your files to stay on the Mac, and add the OneDrive folder to Uncloud. The same works for any service whose Mac app keeps your files in a folder.</p>
           <a class="move-link" href="/onedrive-alternative">OneDrive alternative: costs compared <span aria-hidden="true">→</span></a>
         </section>
 
         <section class="move-backup" id="backup" aria-labelledby="backup-heading">
           <p class="eyebrow">Optional add-on</p>
-          <h2 id="backup-heading">Offsite backup with IDrive</h2>
-          <p class="move-backup-intro">Uncloud keeps one copy of your files, on your Mac. The backup add-on keeps a second copy offsite, in IDrive’s cloud storage. Uncloud sets it up for you, so you don’t need an IDrive account.</p>
+          <h2 id="backup-heading">What if your Mac fails? Recover with Uncloud Backup.</h2>
+          <p class="move-backup-intro">Uncloud Backup is our optional encrypted offsite backup and recovery solution, using IDrive e2 cloud storage. Keep a second copy of your household’s data away from home. Uncloud manages your IDrive storage, so you don’t need a separate IDrive account.</p>
           <div class="move-backup-steps">
             <div>
               <h3>When it runs</h3>
@@ -293,14 +302,14 @@
             </div>
             <div>
               <h3>What it keeps</h3>
-              <p>A copy from each of the last 7 days, 4 weeks and 12 months. Each backup is locked for 30 days, so it can’t be deleted, even by malware on your Mac.</p>
+              <p>A history of successful backups: by default, 7 daily, 4 weekly and 12 monthly snapshots. Restore files from an available date.</p>
             </div>
             <div>
               <h3>How to restore</h3>
-              <p>Open Backups, pick a date, and restore a file or folder. Files you have now aren’t overwritten. If you lose the Mac, set up a new one and use your recovery kit to bring everything back.</p>
+              <p>Open Backups, pick a date, and restore a file or folder. Files you have now aren’t overwritten. If you lose the Mac, set up a new one and use your recovery kit to rebuild Uncloud from your backup, including household accounts, files, password vaults, email and chats.</p>
             </div>
           </div>
-          <p class="move-backup-note">When you turn on backup, Uncloud gives you a recovery kit: a password and a recovery token. Keep it somewhere other than the Mac. It’s the only way to restore everything if the Mac is lost. <a href="/help#offsite-backup">Setting it up, in the help guide <span aria-hidden="true">→</span></a></p>
+          <p class="move-backup-note">When you turn on backup, Uncloud gives you a recovery kit: a password and a recovery token. Keep it somewhere other than the Mac. It’s the only way to restore everything if the Mac is lost. <a href="/backup">Explore Uncloud Backup with IDrive <span aria-hidden="true">→</span></a></p>
         </section>
 
         <section class="move-faq" id="faq" aria-labelledby="faq-heading">
@@ -326,11 +335,11 @@
             </details>
             <details>
               <summary><h3>Do I need a Mac?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Yes. Uncloud runs on a Mac with macOS 12 or later, Apple silicon or Intel. Windows is coming soon. Everyone else in your household can open their files from any browser, including on Windows and Android.</p>
+              <p>Yes. Uncloud runs on a Mac with macOS 12 or later, Apple silicon or Intel. Everyone else in your household can open their files from any browser, including on Windows and Android.</p>
             </details>
             <details>
               <summary><h3>Do I need the backup add-on?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>You need some backup. Uncloud keeps one copy of everyone’s files, on one drive. Time Machine with a second drive protects you from a failed drive. The IDrive add-on also keeps a copy offsite, which protects you from fire, theft or a lost Mac.</p>
+              <p>Uncloud Backup with IDrive is our recommended offsite recovery solution. It keeps an encrypted copy away from your Mac, so you can restore backed-up data after a drive failure, theft or loss. A separate Time Machine drive adds another layer of protection.</p>
             </details>
           </div>
         </section>
@@ -343,18 +352,27 @@
       </main>
 
       <footer class="site-footer">
-        <nav class="compare-nav" aria-label="Compare Uncloud">
-          <a href="/switch" aria-current="page">Switching to Uncloud</a>
-          <a href="/dropbox-alternative">Dropbox alternative</a>
-          <a href="/google-drive-alternative">Google Drive alternative</a>
-          <a href="/icloud-alternative">iCloud alternative</a>
-          <a href="/onedrive-alternative">OneDrive alternative</a>
-          <a href="/evernote-alternative">Evernote alternative</a>
-          <a href="/notion-alternative">Notion alternative</a>
-          <a href="/1password-alternative">1Password alternative</a>
-          <a href="/lastpass-alternative">LastPass alternative</a>
-          <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
-        </nav>
+        <nav class="compare-nav site-directory" aria-label="Explore Uncloud"><div><strong>Personal cloud</strong><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div><div><strong>Compare</strong><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href="/dropbox-alternative">Dropbox alternative</a>
+<a href="/google-drive-alternative">Google Drive alternative</a>
+<a href="/icloud-alternative">iCloud alternative</a>
+<a href="/onedrive-alternative">OneDrive alternative</a>
+<a href="/evernote-alternative">Evernote alternative</a>
+<a href="/notion-alternative">Notion alternative</a>
+<a href="/1password-alternative">1Password alternative</a>
+<a href="/lastpass-alternative">LastPass alternative</a></div><div><strong>Resources</strong><a href="/switch" aria-current="page">Switching to Uncloud</a>
+<a href="/personal-cloud-software">Personal cloud software</a>
+<a href="/mac-personal-cloud">Personal cloud for Mac</a>
+<a href="/about">About Uncloud</a><a href="/#pricing">Pricing</a></div></nav>
         <div class="footer-links">
           <a class="partners-link" href="/help">Help</a>
           <a class="partners-link" href="/faq">FAQ</a>

@@ -33,12 +33,12 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Google Drive Alternative With No Monthly Fee | Uncloud" />
     <meta name="twitter:description" content="A Google Drive alternative that runs on your own Mac. Import your Drive files and photos, open them from any device, and pay $99 once." />
     <meta name="twitter:image" content="https://www.uncloud.life/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta name="twitter:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <link rel="canonical" href="https://www.uncloud.life/google-drive-alternative" />
     <script type="application/ld+json">
       {
@@ -94,10 +94,10 @@
               },
               {
                 "@type": "Question",
-                "name": "Does Uncloud replace Gmail or Google Photos?",
+                "name": "Can I bring my photos and email home too?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. Uncloud stores your files and can keep a copy of your photos. Gmail, the Google Photos app and other Google plan benefits are separate."
+                  "text": "Yes. Import existing Google Photos libraries using Takeout and connect compatible email accounts to keep a searchable copy of your mail on your Mac."
                 }
               },
               {
@@ -121,15 +121,15 @@
                 "name": "What does Uncloud cost?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "$99, paid once. Household members, devices, password vaults, remote access, imports and updates are included."
+                  "text": "$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Does Uncloud work on Windows?",
+                "name": "What devices can I use with Uncloud?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Not yet. Uncloud runs on a Mac with macOS 12 or later, and Windows is coming soon. Once your Mac is set up, everyone in your household can open their files from any web browser, including on a Windows PC or an Android phone."
+                  "text": "Install Uncloud on a Mac with macOS 12 or later. Everyone in your household can access their cloud from a browser on their computer, tablet or phone, including Windows and Android devices."
                 }
               }
             ]
@@ -146,7 +146,7 @@
             "name": "Uncloud Home",
             "url": "https://www.uncloud.life/",
             "applicationCategory": "UtilitiesApplication",
-            "applicationSubCategory": "Private cloud storage",
+            "applicationSubCategory": "Personal cloud",
             "operatingSystem": [
               "macOS"
             ]
@@ -158,8 +158,10 @@
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./hero-visual.css" />
     <link rel="stylesheet" href="./acquisition.css" />
+    <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
-  </head>
+      <script type="module" src="./navigation.js"></script>
+</head>
   <body class="acquisition">
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="page">
@@ -168,73 +170,119 @@
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <div class="header-actions">
-          <a class="how-link" href="#switch">How to switch</a>
-          <a class="pricing-link" href="#pricing">Pricing</a>
-          <a class="faq-link" href="/faq">FAQ</a>
-          <a class="header-cta" href="#early-access">Buy now</a>
-        </div>
+        <nav class="header-actions site-nav" aria-label="Main navigation"><button type="button" class="site-nav-toggle" aria-expanded="false" aria-controls="site-nav-items" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button><div class="site-nav-items" id="site-nav-items"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
+<a href="/hardware">Storage hardware</a>
+<a href="/about">About Uncloud</a></div></details></div><a class="header-cta" href="/#early-access">Buy now</a></nav>
       </header>
 
       <main id="main">
-        <section class="hero" aria-labelledby="hero-heading">
+        <section class="hero comparison-hero" aria-labelledby="hero-heading">
           <div class="hero-copy">
-            <p class="hero-kicker">Cloud storage on a Mac you already own.</p>
-            <h1 id="hero-heading">A Google Drive alternative <span>with no monthly fee.</span></h1>
-            <p class="hero-description">Uncloud stores your files on your Mac instead of in Google Drive. Everyone in your household can open their files from any device.</p>
+            <p class="hero-kicker comparison-kicker">Uncloud vs. Google Drive</p>
+            <h1 id="hero-heading">Running out of Google storage? <span>Uncloud brings your data home.</span></h1>
+            <p class="hero-description">Gmail, Google Drive and Google Photos draw from the same Google storage quota. Uncloud brings files, existing photo libraries and compatible email accounts onto your Mac, so you can manage more of your data at home.</p>
+          </div>
+          <section class="comparison-contrast" aria-labelledby="why-heading">
+            <h2 id="why-heading">Where Google Drive differs, and why choose Uncloud</h2>
+            <div class="comparison-contrast-grid">
+            <article class="comparison-contrast-card">
+                          <h3>Storage</h3>
+                          <div class="comparison-contrast-other"><p class="comparison-contrast-label">Google Drive</p><h4>One quota for three services</h4><p>Google counts Gmail, Drive and Photos against shared account storage. More cloud capacity can mean upgrading Google One.</p></div>
+                          <div class="comparison-contrast-ours"><p class="comparison-contrast-label">Uncloud</p><h4>Your own storage capacity</h4><p>Import files and photo libraries into Uncloud and choose the space on your Mac or connected drives.</p></div>
+                        </article>
+            <article class="comparison-contrast-card">
+                          <h3>Email</h3>
+                          <div class="comparison-contrast-other"><p class="comparison-contrast-label">Google Drive</p><h4>Mail competes for storage</h4><p>A growing Gmail archive can consume space that could otherwise be used for files and photos.</p></div>
+                          <div class="comparison-contrast-ours"><p class="comparison-contrast-label">Uncloud</p><h4>Keep email at home</h4><p>Connect compatible Gmail accounts, search your local archive and optionally remove messages from Gmail after successful IDrive offsite backup.</p></div>
+                        </article>
+            <article class="comparison-contrast-card">
+                          <h3>Cost</h3>
+                          <div class="comparison-contrast-other"><p class="comparison-contrast-label">Google Drive</p><h4>Pay for a larger Google plan</h4><p>Paid Google One plans provide extra storage through a recurring subscription.</p></div>
+                          <div class="comparison-contrast-ours"><p class="comparison-contrast-label">Uncloud</p><h4>Pay once for your personal cloud</h4><p>Uncloud Home costs $99 once. Verify your imported data and decide which paid storage plans you can cancel.</p></div>
+                        </article>
+            </div>
+            <p class="comparison-source">About Google Drive: <a href="https://support.google.com/googleone/answer/9312312">How Google account storage works <span aria-hidden="true">↗</span></a> · <a href="https://one.google.com/about/plans">Google One plans <span aria-hidden="true">↗</span></a></p>
+          </section>
+          <div class="comparison-hero-cta">
             <div class="hero-actions">
               <a class="primary-link" id="buy-hero" href="/buy" rel="nofollow" data-buy>Buy now</a>
-              <p class="hero-price"><strong>$99</strong> once, no monthly bill</p>
+              <p class="hero-price"><strong>$99 once</strong> for your household · macOS 12 or later</p>
             </div>
-            <ul class="hero-benefits" role="list">
-              <li>5-minute setup</li>
-              <li>Open files from anywhere</li>
-              <li>No new hardware</li>
-            </ul>
+            <a class="backup-hero-link" href="/backup">Optional encrypted offsite backup with IDrive <span aria-hidden="true">→</span></a>
           </div>
-
-          <aside class="why-uncloud" aria-labelledby="why-heading">
-            <h2 id="why-heading">What Uncloud does</h2>
-            <ul class="why-reasons" role="list">
-              <li>
-                <h3>No monthly fee.</h3>
-                <p>Pay $99 once instead of a monthly Google One plan.</p>
-              </li>
-              <li>
-                <h3>Add space with a drive.</h3>
-                <p>When you need more room, plug a drive into your Mac instead of upgrading a plan.</p>
-              </li>
-              <li>
-                <h3>Open files from anywhere.</h3>
-                <p>Use any phone, computer or browser. Each person gets their own private account.</p>
-              </li>
-            </ul>
-            <ul class="platforms" aria-label="Supported computers" role="list">
-              <li><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac · macOS 12 or later</li>
-              <li class="platform-soon"><span class="platform-mark platform-pc" aria-hidden="true"></span>Windows <small>coming soon</small></li>
-            </ul>
-          </aside>
         </section>
 
-        <section class="savings" id="savings" aria-labelledby="savings-heading">
+        <section class="savings comparison-section" id="savings" aria-labelledby="savings-heading">
           <div class="savings-copy">
+            <p class="comparison-kicker">Pay once, keep more</p>
             <h2 id="savings-heading">Google’s 2 TB plan vs. Uncloud over 5 years</h2>
-            <p class="section-intro">Uncloud replaces file storage. Gmail, Google Photos and Google’s AI features are separate.</p>
+            <p class="section-intro">Compare the cost of a paid 2 TB Google plan with the one-time Uncloud Home license.</p>
+            <div class="comparison-saving">
+              <p class="comparison-saving-label">Potential savings over 5 years</p>
+              <strong>$500.40</strong>
+              <p>after the $99 Uncloud Home purchase</p>
+              <div class="comparison-bars">
+                <div class="comparison-bar-row comparison-bar-row--ours"><div><span>Uncloud</span><b>$99</b></div><div class="comparison-track" aria-hidden="true"><span style="width:16.52%"></span></div></div>
+                <div class="comparison-bar-row"><div><span>Google One · 2 TB</span><b>$599.40</b></div><div class="comparison-track" aria-hidden="true"><span style="width:100%"></span></div></div>
+              </div>
+            </div>
           </div>
           <div class="savings-example">
-            <table class="cost-table cost-table--right">
-              <caption>Example: Google AI Plus · 2 TB <span>U.S. prices · USD · monthly billing · checked October 2026</span></caption>
-              <thead><tr><th scope="col">Over</th><th scope="col">Google AI Plus</th><th scope="col">Uncloud</th></tr></thead>
+            <table class="cost-table comparison-table comparison-table--price">
+              <caption>Example: Google One · 2 TB <span>U.S. prices · USD · monthly billing · checked October 2026</span></caption>
+              <colgroup><col class="comparison-label-col" /><col class="comparison-ours-col" /><col class="comparison-other-col" /></colgroup>
+              <thead><tr><th scope="col">Over</th><th class="comparison-ours" scope="col"><span class="comparison-brand"><img src="./uncloud.png" width="23" height="23" alt="" />Uncloud</span></th><th class="comparison-other" scope="col">Google One · 2 TB</th></tr></thead>
               <tbody>
-                <tr><th scope="row">1 year</th><td>$119.88</td><td>$99</td></tr>
-                <tr><th scope="row">3 years</th><td>$359.64</td><td>$99</td></tr>
-                <tr><th scope="row">5 years</th><td>$599.40</td><td>$99</td></tr>
+                <tr><th scope="row">1 year</th><td class="comparison-ours">$99</td><td class="comparison-other">$119.88</td></tr>
+                <tr><th scope="row">3 years</th><td class="comparison-ours">$99</td><td class="comparison-other">$359.64</td></tr>
+                <tr><th scope="row">5 years</th><td class="comparison-ours">$99</td><td class="comparison-other">$599.40</td></tr>
               </tbody>
             </table>
-            <p class="annual-total"><strong>$500.40</strong> <span>less in subscription costs over 5 years, after paying $99 for Uncloud</span></p>
             <p class="comparison-source"><a href="https://one.google.com/about/plans">Google One pricing <span aria-hidden="true">↗</span></a></p>
+            <p class="comparison-assumption">Illustrative comparison of the paid plan and the $99 license, assuming you can cancel the plan. Hardware, electricity and tax excluded.</p>
           </div>
         </section>
+
+        <section class="savings versus comparison-section" id="compare" aria-labelledby="compare-heading">
+          <div class="savings-copy">
+            <p class="comparison-kicker">The Uncloud difference</p>
+            <h2 id="compare-heading">Your storage, on your terms.</h2>
+            <p class="section-intro">Uncloud uses the Mac and drives you control. Here is how that approach differs from a paid cloud storage plan.</p>
+          </div>
+          <div class="savings-example">
+            <table class="cost-table comparison-table">
+              <caption>Google Drive and Uncloud: storage approach</caption>
+              <colgroup><col class="comparison-label-col" /><col class="comparison-ours-col" /><col class="comparison-other-col" /></colgroup>
+              <thead><tr><th scope="col">Compare</th><th class="comparison-ours" scope="col"><span class="comparison-brand"><img src="./uncloud.png" width="23" height="23" alt="" />Uncloud</span></th><th class="comparison-other" scope="col">Google Drive</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Where files live</th><td class="comparison-ours">Your Mac and connected drives</td><td class="comparison-other">Provider-hosted cloud storage</td></tr>
+                <tr><th scope="row">Storage capacity</th><td class="comparison-ours">Space on the drives you choose</td><td class="comparison-other">Storage allowance for the plan</td></tr>
+                <tr><th scope="row">Payment</th><td class="comparison-ours">$99 one-time Uncloud Home license</td><td class="comparison-other">Recurring paid plan</td></tr>
+                <tr><th scope="row">Product focus</th><td class="comparison-ours">Integrated household personal cloud</td><td class="comparison-other">Cloud file storage and related services</td></tr>
+              </tbody>
+            </table>
+            <p class="comparison-source">Comparison focuses on file storage and the paid plan. <a href="https://one.google.com/about/plans">Google One pricing <span aria-hidden="true">↗</span></a></p>
+          </div>
+        </section>
+
+        <section class="backup-reassurance" aria-labelledby="backup-reassurance-heading">
+  <div class="backup-reassurance-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+  <div class="backup-reassurance-copy"><p class="backup-eyebrow">Uncloud Backup · IDrive e2</p>
+    <h2 id="backup-reassurance-heading">What if my Mac crashes?</h2>
+    <p>With optional encrypted offsite backup through IDrive, your household’s files, notes, passwords, email and chats have a recovery copy away from home. If your Mac is lost or its drive fails, use your recovery kit to rebuild Uncloud on a replacement Mac from a successful backup.</p>
+  </div>
+  <a class="backup-action" href="/backup">See how recovery works <span aria-hidden="true">→</span></a>
+</section>
 
         <section class="how" id="switch" aria-labelledby="switch-heading">
           <div class="how-copy">
@@ -245,7 +293,7 @@
                 <span class="step-number" aria-hidden="true">1</span>
                 <div>
                   <h3>Install Uncloud</h3>
-                  <p>It runs on a Mac with macOS 12 or later. Windows is coming soon.</p>
+                  <p>It runs on a Mac with macOS 12 or later.</p>
                 </div>
               </li>
               <li>
@@ -281,7 +329,7 @@
             <div class="pricing-offer">
               <h2 id="pricing-heading">Uncloud Home</h2>
               <p class="price"><strong>$99</strong> <span>one time</span></p>
-              <p class="price-promise">No monthly fees. Software updates included.</p>
+              <p class="price-promise">No monthly storage fees. Software updates included.</p>
               <a class="primary-link" id="buy-pricing" href="/buy" rel="nofollow" data-buy>Buy now</a>
               <p class="price-note">Runs on one Mac with macOS 12 or later</p>
             </div>
@@ -291,11 +339,14 @@
                 <li>Unlimited household members and devices</li>
                 <li>Private files for each person</li>
                 <li>A password vault for each person</li>
+                <li>Compatible email accounts in one inbox, with a copy at home</li>
+                <li>Household chats, channels and guest invitations</li>
+                <li>Read, edit and share imported notes</li>
                 <li>Open files from anywhere</li>
                 <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
                 <li>As much storage as your Mac and drives hold</li>
               </ul>
-              <p class="addon-line"><span><strong>Optional add-on:</strong> nightly offsite backup with IDrive.</span></p>
+              <p class="addon-line"><span><strong>Protect your personal cloud:</strong> <a href="/backup">Uncloud Backup with IDrive</a> is an optional encrypted offsite backup and recovery solution.</span></p>
             </div>
           </div>
         </section>
@@ -308,8 +359,8 @@
               <p>Use Google Takeout to download your Drive and Google Photos. In Uncloud, choose Add files, then Google, and add the zip files. Photos go into a folder for each year, and Docs, Sheets and Slides become Word, Excel and PowerPoint files.</p>
             </details>
             <details>
-              <summary><h3>Does Uncloud replace Gmail or Google Photos?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>No. Uncloud stores your files and can keep a copy of your photos. Gmail, the Google Photos app and other Google plan benefits are separate.</p>
+              <summary><h3>Can I bring my photos and email home too?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Yes. Import existing Google Photos libraries using Takeout and connect compatible email accounts to keep a searchable copy of your mail on your Mac.</p>
             </details>
             <details>
               <summary><h3>Where do my files live?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
@@ -321,17 +372,17 @@
             </details>
             <details>
               <summary><h3>What does Uncloud cost?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>$99, paid once. Household members, devices, password vaults, remote access, imports and updates are included.</p>
+              <p>$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included.</p>
             </details>
             <details>
-              <summary><h3>Does Uncloud work on Windows?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Not yet. Uncloud runs on a Mac with macOS 12 or later, and Windows is coming soon. Once your Mac is set up, everyone in your household can open their files from any web browser, including on a Windows PC or an Android phone.</p>
+              <summary><h3>What devices can I use with Uncloud?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Install Uncloud on a Mac with macOS 12 or later. Everyone in your household can access their cloud from a browser on their computer, tablet or phone, including Windows and Android devices.</p>
             </details>
           </div>
         </section>
 
         <section class="access-action signup-close" id="early-access" aria-labelledby="access-heading">
-          <h2 id="access-heading">Get Uncloud for your Mac.</h2>
+          <h2 id="access-heading">Bring your digital life home.</h2>
           <p class="reserve-offer">Pay $99 once. No monthly storage bill.</p>
           <a class="primary-link" id="buy-close" href="/buy" rel="nofollow" data-buy>Buy now</a>
           <p class="close-questions">Questions? <a href="/faq">Read the FAQ</a> or see <a href="/switch">how switching works</a>.</p>
@@ -339,18 +390,27 @@
       </main>
 
       <footer class="site-footer">
-        <nav class="compare-nav" aria-label="Compare Uncloud">
-          <a href="/switch">Switching to Uncloud</a>
-          <a href="/dropbox-alternative">Dropbox alternative</a>
-          <a href="/google-drive-alternative" aria-current="page">Google Drive alternative</a>
-          <a href="/icloud-alternative">iCloud alternative</a>
-          <a href="/onedrive-alternative">OneDrive alternative</a>
-          <a href="/evernote-alternative">Evernote alternative</a>
-          <a href="/notion-alternative">Notion alternative</a>
-          <a href="/1password-alternative">1Password alternative</a>
-          <a href="/lastpass-alternative">LastPass alternative</a>
-          <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
-        </nav>
+        <nav class="compare-nav site-directory" aria-label="Explore Uncloud"><div><strong>Personal cloud</strong><a href="/personal-cloud">Overview</a>
+        <a href="/files">Files</a>
+        <a href="/photos">Photos</a>
+        <a href="/notes">Notes</a>
+        <a href="/passwords">Passwords</a>
+        <a href="/email">Email</a>
+        <a href="/chat">Chats</a>
+        <a href="/backup">Backup & recovery</a></div><div><strong>Compare</strong><a href="/compare">All comparisons</a>
+        <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+        <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+        <a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href="/dropbox-alternative">Dropbox alternative</a>
+        <a href="/google-drive-alternative" aria-current="page">Google Drive alternative</a>
+        <a href="/icloud-alternative">iCloud alternative</a>
+        <a href="/onedrive-alternative">OneDrive alternative</a>
+        <a href="/evernote-alternative">Evernote alternative</a>
+        <a href="/notion-alternative">Notion alternative</a>
+        <a href="/1password-alternative">1Password alternative</a>
+        <a href="/lastpass-alternative">LastPass alternative</a></div><div><strong>Resources</strong><a href="/switch">Switching to Uncloud</a>
+        <a href="/personal-cloud-software">Personal cloud software</a>
+        <a href="/mac-personal-cloud">Personal cloud for Mac</a>
+        <a href="/about">About Uncloud</a><a href="/#pricing">Pricing</a></div></nav>
         <div class="footer-links">
           <a class="partners-link" href="/help">Help</a>
           <a class="partners-link" href="/faq">FAQ</a>

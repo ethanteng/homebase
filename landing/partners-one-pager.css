@@ -112,3 +112,19 @@ h1 + .body { margin-top: 14px; }
   .print-bar { display: none; }
   .sheet { width: auto; height: 11in; margin: 0; box-shadow: none; overflow: hidden; }
 }
+
+/* Fit the browser version to a phone without changing the US Letter print layout. */
+@media screen and (max-width:850px){
+  .sheet{width:calc(100% - 24px);max-width:8.5in;min-height:0;padding:clamp(18px,5vw,40px);margin:0 auto 24px;gap:24px;border-radius:12px}
+  .sheet-top{flex-wrap:wrap;gap:10px}
+  h1{font-size:clamp(1.8rem,6vw,2.6rem);line-height:1.1}
+  .two-up{grid-template-columns:minmax(0,1fr)}
+  .sizes{padding:16px;min-width:0}
+  .sizes table{table-layout:fixed}
+  .sizes th{overflow-wrap:break-word}
+  .sizes th:last-child,.sizes td{width:35%}
+  .steps{grid-template-columns:minmax(0,1fr)}
+  .terms{gap:10px 16px}
+  .sheet-foot{align-items:flex-start;flex-direction:column;gap:8px;overflow-wrap:anywhere}
+  .print-bar button{min-height:44px}
+}

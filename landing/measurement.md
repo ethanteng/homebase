@@ -187,3 +187,7 @@ The goal of `/hardware` is to learn whether Uncloud drives storage purchases, an
 ## Teaser video link
 
 Since September 28, 2026, the link under the teaser video reads “Watch in a new tab” (it was “Watch on YouTube”) and opens `/video`, which redirects to the current video on YouTube or to the self-hosted file (see [README.md](README.md#changing-the-video-without-a-deploy)). The link is on the site's own domain now, so GA4 no longer records it as an outbound `click`. Video engagement measurement is off, and it only ever covered YouTube embeds, so plays in either player are not measured.
+
+## Personal-cloud redesign
+
+The redesigned site keeps the existing production-only GTM snippet, `data-buy` CTA tracking and social link IDs. Before publishing, update the GTM event parameter `landing_version` from `cloud-subscriptions-v1` to `personal-cloud-v2` and publish it alongside the new site. The subscription picker is local-only and does not transmit selected plans or amounts.

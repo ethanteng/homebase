@@ -8,18 +8,25 @@ import { fileURLToPath } from "node:url";
 // Each answer is a list of paragraphs.
 export const QUESTIONS = [
   {
-    q: "Does Uncloud work on Windows?",
+    q: "What happens if my Mac crashes or my drive fails?",
     a: [
-      "Not yet. Uncloud runs on a Mac with macOS 12 or later. Windows is coming soon.",
+      "Uncloud Backup is our optional encrypted offsite backup solution, using IDrive e2 cloud storage. It keeps a nightly copy of your household’s data away from home, encrypted on your Mac before it is uploaded.",
+      "With a successful backup and your recovery kit, you can rebuild Uncloud on a replacement Mac and recover backed-up files, household accounts, password vaults, email and chats. You can also restore individual files and folders from retained backup dates.",
+      "Uncloud manages the IDrive storage for you. Download your recovery kit and keep it somewhere safe, separate from your Mac. A separate local Time Machine backup adds another layer of protection.",
+    ],
+  },
+  {
+    q: "What devices can I use with Uncloud?",
+    a: [
+      "Install Uncloud on a Mac with macOS 12 or later.",
       "The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can open their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can also keep a folder in sync with it today, using the free Syncthing app. The help guide shows how.",
-      "To hear when Windows support is ready, email hello@uncloud.life.",
     ],
   },
   {
     q: "What happens when my computer is off or asleep and I need a file from my phone?",
     a: [
       "Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine.",
-      "On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in.",
+      "Keep the Mac awake. Uncloud restarts automatically, but with FileVault enabled someone must unlock the Mac after a restart.",
       "If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on.",
       "Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on.",
     ],
@@ -31,23 +38,15 @@ export const QUESTIONS = [
       "Your Uncloud address stays the same, so everyone in your household keeps using the same link at home and away. You don’t need a domain name, router settings or open ports.",
     ],
   },
+
   {
-    q: "If my computer’s disk dies, are my files gone?",
+    q: "What can I do with my Evernote and Notion notes in Uncloud?",
     a: [
-      "Only if you have no backup. Uncloud keeps one copy of your files, on your host computer. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder.",
-      "Uncloud also offers an optional offsite backup add-on with IDrive. It backs up everyone’s files every night, encrypted on your Mac first, and keeps a copy from each of the last 7 days, 4 weeks and 12 months. If the Mac is lost, you can set up a new one from your recovery kit.",
-      "Laptops that keep a folder in sync have their own copy too, but syncing isn’t a backup: a file deleted on one computer is deleted on the others.",
-    ],
-  },
-  {
-    q: "Does Uncloud replace a notes app like Evernote or Notion?",
-    a: [
-      "Partly. Uncloud keeps your Evernote notes and Notion pages, and you can read, change and share them in Uncloud, but you can’t make new ones there yet.",
+      "Uncloud brings your existing Evernote notes and Notion pages home so you can read, edit and share them.",
       "Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page that opens in Uncloud and in any web browser, and the exported files are kept in case you want to import them into another notes app.",
       "The same goes for Notion. Export your pages, or your whole workspace, and add the zip file. Your pages keep their folders, and the links between them still work.",
-      "In Uncloud you can change the text, headings, lists and checklists of a note or page. Colours, columns and Notion’s toggles aren’t kept once you save one, and you can’t add pictures yet.",
+      "In Uncloud you can change the text, headings, lists and checklists of an imported note or page. Uncloud previews formatting changes before you save.",
       "To get comments or changes from someone else, share a note with a Commenter or Editor link. They don’t need an account.",
-      "Ideas for how notes should work? Email hello@uncloud.life.",
     ],
   },
   {
@@ -56,7 +55,7 @@ export const QUESTIONS = [
       "Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there.",
       "It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes.",
       "Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider.",
-      "It needs the offsite backup add-on, so there’s always a second copy of anything removed.",
+      "This requires a successful Uncloud Backup with IDrive for each message before it can be removed from your provider.",
     ],
   },
   {
@@ -64,7 +63,7 @@ export const QUESTIONS = [
     a: [
       "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make.",
       "Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone.",
-      "Chats are kept on your Mac, not with a chat company. Admins can’t read anyone’s direct messages, or private channels they aren’t in.",
+      "Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are stored on your Mac, with access controlled by channel membership and household accounts. See the help guide for host-level access details.",
     ],
   },
 ];
@@ -92,7 +91,7 @@ function structuredData(page) {
       ] },
       { "@type": "FAQPage", "@id": `${PAGE}#faq`, mainEntity: QUESTIONS.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a.join(" ") } })) },
       { "@type": "WebSite", "@id": `${ORIGIN}/#website`, name: "Uncloud", url: `${ORIGIN}/` },
-      { "@type": "SoftwareApplication", "@id": `${ORIGIN}/#software`, name: "Uncloud Home", url: `${ORIGIN}/`, applicationCategory: "UtilitiesApplication", applicationSubCategory: "Private cloud storage", operatingSystem: ["macOS"] },
+      { "@type": "SoftwareApplication", "@id": `${ORIGIN}/#software`, name: "Uncloud Home", url: `${ORIGIN}/`, applicationCategory: "UtilitiesApplication", applicationSubCategory: "Personal cloud", operatingSystem: ["macOS"] },
     ],
   };
 }

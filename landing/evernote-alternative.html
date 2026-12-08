@@ -33,12 +33,12 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Evernote Alternative With No Yearly Fee | Uncloud" />
     <meta name="twitter:description" content="An Evernote alternative on your own Mac. Uncloud imports your notebooks, and each note opens as a page you can read, change and share. $99 once." />
     <meta name="twitter:image" content="https://www.uncloud.life/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta name="twitter:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <link rel="canonical" href="https://www.uncloud.life/evernote-alternative" />
     <script type="application/ld+json">
       {
@@ -94,18 +94,18 @@
               },
               {
                 "@type": "Question",
-                "name": "Can I make new notes in Uncloud?",
+                "name": "What can I do with my imported notes?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Not yet. You can change the text, headings, lists and checklists of the notes you bring over, and tick things off, but you can’t make a new note or add pictures yet."
+                  "text": "Read, update and share your existing notes. Edit text, headings, links, lists and checklists."
                 }
               },
               {
                 "@type": "Question",
-                "name": "What happens to my formatting?",
+                "name": "How do my notes open in Uncloud?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Notes open as they looked in Evernote. The first time you save one, it’s kept in Uncloud’s simpler layout: colors, columns and callout boxes don’t carry over, but their text does. Uncloud tells you what will change before you save."
+                  "text": "Imported notes open as browser-readable pages, with their content and attachments. Uncloud previews formatting changes before you save an edit. Your original export is kept."
                 }
               },
               {
@@ -129,15 +129,15 @@
                 "name": "What does Uncloud cost?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "$99, paid once. Household members, devices, password vaults, remote access, imports and updates are included."
+                  "text": "$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Does Uncloud work on Windows?",
+                "name": "What devices can I use with Uncloud?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Not yet. Uncloud runs on a Mac with macOS 12 or later, and Windows is coming soon. Once your Mac is set up, everyone in your household can open their files from any web browser, including on a Windows PC or an Android phone."
+                  "text": "Install Uncloud on a Mac with macOS 12 or later. Everyone in your household can access their cloud from a browser on their computer, tablet or phone, including Windows and Android devices."
                 }
               }
             ]
@@ -154,7 +154,7 @@
             "name": "Uncloud Home",
             "url": "https://www.uncloud.life/",
             "applicationCategory": "UtilitiesApplication",
-            "applicationSubCategory": "Private cloud storage",
+            "applicationSubCategory": "Personal cloud",
             "operatingSystem": [
               "macOS"
             ]
@@ -166,8 +166,10 @@
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./hero-visual.css" />
     <link rel="stylesheet" href="./acquisition.css" />
+    <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
-  </head>
+      <script type="module" src="./navigation.js"></script>
+</head>
   <body class="acquisition">
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="page">
@@ -176,95 +178,118 @@
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <div class="header-actions">
-          <a class="how-link" href="#switch">How to switch</a>
-          <a class="pricing-link" href="#pricing">Pricing</a>
-          <a class="faq-link" href="/faq">FAQ</a>
-          <a class="header-cta" href="#early-access">Buy now</a>
-        </div>
+        <nav class="header-actions site-nav" aria-label="Main navigation"><button type="button" class="site-nav-toggle" aria-expanded="false" aria-controls="site-nav-items" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button><div class="site-nav-items" id="site-nav-items"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
+<a href="/hardware">Storage hardware</a>
+<a href="/about">About Uncloud</a></div></details></div><a class="header-cta" href="/#early-access">Buy now</a></nav>
       </header>
 
       <main id="main">
-        <section class="hero" aria-labelledby="hero-heading">
+        <section class="hero comparison-hero" aria-labelledby="hero-heading">
           <div class="hero-copy">
-            <p class="hero-kicker">Your notes and files on a Mac you already own.</p>
-            <h1 id="hero-heading">An Evernote alternative <span>for the notes you already have.</span></h1>
-            <p class="hero-description">Uncloud imports your Evernote notebooks. Each note opens as a page you can read, change and share, from any phone or computer.</p>
+            <p class="hero-kicker comparison-kicker">Uncloud vs. Evernote</p>
+            <h1 id="hero-heading">Paying Evernote to keep your archive? <span>Uncloud brings your notebooks home.</span></h1>
+            <p class="hero-description">Evernote’s paid plans come with recurring fees and plan-specific limits. Uncloud is built to preserve the notebooks you already have, so you can read, update and share imported notes on your own Mac.</p>
+          </div>
+          <section class="comparison-contrast" aria-labelledby="why-heading">
+            <h2 id="why-heading">Where Evernote differs, and why choose Uncloud</h2>
+            <div class="comparison-contrast-grid">
+            <article class="comparison-contrast-card">
+                          <h3>Plan limits</h3>
+                          <div class="comparison-contrast-other"><p class="comparison-contrast-label">Evernote</p><h4>Access and storage depend on your plan</h4><p>Evernote Starter lists limits on notes, notebooks, storage and synced devices. Existing notes remain accessible even if you exceed note limits.</p></div>
+                          <div class="comparison-contrast-ours"><p class="comparison-contrast-label">Uncloud</p><h4>Keep your existing notebooks at home</h4><p>Import your Evernote exports with their attachments, and read or edit the imported notes from your browser.</p></div>
+                        </article>
+            <article class="comparison-contrast-card">
+                          <h3>Ownership</h3>
+                          <div class="comparison-contrast-other"><p class="comparison-contrast-label">Evernote</p><h4>Your notebooks live in a hosted service</h4><p>Evernote synchronizes notes through its own service and provides account-based access.</p></div>
+                          <div class="comparison-contrast-ours"><p class="comparison-contrast-label">Uncloud</p><h4>Your own copies and original exports</h4><p>Uncloud keeps imported pages and original exports on the Mac you control, alongside your other files.</p></div>
+                        </article>
+            <article class="comparison-contrast-card">
+                          <h3>Cost</h3>
+                          <div class="comparison-contrast-other"><p class="comparison-contrast-label">Evernote</p><h4>A separate recurring notes subscription</h4><p>Evernote’s paid plans renew. If your main need is preserving an existing archive, those fees can add up.</p></div>
+                          <div class="comparison-contrast-ours"><p class="comparison-contrast-label">Uncloud</p><h4>One purchase for more of your digital life</h4><p>Uncloud Home costs $99 once and includes household files, imported notes, passwords, mail and chats.</p></div>
+                        </article>
+            </div>
+            <p class="comparison-source">About Evernote: <a href="https://evernote.com/en-us/compare-plans">Evernote plan comparison <span aria-hidden="true">↗</span></a> · <a href="https://help.evernote.com/hc/en-us/articles/23565231682323-Understanding-Evernote-Free-and-Starter-plans-limits-note-and-notebook-limits-explained">Evernote note and notebook limits <span aria-hidden="true">↗</span></a></p>
+          </section>
+          <div class="comparison-hero-cta">
             <div class="hero-actions">
               <a class="primary-link" id="buy-hero" href="/buy" rel="nofollow" data-buy>Buy now</a>
-              <p class="hero-price"><strong>$99</strong> once, no monthly bill</p>
+              <p class="hero-price"><strong>$99 once</strong> for your household · macOS 12 or later</p>
             </div>
-            <ul class="hero-benefits" role="list">
-              <li>5-minute setup</li>
-              <li>Change your notes</li>
-              <li>Share with a link</li>
-            </ul>
+            <a class="backup-hero-link" href="/backup">Optional encrypted offsite backup with IDrive <span aria-hidden="true">→</span></a>
           </div>
-
-          <aside class="why-uncloud" aria-labelledby="why-heading">
-            <h2 id="why-heading">What Uncloud does</h2>
-            <ul class="why-reasons" role="list">
-              <li>
-                <h3>Every note, still open.</h3>
-                <p>Each note opens as a page in any browser, with its attachments beside it.</p>
-              </li>
-              <li>
-                <h3>Change it, and share it.</h3>
-                <p>Edit text, lists and checklists. Send a link to look at, comment on or edit a note.</p>
-              </li>
-              <li>
-                <h3>$99 once, files included.</h3>
-                <p>No yearly fee. Uncloud keeps your household’s files, passwords, emails and chats too.</p>
-              </li>
-            </ul>
-            <ul class="platforms" aria-label="Supported computers" role="list">
-              <li><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac · macOS 12 or later</li>
-              <li class="platform-soon"><span class="platform-mark platform-pc" aria-hidden="true"></span>Windows <small>coming soon</small></li>
-            </ul>
-          </aside>
         </section>
 
-        <section class="savings" id="savings" aria-labelledby="savings-heading">
+        <section class="savings comparison-section" id="savings" aria-labelledby="savings-heading">
           <div class="savings-copy">
+            <p class="comparison-kicker">Pay once, keep more</p>
             <h2 id="savings-heading">Evernote Starter vs. Uncloud over 5 years</h2>
             <p class="section-intro">Evernote Starter renews every year. Uncloud is one purchase, and it keeps your household’s files and passwords too.</p>
+            <div class="comparison-saving">
+              <p class="comparison-saving-label">Potential savings over 5 years</p>
+              <strong>$396.00</strong>
+              <p>after the $99 Uncloud Home purchase</p>
+              <div class="comparison-bars">
+                <div class="comparison-bar-row comparison-bar-row--ours"><div><span>Uncloud</span><b>$99</b></div><div class="comparison-track" aria-hidden="true"><span style="width:20.00%"></span></div></div>
+                <div class="comparison-bar-row"><div><span>Evernote Starter</span><b>$495.00</b></div><div class="comparison-track" aria-hidden="true"><span style="width:100%"></span></div></div>
+              </div>
+            </div>
           </div>
           <div class="savings-example">
-            <table class="cost-table cost-table--right">
+            <table class="cost-table comparison-table comparison-table--price">
               <caption>Example: Evernote Starter <span>U.S. price · USD · billed yearly · checked December 2026</span></caption>
-              <thead><tr><th scope="col">Over</th><th scope="col">Evernote Starter</th><th scope="col">Uncloud</th></tr></thead>
+              <colgroup><col class="comparison-label-col" /><col class="comparison-ours-col" /><col class="comparison-other-col" /></colgroup>
+              <thead><tr><th scope="col">Over</th><th class="comparison-ours" scope="col"><span class="comparison-brand"><img src="./uncloud.png" width="23" height="23" alt="" />Uncloud</span></th><th class="comparison-other" scope="col">Evernote Starter</th></tr></thead>
               <tbody>
-                <tr><th scope="row">1 year</th><td>$99.00</td><td>$99</td></tr>
-                <tr><th scope="row">3 years</th><td>$297.00</td><td>$99</td></tr>
-                <tr><th scope="row">5 years</th><td>$495.00</td><td>$99</td></tr>
+                <tr><th scope="row">1 year</th><td class="comparison-ours">$99</td><td class="comparison-other">$99.00</td></tr>
+                <tr><th scope="row">3 years</th><td class="comparison-ours">$99</td><td class="comparison-other">$297.00</td></tr>
+                <tr><th scope="row">5 years</th><td class="comparison-ours">$99</td><td class="comparison-other">$495.00</td></tr>
               </tbody>
             </table>
-            <p class="annual-total"><strong>$396.00</strong> <span>less in subscription costs over 5 years, after paying $99 for Uncloud</span></p>
             <p class="comparison-source"><a href="https://evernote.com/compare-plans">Evernote plans <span aria-hidden="true">↗</span></a></p>
+            <p class="comparison-assumption">Illustrative comparison of the paid plan and the $99 license, assuming you can cancel the plan. Hardware, electricity and tax excluded.</p>
           </div>
         </section>
 
-        <section class="savings versus" id="compare" aria-labelledby="compare-heading">
+        <section class="savings versus comparison-section" id="compare" aria-labelledby="compare-heading">
           <div class="savings-copy">
+            <p class="comparison-kicker">The Uncloud difference</p>
             <h2 id="compare-heading">What you can do with your notes</h2>
-            <p class="section-intro">Uncloud keeps the notes you have, on your Mac. It doesn’t do everything Evernote does.</p>
+            <p class="section-intro">Keep your existing notes on your Mac, with their attachments, and open, edit or share them from your browser.</p>
           </div>
           <div class="savings-example">
-            <table class="cost-table cost-table--left">
+            <table class="cost-table comparison-table">
               <caption>Evernote vs. Uncloud</caption>
-              <thead><tr><th scope="col">Compare</th><th scope="col">Evernote</th><th scope="col">Uncloud</th></tr></thead>
+              <colgroup><col class="comparison-label-col" /><col class="comparison-ours-col" /><col class="comparison-other-col" /></colgroup>
+              <thead><tr><th scope="col">Compare</th><th class="comparison-ours" scope="col"><span class="comparison-brand"><img src="./uncloud.png" width="23" height="23" alt="" />Uncloud</span></th><th class="comparison-other" scope="col">Evernote</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Notes are kept</th><td>On Evernote’s servers</td><td>On your Mac</td></tr>
-                <tr><th scope="row">Read and change notes</th><td>Yes</td><td>Yes</td></tr>
-                <tr><th scope="row">Share a note</th><td>Yes</td><td>Yes, by link</td></tr>
-                <tr><th scope="row">Make new notes</th><td>Yes</td><td>Not yet</td></tr>
-                <tr><th scope="row">Add pictures to a note</th><td>Yes</td><td>Not yet</td></tr>
-                <tr><th scope="row">Tasks and reminders</th><td>Yes</td><td>No</td></tr>
+                <tr><th scope="row">Notes are kept</th><td class="comparison-ours">On your Mac</td><td class="comparison-other">On Evernote’s servers</td></tr>
+                <tr><th scope="row">Read and change notes</th><td class="comparison-ours">Yes</td><td class="comparison-other">Yes</td></tr>
+                <tr><th scope="row">Share a note</th><td class="comparison-ours">Yes, by link</td><td class="comparison-other">Yes</td></tr>
               </tbody>
             </table>
             <p class="comparison-source">Evernote’s features as its plans page lists them. <a href="https://evernote.com/compare-plans">Evernote plans <span aria-hidden="true">↗</span></a></p>
           </div>
         </section>
+
+        <section class="backup-reassurance" aria-labelledby="backup-reassurance-heading">
+  <div class="backup-reassurance-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+  <div class="backup-reassurance-copy"><p class="backup-eyebrow">Uncloud Backup · IDrive e2</p>
+    <h2 id="backup-reassurance-heading">What if my Mac crashes?</h2>
+    <p>With optional encrypted offsite backup through IDrive, your household’s files, notes, passwords, email and chats have a recovery copy away from home. If your Mac is lost or its drive fails, use your recovery kit to rebuild Uncloud on a replacement Mac from a successful backup.</p>
+  </div>
+  <a class="backup-action" href="/backup">See how recovery works <span aria-hidden="true">→</span></a>
+</section>
 
         <section class="how" id="switch" aria-labelledby="switch-heading">
           <div class="how-copy">
@@ -275,14 +300,14 @@
                 <span class="step-number" aria-hidden="true">1</span>
                 <div>
                   <h3>Install Uncloud</h3>
-                  <p>It runs on a Mac with macOS 12 or later. Windows is coming soon.</p>
+                  <p>It runs on a Mac with macOS 12 or later.</p>
                 </div>
               </li>
               <li>
                 <span class="step-number" aria-hidden="true">2</span>
                 <div>
                   <h3>Export your notebooks</h3>
-                  <p>In the Evernote app on a Mac or PC, export each notebook as an ENEX file. The website and phone app can’t export.</p>
+                  <p>In the Evernote app on a Mac or PC, export each notebook as an ENEX file.</p>
                 </div>
               </li>
               <li>
@@ -311,7 +336,7 @@
             <div class="pricing-offer">
               <h2 id="pricing-heading">Uncloud Home</h2>
               <p class="price"><strong>$99</strong> <span>one time</span></p>
-              <p class="price-promise">No monthly fees. Software updates included.</p>
+              <p class="price-promise">No monthly storage fees. Software updates included.</p>
               <a class="primary-link" id="buy-pricing" href="/buy" rel="nofollow" data-buy>Buy now</a>
               <p class="price-note">Runs on one Mac with macOS 12 or later</p>
             </div>
@@ -321,11 +346,14 @@
                 <li>Unlimited household members and devices</li>
                 <li>Private files for each person</li>
                 <li>A password vault for each person</li>
+                <li>Compatible email accounts in one inbox, with a copy at home</li>
+                <li>Household chats, channels and guest invitations</li>
+                <li>Read, edit and share imported notes</li>
                 <li>Open files from anywhere</li>
                 <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
                 <li>As much storage as your Mac and drives hold</li>
               </ul>
-              <p class="addon-line"><span><strong>Optional add-on:</strong> nightly offsite backup with IDrive.</span></p>
+              <p class="addon-line"><span><strong>Protect your personal cloud:</strong> <a href="/backup">Uncloud Backup with IDrive</a> is an optional encrypted offsite backup and recovery solution.</span></p>
             </div>
           </div>
         </section>
@@ -338,12 +366,12 @@
               <p>In the Evernote app on a Mac or PC, right-click a notebook, choose Export notebook…, then ENEX. In Uncloud, choose Add files, then Evernote, and add the files. Each notebook becomes a folder, and each note a page, with its attachments beside it. Compare the number of notes Uncloud shows with Evernote before you cancel.</p>
             </details>
             <details>
-              <summary><h3>Can I make new notes in Uncloud?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Not yet. You can change the text, headings, lists and checklists of the notes you bring over, and tick things off, but you can’t make a new note or add pictures yet.</p>
+              <summary><h3>What can I do with my imported notes?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Read, update and share your existing notes. Edit text, headings, links, lists and checklists.</p>
             </details>
             <details>
-              <summary><h3>What happens to my formatting?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Notes open as they looked in Evernote. The first time you save one, it’s kept in Uncloud’s simpler layout: colors, columns and callout boxes don’t carry over, but their text does. Uncloud tells you what will change before you save.</p>
+              <summary><h3>How do my notes open in Uncloud?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Imported notes open as browser-readable pages, with their content and attachments. Uncloud previews formatting changes before you save an edit. Your original export is kept.</p>
             </details>
             <details>
               <summary><h3>Can I share a note?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
@@ -355,17 +383,17 @@
             </details>
             <details>
               <summary><h3>What does Uncloud cost?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>$99, paid once. Household members, devices, password vaults, remote access, imports and updates are included.</p>
+              <p>$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included.</p>
             </details>
             <details>
-              <summary><h3>Does Uncloud work on Windows?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Not yet. Uncloud runs on a Mac with macOS 12 or later, and Windows is coming soon. Once your Mac is set up, everyone in your household can open their files from any web browser, including on a Windows PC or an Android phone.</p>
+              <summary><h3>What devices can I use with Uncloud?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Install Uncloud on a Mac with macOS 12 or later. Everyone in your household can access their cloud from a browser on their computer, tablet or phone, including Windows and Android devices.</p>
             </details>
           </div>
         </section>
 
         <section class="access-action signup-close" id="early-access" aria-labelledby="access-heading">
-          <h2 id="access-heading">Get Uncloud for your Mac.</h2>
+          <h2 id="access-heading">Bring your digital life home.</h2>
           <p class="reserve-offer">Pay $99 once for your notes, files and passwords.</p>
           <a class="primary-link" id="buy-close" href="/buy" rel="nofollow" data-buy>Buy now</a>
           <p class="close-questions">Questions? <a href="/faq">Read the FAQ</a> or see <a href="/switch">how switching works</a>.</p>
@@ -373,18 +401,27 @@
       </main>
 
       <footer class="site-footer">
-        <nav class="compare-nav" aria-label="Compare Uncloud">
-          <a href="/switch">Switching to Uncloud</a>
-          <a href="/dropbox-alternative">Dropbox alternative</a>
-          <a href="/google-drive-alternative">Google Drive alternative</a>
-          <a href="/icloud-alternative">iCloud alternative</a>
-          <a href="/onedrive-alternative">OneDrive alternative</a>
-          <a href="/evernote-alternative" aria-current="page">Evernote alternative</a>
-          <a href="/notion-alternative">Notion alternative</a>
-          <a href="/1password-alternative">1Password alternative</a>
-          <a href="/lastpass-alternative">LastPass alternative</a>
-          <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
-        </nav>
+        <nav class="compare-nav site-directory" aria-label="Explore Uncloud"><div><strong>Personal cloud</strong><a href="/personal-cloud">Overview</a>
+        <a href="/files">Files</a>
+        <a href="/photos">Photos</a>
+        <a href="/notes">Notes</a>
+        <a href="/passwords">Passwords</a>
+        <a href="/email">Email</a>
+        <a href="/chat">Chats</a>
+        <a href="/backup">Backup & recovery</a></div><div><strong>Compare</strong><a href="/compare">All comparisons</a>
+        <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+        <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+        <a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href="/dropbox-alternative">Dropbox alternative</a>
+        <a href="/google-drive-alternative">Google Drive alternative</a>
+        <a href="/icloud-alternative">iCloud alternative</a>
+        <a href="/onedrive-alternative">OneDrive alternative</a>
+        <a href="/evernote-alternative" aria-current="page">Evernote alternative</a>
+        <a href="/notion-alternative">Notion alternative</a>
+        <a href="/1password-alternative">1Password alternative</a>
+        <a href="/lastpass-alternative">LastPass alternative</a></div><div><strong>Resources</strong><a href="/switch">Switching to Uncloud</a>
+        <a href="/personal-cloud-software">Personal cloud software</a>
+        <a href="/mac-personal-cloud">Personal cloud for Mac</a>
+        <a href="/about">About Uncloud</a><a href="/#pricing">Pricing</a></div></nav>
         <div class="footer-links">
           <a class="partners-link" href="/help">Help</a>
           <a class="partners-link" href="/faq">FAQ</a>

@@ -49,3 +49,20 @@ jobs:
       # Then the build Vercel runs, so a page that doesn't build fails here too.
       - run: npm --prefix src/homebase-web ci
       - run: npm --prefix src/homebase-web run build:landing
+
+      # Render the built site in Chrome at representative phone and tablet sizes.
+      # Keep the browser dependency isolated from the app's package lock.
+      - name: Install browser QA dependency
+        run: npm install --prefix "$RUNNER_TEMP/uncloud-mobile" --no-save --package-lock=false playwright@1.57.0
+      - name: Mobile browser QA
+        env:
+          NODE_PATH: ${{ runner.temp }}/uncloud-mobile/node_modules
+        run: node landing/mobile-qa.cjs
+      - name: Save mobile screenshots and layout report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-website-qa
+          path: artifacts/mobile-qa/
+          if-no-files-found: warn
+          retention-days: 7
