@@ -217,9 +217,10 @@ wearing Uncloud's consent screen, and would hand an attacker who held the verifi
 spend. `docs/dropbox-relay.md` has the whole argument; the short version is that PKCE is what makes
 the hop safe and loopback-only forwarding is what keeps PKCE's promise true.
 
-It follows that the relay only works for a browser on the computer Uncloud is running on. Starting a
-relay sign-in from anywhere else is refused, with the one thing to do about it: set your own key,
-which returns straight here and so works from anywhere.
+It follows that the relay can only hand a sign-in back to a browser on the computer Uncloud is
+running on. From anywhere else, Uncloud asks Dropbox for no return trip at all: Dropbox shows the
+code, the person pastes it into **Add files**, and `/api/providers/dropbox/paste` finishes it. A key
+of one's own returns straight here and skips that step.
 
 Refresh tokens are sealed with AES-256-GCM under the host key, with the user id and provider
 name as additional authenticated data. A sealed token therefore cannot be decrypted after

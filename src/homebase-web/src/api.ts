@@ -542,8 +542,9 @@ export interface MyDropboxApp {
   // administrator here chose the host's key, and nobody chose Uncloud's own.
   hostProvides: boolean;
   relayProvides: boolean;
-  // Whether Uncloud's own app could finish a sign-in for this browser. False when Uncloud is being
-  // used from another computer, where only a key of one's own works.
+  // Whether Uncloud's own app can finish a sign-in by itself for this browser. False when it can't
+  // hand the sign-in back here (another computer, a proxy, a host on its own https); connecting
+  // still works, by pasting the code Dropbox shows.
   relayReachable: boolean;
   redirectUri: string;
   scopes: string[];

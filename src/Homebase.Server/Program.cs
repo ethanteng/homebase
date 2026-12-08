@@ -309,11 +309,11 @@ var appKeys = app.Services.GetRequiredService<DropboxAppKey>();
 // signing in through. An account on Uncloud's own app goes by way of the relay — that is the one
 // address registered with it — and is told to come home by the port on the end of its state.
 // Anybody on a key somebody here chose comes straight back, as they always did.
-// Why Uncloud's own Dropbox app can't finish a sign-in for the browser asking, or null when it
-// can. It ends by handing the sign-in to this host at its plain loopback address, so every way
-// that hop can fail to arrive is a reason not to start down it: better to say so than to send
-// somebody somewhere that cannot work. Each of these leaves them their own app key, which comes
-// straight back here and so has none of these problems.
+// Why Uncloud's own Dropbox app can't finish a sign-in by itself for the browser asking, or null
+// when it can. It ends by handing the sign-in to this host at its plain loopback address, so every
+// way that hop can fail to arrive is a reason not to start down it. Connecting still works for
+// them: the sign-in asks Dropbox for no return trip, and they paste the code Dropbox shows. Their
+// own app key, which comes straight back here, skips that step.
 string? RelayCannotFinish(HttpContext context)
 {
     // A host serving its own https is reached by a name its certificate was issued for, and the
@@ -321,16 +321,13 @@ string? RelayCannotFinish(HttpContext context)
     // warning rather than arrive. A certificate that does cover it can't be told apart from here.
     if (binding.IsSecure)
         return "This Uncloud answers on its own secure address, which Uncloud's own Dropbox app "
-             + "can't finish a sign-in on. Set up your own Dropbox app under My account — it takes "
-             + "a couple of minutes and works either way.";
+             + "can't hand a sign-in back to, so Dropbox will show a code to paste back instead.";
     return AtTheComputer(context) switch
     {
         null => "This Uncloud is behind a proxy, so it can't tell whether you're at the computer it "
-              + "runs on — and Uncloud's own Dropbox app only works there. Set up your own Dropbox "
-              + "app under My account — it takes a couple of minutes and works either way.",
-        false => "Uncloud's own Dropbox app can only finish a sign-in on the computer Uncloud is "
-               + "running on. You're reaching it from somewhere else, so set up your own Dropbox app "
-               + "under My account — it takes a couple of minutes and works from anywhere.",
+              + "runs on. Dropbox will show a code to paste back instead.",
+        false => "You're using Uncloud from a different computer than the one it runs on, so "
+               + "Dropbox will show a code to paste back instead.",
         true => null
     };
 }
@@ -2224,9 +2221,9 @@ app.MapGet("/api/account/dropbox", (HttpContext context, CurrentUser user, Dropb
     // differently on screen: an administrator here chose that key, and nobody chose the relay.
     hostProvides = appKey.Host is not null,
     relayProvides = relay.Available,
-    // Whether Uncloud's own app could actually finish a sign-in for the browser asking. Somebody
-    // reading this from another computer needs a key of their own, and telling them there is
-    // nothing to set up — right after refusing them — would be worse than saying nothing.
+    // Whether Uncloud's own app can finish a sign-in by itself for the browser asking. Where it
+    // can't, connecting still works — Dropbox shows a code to paste back — so this only changes
+    // what the screen tells them to expect.
     relayReachable = RelayCannotFinish(context) is null,
     redirectUri = RedirectUri(),
     scopes = DropboxScopes

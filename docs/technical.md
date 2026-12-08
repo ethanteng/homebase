@@ -848,9 +848,10 @@ match wins:
   who sets one here saves everyone else the trouble: connecting Dropbox is one click for every
   account, from any computer. It shares nobody's files: each person still signs in to their own
   Dropbox.
-- **Uncloud's own**, which needs nobody to set anything up. It finishes a sign-in only on the
-  computer Uncloud runs on; from anywhere else **Add files** says so and offers the setup above
-  instead. See [the Dropbox relay](dropbox-relay.md).
+- **Uncloud's own**, which needs nobody to set anything up. On the computer Uncloud runs on, a
+  sign-in finishes by itself; from anywhere else Dropbox shows a code at the end, which the person
+  pastes into **Add files**. Either of the keys above skips that step. See
+  [the Dropbox relay](dropbox-relay.md).
 
 Both screens show the same four steps, the exact redirect URI to register, and the three permissions
 to tick. An app key is not a secret — Uncloud signs in with PKCE precisely because a program on
