@@ -2,6 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { headerActions, footerNavigation } from "./site-navigation.mjs";
+import { renderComparisonOverview } from "./comparison-overview.mjs";
 import { backupCallout, backupDiagram, recoverySteps, backupHistory } from "./backup-marketing.mjs";
 export const PAGES = {
   "files": {
@@ -546,25 +547,9 @@ export const PAGES = {
     "label": "Compare personal clouds",
     "title": "Compare Personal Clouds | Uncloud, Nextcloud, Umbrel",
     "description": "Compare Uncloud with Nextcloud, Umbrel and BeeStation, and find alternatives to your existing cloud storage, notes and password subscriptions.",
-    "headline": "Uncloud makes your own personal cloud simple.",
-    "lede": "Install one app on the Mac you already own. Compare Uncloud’s integrated household experience with the other approaches to personal cloud ownership.",
-    "cards": [
-      [
-        "Nextcloud",
-        "A broad self-hosted workspace with collaborative office tools, calendar, mail, chat and apps. All-in-One simplifies server deployment; hosted options are available.",
-        "uncloud-vs-nextcloud"
-      ],
-      [
-        "Umbrel",
-        "A home server operating system with built-in files and photo tools plus an app ecosystem. Install on compatible hardware or buy an appliance.",
-        "uncloud-vs-umbrel"
-      ],
-      [
-        "Synology BeeStation",
-        "A dedicated storage appliance with strong photo management and backup features.",
-        "uncloud-vs-beestation"
-      ]
-    ],
+    "headline": "Compare Uncloud with other personal clouds.",
+    "lede": "See how Uncloud’s integrated Mac application compares with Nextcloud, Umbrel and Synology BeeStation. Each offers a different approach to owning your digital life.",
+    "cards": [],
     "detailTitle": "Already paying for cloud services?",
     "detail": "Bring over the files, photos, notes and passwords you already have. See the migration and service comparisons below to find the workflows that fit your household.",
     "links": [
@@ -842,10 +827,10 @@ ${headerActions(slug)}
 <div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1><p class="pc-lede">${esc(p.lede)}</p>${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a><a class="pc-button" href="/help#offsite-backup">Set up backup</a></div><p class="pc-small" style="margin-top:16px">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<a class="pc-button" href="/#tour">See how it works</a></div><p class="pc-small" style="margin-top:16px">$99 once for Uncloud Home · macOS 12 or later</p>'}</div>
 ${image}
 </section>
-<section class="pc-section" aria-labelledby="features-heading">
-<div class="pc-heading"><p class="pc-kicker">${slug==="backup"?"Built for peace of mind":slug==="compare"?"Why choose Uncloud":"What you can do"}</p><h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":slug==="compare"?"One app, rather than another infrastructure project.":"Made for everyday life."}</h2></div>
-${slug==="compare"?'<div class="pc-compare-stack"><article class="pc-compare-featured"><div><p class="pc-kicker">Uncloud · $99 once</p><h3>Your personal cloud on the Mac you own.</h3><p>Files, imported notes, passwords, email and chats together, with private household accounts, guided migration and remote access.</p></div><a class="pc-compare-featured-link" href="/personal-cloud">Explore Uncloud →</a></article><div class="pc-compare-alternatives">'+cards+'</div></div>':'<div class="pc-grid">'+cards+'</div>'}
-</section>
+${slug==="compare"?renderComparisonOverview(true):`<section class="pc-section" aria-labelledby="features-heading">
+<div class="pc-heading"><p class="pc-kicker">${slug==="backup"?"Built for peace of mind":"What you can do"}</p><h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":"Made for everyday life."}</h2></div>
+<div class="pc-grid">${cards}</div>
+</section>`}
 ${slug==="backup"?recoverySteps()+backupHistory():backupCallout()}
 <section class="pc-section"><div class="pc-band pc-split"><div><p class="pc-kicker">Good to know</p><h2>${esc(p.detailTitle)}</h2><p>${esc(p.detail)}</p></div><div><h3>Explore more</h3><ul class="pc-list">${related}</ul></div></div></section>
 <section class="pc-section" aria-labelledby="questions-heading"><div class="pc-faq"><div class="pc-heading"><h2 id="questions-heading">Common questions</h2></div>${faq}</div></section>
