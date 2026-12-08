@@ -96,3 +96,9 @@ body{background:#fff}
 @media(max-width:950px){.site-header{flex-wrap:wrap;justify-content:space-between;padding:14px 0;gap:14px}.site-nav{justify-content:flex-start;gap:12px 20px}.homepage .hero,.pc-feature-hero{grid-template-columns:1fr}.pc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pc-split{grid-template-columns:1fr}.homepage .hero-copy{max-width:760px}}
 @media(max-width:620px){.site-header{min-height:0!important}.site-nav{width:100%;gap:7px 14px;align-items:center}.site-nav-link,.site-menu summary{font-size:.8rem}.site-menu-panel{min-width:170px}.site-menu:last-of-type .site-menu-panel{left:0;right:auto}.site-nav .header-cta{font-size:.8rem;padding:9px 13px}.site-directory{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}.site-footer .social-links{margin-left:0}.pc-grid,.pc-grid--two,.pc-calc{grid-template-columns:1fr}.homepage .hero{padding-top:36px}.homepage .hero h1{font-size:clamp(2.6rem,10vw,3.5rem)}.homepage .household{padding:0;background:transparent;border:0;box-shadow:none}.homepage .hero .hero-note-more{display:inline}.homepage .tour-panel picture img{height:auto;max-height:500px;mask-image:none;-webkit-mask-image:none}.pc-feature-hero .hero-actions{align-items:stretch}.pc-feature-art{margin:0}.pc-feature-page .pc-close{margin-bottom:36px}.pc-section{padding:42px 0}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* The original mobile rules hid the FAQ link; the new wrapping navigation keeps it discoverable. */
+.site-nav .faq-link{display:inline-block;padding:10px 0;font-size:.91rem;white-space:nowrap}
+@media(max-width:620px){.site-nav .faq-link{display:inline-block!important;font-size:.8rem}}
+.pc-feature-page .pc-close .primary-link{max-width:310px;width:100%}
+.pc-feature-page .pc-feature-art{margin:0}

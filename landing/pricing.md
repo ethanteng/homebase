@@ -1,6 +1,6 @@
 # Uncloud Home offer
 
-Messaging approved for the homepage on September 24, 2026. Prices are USD.
+Original offer approved September 24, 2026; marketing updated for the personal-cloud positioning in December 2026. Prices are USD.
 
 | Item | Included |
 | --- | --- |
@@ -13,8 +13,12 @@ Messaging approved for the homepage on September 24, 2026. Prices are USD.
 | Software updates | Included |
 | Storage | As much as the host computer and connected drives can hold |
 | Passwords | A password vault for each person, used with Bitwarden’s free apps |
+| Email | Unified inbox and local copy for compatible accounts |
+| Chats | Household channels, direct messages and guest invitations |
+| Notes | Read, edit and share imported Evernote and Notion content |
+| Backup | Optional encrypted offsite backup |
 
-There are no monthly storage fees, capacity tiers, or per-member charges in this offer. The homepage emphasizes reusing a computer and storage people already own, with setup in minutes. File transfers can take longer; keep the host on and online for remote access.
+There are no monthly storage fees, capacity tiers, or per-member charges in this offer. The homepage emphasizes personal-cloud ownership, integration, and reusing a Mac and storage people already own, with setup in minutes. File transfers can take longer; keep the host on and online for remote access.
 
 The website sells Uncloud Home through Stripe Checkout at $99: each “Buy now” button goes to `/buy`, and the buyer is emailed the download link for the Mac app (see [README.md](README.md#checkout)). The amount charged is the Stripe Price in `STRIPE_PRICE_ID`, not anything in this repository, so change the Price and the pages together. From October 12 to November 25, 2026 the site took $5 reservations through Buy Me a Coffee (https://buymeacoffee.com/ethanteng/e/586408) instead, promising early access at the introductory $79 price with the $5 going toward it; honor that with a single-use $25-off Stripe promotion code for each of those buyers, so they pay $74. From November 25, 2026 the early-access price ended: everyone else pays $99. Before October 12, 2026 the site collected free email signups through LaunchList, saying “Sign up today to lock in $79. No credit card needed.”
 
