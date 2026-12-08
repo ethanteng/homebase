@@ -16,7 +16,7 @@ Original offer approved September 24, 2026; marketing updated for the personal-c
 | Email | Unified inbox and local copy for compatible accounts |
 | Chats | Household channels, direct messages and guest invitations |
 | Notes | Read, edit and share imported Evernote and Notion content |
-| Backup | Optional encrypted offsite backup |
+| Backup | Optional Uncloud Backup: encrypted offsite storage and recovery via IDrive e2 |
 
 There are no monthly storage fees, capacity tiers, or per-member charges in this offer. The homepage emphasizes personal-cloud ownership, integration, and reusing a Mac and storage people already own, with setup in minutes. File transfers can take longer; keep the host on and online for remote access.
 

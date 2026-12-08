@@ -85,6 +85,14 @@
             "mainEntity": [
               {
                 "@type": "Question",
+                "name": "What happens if my Mac crashes or my drive fails?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Uncloud Backup is our optional encrypted offsite backup solution, using IDrive e2 cloud storage. It keeps a nightly copy of your household’s data away from home, encrypted on your Mac before it is uploaded. With a successful backup and your recovery kit, you can rebuild Uncloud on a replacement Mac and recover backed-up files, household accounts, password vaults, email and chats. You can also restore individual files and folders from retained backup dates. Uncloud manages the IDrive storage for you. Download your recovery kit and keep it somewhere safe, separate from your Mac. A separate local Time Machine backup adds another layer of protection."
+                }
+              },
+              {
+                "@type": "Question",
                 "name": "What devices can I use with Uncloud?",
                 "acceptedAnswer": {
                   "@type": "Answer",
@@ -109,14 +117,6 @@
               },
               {
                 "@type": "Question",
-                "name": "If my computer’s disk dies, are my files gone?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Only if you have no backup. Uncloud keeps one copy of your files, on your host computer. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder. Uncloud also offers an optional offsite backup add-on with IDrive. It backs up everyone’s files every night, encrypted on your Mac first, and keeps a copy from each of the last 7 days, 4 weeks and 12 months. If the Mac is lost, you can set up a new one from your recovery kit. Laptops that keep a folder in sync have their own copy too, but syncing isn’t a backup: a file deleted on one computer is deleted on the others."
-                }
-              },
-              {
-                "@type": "Question",
                 "name": "What can I do with my Evernote and Notion notes in Uncloud?",
                 "acceptedAnswer": {
                   "@type": "Answer",
@@ -128,7 +128,7 @@
                 "name": "Can Uncloud free up space in my email account?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there. It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes. Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider. It needs the offsite backup add-on, so there’s always a second copy of anything removed."
+                  "text": "Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there. It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes. Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider. This requires a successful Uncloud Backup with IDrive for each message before it can be removed from your provider."
                 }
               },
               {
@@ -183,7 +183,7 @@
 <a href="/passwords">Passwords</a>
 <a href="/email">Email</a>
 <a href="/chat">Chats</a>
-<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/backup">Backup & recovery</a></div></details><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
 <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
 <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
 <a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="faq-link" href="/faq" aria-current="page">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
@@ -200,9 +200,23 @@
           <p class="hero-detail">Setting up or using Uncloud? See the <a href="/help">help guide</a>. Don’t see your question? Email us at <a href="mailto:hello@uncloud.life">hello@uncloud.life</a> and we’ll get back to you.</p>
         </section>
 
-        <section class="faq-questions" aria-label="Questions and answers">
+        <section class="backup-reassurance" aria-labelledby="backup-reassurance-heading">
+  <div class="backup-reassurance-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+  <div class="backup-reassurance-copy"><p class="backup-eyebrow">Uncloud Backup · IDrive e2</p>
+    <h2 id="backup-reassurance-heading">What if my Mac crashes?</h2>
+    <p>With optional encrypted offsite backup through IDrive, your household’s files, notes, passwords, email and chats have a recovery copy away from home. If your Mac is lost or its drive fails, use your recovery kit to rebuild Uncloud on a replacement Mac from a successful backup.</p>
+  </div>
+  <a class="backup-action" href="/backup">See how recovery works <span aria-hidden="true">→</span></a>
+</section>
+<section class="faq-questions" aria-label="Questions and answers">
           <div class="faq-list">
             <!-- questions:start (generated by faq-questions.mjs) -->
+            <details>
+              <summary><h2>What happens if my Mac crashes or my drive fails?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
+              <p>Uncloud Backup is our optional encrypted offsite backup solution, using IDrive e2 cloud storage. It keeps a nightly copy of your household’s data away from home, encrypted on your Mac before it is uploaded.</p>
+              <p>With a successful backup and your recovery kit, you can rebuild Uncloud on a replacement Mac and recover backed-up files, household accounts, password vaults, email and chats. You can also restore individual files and folders from retained backup dates.</p>
+              <p>Uncloud manages the IDrive storage for you. Download your recovery kit and keep it somewhere safe, separate from your Mac. A separate local Time Machine backup adds another layer of protection.</p>
+            </details>
             <details>
               <summary><h2>What devices can I use with Uncloud?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>Install Uncloud on a Mac with macOS 12 or later.</p>
@@ -221,12 +235,6 @@
               <p>Your Uncloud address stays the same, so everyone in your household keeps using the same link at home and away. You don’t need a domain name, router settings or open ports.</p>
             </details>
             <details>
-              <summary><h2>If my computer’s disk dies, are my files gone?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>Only if you have no backup. Uncloud keeps one copy of your files, on your host computer. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder.</p>
-              <p>Uncloud also offers an optional offsite backup add-on with IDrive. It backs up everyone’s files every night, encrypted on your Mac first, and keeps a copy from each of the last 7 days, 4 weeks and 12 months. If the Mac is lost, you can set up a new one from your recovery kit.</p>
-              <p>Laptops that keep a folder in sync have their own copy too, but syncing isn’t a backup: a file deleted on one computer is deleted on the others.</p>
-            </details>
-            <details>
               <summary><h2>What can I do with my Evernote and Notion notes in Uncloud?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>Uncloud brings your existing Evernote notes and Notion pages home so you can read, edit and share them.</p>
               <p>Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page that opens in Uncloud and in any web browser, and the exported files are kept in case you want to import them into another notes app.</p>
@@ -239,7 +247,7 @@
               <p>Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there.</p>
               <p>It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes.</p>
               <p>Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider.</p>
-              <p>It needs the offsite backup add-on, so there’s always a second copy of anything removed.</p>
+              <p>This requires a successful Uncloud Backup with IDrive for each message before it can be removed from your provider.</p>
             </details>
             <details>
               <summary><h2>Can family and friends without an account join our chats?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>

@@ -8,6 +8,14 @@ import { fileURLToPath } from "node:url";
 // Each answer is a list of paragraphs.
 export const QUESTIONS = [
   {
+    q: "What happens if my Mac crashes or my drive fails?",
+    a: [
+      "Uncloud Backup is our optional encrypted offsite backup solution, using IDrive e2 cloud storage. It keeps a nightly copy of your household’s data away from home, encrypted on your Mac before it is uploaded.",
+      "With a successful backup and your recovery kit, you can rebuild Uncloud on a replacement Mac and recover backed-up files, household accounts, password vaults, email and chats. You can also restore individual files and folders from retained backup dates.",
+      "Uncloud manages the IDrive storage for you. Download your recovery kit and keep it somewhere safe, separate from your Mac. A separate local Time Machine backup adds another layer of protection.",
+    ],
+  },
+  {
     q: "What devices can I use with Uncloud?",
     a: [
       "Install Uncloud on a Mac with macOS 12 or later.",
@@ -30,14 +38,7 @@ export const QUESTIONS = [
       "Your Uncloud address stays the same, so everyone in your household keeps using the same link at home and away. You don’t need a domain name, router settings or open ports.",
     ],
   },
-  {
-    q: "If my computer’s disk dies, are my files gone?",
-    a: [
-      "Only if you have no backup. Uncloud keeps one copy of your files, on your host computer. On a Mac, turn on Time Machine with a second drive and make sure it includes your Uncloud folder.",
-      "Uncloud also offers an optional offsite backup add-on with IDrive. It backs up everyone’s files every night, encrypted on your Mac first, and keeps a copy from each of the last 7 days, 4 weeks and 12 months. If the Mac is lost, you can set up a new one from your recovery kit.",
-      "Laptops that keep a folder in sync have their own copy too, but syncing isn’t a backup: a file deleted on one computer is deleted on the others.",
-    ],
-  },
+
   {
     q: "What can I do with my Evernote and Notion notes in Uncloud?",
     a: [
@@ -54,7 +55,7 @@ export const QUESTIONS = [
       "Yes. Uncloud keeps a copy of your emails at home, and once they’re safely copied and backed up, it can remove them from your email provider to free up the space there.",
       "It’s off until you turn it on, for each account. You choose when emails leave: right away, after 7 or 30 days, or after a time of your own. Uncloud says how many emails that will remove before anything changes.",
       "Removed emails stay in Uncloud, where you can still read, search and answer them. Drafts stay with your provider.",
-      "It needs the offsite backup add-on, so there’s always a second copy of anything removed.",
+      "This requires a successful Uncloud Backup with IDrive for each message before it can be removed from your provider.",
     ],
   },
   {

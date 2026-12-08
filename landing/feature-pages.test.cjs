@@ -29,3 +29,28 @@ test("marketing focuses on existing capabilities without roadmap claims", async 
   assert.match(renderFeature("email"), /requires optional offsite backup/i);
   assert.match(renderFeature("chat"), /stored on your household/i);
 });
+
+test("IDrive backup is first-class on the homepage, feature pages and comparison pages", async () => {
+  const { FEATURE_SLUGS,renderFeature }=await import("./feature-pages.mjs");
+  const { SLUGS,render }=await import("./acquisition-pages.mjs");
+  const home=fs.readFileSync(__dirname+"/index.html","utf8");
+  assert.ok(home.indexOf('class="backup-reassurance"')<home.indexOf('id="tour"'));
+  assert.match(home,/class="site-nav-link site-nav-backup" href="\/backup"/);
+  const backup=renderFeature("backup");
+  assert.match(backup, /If your Mac fails, get your Uncloud back/);
+  assert.match(backup, /IDrive e2/);
+  assert.match(backup, /class="backup-diagram"/);
+  assert.match(backup, /id="recovery"/);
+  assert.match(backup, /Use a recovery kit/);
+  assert.match(backup, /Rebuild from the backup/);
+  assert.match(backup, /successful backup, not changes made after it/);
+  assert.match(backup, /Optional offsite backup, managed through Uncloud/);
+  assert.doesNotMatch(backup,/invite.only|trial|ransomware.proof/i);
+  for (const slug of FEATURE_SLUGS.filter(s=>s!=="backup")) assert.match(renderFeature(slug),/class="backup-reassurance"/,slug);
+  for (const slug of SLUGS) {
+    const html=render(slug);
+    assert.match(html,/class="backup-hero-link" href="\/backup"/,slug);
+    assert.match(html,/class="backup-reassurance"/,slug);
+    assert.match(html,/IDrive e2/,slug);
+  }
+});

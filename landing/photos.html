@@ -35,7 +35,7 @@
 <meta name="twitter:description" content="Import Google Photos and iCloud Photos exports into your personal cloud. Keep originals on your Mac, organized by year, and browse them remotely." />
 <meta name="twitter:image" content="https://www.uncloud.life/social-card.png" />
 <link rel="canonical" href="https://www.uncloud.life/photos" />
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://www.uncloud.life/photos#webpage","url":"https://www.uncloud.life/photos","name":"Bring Your Photos Home | Uncloud Personal Cloud","description":"Import Google Photos and iCloud Photos exports into your personal cloud. Keep originals on your Mac, organized by year, and browse them remotely.","inLanguage":"en","isPartOf":{"@id":"https://www.uncloud.life/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Uncloud","item":"https://www.uncloud.life/"},{"@type":"ListItem","position":2,"name":"Photos","item":"https://www.uncloud.life/photos"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How are imported photos organized?","acceptedAnswer":{"@type":"Answer","text":"Uncloud organizes imported photos and videos into folders by year and recreates album pages where supported."}},{"@type":"Question","name":"Can I share photos with my family?","acceptedAnswer":{"@type":"Answer","text":"Yes. Browse your photo files and share selected files or folders using links."}},{"@type":"Question","name":"How do I keep my photos safe?","acceptedAnswer":{"@type":"Answer","text":"Set up a separate local backup or optional encrypted offsite backup."}}]}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://www.uncloud.life/photos#webpage","url":"https://www.uncloud.life/photos","name":"Bring Your Photos Home | Uncloud Personal Cloud","description":"Import Google Photos and iCloud Photos exports into your personal cloud. Keep originals on your Mac, organized by year, and browse them remotely.","inLanguage":"en","isPartOf":{"@id":"https://www.uncloud.life/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Uncloud","item":"https://www.uncloud.life/"},{"@type":"ListItem","position":2,"name":"Photos","item":"https://www.uncloud.life/photos"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How are imported photos organized?","acceptedAnswer":{"@type":"Answer","text":"Uncloud organizes imported photos and videos into folders by year and recreates album pages where supported."}},{"@type":"Question","name":"Can I share photos with my family?","acceptedAnswer":{"@type":"Answer","text":"Yes. Browse your photo files and share selected files or folders using links."}},{"@type":"Question","name":"How do I keep my photos safe?","acceptedAnswer":{"@type":"Answer","text":"Enable optional Uncloud Backup with IDrive to keep an encrypted copy of your library away from home. A separate local backup adds another layer of protection."}}]}]}</script>
 <link rel="icon" type="image/png" href="./uncloud.png" />
 <link rel="stylesheet" href="./styles.css" />
 <link rel="stylesheet" href="./personal-cloud.css" />
@@ -53,7 +53,7 @@
 <a href="/passwords">Passwords</a>
 <a href="/email">Email</a>
 <a href="/chat">Chats</a>
-<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/backup">Backup & recovery</a></div></details><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
 <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
 <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
 <a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
@@ -71,7 +71,15 @@
 <article class="pc-card"><h3>Organized by year</h3><p>Imports use photo dates to organize files into year folders, with album pages linking to their contents where supported.</p></article>
 <article class="pc-card"><h3>Browse your originals</h3><p>Open photos and videos from My files in a browser. Share selected files and folders by link.</p></article>
 <article class="pc-card"><h3>Storage you control</h3><p>Use space on the Mac or add a compatible external drive. Your library is not tied to a fixed subscription tier.</p></article>
-<article class="pc-card"><h3>Keep another copy</h3><p>Protect your originals with a separate local backup or optional encrypted nightly offsite backup.</p></article></div>
+<article class="pc-card"><h3>Protect your photo library with IDrive</h3><p>Optional Uncloud Backup encrypts your imported originals on your Mac and keeps a second copy offsite in IDrive e2. Recover them if a drive fails or the Mac is lost.</p></article></div>
+</section>
+<section class="backup-reassurance" aria-labelledby="backup-reassurance-heading">
+  <div class="backup-reassurance-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+  <div class="backup-reassurance-copy"><p class="backup-eyebrow">Uncloud Backup · IDrive e2</p>
+    <h2 id="backup-reassurance-heading">What if my Mac crashes?</h2>
+    <p>With optional encrypted offsite backup through IDrive, your household’s files, notes, passwords, email and chats have a recovery copy away from home. If your Mac is lost or its drive fails, use your recovery kit to rebuild Uncloud on a replacement Mac from a successful backup.</p>
+  </div>
+  <a class="backup-action" href="/backup">See how recovery works <span aria-hidden="true">→</span></a>
 </section>
 <section class="pc-section"><div class="pc-band pc-split"><div><p class="pc-kicker">Good to know</p><h2>Import first. Verify second.</h2><p>Export your current library, add it to Uncloud, and check counts, dates and albums before changing your existing photo plan. Apple’s Advanced Data Protection may require an export from Photos rather than its data download.</p></div><div><h3>Explore more</h3><ul class="pc-list"><li><a href="/switch">Photo import instructions →</a></li>
 <li><a href="/icloud-alternative">iCloud alternative →</a></li>
@@ -79,7 +87,7 @@
 <li><a href="/backup">Backup &amp; recovery →</a></li></ul></div></div></section>
 <section class="pc-section" aria-labelledby="questions-heading"><div class="pc-faq"><div class="pc-heading"><h2 id="questions-heading">Common questions</h2></div><details><summary>How are imported photos organized?</summary><p>Uncloud organizes imported photos and videos into folders by year and recreates album pages where supported.</p></details>
 <details><summary>Can I share photos with my family?</summary><p>Yes. Browse your photo files and share selected files or folders using links.</p></details>
-<details><summary>How do I keep my photos safe?</summary><p>Set up a separate local backup or optional encrypted offsite backup.</p></details></div></section>
+<details><summary>How do I keep my photos safe?</summary><p>Enable optional Uncloud Backup with IDrive to keep an encrypted copy of your library away from home. A separate local backup adds another layer of protection.</p></details></div></section>
 <section class="pc-close" id="early-access" aria-labelledby="close-heading"><h2 id="close-heading">Bring your digital life home.</h2><p>One app on a Mac you already own. $99 once for your household.</p><a class="primary-link" id="buy-close" href="/buy" rel="nofollow" data-buy>Buy now</a><p><a href="/switch">How to switch</a> · <a href="/#pricing">What’s included</a></p></section>
 </main>
 <footer class="site-footer">

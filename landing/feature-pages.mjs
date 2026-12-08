@@ -2,6 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { headerActions, footerNavigation } from "./site-navigation.mjs";
+import { backupCallout, backupDiagram, recoverySteps, backupHistory } from "./backup-marketing.mjs";
 export const PAGES = {
   "files": {
     "label": "Files",
@@ -34,7 +35,7 @@ export const PAGES = {
       ],
       [
         "Recover accidental deletions",
-        "Files deleted in Uncloud go to Trash for 30 days. Sync is not a backup; configure a separate backup before relying on your cloud."
+        "Files deleted in Uncloud go to Trash for 30 days. With optional Uncloud Backup via IDrive, you can also restore individual files and folders from retained offsite snapshots."
       ]
     ],
     "detailTitle": "Move at your own pace.",
@@ -94,8 +95,8 @@ export const PAGES = {
         "Use space on the Mac or add a compatible external drive. Your library is not tied to a fixed subscription tier."
       ],
       [
-        "Keep another copy",
-        "Protect your originals with a separate local backup or optional encrypted nightly offsite backup."
+        "Protect your photo library with IDrive",
+        "Optional Uncloud Backup encrypts your imported originals on your Mac and keeps a second copy offsite in IDrive e2. Recover them if a drive fails or the Mac is lost."
       ]
     ],
     "detailTitle": "Import first. Verify second.",
@@ -129,7 +130,7 @@ export const PAGES = {
       ],
       [
         "How do I keep my photos safe?",
-        "Set up a separate local backup or optional encrypted offsite backup."
+        "Enable optional Uncloud Backup with IDrive to keep an encrypted copy of your library away from home. A separate local backup adds another layer of protection."
       ]
     ]
   },
@@ -177,6 +178,10 @@ export const PAGES = {
       [
         "switch",
         "Migration guide"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
       ]
     ],
     "faq": [
@@ -242,6 +247,10 @@ export const PAGES = {
       [
         "help#passwords",
         "Password setup guide"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
       ]
     ],
     "faq": [
@@ -282,7 +291,7 @@ export const PAGES = {
       ],
       [
         "Reclaim provider storage",
-        "Opt in per account to remove mail from the provider after it has been copied and successfully backed up. Preview the affected messages before enabling removal."
+        "Opt in per account to remove mail from the provider after it has been copied and successfully backed up through Uncloud Backup with IDrive. Preview the affected messages before enabling removal."
       ],
       [
         "Protect your inbox",
@@ -294,7 +303,7 @@ export const PAGES = {
       ]
     ],
     "detailTitle": "Running out of Gmail storage?",
-    "detail": "Rather than automatically buying more storage, you can choose to remove safely backed-up messages from the provider while retaining them in Uncloud. This workflow requires optional offsite backup to be enabled and successful. It is off by default.",
+    "detail": "Rather than automatically buying more storage, you can choose to remove safely backed-up messages from the provider while retaining them in Uncloud. This workflow requires optional offsite backup with IDrive to be enabled and successful. It is off by default.",
     "links": [
       [
         "backup",
@@ -351,7 +360,7 @@ export const PAGES = {
       ],
       [
         "Keep your conversations at home",
-        "Messages and ordinary attachments are stored on your household host and included in optional offsite backup."
+        "Messages and ordinary attachments are stored on your household host and included in optional encrypted offsite backup through IDrive."
       ],
       [
         "Notifications on iPhone",
@@ -391,64 +400,76 @@ export const PAGES = {
   },
   "backup": {
     "label": "Backup & recovery",
-    "title": "Encrypted Personal Cloud Backup | Uncloud",
-    "description": "Protect your Uncloud data with Time Machine and optional encrypted nightly offsite backup through IDrive, with file restore and host recovery.",
-    "headline": "Your data at home. A safe copy elsewhere.",
-    "lede": "A personal cloud puts you in control of your data, and that includes protecting it. Use a separate local backup and optional encrypted offsite backup to reduce the risk of losing your files.",
+    "title": "Uncloud Backup with IDrive | Encrypted Offsite Recovery",
+    "description": "Recover your personal cloud if your Mac fails. Uncloud Backup uses IDrive e2 for encrypted nightly offsite backups and recovery on a replacement Mac.",
+    "headline": "If your Mac fails, get your Uncloud back.",
+    "lede": "Uncloud Backup uses IDrive e2 to keep an encrypted copy of your household’s digital life away from home. If your Mac crashes, a drive fails, or your computer is lost, restore your files or rebuild your personal cloud on a replacement Mac using your recovery kit.",
     "cards": [
       [
-        "Your primary copy",
-        "Uncloud stores household data on your own Mac and chosen drives. It is not a backup by itself."
+        "A safe copy away from home",
+        "Your everyday data lives on your Mac. Uncloud Backup keeps an encrypted second copy in IDrive e2 cloud storage, so a drive failure, theft or damage at home does not have to mean losing your household’s data."
       ],
       [
-        "Separate local backup",
-        "Set up Time Machine on another drive and make sure Uncloud’s storage and application data are included."
+        "Encrypted before it leaves your Mac",
+        "Uncloud encrypts the backup locally, including file names, before uploading. Your household holds the backup password; neither IDrive nor Uncloud has that password."
       ],
       [
-        "Encrypted offsite backup",
-        "Turn on optional nightly offsite backup through IDrive. Data is encrypted on your Mac before upload."
+        "Automatic nightly backups",
+        "Once enabled, Uncloud backs up new and changed data each night. It manages the IDrive e2 storage for you, so there’s no separate IDrive account to set up or sign into."
       ],
       [
-        "Recover a previous version",
-        "Pick a retained backup date and restore files without overwriting newer files. Backups retain daily, weekly and monthly snapshots under the documented policy."
+        "Recover your household’s digital life",
+        "A host rebuild brings back backed-up files, imported notes, household accounts, password vaults, email and chats, not just a folder of documents."
       ],
       [
-        "Rebuild a lost host",
-        "Use the recovery kit on a replacement Mac to restore the household’s data. Store that kit separately from the host."
+        "Restore individual files and folders",
+        "Pick a retained backup date in Backups and restore what you need. A newer copy is kept rather than overwritten."
       ],
       [
-        "More than file backup",
-        "The backup includes supported application data, such as password vaults, mail and chat, as documented."
+        "Check that your backup is working",
+        "See backup progress and the last successful backup in Uncloud. Use Verify the backup to test recovery and keep your recovery kit somewhere safe."
       ]
     ],
-    "detailTitle": "Sync is not backup.",
-    "detail": "A deletion can sync to every connected computer. Use versioned backups, keep the recovery kit somewhere safe, and periodically test that you can restore important files. Offsite backup is optional.",
+    "detailTitle": "Your personal cloud stays yours.",
+    "detail": "Uncloud Backup is the optional offsite protection built into your personal cloud. IDrive e2 provides the cloud storage; Uncloud handles encryption, scheduling and recovery. You can also use a separate Time Machine drive for an additional local copy. Syncing alone is not a backup.",
     "links": [
       [
-        "help#backup",
-        "Backup setup and restore"
+        "help#offsite-backup",
+        "Set up Uncloud Backup"
       ],
       [
         "switch#backup",
-        "How migration and backup work"
+        "Protect your data before switching"
       ],
       [
         "hardware",
-        "Storage hardware"
+        "Choose storage for your Mac"
       ]
     ],
     "faq": [
       [
-        "What if my Mac or drive fails?",
-        "If you have a suitable backup, you can restore from it. Without a backup, the only copy may be lost."
+        "What happens if my Mac crashes or the drive fails?",
+        "If you have a successful Uncloud Backup with IDrive, use your recovery kit to rebuild Uncloud on a compatible replacement Mac with enough storage. Your household accounts and backed-up files, password vaults, mail and chats can return from that backup."
       ],
       [
-        "Who has the backup key?",
-        "Your household receives the recovery information. Keep it safe; losing it can prevent recovery."
+        "What does IDrive do?",
+        "IDrive e2 provides the offsite cloud storage. Uncloud manages that storage, encrypts data on your Mac before upload, schedules backups and handles restores. You do not need a separate IDrive account."
       ],
       [
-        "Do I need to configure backup before removing email from my provider?",
-        "Yes. Email cleanup requires successful offsite backup, not simply local storage."
+        "Can IDrive or Uncloud read my backup?",
+        "The backup is encrypted on your host before uploading, including file names. The backup password stays with your household. Keep the password and recovery token somewhere safe, separate from your Mac."
+      ],
+      [
+        "What if I delete a file by mistake?",
+        "Open Backups, pick an available date and restore your file or folder. Existing newer files are not overwritten. The default retention policy keeps 7 daily, 4 weekly and 12 monthly snapshots."
+      ],
+      [
+        "How much data can I get back?",
+        "Recovery returns data from a successful backup. Keep your Mac connected, check backup status and save the recovery kit. The first backup and a full rebuild can take time for large libraries."
+      ],
+      [
+        "Do I need to configure backup before removing mail from my email provider?",
+        "Yes. Uncloud’s email storage cleanup requires a successful offsite backup of the messages before they are removed from your provider."
       ]
     ]
   },
@@ -485,8 +506,8 @@ export const PAGES = {
         "chat"
       ],
       [
-        "Backup",
-        "Protect your personal cloud with a separate local backup and optional offsite backup.",
+        "Backup with IDrive",
+        "Optional encrypted nightly offsite backup protects your household’s data and lets you rebuild Uncloud if your Mac fails.",
         "backup"
       ]
     ],
@@ -504,6 +525,10 @@ export const PAGES = {
       [
         "compare",
         "Compare approaches"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
       ]
     ],
     "faq": [
@@ -574,6 +599,10 @@ export const PAGES = {
       [
         "lastpass-alternative",
         "LastPass alternative"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
       ]
     ],
     "faq": [
@@ -608,7 +637,8 @@ export const PAGES = {
       ],
       [
         "Choose storage and protection",
-        "Use an internal or connected drive, keep the host awake and configure backup."
+        "Use an internal or connected drive and keep the host awake. Enable optional encrypted offsite backup with IDrive to protect your household’s data.",
+        "backup"
       ]
     ],
     "detailTitle": "Choose the approach that matches your needs.",
@@ -625,6 +655,10 @@ export const PAGES = {
       [
         "personal-cloud",
         "Explore features"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
       ]
     ],
     "faq": [
@@ -666,8 +700,9 @@ export const PAGES = {
         "Use browsers on computers, tablets and phones. Mac sync is built in; compatible Windows sync is available through Syncthing."
       ],
       [
-        "Protect the host",
-        "Keep macOS and Uncloud updated, configure a separate backup and store your recovery information safely."
+        "Recover if your Mac fails",
+        "Enable optional Uncloud Backup with IDrive, keep your recovery kit somewhere safe and use it to rebuild Uncloud on a replacement Mac.",
+        "backup"
       ]
     ],
     "detailTitle": "Already have a Mac mini gathering dust?",
@@ -684,6 +719,10 @@ export const PAGES = {
       [
         "compare",
         "Compare appliances"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
       ]
     ],
     "faq": [
@@ -731,6 +770,10 @@ export const PAGES = {
       [
         "compare",
         "Compare alternatives"
+      ],
+      [
+        "backup",
+        "Uncloud Backup with IDrive"
       ]
     ],
     "faq": [
@@ -755,7 +798,7 @@ const buy = (where) => '<a class="primary-link" id="buy-'+where+'" href="/buy" r
 export function renderFeature(slug) {
   const p = PAGES[slug], url = ORIGIN+"/"+slug;
   const ld = {"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#webpage",url,name:p.title,description:p.description,inLanguage:"en",isPartOf:{"@id":ORIGIN+"/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem",position:1,name:"Uncloud",item:ORIGIN+"/"},{"@type":"ListItem",position:2,name:p.label,item:url}]},{"@type":"FAQPage",mainEntity:p.faq.map(([q,a])=>({"@type":"Question",name:q,acceptedAnswer:{"@type":"Answer",text:a}}))}]};
-  const image = p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : '<div class="pc-feature-art"><div class="pc-card"><p class="pc-kicker">Your Mac at home</p><img src="./uncloud.png" alt="" width="72" height="72" style="width:72px;height:72px"/><h3>One app. Your household’s cloud.</h3><p>Files · Photos · Notes · Passwords · Email · Chats</p><p>Use the storage you own. Access your cloud from any browser when your host is online.</p></div></div>';
+  const image = slug === "backup" ? backupDiagram() : p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : '<div class="pc-feature-art"><div class="pc-card"><p class="pc-kicker">Your Mac at home</p><img src="./uncloud.png" alt="" width="72" height="72" style="width:72px;height:72px"/><h3>One app. Your household’s cloud.</h3><p>Files · Photos · Notes · Passwords · Email · Chats</p><p>Use the storage you own. Access your cloud from any browser when your host is online.</p></div></div>';
   const cards = p.cards.map(([title,body,dest])=>'<article class="pc-card"><h3>'+esc(title)+'</h3><p>'+esc(body)+'</p>'+(dest?link(dest,title):"")+'</article>').join("\n");
   const faq = p.faq.map(([q,a])=>'<details><summary>'+esc(q)+'</summary><p>'+esc(a)+'</p></details>').join("\n");
   const related = p.links.map(([dest,label])=>'<li>'+link(dest,label)+'</li>').join("\n");
@@ -796,13 +839,14 @@ ${headerActions(slug)}
 </header>
 <main id="main">
 <section class="pc-feature-hero" aria-labelledby="hero-heading">
-<div><p class="pc-kicker">Uncloud · ${esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1><p class="pc-lede">${esc(p.lede)}</p><div class="hero-actions">${buy("hero")}<a class="pc-button" href="/#tour">See how it works</a></div><p class="pc-small" style="margin-top:16px">$99 once for Uncloud Home · macOS 12 or later</p></div>
+<div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1><p class="pc-lede">${esc(p.lede)}</p>${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a><a class="pc-button" href="/help#offsite-backup">Set up backup</a></div><p class="pc-small" style="margin-top:16px">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<a class="pc-button" href="/#tour">See how it works</a></div><p class="pc-small" style="margin-top:16px">$99 once for Uncloud Home · macOS 12 or later</p>'}</div>
 ${image}
 </section>
 <section class="pc-section" aria-labelledby="features-heading">
-<div class="pc-heading"><p class="pc-kicker">${slug==="compare"?"Why choose Uncloud":"What you can do"}</p><h2 id="features-heading">${slug==="compare"?"One app, rather than another infrastructure project.":"Made for everyday life."}</h2></div>
+<div class="pc-heading"><p class="pc-kicker">${slug==="backup"?"Built for peace of mind":slug==="compare"?"Why choose Uncloud":"What you can do"}</p><h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":slug==="compare"?"One app, rather than another infrastructure project.":"Made for everyday life."}</h2></div>
 ${slug==="compare"?'<div class="pc-compare-stack"><article class="pc-compare-featured"><div><p class="pc-kicker">Uncloud · $99 once</p><h3>Your personal cloud on the Mac you own.</h3><p>Files, imported notes, passwords, email and chats together, with private household accounts, guided migration and remote access.</p></div><a class="pc-compare-featured-link" href="/personal-cloud">Explore Uncloud →</a></article><div class="pc-compare-alternatives">'+cards+'</div></div>':'<div class="pc-grid">'+cards+'</div>'}
 </section>
+${slug==="backup"?recoverySteps()+backupHistory():backupCallout()}
 <section class="pc-section"><div class="pc-band pc-split"><div><p class="pc-kicker">Good to know</p><h2>${esc(p.detailTitle)}</h2><p>${esc(p.detail)}</p></div><div><h3>Explore more</h3><ul class="pc-list">${related}</ul></div></div></section>
 <section class="pc-section" aria-labelledby="questions-heading"><div class="pc-faq"><div class="pc-heading"><h2 id="questions-heading">Common questions</h2></div>${faq}</div></section>
 <section class="pc-close" id="early-access" aria-labelledby="close-heading"><h2 id="close-heading">Bring your digital life home.</h2><p>One app on a Mac you already own. $99 once for your household.</p>${buy("close")}<p><a href="/switch">How to switch</a> · <a href="/#pricing">What’s included</a></p></section>

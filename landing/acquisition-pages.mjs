@@ -4,6 +4,7 @@
 // fails when a generated page is out of step with this file.
 import { writeFileSync } from "node:fs";
 import { headerActions, footerNavigation } from "./site-navigation.mjs";
+import { backupCallout } from "./backup-marketing.mjs";
 import { fileURLToPath } from "node:url";
 
 const ORIGIN = "https://www.uncloud.life";
@@ -923,6 +924,7 @@ ${indent(reserve("hero"), 14)}
             <ul class="hero-benefits" role="list">
 ${indent(benefits, 14)}
             </ul>
+            <a class="backup-hero-link" href="/backup">Encrypted offsite backup with IDrive <span aria-hidden="true">→</span></a>
           </div>
 
           <aside class="comparison-hero-panel" aria-labelledby="why-heading">
@@ -955,6 +957,8 @@ ${indent(reasons, 16)}
             ${p.monthly ? '<p class="comparison-assumption">Illustrative comparison of the paid plan and the $99 license, assuming you can cancel the plan. Hardware, electricity and tax excluded.</p>' : ""}
           </div>
         </section>${versus}
+
+        ${backupCallout()}
 
         <section class="how" id="switch" aria-labelledby="switch-heading">
           <div class="how-copy">
@@ -998,7 +1002,7 @@ ${indent(reserve("pricing"), 14)}
                 <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
                 <li>As much storage as your Mac and drives hold</li>
               </ul>
-              <p class="addon-line"><span><strong>Optional add-on:</strong> nightly offsite backup with IDrive.</span></p>
+              <p class="addon-line"><span><strong>Protect your personal cloud:</strong> <a href="/backup">Uncloud Backup with IDrive</a> is an optional encrypted offsite backup and recovery solution.</span></p>
             </div>
           </div>
         </section>

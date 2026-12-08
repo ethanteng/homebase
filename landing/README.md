@@ -2,7 +2,7 @@
 
 Uncloud Home is a personal cloud for households: **Bring your digital life home.** The public site positions the product as one native app on a Mac the household already owns, with files and photos, imported notes, password vaults, email and chats, plus optional encrypted offsite backup. The $99 one-time license and existing purchase flow are unchanged. No backup price is advertised.
 
-The homepage (`index.html`) uses a static hero, the existing product tour, a comparison of personal-cloud approaches, a household use case, privacy and migration guidance, setup video, interactive subscription picker with 1-, 3- and 5-year estimates, founder story and pricing. The tour assets are partly illustrative; use real captures when available. `personal-cloud.css` adds the shared responsive design system; `site-navigation.mjs` defines grouped header/footer navigation. Static resource pages use the same design while preserving their detailed content, forms and existing routes.
+The homepage (`index.html`) uses a static hero, the existing product tour, a comparison of personal-cloud approaches, a household use case, a prominent IDrive recovery reassurance immediately after the hero, privacy and migration guidance, setup video, interactive subscription picker with 1-, 3- and 5-year estimates, founder story and pricing. The tour assets are partly illustrative; use real captures when available. `personal-cloud.css` adds the shared responsive design system; `site-navigation.mjs` defines grouped header/footer navigation. Static resource pages use the same design while preserving their detailed content, forms and existing routes.
 
 ## Pages and generation
 
@@ -10,7 +10,7 @@ The homepage (`index.html`) uses a static hero, the existing product tour, a com
 - `feature-pages.mjs` generates seven dedicated feature pages, a comparison hub, personal-cloud overview, personal-cloud software and Mac guides, and founder page. Run `node landing/feature-pages.mjs` after changing it.
 - Update the sitemap (`public/sitemap.xml`) and check Vite’s landing inputs when adding routes. New generated pages are tested against their source.
 - Keep the existing buy IDs and `data-buy` hook; existing tracking and checkout are unchanged.
-- Market optional backup as available without mentioning its price. Describe currently supported workflows; do not use marketing space for roadmaps or missing-feature checklists. Preserve technical limitations and setup requirements in the help guide. Do not imply unsupported functionality. For email storage cleanup, require successful offsite backup.
+- Market Uncloud Backup with IDrive e2 as the recommended optional offsite recovery solution without mentioning its price. The shared backup-marketing.mjs supplies the recovery callout, backup diagram and recovery steps; distinguish restoring backed-up data from guarantees or instant failover. Describe currently supported workflows; do not use marketing space for roadmaps or missing-feature checklists. Preserve technical limitations and setup requirements in the help guide. Do not imply unsupported functionality. For email storage cleanup, require successful offsite backup.
 - The competitive pages use official product pages as sources. Nextcloud’s AIO and hosting, Umbrel’s existing-hardware option and native photo tools, and BeeStation’s photo/backup strengths are acknowledged.
 
 

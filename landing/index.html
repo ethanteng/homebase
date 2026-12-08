@@ -111,7 +111,7 @@
 <a href="/passwords">Passwords</a>
 <a href="/email">Email</a>
 <a href="/chat">Chats</a>
-<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/backup">Backup & recovery</a></div></details><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
 <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
 <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
 <a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
@@ -127,6 +127,7 @@
             <p class="hero-description">Turn a Mac you already own into your own private cloud. Your files, photos, notes, passwords, emails and chats, together at home and accessible from anywhere.</p>
             <div class="hero-actions"><a class="primary-link" id="buy-hero" href="/buy" rel="nofollow" data-buy>Buy now</a><a class="pc-button" href="#tour">Explore Uncloud</a></div>
             <p class="hero-price"><strong>$99</strong> once for your entire household. No monthly storage fees.</p>
+            <a class="backup-hero-link" href="/backup">Optional encrypted offsite backup with IDrive <span aria-hidden="true">→</span></a>
             <p class="hero-note"><span><strong>No new operating system. No complicated server setup.</strong> <span class="hero-note-more">Install on a compatible Mac you already have, choose your storage, and get started in about five minutes.</span></span></p>
           </div>
           <figure class="household" aria-label="Everyone opens their files, notes, passwords, emails and chats on their own devices, from your Mac at home. Files come in from Dropbox, Google Drive, iCloud, Evernote and Notion; passwords from 1Password, LastPass and browsers; emails from Gmail, iCloud, Zoho, Yahoo, Fastmail and other accounts. Chats stay private to the household, and family and friends can be invited from a link.">
@@ -150,6 +151,14 @@
             <p class="household-label household-label--bottom" aria-hidden="true">Bring in what you have</p>
           </figure>
         </section>
+<section class="backup-reassurance" aria-labelledby="backup-reassurance-heading">
+  <div class="backup-reassurance-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+  <div class="backup-reassurance-copy"><p class="backup-eyebrow">Uncloud Backup · IDrive e2</p>
+    <h2 id="backup-reassurance-heading">What if my Mac crashes?</h2>
+    <p>With optional encrypted offsite backup through IDrive, your household’s files, notes, passwords, email and chats have a recovery copy away from home. If your Mac is lost or its drive fails, use your recovery kit to rebuild Uncloud on a replacement Mac from a successful backup.</p>
+  </div>
+  <a class="backup-action" href="/backup">See how recovery works <span aria-hidden="true">→</span></a>
+</section>
 <section class="tour" id="tour" aria-labelledby="tour-heading">
           <div class="band-head band-head--wide">
             <h2 id="tour-heading">One cloud. All the things that matter.</h2>
@@ -173,7 +182,7 @@
               <p class="tour-captions"><span><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>Your vault, in any browser</span><span><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>Filled in by Bitwarden’s free apps</span><span class="tour-fine">Uncloud isn’t affiliated with Bitwarden.</span></p>
             </div>
             <div class="tour-panel" id="tour-email" role="tabpanel" aria-labelledby="tour-tab-email">
-              <p class="tour-text">Connect compatible email accounts in one inbox, with a searchable copy at home. With offsite backup enabled, you can choose to reclaim provider storage.</p>
+              <p class="tour-text">Connect compatible email accounts in one inbox, with a searchable copy at home. With successful offsite backup via IDrive, you can choose to reclaim provider storage.</p>
               <picture><source media="(max-width: 620px)" srcset="./screens/tour-email-phone.webp" width="320" height="600" /><img src="./screens/tour-email.webp" width="1060" height="600" alt="Uncloud’s Mail in a browser, with every account in one inbox, and the Mail tab on a phone" loading="lazy" /></picture><a class="pc-text-link" href="/email">Explore email →</a>
               <p class="tour-captions"><span><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>Every account in one inbox</span><span><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>On your phone</span></p>
             </div>
@@ -201,7 +210,7 @@
 </section>
 <section class="pc-section" id="privacy" aria-labelledby="kept-heading">
   <div class="pc-heading"><p class="pc-kicker">Ownership &amp; peace of mind</p><h2 id="kept-heading">Your data lives on your Mac.</h2><p>Keep control over your storage, who has access, and how your household’s data is protected.</p></div>
-  <div class="pc-grid"><article class="pc-card"><h3>Private accounts</h3><p>Household members see their own files and mail. A person with macOS administrator access can deliberately read ordinary host data; password vaults are separately encrypted on users’ devices.</p><a href="/help#privacy">Understand access →</a></article><article class="pc-card"><h3>Bring your data over safely</h3><p>Copy existing files and exported notes into Uncloud. Check what arrived before canceling subscriptions; email cleanup is a separate, opt-in workflow.</p><a href="/switch">See migration options →</a></article><article class="pc-card"><h3>Protect what matters</h3><p>Use a separate Time Machine drive or turn on optional encrypted nightly offsite backup with IDrive. Keep your recovery kit somewhere safe.</p><a href="/backup">Explore backup and recovery →</a></article></div>
+  <div class="pc-grid"><article class="pc-card"><h3>Private accounts</h3><p>Household members see their own files and mail. A person with macOS administrator access can deliberately read ordinary host data; password vaults are separately encrypted on users’ devices.</p><a href="/help#privacy">Understand access →</a></article><article class="pc-card"><h3>Bring your data over safely</h3><p>Copy existing files and exported notes into Uncloud. Check what arrived before canceling subscriptions; email cleanup is a separate, opt-in workflow.</p><a href="/switch">See migration options →</a></article><article class="pc-card"><h3>Recover if your Mac fails</h3><p>Uncloud Backup uses IDrive e2 for optional encrypted nightly offsite backups. Restore a file or rebuild your personal cloud on a replacement Mac using your recovery kit.</p><a href="/backup">Explore Uncloud Backup with IDrive →</a></article></div>
   <p class="pc-small" style="margin-top:18px">Your email provider still handles mail delivery. Chat messages are stored on your Mac and access is controlled by household accounts and channel membership. Optional offsite backup, remote access, notifications and GIFs use external services.</p>
 </section>
 <section class="how" id="how" aria-labelledby="how-heading">
@@ -336,7 +345,7 @@
                 <li>Remote access from any browser (host must be online)</li>
                 <li>As much storage as your Mac and drives hold</li>
               </ul>
-              <p class="addon-line"><span><strong>Optional add-on:</strong> nightly offsite backup with IDrive.</span></p>
+              <p class="addon-line"><span><strong>Protect your personal cloud:</strong> <a href="/backup">Uncloud Backup with IDrive</a> offers optional encrypted offsite backup and recovery.</span></p>
             </div>
           </div>
         </section>

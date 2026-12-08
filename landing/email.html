@@ -53,7 +53,7 @@
 <a href="/passwords">Passwords</a>
 <a href="/email" aria-current="page">Email</a>
 <a href="/chat">Chats</a>
-<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/backup">Backup & recovery</a></div></details><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
 <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
 <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
 <a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
@@ -70,11 +70,19 @@
 <div class="pc-grid"><article class="pc-card"><h3>One inbox, multiple accounts</h3><p>Connect compatible Gmail, iCloud, Fastmail, Yahoo, Zoho and other IMAP/SMTP accounts. Each person connects their own accounts.</p></article>
 <article class="pc-card"><h3>Read, search and send</h3><p>Search the local archive, read conversations, write replies and send through your existing providers.</p></article>
 <article class="pc-card"><h3>Keep a local copy</h3><p>Your Mac retains the mail it has copied. Your provider still handles sending and receiving new messages.</p></article>
-<article class="pc-card"><h3>Reclaim provider storage</h3><p>Opt in per account to remove mail from the provider after it has been copied and successfully backed up. Preview the affected messages before enabling removal.</p></article>
+<article class="pc-card"><h3>Reclaim provider storage</h3><p>Opt in per account to remove mail from the provider after it has been copied and successfully backed up through Uncloud Backup with IDrive. Preview the affected messages before enabling removal.</p></article>
 <article class="pc-card"><h3>Protect your inbox</h3><p>Remote images are not loaded until requested. Mail content and attachments are kept with your household data.</p></article>
 <article class="pc-card"><h3>Connect the accounts you use</h3><p>Connect supported IMAP and SMTP accounts using compatible credentials or app passwords. Proton users can connect through Proton Mail Bridge with an eligible plan.</p></article></div>
 </section>
-<section class="pc-section"><div class="pc-band pc-split"><div><p class="pc-kicker">Good to know</p><h2>Running out of Gmail storage?</h2><p>Rather than automatically buying more storage, you can choose to remove safely backed-up messages from the provider while retaining them in Uncloud. This workflow requires optional offsite backup to be enabled and successful. It is off by default.</p></div><div><h3>Explore more</h3><ul class="pc-list"><li><a href="/backup">How backup works →</a></li>
+<section class="backup-reassurance" aria-labelledby="backup-reassurance-heading">
+  <div class="backup-reassurance-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+  <div class="backup-reassurance-copy"><p class="backup-eyebrow">Uncloud Backup · IDrive e2</p>
+    <h2 id="backup-reassurance-heading">What if my Mac crashes?</h2>
+    <p>With optional encrypted offsite backup through IDrive, your household’s files, notes, passwords, email and chats have a recovery copy away from home. If your Mac is lost or its drive fails, use your recovery kit to rebuild Uncloud on a replacement Mac from a successful backup.</p>
+  </div>
+  <a class="backup-action" href="/backup">See how recovery works <span aria-hidden="true">→</span></a>
+</section>
+<section class="pc-section"><div class="pc-band pc-split"><div><p class="pc-kicker">Good to know</p><h2>Running out of Gmail storage?</h2><p>Rather than automatically buying more storage, you can choose to remove safely backed-up messages from the provider while retaining them in Uncloud. This workflow requires optional offsite backup with IDrive to be enabled and successful. It is off by default.</p></div><div><h3>Explore more</h3><ul class="pc-list"><li><a href="/backup">How backup works →</a></li>
 <li><a href="/help#emails">Email setup guide →</a></li>
 <li><a href="/personal-cloud">Explore all features →</a></li></ul></div></div></section>
 <section class="pc-section" aria-labelledby="questions-heading"><div class="pc-faq"><div class="pc-heading"><h2 id="questions-heading">Common questions</h2></div><details><summary>Is Uncloud a mail provider?</summary><p>No. It is a mail client and local archive. You keep your email address and provider; the provider delivers and sends mail.</p></details>
