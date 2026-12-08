@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Check, LoaderCircle } from "lucide-react";
 import { api } from "./api";
@@ -646,20 +646,44 @@ function ColorSetting({
 }) {
   const shown: AccountColor = account.color ?? ACCOUNT_COLORS[mark % ACCOUNT_COLORS.length];
   const [error, setError] = useState("");
+  // The account as the host last had it, for when the newest choice isn't kept; whether a choice is
+  // on its way to the host; and the newest one picked while it was, to send once it's answered.
+  const kept = useRef(account);
+  const saving = useRef(false);
+  const waiting = useRef<AccountColor | null>(null);
+  useEffect(() => {
+    // Read again from the host meanwhile; but not the choice shown while one is on its way.
+    if (!saving.current) kept.current = account;
+  }, [account]);
 
   async function choose(color: AccountColor) {
     if (color === shown) return;
     setError("");
-    // Shown at once, and put back if the host won't keep it.
+    // Shown at once.
     onChosen({ ...account, color });
-    try {
-      onChosen(
-        await api<MailAccount>(`/mail/accounts/${account.id}`, { method: "PATCH", body: JSON.stringify({ color }) }),
-      );
-    } catch (failure) {
-      onChosen(account);
-      setError(failure instanceof Error ? failure.message : "Couldn’t change its color.");
+    waiting.current = color;
+    // One at a time, so the host ends with the newest: picked while another is saving, it's sent
+    // once that one is answered, and anything picked before it in the meantime never is.
+    if (saving.current) return;
+    saving.current = true;
+    let failed: unknown = null;
+    while (waiting.current !== null) {
+      const asked = waiting.current;
+      waiting.current = null;
+      try {
+        kept.current = await api<MailAccount>(`/mail/accounts/${account.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ color: asked }),
+        });
+        failed = null;
+      } catch (failure) {
+        failed = failure;
+      }
     }
+    saving.current = false;
+    // As the host has it now: the newest choice, or, if it wouldn't keep that, the last it did.
+    onChosen(kept.current);
+    if (failed) setError(failed instanceof Error ? failed.message : "Couldn’t change its color.");
   }
 
   return (

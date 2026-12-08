@@ -833,6 +833,51 @@ describe("Mail", () => {
     expect(document.querySelector(".mail-accounts > li > .account-mark")).toHaveClass("m5");
   });
 
+  it("saves colors picked quickly one at a time, so the host ends with the newest", async () => {
+    accounts = [{ ...account("a1", "ada@gmail.com"), color: "blue" }];
+    const base = globalThis.fetch;
+    const answers: ((response: Response) => void)[] = [];
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path !== "/mail/accounts/a1" || init?.method !== "PATCH") return base(input, init);
+      const { color } = readBody(init.body) as { color: NonNullable<MailAccount["color"]> };
+      asked.push(color);
+      return new Promise<Response>((resolve) => {
+        answers.push(resolve);
+      }).then((response) => {
+        if (response.ok) accounts = [{ ...accounts[0], color }];
+        return response;
+      });
+    });
+    await showAccounts();
+    const colors = screen.getByRole("group", { name: "Color" });
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Teal" }));
+    });
+    // Two more while Teal is still on its way: neither is sent yet, and the newest is shown.
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Pink" }));
+    });
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Amber" }));
+    });
+    expect(asked).toEqual(["teal"]);
+    expect(within(colors).getByRole("radio", { name: "Amber" })).toBeChecked();
+
+    // Teal refused, late: Amber is still what's shown, and it's sent next; Pink never is.
+    await act(async () => {
+      answers[0](json({ detail: "Not now." }, 409));
+    });
+    expect(asked).toEqual(["teal", "amber"]);
+    expect(within(colors).getByRole("radio", { name: "Amber" })).toBeChecked();
+    await act(async () => {
+      answers[1](json({ ...accounts[0], color: "amber" }));
+    });
+    expect(within(colors).getByRole("radio", { name: "Amber" })).toBeChecked();
+    expect(within(colors).queryByRole("alert")).toBeNull();
+  });
+
   it("puts an account's color back if the host won't keep it", async () => {
     accounts = [{ ...account("a1", "ada@gmail.com"), color: "green" }];
     const base = globalThis.fetch;
