@@ -218,7 +218,6 @@ describe("adding files from this device", () => {
       <AddFiles
         importing={false}
         uploading={false}
-        isAdmin={false}
         folder="Photos/Trips"
         storage={null}
         arrivedFromDropbox={null}
@@ -226,7 +225,6 @@ describe("adding files from this device", () => {
         onUpload={onUpload}
         onUploadEvernote={async () => {}}
         onUploadExport={async () => {}}
-        onSetUpDropbox={() => {}}
       />,
     );
 
@@ -267,7 +265,6 @@ describe("adding files from this device", () => {
       <AddFiles
         importing={false}
         uploading={false}
-        isAdmin
         folder=""
         storage={null}
         arrivedFromDropbox={null}
@@ -275,7 +272,6 @@ describe("adding files from this device", () => {
         onUpload={async () => {}}
         onUploadEvernote={async () => {}}
         onUploadExport={async () => {}}
-        onSetUpDropbox={() => {}}
       />
     );
     // Sitting at the host, the computer in front of them is "This device" already.
@@ -300,7 +296,6 @@ describe("adding files from this device", () => {
       <AddFiles
         importing={false}
         uploading={false}
-        isAdmin
         folder=""
         storage={null}
         arrivedFromDropbox={null}
@@ -308,7 +303,6 @@ describe("adding files from this device", () => {
         onUpload={async () => {}}
         onUploadEvernote={async () => {}}
         onUploadExport={async () => {}}
-        onSetUpDropbox={() => {}}
       />
     );
     const first = render(dialog());
@@ -328,7 +322,6 @@ describe("adding files from this device", () => {
       <AddFiles
         importing={false}
         uploading={false}
-        isAdmin={false}
         folder=""
         storage={null}
         arrivedFromDropbox={null}
@@ -338,7 +331,6 @@ describe("adding files from this device", () => {
         }}
         onUploadEvernote={async () => {}}
         onUploadExport={async () => {}}
-        onSetUpDropbox={() => {}}
       />,
     );
     await click(await screen.findByText("This device"));
@@ -622,7 +614,6 @@ describe("bringing notes home from Evernote", () => {
       <AddFiles
         importing={false}
         uploading={false}
-        isAdmin={false}
         folder="Photos"
         storage={null}
         arrivedFromDropbox={null}
@@ -630,7 +621,6 @@ describe("bringing notes home from Evernote", () => {
         onUpload={async () => {}}
         onUploadEvernote={onUploadEvernote}
         onUploadExport={async () => {}}
-        onSetUpDropbox={() => {}}
       />,
     );
 
@@ -679,7 +669,6 @@ describe("bringing notes home from Evernote", () => {
       <AddFiles
         importing={false}
         uploading={false}
-        isAdmin={false}
         folder=""
         storage={null}
         arrivedFromDropbox={null}
@@ -687,7 +676,6 @@ describe("bringing notes home from Evernote", () => {
         onUpload={async () => {}}
         onUploadEvernote={onUploadEvernote}
         onUploadExport={async () => {}}
-        onSetUpDropbox={() => {}}
       />,
     );
 
@@ -724,7 +712,6 @@ describe("bringing everything home from an iCloud, Google or Notion export", () 
       <AddFiles
         importing={false}
         uploading={false}
-        isAdmin={false}
         folder="Photos"
         storage={null}
         arrivedFromDropbox={null}
@@ -732,7 +719,6 @@ describe("bringing everything home from an iCloud, Google or Notion export", () 
         onUpload={async () => {}}
         onUploadEvernote={async () => {}}
         onUploadExport={onUploadExport}
-        onSetUpDropbox={() => {}}
       />,
     );
 

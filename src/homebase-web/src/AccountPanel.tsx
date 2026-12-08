@@ -1,75 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
-import { Check, CloudDownload, KeyRound, LoaderCircle } from "lucide-react";
+import { KeyRound, LoaderCircle } from "lucide-react";
 import { api } from "./api";
-import type { MyDropboxApp, User } from "./api";
-import DropboxAppSteps, { AppKeyReassurance } from "./DropboxAppForm";
+import type { User } from "./api";
 
 interface Props {
   me: User;
-  /** Open straight onto the Dropbox steps, when somebody came here to set Dropbox up. */
-  dropboxExpanded?: boolean;
 }
 
 /** The one thing everybody can change about their own account.  */
-export default function AccountPanel({ me, dropboxExpanded = false }: Props) {
+export default function AccountPanel({ me }: Props) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [dropbox, setDropbox] = useState<MyDropboxApp | null>(null);
-  const [appKey, setAppKey] = useState("");
-  const [savingKey, setSavingKey] = useState(false);
-  const [keyError, setKeyError] = useState("");
-  const [keyNotice, setKeyNotice] = useState("");
-
-  const loadDropbox = useCallback(async () => {
-    try {
-      const mine = await api<MyDropboxApp>("/account/dropbox");
-      setDropbox(mine);
-      setAppKey(mine.appKey ?? "");
-    } catch {
-      // Changing a password is the point of this screen and works without this.
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadDropbox();
-  }, [loadDropbox]);
-
-  async function saveAppKey() {
-    setSavingKey(true);
-    setKeyError("");
-    setKeyNotice("");
-    try {
-      const result = await api<{
-        configured: boolean;
-        source: string;
-        disconnected: boolean;
-      }>("/account/dropbox", {
-        method: "PUT",
-        body: JSON.stringify({ appKey }),
-      });
-      const signedOut = result.disconnected
-        ? " You were signed out of Dropbox because you’d connected through the old setup. Connect again from Add files."
-        : "";
-      setKeyNotice(
-        appKey.trim() === ""
-          ? result.configured
-            ? `Removed. You’ll connect Dropbox the way everyone else here does.${signedOut}`
-            : `Removed. Dropbox can’t be connected until you add a key again.${signedOut}`
-          : `Saved. You can connect your Dropbox from Add files.${signedOut}`,
-      );
-      await loadDropbox();
-    } catch (failure) {
-      setKeyError(
-        failure instanceof Error ? failure.message : "Couldn’t save that app key.",
-      );
-    } finally {
-      setSavingKey(false);
-    }
-  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -96,72 +41,6 @@ export default function AccountPanel({ me, dropboxExpanded = false }: Props) {
       setBusy(false);
     }
   }
-
-  // Uncloud's own app finishes a sign-in by handing it to Uncloud at its plain local address, and
-  // there is more than one way that can fail to arrive: a browser on another computer, a proxy in
-  // between, a host answering on its own secure address. Whoever this is true for has just been
-  // turned away from Connect, and this is the screen they were sent to.
-  const relayIsNoUseHere =
-    dropbox !== null && dropbox.source === "Relay" && !dropbox.relayReachable;
-
-  // Nothing is connecting this account to Dropbox yet, it is their own key doing it, or what would
-  // have can't reach them: either way the app-key form is the thing they came here for, so it is
-  // not tucked away.
-  const settleForOwn =
-    dropbox !== null &&
-    (dropbox.source === "Own" || dropbox.source === "None" || relayIsNoUseHere);
-
-  const form = dropbox && (
-    <>
-      <DropboxAppSteps
-        redirectUri={dropbox.redirectUri}
-        scopes={dropbox.scopes}
-        idPrefix="my-dropbox"
-      />
-      <label htmlFor="my-dropbox-app-key">Your app key</label>
-      <input
-        id="my-dropbox-app-key"
-        className="path-input"
-        value={appKey}
-        onChange={(event) => setAppKey(event.target.value)}
-        placeholder={
-          dropbox.hostProvides
-            ? "leave empty to use this Uncloud’s app"
-            : dropbox.relayProvides
-              ? "leave empty to use Uncloud’s own app"
-              : "the app key from that page"
-        }
-        autoComplete="off"
-        spellCheck={false}
-        disabled={savingKey}
-        aria-describedby="my-dropbox-help"
-      />
-      <p id="my-dropbox-help" className="field-help">
-        <AppKeyReassurance />
-      </p>
-      {keyError && (
-        <p className="error-message" role="alert">
-          {keyError}
-        </p>
-      )}
-      {keyNotice && <p className="library-note">{keyNotice}</p>}
-      <button
-        type="button"
-        className="button primary"
-        onClick={() => void saveAppKey()}
-        disabled={savingKey || appKey.trim() === (dropbox.appKey ?? "")}
-      >
-        {savingKey ? (
-          <LoaderCircle size={16} className="spin" />
-        ) : (
-          <Check size={16} />
-        )}
-        {appKey.trim() === "" && dropbox.appKey
-          ? "Remove my app key"
-          : "Save my app key"}
-      </button>
-    </>
-  );
 
   return (
     <form className="setup-form compact" onSubmit={submit}>
@@ -209,43 +88,6 @@ export default function AccountPanel({ me, dropboxExpanded = false }: Props) {
         )}
         Change my password
       </button>
-
-      {dropbox && (
-        <section className="import-section account-dropbox" id="dropbox-setup">
-          <div className="import-section-head">
-            <h3>
-              <CloudDownload size={16} />
-              Dropbox
-            </h3>
-          </div>
-          <p className="field-help">
-            {dropbox.source === "Own"
-              ? "You use your own Dropbox app. Only you can see or change it."
-              : relayIsNoUseHere
-                ? "Right now Dropbox only connects from the Uncloud computer. To connect from here, set up your own Dropbox app below (about five minutes)."
-                : dropbox.source === "None"
-                  ? "Dropbox isn’t set up yet. You can set it up yourself in about five minutes."
-                  : "Ready. Connect your Dropbox from Add files."}
-          </p>
-
-          {settleForOwn ? (
-            form
-          ) : (
-            // Somebody already has a Dropbox app working for this account, so the steps for making
-            // one are an answer to a question they haven’t asked. Folded away rather than dropped:
-            // wanting your own is a legitimate thing to want, and this is where it is.
-            <details className="own-app-details" open={dropboxExpanded}>
-              <summary>Use my own Dropbox setup instead</summary>
-              <p className="field-help">
-                {dropbox.source === "Relay"
-                  ? "Use this to sign in through your own Dropbox app, or to connect from any device."
-                  : "Use this if you’d rather not depend on the shared setup."}
-              </p>
-              {form}
-            </details>
-          )}
-        </section>
-      )}
     </form>
   );
 }

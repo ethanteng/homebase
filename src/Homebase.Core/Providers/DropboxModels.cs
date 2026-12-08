@@ -49,6 +49,4 @@ public interface IDropboxApiFactory
     IDropboxConnection For(string userId);
     /// <summary>Drops any cached client for this account, after a sign-out or a deletion.</summary>
     void Forget(string userId);
-    /// <summary>Drops every cached client, after the host's Dropbox app key changes.</summary>
-    void ForgetAll();
 }

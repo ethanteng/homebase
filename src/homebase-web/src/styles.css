@@ -1939,7 +1939,6 @@ tbody tr.selected {
   max-width: 72ch;
 }
 
-.account-dropbox h3,
 .host-storage h3,
 .host-power h3,
 .host-backup h3 {
@@ -1950,19 +1949,12 @@ tbody tr.selected {
   font-size: 16px;
   font-weight: 600;
 }
-.account-dropbox h3 svg,
 .host-storage h3 svg,
 .host-power h3 svg,
 .host-backup h3 svg {
   flex-shrink: 0;
   color: var(--muted);
 }
-/* The four setup steps and a redirect address to copy need the same room here as they get on
-   the administrator's side of the same job. */
-.settings-dialog:has(.account-dropbox) {
-  width: 620px;
-}
-.account-dropbox,
 .host-storage,
 .host-power,
 .host-backup {
@@ -2053,9 +2045,6 @@ tbody tr.selected {
   margin-top: 3px;
   color: var(--ok);
 }
-.account-dropbox .button {
-  align-self: flex-start;
-}
 .setup-steps {
   margin: 4px 0 18px;
   padding-left: 20px;
@@ -2076,18 +2065,6 @@ tbody tr.selected {
   align-items: center;
   gap: 4px;
   color: var(--accent-text);
-}
-/* The redirect address has to be copied exactly, so it gets a line and a button of its own
-   rather than sitting inline where a double-click would take half of it. */
-.copy-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-}
-.copy-row code {
-  overflow-wrap: anywhere;
-  font-size: 14px;
 }
 .field-help svg {
   vertical-align: -2px;
@@ -2236,21 +2213,6 @@ tbody tr.selected {
   font-size: inherit;
 }
 
-/* The Dropbox setup reads the same in My account and in Settings, whether or not it sits inside
-   a form that already lays out its labels. */
-.account-dropbox,
-.account-dropbox details {
-  display: flex;
-  flex-direction: column;
-}
-.account-dropbox label {
-  font-size: 14px;
-  color: var(--muted);
-  margin: 23px 0 9px;
-}
-.account-dropbox .button.primary {
-  margin-top: 21px;
-}
 /* How much of the drive Uncloud may use: three choices, two with a number to give. */
 .host-storage {
   display: flex;
@@ -2801,29 +2763,6 @@ tbody tr.selected {
 .add-room.level-critical strong {
   color: var(--danger-text);
 }
-/* Registering a Dropbox app is folded away wherever one is already working, because the four
-   steps for making one are then an answer to a question nobody asked. A disclosure rather than
-   a removal: wanting your own app is legitimate, and this stays the place to say so. */
-.own-app-details {
-  margin: 4px 0 8px;
-  max-width: 62ch;
-}
-.own-app-details > summary {
-  cursor: pointer;
-  font-size: 15px;
-  color: var(--accent-text);
-  padding: 4px 0;
-  width: fit-content;
-}
-.own-app-details > summary:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.own-app-details[open] > summary {
-  margin-bottom: 8px;
-}
-
 /* An advanced setting: present, findable, and not competing with the things somebody actually came
    to this screen to do. Reads as one quiet line until it is opened. */
 .advanced-section > summary {

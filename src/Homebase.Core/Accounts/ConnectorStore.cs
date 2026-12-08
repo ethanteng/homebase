@@ -60,13 +60,10 @@ public sealed class ConnectorStore(ControlDatabase database, SecretProtector pro
 
     /// <summary>
     /// Drops the connections to one provider held by the accounts <paramref name="affected"/> picks
-    /// out. Used when the host's app key changes: tokens issued to the old app cannot be refreshed
-    /// against the new one, so keeping them would only fail later, somewhere nobody is looking.
-    ///
-    /// Not every account is affected, which is why this takes a predicate rather than clearing the
-    /// table: somebody connecting through their own app key is untouched by the host's changing,
-    /// and signing them out would be exactly the dependence on an administrator that having their
-    /// own key is meant to remove.
+    /// out. Used when the app an account signs in through changes: tokens issued to the old app
+    /// cannot be refreshed against the new one, so keeping them would only fail later, somewhere
+    /// nobody is looking. A predicate rather than clearing the table, because only the accounts
+    /// whose app actually changed are affected.
     /// </summary>
     public int ClearAll(string provider, Func<string, bool> affected)
     {

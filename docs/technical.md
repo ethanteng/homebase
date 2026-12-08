@@ -313,8 +313,7 @@ Uncloud is and how to set it up and use it, start with the [README](../README.md
   desktop app already syncs, an old drive, `Documents`. An administrator chooses which folders are
   offered; nobody signs in to anything.
 - **A Dropbox account online**, read-only, over OAuth with PKCE. Each account connects its own
-  Dropbox. The Dropbox app key can be set by the administrator for everybody, or by any person for
-  themselves, entirely in the app.
+  Dropbox, through Uncloud's own Dropbox app, with nothing to set up.
 - **Export files somebody downloads**, for services that can't be signed in to: the zips iCloud
   (privacy.apple.com) and Google Takeout make of everything an account holds, Evernote's notebook
   exports, and Notion's page and workspace exports. They're uploaded into the person's own folder
@@ -839,38 +838,18 @@ For Dropbox files that aren't synced to this computer. Each account connects its
 the connection it authorises is the signing-in person's alone. Uncloud asks only for read-only
 permissions, so it cannot change anything in anybody's Dropbox.
 
-Connecting goes through a Dropbox *app*, and there are three places one can come from, first
-match wins:
+Connecting goes through Uncloud's own Dropbox *app*, which needs nobody to set anything up. On the
+computer Uncloud runs on, a sign-in finishes by itself; from anywhere else Dropbox shows a code at
+the end, which the person pastes into **Add files**. See [the Dropbox relay](dropbox-relay.md).
 
-- **Your own**, under **My account**. Anybody signed in can set this up for themselves, and it wins
-  over the others. Nobody's Dropbox waits on anybody else.
-- **The host's**, under **Settings** (*Advanced*, while Uncloud's own is in use). An administrator
-  who sets one here saves everyone else the trouble: connecting Dropbox is one click for every
-  account, from any computer. It shares nobody's files: each person still signs in to their own
-  Dropbox.
-- **Uncloud's own**, which needs nobody to set anything up. It finishes a sign-in only on the
-  computer Uncloud runs on; from anywhere else **Add files** says so and offers the setup above
-  instead. See [the Dropbox relay](dropbox-relay.md).
+An app key is not a secret — Uncloud signs in with PKCE precisely because a program on somebody's
+own computer cannot keep one, and there is no Dropbox app secret anywhere in Uncloud.
 
-Both screens show the same four steps, the exact redirect URI to register, and the three permissions
-to tick. An app key is not a secret — Uncloud signs in with PKCE precisely because a program on
-somebody's own computer cannot keep one, and there is no Dropbox app secret anywhere in Uncloud.
-That is what makes it safe for a member to set their own rather than reserving it to an
-administrator.
-
-`Homebase__Dropbox__AppKey` still works as the host's key when nothing has been set in the app, so a
-host started that way keeps working untouched.
-
-```sh
-# Still supported, no longer necessary.
-Homebase__Dropbox__AppKey=your-app-key ./scripts/run.sh
-```
-
-Changing an app key signs out the connections that were made through it, because each was authorised
-against the old app and its refresh token cannot be used against a new one — Uncloud clears them
-rather than leaving connections that fail on a later refresh with nothing on screen to explain why.
-Changing the host's key leaves anybody connecting through their own alone, which is the whole point
-of having one.
+Earlier versions let an administrator set a Dropbox app key for everybody, let each person set their
+own, and read one from `Homebase__Dropbox__AppKey`. Those are put away the first time a newer
+Uncloud starts: the keys are deleted, and any connection made through one is signed out, because its
+refresh token was issued to that app and Uncloud's own cannot refresh it. Connecting again goes
+through Uncloud's own app. `Homebase__Dropbox__AppKey` is ignored from then on.
 
 ### Evernote's export files
 
@@ -1518,8 +1497,7 @@ The filesystem is the source of truth. Browsing scans one directory and atomical
 
 Accounts, sessions, host settings and sealed provider tokens live in `homebase.db` in the preference directory ([where](#where-the-host-keeps-things)), beside a 32-byte `host.key`, outside the storage root and so outside the boundary they define. Each account's file metadata lives in its own `.homebase`. Stop Uncloud and remove a `.homebase` to reset that rebuildable cache; browse the folder again to recreate it. This cache is not a backup.
 
-`Homebase__Dropbox__AppKey` supplies the host's Dropbox app key for a host that would rather not use
-the settings screen; an account with its own key ignores it. `Homebase__Syncthing__*` configures the Syncthing process described under [Your own computers](#your-own-computers). `Homebase__ConfigDirectory` overrides the preference directory for isolated testing. `Homebase__Port` overrides port 5210 (also update Vite's proxy for development). Run a single Uncloud process per preference directory. Uncloud is not a sandbox: one process runs as one operating-system user and can read every account's folder, so isolation is enforced in Uncloud, not by the kernel, and anyone with a shell on the host can read everything.
+`Homebase__Syncthing__*` configures the Syncthing process described under [Your own computers](#your-own-computers). `Homebase__ConfigDirectory` overrides the preference directory for isolated testing. `Homebase__Port` overrides port 5210 (also update Vite's proxy for development). Run a single Uncloud process per preference directory. Uncloud is not a sandbox: one process runs as one operating-system user and can read every account's folder, so isolation is enforced in Uncloud, not by the kernel, and anyone with a shell on the host can read everything.
 
 ### Future importers
 

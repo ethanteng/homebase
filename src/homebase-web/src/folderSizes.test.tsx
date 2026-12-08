@@ -312,7 +312,6 @@ function renderAddFiles(onStarted: () => void = () => {}) {
     <AddFiles
       importing={false}
       uploading={false}
-      isAdmin={false}
       folder=""
       storage={null}
       arrivedFromDropbox="connected"
@@ -320,7 +319,6 @@ function renderAddFiles(onStarted: () => void = () => {}) {
       onUpload={async () => {}}
       onUploadEvernote={async () => {}}
       onUploadExport={async () => {}}
-      onSetUpDropbox={() => {}}
     />,
   );
 }

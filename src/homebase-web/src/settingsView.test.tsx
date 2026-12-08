@@ -157,7 +157,6 @@ const empty: Summary = {
   guests: null,
   gifs: null,
   bridge: null,
-  dropbox: null,
   power: null,
 };
 

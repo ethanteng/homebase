@@ -10,8 +10,8 @@ namespace Homebase.Core.Providers;
 /// nobody but the person running Uncloud could do for them.
 ///
 /// So it is done once, centrally: one app, one registered address, a page there that forwards the
-/// sign-in the last hop to whichever Uncloud started it. Anybody who would rather not rely on
-/// that still sets their own key and is not affected by any of this.
+/// sign-in the last hop to whichever Uncloud started it. It is the only Dropbox app Uncloud signs
+/// in through.
 ///
 /// <para>
 /// The key below is not a secret, and is in the open here on purpose. Uncloud signs in with PKCE
@@ -32,8 +32,7 @@ public sealed class DropboxRelay
 {
     /// <summary>
     /// Uncloud's Dropbox app key, registered against <see cref="CallbackUrl"/>. Empty in a build
-    /// nobody has set one for, and then everything here is simply unavailable: an account connects
-    /// through its own key or the host's, exactly as it did before any of this existed.
+    /// nobody has set one for, and then that build offers no Dropbox at all.
     /// </summary>
     private const string BuiltIn = "hsfwtd0lqlnivnc";
 
@@ -61,7 +60,7 @@ public sealed class DropboxRelay
     /// <summary>The address those sign-ins come back to.</summary>
     public string Callback { get; }
 
-    /// <summary>Whether this build can offer Dropbox to somebody who has set nothing up.</summary>
+    /// <summary>Whether this build offers Dropbox at all.</summary>
     public bool Available => AppKey is not null;
 
     /// <summary>
