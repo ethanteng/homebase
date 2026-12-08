@@ -32,7 +32,7 @@ test('each page is canonical at its own clean URL, with valid FAQ structured dat
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
     const faq = ld['@graph'].find((node) => node['@type'] === 'FAQPage');
     assert.deepEqual(faq.mainEntity.map((q) => q.name), PAGES[slug].faq.map((f) => f.q));
-    assert.deepEqual(buyIds(html), ['buy-hero', 'buy-pricing', 'buy-close'], `${slug} has the buy button in the hero, the pricing card and at the close`);
+    assert.deepEqual(buyIds(html), ['buy-hero', 'buy-pricing'], `${slug} has two purchase CTAs, in the hero and at the close`);
   }
 });
 
@@ -67,7 +67,7 @@ test('the homepage and every acquisition page link to /partners in the footer', 
 
 test('the homepage, FAQ and storage page buy straight from their calls to action', () => {
   const read = (name) => fs.readFileSync(`${__dirname}/${name}.html`, 'utf8');
-  assert.deepEqual(buyIds(read('index')), ['buy-hero', 'buy-pricing', 'buy-close']);
+  assert.deepEqual(buyIds(read('index')), ['buy-hero', 'buy-pricing']);
   assert.deepEqual(buyIds(read('faq')), ['buy-close']);
   assert.deepEqual(buyIds(read('hardware')), ['buy-close']);
   for (const name of ['index', 'faq', 'hardware']) assert.ok(!read(name).includes('buymeacoffee.com'), `${name} still links the old reservation`);
@@ -111,5 +111,15 @@ test('comparison pages establish competitor-specific trade-offs before the match
     }else{
       assert.doesNotMatch(html,/class="comparison-saving"/,slug);
     }
+  }
+});
+
+test('comparison pages keep detailed comparisons and migration steps available on demand', async () => {
+  const {SLUGS,render}=await load();
+  for(const slug of SLUGS){
+    const html=render(slug);
+    assert.match(html,/class="scan-disclosure">\s*<summary><span><strong>See the full comparison/);
+    assert.match(html,/class="scan-switch-detail"/);
+    assert.doesNotMatch(html,/<iframe/);
   }
 });

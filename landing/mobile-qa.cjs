@@ -106,6 +106,14 @@ function inspectLayout() {
           await table.evaluate(e=>e.scrollLeft=0);
           await table.screenshot({path:path.join(output,slug+"-comparison-390.png")});
         }
+        if(width===390 && ["files","uncloud-vs-nextcloud","dropbox-alternative","backup"].includes(slug)){
+          const disclosure=page.locator("main .scan-disclosure").first();
+          assert.equal(await disclosure.getAttribute("open"),null);
+          await disclosure.locator("summary").click();
+          const expanded=await page.evaluate(inspectLayout);
+          if(expanded.scrollWidth>width+2||expanded.offenders.length)errors.push({type:"disclosure-overflow",slug,width,...expanded});
+          await disclosure.locator("summary").click();
+        }
         if(slug==="backup"&&width===390){
           await page.locator(".backup-diagram").screenshot({path:path.join(output,"backup-diagram-390.png")});
           await page.locator("#recovery").screenshot({path:path.join(output,"backup-recovery-390.png")});
