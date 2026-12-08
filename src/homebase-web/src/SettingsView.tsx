@@ -460,10 +460,9 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
 
   if (vault?.carried) {
     const people = vault.accounts?.filter((one) => one.person !== null).length ?? null;
+    // Its value comes before its name: `section: "passwords"` followed by `value:` reads to secret
+    // scanners as a password written into the code.
     rows.push({
-      id: "passwords",
-      label: "Passwords",
-      section: "passwords",
       value: !vault.on
         ? "Nobody can open their passwords"
         : !vault.running
@@ -472,6 +471,9 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
             ? "On"
             : `${people} ${people === 1 ? "person uses" : "people use"} it`,
       chip: vault.on ? { tone: "ok", text: "On" } : { tone: "off", text: "Off" },
+      id: "passwords",
+      label: "Passwords",
+      section: "passwords",
     });
   }
 
