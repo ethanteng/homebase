@@ -135,21 +135,29 @@ export default function HostStorage({ onSaved }: Props) {
   }
 
   const summary = !current
-    ? "No limit"
+    ? "none"
     : current.unit === "Percent"
       ? `${current.amount}% of the drive`
-      : `Up to ${formatSize(current.amount)}`;
+      : formatSize(current.amount);
+  // How full the space Uncloud may use is: the limit while it's what binds, else what the drive allows.
+  const room = storage.capped && storage.totalBytes != null ? storage.totalBytes : possible;
+  const filled = room ? Math.min(100, Math.max(held > 0 ? 1 : 0, Math.round((held / room) * 100))) : null;
 
   return (
     <SettingRow
-      label="Storage limit"
+      label="Space"
       value={
         <>
-          {summary}
-          <small className="setting-sub">
+          {filled !== null && (
+            <span className="space-meter" role="img" aria-label={`${formatSize(held)} used of ${formatSize(room)}`}>
+              <span style={{ width: `${filled}%` }} />
+            </span>
+          )}
+          <span className="setting-strong">
             {formatSize(held)} used
             {storage.driveFreeBytes != null && ` · ${formatSize(storage.driveFreeBytes)} free on the drive`}
-          </small>
+          </span>
+          <small className="setting-sub">Limit: {summary}</small>
         </>
       }
       action={
@@ -163,7 +171,7 @@ export default function HostStorage({ onSaved }: Props) {
             setError("");
           }}
         >
-          {editing ? "Cancel" : "Change"}
+          {editing ? "Cancel" : "Change limit"}
         </button>
       }
     >
@@ -175,39 +183,42 @@ export default function HostStorage({ onSaved }: Props) {
       {editing && (
         <>
           <fieldset className="allotment-choices" disabled={busy}>
-            <legend className="sr-only">Storage limit</legend>
-            <label className="allotment-choice">
+            <legend>How much can Uncloud use?</legend>
+            <label className={`allotment-choice${choice === "all" ? " chosen" : ""}`}>
               <input
                 type="radio"
                 name="allotment"
                 checked={choice === "all"}
                 onChange={() => setChoice("all")}
               />
-              No limit
+              All the free space
             </label>
-            <label className="allotment-choice">
-              <input
-                type="radio"
-                name="allotment"
-                checked={choice === "share"}
-                onChange={() => setChoice("share")}
-              />
-              Up to
-              <input
-                className="path-input"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={100}
-                step={1}
-                value={percent}
-                aria-label="Percent of the drive"
-                onFocus={() => setChoice("share")}
-                onChange={(event) => setPercent(event.target.value)}
-              />
-              % of the drive
-            </label>
-            <label className="allotment-choice">
+            {/* A share of the drive is hard to picture, so it's only offered while it's what's set. */}
+            {current?.unit === "Percent" && (
+              <label className={`allotment-choice${choice === "share" ? " chosen" : ""}`}>
+                <input
+                  type="radio"
+                  name="allotment"
+                  checked={choice === "share"}
+                  onChange={() => setChoice("share")}
+                />
+                Up to
+                <input
+                  className="path-input"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={100}
+                  step={1}
+                  value={percent}
+                  aria-label="Percent of the drive"
+                  onFocus={() => setChoice("share")}
+                  onChange={(event) => setPercent(event.target.value)}
+                />
+                % of the drive
+              </label>
+            )}
+            <label className={`allotment-choice${choice === "amount" ? " chosen" : ""}`}>
               <input
                 type="radio"
                 name="allotment"
@@ -254,7 +265,7 @@ export default function HostStorage({ onSaved }: Props) {
                       ? `That’s less than the ${formatSize(held)} already stored. Nothing is deleted, but nobody can add more.`
                       : `Room for ${formatSize(limit - held)} more, ${formatSize(limit)} in all.`}
           </p>
-          <p className="field-help">When it’s full, computers wait to sync until there’s room.</p>
+          <p className="field-help">When the limit is reached, nothing is deleted. New files wait to sync until there’s room.</p>
           {error && (
             <p className="error-message" role="alert">
               {error}
@@ -267,7 +278,7 @@ export default function HostStorage({ onSaved }: Props) {
             disabled={busy || !request || unchanged}
           >
             {busy ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
-            Save
+            Save limit
           </button>
         </>
       )}

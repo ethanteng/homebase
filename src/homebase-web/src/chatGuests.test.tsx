@@ -319,12 +319,17 @@ describe("Guests in Settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Granny" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "DELETE", path: `/host/chat/guests/${GUEST}`, body: undefined }));
-    fireEvent.click(screen.getByRole("button", { name: "Turn off the invitation to #trip" }));
+    expect(screen.getByText("1 guest")).toBeInTheDocument();
+    expect(screen.getByText("1 invite link still open")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Turn off the invite link to #trip" }));
     await waitFor(() =>
       expect(sent).toContainEqual({ method: "DELETE", path: `/host/chat/invitations/${"i".repeat(32)}`, body: undefined }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    const allow = screen.getByRole("switch", { name: "Allow guests" });
+    expect(allow).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(allow);
     await waitFor(() => expect(sent).toContainEqual({ method: "PUT", path: "/host/chat/guests", body: { on: false } }));
-    expect(await screen.findByRole("button", { name: "Turn on" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Allow guests" })).toHaveAttribute("aria-checked", "false"));
+    expect(screen.getByText("Nobody can be invited, and guests can’t sign in.")).toBeInTheDocument();
   });
 });

@@ -185,9 +185,9 @@
             <p>You’ll land in <strong>My files</strong>. Uncloud is ready to use on this Mac.</p>
 
             <h3 id="stay-on">4. Keep the Uncloud computer on</h3>
-            <p>People can only reach their files while the Uncloud computer is on and awake. Uncloud stops a Mac sleeping while it’s the Uncloud computer, and a desktop Mac starts up again by itself after a power cut. <strong>Settings</strong> lists anything that could still stop it.</p>
+            <p>People can only reach their files while the Uncloud computer is on and awake. Uncloud stops a Mac sleeping while it’s the Uncloud computer, and a desktop Mac starts up again by itself after a power cut. The <strong>Overview</strong> in <strong>Settings</strong> lists anything that could still stop it.</p>
             <figure class="shot">
-              <img src="./help/this-mac.webp" width="800" height="290" alt="The This Mac section of Settings, warning that the Mac goes to sleep, is running on battery, sleeps when its lid is closed, and needs someone to sign in after a restart." loading="lazy" />
+              <img src="./help/this-mac.webp" width="702" height="320" alt="The Settings overview, saying two things need attention: this Mac goes to sleep after a minute, and it sleeps when its lid is closed." loading="lazy" />
               <figcaption>Settings shows what could keep the Uncloud computer from staying on.</figcaption>
             </figure>
             <ul>
@@ -198,13 +198,13 @@
             <h3 id="access-anywhere">5. Turn on Access from anywhere</h3>
             <p>Until you do this, Uncloud only works on the Uncloud computer itself. Turn it on so that people can use Uncloud from their own devices, other computers can sync, and shared links work.</p>
             <ol>
-              <li>Open <strong>Settings</strong>. Under <strong>Access</strong>, turn on <strong>Access from anywhere</strong>.</li>
+              <li>Open <strong>Settings</strong> → <strong>Access from anywhere</strong> and turn it on.</li>
               <li>Click <strong>Approve in Tailscale</strong>. Tailscale is a free service Uncloud uses for its secure connection. Sign in or make an account. You only do this once.</li>
               <li>If Uncloud then shows <strong>Open in Tailscale</strong>, click it and say yes. This lets your Uncloud be reached from outside your home.</li>
               <li>After a minute, Uncloud shows your address, something like <code>https://uncloud.tail1234.ts.net</code>.</li>
             </ol>
             <figure class="shot">
-              <img src="./help/settings.webp" width="800" height="335" alt="The Settings page, showing the storage location, the storage limit, the Access from anywhere switch and Dropbox." loading="lazy" />
+              <img src="./help/settings.webp" width="800" height="280" alt="The Access from anywhere section of Settings, switched off, listing what needs it: computers syncing, shared links and Chat guest invitations." loading="lazy" />
             </figure>
             <p>Send that address to everyone in your household. It works at home and away, on any device. It doesn’t change if your internet provider changes your IP address, and there are no router settings to change.</p>
             <p>To close it again, turn the same switch off. Uncloud keeps working on the Uncloud computer.</p>
@@ -530,33 +530,42 @@
           <!-- Settings -->
           <section aria-labelledby="settings">
             <h2 id="settings">Settings and the menu bar</h2>
-            <p><strong>Settings</strong> is for admins.</p>
+            <p><strong>Settings</strong> is for admins, and applies to everyone who uses your Uncloud. Pick a section from its menu.</p>
+
+            <h3 id="overview-settings">Overview</h3>
+            <p>Settings opens here. It lists anything that needs attention, like a backup that didn’t work or a Mac that could go to sleep, each with a button to where you fix it. Below that is a line for each section saying how it stands.</p>
 
             <h3 id="storage-settings">Storage</h3>
             <ul>
-              <li><strong>Location</strong> is where everyone’s files are kept.</li>
-              <li><strong>Storage limit</strong> stops Uncloud filling the drive. Click <strong>Change</strong> and set an amount (say, 500 GB) or a share of the drive (say, 50%). When it’s used up, nobody can add more until you raise it or files are deleted. Nothing is ever deleted to make room.</li>
+              <li><strong>Files folder</strong> is where everyone’s files are kept. Each person has a private folder inside it. Changing it doesn’t move files already there.</li>
+              <li><strong>Space</strong> shows how much Uncloud uses and how much the drive has free. To stop Uncloud filling the drive, click <strong>Change limit</strong> and choose <strong>Up to</strong> an amount (say, 500 GB). When the limit is reached, nothing is deleted, but nobody can add more and computers wait to sync until there’s room.</li>
               <li>The sidebar shows the space left on every page.</li>
             </ul>
 
-            <h3 id="access-settings">Access</h3>
-            <ul>
-              <li><strong>Access from anywhere</strong> turns your address on and off. See <a href="#access-anywhere">step 5 of setup</a>.</li>
-              <li><strong>Dropbox</strong> works without any setup. If you’d rather use a Dropbox app you registered yourself, click <strong>Set up</strong> and follow the steps. Anyone can also set their own under <strong>My account</strong>.</li>
-            </ul>
+            <h3 id="backup-settings">Backup</h3>
+            <p>Turns on the nightly offsite backup, then shows the last backup, the last check that it can be restored, and your recovery kit. See <a href="#offsite-backup">Uncloud Backup with IDrive</a>.</p>
+
+            <h3 id="access-settings">Access from anywhere</h3>
+            <p>Turns your address on and off, and shows it once it’s on. Computers syncing, shared links and Chat guest invitations all need it. See <a href="#access-anywhere">step 5 of setup</a>.</p>
 
             <h3 id="passwords-settings">Passwords</h3>
-            <p>Turns the password vault on and off, shows its address, and lists every account in it and whose it is. See <a href="#passwords">Passwords</a>.</p>
+            <p>Turns the password vault on and off and shows its server address. You choose who can use it in <strong>People</strong>. Vaults that no longer belong to anyone are listed here, to keep or delete. See <a href="#passwords">Passwords</a>.</p>
 
-            <h3 id="this-mac-settings">This Mac</h3>
-            <p>Lists anything that could stop the Uncloud computer staying on, like sleep, battery or a closed lid, and what to do about it.</p>
+            <h3 id="chat-settings">Chat</h3>
+            <p>Whether people can invite guests from outside the household, with the guests there now and invite links still open. Also whether people can send GIFs, and the highest rating allowed. See <a href="#chats-invite">Invite family and friends</a>.</p>
+
+            <h3 id="mail-settings">Mail</h3>
+            <p>People add their own mail accounts in Mail. Only Proton Mail needs anything here: click <strong>Set up</strong> to connect Proton Mail Bridge on the Uncloud computer.</p>
+
+            <h3 id="dropbox-settings">Dropbox</h3>
+            <p>Without any setup, people can connect their Dropbox only on the Uncloud computer itself. To let them connect from any computer or phone, click <strong>Set up for all devices</strong> and register a free Dropbox app. It takes about 5 minutes. Anyone can also set their own under <strong>My account</strong>.</p>
 
             <h3 id="host-menu">The menu bar on the Uncloud computer</h3>
             <p>Click the <strong>U</strong> in the Uncloud computer’s menu bar. It says whether Uncloud is running and warns if the Mac could sleep. It also has:</p>
             <ul>
               <li><strong>Keep This Mac Awake</strong>: on by default. Leave it on.</li>
               <li><strong>Access From Anywhere…</strong>: opens the same setting as in Settings.</li>
-              <li><strong>Use Another Folder…</strong>: keeps everyone’s files somewhere else, such as a new drive. Uncloud asks for an administrator password and then tells you what to choose under Settings.</li>
+              <li><strong>Use Another Folder…</strong>: keeps everyone’s files somewhere else, such as a new drive. Uncloud asks for an administrator password and then tells you what to choose under <strong>Settings</strong> → <strong>Storage</strong>.</li>
               <li><strong>Update Uncloud…</strong>: appears after you update the app. Uncloud asks for an administrator password to finish.</li>
               <li><strong>Turn Off Uncloud on This Mac…</strong>: stops Uncloud. Everyone’s files and accounts are kept, and pick up where they left off if you turn it back on.</li>
               <li><strong>Open at Login</strong>: leave it ticked.</li>
@@ -575,7 +584,7 @@
             <h3 id="passwords-on">Turn on Passwords</h3>
             <ol>
               <li>Turn on <a href="#access-anywhere">Access from anywhere</a>. Bitwarden’s apps reach the vault over the internet.</li>
-              <li>In <strong>Settings</strong> → <strong>Passwords</strong>, turn on <strong>Password vault</strong>. Its address appears after a few seconds.</li>
+              <li>In <strong>Settings</strong> → <strong>Passwords</strong>, turn on <strong>Passwords</strong>. Its server address appears after a few seconds.</li>
               <li>In <strong>People</strong>, click <strong>Turn on</strong> under Passwords for each person who wants a vault, yourself included. Enter the email address they’ll sign in to Bitwarden with. Nothing is ever sent to it, so any address they recognize will do.</li>
             </ol>
 
@@ -601,7 +610,7 @@
               <li><strong>Turn off</strong> under Passwords in <strong>People</strong> signs that person out of Bitwarden everywhere. Their vault is kept, to turn on again.</li>
               <li><strong>Block sign-in</strong> does the same to their vault.</li>
               <li><strong>Delete vault</strong> appears once Passwords is off for someone. It deletes their vault and everything in it, for good, and asks twice.</li>
-              <li>Deleting a person asks separately whether to delete their vault. If you keep it, it stays turned off under <strong>Settings</strong> → <strong>Passwords</strong>.</li>
+              <li>Deleting a person asks separately whether to delete their vault. If you keep it, it’s listed under <strong>Settings</strong> → <strong>Passwords</strong>, in <strong>Vaults without an owner</strong>.</li>
             </ul>
           </section>
 
@@ -619,7 +628,7 @@
               <li>Choose your email service, then enter your address and password. Most services want an <strong>app password</strong> here, made in their own settings, rather than the password you sign in with.</li>
               <li>Click <strong>Connect</strong>. Uncloud starts copying your emails, newest first.</li>
             </ol>
-            <p>To connect another account later, click <strong>Accounts</strong> under Mail in the sidebar. Proton Mail works through Proton Mail Bridge on the Uncloud computer, which an admin sets up in <strong>Settings</strong>.</p>
+            <p>To connect another account later, click <strong>Accounts</strong> under Mail in the sidebar. Proton Mail works through Proton Mail Bridge on the Uncloud computer, which an admin sets up in <strong>Settings</strong> → <strong>Mail</strong>.</p>
 
             <h3 id="emails-everyday">Reading and sending</h3>
             <ul>
@@ -673,7 +682,7 @@
             <h3 id="chats-admins">For admins</h3>
             <ul>
               <li>Chat is on for everyone. To turn it off for someone, open them in <strong>People</strong> and turn off <strong>Chat</strong>. Their messages and channels are kept.</li>
-              <li>To remove a guest, or stop anyone inviting guests, go to <strong>Settings</strong> → <strong>Chat guests</strong>.</li>
+              <li>To remove a guest, or stop anyone inviting guests, go to <strong>Settings</strong> → <strong>Chat</strong>.</li>
               <li>Admins see every channel’s name, but not private channels they aren’t in, or anyone’s direct messages.</li>
             </ul>
           </section>
@@ -691,12 +700,12 @@
             <h3 id="offsite-backup">Uncloud Backup with IDrive</h3>
             <p>Uncloud Backup uses IDrive e2 cloud storage to keep an optional encrypted offsite copy of household data, updated every night. Uncloud handles the storage, encryption, scheduling and recovery; you don’t need a separate IDrive account. <a href="/backup">Learn more about Uncloud Backup.</a></p>
             <ol>
-              <li>In <strong>Settings</strong> → <strong>Offsite backup</strong>, follow the enrollment prompts.</li>
-              <li>Uncloud shows a <strong>recovery kit</strong>: a backup password and a recovery token. Click <strong>Download the kit</strong> and keep it somewhere safe, away from the Uncloud computer. It’s shown only once, and it’s the only way to get everything back if the Mac is lost.</li>
+              <li>In <strong>Settings</strong> → <strong>Backup</strong>, click <strong>Turn on backup</strong>. During the trial, enter your invite code first.</li>
+              <li>Uncloud shows a <strong>recovery kit</strong>: a backup password and a recovery token. Click <strong>Download kit</strong> and keep it somewhere safe, away from the Uncloud computer. It’s shown only once, and it’s the only way to get everything back if the Mac is lost.</li>
             </ol>
             <p>Once backups are running, everyone sees <strong>Backups</strong> in the sidebar. Pick a date and click <strong>Restore</strong> next to a file or folder. Newer files are not overwritten. You only see your own files in the backups.</p>
             <p>To get back everything in a folder at once, open it in <strong>Backups</strong> and click <strong>Restore all</strong>. Files that are gone come back where they were. A file you’ve changed since stays as it is, and the backup’s copy comes back beside it with a number added to its name. Files that haven’t changed are left alone. Emails, chats and passwords don’t come back this way, only when a lost Uncloud computer is rebuilt from its recovery kit.</p>
-            <p>To rebuild a lost Uncloud computer, set up a new one, then in <strong>Settings</strong> → <strong>Offsite backup</strong> click <strong>Use a recovery kit</strong> and enter the kit.</p>
+            <p>To rebuild a lost Uncloud computer, set up a new one, then in <strong>Settings</strong> → <strong>Backup</strong> click <strong>Restore from a recovery kit</strong> and enter both parts of the kit.</p>
           </section>
 
           <!-- Privacy -->

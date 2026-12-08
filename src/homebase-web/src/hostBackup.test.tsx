@@ -85,7 +85,7 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    const join = screen.getByRole("button", { name: "Join" }) as HTMLButtonElement;
+    const join = screen.getByRole("button", { name: "Turn on backup" }) as HTMLButtonElement;
     expect(join.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "  K7QM-3XPD-9TWA-HF2R " } });
     await act(async () => {
@@ -100,7 +100,7 @@ describe("backing up offsite", () => {
     const done = screen.getByRole("button", { name: "Done" }) as HTMLButtonElement;
     expect(done.disabled).toBe(true);
 
-    fireEvent.click(screen.getByLabelText("I’ve kept it somewhere safe"));
+    fireEvent.click(screen.getByLabelText("I’ve saved it somewhere other than this Mac"));
     expect(done.disabled).toBe(false);
     fireEvent.click(done);
 
@@ -123,7 +123,7 @@ describe("backing up offsite", () => {
         : fetch(url, init));
     const first = await show();
     fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
-    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
 
     // Settings closed before the answer came.
     first.unmount();
@@ -141,7 +141,7 @@ describe("backing up offsite", () => {
     // And closed again before Done: still there.
     second.unmount();
     await show();
-    fireEvent.click(screen.getByLabelText("I’ve kept it somewhere safe"));
+    fireEvent.click(screen.getByLabelText("I’ve saved it somewhere other than this Mac"));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText(SHOWN_ONCE)).toBeNull();
     const later = new Event("beforeunload", { cancelable: true });
@@ -158,7 +158,7 @@ describe("backing up offsite", () => {
     await show();
     fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Join" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
     });
 
     // Plain HTTP from another computer: no clipboard for a page to write to.
@@ -191,17 +191,17 @@ describe("backing up offsite", () => {
     await show();
     fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Join" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
     });
 
     expect(screen.getByLabelText("Your backup’s password").textContent).toBe(SHOWN_ONCE);
     expect(screen.getByLabelText("Your recovery token").textContent).toBe(RECOVERY);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Download the kit" }));
+      fireEvent.click(screen.getByRole("button", { name: "Download kit" }));
     });
     expect(saved[0]).toContain(`Backup password: ${SHOWN_ONCE}`);
     expect(saved[0]).toContain(`Recovery token:  ${RECOVERY}`);
-    expect(saved[0]).toContain("Use a recovery kit");
+    expect(saved[0]).toContain("Restore from a recovery kit");
   });
 
   it("says when there's no recovery kit yet, and makes one, asking first before replacing one", async () => {
@@ -216,19 +216,19 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    expect(screen.getByText(/No recovery kit yet/)).toBeTruthy();
+    expect(screen.getByText(/Not made yet/)).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Make a recovery kit" }));
+      fireEvent.click(screen.getByRole("button", { name: "Make recovery kit" }));
     });
     expect(screen.getByLabelText("Your recovery token").textContent).toBe(RECOVERY);
-    fireEvent.click(screen.getByLabelText("I’ve kept it somewhere safe"));
+    fireEvent.click(screen.getByLabelText("I’ve saved it somewhere other than this Mac"));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByText(/Recovery kit made/)).toBeTruthy();
+    expect(screen.getByText(/^Made /)).toBeTruthy();
 
     // Another replaces it, so that's asked about first, and nothing happens if the answer is no.
     vi.stubGlobal("confirm", () => false);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Make a new recovery kit" }));
+      fireEvent.click(screen.getByRole("button", { name: "Make a new kit" }));
     });
     expect(asked.filter((request) => request.route === "POST /api/host/backup/kit")).toHaveLength(1);
   });
@@ -249,7 +249,7 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    fireEvent.click(screen.getByRole("button", { name: "Use a recovery kit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore from a recovery kit" }));
     fireEvent.change(screen.getByLabelText("Recovery token"), { target: { value: ` ${RECOVERY} ` } });
     fireEvent.change(screen.getByLabelText("Backup password"), { target: { value: SHOWN_ONCE } });
     await act(async () => {
@@ -261,7 +261,7 @@ describe("backing up offsite", () => {
     expect((screen.getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled).toBe(true);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Resume backing up" }));
+      fireEvent.click(screen.getByRole("button", { name: "Resume backups" }));
     });
     expect(screen.queryByText(/isn’t adding to it yet/)).toBeNull();
     expect((screen.getByRole("button", { name: "Back up now" }) as HTMLButtonElement).disabled).toBe(false);
@@ -286,7 +286,7 @@ describe("backing up offsite", () => {
     await show();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Rebuild from the backup" }));
+      fireEvent.click(screen.getByRole("button", { name: "Restore everything" }));
     });
 
     expect(confirm.mock.calls[0][0]).toMatch(/account you’re signed in with goes/);
@@ -294,8 +294,9 @@ describe("backing up offsite", () => {
       snapshot: "bbbbbbbb22222222",
       confirm: true,
     });
-    expect(screen.getByRole("status").textContent).toMatch(/of 2 GB restored/);
-    expect((screen.getByRole("button", { name: "Resume backing up" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toMatch(/of 2 GB done/);
+    // Nothing else can be done to the backup while this Uncloud is being restored from it.
+    expect(screen.queryByRole("button", { name: "Resume backups" })).toBeNull();
 
     rebuild = { ...rebuild, stage: "restarting", bytesRestored: rebuild.bytes };
     await act(async () => {
@@ -324,14 +325,14 @@ describe("backing up offsite", () => {
       "GET /api/host/backup/rebuild": () => (answering ? json(rebuild) : json({ detail: "Gone." }, 502)),
     });
     await show();
-    expect(screen.getByRole("status").textContent).toMatch(/1 GB of 2 GB restored/);
+    expect(screen.getByRole("status").textContent).toMatch(/1 GB of 2 GB done/);
 
     // Out of reach while it's restoring: the rebuild goes on all the same, and nobody is told to quit.
     answering = false;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(94_000);
     });
-    expect(screen.getByRole("status").textContent).toMatch(/1 GB of 2 GB restored/);
+    expect(screen.getByRole("status").textContent).toMatch(/1 GB of 2 GB done/);
 
     // Then about to start again, and quiet a minute and a half on.
     rebuild = { ...rebuild, stage: "restarting" };
@@ -359,7 +360,7 @@ describe("backing up offsite", () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(screen.getByRole("alert").textContent).toMatch(/didn’t finish. There isn’t room/);
-    expect((screen.getByRole("button", { name: "Rebuild from the backup" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Restore everything" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("says an Uncloud was rebuilt, from which backup, and that computers pair again", async () => {
@@ -371,8 +372,9 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    expect(screen.getByText(/Rebuilt .* from the backup of .*connected again/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Rebuild from the backup" })).toBeNull();
+    expect(screen.getByText(/Restored .* from the backup of /)).toBeTruthy();
+    expect(screen.getByText(/synced with the old Uncloud need to be connected again/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restore everything" })).toBeNull();
   });
 
   it("keeps a rebuild going when the first look at it comes back after it was started", async () => {
@@ -394,15 +396,16 @@ describe("backing up offsite", () => {
     await show();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Rebuild from the backup" }));
+      fireEvent.click(screen.getByRole("button", { name: "Restore everything" }));
     });
-    expect(screen.getByRole("status").textContent).toMatch(/of 2 GB restored/);
+    expect(screen.getByRole("status").textContent).toMatch(/of 2 GB done/);
 
     await act(async () => {
       release(json(notRebuilt));
     });
-    expect(screen.getByRole("status").textContent).toMatch(/of 2 GB restored/);
-    expect((screen.getByRole("button", { name: "Resume backing up" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toMatch(/of 2 GB done/);
+    // Nothing else can be done to the backup while this Uncloud is being restored from it.
+    expect(screen.queryByRole("button", { name: "Resume backups" })).toBeNull();
   });
 
   it("says why a recovery kit wasn't taken, and keeps what was typed but the password", async () => {
@@ -414,7 +417,7 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    fireEvent.click(screen.getByRole("button", { name: "Use a recovery kit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore from a recovery kit" }));
     fireEvent.change(screen.getByLabelText("Recovery token"), { target: { value: RECOVERY } });
     fireEvent.change(screen.getByLabelText("Backup password"), { target: { value: "not it" } });
     await act(async () => {
@@ -443,7 +446,7 @@ describe("backing up offsite", () => {
 
     fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "K7QM-3XPD-9TWA-HF2R" } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Join" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
     });
     expect(changed).toHaveBeenCalledTimes(1);
 
@@ -465,7 +468,7 @@ describe("backing up offsite", () => {
 
     fireEvent.change(screen.getByLabelText("Invite code"), { target: { value: "AAAA-AAAA-AAAA-AAAA" } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Join" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn on backup" }));
     });
 
     expect(screen.getByRole("alert").textContent).toMatch(/isn't one Uncloud Backup knows/);
@@ -516,7 +519,7 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    expect(screen.getByText(/Last backed up .*1,234 files, 5 GB · 3 MB new\./)).toBeTruthy();
+    expect(screen.getByText("1,234 files, 5 GB · 3 MB new")).toBeTruthy();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
@@ -539,7 +542,7 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    expect(screen.getByText(/Last backed up .*Older backups weren't tidied away/)).toBeTruthy();
+    expect(screen.getByText(/Older backups weren't tidied away/)).toBeTruthy();
   });
 
   it("says a backup that didn't work didn't, with why, and when the last good one was", async () => {
@@ -554,7 +557,8 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    expect(screen.getByText(/didn’t work\. The backup storage refused .* The last one that worked was/)).toBeTruthy();
+    expect(screen.getByText(/ · didn’t work$/)).toBeTruthy();
+    expect(screen.getByText(/The backup storage refused .* The last one that worked was/)).toBeTruthy();
   });
 
   const backedUp: BackupStatus = {
@@ -583,8 +587,9 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    expect(screen.getByText(/Verified .*: restored all 364 of everyone’s files \(544\.5 MB\) from the backup of .*, and every one matched\. This Uncloud’s key matched too/)).toBeTruthy();
-    expect(screen.getByText(/2 backups kept, the oldest from/)).toBeTruthy();
+    expect(screen.getByText(/ · All 364 files restored and matched \(544\.5 MB\)$/)).toBeTruthy();
+    expect(screen.getByText(/^From the backup of .*\. This Uncloud’s key matched too\.$/)).toBeTruthy();
+    expect(screen.getByText(/2 backups kept, back to/)).toBeTruthy();
   });
 
   it("says a sample was checked, and that files changed or gone since aren't a fault", async () => {
@@ -596,7 +601,8 @@ describe("backing up offsite", () => {
     });
     await show();
 
-    expect(screen.getByText(/restored 2,000 of everyone’s 50,000 files .*, at random from the backup .*every one still here matched \(3 have changed here since and 1 has gone\)/)).toBeTruthy();
+    expect(screen.getByText(/2,000 of 50,000 files, chosen at random, restored and matched/)).toBeTruthy();
+    expect(screen.getByText(/3 files changed and 1 file removed here since then, so not compared\./)).toBeTruthy();
   });
 
   it("says when files came back wrong, without saying which", async () => {
@@ -620,12 +626,13 @@ describe("backing up offsite", () => {
     await show();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Verify the backup" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check now" }));
     });
 
     expect(asked.some((request) => request.route === "POST /api/host/backup/check")).toBe(true);
-    expect(screen.getByText(/Verifying: restoring the latest backup to a temporary folder.*Nothing here changes\./)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Verify the backup" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Checking now")).toBeTruthy();
+    expect(screen.getByText(/Restoring the latest backup to a temporary folder.*Nothing here changes\./)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Check now" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("isn't there when the host can't be asked", async () => {

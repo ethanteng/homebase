@@ -3,7 +3,7 @@ import { Link2Off, UserMinus } from "lucide-react";
 import { api, SignedOutError } from "./api";
 import { invitationEnds, invitationJoined } from "./chatApi";
 import type { ChatHostGuests } from "./chatApi";
-import { SettingRow, SettingsGroup, StatusLine } from "./Settings";
+import { SettingRow, SettingsGroup, StatusLine, Switch } from "./Settings";
 
 const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -48,39 +48,39 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
 
   if (state === null && !problem) return null;
 
+  function turn(on: boolean) {
+    if (
+      !on &&
+      !window.confirm(
+        "Turn guests off? Every guest is signed out and every invite link stops working. Their channels and messages are kept.",
+      )
+    )
+      return;
+    void act(() => api("/host/chat/guests", { method: "PUT", body: JSON.stringify({ on }) }));
+  }
+
   return (
-    <SettingsGroup title="Chat guests" note="People without an account, invited to a channel by link. They only see that channel.">
+    <SettingsGroup title="Guests">
       {state && (
         <SettingRow
-          label="Guests"
-          value={state.on ? "Anyone in a channel can invite guests" : "Off: nobody can be invited, and guests can’t sign in"}
-          action={
-            <button
-              type="button"
-              className="button secondary"
-              disabled={busy}
-              onClick={() => {
-                if (
-                  state.on &&
-                  !window.confirm(
-                    "Turn guests off? Every guest is signed out and every invitation stops working. Their channels and messages are kept.",
-                  )
-                )
-                  return;
-                void act(() => api("/host/chat/guests", { method: "PUT", body: JSON.stringify({ on: !state.on }) }));
-              }}
-            >
-              {state.on ? "Turn off" : "Turn on"}
-            </button>
+          label={<span id="chat-guests-label">Allow guests</span>}
+          value={
+            state.on
+              ? "Anyone in a channel can invite someone without an account. A guest sees only the channel they were invited to."
+              : "Nobody can be invited, and guests can’t sign in."
           }
+          action={<Switch on={state.on} onChange={turn} labelledBy="chat-guests-label" disabled={busy} />}
         >
           {!state.on && (
-            <StatusLine tone="info">
-              If you turn guests back on, they can sign in again with their own links. Old invitations stay off, since they may
-              have been passed on.
-            </StatusLine>
+            <p className="field-help">
+              Turning guests back on lets them sign in again with their own links. Old invite links stay off, since they
+              may have been passed on.
+            </p>
           )}
         </SettingRow>
+      )}
+      {state && state.guests.length > 0 && (
+        <div className="settings-subhead">{state.guests.length === 1 ? "1 guest" : `${state.guests.length} guests`}</div>
       )}
       {state?.guests.map((guest) => (
         <SettingRow
@@ -113,10 +113,15 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
           }
         />
       ))}
+      {state && state.invitations.length > 0 && (
+        <div className="settings-subhead">
+          {state.invitations.length === 1 ? "1 invite link still open" : `${state.invitations.length} invite links still open`}
+        </div>
+      )}
       {state?.invitations.map((invitation) => (
         <SettingRow
           key={invitation.id}
-          label={`Invitation to #${invitation.channel ?? "a channel"}`}
+          label={`#${invitation.channel ?? "a channel"}`}
           value={`${invitation.createdBy ? `Made by ${invitation.createdBy}` : "Made by somebody"} · works ${invitationEnds(
             invitation.expiresAt,
           )} · ${invitationJoined(invitation.joined, invitation.maxPeople)}`}
@@ -124,7 +129,7 @@ export default function HostChatGuests({ onSignedOut }: { onSignedOut: () => voi
             <button
               type="button"
               className="button secondary"
-              aria-label={`Turn off the invitation to #${invitation.channel ?? "a channel"}`}
+              aria-label={`Turn off the invite link to #${invitation.channel ?? "a channel"}`}
               disabled={busy}
               onClick={() => void act(() => api(`/host/chat/invitations/${invitation.id}`, { method: "DELETE" }))}
             >

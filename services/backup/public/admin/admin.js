@@ -306,7 +306,7 @@ function message(invite) {
     "",
     `Your invite code: ${invite.code}`,
     "",
-    `On your Uncloud, go to Settings → Offsite backup, enter the code and click Join. The code works once, until ${expiry.format(new Date(invite.expiresAt))} UTC.`,
+    `On your Uncloud, go to Settings → Backup, enter the code and click Turn on backup. The code works once, until ${expiry.format(new Date(invite.expiresAt))} UTC.`,
     "",
     "More in the guide: https://uncloud.life/help#offsite-backup",
   ].join("\n");

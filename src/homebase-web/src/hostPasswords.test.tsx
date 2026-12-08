@@ -76,7 +76,7 @@ describe("the password vault in Settings", () => {
 
   it("turns the vault on", async () => {
     await show();
-    const toggle = screen.getByRole("switch", { name: "Password vault" });
+    const toggle = screen.getByRole("switch", { name: "Passwords" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(screen.getByText(/keeps everything in it/)).toBeInTheDocument();
 
@@ -84,7 +84,7 @@ describe("the password vault in Settings", () => {
     await click(toggle);
 
     expect(sent).toEqual([{ method: "PUT", path: "/host/vault", body: { enabled: true } }]);
-    expect(screen.getByRole("switch", { name: "Password vault" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("switch", { name: "Passwords" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("Uncloud is still starting the vault.")).toBeInTheDocument();
   });
 
@@ -108,13 +108,13 @@ describe("the password vault in Settings", () => {
       });
       expect(release).toBeDefined();
       vault = { ...vault, on: true, running: true, accounts: [] };
-      await click(screen.getByRole("switch", { name: "Password vault" }));
-      expect(screen.getByRole("switch", { name: "Password vault" })).toHaveAttribute("aria-checked", "true");
+      await click(screen.getByRole("switch", { name: "Passwords" }));
+      expect(screen.getByRole("switch", { name: "Passwords" })).toHaveAttribute("aria-checked", "true");
 
       await act(async () => {
         release!();
       });
-      expect(screen.getByRole("switch", { name: "Password vault" })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("switch", { name: "Passwords" })).toHaveAttribute("aria-checked", "true");
     } finally {
       vi.useRealTimers();
     }
@@ -122,16 +122,52 @@ describe("the password vault in Settings", () => {
 
   it("says Bitwarden's apps need Access from anywhere while it's off", async () => {
     vault = { ...off, on: true, running: true, outside: "off", accounts: [] };
-    await show();
-    expect(screen.getByText(/turn on Access from anywhere as well/)).toBeInTheDocument();
-    expect(screen.getByText("On · this computer only")).toBeInTheDocument();
+    const access = vi.fn();
+    await act(async () => {
+      render(<HostPasswords onOpenAccess={access} />);
+    });
+    expect(screen.getByText("Bitwarden’s apps can’t reach Passwords")).toBeInTheDocument();
+    expect(screen.getByText("They need Access from anywhere, which is off.")).toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Turn on Access from anywhere" }));
+    expect(access).toHaveBeenCalled();
+  });
+
+  it("says whether the passwords are in the offsite backup, and where to set it up if not", async () => {
+    vault = { ...off, on: true, running: true, accounts: [] };
+    const backup = vi.fn();
+    const shown = render(<HostPasswords backedUp={false} onOpenBackup={backup} />);
+    await act(async () => {});
+    expect(screen.getByText("There’s only one copy of these passwords")).toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Set up Backup" }));
+    expect(backup).toHaveBeenCalled();
+    shown.unmount();
+
+    await act(async () => {
+      render(<HostPasswords backedUp />);
+    });
+    expect(screen.getByText("Included in the nightly offsite backup")).toBeInTheDocument();
+    expect(screen.queryByText("There’s only one copy of these passwords")).not.toBeInTheDocument();
+  });
+
+  it("says new passwords stay on this Mac while backups are paused", async () => {
+    vault = { ...off, on: true, running: true, accounts: [] };
+    const backup = vi.fn();
+    await act(async () => {
+      render(<HostPasswords backedUp backupPaused onOpenBackup={backup} />);
+    });
+    expect(screen.getByText("New passwords aren’t being backed up")).toBeInTheDocument();
+    expect(screen.queryByText("Included in the nightly offsite backup")).not.toBeInTheDocument();
+    expect(screen.queryByText("There’s only one copy of these passwords")).not.toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Open Backup" }));
+    expect(backup).toHaveBeenCalled();
   });
 
   it("gives the address to type into Bitwarden's apps", async () => {
     vault = { ...off, on: true, running: true, address: "https://home.tail9f3a.ts.net:8443", accounts: [] };
     await show();
-    expect(screen.getByRole("link", { name: "https://home.tail9f3a.ts.net:8443" })).toBeInTheDocument();
-    expect(screen.getByText(/choose Self-hosted and enter this address/)).toBeInTheDocument();
+    expect(screen.getByText("https://home.tail9f3a.ts.net:8443")).toBeInTheDocument();
+    expect(screen.getByText(/paste this as the server URL/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
   });
 
   it("says whose each account is, and leaves a person's own to People", async () => {
@@ -148,12 +184,13 @@ describe("the password vault in Settings", () => {
     await act(async () => {
       render(<HostPasswords onOpenPeople={people} />);
     });
-    expect(screen.getByText("Bo · Last used 2026-12-01 10:00:00")).toBeInTheDocument();
-    expect(screen.getByText("Cy · Invited · hasn’t created an account yet")).toBeInTheDocument();
-    // Theirs are looked after under People, and nothing here invites anybody.
-    expect(screen.queryByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
+    expect(screen.getByText("2 people")).toBeInTheDocument();
+    // Theirs are looked after under People: not listed here, and nothing here invites anybody.
+    expect(screen.queryByText("bo@example.com")).not.toBeInTheDocument();
+    expect(screen.queryByText("Vaults without an owner")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel invitation" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Email address to invite")).not.toBeInTheDocument();
-    await click(screen.getByRole("button", { name: "People" }));
+    await click(screen.getByRole("button", { name: "Open People" }));
     expect(people).toHaveBeenCalled();
   });
 
@@ -165,17 +202,17 @@ describe("the password vault in Settings", () => {
       accounts: [account({ id: "new", email: "cy@example.com", registered: false })],
     };
     await show();
-    expect(screen.getByText("Nobody here · Invited · hasn’t created an account yet")).toBeInTheDocument();
+    expect(screen.getByText("No owner · Invited · not signed up yet")).toBeInTheDocument();
 
     // Taken back, it's turned off rather than removed, and can be invited again.
-    await click(screen.getByRole("button", { name: "Withdraw" }));
+    await click(screen.getByRole("button", { name: "Cancel invitation" }));
     expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/host/vault/invitations/new", body: undefined });
-    expect(screen.getByText("Nobody here · Invitation withdrawn")).toBeInTheDocument();
-    expect(screen.getByText("Invitation withdrawn. cy@example.com can’t use the vault now.")).toBeInTheDocument();
+    expect(screen.getByText("No owner · Invitation canceled")).toBeInTheDocument();
+    expect(screen.getByText("Invitation canceled. cy@example.com can’t use the vault now.")).toBeInTheDocument();
 
     await click(screen.getByRole("button", { name: "Invite again" }));
     expect(sent.at(-1)).toEqual({ method: "POST", path: "/host/vault/accounts/new/enable", body: undefined });
-    expect(screen.getByText("Nobody here · Invited · hasn’t created an account yet")).toBeInTheDocument();
+    expect(screen.getByText("No owner · Invited · not signed up yet")).toBeInTheDocument();
   });
 
   it("offers to turn on an account made just as its invitation was taken back", async () => {
@@ -186,7 +223,7 @@ describe("the password vault in Settings", () => {
       accounts: [account({ id: "racing", email: "dee@example.com", registered: true, enabled: false })],
     };
     await show();
-    expect(screen.getByText("Nobody here · Turned off")).toBeInTheDocument();
+    expect(screen.getByText("No owner · Turned off")).toBeInTheDocument();
 
     await click(screen.getByRole("button", { name: "Turn on" }));
     expect(sent).toEqual([{ method: "POST", path: "/host/vault/accounts/racing/enable", body: undefined }]);
@@ -203,9 +240,9 @@ describe("the password vault in Settings", () => {
     await show();
     await click(screen.getByRole("button", { name: "Turn off" }));
     expect(sent).toEqual([{ method: "POST", path: "/host/vault/accounts/stray/disable", body: undefined }]);
-    expect(screen.getByText("Nobody here · Turned off")).toBeInTheDocument();
+    expect(screen.getByText("No owner · Turned off")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete vault…" })).toBeInTheDocument();
   });
 
   it("deletes the vault of somebody deleted here only when asked twice", async () => {
@@ -216,15 +253,15 @@ describe("the password vault in Settings", () => {
       accounts: [account({ id: "gone", email: "eve@example.com", registered: true, enabled: false, formerly: true })],
     };
     await show();
-    expect(screen.getByText("Somebody who’s been deleted · Turned off")).toBeInTheDocument();
+    expect(screen.getByText("Owner removed · Turned off")).toBeInTheDocument();
 
     const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
-    await click(screen.getByRole("button", { name: "Delete" }));
+    await click(screen.getByRole("button", { name: "Delete vault…" }));
     expect(asked).toHaveBeenCalledTimes(2);
     expect(sent).toEqual([]);
 
     asked.mockReturnValue(true);
-    await click(screen.getByRole("button", { name: "Delete" }));
+    await click(screen.getByRole("button", { name: "Delete vault…" }));
     expect(sent).toEqual([{ method: "DELETE", path: "/host/vault/accounts/gone", body: undefined }]);
     expect(screen.queryByText("eve@example.com")).not.toBeInTheDocument();
     expect(screen.getByText("Deleted. eve@example.com’s vault is gone.")).toBeInTheDocument();

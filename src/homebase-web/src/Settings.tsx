@@ -5,23 +5,28 @@ import { CircleCheck, Info, TriangleAlert } from "lucide-react";
  * The pieces Settings is made of: groups of rows, each saying what a setting is, what it's set to
  * now, and offering one thing to do about it. Whatever changes a setting opens under its row, so
  * only the setting being changed has its options on screen.
+ *
+ * Each section of Settings has its own heading (an h2), so a group's title is an h3 under it. A
+ * section that is one card needs no group title at all.
  */
 export function SettingsGroup({
   title,
   note,
   children,
 }: {
-  title: string;
+  title?: string;
   note?: ReactNode;
   children: ReactNode;
 }) {
-  const id = `group-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+  const id = title ? `group-${title.toLowerCase().replace(/[^a-z]+/g, "-")}` : undefined;
   return (
     <section className="settings-group" aria-labelledby={id}>
-      <div className="settings-group-head">
-        <h2 id={id}>{title}</h2>
-        {note && <p>{note}</p>}
-      </div>
+      {(title || note) && (
+        <div className="settings-group-head">
+          {title && <h3 id={id}>{title}</h3>}
+          {note && <p>{note}</p>}
+        </div>
+      )}
       <div className="settings-card">{children}</div>
     </section>
   );
@@ -50,6 +55,31 @@ export function SettingRow({
       </div>
       {children && <div className="setting-detail">{children}</div>}
     </div>
+  );
+}
+
+/** An on/off setting, named by the label it sits next to. */
+export function Switch({
+  on,
+  onChange,
+  labelledBy,
+  disabled,
+}: {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  labelledBy: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="switch"
+      aria-checked={on}
+      aria-labelledby={labelledBy}
+      onClick={() => onChange(!on)}
+      disabled={disabled}
+    />
   );
 }
 

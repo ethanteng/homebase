@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   ArchiveRestore,
   Check,
@@ -8,12 +9,11 @@ import {
   Download,
   KeyRound,
   LoaderCircle,
-  Pause,
   ShieldCheck,
   TriangleAlert,
 } from "lucide-react";
 import { api, formatSize, SignedOutError } from "./api";
-import { SettingsGroup } from "./Settings";
+import { SettingRow, SettingsGroup, StatusLine } from "./Settings";
 import type {
   BackupAccount,
   BackupCheck,
@@ -91,7 +91,7 @@ function kitText(kit: ShownKit) {
     "",
     "Keep this somewhere safe, away from the computer Uncloud runs on.",
     "If that computer is lost, set Uncloud up on another, then in Settings,",
-    "under Offsite backup, choose “Use a recovery kit” and type both in.",
+    "under Backup, choose “Restore from a recovery kit” and type both in.",
     "Making a new kit replaces this one, and this one stops working.",
     "",
   ].join("\n");
@@ -105,9 +105,11 @@ function kitText(kit: ShownKit) {
 interface Props {
   /** When this Uncloud comes to have backups, so My files can offer them. */
   onChanged?: () => void;
+  /** Opens Backups, where files are restored from. */
+  onOpenBackups?: () => void;
 }
 
-export default function HostBackup({ onChanged }: Props = {}) {
+export default function HostBackup({ onChanged, onOpenBackups }: Props = {}) {
   const [account, setAccount] = useState<BackupAccount | null>(null);
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [check, setCheck] = useState<BackupCheck | null>(null);
@@ -405,120 +407,124 @@ export default function HostBackup({ onChanged }: Props = {}) {
       </button>
     );
     return (
-      <SettingsGroup title="Offsite backup">
-        <div className="backup-body">
-        <p className="field-help">
-          <strong>Save your recovery kit.</strong> Your backup is encrypted on this computer, so nobody
-          else can read it. If this computer is lost, the kit is the only way to get everything back.
-        </p>
-        <span className="backup-kit-label">Backup password</span>
-        <div className="pairing-code backup-password">
-          <code ref={passwordCode} aria-label="Your backup’s password">
-            {kit.password}
-          </code>
-          {copyButton("password", kit.password)}
-        </div>
-        {kit.recovery ? (
-          <>
-            <span className="backup-kit-label">Recovery token</span>
-            <div className="pairing-code backup-password">
-              <code ref={recoveryCode} aria-label="Your recovery token">
-                {kit.recovery}
-              </code>
-              {copyButton("recovery", kit.recovery)}
-            </div>
-          </>
-        ) : (
+      <SettingsGroup>
+        <div className="settings-panel">
+          <h3>Save your recovery kit</h3>
           <p className="field-help">
-            The recovery token couldn’t be made just now. Make a recovery kit here once storage is
-            ready.
+            The backup is encrypted on this Mac, so nobody else can read it. To restore it on a new Mac
+            you need both of these. Keep them somewhere other than this Mac, like a printout or a
+            password manager on your phone.
           </p>
-        )}
-        {copied?.how === "select" && (
-          <p className="field-help" role="status">
-            Copying was blocked, so it’s selected instead. Press ⌘C or Ctrl+C.
-          </p>
-        )}
-        <button type="button" className="button secondary" onClick={() => download(kit)}>
-          <Download size={16} />
-          Download the kit
-        </button>
-        <p className="field-help warning-text">
-          Keep it somewhere safe, away from this computer. This is the only time it’s shown.
-        </p>
-        <label className="backup-kept">
-          <input type="checkbox" checked={kept} onChange={(event) => setKept(event.target.checked)} />
-          I’ve kept it somewhere safe
-        </label>
-        <button type="button" className="button primary" disabled={!kept} onClick={done}>
-          <Check size={16} />
-          Done
-        </button>
+          <span className="backup-kit-label">Backup password</span>
+          <div className="pairing-code backup-password">
+            <code ref={passwordCode} aria-label="Your backup’s password">
+              {kit.password}
+            </code>
+            {copyButton("password", kit.password)}
+          </div>
+          {kit.recovery ? (
+            <>
+              <span className="backup-kit-label">Recovery token</span>
+              <div className="pairing-code backup-password">
+                <code ref={recoveryCode} aria-label="Your recovery token">
+                  {kit.recovery}
+                </code>
+                {copyButton("recovery", kit.recovery)}
+              </div>
+            </>
+          ) : (
+            <p className="field-help">
+              The recovery token couldn’t be made just now. Make a recovery kit here once backup
+              storage is ready.
+            </p>
+          )}
+          {copied?.how === "select" && (
+            <p className="field-help" role="status">
+              Copying was blocked, so it’s selected instead. Press ⌘C or Ctrl+C.
+            </p>
+          )}
+          <button type="button" className="button secondary" onClick={() => download(kit)}>
+            <Download size={16} />
+            Download kit
+          </button>
+          <label className="backup-kept">
+            <input type="checkbox" checked={kept} onChange={(event) => setKept(event.target.checked)} />
+            I’ve saved it somewhere other than this Mac
+          </label>
+          <p className="field-help warning-text">This is the only time it’s shown.</p>
+          <button type="button" className="button primary" disabled={!kept} onClick={done}>
+            <Check size={16} />
+            Done
+          </button>
         </div>
       </SettingsGroup>
     );
   }
 
+  const failure = error && (
+    <p className="error-message" role="alert">
+      {error}
+    </p>
+  );
+
   if (!account.joined && !status.configured && recovering) {
     return (
-      <SettingsGroup title="Offsite backup">
-        <div className="backup-body">
-        <p className="field-help">
-          Replacing a lost Uncloud? Enter its recovery kit. The lost one stops working.
-        </p>
-        <label htmlFor="backup-recovery">Recovery token</label>
-        <input
-          id="backup-recovery"
-          className="path-input"
-          value={recovery}
-          onChange={(event) => setRecovery(event.target.value)}
-          placeholder="K7QMX-3XPD9-TWAHF-2RBCD-EFGHJ-KLMNP"
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy}
-        />
-        <label htmlFor="backup-kit-password">Backup password</label>
-        <input
-          id="backup-kit-password"
-          className="path-input"
-          value={kitPassword}
-          onChange={(event) => setKitPassword(event.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy}
-        />
-        {busy && (
-          <p className="field-help" role="status">
-            Opening the backup…
+      <SettingsGroup>
+        <div className="settings-panel">
+          <h3>Restore from a recovery kit</h3>
+          <p className="field-help">
+            Replacing a lost Uncloud? Enter the recovery kit you saved for it. The lost one stops
+            working.
           </p>
-        )}
-        {error && (
-          <p className="error-message" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="backup-actions">
-          <button
-            type="button"
-            className="button primary"
-            disabled={busy || !recovery.trim() || !kitPassword.trim()}
-            onClick={() => void recover()}
-          >
-            {busy ? <LoaderCircle size={16} className="spin" /> : <KeyRound size={16} />}
-            Open the backup
-          </button>
-          <button
-            type="button"
-            className="button secondary"
+          <label htmlFor="backup-recovery">Recovery token</label>
+          <input
+            id="backup-recovery"
+            className="path-input"
+            value={recovery}
+            onChange={(event) => setRecovery(event.target.value)}
+            placeholder="K7QMX-3XPD9-TWAHF-2RBCD-EFGHJ-KLMNP"
+            autoComplete="off"
+            spellCheck={false}
             disabled={busy}
-            onClick={() => {
-              setRecovering(false);
-              setError("");
-            }}
-          >
-            Use an invite code instead
-          </button>
-        </div>
+          />
+          <label htmlFor="backup-kit-password">Backup password</label>
+          <input
+            id="backup-kit-password"
+            className="path-input"
+            value={kitPassword}
+            onChange={(event) => setKitPassword(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+          />
+          {busy && (
+            <p className="field-help" role="status">
+              Opening the backup…
+            </p>
+          )}
+          {failure}
+          <div className="backup-actions">
+            <button
+              type="button"
+              className="button primary"
+              disabled={busy || !recovery.trim() || !kitPassword.trim()}
+              onClick={() => void recover()}
+            >
+              {busy ? <LoaderCircle size={16} className="spin" /> : <KeyRound size={16} />}
+              Open the backup
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => {
+                setRecovering(false);
+                setError("");
+              }}
+            >
+              Use an invite code instead
+            </button>
+          </div>
         </div>
       </SettingsGroup>
     );
@@ -526,147 +532,112 @@ export default function HostBackup({ onChanged }: Props = {}) {
 
   if (!account.joined && !status.configured) {
     return (
-      <SettingsGroup title="Offsite backup">
-        <div className="backup-body">
-        <p className="field-help">
-          Keeps an encrypted copy of everyone’s files offsite, every night. During the trial, joining
-          needs an invite code.
-        </p>
-        <label htmlFor="backup-invite">Invite code</label>
-        <input
-          id="backup-invite"
-          className="path-input"
-          value={invite}
-          onChange={(event) => setInvite(event.target.value)}
-          placeholder="K7QM-3XPD-9TWA-HF2R"
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy}
-        />
-        {busy && (
-          <p className="field-help" role="status">
-            Joining…
+      <SettingsGroup>
+        <div className="settings-panel">
+          <h3>Offsite backup is off</h3>
+          <p className="field-help">
+            Keep an encrypted copy of everyone’s files offsite, updated every night. During the trial
+            you need an invite code.
           </p>
-        )}
-        {error && (
-          <p className="error-message" role="alert">
-            {error}
-          </p>
-        )}
-        <button
-          type="button"
-          className="button primary"
-          disabled={busy || !invite.trim()}
-          onClick={join}
-        >
-          {busy ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
-          Join
-        </button>
-        <p className="field-help">
-          Replacing an Uncloud that’s been lost?{" "}
-          <button
-            type="button"
-            className="link-button"
+          <label htmlFor="backup-invite">Invite code</label>
+          <input
+            id="backup-invite"
+            className="path-input"
+            value={invite}
+            onChange={(event) => setInvite(event.target.value)}
+            placeholder="K7QM-3XPD-9TWA-HF2R"
+            autoComplete="off"
+            spellCheck={false}
             disabled={busy}
-            onClick={() => {
-              setRecovering(true);
-              setError("");
-            }}
-          >
-            Use a recovery kit
+          />
+          {busy && (
+            <p className="field-help" role="status">
+              Turning on…
+            </p>
+          )}
+          {failure}
+          <button type="button" className="button primary" disabled={busy || !invite.trim()} onClick={join}>
+            {busy ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
+            Turn on backup
           </button>
-        </p>
+          <p className="field-help">
+            Replacing a lost Uncloud?{" "}
+            <button
+              type="button"
+              className="link-button"
+              disabled={busy}
+              onClick={() => {
+                setRecovering(true);
+                setError("");
+              }}
+            >
+              Restore from a recovery kit
+            </button>
+          </p>
         </div>
       </SettingsGroup>
     );
   }
 
-  return (
-    <SettingsGroup title="Offsite backup">
-      <div className="backup-body">
-      {account.joined && account.storage !== "ready" ? (
-        account.storage === "failing" ? (
-          <p className="backup-line">
-            <TriangleAlert size={14} className="backup-warn" />
-            <span>
-              Backup storage is having trouble getting ready
-              {account.step && STEPS[account.step] ? ` (${STEPS[account.step]})` : ""}. It keeps
-              trying; there’s nothing you need to do.
-            </span>
-          </p>
+  if (account.joined && account.storage !== "ready")
+    return (
+      <SettingsGroup>
+        {account.storage === "failing" ? (
+          <StatusLine tone="warn">
+            Backup storage is having trouble getting ready
+            {account.step && STEPS[account.step] ? ` (${STEPS[account.step]})` : ""}.
+            <small>It keeps trying. There’s nothing you need to do.</small>
+          </StatusLine>
         ) : (
-          <p className="backup-line" role="status">
-            <LoaderCircle size={14} className="spin" />
-            <span>
-              Getting backup storage ready
-              {account.step && STEPS[account.step] ? `: ${STEPS[account.step]}` : ""}. Usually under a
-              minute.
+          <div className="status-line" role="status">
+            <span className="status-icon" aria-hidden="true">
+              <LoaderCircle size={17} className="spin" />
             </span>
-          </p>
-        )
-      ) : (
-        <>
-          {rebuild && <Rebuilding rebuild={rebuild} slow={slow} />}
-          {account.paused && !rebuilding && (
-            <p className="backup-line">
-              <Pause size={14} className="backup-warn" />
-              <span>
-                This Uncloud opened an existing backup and isn’t adding to it yet. Rebuild everything
-                from it, or restore what you need from Backups and then resume.
-              </span>
-            </p>
-          )}
-          <LastBackup status={status} />
-          <p className="field-help">
-            {keptBackups?.length === 1 && `1 backup kept, from ${when.format(new Date(keptBackups[0].time))}. `}
-            {keptBackups && keptBackups.length > 1 &&
-              `${keptBackups.length} backups kept, the oldest from ${when.format(new Date(keptBackups[0].time))}. `}
-            Backs up every night, encrypted before it leaves.
-          </p>
-          {check && <LastCheck check={check} />}
-          {account.joined &&
-            (account.recoveryKitMadeAt ? (
-              <p className="backup-line">
-                <KeyRound size={14} />
-                <span>Recovery kit made {when.format(new Date(account.recoveryKitMadeAt))}.</span>
-              </p>
-            ) : (
-              <p className="backup-line">
-                <TriangleAlert size={14} className="backup-warn" />
-                <span>
-                  No recovery kit yet. Without one, the backup can’t be recovered if this computer is
-                  lost.
-                </span>
-              </p>
-            ))}
-          {error && (
-            <p className="error-message" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="backup-actions">
-            {account.paused && (keptBackups?.length ?? 0) > 0 && (
-              <button
-                type="button"
-                className="button primary"
-                disabled={busy || rebuilding}
-                onClick={() => void rebuildNow()}
-              >
-                {rebuilding ? <LoaderCircle size={16} className="spin" /> : <ArchiveRestore size={16} />}
-                Rebuild from the backup
-              </button>
-            )}
-            {account.paused && (
-              <button
-                type="button"
-                className="button secondary"
-                disabled={busy || rebuilding}
-                onClick={() => void resume()}
-              >
-                <CloudUpload size={16} />
-                Resume backing up
-              </button>
-            )}
+            <div className="status-text">
+              Getting backup storage ready
+              {account.step && STEPS[account.step] ? `: ${STEPS[account.step]}` : ""}.
+              <small>Usually under a minute.</small>
+            </div>
+          </div>
+        )}
+      </SettingsGroup>
+    );
+
+  const restorable = (keptBackups?.length ?? 0) > 0;
+  return (
+    <>
+      {failure}
+      <SettingsGroup>
+        {rebuild && <Rebuilding rebuild={rebuild} slow={slow} />}
+        {account.paused && !rebuilding && (
+          <StatusLine
+            tone="warn"
+            action={
+              <>
+                {restorable && (
+                  <button type="button" className="button primary" disabled={busy} onClick={() => void rebuildNow()}>
+                    <ArchiveRestore size={16} />
+                    Restore everything
+                  </button>
+                )}
+                <button type="button" className="button secondary" disabled={busy} onClick={() => void resume()}>
+                  <CloudUpload size={16} />
+                  Resume backups
+                </button>
+              </>
+            }
+          >
+            Backups are paused
+            <small>
+              This Uncloud is linked to the old one’s backup but isn’t adding to it yet. Bring
+              everything back, or take what you need from Backups, then resume.
+            </small>
+          </StatusLine>
+        )}
+        <SettingRow
+          label="Last backup"
+          value={<LastBackup status={status} />}
+          action={
             <button
               type="button"
               className="button secondary"
@@ -676,7 +647,36 @@ export default function HostBackup({ onChanged }: Props = {}) {
               {status.running ? <LoaderCircle size={16} className="spin" /> : <CloudUpload size={16} />}
               Back up now
             </button>
-            {check && (
+          }
+        />
+        {restorable && keptBackups && (
+          <SettingRow
+            label="History"
+            value={
+              <>
+                <span className="setting-strong">
+                  {keptBackups.length === 1
+                    ? `1 backup kept, from ${day.format(new Date(keptBackups[0].time))}`
+                    : `${keptBackups.length} backups kept, back to ${day.format(new Date(keptBackups[0].time))}`}
+                </span>
+                {onOpenBackups && (
+                  <small className="setting-sub">
+                    Restore files or folders from{" "}
+                    <button type="button" className="link-button" onClick={onOpenBackups}>
+                      Backups
+                    </button>
+                    .
+                  </small>
+                )}
+              </>
+            }
+          />
+        )}
+        {check && (
+          <SettingRow
+            label="Last check"
+            value={<LastCheck check={check} />}
+            action={
               <button
                 type="button"
                 className="button secondary"
@@ -684,22 +684,52 @@ export default function HostBackup({ onChanged }: Props = {}) {
                 onClick={() => void checkNow()}
               >
                 {check.running ? <LoaderCircle size={16} className="spin" /> : <ShieldCheck size={16} />}
-                Verify the backup
+                Check now
               </button>
-            )}
-            {account.joined && (
-              <button type="button" className="button secondary" disabled={busy || rebuilding} onClick={() => void makeKit()}>
+            }
+          />
+        )}
+        {account.joined && (
+          <SettingRow
+            label="Recovery kit"
+            value={
+              account.recoveryKitMadeAt ? (
+                <>
+                  <span className="setting-strong">
+                    <KeyRound size={15} aria-hidden="true" /> Made {when.format(new Date(account.recoveryKitMadeAt))}
+                  </span>
+                  <small className="setting-sub">Making a new one stops the old one working.</small>
+                </>
+              ) : (
+                <>
+                  <span className="setting-strong warn">
+                    <TriangleAlert size={15} aria-hidden="true" /> Not made yet
+                  </span>
+                  <small className="setting-sub">
+                    If this Mac is lost or stolen, you need the kit to get everything back on a new one.
+                  </small>
+                </>
+              )
+            }
+            action={
+              <button
+                type="button"
+                className={`button ${account.recoveryKitMadeAt ? "secondary" : "primary"}`}
+                disabled={busy || rebuilding}
+                onClick={() => void makeKit()}
+              >
                 <KeyRound size={16} />
-                {account.recoveryKitMadeAt ? "Make a new recovery kit" : "Make a recovery kit"}
+                {account.recoveryKitMadeAt ? "Make a new kit" : "Make recovery kit"}
               </button>
-            )}
-          </div>
-        </>
-      )}
-      </div>
-    </SettingsGroup>
+            }
+          />
+        )}
+      </SettingsGroup>
+    </>
   );
 }
+
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 /**
  * This Uncloud being rebuilt from the backup, how far it has got, or why it stopped short; and on an
@@ -714,33 +744,34 @@ function Rebuilding({ rebuild, slow }: { rebuild: BackupRebuild; slow: boolean }
           ? "Everything is ready, but Uncloud didn’t restart. Quit Uncloud and open it again to finish."
           : "Everything is ready. Uncloud is restarting; then sign in with your old account."
         : rebuild.stage === "preparing"
-          ? `Rebuilding${from}: getting the accounts ready.`
+          ? `Restoring everything${from}: getting the accounts ready.`
           : rebuild.bytes !== null
-            ? `Rebuilding${from}: ${formatSize(rebuild.bytesRestored ?? 0)} of ${formatSize(rebuild.bytes)} restored. This can take a while, so leave this computer on.`
-            : `Rebuilding${from}: reading the backup.`;
+            ? `Restoring everything${from}: ${formatSize(rebuild.bytesRestored ?? 0)} of ${formatSize(rebuild.bytes)} done. This can take a while, so leave this Mac on.`
+            : `Restoring everything${from}: reading the backup.`;
     return (
-      <p className="backup-line" role="status">
-        {slow ? <TriangleAlert size={14} className="backup-warn" /> : <LoaderCircle size={14} className="spin" />}
-        <span>{text}</span>
-      </p>
+      <div className={`status-line${slow ? " warn" : ""}`} role="status">
+        <span className="status-icon" aria-hidden="true">
+          {slow ? <TriangleAlert size={17} /> : <LoaderCircle size={17} className="spin" />}
+        </span>
+        <div className="status-text">{text}</div>
+      </div>
     );
   }
   if (rebuild.message)
     return (
-      <p className="backup-line" role="alert">
-        <TriangleAlert size={14} className="backup-warn" />
-        <span>The rebuild didn’t finish. {rebuild.message}</span>
-      </p>
+      <div className="status-line warn" role="alert">
+        <span className="status-icon" aria-hidden="true">
+          <TriangleAlert size={17} />
+        </span>
+        <div className="status-text">Restoring everything didn’t finish. {rebuild.message}</div>
+      </div>
     );
   if (rebuild.rebuiltAt && rebuild.rebuiltFrom)
     return (
-      <p className="backup-line">
-        <ArchiveRestore size={14} />
-        <span>
-          Rebuilt {when.format(new Date(rebuild.rebuiltAt))} from the backup of {when.format(new Date(rebuild.rebuiltFrom))}.
-          Computers that synced with the old Uncloud need to be connected again.
-        </span>
-      </p>
+      <StatusLine tone="info">
+        Restored {when.format(new Date(rebuild.rebuiltAt))} from the backup of {when.format(new Date(rebuild.rebuiltFrom))}.
+        <small>Computers that synced with the old Uncloud need to be connected again.</small>
+      </StatusLine>
     );
   return null;
 }
@@ -748,54 +779,79 @@ function Rebuilding({ rebuild, slow }: { rebuild: BackupRebuild; slow: boolean }
 const count = (n: number | null, one: string, many: string) =>
   `${(n ?? 0).toLocaleString()} ${n === 1 ? one : many}`;
 
+/** A line saying how something stands, with what it means underneath. */
+function State({
+  tone,
+  children,
+  detail,
+}: {
+  tone?: "ok" | "warn" | "busy";
+  children: ReactNode;
+  detail?: ReactNode;
+}) {
+  return (
+    <>
+      <span className={`setting-strong${tone === "warn" ? " warn" : ""}`}>
+        {tone === "ok" && <CircleCheck size={15} className="backup-ok" aria-hidden="true" />}
+        {tone === "warn" && <TriangleAlert size={15} aria-hidden="true" />}
+        {tone === "busy" && <LoaderCircle size={15} className="spin" aria-hidden="true" />}
+        {children}
+      </span>
+      {detail && <small className="setting-sub">{detail}</small>}
+    </>
+  );
+}
+
 /**
  * How the last check went: what was restored, from which backup, and whether it came back as it is
  * here. Files changed or gone since the backup aren't a fault, only nothing to compare with.
  */
 function LastCheck({ check }: { check: BackupCheck }) {
-  if (check.running) {
+  if (check.running)
     return (
-      <p className="backup-line" role="status">
-        <LoaderCircle size={14} className="spin" />
-        <span>
-          Verifying: restoring the latest backup to a temporary folder and comparing it. Nothing here
-          changes.
-        </span>
-      </p>
+      <span role="status">
+        <State
+          tone="busy"
+          detail="Restoring the latest backup to a temporary folder and comparing it. Nothing here changes."
+        >
+          Checking now
+        </State>
+      </span>
     );
-  }
-  if (!check.finished) return null;
+  if (!check.finished)
+    return (
+      <State detail="Restores part of the latest backup to a temporary folder and compares it with what’s here. Nothing here changes.">
+        Not checked yet
+      </State>
+    );
   const finished = when.format(new Date(check.finished));
-  if (check.passed === null) {
-    return (
-      <p className="backup-line">
-        <span>{check.message}</span>
-      </p>
-    );
-  }
-  const from = check.snapshotTime ? ` from the backup of ${when.format(new Date(check.snapshotTime))}` : "";
+  if (check.passed === null) return <State detail={check.message}>{finished}</State>;
+  const from = check.snapshotTime ? `From the backup of ${when.format(new Date(check.snapshotTime))}.` : null;
   if (check.passed) {
     // Everybody's files, which is fewer than the backup's own count: that has this Uncloud's
     // database and key in it too.
     const what = check.sampled
-      ? `${(check.files ?? 0).toLocaleString()} of everyone’s ${count(check.filesInBackup, "file", "files")} (${formatSize(check.bytes)}), at random`
+      ? `${(check.files ?? 0).toLocaleString()} of ${count(check.filesInBackup, "file", "files")}, chosen at random,`
       : check.files === 1
-        ? `everyone’s 1 file (${formatSize(check.bytes)})`
-        : `all ${(check.files ?? 0).toLocaleString()} of everyone’s files (${formatSize(check.bytes)})`;
+        ? "The 1 file"
+        : `All ${(check.files ?? 0).toLocaleString()} files`;
     const since = [
-      check.changedSince ? `${count(check.changedSince, "has", "have")} changed here since` : null,
-      check.goneSince ? `${count(check.goneSince, "has", "have")} gone` : null,
+      check.changedSince ? `${count(check.changedSince, "file", "files")} changed` : null,
+      check.goneSince ? `${count(check.goneSince, "file", "files")} removed` : null,
     ].filter(Boolean);
     return (
-      <p className="backup-line">
-        <ShieldCheck size={14} className="backup-ok" />
-        <span>
-          Verified {finished}: restored {what}
-          {from}, and {since.length ? "every one still here" : "every one"} matched
-          {since.length ? ` (${since.join(" and ")})` : ""}.
-          {check.hostKeyMatched ? " This Uncloud’s key matched too." : ""}
-        </span>
-      </p>
+      <State
+        tone="ok"
+        detail={[
+          from,
+          since.length ? `${since.join(" and ")} here since then, so not compared.` : null,
+          check.hostKeyMatched ? "This Uncloud’s key matched too." : null,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        {finished} · {what} restored and matched ({formatSize(check.bytes)})
+      </State>
     );
   }
   const wrong = [
@@ -803,39 +859,30 @@ function LastCheck({ check }: { check: BackupCheck }) {
     check.missing ? `${count(check.missing, "file", "files")} didn’t come back at all` : null,
   ].filter(Boolean);
   return (
-    <p className="backup-line">
-      <TriangleAlert size={14} className="backup-warn" />
-      <span>
-        Verified {finished}
-        {from}:{" "}
-        {wrong.length ? `${wrong.join(", and ")}. Uncloud’s log says which.` : ""}
-        {check.message ? ` ${check.message}` : ""}
-      </span>
-    </p>
+    <State
+      tone="warn"
+      detail={[from, wrong.length ? `${wrong.join(", and ")}. Uncloud’s log says which.` : null, check.message]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {finished} · problems found
+    </State>
   );
 }
 
 /** How the last backup went, and the last one that worked if that wasn't it. */
 function LastBackup({ status }: { status: BackupStatus }) {
-  if (status.running) {
+  if (status.running)
     return (
-      <p className="backup-line" role="status">
-        <LoaderCircle size={14} className="spin" />
-        <span>
-          Backing up now. The first one can take hours, and picks up where it left off if
-          interrupted.
-        </span>
-      </p>
+      <span role="status">
+        <State tone="busy" detail="The first one can take hours, and picks up where it left off if interrupted.">
+          Backing up now
+        </State>
+      </span>
     );
-  }
-  if (!status.lastOutcome) {
-    return (
-      <p className="backup-line">
-        <span>Not backed up yet. The first backup starts within a few minutes.</span>
-      </p>
-    );
-  }
-  const finished = status.lastFinished ? when.format(new Date(status.lastFinished)) : null;
+  if (!status.lastOutcome)
+    return <State detail="The first backup starts within a few minutes.">Not backed up yet</State>;
+  const finished = status.lastFinished ? when.format(new Date(status.lastFinished)) : "";
   const whole =
     status.totalFiles != null && status.totalBytes != null
       ? `${status.totalFiles.toLocaleString()} ${status.totalFiles === 1 ? "file" : "files"}, ${formatSize(status.totalBytes)}`
@@ -843,35 +890,21 @@ function LastBackup({ status }: { status: BackupStatus }) {
   const added = status.bytesAdded != null ? `${formatSize(status.bytesAdded)} new` : null;
   const details = [whole, added].filter(Boolean).join(" · ");
 
-  if (status.lastOutcome === "Succeeded") {
+  if (status.lastOutcome === "Succeeded")
     // Backed up, but older backups weren't tidied away: worth knowing, since what isn't given back
     // goes on taking room.
     return (
-      <p className="backup-line">
-        {status.message ? (
-          <TriangleAlert size={14} className="backup-warn" />
-        ) : (
-          <CircleCheck size={14} className="backup-ok" />
-        )}
-        <span>
-          Last backed up {finished}.{details && ` ${details}.`}
-          {status.message && ` ${status.message}`}
-        </span>
-      </p>
+      <State tone={status.message ? "warn" : "ok"} detail={[details, status.message].filter(Boolean).join(". ")}>
+        {finished}
+      </State>
     );
-  }
   const lastGood =
     status.lastSucceeded && status.lastOutcome !== "Partial"
-      ? ` The last one that worked was ${when.format(new Date(status.lastSucceeded))}.`
-      : "";
+      ? `The last one that worked was ${when.format(new Date(status.lastSucceeded))}.`
+      : null;
   return (
-    <p className="backup-line">
-      <TriangleAlert size={14} className="backup-warn" />
-      <span>
-        {status.lastOutcome === "Partial"
-          ? `Last backed up ${finished}, but not everything: ${status.message ?? ""}`
-          : `The last backup, ${finished}, didn’t work. ${status.message ?? ""}${lastGood}`}
-      </span>
-    </p>
+    <State tone="warn" detail={[status.message, lastGood].filter(Boolean).join(" ")}>
+      {status.lastOutcome === "Partial" ? `${finished} · not everything was backed up` : `${finished} · didn’t work`}
+    </State>
   );
 }

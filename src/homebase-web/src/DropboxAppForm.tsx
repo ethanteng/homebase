@@ -33,21 +33,21 @@ export default function DropboxAppSteps({ redirectUri, scopes, idPrefix }: Props
         <a href={APP_CONSOLE} target="_blank" rel="noreferrer noopener">
           Create an app on dropbox.com
           <ExternalLink size={13} />
-        </a>{" "}
-        with <strong>Scoped access</strong> and <strong>Full Dropbox</strong>.
+        </a>
+        . Choose <strong>Scoped access</strong> and <strong>Full Dropbox</strong>, and give it any name.
       </li>
       <li>
         On its <strong>Permissions</strong> tab, tick{" "}
         {scopes.map((scope, index) => (
           <span key={scope}>
-            {index > 0 ? ", " : ""}
+            {index > 0 ? (index === scopes.length - 1 ? " and " : ", ") : ""}
             <code>{scope}</code>
           </span>
         ))}
-        , then <strong>Submit</strong>. These only let Uncloud read.
+        , then click <strong>Submit</strong>. They only allow reading.
       </li>
       <li>
-        On its <strong>Settings</strong> tab, add this <strong>Redirect URI</strong>:
+        On its <strong>Settings</strong> tab, add this under <strong>Redirect URIs</strong>:
         <span className="copy-row">
           <code>{redirectUri}</code>
           <button
@@ -62,7 +62,7 @@ export default function DropboxAppSteps({ redirectUri, scopes, idPrefix }: Props
         </span>
       </li>
       <li>
-        Paste its <strong>App key</strong> below.
+        Copy the <strong>App key</strong> from the same tab and paste it below.
       </li>
     </ol>
   );

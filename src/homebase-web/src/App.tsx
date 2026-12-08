@@ -29,22 +29,15 @@ import type { ImportJob, LibraryState, PasswordsPage, Session, StorageReport, Us
 import AddFiles from "./AddFiles";
 import ImportStatus, { useImportJob } from "./ImportStatus";
 import UploadStatus, { UnfinishedStatus, useUpload } from "./Uploads";
-import HostDropbox from "./HostDropbox";
-import HostStorage from "./HostStorage";
-import HostPower from "./HostPower";
-import HostProtonBridge from "./HostProtonBridge";
-import HostBackup from "./HostBackup";
-import { HostPasswords } from "./HostPasswords";
 import { StorageCard, StoragePill } from "./StorageMeter";
 import FileBrowser from "./FileBrowser";
 import Bin from "./Bin";
 import SharedLinks from "./SharedLinks";
-import HostChatGuests from "./HostChatGuests";
-import HostChatGifs from "./HostChatGifs";
 import Backups from "./Backups";
 import SyncPanel from "./SyncPanel";
-import HostSetup, { LocationSetting, RemoteAccessSetting } from "./HostSetup";
-import { SettingsGroup } from "./Settings";
+import HostSetup from "./HostSetup";
+import SettingsView from "./SettingsView";
+import type { SettingsSection } from "./SettingsView";
 import SignIn from "./SignIn";
 import PairApproval from "./PairApproval";
 import UsersPanel from "./UsersPanel";
@@ -266,6 +259,9 @@ export default function App() {
   const [dropboxFocus, setDropboxFocus] = useState(false);
   // Mail's way to Proton Mail Bridge's setup, for an administrator: Settings, opened there.
   const [bridgeFocus, setBridgeFocus] = useState(false);
+  // Which part of Settings is open. The sidebar opens its overview; a page that needs something
+  // turned on opens the section it's in.
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("overview");
   // Joining a channel by invitation lands somebody with an account in Chat, opened on it. Taken off
   // the address like the others.
   const [askedForChat] = useState(() => {
@@ -556,8 +552,15 @@ export default function App() {
     setView(next);
     setDropboxFocus(false);
     setBridgeFocus(false);
+    if (next === "settings") setSettingsSection("overview");
     if (next === "files") navigate("");
     else window.scrollTo({ top: 0 });
+  }
+
+  /** Settings, opened on one section of it. */
+  function openSettings(section: SettingsSection) {
+    show("settings");
+    setSettingsSection(section);
   }
 
   function onSignedIn(user: User) {
@@ -832,32 +835,22 @@ export default function App() {
                 <div className="page-heading">
                   <h1>Settings</h1>
                 </div>
-                <div className="settings-page">
-                  <SettingsGroup title="Storage">
-                    <LocationSetting onSaved={() => setRevision((value) => value + 1)} />
-                    {/* The storage meter shows the limit, so it is read again once one is saved. A
-                        new location can be a different drive, so the row starts again for it. */}
-                    {hasFolder && (
-                      <HostStorage
-                        key={library!.rootPath!}
-                        onSaved={() => setRevision((value) => value + 1)}
-                      />
-                    )}
-                  </SettingsGroup>
-                  <SettingsGroup title="Access">
-                    <RemoteAccessSetting />
-                    <HostDropbox expanded={dropboxFocus} />
-                  </SettingsGroup>
-                  {/* After Access, which Bitwarden's apps need to reach the vault. */}
-                  <HostPasswords onOpenPeople={() => show("users")} />
-                  {/* Also after Access: guests are outside the house, so their links need it. */}
-                  {hasFolder && <HostChatGuests onSignedOut={signedOut} />}
-                  {hasFolder && <HostChatGifs onSignedOut={signedOut} />}
-                  <HostProtonBridge expanded={bridgeFocus} />
-                  <HostPower />
-                  {/* Backups set up from here appear in My files without a reload. */}
-                  <HostBackup onChanged={() => setRevision((value) => value + 1)} />
-                </div>
+                <SettingsView
+                  section={settingsSection}
+                  onSection={(section) => {
+                    setSettingsSection(section);
+                    setDropboxFocus(false);
+                    setBridgeFocus(false);
+                  }}
+                  hasFolder={hasFolder}
+                  rootPath={library?.rootPath ?? null}
+                  onChanged={() => setRevision((value) => value + 1)}
+                  onOpenPeople={() => show("users")}
+                  onOpenBackups={backupsAvailable && hasFolder ? () => show("backups") : undefined}
+                  onSignedOut={signedOut}
+                  dropboxFocus={dropboxFocus}
+                  bridgeFocus={bridgeFocus}
+                />
               </>
             ) : hasFolder && (view === "mail" || view === "mailAccounts") ? (
               // One Mail for both its pages, so going to Accounts and back keeps the mailbox as it was.
@@ -876,7 +869,7 @@ export default function App() {
                   onSetUpBridge={
                     me.isAdmin
                       ? () => {
-                          show("settings");
+                          openSettings("mail");
                           setBridgeFocus(true);
                         }
                       : undefined
@@ -902,7 +895,7 @@ export default function App() {
               <SyncPanel
                 me={me}
                 onSignOut={() => void signOut()}
-                onOpenSettings={me.isAdmin ? () => show("settings") : undefined}
+                onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
               />
             ) : hasFolder && view === "backups" ? (
               <Backups
@@ -926,7 +919,7 @@ export default function App() {
                   setOpening(file);
                 }}
                 onSeen={setCommentsUnseen}
-                onOpenSettings={me.isAdmin ? () => show("settings") : undefined}
+                onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
               />
             ) : hasFolder && view === "bin" ? (
               <Bin
@@ -948,7 +941,7 @@ export default function App() {
                 onDropFiles={(folder, picked) => uploads.start(folder, picked)}
                 isAdmin={me.isAdmin}
                 onShowLinks={() => show("shares")}
-                onOpenSettings={me.isAdmin ? () => show("settings") : undefined}
+                onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
                 onSignedOut={signedOut}
                 opening={opening}
                 onOpened={opened}
@@ -1076,6 +1069,7 @@ export default function App() {
             onSetUpDropbox={() => {
               closeDialog();
               setView(me.isAdmin ? "settings" : "account");
+              setSettingsSection("dropbox");
               setDropboxFocus(true);
             }}
           />

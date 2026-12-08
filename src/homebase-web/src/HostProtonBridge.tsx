@@ -165,11 +165,11 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
   function stop() {
     if (
       !window.confirm(
-        "Stop using Proton Mail Bridge? Proton accounts stop copying and sending until it’s set up again. Mail already copied stays.",
+        "Disconnect Proton Mail Bridge? Proton accounts stop syncing until it’s set up again. Mail already copied stays.",
       )
     )
       return;
-    void change({ method: "DELETE" }, "stop", () => "Uncloud no longer uses Bridge. Proton accounts have stopped syncing.");
+    void change({ method: "DELETE" }, "stop", () => "Disconnected. Proton accounts have stopped syncing.");
   }
 
   function toggle() {
@@ -215,9 +215,9 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
   );
 
   const lookButton = (label: string) => (
-    <button className="button secondary" disabled={busy !== ""}>
+    <button className={`button ${bridge.trusted ? "secondary" : "primary"}`} disabled={busy !== ""}>
       {busy === "look" && <LoaderCircle className="spin" size={16} />}
-      {busy === "look" ? "Looking…" : label}
+      {busy === "look" ? "Looking for Bridge…" : label}
     </button>
   );
 
@@ -225,13 +225,13 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
   const found = (shown: BridgeLook) =>
     shown.answered ? (
       shown.trusted ? (
-        <StatusLine tone="ok">Bridge is running there with the certificate Uncloud already trusts. Nothing changed.</StatusLine>
+        <StatusLine tone="ok">Bridge is running as before. Nothing changed.</StatusLine>
       ) : (
         <>
           <StatusLine tone="ok">
-            Bridge is running: incoming mail on port {shown.imap.port}, outgoing on {shown.smtp.port}.
+            Found Bridge: incoming mail on port {shown.imap.port}, outgoing on {shown.smtp.port}.
           </StatusLine>
-          <p className="field-help">Its certificate (SHA-256), which Uncloud will trust from now on:</p>
+          <p className="field-help">Uncloud will trust its security certificate (SHA-256) from now on:</p>
           {shown.certificates.map((print) => (
             <code key={print} className="bridge-certificate">
               {pairs(print)}
@@ -239,28 +239,48 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
           ))}
           <button type="button" className="button primary" disabled={busy !== ""} onClick={() => trust(shown)}>
             {busy === "trust" && <LoaderCircle className="spin" size={16} />}
-            Trust Bridge
+            Use this Bridge
           </button>
         </>
       )
     ) : (
       <StatusLine tone="warn">
-        {notFound(shown)} Make sure Bridge is open. If you changed its ports in Bridge’s settings, enter them here.
+        {notFound(shown)} Make sure Bridge is open on this Mac. If you changed its ports in Bridge’s settings, enter them here.
       </StatusLine>
     );
 
+  const syncing = bridge.trusted && (!live || live.trusted);
+
   return (
-    <SettingsGroup
-      title="Proton Mail"
-      note="Proton accounts connect through Proton Mail Bridge, Proton’s own app, running on this Mac."
-    >
+    <SettingsGroup>
       <div ref={row} id="proton-bridge">
         <SettingRow
-          label="Proton Mail Bridge"
-          value={bridge.trusted ? `Ports ${bridge.imap.port} and ${bridge.smtp.port}` : "Not set up"}
+          label="Proton Mail"
+          value={
+            bridge.trusted ? (
+              <>
+                <span className={syncing ? "ok" : undefined}>
+                  {syncing ? "Connected to Proton Mail Bridge" : "Set up, but not syncing"}
+                </span>
+                <small className="setting-sub">
+                  {bridge.accounts === 0
+                    ? "No Proton accounts yet. People choose Proton Mail when they add an account in Mail."
+                    : `${bridge.accounts === 1 ? "1 Proton account goes" : `${bridge.accounts} Proton accounts go`} through it. People choose Proton Mail when they add an account.`}
+                </small>
+              </>
+            ) : (
+              <>
+                Not set up
+                <small className="setting-sub">
+                  Proton Mail can’t be read by other apps directly. Proton’s Bridge app, running on this Mac, opens it up
+                  for Uncloud.
+                </small>
+              </>
+            )
+          }
           action={
             <button type="button" className="button secondary" onClick={toggle} aria-expanded={open}>
-              {open ? "Close" : bridge.trusted ? "Change" : "Set up"}
+              {open ? "Close" : bridge.trusted ? "Advanced" : "Set up"}
             </button>
           }
         >
@@ -271,22 +291,21 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
           )}
           {notice && <p className="field-help" role="status">{notice}</p>}
 
-          {bridge.trusted && !open && live && (
-            live.trusted ? (
-              <StatusLine tone="ok">
-                Bridge is running. People choose Proton Mail when they connect an account in Mail.
-              </StatusLine>
-            ) : !live.answered ? (
+          {bridge.trusted && !open && live && !live.trusted && (
+            !live.answered ? (
               <StatusLine
                 tone="warn"
                 action={
                   <button type="button" className="button secondary" onClick={() => void read()}>
-                    Look again
+                    Check again
                   </button>
                 }
               >
-                Bridge isn’t responding, so Proton mail can’t arrive or be sent. Open Bridge on the Mac Uncloud
-                runs on, and log in to that Mac if it restarted.
+                Proton mail isn’t syncing
+                <small>
+                  Bridge isn’t running on this Mac, so Proton mail can’t arrive or be sent. Open Bridge on the Mac. If the
+                  Mac restarted, log in to it first.
+                </small>
               </StatusLine>
             ) : (
               <>
@@ -295,13 +314,16 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
                   action={
                     <button type="button" className="button secondary" disabled={busy !== ""} onClick={() => trust(live)}>
                       {busy === "trust" && <LoaderCircle className="spin" size={16} />}
-                      {certificateChanged ? "Trust the new certificate" : "Trust Bridge as it is now"}
+                      {certificateChanged ? "I reinstalled it, reconnect" : "Reconnect"}
                     </button>
                   }
                 >
-                  {certificateChanged
-                    ? "Bridge has a different certificate now, so Uncloud stopped using it. This happens when Bridge is reinstalled. If that’s what happened, trust the new one."
-                    : "Bridge is running, but its settings have changed since it was set up, so Uncloud can’t connect to it."}
+                  {certificateChanged ? "Bridge looks different" : "Bridge’s settings changed"}
+                  <small>
+                    {certificateChanged
+                      ? "Its security certificate changed, so Uncloud paused Proton mail to be safe. That’s expected if Bridge was reinstalled."
+                      : "Bridge is running, but not the way it was set up, so Uncloud can’t connect to it."}
+                  </small>
                 </StatusLine>
                 {certificateChanged &&
                   live.certificates.map((print) => (
@@ -317,40 +339,38 @@ export default function HostProtonBridge({ expanded = false }: { expanded?: bool
             <form className="setting-form" onSubmit={(event) => void lookForBridge(event)}>
               <ol className="setup-steps">
                 <li>
-                  On the Mac Uncloud runs on, install Proton Mail Bridge from{" "}
+                  On this Mac, install{" "}
                   <a href="https://proton.me/mail/bridge" target="_blank" rel="noreferrer noopener">
-                    proton.me/mail/bridge
+                    Proton Mail Bridge
                     <ExternalLink size={13} />
-                  </a>{" "}
-                  and open it. Bridge needs a paid Proton plan.
+                  </a>
+                  , open it and sign in to each person’s Proton account. Bridge needs a paid Proton plan.
                 </li>
                 <li>
-                  Sign in to each person’s Proton account in Bridge. Bridge shows a <strong>Bridge password</strong>{" "}
-                  for each, which that person uses to connect.
+                  For each account, Bridge shows a <strong>Bridge password</strong>. Give it to that person: they use it
+                  instead of their Proton password when they add the account in Mail.
                 </li>
                 <li>
-                  Bridge only runs while somebody is logged in to that Mac. Turn on <strong>automatic login</strong> so
-                  Proton mail keeps working after a restart.
+                  Turn on <strong>automatic login</strong> for this Mac in System Settings › Users &amp; Groups, so Bridge
+                  starts again after a restart.
                 </li>
               </ol>
               {look && found(look)}
               {look && !look.answered && ports}
-              {(!look || !look.answered) && lookButton(look ? "Look again" : "Look for Bridge")}
+              {(!look || !look.answered) && lookButton(look ? "Look again" : "Connect to Bridge")}
             </form>
           )}
 
           {open && bridge.trusted && (
             <form className="setting-form" onSubmit={(event) => void lookForBridge(event)}>
-              <p className="field-help">
-                If you changed Bridge’s ports in its settings, enter them here and look again.
-              </p>
+              <p className="field-help">Change these only if you changed them in Bridge’s own settings.</p>
               {ports}
               {look && found(look)}
               <div className="setting-buttons">
-                {lookButton("Look again")}
+                {lookButton("Reconnect")}
                 <button type="button" className="button danger" disabled={busy !== ""} onClick={stop}>
                   {busy === "stop" && <LoaderCircle className="spin" size={16} />}
-                  Stop using Bridge
+                  Disconnect Bridge…
                 </button>
               </div>
             </form>

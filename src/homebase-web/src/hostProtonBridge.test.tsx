@@ -86,30 +86,31 @@ async function press(name: string) {
 describe("Proton Mail Bridge in Settings", () => {
   it("is set up by looking for Bridge, showing its certificate and trusting it", async () => {
     await show();
-    expect(screen.getByRole("heading", { name: "Proton Mail" })).toBeTruthy();
+    expect(screen.getByText("Proton Mail")).toBeTruthy();
     expect(screen.getByText("Not set up")).toBeTruthy();
 
     await press("Set up");
-    expect(screen.getByText(/install Proton Mail Bridge from/)).toBeTruthy();
+    expect(screen.getByText(/On this Mac, install/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Proton Mail Bridge" })).toHaveAttribute("href", "https://proton.me/mail/bridge");
     expect(screen.getByText(/Turn on/).textContent).toContain("automatic login");
 
     looks = [answering()];
-    await press("Look for Bridge");
+    await press("Connect to Bridge");
     expect(sent.at(-1)).toEqual({ method: "POST", path: "/host/mail/bridge/look", body: { imapPort: 1143, smtpPort: 1025 } });
-    expect(screen.getByText("Bridge is running: incoming mail on port 1143, outgoing on 1025.")).toBeTruthy();
+    expect(screen.getByText("Found Bridge: incoming mail on port 1143, outgoing on 1025.")).toBeTruthy();
     expect(screen.getByText(PRINT.match(/.{2}/g)!.join(" "))).toBeTruthy();
 
-    await press("Trust Bridge");
+    await press("Use this Bridge");
     expect(sent.at(-1)).toEqual({
       method: "PUT",
       path: "/host/mail/bridge",
       body: { imapPort: 1143, smtpPort: 1025, certificates: [PRINT] },
     });
-    expect(screen.getByText("Ports 1143 and 1025")).toBeTruthy();
+    expect(screen.getByText("Connected to Proton Mail Bridge")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe(
       "All 2 Proton accounts reach Bridge on ports 1143 and 1025 now.",
     );
-    expect(screen.getByText(/Bridge is running. People choose Proton Mail/)).toBeTruthy();
+    expect(screen.getByText(/2 Proton accounts go through it. People choose Proton Mail/)).toBeTruthy();
   });
 
   it("says when nothing answers, and looks again on the ports Bridge was set to", async () => {
@@ -117,7 +118,7 @@ describe("Proton Mail Bridge in Settings", () => {
     await show(true);
     expect(scrolled).toHaveBeenCalledWith({ block: "start" });
     looks = [{ answered: false, imap: nothing(1143), smtp: nothing(1025), certificates: [], trusted: false }];
-    await press("Look for Bridge");
+    await press("Connect to Bridge");
     expect(screen.getByText(/Nothing responded on ports 1143 and 1025. Make sure Bridge is open/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("IMAP port"), { target: { value: "2143" } });
@@ -125,22 +126,23 @@ describe("Proton Mail Bridge in Settings", () => {
     looks = [answering(2143, 2025)];
     await press("Look again");
     expect(sent.at(-1)?.body).toEqual({ imapPort: 2143, smtpPort: 2025 });
-    expect(screen.getByText("Bridge is running: incoming mail on port 2143, outgoing on 2025.")).toBeTruthy();
+    expect(screen.getByText("Found Bridge: incoming mail on port 2143, outgoing on 2025.")).toBeTruthy();
   });
 
   it("says when Bridge isn't answering once it's set up", async () => {
     bridge = state(true, { answered: false, imap: nothing(1143), smtp: nothing(1025), certificates: [], trusted: false });
     await show();
-    expect(screen.getByText(/Bridge isn’t responding, so Proton mail can’t arrive or be sent/)).toBeTruthy();
+    expect(screen.getByText("Proton mail isn’t syncing")).toBeTruthy();
+    expect(screen.getByText(/Bridge isn’t running on this Mac, so Proton mail can’t arrive or be sent/)).toBeTruthy();
   });
 
   it("offers to trust a new certificate when Bridge has made one", async () => {
     bridge = state(true, answering(1143, 1025, OTHER));
     await show();
-    expect(screen.getByText(/has a different certificate now, so Uncloud stopped using it/)).toBeTruthy();
+    expect(screen.getByText(/security certificate changed, so Uncloud paused Proton mail/)).toBeTruthy();
     expect(screen.getByText(OTHER.match(/.{2}/g)!.join(" "))).toBeTruthy();
 
-    await press("Trust the new certificate");
+    await press("I reinstalled it, reconnect");
     expect(sent.at(-1)).toEqual({
       method: "PUT",
       path: "/host/mail/bridge",
@@ -151,15 +153,15 @@ describe("Proton Mail Bridge in Settings", () => {
   it("stops using Bridge only when that's confirmed", async () => {
     bridge = state(true, { ...answering(), trusted: true });
     await show();
-    await press("Change");
+    await press("Advanced");
     expect(screen.getByLabelText("IMAP port")).toHaveValue("1143");
 
     vi.spyOn(window, "confirm").mockReturnValueOnce(false);
-    await press("Stop using Bridge");
+    await press("Disconnect Bridge…");
     expect(sent).toEqual([]);
 
     vi.spyOn(window, "confirm").mockReturnValueOnce(true);
-    await press("Stop using Bridge");
+    await press("Disconnect Bridge…");
     expect(sent).toEqual([{ method: "DELETE", path: "/host/mail/bridge", body: undefined }]);
     expect(screen.getByText("Not set up")).toBeTruthy();
   });
