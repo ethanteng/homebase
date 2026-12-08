@@ -974,7 +974,8 @@ only when Mail is opened):
   account was disconnected is there too. Clicking an account's address folds its folders and labels
   away under it, which this browser remembers; folded, it still shows how many conversations in its
   inbox are unread. A narrower window has them in a menu above the list.
-- **The list**, newest first: who, the subject, a few words, the date, unread, starred and
+- **The list**, newest first: who, how many messages (a pill after the names, so it's never read
+  into the date), the subject, a few words, the date, unread, starred and
   attachments, Gmail's labels, and the account's colour when there's more than one account. It's
   drawn as it scrolls (TanStack Virtual, `useWindowVirtualizer`): only the rows in sight and a few
   either side are on the page, however many there are, and the next 50 are asked for as the last

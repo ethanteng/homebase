@@ -4756,15 +4756,29 @@ dialog.side-sheet::backdrop {
   font-size: 15px;
 }
 .mail-row-from {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mail-row-count,
+/* How many messages, right after the names, which give way to it; the date on its own at the end. */
+.mail-row-count {
+  flex-shrink: 0;
+  min-width: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .mail-row time {
   flex-shrink: 0;
+  margin-left: auto;
+  padding-left: 4px;
   font-size: 13px;
   color: var(--muted);
 }

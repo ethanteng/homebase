@@ -311,6 +311,20 @@ describe("Mail", () => {
     expect(screen.queryByRole("button", { name: "Set up Proton Mail Bridge" })).not.toBeInTheDocument();
   });
 
+  it("shows how many messages a conversation has with its people, apart from its date", async () => {
+    inbox = [summary(1, "Lunch", { from: ["Bo", "Ada"], messages: 9 }), summary(2, "Tickets")];
+    await show();
+    const lunch = await screen.findByRole("button", { name: /Lunch/ });
+    const count = lunch.querySelector(".mail-row-count");
+    // After the names and before the date, in a pill of its own, and said as what it is.
+    expect(count?.previousElementSibling).toHaveClass("mail-row-from");
+    expect(count?.nextElementSibling?.tagName).toBe("TIME");
+    expect(count).toHaveAttribute("title", "9 messages");
+    expect(lunch).toHaveAccessibleName(expect.stringMatching(/^Bo, Ada, 9 messages,/));
+    // One message is no count at all.
+    expect(screen.getByRole("button", { name: /Tickets/ }).querySelector(".mail-row-count")).toBeNull();
+  });
+
   it("lists a mailbox's conversations, and one account's folders and labels under every inbox", async () => {
     await show();
     const nav = screen.getByRole("navigation", { name: "Mailboxes" });
