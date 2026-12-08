@@ -199,8 +199,13 @@ export default function Mail({
     [onSignedOut],
   );
 
+  // A list read earlier can answer after a color was chosen, or after a later read. The later one stands.
+  const accountsEpoch = useRef(0);
   const loadAccounts = useCallback(async () => {
-    setAccounts(await api<MailAccount[]>("/mail/accounts"));
+    const epoch = ++accountsEpoch.current;
+    const next = await api<MailAccount[]>("/mail/accounts");
+    if (epoch !== accountsEpoch.current) return;
+    setAccounts(next);
   }, []);
 
   // Messages being written, kept on the host: shown at the top of Drafts.
@@ -774,6 +779,20 @@ export default function Mail({
     void loadAccounts().catch(fail);
   }
 
+  /**
+   * One account's color, as just chosen. A list already on its way was read before it, so that list
+   * can't put the old color back.
+   */
+  function keepColor(changed: MailAccount) {
+    accountsEpoch.current += 1;
+    setAccounts(
+      (current) =>
+        current?.map((each) =>
+          each.id === changed.id ? { ...each, color: changed.color ?? each.color } : each,
+        ) ?? current,
+    );
+  }
+
   // While an address an account sends as is being checked, which takes a minute or two at most,
   // the accounts are asked again every few seconds to show what it found.
   const checking = accounts?.some((each) => each.aliases.some((alias) => alias.state === "checking")) ?? false;
@@ -848,9 +867,7 @@ export default function Mail({
           marks={marks}
           onChanged={changedAccounts}
           onAliasesChanged={changedAliases}
-          onAccount={(changed) =>
-            setAccounts((current) => current?.map((each) => (each.id === changed.id ? changed : each)) ?? current)
-          }
+          onAccount={keepColor}
           onSetUpBridge={onSetUpBridge}
         />
       </>

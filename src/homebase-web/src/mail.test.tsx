@@ -892,6 +892,43 @@ describe("Mail", () => {
     expect(within(colors).queryByRole("alert")).toBeNull();
   });
 
+  it("keeps a color just chosen when a list read earlier arrives afterwards", async () => {
+    accounts = [{ ...account("a1", "ada@gmail.com"), color: "blue" }];
+    await showAccounts();
+    const base = globalThis.fetch;
+    let releaseList: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      releaseList = resolve;
+    });
+    let holding = false;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/accounts/a1" && init?.method === "PATCH") {
+        const { color } = readBody(init.body) as { color: NonNullable<MailAccount["color"]> };
+        return Promise.resolve(json({ ...accounts[0], color }));
+      }
+      if (holding && path === "/mail/accounts" && (init?.method ?? "GET") === "GET") return held;
+      return base(input, init);
+    });
+
+    // Mail changed, so the accounts are read again, and that read is still out when the color is chosen.
+    holding = true;
+    await act(async () => {
+      answerChanges!({ cursor: 6, conversations: [1], many: false, reset: false });
+    });
+    const colors = screen.getByRole("group", { name: "Color" });
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Teal" }));
+    });
+    expect(within(colors).getByRole("radio", { name: "Teal" })).toBeChecked();
+
+    holding = false;
+    await act(async () => {
+      releaseList(json([{ ...accounts[0], color: "blue" }]));
+    });
+    expect(within(colors).getByRole("radio", { name: "Teal" })).toBeChecked();
+  });
+
   it("puts an account's color back if the host won't keep it", async () => {
     accounts = [{ ...account("a1", "ada@gmail.com"), color: "green" }];
     const base = globalThis.fetch;
