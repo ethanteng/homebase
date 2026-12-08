@@ -38,8 +38,8 @@ keep working.
 
 It follows that **the relay must never grow support for remote access.** Sending a sign-in to a
 tunnel address means accepting a hostname from the request, and there is no shared secret between
-the relay and each Uncloud to sign one with. People reaching Uncloud from another computer set their
-own app key instead; Uncloud tells them so when they press Connect.
+the relay and each Uncloud to sign one with. People reaching Uncloud from another computer paste a
+code back instead, as described below.
 
 ## Where the one-click hop is not offered
 
@@ -91,8 +91,7 @@ nothing.
    from every build that shipped before the change.
 3. **Put the app key in the build.** `BuiltIn` in
    `src/Homebase.Core/Providers/DropboxRelay.cs`. It is left empty in the repository, and while it is
-   empty none of this exists as far as Uncloud is concerned: accounts connect through their own key
-   or the host's, exactly as before. Filling it in is what turns the feature on.
+   empty that build offers no Dropbox at all. Filling it in is what turns Dropbox on.
 
    A secret scanner may flag an app key on the way in. It is a false positive — an app key
    authorises nothing on its own, which is the whole premise above — but it is the kind of false
@@ -109,8 +108,8 @@ anyone running their own build against their own app and relay.
 - **Dropbox caps how many accounts may link to an app in development mode** until the app is
   approved for production. Until that approval, the number of people who can connect Dropbox this
   way across all Uncloud installs is limited — check the current figure and the approval process in
-  Dropbox's own documentation, because this is the one limit that bites without warning. Anybody
-  affected can set their own app key and is then unaffected by it.
+  Dropbox's own documentation, because this is the one limit that bites without warning, and it
+  applies to every Uncloud: there is no other Dropbox app for anybody to fall back to.
 - **Codes appear in the relay's request logs**, because they arrive in a query string. They are
   single-use, short-lived, and useless without a verifier the relay never sees. Worth knowing rather
   than worth fixing.

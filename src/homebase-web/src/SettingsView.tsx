@@ -9,14 +9,12 @@ import {
   LayoutDashboard,
   Mail as MailIcon,
   MessagesSquare,
-  Package,
   TriangleAlert,
 } from "lucide-react";
 import { api, formatSize } from "./api";
 import type {
   BackupAccount,
   BackupStatus,
-  DropboxAppSettings,
   HostPower,
   HostStorage as Storage,
   RemoteAccessState,
@@ -27,7 +25,6 @@ import type { BridgeState } from "./HostProtonBridge";
 import HostBackup from "./HostBackup";
 import HostChatGifs from "./HostChatGifs";
 import HostChatGuests from "./HostChatGuests";
-import HostDropbox from "./HostDropbox";
 import { HostPasswords } from "./HostPasswords";
 import HostProtonBridge from "./HostProtonBridge";
 import HostStorage from "./HostStorage";
@@ -41,8 +38,7 @@ export type SettingsSection =
   | "access"
   | "passwords"
   | "chat"
-  | "mail"
-  | "dropbox";
+  | "mail";
 
 interface Section {
   id: SettingsSection;
@@ -103,13 +99,6 @@ const SECTIONS: Section[] = [
     intro: "People add their own mail accounts in Mail. Only Proton Mail needs anything set up here.",
     group: "Apps",
   },
-  {
-    id: "dropbox",
-    label: "Dropbox",
-    icon: <Package size={19} />,
-    intro: "Lets people copy their files over from Dropbox. Each person signs in to their own Dropbox, and Uncloud can only read it.",
-    group: "Apps",
-  },
 ];
 
 /** Everything the overview says, read together. Any part a host can't answer is null. */
@@ -122,7 +111,6 @@ export interface Summary {
   guests: ChatHostGuests | null;
   gifs: ChatGifState | null;
   bridge: BridgeState | null;
-  dropbox: DropboxAppSettings | null;
   power: HostPower | null;
 }
 
@@ -239,11 +227,10 @@ function useSummary(hasFolder: boolean, round: number) {
       hasFolder ? get<ChatHostGuests>("/host/chat/guests") : null,
       hasFolder ? get<ChatGifState>("/host/chat/gifs") : null,
       get<BridgeState>("/host/mail/bridge"),
-      get<DropboxAppSettings>("/host/dropbox"),
       get<HostPower>("/host/power"),
-    ]).then(([storage, backupAccount, backup, remote, vault, guests, gifs, bridge, dropbox, power]) => {
+    ]).then(([storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power]) => {
       if (controller.signal.aborted) return;
-      setSummary({ storage, backupAccount, backup, remote, vault, guests, gifs, bridge, dropbox, power });
+      setSummary({ storage, backupAccount, backup, remote, vault, guests, gifs, bridge, power });
     });
     return () => controller.abort();
   }, [hasFolder, round]);
@@ -262,8 +249,7 @@ interface Props {
   onOpenPeople: () => void;
   onOpenBackups?: () => void;
   onSignedOut: () => void;
-  /** Arrived to set up Dropbox, or Proton Mail Bridge: that section opens on its steps. */
-  dropboxFocus?: boolean;
+  /** Arrived to set up Proton Mail Bridge: that section opens on its steps. */
   bridgeFocus?: boolean;
 }
 
@@ -277,7 +263,6 @@ export default function SettingsView({
   onOpenPeople,
   onOpenBackups,
   onSignedOut,
-  dropboxFocus = false,
   bridgeFocus = false,
 }: Props) {
   // Read again each time a section opens. Passwords and Access from anywhere say how backup and the
@@ -387,10 +372,8 @@ export default function SettingsView({
             <HostChatGuests onSignedOut={onSignedOut} />
             <HostChatGifs onSignedOut={onSignedOut} />
           </>
-        ) : current.id === "mail" ? (
-          <HostProtonBridge expanded={bridgeFocus} />
         ) : (
-          <HostDropbox expanded={dropboxFocus} />
+          <HostProtonBridge expanded={bridgeFocus} />
         )}
       </div>
     </div>
@@ -434,7 +417,7 @@ interface Glance {
 /** One line for each section: how it stands now. */
 function glances(summary: Summary, hasFolder: boolean): Glance[] {
   const rows: Glance[] = [];
-  const { storage, backupAccount: account, backup, remote, vault, guests, gifs, bridge, dropbox, power } = summary;
+  const { storage, backupAccount: account, backup, remote, vault, guests, gifs, bridge, power } = summary;
 
   if (storage) {
     const limit = !storage.allotment
@@ -555,19 +538,6 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
           ? { tone: "warn", text: "Not syncing" }
           : { tone: "ok", text: "Connected" },
     });
-
-  if (dropbox) {
-    const builtIn = dropbox.relayProvides && !dropbox.appKey && !dropbox.fromEnvironment;
-    rows.push({
-      id: "dropbox",
-      label: "Dropbox",
-      section: "dropbox",
-      // Uncloud's own app connects from any device too; elsewhere than the Uncloud computer it just
-      // ends on a code to copy back, which the Dropbox section explains.
-      value: builtIn || dropbox.configured ? "People can connect it from any device" : "Not set up",
-      chip: builtIn || dropbox.configured ? { tone: "ok", text: "On" } : undefined,
-    });
-  }
 
   if (power?.checked) {
     const problems = power.findings.filter((finding) => finding.code !== "filevault");

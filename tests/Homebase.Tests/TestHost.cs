@@ -220,6 +220,5 @@ public sealed class TestHost : WebApplicationFactory<Program>
     {
         public IDropboxConnection For(string userId) => forUser(userId);
         public void Forget(string userId) { }
-        public void ForgetAll() { }
     }
 }

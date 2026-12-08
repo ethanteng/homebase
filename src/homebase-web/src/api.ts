@@ -427,8 +427,6 @@ export interface DropboxStatus {
   configured: boolean;
   connected: boolean;
   accountName: string | null;
-  // Only an administrator can add the host's Dropbox app key, so only they are shown how.
-  canConfigure: boolean;
 }
 
 /// One file or folder as the place it came from describes it. The same shape whether it came from
@@ -511,43 +509,6 @@ export interface ExportPlace {
   id: string;
   // The folder in My files the zips go into, and what's in them lands in.
   folder: string;
-}
-
-export interface DropboxAppSettings {
-  appKey: string | null;
-  configured: boolean;
-  // A key supplied by Homebase__Dropbox__AppKey rather than typed in here.
-  fromEnvironment: boolean;
-  // Whether this build brings its own Dropbox app, which makes a key here optional.
-  relayProvides: boolean;
-  redirectUri: string;
-  scopes: string[];
-}
-
-/// Where the app key an account connects through came from.
-export type DropboxKeySource =
-  | "None"
-  | "Own"
-  | "Host"
-  | "Environment"
-  // Uncloud’s own Dropbox app, which is there without anybody setting anything up.
-  | "Relay";
-
-export interface MyDropboxApp {
-  // This account's own key, as opposed to whatever it falls back to.
-  appKey: string | null;
-  configured: boolean;
-  source: DropboxKeySource;
-  // What leaving the box empty falls back to. Kept apart because they read differently: an
-  // administrator here chose the host's key, and nobody chose Uncloud's own.
-  hostProvides: boolean;
-  relayProvides: boolean;
-  // Whether Uncloud's own app can finish a sign-in by itself for this browser. False when it can't
-  // hand the sign-in back here (another computer, a proxy, a host on its own https); connecting
-  // still works, by pasting the code Dropbox shows.
-  relayReachable: boolean;
-  redirectUri: string;
-  scopes: string[];
 }
 
 /// Dropbox is always reachable by this name; a folder on this computer is named by its id.

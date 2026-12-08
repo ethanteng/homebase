@@ -186,20 +186,15 @@ builder.Services.AddSingleton<ImportLog>();
 builder.Services.AddSingleton<IFolderPicker>(provider => new NativeFolderPicker(onScreen: !OwnAccount(provider)));
 // One shared client; downloads of large files need a generous timeout.
 builder.Services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromMinutes(30) });
-// Uncloud's own Dropbox app, under everybody else's. Overridable so that somebody running their
-// own build against their own app and relay isn't forced to edit source to do it.
+// Uncloud's own Dropbox app, which every account signs in through. Overridable so that somebody
+// running their own build against their own app and relay isn't forced to edit source to do it.
 builder.Services.AddSingleton(provider => new DropboxRelay(
     provider.GetRequiredService<IConfiguration>()["Homebase:Dropbox:RelayAppKey"],
     provider.GetRequiredService<IConfiguration>()["Homebase:Dropbox:RelayCallback"]));
-builder.Services.AddSingleton(provider => new DropboxAppKey(
-    provider.GetRequiredService<ControlDatabase>(),
-    provider.GetRequiredService<IConfiguration>()["Homebase:Dropbox:AppKey"],
-    provider.GetRequiredService<DropboxRelay>()));
 builder.Services.AddSingleton<IDropboxApiFactory>(provider => new DropboxApiFactory(
     provider.GetRequiredService<HttpClient>(),
     provider.GetRequiredService<ConnectorStore>(),
-    // A function, not a value: an administrator can set the app key while Uncloud is running.
-    userId => provider.GetRequiredService<DropboxAppKey>().For(userId)));
+    _ => provider.GetRequiredService<DropboxRelay>().AppKey));
 // The folders on this computer people bring files in from. Read directly, unless this host runs
 // in an account of its own that can't read them: then the Uncloud app signed in at the Mac reads
 // them, over a socket only it and that account can open.
@@ -296,24 +291,29 @@ if (app.Configuration.GetValue("Homebase:StopWhenInputCloses", false))
 // Whatever runs Uncloud starts it again when it goes, but can't tell when it is stuck. This can.
 Watchdog.Start(app);
 var binding = app.Services.GetRequiredService<HostBinding>();
-// Where Dropbox returns the browser. Read per request rather than once, because a tunnel
-// allowed a minute after startup has an address this host could not have known then — and
-// sending somebody back to a localhost they aren't sitting at is worse than nothing. A name
+// The address this host is reached at from outside. Read per request rather than once, because a
+// tunnel allowed a minute after startup has an address this host could not have known then. A name
 // this host was actually given always wins: the tunnel is another way in, not a new identity.
 string PublicAddress() =>
     binding.PublicUrlConfigured ? binding.PublicUrl : remote.State.Url ?? binding.PublicUrl;
-string RedirectUri() => $"{PublicAddress()}/api/providers/dropbox/callback";
 var relay = app.Services.GetRequiredService<DropboxRelay>();
-var appKeys = app.Services.GetRequiredService<DropboxAppKey>();
-// Where Dropbox sends an account's sign-in back to, which follows from whose Dropbox app it is
-// signing in through. An account on Uncloud's own app goes by way of the relay — that is the one
-// address registered with it — and is told to come home by the port on the end of its state.
-// Anybody on a key somebody here chose comes straight back, as they always did.
+// Dropbox app keys somebody set for the host or for themselves, from before every account signed
+// in through Uncloud's own app. Put away once, signing out the connections they made.
+{
+    var retired = DropboxAppKeyRetirement.Run(
+        app.Services.GetRequiredService<ControlDatabase>(),
+        app.Services.GetRequiredService<ConnectorStore>(),
+        relay.AppKey,
+        app.Configuration["Homebase:Dropbox:AppKey"]);
+    if (retired > 0)
+        app.Logger.LogInformation(
+            "Signed {Count} account(s) out of Dropbox that had connected through an app key Uncloud no longer uses",
+            retired);
+}
 // Why Uncloud's own Dropbox app can't finish a sign-in by itself for the browser asking, or null
 // when it can. It ends by handing the sign-in to this host at its plain loopback address, so every
 // way that hop can fail to arrive is a reason not to start down it. Connecting still works for
-// them: the sign-in asks Dropbox for no return trip, and they paste the code Dropbox shows. Their
-// own app key, which comes straight back here, skips that step.
+// them: the sign-in asks Dropbox for no return trip, and they paste the code Dropbox shows.
 string? RelayCannotFinish(HttpContext context)
 {
     // A host serving its own https is reached by a name its certificate was issued for, and the
@@ -360,12 +360,6 @@ static bool WasForwarded(HttpRequest request) =>
         ForwardedHeadersDefaults.XForwardedProtoHeaderName, ForwardedHeadersDefaults.XOriginalHostHeaderName,
         ForwardedHeadersDefaults.XOriginalProtoHeaderName, "Forwarded"
     }.Any(request.Headers.ContainsKey);
-(string RedirectUri, Func<string, string>? WayBack) DropboxReturn(string userId) =>
-    appKeys.UsesRelay(userId)
-        ? (relay.Callback, state => DropboxRelay.StateWithWayBack(state, binding.IsSecure, binding.Port))
-        : (RedirectUri(), (Func<string, string>?)null);
-// Read-only, and the same three whoever's app is being set up.
-string[] DropboxScopes = ["account_info.read", "files.metadata.read", "files.content.read"];
 if (binding.Warning is { } warning) app.Logger.LogWarning("{Warning}", warning);
 // A tunnel that drops is an outage of reaching this host from outside, never of the host, so
 // this reopens in the background while everyone on the network carries on.
@@ -1562,22 +1556,19 @@ app.MapGet("/api/providers/dropbox", (CurrentUser user, UserWorkspaces workspace
     {
         configured = dropbox.IsConfigured,
         connected = dropbox.IsConnected,
-        accountName = dropbox.AccountName,
-        // Everybody can set up their own Dropbox app; nobody waits on an administrator for it.
-        canConfigure = true
+        accountName = dropbox.AccountName
     });
 });
 
 app.MapPost("/api/providers/dropbox/connect", (HttpContext context, CurrentUser user, UserWorkspaces workspaces, DropboxAuthFlow flow) =>
 {
-    var (redirectUri, wayBack) = DropboxReturn(user.Id);
     var appKey = workspaces.For(user.Account).Dropbox.AppKey;
     // Uncloud's own app can only hand a finished sign-in back at the loopback address, so where
     // that cannot arrive there is nowhere for Dropbox to return to at all — every address it would
     // return to has to be registered with the app beforehand, and the whole point of Uncloud's own
     // app is that nobody had to register anything. So ask Dropbox for no return trip: it shows the
     // code, and the person brings it back themselves. One paste, and it works from any computer.
-    if (wayBack is not null && RelayCannotFinish(context) is not null)
+    if (RelayCannotFinish(context) is not null)
         return Results.Ok(new
         {
             authorizeUrl = flow.BeginWithoutReturn(user.Id, appKey),
@@ -1587,10 +1578,12 @@ app.MapPost("/api/providers/dropbox/connect", (HttpContext context, CurrentUser 
         });
     return Results.Ok(new
     {
-        authorizeUrl = flow.Begin(user.Id, appKey, redirectUri,
+        authorizeUrl = flow.Begin(user.Id, appKey, relay.Callback,
             // Where to put them back afterwards. Dropbox returns the browser to the one registered
             // address, which may not be the one they are using.
-            $"{context.Request.Scheme}://{context.Request.Host}", wayBack),
+            $"{context.Request.Scheme}://{context.Request.Host}",
+            // The way home, on the end of the state: the relay hands the sign-in to this port.
+            state => DropboxRelay.StateWithWayBack(state, binding.IsSecure, binding.Port)),
         paste = false
     });
 });
@@ -1701,7 +1694,7 @@ app.MapGet("/api/imports/sources", (HttpContext context, CurrentUser user, UserW
                 // Whether signing in finishes by itself here. Where it can't, connecting still
                 // works — Dropbox shows a code to bring back by hand — so this decides what the
                 // page promises, not whether it offers anything.
-                oneClickHere = !appKeys.UsesRelay(user.Id) || RelayCannotFinish(context) is null,
+                oneClickHere = RelayCannotFinish(context) is null,
                 // Where in this account's folder its files arrive, so the page can say so.
                 destination = workspace.Source(DropboxApi.ProviderName).DestinationPrefix
             }
@@ -1845,7 +1838,6 @@ object Reachability(RemoteAccess access)
     return new
     {
         state.Provider, state.Hostname, state.Url, state.Status, state.Detail, state.SignInUrl,
-        // The same address Dropbox is told, so this never says one thing and does another.
         PublicUrl = PublicAddress(),
         // Whether this panel may change it at all, or something before launch already decided.
         CanChange = !access.Options.FromEnvironment
@@ -2181,73 +2173,6 @@ app.MapDelete("/api/host/places/{id}", (string id, CurrentUser user, ImportPlace
     return Results.Ok(new { removed = true, stopped });
 });
 
-// The Dropbox app this Uncloud offers everybody by default. Administrative because it is the
-// host's, and because setting it saves every other account the trouble — but never a thing anyone
-// has to wait for: each account can set its own below.
-app.MapGet("/api/host/dropbox", (DropboxAppKey appKey) => Results.Ok(new
-{
-    appKey = appKey.HostStored,
-    configured = appKey.Host is not null,
-    fromEnvironment = appKey.HostFromEnvironment,
-    // Setting one here is a convenience, not a requirement, when Uncloud brings its own.
-    relayProvides = relay.Available,
-    redirectUri = RedirectUri(),
-    scopes = DropboxScopes
-}));
-
-app.MapPut("/api/host/dropbox", (SetDropboxAppKey request, DropboxAppKey appKey, ConnectorStore connectors, UserWorkspaces workspaces) =>
-{
-    if (!appKey.SetHost(request.AppKey))
-        return Results.Ok(new { configured = appKey.Host is not null, disconnected = 0 });
-    // Every connection made through the app that key named can no longer be refreshed. Clearing
-    // them makes the panel say "connect" instead of failing later. An account connecting through
-    // its own key is unaffected, so only the ones that fell back to the host's are cleared.
-    var disconnected = connectors.ClearAll(DropboxApi.ProviderName, appKey.UsesHostKey);
-    // Deleting the stored tokens is only half of it: a client already in use holds a live access
-    // token of its own. Dropping the workspaces stops those, and whatever they were importing.
-    workspaces.ForgetAll(appKey.UsesHostKey);
-    return Results.Ok(new { configured = appKey.Host is not null, disconnected });
-});
-
-// One account's own Dropbox app. Anybody signed in can set this for themselves: an app key is not
-// a secret, it only ever authorises that account's own Dropbox, and the alternative is everybody
-// waiting on whoever looks after the host.
-app.MapGet("/api/account/dropbox", (HttpContext context, CurrentUser user, DropboxAppKey appKey) => Results.Ok(new
-{
-    appKey = appKey.OwnedBy(user.Id),
-    configured = appKey.For(user.Id) is not null,
-    source = appKey.SourceFor(user.Id).ToString(),
-    // What leaving the box empty would fall back to. Two separate facts because they read
-    // differently on screen: an administrator here chose that key, and nobody chose the relay.
-    hostProvides = appKey.Host is not null,
-    relayProvides = relay.Available,
-    // Whether Uncloud's own app can finish a sign-in by itself for the browser asking. Where it
-    // can't, connecting still works — Dropbox shows a code to paste back — so this only changes
-    // what the screen tells them to expect.
-    relayReachable = RelayCannotFinish(context) is null,
-    redirectUri = RedirectUri(),
-    scopes = DropboxScopes
-}));
-
-app.MapPut("/api/account/dropbox", (SetDropboxAppKey request, CurrentUser user, DropboxAppKey appKey, ConnectorStore connectors, UserWorkspaces workspaces) =>
-{
-    var changed = appKey.SetOwn(user.Id, request.AppKey);
-    var disconnected = false;
-    if (changed)
-    {
-        // Their own connection only. Nobody else's key moved, so nobody else is signed out.
-        disconnected = connectors.LoadSecret(user.Id, DropboxApi.ProviderName) is not null;
-        connectors.Clear(user.Id, DropboxApi.ProviderName);
-        workspaces.ForgetDropbox(user.Id);
-    }
-    return Results.Ok(new
-    {
-        configured = appKey.For(user.Id) is not null,
-        source = appKey.SourceFor(user.Id).ToString(),
-        disconnected
-    });
-});
-
 app.MapGet("/api/users", async (UserStore users, HostService host, UsageService usage, VaultPeople people,
     Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts, Homebase.Core.Chat.ChatPeople chatPeople,
     CancellationToken cancellationToken) =>
@@ -2385,7 +2310,7 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
     return Results.Ok(Describe(users.Find(id)!));
 });
 
-app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, DropboxAppKey appKey, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
+app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is not { } leaving) throw new LibraryException("There’s no such account.", "not_found");
     // The last administrator can't be deleted. Said before anything else, so a no doesn't start
@@ -2417,8 +2342,6 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     workspaces.Forget(id);
     StopReadingFoldersOf(theirs, workspaces);
     flow.Forget(id);
-    // Their row went with the account; this drops what was held for it in memory.
-    appKey.Forget(id);
     // Their files are not Uncloud's to throw away. Say where they are instead.
     var folder = host.RootPath is { } root
         ? Path.Combine(root, UserPaths.UsersDirectory, id)
@@ -2584,7 +2507,6 @@ public sealed record NewComment(string? Body, string? Author, string? Quote, str
 public sealed record ResolveComment(bool Resolved, string? Name);
 /// <param name="Through">The newest comment Shared links showed: it, and every one before it, has been seen.</param>
 public sealed record SeenComments(string? Through);
-public sealed record SetDropboxAppKey(string? AppKey);
 public sealed record PasteDropboxCode(string? Code);
 public sealed record PairDevice(string DeviceId, string? Name);
 public sealed record SyncFolderRequest(string? Path, IReadOnlyList<string>? DeviceIds);

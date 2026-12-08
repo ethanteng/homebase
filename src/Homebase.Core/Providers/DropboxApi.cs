@@ -34,11 +34,7 @@ public sealed class DropboxApi(HttpClient client, IProviderTokens tokens, Func<s
     public bool IsConnected => IsConfigured && tokens.Load() is not null;
     public string? AccountName => tokens.LoadAccountName();
 
-    /// <summary>
-    /// Read afresh every time rather than captured: an administrator can set or change the app key
-    /// while Uncloud is running, and a client holding the old one would refuse every request with
-    /// nothing on screen to explain why.
-    /// </summary>
+    /// <summary>Uncloud's own Dropbox app key, which every account signs in through.</summary>
     public string AppKey
     {
         get
@@ -46,7 +42,7 @@ public sealed class DropboxApi(HttpClient client, IProviderTokens tokens, Func<s
             var key = appKey();
             return string.IsNullOrWhiteSpace(key)
                 ? throw new LibraryException(
-                    "This Uncloud isn’t set up for Dropbox yet. An admin needs to add a Dropbox app key in Settings.",
+                    "This copy of Uncloud doesn’t include Dropbox.",
                     "provider_unconfigured")
                 : key;
         }

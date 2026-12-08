@@ -83,18 +83,6 @@ function serve(method: string, path: string, body: string | undefined) {
     return json({ code: "AB12C-DE34F", expiresAt: "2026-10-03T12:10:00Z" });
   if (path === "/sync/reach") return json({ address: reachAddress });
   if (path.startsWith("/sync")) return json(SYNC);
-  // What My account reads about Dropbox: nothing set up.
-  if (path === "/account/dropbox")
-    return json({
-      appKey: null,
-      configured: false,
-      source: "none",
-      hostProvides: false,
-      relayProvides: false,
-      relayReachable: false,
-      redirectUri: "http://localhost/api/providers/dropbox/callback",
-      scopes: [],
-    });
   if (path === "/host" && method === "PUT") {
     rootPath = JSON.parse(body ?? "{}").path;
     return json({ rootPath });

@@ -310,7 +310,6 @@ public sealed class PlaceTests : IDisposable
     {
         public IDropboxConnection For(string userId) => stub;
         public void Forget(string userId) { }
-        public void ForgetAll() { }
     }
 
     [Fact]

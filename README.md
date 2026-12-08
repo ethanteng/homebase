@@ -244,25 +244,6 @@ proxy you set up, or on an `https://` address with your own certificate — Uncl
 the sign-in directly, so Dropbox shows a code at the end and you copy it across. Uncloud says so
 before you start, and mistyping the code costs nothing.
 
-You might still register your own Dropbox app if you would rather your household's sign-ins didn't
-go through an app somebody else registered, or you'd rather nobody ever copied a code. Anybody can
-set theirs under **My account** without waiting for you.
-
-If you want your own, open **Settings** → **Dropbox** and click **Skip the code step**.
-It is four steps:
-
-1. Go to [dropbox.com/developers/apps](https://www.dropbox.com/developers/apps) and click
-   **Create app**. Choose **Scoped access** and **Full Dropbox**, and give it any name.
-2. On the **Permissions** tab, tick `account_info.read`, `files.metadata.read` and
-   `files.content.read`, then **Submit**. These only let Uncloud read a Dropbox, never change it.
-3. On the **Settings** tab, add the **Redirect URI** that Uncloud shows you, and copy the
-   **App key**.
-4. Paste the app key into Uncloud.
-
-Do this after step 6, because the redirect URI is based on your Uncloud's address. A key you set
-here replaces Uncloud's own for everybody who hasn't set one of their own — and anyone can always
-set their own under **My account**, which beats both.
-
 ### 8. Set up a backup
 
 Do this before anyone relies on Uncloud. See [Keeping your files safe](#keeping-your-files-safe).
@@ -753,16 +734,11 @@ the laptop can open Uncloud's address in a browser.
 **macOS says Uncloud can't be opened.** Older downloads weren't signed by Apple. Download it again
 from [Get the app](#get-the-app) and drag it onto Applications, replacing the old one.
 
-**Dropbox sign-in fails.** If you are using your own Dropbox app, the redirect URI registered with
-Dropbox has to match the one Uncloud shows now. It changes if you turn on remote access after
-setting up Dropbox. Add the new one on the app's **Settings** tab at dropbox.com.
-
 **Dropbox showed me a code instead of sending me back.** That's expected when you aren't using
 Uncloud on the computer it runs on — also when Uncloud is behind a proxy you set up, or answers on
 an `https://` address with your own certificate. Uncloud can't be handed the sign-in directly in any
 of those, so it asks Dropbox for a code instead. Copy it into the box Uncloud is showing and you're
-connected; if you mistype it, paste it again. To never see that step, register a Dropbox app of your
-own under **My account** — a sign-in through your own app comes straight back from anywhere.
+connected; if you mistype it, paste it again.
 
 **The external drive was unplugged.** Plug it back in and refresh. If it comes back under a new
 name, choose the folder again under **Settings**.

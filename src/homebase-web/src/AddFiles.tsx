@@ -74,7 +74,6 @@ interface Props {
   importing: boolean;
   /** Whether files are already on their way from this device, which more from it will follow. */
   uploading: boolean;
-  isAdmin: boolean;
   /** The folder open in My files, which is where files from this device go. */
   folder: string;
   /** Room left on the drive, said up front so nobody picks something that can't fit. */
@@ -92,8 +91,6 @@ interface Props {
    * they're all there. Settles once Uncloud has agreed to take them.
    */
   onUploadExport: (id: string, picked: Picked[]) => Promise<void>;
-  /** Dropbox needs an app set up before anybody can connect; this opens wherever that happens. */
-  onSetUpDropbox: () => void;
   /**
    * How a sign-in that has just come back from Dropbox went: "connected", "denied" or "failed",
    * and null when this wasn't opened by one. Landing on the list of places with no word either way
@@ -177,14 +174,12 @@ function hostOffered(sources: ImportSources): boolean {
 export default function AddFiles({
   importing,
   uploading,
-  isAdmin,
   folder: openFolder,
   storage,
   onStarted,
   onUpload,
   onUploadEvernote,
   onUploadExport,
-  onSetUpDropbox,
   arrivedFromDropbox,
 }: Props) {
   const [sources, setSources] = useState<ImportSources | null>(null);
@@ -622,9 +617,7 @@ export default function AddFiles({
         ? `Signed in as ${candidate.accountName ?? "you"}`
         : candidate.configured
           ? "Sign in to connect"
-          : isAdmin
-            ? "Needs a few minutes to set up"
-            : "Not set up yet";
+          : "Not available";
     return (
       <div className="add-files">
         <h3 className="add-question">Where are your files?</h3>
@@ -981,17 +974,10 @@ export default function AddFiles({
             </button>
           </div>
         ) : (
+          // Only a build made without Uncloud's own Dropbox app gets here.
           <div className="notice-card">
-            <h2>{account.name} needs setting up first</h2>
-            <p className="field-help">
-              {isAdmin
-                ? `A one-time setup on ${account.name}’s website, about five minutes. Then everyone can connect their own ${account.name}.`
-                : `An admin can set it up for everyone, or you can set it up yourself in about five minutes.`}
-            </p>
-            <button className="button primary" onClick={onSetUpDropbox}>
-              {isAdmin ? `Set up ${account.name}` : "Set it up myself"}
-              <ArrowUpRight size={15} />
-            </button>
+            <h2>{account.name} isn’t available</h2>
+            <p className="field-help">This copy of Uncloud doesn’t include {account.name}.</p>
           </div>
         )}
       </div>

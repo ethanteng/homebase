@@ -192,22 +192,18 @@ request came from — but only if it is one `Homebase__AllowedHosts` already per
 address can never become a way to send somebody off this host. A state Uncloud never issued has no
 return address to offer and falls back to a relative hop.
 
-Which Dropbox *app* an account connects through is its own choice: its own key first, then the
-host's, then `Homebase__Dropbox__AppKey`, and under all of them Uncloud's own. An app key is not a
-secret — PKCE is the flow for a program that cannot keep one — so there is nothing in letting a
-member set theirs that an administrator needs to gate, and reserving it would make everybody's
-Dropbox wait on one person. The consequences are scoped the same way: changing the host's key clears
-only the connections that were made through it, and changing an account's own clears only that
-account's. Uncloud's own comes last because every other entry is somebody having deliberately chosen
-an app, and a default that quietly won over a choice would be a bug.
+Every account connects through Uncloud's own Dropbox *app*. There used to be a choice — an account's
+own key, then the host's, then `Homebase__Dropbox__AppKey` — and it was taken out: a key somebody
+registered only ever saved copying a code back from Dropbox, and a key whose app had the wrong address
+registered broke Dropbox for everybody it applied to. `DropboxAppKeyRetirement` deletes any such keys
+once, the first time a newer Uncloud starts, and signs out the connections made through them, since
+their refresh tokens were issued to an app Uncloud no longer signs in through.
 
-**The redirect URI follows from which app is in use**, and is therefore recorded in the pending
-exchange rather than worked out again on the way back. An account on Uncloud's own app returns by way
-of the relay, which is the one address registered with that app; anybody on a key chosen here returns
-straight to this host. Dropbox requires the exchange to present the same URI the sign-in was started
-with, and what this host would name is not stable while a browser is away at dropbox.com — a tunnel
-coming up changes it, and so does an administrator setting a host key, which moves every account that
-had none off the relay. Recomputing it would lose sign-ins that the person completed correctly.
+**The redirect URI and the app key are recorded in the pending exchange** rather than worked out again
+on the way back. Every sign-in that returns at all returns by way of the relay, the one address
+registered with Uncloud's own app, but Dropbox requires the exchange to present exactly what the
+sign-in was started with, and keeping it with the sign-in means nothing that changes while a browser is
+away at dropbox.com can lose a sign-in the person completed correctly.
 
 A sign-in through the relay carries **the way back on the end of its state**: the scheme this host
 answers on and the port it listens on, and nothing else. Deliberately not an address. The relay
@@ -219,8 +215,7 @@ the hop safe and loopback-only forwarding is what keeps PKCE's promise true.
 
 It follows that the relay can only hand a sign-in back to a browser on the computer Uncloud is
 running on. From anywhere else, Uncloud asks Dropbox for no return trip at all: Dropbox shows the
-code, the person pastes it into **Add files**, and `/api/providers/dropbox/paste` finishes it. A key
-of one's own returns straight here and skips that step.
+code, the person pastes it into **Add files**, and `/api/providers/dropbox/paste` finishes it.
 
 Refresh tokens are sealed with AES-256-GCM under the host key, with the user id and provider
 name as additional authenticated data. A sealed token therefore cannot be decrypted after

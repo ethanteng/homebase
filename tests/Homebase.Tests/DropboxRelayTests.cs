@@ -64,6 +64,13 @@ public sealed class DropboxRelayTests : IDisposable
     private static string? Parameter(Uri authorize, string name) =>
         HttpUtility.ParseQueryString(authorize.Query)[name];
 
+    /// <summary>Whether Add files promises a sign-in that finishes by itself from this browser.</summary>
+    private static async Task<bool> OneClickHereAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/imports/sources"))
+            .GetProperty("accounts").EnumerateArray()
+            .Single(account => account.GetProperty("id").GetString() == "dropbox")
+            .GetProperty("oneClickHere").GetBoolean();
+
     [Fact]
     public async Task Dropbox_can_be_connected_by_somebody_who_has_set_nothing_up()
     {
@@ -74,11 +81,8 @@ public sealed class DropboxRelayTests : IDisposable
         // to a developer console — and Dropbox is still offered.
         var panel = await client.GetFromJsonAsync<JsonElement>("/api/providers/dropbox");
         Assert.True(panel.GetProperty("configured").GetBoolean());
-
-        var mine = await client.GetFromJsonAsync<JsonElement>("/api/account/dropbox");
-        Assert.Equal("Relay", mine.GetProperty("source").GetString());
-        // Nothing of their own is set, and the box they'd type it into stays empty.
-        Assert.True(mine.GetProperty("appKey").ValueKind is JsonValueKind.Null);
+        // And at the computer Uncloud runs on, signing in finishes by itself.
+        Assert.True(await OneClickHereAsync(client));
     }
 
     [Fact]
@@ -102,48 +106,10 @@ public sealed class DropboxRelayTests : IDisposable
     }
 
     [Fact]
-    public async Task A_key_somebody_here_chose_is_used_instead_and_comes_straight_back()
-    {
-        using var app = CreateApp();
-        using var client = await StartAsync(app);
-
-        // Uncloud's own app is the floor, not the preference: an administrator who sets a key has
-        // deliberately chosen a Dropbox app, and a default that quietly won would be a bug.
-        var set = await client.PutAsJsonAsync("/api/host/dropbox", new { appKey = "the-hosts-key" });
-        set.EnsureSuccessStatusCode();
-
-        var mine = await client.GetFromJsonAsync<JsonElement>("/api/account/dropbox");
-        Assert.Equal("Host", mine.GetProperty("source").GetString());
-
-        var authorize = await AuthorizeUrlAsync(client);
-        Assert.Equal("the-hosts-key", Parameter(authorize, "client_id"));
-        // Their own app, their own registered address: no relay in it anywhere.
-        Assert.Equal("http://localhost:5210/api/providers/dropbox/callback", Parameter(authorize, "redirect_uri"));
-        Assert.DoesNotContain(".h", Parameter(authorize, "state"));
-    }
-
-    [Fact]
-    public async Task An_account_s_own_key_still_beats_Uncloud_s_own()
-    {
-        using var app = CreateApp();
-        using var client = await StartAsync(app);
-
-        var set = await client.PutAsJsonAsync("/api/account/dropbox", new { appKey = "my-own-key" });
-        set.EnsureSuccessStatusCode();
-        Assert.Equal("Own", (await set.Content.ReadFromJsonAsync<JsonElement>())
-            .GetProperty("source").GetString());
-
-        Assert.Equal("my-own-key", Parameter(await AuthorizeUrlAsync(client), "client_id"));
-    }
-
-    [Fact]
     public async Task The_exchange_presents_the_address_the_sign_in_actually_started_from()
     {
-        // Dropbox requires the exchange to present the same redirect URI the sign-in was started
-        // with. Which one this host would name is not fixed while a browser is away at dropbox.com:
-        // an administrator setting a host key moves every account that had none from the relay's
-        // address to this host's. Working it out again on the way back would then present the wrong
-        // one and lose a sign-in the person completed correctly.
+        // Dropbox requires the exchange to present the same redirect URI, under the same app, that
+        // the sign-in was started with. The relay's, then, not this host's own address.
         var dropboxes = new StubDropboxes();
         using var app = CreateApp(dropbox: dropboxes.For);
         using var client = await StartAsync(app);
@@ -153,13 +119,6 @@ public sealed class DropboxRelayTests : IDisposable
         var mine = Assert.Single(dropboxes.All);
         var began = mine.Key;
 
-        // An administrator sets a host key while the sign-in is out at Dropbox. That moves this
-        // account off the relay, so what this host would now name as its redirect URI changes —
-        // and the key in force changes with it, which the stub stands in for here.
-        (await client.PutAsJsonAsync("/api/host/dropbox", new { appKey = "arrived-mid-sign-in" }))
-            .EnsureSuccessStatusCode();
-        mine.Key = "arrived-mid-sign-in";
-
         using var callbacks = app.NotFollowingRedirects();
         var back = await callbacks.GetAsync(
             $"/api/providers/dropbox/callback?code=abc&state={Uri.EscapeDataString(state)}");
@@ -167,11 +126,7 @@ public sealed class DropboxRelayTests : IDisposable
 
         var connected = Assert.Single(dropboxes.All, stub => stub.ExchangedWith is not null);
         Assert.Equal(DropboxRelay.CallbackUrl, connected.ExchangedWith);
-        // And under the app it began under. Dropbox checks a code against the app it was issued to
-        // as well as the address, so presenting the key that arrived mid-sign-in loses it just as
-        // surely as presenting the wrong address would.
         Assert.Equal(began, connected.ExchangedUnder);
-        Assert.NotEqual("arrived-mid-sign-in", connected.ExchangedUnder);
     }
 
     [Fact]
@@ -228,14 +183,6 @@ public sealed class DropboxRelayTests : IDisposable
         using var client = await StartAsync(app);
 
         await AssertSignsInByHandAsync(client);
-
-        // Somebody who would rather not paste anything sets a key of their own, and the sign-in
-        // comes straight back to this host again — where they are sitting stops mattering.
-        (await client.PutAsJsonAsync("/api/account/dropbox", new { appKey = "my-own-key" }))
-            .EnsureSuccessStatusCode();
-        var authorize = await AuthorizeUrlAsync(client);
-        Assert.Equal("my-own-key", Parameter(authorize, "client_id"));
-        Assert.NotNull(Parameter(authorize, "redirect_uri"));
     }
 
     /// <summary>
@@ -244,8 +191,8 @@ public sealed class DropboxRelayTests : IDisposable
     /// </summary>
     private static async Task AssertSignsInByHandAsync(HttpClient client)
     {
-        Assert.False((await client.GetFromJsonAsync<JsonElement>("/api/account/dropbox"))
-            .GetProperty("relayReachable").GetBoolean());
+        // Add files says so before Connect is pressed, rather than after.
+        Assert.False(await OneClickHereAsync(client));
 
         var started = await client.PostAsJsonAsync("/api/providers/dropbox/connect", new { });
         started.EnsureSuccessStatusCode();
@@ -253,34 +200,6 @@ public sealed class DropboxRelayTests : IDisposable
 
         Assert.True(body.GetProperty("paste").GetBoolean());
         Assert.Null(Parameter(new Uri(body.GetProperty("authorizeUrl").GetString()!), "redirect_uri"));
-    }
-
-    [Fact]
-    public async Task The_account_screen_knows_when_Uncloud_s_own_app_is_no_use_to_this_browser()
-    {
-        // The refusal above sends somebody to My account. That screen must not then tell them
-        // there is nothing to set up, which is what it says to everybody else on the relay — being
-        // turned away and reassured in the same breath is worse than either on its own.
-        using var app = CreateApp(caller: IPAddress.Parse("192.168.1.50"),
-            extra: [("Homebase:Bind", "0.0.0.0"), ("Homebase:AllowedHosts", "uncloud.local")]);
-        using var client = await StartAsync(app);
-
-        var mine = await client.GetFromJsonAsync<JsonElement>("/api/account/dropbox");
-
-        Assert.Equal("Relay", mine.GetProperty("source").GetString());
-        Assert.False(mine.GetProperty("relayReachable").GetBoolean());
-    }
-
-    [Fact]
-    public async Task The_account_screen_says_the_relay_is_reachable_from_the_computer_it_runs_on()
-    {
-        using var app = CreateApp();
-        using var client = await StartAsync(app);
-
-        var mine = await client.GetFromJsonAsync<JsonElement>("/api/account/dropbox");
-
-        Assert.Equal("Relay", mine.GetProperty("source").GetString());
-        Assert.True(mine.GetProperty("relayReachable").GetBoolean());
     }
 
     [Fact]
@@ -396,24 +315,63 @@ public sealed class DropboxRelayTests : IDisposable
     [Fact]
     public async Task A_build_with_no_key_of_its_own_behaves_as_though_none_of_this_existed()
     {
-        // The key is empty in a build nobody has set one for, and that has to be the old behaviour
-        // exactly rather than a half-configured relay: no source, no offer, and the same refusal
-        // with the same thing to do about it.
+        // The key is empty in a build nobody has set one for, and then there is no Dropbox at all
+        // rather than a half-configured relay: nothing offered, and Connect refused.
         using var app = new TestHost(_config, settings: new Dictionary<string, string?>
         {
             ["Homebase:Dropbox:RelayAppKey"] = ""
         });
         using var client = await StartAsync(app);
 
-        var mine = await client.GetFromJsonAsync<JsonElement>("/api/account/dropbox");
-        Assert.Equal("None", mine.GetProperty("source").GetString());
         Assert.False((await client.GetFromJsonAsync<JsonElement>("/api/providers/dropbox"))
             .GetProperty("configured").GetBoolean());
 
         var refused = await client.PostAsJsonAsync("/api/providers/dropbox/connect", new { });
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Contains("app key", (await refused.Content.ReadFromJsonAsync<JsonElement>())
+        Assert.Contains("include Dropbox", (await refused.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task A_sign_in_comes_back_to_the_address_it_started_from()
+    {
+        // 127.0.0.1 and localhost are one computer but two cookie jars, so returning to the wrong
+        // one used to read as being signed out at the moment the connection succeeded.
+        using var app = CreateApp();
+        using var client = await StartAsync(app);
+
+        // Pressed while looking at http://127.0.0.1, which is not the address Dropbox comes back to.
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/providers/dropbox/connect");
+        request.Headers.Host = "127.0.0.1";
+        var connect = await client.SendAsync(request);
+        connect.EnsureSuccessStatusCode();
+        var url = (await connect.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("authorizeUrl").GetString()!;
+        var state = Parameter(new Uri(url), "state")!;
+
+        using var callbacks = app.NotFollowingRedirects();
+        var denied = await callbacks.GetAsync(
+            $"/api/providers/dropbox/callback?error=access_denied&state={Uri.EscapeDataString(state)}");
+
+        Assert.Equal(HttpStatusCode.Found, denied.StatusCode);
+        Assert.Equal("http://127.0.0.1/?dropbox=denied", denied.Headers.Location?.ToString());
+    }
+
+    [Fact]
+    public async Task A_state_Uncloud_never_issued_lands_back_on_Uncloud_and_nothing_else()
+    {
+        using var app = CreateApp();
+        using var client = await StartAsync(app);
+        using var callbacks = app.NotFollowingRedirects();
+
+        // The return address is carried by the state, so a forged one has none to offer. It has to
+        // fall back to a relative hop rather than becoming a way to send somebody off this host.
+        foreach (var state in new[] { "made-up", "" })
+        {
+            var response = await callbacks.GetAsync(
+                $"/api/providers/dropbox/callback?code=abc&state={Uri.EscapeDataString(state)}");
+            Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+            Assert.Equal("/?dropbox=failed", response.Headers.Location?.ToString());
+        }
     }
 
     [Fact]

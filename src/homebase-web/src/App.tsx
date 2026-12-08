@@ -255,8 +255,6 @@ export default function App() {
     }
     return id;
   });
-  // Somebody sent to set up Dropbox should land on that, not have to find it.
-  const [dropboxFocus, setDropboxFocus] = useState(false);
   // Mail's way to Proton Mail Bridge's setup, for an administrator: Settings, opened there.
   const [bridgeFocus, setBridgeFocus] = useState(false);
   // Which part of Settings is open. The sidebar opens its overview; a page that needs something
@@ -530,11 +528,6 @@ export default function App() {
     if (me) setAskedForSettings(false);
   }, [me]);
 
-  useEffect(() => {
-    if (dropboxFocus && (view === "settings" || view === "account"))
-      document.getElementById("dropbox-setup")?.scrollIntoView({ block: "start" });
-  }, [view, dropboxFocus]);
-
   function closeDialog() {
     setDialog(null);
     // Spent on the dialog it opened. Kept any longer, opening Add files again later would land on
@@ -550,7 +543,6 @@ export default function App() {
 
   function show(next: View) {
     setView(next);
-    setDropboxFocus(false);
     setBridgeFocus(false);
     if (next === "settings") setSettingsSection("overview");
     if (next === "files") navigate("");
@@ -828,7 +820,7 @@ export default function App() {
                 <div className="page-heading">
                   <h1>My account</h1>
                 </div>
-                <AccountPanel me={me} dropboxExpanded={dropboxFocus} />
+                <AccountPanel me={me} />
               </>
             ) : view === "settings" && me.isAdmin ? (
               <>
@@ -839,7 +831,6 @@ export default function App() {
                   section={settingsSection}
                   onSection={(section) => {
                     setSettingsSection(section);
-                    setDropboxFocus(false);
                     setBridgeFocus(false);
                   }}
                   hasFolder={hasFolder}
@@ -848,7 +839,6 @@ export default function App() {
                   onOpenPeople={() => show("users")}
                   onOpenBackups={backupsAvailable && hasFolder ? () => show("backups") : undefined}
                   onSignedOut={signedOut}
-                  dropboxFocus={dropboxFocus}
                   bridgeFocus={bridgeFocus}
                 />
               </>
@@ -1034,7 +1024,6 @@ export default function App() {
           <AddFiles
             importing={imports.running}
             uploading={uploads.running}
-            isAdmin={me.isAdmin}
             // Files from this device go into whichever folder is open behind the dialog.
             folder={path}
             storage={storage}
@@ -1063,14 +1052,6 @@ export default function App() {
               );
               await uploads.start(folder, picked, () => void bringExportHome(id));
               closeDialog();
-            }}
-            // An admin sets Dropbox up once for everybody; anyone else can set up their own,
-            // which needs nothing from anybody.
-            onSetUpDropbox={() => {
-              closeDialog();
-              setView(me.isAdmin ? "settings" : "account");
-              setSettingsSection("dropbox");
-              setDropboxFocus(true);
             }}
           />
         )}
