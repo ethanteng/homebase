@@ -54,3 +54,15 @@ test("IDrive backup is first-class on the homepage, feature pages and comparison
     assert.match(html,/IDrive e2/,slug);
   }
 });
+
+test("Backup sits between Pricing and FAQ in the shared header", async () => {
+  const { headerActions } = await import("./site-navigation.mjs");
+  const nav = headerActions("backup");
+  const pricing = nav.indexOf('href="/#pricing">Pricing');
+  const backup = nav.indexOf('class="site-nav-link site-nav-backup"');
+  const faq = nav.indexOf('class="faq-link"');
+  assert.ok(pricing >= 0 && pricing < backup && backup < faq);
+  assert.match(nav, /href="\/backup" aria-current="page">Backup/);
+  const home = fs.readFileSync(__dirname+"/index.html","utf8");
+  assert.ok(home.includes(headerActions("")));
+});
