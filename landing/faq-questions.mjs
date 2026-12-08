@@ -8,11 +8,10 @@ import { fileURLToPath } from "node:url";
 // Each answer is a list of paragraphs.
 export const QUESTIONS = [
   {
-    q: "Does Uncloud work on Windows?",
+    q: "What devices can I use with Uncloud?",
     a: [
-      "Not yet. Uncloud runs on a Mac with macOS 12 or later. Windows is coming soon.",
+      "Install Uncloud on a Mac with macOS 12 or later.",
       "The Mac is the computer that keeps your household’s files. Once it’s set up, everyone can open their files from any web browser, at home or away, including on a Windows PC, an iPhone or an Android phone. A Windows computer can also keep a folder in sync with it today, using the free Syncthing app. The help guide shows how.",
-      "To hear when Windows support is ready, email hello@uncloud.life.",
     ],
   },
   {
@@ -40,14 +39,13 @@ export const QUESTIONS = [
     ],
   },
   {
-    q: "Does Uncloud replace a notes app like Evernote or Notion?",
+    q: "What can I do with my Evernote and Notion notes in Uncloud?",
     a: [
-      "Partly. Uncloud keeps your Evernote notes and Notion pages, and you can read, change and share them in Uncloud, but you can’t make new ones there yet.",
+      "Uncloud brings your existing Evernote notes and Notion pages home so you can read, edit and share them.",
       "Export your notebooks from the Evernote app and add them to Uncloud. Each note becomes a page that opens in Uncloud and in any web browser, and the exported files are kept in case you want to import them into another notes app.",
       "The same goes for Notion. Export your pages, or your whole workspace, and add the zip file. Your pages keep their folders, and the links between them still work.",
-      "In Uncloud you can change the text, headings, lists and checklists of a note or page. Colours, columns and Notion’s toggles aren’t kept once you save one, and you can’t add pictures yet.",
+      "In Uncloud you can change the text, headings, lists and checklists of an imported note or page. Uncloud previews formatting changes before you save.",
       "To get comments or changes from someone else, share a note with a Commenter or Editor link. They don’t need an account.",
-      "Ideas for how notes should work? Email hello@uncloud.life.",
     ],
   },
   {
@@ -64,7 +62,7 @@ export const QUESTIONS = [
     a: [
       "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make.",
       "Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone.",
-      "Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are not end-to-end encrypted; a macOS administrator with disk access can deliberately read host data.",
+      "Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are stored on your Mac, with access controlled by channel membership and household accounts. See the help guide for host-level access details.",
     ],
   },
 ];

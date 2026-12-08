@@ -19,10 +19,13 @@ test("feature and category pages are generated, canonical, linked and in the sit
     for (const [,path] of html.matchAll(/(?:src|srcset)="\.\/(screens\/[^"]+)"/g)) assert.ok(fs.existsSync(__dirname+"/"+path),path);
   }
 });
-test("product limits are explicit", async () => {
-  const {renderFeature}=await import("./feature-pages.mjs");
-  assert.match(renderFeature("photos"),/automatic camera-roll backup is planned/i);
-  assert.match(renderFeature("chat"),/not end-to-end encrypted/i);
-  assert.match(renderFeature("email"),/requires optional offsite backup/i);
-  assert.match(renderFeature("notes"),/Not yet/);
+test("marketing focuses on existing capabilities without roadmap claims", async () => {
+  const { FEATURE_SLUGS, renderFeature } = await import("./feature-pages.mjs");
+  const { SLUGS, render } = await import("./acquisition-pages.mjs");
+  const pages = [...FEATURE_SLUGS.map(renderFeature), ...SLUGS.map(render), ...["index","switch","faq","partners","partners-one-pager","hardware"].map(slug => fs.readFileSync(__dirname+"/"+slug+".html","utf8"))];
+  for (const html of pages) assert.doesNotMatch(html, /coming soon|not yet|not currently|automatic backup planned|what it does not do yet|know what is coming|support is planned/i);
+  assert.match(renderFeature("notes"), /imported notes/i);
+  assert.match(renderFeature("photos"), /import/i);
+  assert.match(renderFeature("email"), /requires optional offsite backup/i);
+  assert.match(renderFeature("chat"), /stored on your household/i);
 });

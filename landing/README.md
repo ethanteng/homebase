@@ -10,7 +10,7 @@ The homepage (`index.html`) uses a static hero, the existing product tour, a com
 - `feature-pages.mjs` generates seven dedicated feature pages, a comparison hub, personal-cloud overview, personal-cloud software and Mac guides, and founder page. Run `node landing/feature-pages.mjs` after changing it.
 - Update the sitemap (`public/sitemap.xml`) and check Vite’s landing inputs when adding routes. New generated pages are tested against their source.
 - Keep the existing buy IDs and `data-buy` hook; existing tracking and checkout are unchanged.
-- Market optional backup as available without mentioning its price. Do not promise automatic camera-roll backup, full notes authoring, Outlook support, chat end-to-end encryption or native app availability beyond what is shipped. For email storage cleanup, require successful offsite backup.
+- Market optional backup as available without mentioning its price. Describe currently supported workflows; do not use marketing space for roadmaps or missing-feature checklists. Preserve technical limitations and setup requirements in the help guide. Do not imply unsupported functionality. For email storage cleanup, require successful offsite backup.
 - The competitive pages use official product pages as sources. Nextcloud’s AIO and hosting, Umbrel’s existing-hardware option and native photo tools, and BeeStation’s photo/backup strengths are acknowledged.
 
 

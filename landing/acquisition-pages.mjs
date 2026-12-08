@@ -13,7 +13,7 @@ const A = {
   cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included." },
   storage: { q: "How much storage do I get?", a: "As much as your Mac and connected drives can hold. To get more room, add a bigger drive. There are no storage tiers or per-person charges." },
   family: { q: "Does everyone get their own space?", a: "Yes. Each person gets their own account and private files. There’s no limit on household members or devices." },
-  platform: { q: "Does Uncloud work on Windows?", a: "Not yet. Uncloud runs on a Mac with macOS 12 or later, and Windows is coming soon. Once your Mac is set up, everyone in your household can open their files from any web browser, including on a Windows PC or an Android phone." },
+  platform: { q: "What devices can I use with Uncloud?", a: "Install Uncloud on a Mac with macOS 12 or later. Everyone in your household can access their cloud from a browser on their computer, tablet or phone, including Windows and Android devices." },
   privacy: { q: "Where do my files live?", a: "On your own Mac and drives. Each person has a private space, and files are encrypted when they travel between your devices." },
 };
 
@@ -39,10 +39,10 @@ const turnOn = { title: "Turn on Passwords", body: "In Settings, turn on the pas
 const NOTES_SRC = "U.S. price · USD · billed yearly · checked December 2026";
 const shareNotes = (it) => ({ title: "Change it, and share it.", body: `Edit text, lists and checklists. Send a link to look at, comment on or edit a ${it}.` });
 const shareFaq = (it) => ({ q: `Can I share a ${it}?`, a: `Yes. Make a link that lets people look at it, comment on it or edit it. They don’t need an account.` });
-const layoutFaq = (them, from, lost) => ({ q: `What happens to my ${them === "Notes" ? "formatting" : "toggles and colors"}?`, a: `${them} open as they looked in ${from}. The first time you save one, it’s kept in Uncloud’s simpler layout: ${lost} don’t carry over, but their text does. Uncloud tells you what will change before you save.` });
+const layoutFaq = (them, from) => ({ q: `How do my ${them.toLowerCase()} open in Uncloud?`, a: `Imported ${them.toLowerCase()} open as browser-readable pages, with their content and attachments. Uncloud previews formatting changes before you save an edit. Your original export is kept.` });
 const filesToo = { title: "$99 once, files included.", body: "No yearly fee. Uncloud keeps your household’s files, passwords, emails and chats too." };
 
-const install = { title: "Install Uncloud", body: "It runs on a Mac with macOS 12 or later. Windows is coming soon." };
+const install = { title: "Install Uncloud", body: "It runs on a Mac with macOS 12 or later." };
 const noFee = (body) => ({ title: "No monthly fee.", body });
 const anywhere = { title: "Open files from anywhere.", body: "Use any phone, computer or browser. Each person gets their own private account." };
 
@@ -95,7 +95,7 @@ export const PAGES = {
       ] },
     faq: [
       { q: "How do I move my Google Drive files to Uncloud?", a: "Use Google Takeout to download your Drive and Google Photos. In Uncloud, choose Add files, then Google, and add the zip files. Photos go into a folder for each year, and Docs, Sheets and Slides become Word, Excel and PowerPoint files." },
-      { q: "Does Uncloud replace Gmail or Google Photos?", a: "No. Uncloud stores your files and can keep a copy of your photos. Gmail, the Google Photos app and other Google plan benefits are separate." },
+      { q: "Can I bring my photos and email home too?", a: "Yes. Import existing Google Photos libraries using Takeout and connect compatible email accounts to keep a searchable copy of your mail on your Mac." },
       A.privacy, A.storage, A.cost, A.platform,
     ],
   },
@@ -121,7 +121,7 @@ export const PAGES = {
       ] },
     faq: [
       { q: "How do I move my iCloud files to Uncloud?", a: "Request a copy of your iCloud Drive and Photos at privacy.apple.com. When Apple emails you that it’s ready, download the zip files. In Uncloud, choose Add files, then iCloud, and add them all at once." },
-      { q: "Does Uncloud replace iPhone backups or iCloud Photos?", a: "No. Uncloud stores files and can keep a copy of your photos. iPhone backups, the Photos app’s syncing and iCloud Mail are separate." },
+      { q: "Can I import my existing iCloud photo library?", a: "Yes. Bring in an Apple data export or export your photos from the Photos app. Uncloud organizes imported photos by year." },
       A.family,
       { q: "Can I open my files on my iPhone?", a: "Yes. Sign in from Safari or any browser to open your Uncloud files at home or away." },
       A.cost, A.platform,
@@ -149,7 +149,7 @@ export const PAGES = {
       ] },
     faq: [
       { q: "How do I move my OneDrive files to Uncloud?", a: "Set your OneDrive folder to Always keep on this device, or download your files from the web. In Uncloud, choose Add files, then This device, and select the downloaded folder." },
-      { q: "Does Uncloud replace Word, Excel or Outlook?", a: "No. Uncloud stores your files. Microsoft 365 apps and Outlook mail are separate." },
+      { q: "Can I keep my existing Word and Excel files?", a: "Yes. Copy your documents and spreadsheets from a downloaded or synced OneDrive folder into your own file space." },
       A.family, A.storage, A.cost, A.platform,
     ],
   },
@@ -168,23 +168,20 @@ export const PAGES = {
     ],
     monthly: 825,
     cmp: { heading: "Evernote Starter vs. Uncloud over 5 years", intro: "Evernote Starter renews every year. Uncloud is one purchase, and it keeps your household’s files and passwords too.", caption: "Example: Evernote Starter", captionSub: NOTES_SRC, colA: "Evernote Starter", colB: "Uncloud", align: "right", rows: priceRows("$99.00", "$297.00", "$495.00"), boxBig: "$396.00", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://evernote.com/compare-plans", sourceLabel: "Evernote plans" },
-    vs: { heading: "What you can do with your notes", intro: "Uncloud keeps the notes you have, on your Mac. It doesn’t do everything Evernote does.", caption: "Evernote vs. Uncloud", colA: "Evernote", colB: "Uncloud", rows: [
+    vs: { heading: "What you can do with your notes", intro: "Keep your existing notes on your Mac, with their attachments, and open, edit or share them from your browser.", caption: "Evernote vs. Uncloud", colA: "Evernote", colB: "Uncloud", rows: [
       { label: "Notes are kept", a: "On Evernote’s servers", b: "On your Mac" },
       { label: "Read and change notes", a: "Yes", b: "Yes" },
       { label: "Share a note", a: "Yes", b: "Yes, by link" },
-      { label: "Make new notes", a: "Yes", b: "Not yet" },
-      { label: "Add pictures to a note", a: "Yes", b: "Not yet" },
-      { label: "Tasks and reminders", a: "Yes", b: "No" },
     ], note: "Evernote’s features as its plans page lists them.", source: "https://evernote.com/compare-plans", sourceLabel: "Evernote plans" },
     sw: { section: "evernote", more: { href: "/help#from-evernote", label: "How importing from Evernote works" }, heading: "How to move from Evernote", intro: "Setup takes about 5 minutes. Then bring your notebooks over.",
       steps: [
         install,
-        { title: "Export your notebooks", body: "In the Evernote app on a Mac or PC, export each notebook as an ENEX file. The website and phone app can’t export." },
+        { title: "Export your notebooks", body: "In the Evernote app on a Mac or PC, export each notebook as an ENEX file." },
         { title: "Add them to Uncloud", body: "Choose Add files, then Evernote. Each notebook becomes a folder, with a page for each note." },
       ] },
     faq: [
       { q: "How do I move my notes from Evernote?", a: "In the Evernote app on a Mac or PC, right-click a notebook, choose Export notebook…, then ENEX. In Uncloud, choose Add files, then Evernote, and add the files. Each notebook becomes a folder, and each note a page, with its attachments beside it. Compare the number of notes Uncloud shows with Evernote before you cancel." },
-      { q: "Can I make new notes in Uncloud?", a: "Not yet. You can change the text, headings, lists and checklists of the notes you bring over, and tick things off, but you can’t make a new note or add pictures yet." },
+      { q: "What can I do with my imported notes?", a: "Read, update and share your existing notes. Edit text, headings, links, lists and checklists." },
       layoutFaq("Notes", "Evernote", "colors, columns and callout boxes"),
       shareFaq("note"),
       { q: "What about encrypted text in my notes?", a: "It stays encrypted. You need your Evernote passphrase to read it." },
@@ -207,14 +204,11 @@ export const PAGES = {
     ],
     monthly: 1000,
     cmp: { heading: "Notion Plus vs. Uncloud over 5 years", intro: "Notion Plus renews every year. Uncloud is one purchase, and it keeps your household’s files and passwords too.", caption: "Example: Notion Plus · 1 member", captionSub: NOTES_SRC, colA: "Notion Plus", colB: "Uncloud", align: "right", rows: priceRows("$120.00", "$360.00", "$600.00"), boxBig: "$501.00", boxSmall: "less in subscription costs over 5 years, after paying $99 for Uncloud", source: "https://www.notion.com/pricing", sourceLabel: "Notion pricing" },
-    vs: { heading: "What you can do with your pages", intro: "Uncloud keeps the pages you have, on your Mac. It doesn’t do everything Notion does.", caption: "Notion vs. Uncloud", colA: "Notion", colB: "Uncloud", rows: [
+    vs: { heading: "What you can do with your pages", intro: "Bring your existing workspace pages home with their folders, links and attachments. Read, edit and share them from your browser.", caption: "Notion vs. Uncloud", colA: "Notion", colB: "Uncloud", rows: [
       { label: "Pages are kept", a: "On Notion’s servers", b: "On your Mac" },
       { label: "Folders and links between pages", a: "Yes", b: "Yes" },
       { label: "Read and change pages", a: "Yes", b: "Yes" },
       { label: "Share a page", a: "Yes", b: "Yes, by link" },
-      { label: "Make new pages", a: "Yes", b: "Not yet" },
-      { label: "Toggles, columns and colors", a: "Yes", b: "Text only, once you save" },
-      { label: "Edit together at the same time", a: "Yes", b: "No" },
     ], note: "Notion’s features as its pricing page lists them.", source: "https://www.notion.com/pricing", sourceLabel: "Notion pricing" },
     sw: { section: "notion", more: { href: "/help#from-notion", label: "How importing from Notion works" }, heading: "How to move from Notion", intro: "Setup takes about 5 minutes. Then bring your pages over.",
       steps: [
@@ -224,10 +218,9 @@ export const PAGES = {
       ] },
     faq: [
       { q: "How do I move my pages from Notion?", a: "In Notion on a computer, go to Settings, then General, and choose Export all workspace content. Choose HTML and keep Include subpages on. For one page and the pages inside it, choose ••• at the top of the page, then Export. In Uncloud, choose Add files, then Notion, and add the zip file without opening it first. Compare the number of pages Uncloud shows with Notion before you cancel." },
-      { q: "Can I make new pages in Uncloud?", a: "Not yet. You can change the text, headings, lists, checklists and tables of the pages you bring over, but you can’t make a new page or add pictures yet." },
+      { q: "What can I do with imported pages?", a: "Read, update and share your existing pages. Edit text, headings, links, lists, checklists and existing table content." },
       layoutFaq("Pages", "Notion", "colors, columns, callout boxes and toggles"),
       shareFaq("page"),
-      { q: "Can we edit a page together?", a: "Not at the same time. If a page changes somewhere else while you’re editing it, Uncloud doesn’t save over it. It offers to save yours as a copy beside it." },
       A.cost, A.platform,
     ],
     close: "Pay $99 once for your pages, files and passwords.",
@@ -335,7 +328,7 @@ const personalComparisons = {
     ],
     "cmp": {
       "heading": "Two different kinds of private cloud",
-      "intro": "Nextcloud’s All-in-One installer and hosted options reduce setup work. Its broader office and collaboration tools may be a better fit for teams.",
+      "intro": "Both approaches put your data on hardware you control. Nextcloud offers a broad workspace and guided server installation or hosting; Uncloud brings everyday household tools together in one Mac app.",
       "caption": "Self-hosted Nextcloud vs. Uncloud",
       "captionSub": "Product capabilities vary by setup and optional apps.",
       "colA": "Nextcloud",
@@ -361,11 +354,6 @@ const personalComparisons = {
           "label": "Communication",
           "a": "Mail, Talk chat and video calls",
           "b": "Local email copy and household chat"
-        },
-        {
-          "label": "Collaboration",
-          "a": "Office, calendars and contacts",
-          "b": "Imported notes and sharing; no office suite"
         },
         {
           "label": "Price",
@@ -399,12 +387,12 @@ const personalComparisons = {
     },
     "faq": [
       {
-        "q": "When is Nextcloud a better fit?",
-        "a": "When you need collaborative office documents, calendars, contacts, video calling, app extensibility or open-source software. Its All-in-One installer and hosted providers make deployment easier."
-      },
-      {
         "q": "Does Uncloud run Nextcloud underneath?",
         "a": "No. Uncloud is its own application; it bundles components including Syncthing and Vaultwarden and uses Tailscale for remote access."
+      },
+      {
+        "q": "How is Uncloud different from Nextcloud?",
+        "a": "Uncloud installs as a Mac application and integrates household files, imported notes, password vaults, mail and chat, with guided migration and remote access."
       }
     ]
   },
@@ -460,11 +448,6 @@ const personalComparisons = {
           "b": "Files, notes, passwords, email, chats"
         },
         {
-          "label": "Phone photo backup",
-          "a": "Built in",
-          "b": "Import today; automatic backup planned"
-        },
-        {
           "label": "Additional apps",
           "a": "Broad ecosystem, including media and local AI",
           "b": "Focused integrated household tools"
@@ -501,12 +484,12 @@ const personalComparisons = {
     },
     "faq": [
       {
-        "q": "When is Umbrel a better fit?",
-        "a": "If you want to run many different applications, local AI, media services, or use a wide range of compatible hardware. Umbrel also has more advanced native photo organization and automatic phone photo backup."
-      },
-      {
         "q": "Do I have to buy Umbrel hardware?",
         "a": "No. Umbrel provides downloads for compatible hardware and virtual machines. Uncloud’s distinction is that it installs as an application on an existing Mac, not that it is the only option that reuses hardware."
+      },
+      {
+        "q": "How is Uncloud different from Umbrel?",
+        "a": "Uncloud runs as an app on your existing Mac, with household files, imported notes, passwords, email and chat integrated from the start."
       }
     ]
   },
@@ -539,7 +522,7 @@ const personalComparisons = {
     ],
     "cmp": {
       "heading": "Software or a dedicated storage appliance?",
-      "intro": "BeeStation is a strong fit for people who prioritize turnkey photo organization and computer backups. Uncloud takes a broader household-app approach.",
+      "intro": "BeeStation is a dedicated storage and photo appliance. Uncloud turns a Mac you already own into a broader household personal cloud.",
       "caption": "Synology BeeStation vs. Uncloud",
       "captionSub": "BeeStation features vary by model.",
       "colA": "BeeStation",
@@ -555,11 +538,6 @@ const personalComparisons = {
           "label": "Storage",
           "a": "Built-in capacity depends on model",
           "b": "Mac and connected drives"
-        },
-        {
-          "label": "Photos",
-          "a": "Automatic phone backup and advanced organization",
-          "b": "Photo imports and browsing; automatic backup planned"
         },
         {
           "label": "Household",
@@ -603,12 +581,12 @@ const personalComparisons = {
     },
     "faq": [
       {
-        "q": "When is BeeStation a better fit?",
-        "a": "When you want a dedicated appliance, advanced photo organization, automatic phone photo backup or turnkey computer backup."
-      },
-      {
         "q": "Does Uncloud need a Synology device?",
         "a": "No. The supported consumer host is a compatible Mac running macOS 12 or later."
+      },
+      {
+        "q": "What can my household keep in Uncloud?",
+        "a": "Each household member gets their own file space, imported notes, a password vault and compatible email accounts. Household chats bring everyone together."
       }
     ]
   }
@@ -782,7 +760,6 @@ ${indent(reasons, 14)}
             </ul>
             <ul class="platforms" aria-label="Supported computers" role="list">
               <li><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac · macOS 12 or later</li>
-              <li class="platform-soon"><span class="platform-mark platform-pc" aria-hidden="true"></span>Windows <small>coming soon</small></li>
             </ul>
           </aside>
         </section>

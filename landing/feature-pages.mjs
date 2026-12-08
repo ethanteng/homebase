@@ -96,10 +96,6 @@ export const PAGES = {
       [
         "Keep another copy",
         "Protect your originals with a separate local backup or optional encrypted nightly offsite backup."
-      ],
-      [
-        "Know what is coming",
-        "Automatic iPhone camera-roll backup is planned, not available today. Uncloud does not yet replace the full iCloud Photos sync or advanced photo-management experience."
       ]
     ],
     "detailTitle": "Import first. Verify second.",
@@ -124,12 +120,16 @@ export const PAGES = {
     ],
     "faq": [
       [
-        "Does it automatically upload new iPhone photos?",
-        "Not yet. Automatic camera-roll backup is planned. Today you can import existing libraries and upload files through the browser."
+        "How are imported photos organized?",
+        "Uncloud organizes imported photos and videos into folders by year and recreates album pages where supported."
       ],
       [
-        "Is Uncloud a full Google Photos replacement?",
-        "It stores and displays photo files and supports importing libraries. It does not currently provide equivalent AI search, face recognition or automatic mobile backup."
+        "Can I share photos with my family?",
+        "Yes. Browse your photo files and share selected files or folders using links."
+      ],
+      [
+        "How do I keep my photos safe?",
+        "Set up a separate local backup or optional encrypted offsite backup."
       ]
     ]
   },
@@ -161,14 +161,10 @@ export const PAGES = {
       [
         "One household cloud",
         "Your imported notes live beside your other files, not in a separate server or subscription."
-      ],
-      [
-        "What it does not do yet",
-        "Create new notes, insert new images, build Notion-style databases, or edit a page simultaneously. Some formatting changes when you save."
       ]
     ],
     "detailTitle": "A practical way to preserve what you’ve written.",
-    "detail": "If your main goal is to keep, read and update years of existing notes, Uncloud can be a good fit. If you depend on new notebooks, complex databases or real-time collaboration, keep your current notes app.",
+    "detail": "Keep years of notebooks and pages close at hand. Read, update and share imported notes from your own cloud, with the original exports available whenever you need them.",
     "links": [
       [
         "evernote-alternative",
@@ -185,16 +181,16 @@ export const PAGES = {
     ],
     "faq": [
       [
-        "Can I create new notes?",
-        "Not yet. Uncloud is currently focused on reading, editing and sharing imported notes and pages."
-      ],
-      [
-        "Will all my Notion formatting survive?",
-        "Not all formatting survives editing. Colors, columns, callouts and toggles may simplify; Uncloud warns you before saving."
+        "What can I edit in an imported note?",
+        "Edit text, headings, links, lists, checklists and existing table content. Uncloud previews formatting changes before you save."
       ],
       [
         "Can someone without an account comment?",
-        "Yes, share the note using a Commenter link."
+        "Yes. Share the note using a Commenter link."
+      ],
+      [
+        "Can I keep my original exports?",
+        "Yes. Your original exports remain available alongside the imported content."
       ]
     ]
   },
@@ -293,8 +289,8 @@ export const PAGES = {
         "Remote images are not loaded until requested. Mail content and attachments are kept with your household data."
       ],
       [
-        "Know your provider requirements",
-        "App passwords or compatible credentials may be needed. Proton requires its Bridge app and an eligible plan. Outlook.com sign-in is not supported yet."
+        "Connect the accounts you use",
+        "Connect supported IMAP and SMTP accounts using compatible credentials or app passwords. Proton users can connect through Proton Mail Bridge with an eligible plan."
       ]
     ],
     "detailTitle": "Running out of Gmail storage?",
@@ -323,8 +319,8 @@ export const PAGES = {
         "Only if you opt in for that account, and only after Uncloud has copied and successfully backed up the message. Drafts are excluded."
       ],
       [
-        "Does it work with Outlook.com?",
-        "Not yet. Microsoft sign-in support is planned. Proton requires Bridge and additional setup."
+        "Can each person connect their own email accounts?",
+        "Yes. Each household member connects and manages their own compatible accounts."
       ]
     ]
   },
@@ -359,11 +355,11 @@ export const PAGES = {
       ],
       [
         "Notifications on iPhone",
-        "The native app implementation supports push notifications; check current app access and build availability. Guests use the browser."
+        "Receive chat notifications in the iPhone app. Guests can join an invited channel from their browser. See the help guide for app setup and access."
       ]
     ],
     "detailTitle": "Family group chat, without another account for guests.",
-    "detail": "Create a channel for a trip, a family gathering or a shared project. Invite people who need to participate, and remove their access when the conversation is over. Chats are access-controlled and not end-to-end encrypted. GIFs are fetched directly from GIPHY and notifications use an external relay.",
+    "detail": "Create a channel for a trip, a family gathering or a shared project. Invite people who need to participate, and remove their access when the conversation is over. Messages and ordinary attachments live on your household host. GIFs are fetched from GIPHY and notifications use an external relay.",
     "links": [
       [
         "files",
@@ -384,12 +380,12 @@ export const PAGES = {
         "No. Guests are limited to invited channels and cannot access the rest of Uncloud."
       ],
       [
-        "Are messages end-to-end encrypted?",
-        "No. The host stores messages and attachments; someone with sufficient access to the host disk could read them."
+        "Where are my chats stored?",
+        "Messages and ordinary attachments are stored on your household’s Mac and access is controlled by channel membership and household accounts."
       ],
       [
-        "Does it support video or voice calls?",
-        "Not currently. Uncloud Chat focuses on text, threads and file sharing."
+        "Can I save an attachment to My files?",
+        "Yes. Copy chat attachments into your own file space, or attach documents directly from My files."
       ]
     ]
   },
@@ -550,7 +546,7 @@ export const PAGES = {
       ]
     ],
     "detailTitle": "Already paying for cloud services?",
-    "detail": "Uncloud can help you move your existing data, but it is not a feature-for-feature replacement for every service. Compare the capabilities that matter to you before canceling subscriptions.",
+    "detail": "Bring over the files, photos, notes and passwords you already have. See the migration and service comparisons below to find the workflows that fit your household.",
     "links": [
       [
         "dropbox-alternative",
@@ -621,7 +617,7 @@ export const PAGES = {
       ]
     ],
     "detailTitle": "Choose the approach that matches your needs.",
-    "detail": "Nextcloud and Umbrel offer wider app ecosystems and BeeStation offers a turnkey appliance. Uncloud deliberately focuses on common household needs instead of trying to run every application.",
+    "detail": "Uncloud brings everyday household tools together in one app on a Mac you already own. Choose your storage, connect your devices and manage everyone’s accounts from one place.",
     "links": [
       [
         "compare",
@@ -701,8 +697,8 @@ export const PAGES = {
         "No, but it must remain awake and online whenever household members need remote access."
       ],
       [
-        "Can I use a Windows PC as the host?",
-        "The packaged host application currently requires macOS. Windows users can access it from a browser and manually configure sync."
+        "Which devices can access my personal cloud?",
+        "With remote access enabled, household members can sign in from a browser on their computers, tablets and phones, including Windows and Android devices."
       ]
     ]
   },
@@ -764,7 +760,7 @@ const buy = (where) => '<a class="primary-link" id="buy-'+where+'" href="/buy" r
 export function renderFeature(slug) {
   const p = PAGES[slug], url = ORIGIN+"/"+slug;
   const ld = {"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#webpage",url,name:p.title,description:p.description,inLanguage:"en",isPartOf:{"@id":ORIGIN+"/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem",position:1,name:"Uncloud",item:ORIGIN+"/"},{"@type":"ListItem",position:2,name:p.label,item:url}]},{"@type":"FAQPage",mainEntity:p.faq.map(([q,a])=>({"@type":"Question",name:q,acceptedAnswer:{"@type":"Answer",text:a}}))}]};
-  const image = p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative. Native app availability varies.</figcaption></figure>' : '<div class="pc-feature-art"><div class="pc-card"><p class="pc-kicker">Your Mac at home</p><img src="./uncloud.png" alt="" width="72" height="72" style="width:72px;height:72px"/><h3>One app. Your household’s cloud.</h3><p>Files · Photos · Notes · Passwords · Email · Chats</p><p>Use the storage you own. Access your cloud from any browser when your host is online.</p></div></div>';
+  const image = p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : '<div class="pc-feature-art"><div class="pc-card"><p class="pc-kicker">Your Mac at home</p><img src="./uncloud.png" alt="" width="72" height="72" style="width:72px;height:72px"/><h3>One app. Your household’s cloud.</h3><p>Files · Photos · Notes · Passwords · Email · Chats</p><p>Use the storage you own. Access your cloud from any browser when your host is online.</p></div></div>';
   const cards = p.cards.map(([title,body,dest])=>'<article class="pc-card"><h3>'+esc(title)+'</h3><p>'+esc(body)+'</p>'+(dest?link(dest,title):"")+'</article>').join("\n");
   const faq = p.faq.map(([q,a])=>'<details><summary>'+esc(q)+'</summary><p>'+esc(a)+'</p></details>').join("\n");
   const related = p.links.map(([dest,label])=>'<li>'+link(dest,label)+'</li>').join("\n");
