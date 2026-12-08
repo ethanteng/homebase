@@ -270,3 +270,5 @@ The Privacy Policy describes what the site and the apps actually collect. Update
 ## Mobile browser QA
 
 The Website workflow runs `landing/mobile-qa.cjs` on the production Vite build using Chromium at 320, 375, 390, 430 and 768 CSS pixels. It checks page-level overflow, navigation panels and purchase link geometry, and exercises the homepage subscription picker, tour and scrollable comparison matrix. The workflow publishes a `mobile-website-qa` artifact with the layout report and representative 390px screenshots; external requests and checkout are blocked. To run locally, build the landing site, make Playwright and Chrome available, and run `node landing/mobile-qa.cjs`.
+
+The shared header uses `navigation.js` for a compact mobile menu at widths up to 950px, with Buy now visible. The menu expands into a scrollable panel with 44px tap targets, and falls back to visible links when JavaScript is disabled. The partner one-pager has separate screen-only responsive styles so its Letter print layout is unchanged.

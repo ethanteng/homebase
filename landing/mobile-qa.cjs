@@ -30,8 +30,8 @@ function inspectLayout() {
   const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.display!=="none";};
   const describe=e=>e.tagName.toLowerCase()+(e.id?"#"+e.id:"")+(typeof e.className==="string"&&e.className?"."+e.className.trim().split(/\s+/).slice(0,3).join("."):"");
   const clipped=e=>{for(let p=e.parentElement;p&&p!==document.body;p=p.parentElement){const s=getComputedStyle(p);if(/auto|scroll|hidden|clip/.test(s.overflowX))return true;}return false;};
-  const offenders=[...document.querySelectorAll("body *")].filter(e=>visible(e)&&!clipped(e)&&!e.closest("svg")&&!e.closest(".sr-only")&&!e.closest(".skip-link")&&(()=>{const r=e.getBoundingClientRect();return r.right>vw+2||r.left<-2;})()).slice(0,12).map(e=>({element:describe(e),left:Math.round(e.getBoundingClientRect().left),right:Math.round(e.getBoundingClientRect().right)}));
-  const nav=[...document.querySelectorAll(".site-nav > a,.site-nav > details > summary")].filter(visible).map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent.trim(),width:Math.round(r.width),height:Math.round(r.height)};});
+  const offenders=[...document.querySelectorAll("body *")].filter(e=>visible(e)&&!clipped(e)&&!e.closest("svg")&&!e.closest(".sr-only")&&!e.closest(".skip-link")&&!e.closest(".partner-honeypot")&&(()=>{const r=e.getBoundingClientRect();return r.right>vw+2||r.left<-2;})()).slice(0,12).map(e=>({element:describe(e),left:Math.round(e.getBoundingClientRect().left),right:Math.round(e.getBoundingClientRect().right)}));
+  const nav=[...document.querySelectorAll(".site-nav-toggle,.site-nav > .header-cta,.site-nav-items > a,.site-nav-items > details > summary")].filter(visible).map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent.trim(),width:Math.round(r.width),height:Math.round(r.height)};});
   const buy=[...document.querySelectorAll("[data-buy]")].filter(visible).map(e=>({id:e.id,href:e.getAttribute("href"),width:Math.round(e.getBoundingClientRect().width),height:Math.round(e.getBoundingClientRect().height)}));
   const images=[...document.images].filter(e=>e.complete&&e.naturalWidth===0&&visible(e)).map(e=>e.getAttribute("src"));
   return {width:vw,scrollWidth:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth),offenders,nav,buy,images};
@@ -41,7 +41,7 @@ function inspectLayout() {
   const origin="http://127.0.0.1:"+server.address().port;
   let browser;
   const findings=[], errors=[], interactions=[];
-  const screenshots=new Set(["index","backup","compare","uncloud-vs-nextcloud","uncloud-vs-umbrel","uncloud-vs-beestation","dropbox-alternative","files","notes","email","chat","faq","help","switch","hardware"]);
+  const screenshots=new Set(routes);
   try {
     try {browser=await chromium.launch({channel:"chrome",headless:true});}
     catch {browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||"/usr/bin/chromium"});}
@@ -53,20 +53,37 @@ function inspectLayout() {
         const url=origin+"/"+(slug==="index"?"":slug);
         await page.goto(url,{waitUntil:"domcontentloaded"});
         await page.evaluate(()=>document.fonts.ready);
+        if(await page.locator(".site-nav").count())await page.locator(".site-nav.is-nav-ready").waitFor({state:"attached"});
         const layout=await page.evaluate(inspectLayout);
         findings.push({slug,viewport:width,...layout});
         if(layout.scrollWidth>width+2||layout.width>width+2||layout.offenders.length)errors.push({type:"overflow",slug,width,scrollWidth:layout.scrollWidth,offenders:layout.offenders});
+        for(const item of layout.nav){if(item.height<43)errors.push({type:"nav-tap-target",slug,width,...item});}
         for(const cta of layout.buy){if(cta.href!=="/buy"||cta.height<40||cta.width>width)errors.push({type:"cta",slug,width,...cta});}
         if(width===390 && screenshots.has(slug))await page.screenshot({path:path.join(output,slug+"-390.png"),animations:"disabled"});
         if(slug==="index"){
-          for(const menu of await page.locator(".site-nav > details").all()){
+          const toggle=page.locator(".site-nav-toggle");
+          assert.equal(await toggle.isVisible(),true);
+          assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+          assert.equal(await page.locator(".site-nav-items").isVisible(),false);
+          await toggle.click();
+          assert.equal(await toggle.getAttribute("aria-expanded"),"true");
+          const expanded=await page.evaluate(inspectLayout);
+          for(const item of expanded.nav)if(item.height<43)errors.push({type:"expanded-nav-tap-target",width,...item});
+          if(width===320||width===390)await page.screenshot({path:path.join(output,"index-menu-"+width+".png"),animations:"disabled"});
+          for(const menu of await page.locator(".site-nav-items > details").all()){
             const summary=menu.locator("summary"),label=await summary.innerText();
             await summary.click();
             const panel=menu.locator(".site-menu-panel");
             const rect=await panel.boundingBox();
             if(!rect||rect.x<-2||rect.x+rect.width>width+2)errors.push({type:"menu-overflow",width,label,rect});
+            for(const a of await panel.locator("a").all()){const box=await a.boundingBox();if(!box||box.height<43)errors.push({type:"dropdown-tap-target",width,label,link:await a.innerText(),rect:box});}
+            if(label==="Resources"&&width===320)await page.screenshot({path:path.join(output,"resources-menu-320.png"),animations:"disabled"});
             await summary.click();
           }
+          await toggle.press("Escape");
+          assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+          assert.equal(await page.locator(".site-nav-items").isVisible(),false);
+          if(width===320||width===768)await page.screenshot({path:path.join(output,"index-"+width+".png"),animations:"disabled"});
           const select=page.locator('input[value="dropbox"]'),password=page.locator('input[value="1password"]');
           await select.check();await password.check();
           assert.equal(await page.locator("#savings-total").innerText(),"$836.28");

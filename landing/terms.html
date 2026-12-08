@@ -42,7 +42,8 @@
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./legal.css" />
     <link rel="stylesheet" href="./personal-cloud.css" />
-  </head>
+      <script type="module" src="./navigation.js"></script>
+</head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="page">
@@ -51,7 +52,7 @@
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <nav class="header-actions site-nav" aria-label="Main navigation"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
+        <nav class="header-actions site-nav" aria-label="Main navigation"><button type="button" class="site-nav-toggle" aria-expanded="false" aria-controls="site-nav-items" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button><div class="site-nav-items" id="site-nav-items"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
 <a href="/files">Files</a>
 <a href="/photos">Photos</a>
 <a href="/notes">Notes</a>
@@ -63,7 +64,7 @@
 <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
 <a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="site-nav-link site-nav-backup" href="/backup">Backup</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
 <a href="/hardware">Storage hardware</a>
-<a href="/about">About Uncloud</a></div></details><a class="header-cta" href="/#early-access">Buy now</a></nav>
+<a href="/about">About Uncloud</a></div></details></div><a class="header-cta" href="/#early-access">Buy now</a></nav>
       </header>
 
       <main id="main" class="legal">
