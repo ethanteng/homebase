@@ -84,17 +84,21 @@ function inspectLayout() {
           assert.equal(await toggle.getAttribute("aria-expanded"),"false");
           assert.equal(await page.locator(".site-nav-items").isVisible(),false);
           if(width===320||width===768)await page.screenshot({path:path.join(output,"index-"+width+".png"),animations:"disabled"});
+          assert.equal(await page.locator("#savings-disclosure").getAttribute("open"),null);
+          await page.locator("#savings-disclosure > summary").click();
           const select=page.locator('input[value="dropbox"]'),password=page.locator('input[value="1password"]');
           await select.check();await password.check();
           assert.equal(await page.locator("#savings-total").innerText(),"$836.28");
           if(width===390)await page.locator("#savings").screenshot({path:path.join(output,"savings-390.png"),animations:"disabled"});
           await page.locator("#savings-clear").click();
           assert.equal(await page.locator("#savings-total").innerText(),"—");
+          await page.locator("#savings-disclosure > summary").click();
+          assert.equal(await page.locator("#savings-total").isVisible(),false);
           const tab=page.locator("#tour-tab-chat");
           if(await tab.count()){await tab.click();assert.equal(await tab.getAttribute("aria-selected"),"true");assert.equal(await page.locator("#tour-chat").isVisible(),true);}
           interactions.push({width,menus:true,savings:true,tour:true});
         }
-        if((slug==="index"||slug==="compare")&&width===390){
+        if(slug==="compare"&&width===390){
           const table=page.locator(".pc-overview-scrollbox");
           await table.scrollIntoViewIfNeeded();
           const scroll=await table.evaluate(e=>{e.scrollLeft=e.scrollWidth;return {left:e.scrollLeft,width:e.clientWidth,scrollWidth:e.scrollWidth};});

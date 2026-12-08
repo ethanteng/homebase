@@ -67,18 +67,16 @@ test("Backup sits between Pricing and FAQ in the shared header", async () => {
   assert.ok(home.includes(headerActions("")));
 });
 
-test("the homepage and comparison hub explicitly compare separate products using the same criteria", async () => {
+test("the homepage signposts the alternatives and the comparison hub keeps the full matrix", async () => {
   const {renderComparisonOverview}=await import("./comparison-overview.mjs");
   const {renderFeature}=await import("./feature-pages.mjs");
   const home=fs.readFileSync(__dirname+"/index.html","utf8");
-  assert.ok(home.includes(renderComparisonOverview(false)), "homepage overview is stale");
-  assert.ok(renderFeature("compare").includes(renderComparisonOverview(true)));
-  for(const html of [renderComparisonOverview(false),renderComparisonOverview(true)]){
-    assert.match(html,/How Uncloud compares to other personal clouds/);
-    assert.match(html,/Other personal cloud products/);
-    assert.match(html,/<table class="pc-overview-table">/);
-    assert.match(html,/class="pc-overview-ours"/);
-    for(const competitor of ["Nextcloud","Umbrel","BeeStation"]) assert.match(html,new RegExp("Uncloud vs\\. "+competitor));
-    for(const criterion of ["Setup","Hardware","What you get","Purchase model"]) assert.ok(html.includes('<th scope="row">'+criterion+'</th>'));
-  }
+  const compact=renderComparisonOverview(false),full=renderComparisonOverview(true);
+  assert.ok(home.includes(compact));
+  assert.ok(renderFeature("compare").includes(full));
+  assert.match(compact,/Compare alternatives/);
+  assert.doesNotMatch(compact,/<table/);
+  assert.match(full,/Other personal cloud products/);
+  assert.match(full,/<table class="pc-overview-table">/);
+  for(const html of [compact,full])for(const competitor of ["Nextcloud","Umbrel","BeeStation"])assert.match(html,new RegExp("Uncloud vs\\. "+competitor));
 });

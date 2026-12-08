@@ -92,15 +92,12 @@ if (words && !reducedMotion.matches) {
   }, 2400);
 }
 
-// The homepage tour: five tabs, one laptop-and-phone picture each. Without this script all five
-// pictures show, one after another, and the tabs stay hidden. With it, the tabs take turns every six
-// seconds until someone picks one, or for anyone who asks for reduced motion, not at all.
+// Product tour: visitors choose a tab; no automatic rotation while reading.
 const tour = document.querySelector(".tour");
 
 if (tour) {
   const tabs = [...tour.querySelectorAll('[role="tab"]')];
   const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
-  let picked = false;
   const show = (index, focus = false) => {
     tabs.forEach((tab, n) => {
       const on = n === index;
@@ -111,21 +108,14 @@ if (tour) {
     if (focus) tabs[index].focus();
   };
   tabs.forEach((tab, n) => {
-    tab.addEventListener("click", () => { picked = true; show(n); });
+    tab.addEventListener("click", () => { show(n); });
     tab.addEventListener("keydown", (event) => {
       const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      picked = true;
       show((n + step + tabs.length) % tabs.length, true);
     });
   });
   tour.classList.add("is-ready");
   show(0);
-  if (!reducedMotion.matches) {
-    window.setInterval(() => {
-      if (picked || document.hidden) return;
-      show((tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true") + 1) % tabs.length);
-    }, 6000);
-  }
 }

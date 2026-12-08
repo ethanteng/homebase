@@ -24,3 +24,14 @@ test('every page that names Bitwarden says Uncloud isn’t affiliated with it', 
     if (html.includes('Bitwarden')) assert.ok(html.includes('Uncloud isn’t affiliated with Bitwarden.'), `${name} names Bitwarden without the disclaimer`);
   }
 });
+
+test("first visit keeps the homepage short and the calculator opt-in", () => {
+  const main=home.slice(home.indexOf('<main id="main">'),home.indexOf("</main>"));
+  assert.ok(main.includes('<details class="scan-disclosure savings-disclosure" id="savings-disclosure">'));
+  assert.ok(!main.includes('id="household-heading"')&&!main.includes('id="founder-heading"'));
+  assert.ok(!main.includes('class="pc-overview-table"'));
+  assert.ok(main.indexOf('class="scan-hero-price"')<main.indexOf('id="tour"'));
+  assert.ok(main.includes('href="/backup"'));
+  assert.ok(main.includes('id="early-access"'));
+  assert.ok(main.includes('href="/video"'));
+});
