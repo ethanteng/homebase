@@ -5389,7 +5389,9 @@ dialog.side-sheet.mail-compose {
 .mail-accounts-page {
   max-width: 760px;
 }
-.mail-connect {
+/* Below the accounts, where Connect account scrolls to. The first-account form uses this class too
+   and keeps its place under the welcome. */
+.mail-accounts-page > .mail-connect {
   margin-top: 28px;
   scroll-margin-top: 88px;
 }
