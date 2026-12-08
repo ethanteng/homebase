@@ -168,6 +168,18 @@ describe("what needs attention", () => {
     expect(items.map((item) => item.key)).toEqual(["vault-outside", "vault-backup"]);
   });
 
+  it("says when the last backup missed files, though it still counts as backed up", () => {
+    const message = "Backed up, but 2 files couldn't be read and aren't in it. Uncloud's log says which.";
+    const items = attentionOf({
+      ...empty,
+      backupAccount: { ...account, recoveryKitMadeAt: "2026-12-01T10:00:00Z" },
+      backup: { ...backedUp, lastOutcome: "Partial", message },
+    });
+    expect(items.map((item) => [item.title, item.detail, item.section])).toEqual([
+      ["The last backup missed some files", message, "backup"],
+    ]);
+  });
+
   it("says nothing when all is well", () => {
     expect(
       attentionOf({
@@ -235,6 +247,37 @@ describe("Settings", () => {
     expect(within(menu).queryByRole("button", { name: "Passwords" })).toBeNull();
     expect(within(menu).queryByRole("button", { name: "Chat" })).toBeNull();
     expect(within(menu).getByRole("button", { name: "Mail" })).toBeInTheDocument();
+  });
+
+  it("keeps reading while the overview stays open, sooner while a backup is going", async () => {
+    vi.useFakeTimers();
+    try {
+      answers["/host/backup"] = { ...backedUp, running: true };
+      await show();
+      const glance = screen.getByRole("region", { name: "At a glance" });
+      expect(within(glance).getByText("Backing up now")).toBeInTheDocument();
+
+      answers["/host/backup"] = { ...backedUp, lastOutcome: "Partial", message: "Backed up, but 1 file couldn't be read." };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(within(glance).queryByText("Backing up now")).toBeNull();
+      expect(within(glance).getByText("Missed some files")).toBeInTheDocument();
+      expect(screen.getByText("The last backup missed some files")).toBeInTheDocument();
+
+      answers["/host/power"] = { checked: true, findings: [] };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      // Nothing under way now, so it waits longer before looking again.
+      expect(screen.getByText("This Mac: Goes to sleep after 10 minutes")).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000);
+      });
+      expect(screen.queryByText("This Mac: Goes to sleep after 10 minutes")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("has no line for this Mac on a host that isn't one", async () => {

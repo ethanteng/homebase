@@ -137,6 +137,10 @@ export interface Attention {
 
 const FAILED = new Set(["Failed", "Refused", "TimedOut"]);
 
+/** How often the overview reads everything again while it's open, and while a backup is going. */
+const OVERVIEW_EVERY = 15000;
+const UNDER_WAY_EVERY = 5000;
+
 /** What's wrong, most pressing first. Things that only need knowing about stay in their sections. */
 export function attentionOf(summary: Summary): Attention[] {
   const items: Attention[] = [];
@@ -155,6 +159,15 @@ export function attentionOf(summary: Summary): Attention[] {
       section: "backup",
       title: "The last backup didn’t work",
       detail: backup.message ?? "Backup says what went wrong.",
+      action: "Open Backup",
+    });
+  // Partial still counts as backed up, so its time moves on; the files it couldn't read don't.
+  else if (backup?.configured && !backup.running && backup.lastOutcome === "Partial")
+    items.push({
+      key: "backup-partial",
+      section: "backup",
+      title: "The last backup missed some files",
+      detail: backup.message ?? "Some files couldn’t be read, so they aren’t in the backup.",
       action: "Open Backup",
     });
   if (account?.joined && account.storage === "ready" && !account.recoveryKitMadeAt)
@@ -268,6 +281,22 @@ export default function SettingsView({
     if (section === "overview") setRound((value) => value + 1);
   }, [section]);
   const summary = useSummary(hasFolder, round);
+
+  // And while it stays open, since a backup finishing or Bridge quitting happens on its own. Sooner
+  // while a backup is going, as Backup itself does.
+  const underWay =
+    summary?.backup?.running === true ||
+    (summary?.backupAccount?.joined === true && summary.backupAccount.storage !== "ready");
+  useEffect(() => {
+    if (section !== "overview") return;
+    const timer = window.setInterval(
+      () => {
+        if (!document.hidden) setRound((value) => value + 1);
+      },
+      underWay ? UNDER_WAY_EVERY : OVERVIEW_EVERY,
+    );
+    return () => window.clearInterval(timer);
+  }, [section, underWay]);
 
   // Chat needs everyone's folder, and Passwords a build that has the vault. Its menu item waits
   // until the vault is known to be there; somebody sent straight to it doesn't.
@@ -429,9 +458,11 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
           ? { tone: "warn", text: "Paused" }
           : backup.lastOutcome && FAILED.has(backup.lastOutcome)
             ? { tone: "warn", text: "Last one failed" }
-            : kitMissing
-              ? { tone: "warn", text: "No recovery kit" }
-              : { tone: "ok", text: "On" },
+            : backup.lastOutcome === "Partial"
+              ? { tone: "warn", text: "Missed some files" }
+              : kitMissing
+                ? { tone: "warn", text: "No recovery kit" }
+                : { tone: "ok", text: "On" },
     });
   }
 
