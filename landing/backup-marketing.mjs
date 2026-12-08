@@ -34,19 +34,19 @@ export function backupDiagram() {
 }
 export function recoverySteps() {
   return `<section class="pc-section backup-recovery" id="recovery" aria-labelledby="recovery-heading">
-  <div class="pc-heading"><p class="pc-kicker">From a failed Mac to a new one</p><h2 id="recovery-heading">Get your household back up and running.</h2><p>Enable offsite backup before you need it. If your Mac fails, your recovery kit is the key to bringing your Uncloud back.</p></div>
+  <div class="pc-heading"><p class="pc-kicker">From a failed Mac to a new one</p><h2 id="recovery-heading">Get your household back up and running.</h2><p>Set up backup before you need it.</p></div>
   <ol class="backup-steps">
-    <li><span class="backup-step-number">1</span><div><h3>Turn on Uncloud Backup</h3><p>Open Settings → Backup. Uncloud handles your IDrive e2 storage and encrypts your data before sending it offsite. Keep your Mac online until the first backup succeeds.</p></div></li>
-    <li><span class="backup-step-number">2</span><div><h3>Keep your recovery kit somewhere safe</h3><p>Download the backup password and recovery token. Store them somewhere you can access even if your Mac is lost, such as a secure password manager or a safe physical location.</p></div></li>
-    <li><span class="backup-step-number">3</span><div><h3>Install Uncloud on a replacement Mac</h3><p>Choose enough storage for your household, then open Settings → Backup → Restore from a recovery kit. Enter both parts of the kit.</p></div></li>
-    <li><span class="backup-step-number">4</span><div><h3>Rebuild your personal cloud</h3><p>Choose Rebuild from the backup. Your backed-up files, household accounts, password vaults, email and chats return. Sign in again with your existing account; reconnect synced computers as needed.</p></div></li>
+    <li><span class="backup-step-number">1</span><div><h3>Turn on Uncloud Backup</h3><p>In Settings → Backup, enable offsite backup and keep your Mac online until the first backup succeeds.</p></div></li>
+    <li><span class="backup-step-number">2</span><div><h3>Keep your recovery kit somewhere safe</h3><p>Save the backup password and recovery token somewhere safe, separate from your Mac.</p></div></li>
+    <li><span class="backup-step-number">3</span><div><h3>Install Uncloud on a replacement Mac</h3><p>Choose enough storage. In Settings → Backup → Restore from a recovery kit, enter your kit.</p></div></li>
+    <li><span class="backup-step-number">4</span><div><h3>Rebuild your personal cloud</h3><p>Choose Rebuild from the backup to recover your household accounts and backed-up data. Reconnect synced computers as needed.</p></div></li>
   </ol>
   <p class="backup-recovery-note">Recovery restores a successful backup, not changes made after it. Large libraries may take time to download. <a href="/help#offsite-backup">See the setup and recovery guide →</a></p>
 </section>`;
 }
 export function backupHistory() {
   return `<section class="pc-section backup-history" aria-labelledby="history-heading"><div class="pc-band">
-  <div class="pc-heading"><p class="pc-kicker">Versioned backups</p><h2 id="history-heading">Get back more than yesterday’s copy.</h2><p>Uncloud keeps a history of successful backup snapshots, so you can recover files from an earlier date without overwriting the files you have now.</p></div>
+  <div class="pc-heading"><p class="pc-kicker">Versioned backups</p><h2 id="history-heading">Get back more than yesterday’s copy.</h2><p>Restore files from an earlier date without overwriting newer copies.</p></div>
   <div class="backup-history-grid"><div><strong>7</strong><span>Daily snapshots</span></div><div><strong>4</strong><span>Weekly snapshots</span></div><div><strong>12</strong><span>Monthly snapshots</span></div></div>
   <p class="pc-small">Default retention policy. Available dates depend on successful backups and the age of your backup history.</p>
 </div></section>`;

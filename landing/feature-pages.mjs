@@ -10,7 +10,7 @@ export const PAGES = {
     "title": "Private File Storage on Your Mac | Uncloud",
     "description": "Keep files on your own Mac, sync folders, share documents by link and access your personal space from any browser with Uncloud.",
     "headline": "Your files. Your own storage.",
-    "lede": "Your documents, downloads, projects and family archives live on a Mac you already own. Everyone gets their own space, with remote access and file sync.",
+    "lede": "Store, sync and share files on your own Mac. Everyone at home gets their own space.",
     "image": "files",
     "art": "File browser and mobile file view",
     "cards": [
@@ -75,7 +75,7 @@ export const PAGES = {
     "title": "Bring Your Photos Home | Uncloud Personal Cloud",
     "description": "Import Google Photos and iCloud Photos exports into your personal cloud. Keep originals on your Mac, organized by year, and browse them remotely.",
     "headline": "Bring your photo library home.",
-    "lede": "Keep the photos and videos you already have on your own computer. Import existing libraries from Google and iCloud, then browse and share them from Uncloud.",
+    "lede": "Import your existing Google Photos and iCloud libraries. Keep the originals on your Mac and share them from anywhere.",
     "image": "files",
     "art": "Photos and other files in the Uncloud file browser",
     "cards": [
@@ -140,7 +140,7 @@ export const PAGES = {
     "title": "Keep Your Evernote and Notion Notes | Uncloud",
     "description": "Import Evernote notebooks and Notion pages, keep their content and attachments on your Mac, edit supported pages and share them by link.",
     "headline": "Give years of notes a new home.",
-    "lede": "You shouldn’t have to leave your notebooks and pages behind when you change services. Bring existing Evernote and Notion content into your household’s personal cloud.",
+    "lede": "Bring your existing Evernote and Notion pages home. Read, edit and share them from your browser.",
     "image": "notes",
     "art": "Imported Notion page with editing and comments",
     "cards": [
@@ -205,7 +205,7 @@ export const PAGES = {
     "title": "Your Own Password Vault | Uncloud",
     "description": "Host your household’s password vaults on your Mac using integrated Vaultwarden and compatible Bitwarden apps, with device-side encryption.",
     "headline": "Your passwords. Your own vault.",
-    "lede": "Give everyone at home a password vault that lives on your Mac, with familiar autofill and browser extensions through Bitwarden’s free apps.",
+    "lede": "Give each person an encrypted vault on your Mac, with autofill through Bitwarden’s free apps.",
     "image": "passwords",
     "art": "Uncloud password setup and compatible mobile autofill",
     "cards": [
@@ -274,7 +274,7 @@ export const PAGES = {
     "title": "Keep Your Email at Home | Uncloud Personal Cloud",
     "description": "Connect compatible email accounts in one inbox, search and send mail, keep local copies, and optionally reclaim provider storage with backup.",
     "headline": "Keep your email address. Bring your email home.",
-    "lede": "Read and send email through the accounts you already use, from a single inbox. Keep a searchable copy on your own Mac instead of depending entirely on your provider’s storage.",
+    "lede": "One inbox for the accounts you use. Keep a searchable copy of your email on your Mac.",
     "image": "email",
     "art": "Unified Mail in the web and native app layouts",
     "cards": [
@@ -339,7 +339,7 @@ export const PAGES = {
     "title": "Private Household Chat and Guest Channels | Uncloud",
     "description": "Create household channels, send direct messages, share files, use threads and reactions, and invite guests by link. Chats stay on your Mac.",
     "headline": "A private place for family and friends.",
-    "lede": "Create channels for everyday conversations, send direct messages, and share the files that matter. Invite someone into a channel by link without asking them to create a full Uncloud account.",
+    "lede": "Household channels, direct messages and file sharing. Invite family and friends by link.",
     "image": "chat",
     "art": "Chat channels, conversations and guest invitations",
     "cards": [
@@ -404,7 +404,7 @@ export const PAGES = {
     "title": "Uncloud Backup with IDrive | Encrypted Offsite Recovery",
     "description": "Recover your personal cloud if your Mac fails. Uncloud Backup uses IDrive e2 for encrypted nightly offsite backups and recovery on a replacement Mac.",
     "headline": "If your Mac fails, get your Uncloud back.",
-    "lede": "Uncloud Backup uses IDrive e2 to keep an encrypted copy of your household’s digital life away from home. If your Mac crashes, a drive fails, or your computer is lost, restore your files or rebuild your personal cloud on a replacement Mac using your recovery kit.",
+    "lede": "Keep an encrypted copy of your household’s digital life offsite with IDrive e2. Rebuild Uncloud on a replacement Mac using your recovery kit.",
     "cards": [
       [
         "A safe copy away from home",
@@ -479,7 +479,7 @@ export const PAGES = {
     "title": "Your Household’s Personal Cloud | Uncloud",
     "description": "Learn what a personal cloud is and how Uncloud turns a Mac into one for household files, notes, passwords, email and chats.",
     "headline": "A personal cloud for everyday life.",
-    "lede": "A personal cloud keeps your digital life on a computer you control, while making it accessible from your other devices. Uncloud brings the everyday pieces together in one Mac app.",
+    "lede": "One app for your household’s files, photos, notes, passwords, email and chats. On the Mac you already own.",
     "cards": [
       [
         "Files and photos",
@@ -548,7 +548,7 @@ export const PAGES = {
     "title": "Compare Personal Clouds | Uncloud, Nextcloud, Umbrel",
     "description": "Compare Uncloud with Nextcloud, Umbrel and BeeStation, and find alternatives to your existing cloud storage, notes and password subscriptions.",
     "headline": "Compare Uncloud with other personal clouds.",
-    "lede": "See how Uncloud’s integrated Mac application compares with Nextcloud, Umbrel and Synology BeeStation. Each offers a different approach to owning your digital life.",
+    "lede": "Compare Uncloud with Nextcloud, Umbrel and Synology BeeStation.",
     "cards": [],
     "detailTitle": "Already paying for cloud services?",
     "detail": "Bring over the files, photos, notes and passwords you already have. See the migration and service comparisons below to find the workflows that fit your household.",
@@ -606,7 +606,7 @@ export const PAGES = {
     "title": "Personal Cloud Software Without a New OS | Uncloud",
     "description": "Compare personal cloud software approaches: a native Mac application, a self-hosted server stack, a home server OS, or a storage appliance.",
     "headline": "Personal cloud software, not a new infrastructure project.",
-    "lede": "A private cloud can be assembled from self-hosted applications or purchased as a dedicated appliance. Uncloud offers another approach: install one app on a compatible Mac and give everyone their own account.",
+    "lede": "Get the benefits of a personal cloud by installing one app on your Mac. Keep macOS and choose your own storage.",
     "cards": [
       [
         "Keep your operating system",
@@ -662,7 +662,7 @@ export const PAGES = {
     "title": "Turn Your Mac Into a Personal Cloud | Uncloud",
     "description": "Reuse a compatible Mac or Mac mini as your household’s private personal cloud. Install Uncloud, choose storage and turn on remote access.",
     "headline": "Give the Mac you already own a second job.",
-    "lede": "An old Mac mini, desktop or suitable laptop can become the personal cloud for your household. Install Uncloud like a normal Mac app, rather than buying a dedicated storage device.",
+    "lede": "Turn your Mac mini, desktop or suitable laptop into your household’s personal cloud.",
     "cards": [
       [
         "Check compatibility",
@@ -726,7 +726,7 @@ export const PAGES = {
     "title": "Why I Built Uncloud | Uncloud",
     "description": "Meet the founder and learn why Uncloud was built to help ordinary households own their digital lives without another home server project.",
     "headline": "I wanted my digital life back at home.",
-    "lede": "I’m Ethan Teng, the founder of Uncloud. I built it because I wanted to stop renting storage I already owned, without spending my weekends maintaining another home server.",
+    "lede": "I built Uncloud to stop renting storage I already owned, without maintaining another home server.",
     "cards": [
       [
         "It started with my own data",
@@ -780,11 +780,143 @@ const FOOTER = "<footer class=\"site-footer\">\n        <nav class=\"compare-nav
 const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const link = (slug, label) => '<a href="/'+esc(slug)+'">'+esc(label)+' →</a>';
 const buy = (where) => '<a class="primary-link" id="buy-'+where+'" href="/buy" rel="nofollow" data-buy>Buy now</a>';
+// Brief summaries for the initial scan; full feature descriptions remain available on demand.
+const SCAN_HIGHLIGHTS = {
+  "files": [
+    [
+      "A private space for everyone",
+      "Each person has an account and their own files."
+    ],
+    [
+      "Sync and access from anywhere",
+      "Keep files in sync or open them in a browser."
+    ],
+    [
+      "Share by link",
+      "Give someone access without creating another account."
+    ]
+  ],
+  "photos": [
+    [
+      "Import your existing library",
+      "Bring home Google Takeout and Apple photo exports."
+    ],
+    [
+      "Keep your originals",
+      "Browse photos and videos, organized by year."
+    ],
+    [
+      "Your own storage",
+      "Use your Mac or connected drives."
+    ]
+  ],
+  "notes": [
+    [
+      "Import Evernote and Notion",
+      "Preserve your existing notes, pages and attachments."
+    ],
+    [
+      "Read, edit and share",
+      "Update imported pages and send a link."
+    ],
+    [
+      "Keep your originals",
+      "Your exports stay with your files."
+    ]
+  ],
+  "passwords": [
+    [
+      "Encrypted on your devices",
+      "Only your household holds the keys to its vaults."
+    ],
+    [
+      "Familiar autofill",
+      "Use Bitwarden’s free apps and extensions."
+    ],
+    [
+      "Private and shared vaults",
+      "Give everyone a vault; share selected household logins."
+    ]
+  ],
+  "email": [
+    [
+      "All your compatible accounts",
+      "Connect Gmail, iCloud and other supported providers."
+    ],
+    [
+      "Keep a searchable copy",
+      "Read, search and send mail from one inbox."
+    ],
+    [
+      "Reclaim provider storage",
+      "Opt in to remove messages after successful IDrive backup."
+    ]
+  ],
+  "chat": [
+    [
+      "Channels and direct messages",
+      "Chat with your household in one place."
+    ],
+    [
+      "Guests by link",
+      "Invite family and friends without a full account."
+    ],
+    [
+      "Files and conversations together",
+      "Attach files and save chat attachments to your storage."
+    ]
+  ],
+  "backup": [
+    [
+      "Automatic nightly backups",
+      "Uncloud handles your IDrive e2 storage."
+    ],
+    [
+      "Encrypted before upload",
+      "The backup password stays with your household."
+    ],
+    [
+      "Recover more than files",
+      "Rebuild backed-up accounts, notes, vaults, mail and chats."
+    ]
+  ],
+  "personal-cloud-software": [
+    [
+      "Keep macOS",
+      "Install a normal Mac app."
+    ],
+    [
+      "One integrated experience",
+      "Everyday tools and household administration together."
+    ],
+    [
+      "Remote access built in",
+      "Guided setup, without manual router port forwarding."
+    ]
+  ],
+  "mac-personal-cloud": [
+    [
+      "Use your existing Mac",
+      "macOS 12 or later, Intel or Apple silicon."
+    ],
+    [
+      "Choose your storage",
+      "Internal or connected Mac-compatible drives."
+    ],
+    [
+      "Access it anywhere",
+      "Keep the host awake and online."
+    ]
+  ]
+};
+
 export function renderFeature(slug) {
   const p = PAGES[slug], url = ORIGIN+"/"+slug;
   const ld = {"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#webpage",url,name:p.title,description:p.description,inLanguage:"en",isPartOf:{"@id":ORIGIN+"/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem",position:1,name:"Uncloud",item:ORIGIN+"/"},{"@type":"ListItem",position:2,name:p.label,item:url}]},{"@type":"FAQPage",mainEntity:p.faq.map(([q,a])=>({"@type":"Question",name:q,acceptedAnswer:{"@type":"Answer",text:a}}))}]};
-  const image = slug === "backup" ? backupDiagram() : p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : '<div class="pc-feature-art"><div class="pc-card"><p class="pc-kicker">Your Mac at home</p><img src="./uncloud.png" alt="" width="72" height="72" style="width:72px;height:72px"/><h3>One app. Your household’s cloud.</h3><p>Files · Photos · Notes · Passwords · Email · Chats</p><p>Use the storage you own. Access your cloud from any browser when your host is online.</p></div></div>';
-  const cards = p.cards.map(([title,body,dest])=>'<article class="pc-card"><h3>'+esc(title)+'</h3><p>'+esc(body)+'</p>'+(dest?link(dest,title):"")+'</article>').join("\n");
+  const image = slug === "backup" ? backupDiagram() : p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : "";
+  const cardMarkup = ([title,body,dest])=>'<article class="pc-card"><h3>'+esc(title)+'</h3><p>'+esc(body)+'</p>'+(dest?link(dest,title):"")+'</article>';
+  const cards = (SCAN_HIGHLIGHTS[slug] || p.cards).map(cardMarkup).join("\n");
+  const fullCards = SCAN_HIGHLIGHTS[slug] ? p.cards.map(cardMarkup).join("\n") : "";
   const faq = p.faq.map(([q,a])=>'<details><summary>'+esc(q)+'</summary><p>'+esc(a)+'</p></details>').join("\n");
   const related = p.links.map(([dest,label])=>'<li>'+link(dest,label)+'</li>').join("\n");
   return `<!doctype html>
@@ -824,18 +956,29 @@ ${TRACKING}
 ${headerActions(slug)}
 </header>
 <main id="main">
-<section class="pc-feature-hero" aria-labelledby="hero-heading">
-<div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1><p class="pc-lede">${esc(p.lede)}</p>${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a><a class="pc-button" href="/help#offsite-backup">Set up backup</a></div><p class="pc-small" style="margin-top:16px">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<a class="pc-button" href="/#tour">See how it works</a></div><p class="pc-small" style="margin-top:16px">$99 once for Uncloud Home · macOS 12 or later</p>'}</div>
+<section class="pc-feature-hero scan-feature-hero${image?"":" scan-feature-hero--text"}" aria-labelledby="hero-heading">
+<div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1><p class="pc-lede">${esc(p.lede)}</p>${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a><a class="pc-button" href="/help#offsite-backup">Set up backup</a></div><p class="pc-small scan-feature-price">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<a class="pc-button" href="/#tour">See it in action</a></div><p class="pc-small scan-feature-price">$99 once for your household · macOS 12 or later</p>'}</div>
 ${image}
 </section>
-${slug==="compare"?renderComparisonOverview(true):`<section class="pc-section" aria-labelledby="features-heading">
-<div class="pc-heading"><p class="pc-kicker">${slug==="backup"?"Built for peace of mind":"What you can do"}</p><h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":"Made for everyday life."}</h2></div>
+${slug==="compare"?renderComparisonOverview(true):`<section class="pc-section scan-feature-highlights" aria-labelledby="features-heading">
+<h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":slug==="about"?"Why I built it.":"What you can do"}</h2>
 <div class="pc-grid">${cards}</div>
 </section>`}
-${slug==="backup"?recoverySteps()+backupHistory():backupCallout()}
-<section class="pc-section"><div class="pc-band pc-split"><div><p class="pc-kicker">Good to know</p><h2>${esc(p.detailTitle)}</h2><p>${esc(p.detail)}</p></div><div><h3>Explore more</h3><ul class="pc-list">${related}</ul></div></div></section>
-<section class="pc-section" aria-labelledby="questions-heading"><div class="pc-faq"><div class="pc-heading"><h2 id="questions-heading">Common questions</h2></div>${faq}</div></section>
-<section class="pc-close" id="early-access" aria-labelledby="close-heading"><h2 id="close-heading">Bring your digital life home.</h2><p>One app on a Mac you already own. $99 once for your household.</p>${buy("close")}<p><a href="/switch">How to switch</a> · <a href="/#pricing">What’s included</a></p></section>
+${slug==="backup"?recoverySteps():backupCallout()}
+<section class="scan-feature-more" aria-labelledby="details-heading">
+  <h2 id="details-heading" class="sr-only">More details</h2>
+  <details class="scan-disclosure">
+    <summary><span><strong>More about ${esc(p.label.toLowerCase())}</strong><small>Features, setup and details</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
+    <div class="scan-disclosure-body">
+      ${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}
+      ${slug==="backup"?backupHistory():""}
+      <div class="scan-detail-copy"><h3>${esc(p.detailTitle)}</h3><p>${esc(p.detail)}</p></div>
+    </div>
+  </details>
+</section>
+<nav class="scan-related" aria-label="Explore related pages"><strong>${slug==="compare"?"Compare other services":"Explore more"}</strong><ul>${related}</ul></nav>
+<section class="pc-section scan-faq" aria-labelledby="questions-heading"><div class="pc-faq"><div class="pc-heading"><h2 id="questions-heading">Common questions</h2></div>${faq}</div></section>
+<section class="pc-close scan-close" id="early-access" aria-labelledby="close-heading"><div><h2 id="close-heading">Uncloud Home · $99 once.</h2><p>For your entire household.</p></div>${buy("close")}</section>
 </main>
 ${FOOTER.replace("__DIRECTORY__",footerNavigation(slug))}
 </div>
