@@ -618,11 +618,11 @@ function RemovalSetting({
 }
 
 const BACKUPS_FIRST =
-  "Uncloud’s backups need to be on first, so there’s always a second copy of mail removed from your provider. An admin can turn them on in Settings, under Offsite backup.";
+  "Uncloud’s backups need to be on first, so there’s always a second copy of mail removed from your provider. An admin can turn them on in Settings, under Backup.";
 
 /** With the setting on and backups off since, only Never can be chosen, which this says why. */
 function backupsOff(service: string) {
-  return `Uncloud’s backups are off, so no more mail will be removed from ${service} until they’re back on. An admin can turn them on in Settings, under Offsite backup.`;
+  return `Uncloud’s backups are off, so no more mail will be removed from ${service} until they’re back on. An admin can turn them on in Settings, under Backup.`;
 }
 
 /**

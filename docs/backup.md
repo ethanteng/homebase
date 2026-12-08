@@ -207,7 +207,7 @@ only the token's hash. The kit is shown once, with a button to download it as a 
 Settings says when the kit in use was made, or that there isn't one yet; a host that joined
 before kits existed makes one there.
 
-On a new computer, "Use a recovery kit" in Settings takes the token and the password, and
+On a new computer, "Restore from a recovery kit" in Settings takes the token and the password, and
 recovery is two steps, so a mistyped password never costs the household the host it has. The
 token lets the new computer in **provisionally**, with a credential of its own, and the
 household's storage to try the password on; the household's other computers stay until it confirms.

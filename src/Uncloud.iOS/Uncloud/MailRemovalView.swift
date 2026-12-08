@@ -93,7 +93,7 @@ struct MailRemovalView: View {
                     Text("Remove from \(service) after it’s copied")
                 } footer: {
                     if backupsOff {
-                        Text("Uncloud’s backups are off, so no more mail will be removed from \(service) until they’re back on. An admin can turn them on in Settings, under Offsite backup.")
+                        Text("Uncloud’s backups are off, so no more mail will be removed from \(service) until they’re back on. An admin can turn them on in Settings, under Backup.")
                     } else {
                         Text("Mail is only removed from \(service) once it’s copied here and backed up. Drafts are never removed, and you can still read, search and reply to everything here.")
                     }
@@ -207,5 +207,5 @@ struct MailRemovalView: View {
 
     /// As the web app says it.
     private static let backupsFirst =
-        "Uncloud’s backups need to be on first, so there’s always a second copy of mail removed from your provider. An admin can turn them on in Settings, under Offsite backup."
+        "Uncloud’s backups need to be on first, so there’s always a second copy of mail removed from your provider. An admin can turn them on in Settings, under Backup."
 }
