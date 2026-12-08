@@ -504,7 +504,7 @@ h1 span {
 .video-card__footer a { color: var(--blue-strong); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Questions and answers, on the FAQ page and the comparison pages. */
-.faq-list { max-width: 860px; margin: 36px auto 0; border-top: 1px solid var(--line); }
+.faq-list { width: 100%; max-width: none; margin: 36px 0 0; border-top: 1px solid var(--line); text-align: left; }
 .faq-list details { border-bottom: 1px solid var(--line); }
 
 .faq-list summary {
@@ -540,7 +540,7 @@ h1 span {
 }
 
 .faq-list details[open] .faq-sign { transform: rotate(45deg); }
-.faq-list details p { max-width: 720px; padding: 0 52px 0 0; color: var(--muted); font-size: 1rem; line-height: 1.65; text-wrap: pretty; }
+.faq-list details p { padding: 0 52px 0 0; color: var(--muted); font-size: 1rem; line-height: 1.65; text-wrap: pretty; }
 .faq-list details p + p { margin-top: 12px; }
 .faq-list details p:last-child { padding-bottom: 24px; }
 

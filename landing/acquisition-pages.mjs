@@ -4,7 +4,6 @@
 // fails when a generated page is out of step with this file.
 import { writeFileSync } from "node:fs";
 import { headerActions, footerNavigation } from "./site-navigation.mjs";
-import { backupCallout } from "./backup-marketing.mjs";
 import { fileURLToPath } from "node:url";
 
 const ORIGIN = "https://www.uncloud.life";
@@ -1080,6 +1079,111 @@ function priceGraphic(p) {
             </div>`;
 }
 
+// First-visit copy: concise comparisons with complete details and sources below.
+const SCAN_LEDES = {
+  "dropbox-alternative": "Bring your Dropbox files onto your own Mac. Pay once for the household, using the drives you own.",
+  "google-drive-alternative": "Keep existing Drive files, photo libraries and compatible mail accounts on storage you control.",
+  "icloud-alternative": "Keep copies of your existing iCloud files and photo libraries on your own Mac.",
+  "onedrive-alternative": "If you mainly need file storage, bring your files onto a Mac you already own.",
+  "evernote-alternative": "Keep, edit and share your imported notebooks on your own Mac.",
+  "notion-alternative": "Give your existing Notion pages and household files a home on your own Mac.",
+  "1password-alternative": "Client-side encryption, with your household’s vaults hosted on your own Mac.",
+  "lastpass-alternative": "Your household’s encrypted vaults on your Mac, with familiar autofill through compatible apps.",
+  "uncloud-vs-nextcloud": "Install one Mac app for your household’s everyday tools, instead of deploying a separate server stack.",
+  "uncloud-vs-umbrel": "Keep macOS. Get integrated household tools without installing a separate operating system.",
+  "uncloud-vs-beestation": "Use the Mac and drives you already own for an integrated household cloud."
+};
+const SCAN_PAIRS = {
+  "uncloud-vs-nextcloud": [
+    "Deploy a server stack",
+    "Install one Mac app",
+    "Configure server access",
+    "Remote access built in",
+    "Broad workspace platform",
+    "Household tools integrated"
+  ],
+  "uncloud-vs-umbrel": [
+    "Install a separate OS",
+    "Keep macOS",
+    "Choose additional apps",
+    "One integrated experience",
+    "Set up remote access",
+    "Remote access integrated"
+  ],
+  "uncloud-vs-beestation": [
+    "Buy a dedicated appliance",
+    "Use your existing Mac",
+    "Built-in storage capacity",
+    "Choose your own drives",
+    "Mainly files and photos",
+    "More household tools"
+  ],
+  "dropbox-alternative": [
+    "Recurring subscription",
+    "$99 once",
+    "Shared 2 TB Family plan",
+    "Use your own drives",
+    "Provider-hosted copy",
+    "Keep files at home"
+  ],
+  "google-drive-alternative": [
+    "Shared Google quota",
+    "Use your own drives",
+    "Mail uses your quota",
+    "Keep email at home",
+    "Recurring storage plan",
+    "$99 once"
+  ],
+  "icloud-alternative": [
+    "Fixed paid storage tiers",
+    "Choose your own drives",
+    "Apple-hosted cloud copy",
+    "Keep your own copy",
+    "Recurring subscription",
+    "One household purchase"
+  ],
+  "onedrive-alternative": [
+    "Bundled subscription",
+    "One software purchase",
+    "Family plan: six people",
+    "Household accounts included",
+    "Provider-hosted cloud",
+    "Files on your own drives"
+  ],
+  "evernote-alternative": [
+    "Plan-specific limits",
+    "Keep imported notebooks",
+    "Hosted service",
+    "Keep your own copies",
+    "Recurring notes subscription",
+    "$99 for your household cloud"
+  ],
+  "notion-alternative": [
+    "Paid plan per member",
+    "One household license",
+    "Hosted workspace",
+    "Keep imported pages on your Mac",
+    "Team workspace",
+    "Personal archive and cloud"
+  ],
+  "1password-alternative": [
+    "Provider-hosted vaults",
+    "Host encrypted vaults on your Mac",
+    "Five users in Families",
+    "Household accounts included",
+    "Recurring subscription",
+    "One purchase"
+  ],
+  "lastpass-alternative": [
+    "Provider-hosted vaults",
+    "Host encrypted vaults on your Mac",
+    "Six accounts in Families",
+    "Household accounts included",
+    "Recurring subscription",
+    "One purchase"
+  ]
+};
+
 export function render(slug) {
   const p = PAGES[slug];
   const url = `${ORIGIN}/${slug}`;
@@ -1091,27 +1195,21 @@ export function render(slug) {
   </div>
 </li>`).join("\n");
   const comparison = p.comparison;
-  const contrastCards = comparison.pairs.map(([criterion,otherTitle,otherBody,ourTitle,ourBody]) => `<article class="comparison-contrast-card">
+  const contrastCards = comparison.pairs.map(([criterion,otherTitle,otherBody,ourTitle,ourBody],i) => `<article class="comparison-contrast-card">
               <h3>${esc(criterion)}</h3>
-              <div class="comparison-contrast-other"><p class="comparison-contrast-label">${esc(comparison.name)}</p><h4>${esc(otherTitle)}</h4><p>${esc(otherBody)}</p></div>
-              <div class="comparison-contrast-ours"><p class="comparison-contrast-label">Uncloud</p><h4>${esc(ourTitle)}</h4><p>${esc(ourBody)}</p></div>
+              <div class="comparison-contrast-other"><p class="comparison-contrast-label">${esc(comparison.name)}</p><h4>${esc(SCAN_PAIRS[slug]?.[2*i] || otherTitle)}</h4></div>
+              <div class="comparison-contrast-ours"><p class="comparison-contrast-label">Uncloud</p><h4>${esc(SCAN_PAIRS[slug]?.[2*i+1] || ourTitle)}</h4></div>
             </article>`).join("\n");
+  const contrastDetails = comparison.pairs.map(([criterion,otherTitle,otherBody,ourTitle,ourBody])=>`<div class="scan-compare-explanation"><h3>${esc(criterion)}</h3><p><strong>${esc(comparison.name)}:</strong> ${esc(otherBody)}</p><p><strong>Uncloud:</strong> ${esc(ourBody)}</p></div>`).join("\n");
   const contrastSources = comparison.sources.map(([label,url])=>`<a href="${esc(url)}">${esc(label)} <span aria-hidden="true">↗</span></a>`).join(" · ");
 
   const more = p.sw.more ?? { href: `/switch#${p.sw.section}`, label: "How imports and backup work" };
-  const versus = p.vs ? `
-
-        <section class="savings versus comparison-section" id="compare" aria-labelledby="compare-heading">
-          <div class="savings-copy">
-            <p class="comparison-kicker">The Uncloud difference</p>
-            <h2 id="compare-heading">${esc(p.vs.heading)}</h2>
-            <p class="section-intro">${esc(p.vs.intro)}</p>
-          </div>
-          <div class="savings-example">
-            ${comparisonTable(p.vs)}
-            <p class="comparison-source">${esc(p.vs.note)} <a href="${esc(p.vs.source)}">${esc(p.vs.sourceLabel)} <span aria-hidden="true">↗</span></a></p>
-          </div>
-        </section>` : "";
+  const versus = p.vs ? `<section class="scan-compare-table" id="compare" aria-labelledby="compare-heading">
+    <h3 id="compare-heading">${esc(p.vs.heading)}</h3>
+    <p class="section-intro">${esc(p.vs.intro)}</p>
+    ${comparisonTable(p.vs)}
+    <p class="comparison-source">${esc(p.vs.note)} <a href="${esc(p.vs.source)}">${esc(p.vs.sourceLabel)} <span aria-hidden="true">↗</span></a></p>
+  </section>` : "";
   const faq = p.faq.map((f) => `<details>
   <summary><h3>${esc(f.q)}</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
   <p>${esc(f.a)}</p>
@@ -1181,104 +1279,67 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
         ${headerActions(slug)}
       </header>
 
-      <main id="main">
+      <main id="main" class="scan-acquisition">
         <section class="hero comparison-hero" aria-labelledby="hero-heading">
           <div class="hero-copy">
             <p class="hero-kicker comparison-kicker">Uncloud vs. ${esc(comparison.name)}</p>
             <h1 id="hero-heading">${esc(p.h1a)} <span>${esc(p.h1b)}</span></h1>
-            <p class="hero-description">${esc(p.detail)}</p>
+            <p class="hero-description">${esc(SCAN_LEDES[slug] || p.detail)}</p>
+            <div class="comparison-hero-cta" id="pricing">
+              <div class="hero-actions" id="early-access">
+${indent(reserve("hero"),14)}
+                <p class="hero-price"><strong>$99 once</strong> for your household · macOS 12 or later</p>
+              </div>
+            </div>
           </div>
           <section class="comparison-contrast" aria-labelledby="why-heading">
-            <h2 id="why-heading">Where ${esc(comparison.name)} differs, and why choose Uncloud</h2>
+            <h2 id="why-heading">Why choose Uncloud?</h2>
             <div class="comparison-contrast-grid">
 ${indent(contrastCards,12)}
             </div>
-            <p class="comparison-source">About ${esc(comparison.name)}: ${contrastSources}</p>
           </section>
-          <div class="comparison-hero-cta">
-            <div class="hero-actions">
-${indent(reserve("hero"), 14)}
-              <p class="hero-price"><strong>$99 once</strong> for your household · macOS 12 or later</p>
-            </div>
-            <a class="backup-hero-link" href="/backup">Optional encrypted offsite backup with IDrive <span aria-hidden="true">→</span></a>
-          </div>
         </section>
 
-        <section class="savings comparison-section" id="savings" aria-labelledby="savings-heading">
-          <div class="savings-copy">
-            <p class="comparison-kicker">${p.monthly ? "Pay once, keep more" : "The Uncloud difference"}</p>
-            <h2 id="savings-heading">${esc(p.cmp.heading)}</h2>
-            <p class="section-intro">${esc(p.cmp.intro)}</p>
-            ${p.monthly ? priceGraphic(p) : `<div class="comparison-proof"><strong>${esc(p.cmp.boxBig)}</strong><span>${esc(p.cmp.boxSmall)}</span></div>`}
-          </div>
-          <div class="savings-example">
-            ${comparisonTable(p.cmp, Boolean(p.monthly))}
-            <p class="comparison-source"><a href="${esc(p.cmp.source)}">${esc(p.cmp.sourceLabel)} <span aria-hidden="true">↗</span></a></p>
-            ${p.monthly ? '<p class="comparison-assumption">Illustrative comparison of the paid plan and the $99 license, assuming you can cancel the plan. Hardware, electricity and tax excluded.</p>' : ""}
-          </div>
-        </section>${versus}
-
-        ${backupCallout()}
-
-        <section class="how" id="switch" aria-labelledby="switch-heading">
-          <div class="how-copy">
-            <h2 id="switch-heading">${esc(p.sw.heading)}</h2>
-            <p class="how-intro">${esc(p.sw.intro)}</p>
-            <ol class="how-steps" role="list">
-${indent(steps, 14)}
-            </ol>
-            <p class="how-more"><a href="${esc(more.href)}">${esc(more.label)} <span aria-hidden="true">→</span></a></p>
-          </div>
-          <div class="video-card" id="video">
-            <div class="video-card__player">
-              <iframe src="/video/embed" title="What Uncloud does" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        <section class="scan-comparison-detail" id="savings" aria-labelledby="savings-heading">
+          ${p.monthly ? `<h2 id="savings-heading" class="sr-only">${esc(p.cmp.heading)}</h2><div class="scan-saving-layout">${priceGraphic(p)}<p class="comparison-assumption">Illustrative comparison of the paid plan and the $99 license, assuming you can cancel the plan. Hardware, electricity and tax excluded. <a href="${esc(p.cmp.source)}">${esc(p.cmp.sourceLabel)} ↗</a></p></div>` : '<h2 id="savings-heading" class="sr-only">Compare in detail</h2>'}
+          <details class="scan-disclosure">
+            <summary><span><strong>See the full comparison</strong><small>${p.monthly?"Price breakdown, features and sources":"Product capabilities, setup and sources"}</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
+            <div class="scan-disclosure-body">
+              <p class="section-intro">${esc(p.detail)}</p>
+              ${contrastDetails}
+              <p class="comparison-source">About ${esc(comparison.name)}: ${contrastSources}</p>
+              <div class="scan-compare-table">
+                <h3>${esc(p.cmp.heading)}</h3>
+                <p class="section-intro">${esc(p.cmp.intro)}</p>
+                ${comparisonTable(p.cmp, Boolean(p.monthly))}
+                <p class="comparison-source"><a href="${esc(p.cmp.source)}">${esc(p.cmp.sourceLabel)} ↗</a></p>
+              </div>
+              ${versus}
             </div>
-            <div class="video-card__footer">
-              <p>What Uncloud does</p>
-              <a href="/video" target="_blank" rel="noopener noreferrer">Watch in a new tab <span aria-hidden="true">↗</span></a>
-            </div>
-          </div>
+          </details>
         </section>
 
-        <section class="pricing" id="pricing" aria-labelledby="pricing-heading">
-          <div class="pricing-card">
-            <div class="pricing-offer">
-              <h2 id="pricing-heading">Uncloud Home</h2>
-              <p class="price"><strong>$99</strong> <span>one time</span></p>
-              <p class="price-promise">No monthly storage fees. Software updates included.</p>
-${indent(reserve("pricing"), 14)}
-              <p class="price-note">Runs on one Mac with macOS 12 or later</p>
+        <section class="scan-switch-detail" id="switch" aria-labelledby="switch-heading">
+          <h2 id="switch-heading" class="sr-only">${esc(p.sw.heading)}</h2>
+          <details class="scan-disclosure">
+            <summary><span><strong>${esc(p.sw.heading)}</strong><small>See how to bring your data home</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
+            <div class="scan-disclosure-body">
+              <p class="how-intro">${esc(p.sw.intro)}</p>
+              <ol class="how-steps" role="list">
+${indent(steps,14)}
+              </ol>
+              <p class="how-more"><a href="${esc(more.href)}">${esc(more.label)} →</a></p>
             </div>
-            <div class="pricing-includes">
-              <h3>Everything included</h3>
-              <ul class="included-features" role="list">
-                <li>Unlimited household members and devices</li>
-                <li>Private files for each person</li>
-                <li>A password vault for each person</li>
-                <li>Compatible email accounts in one inbox, with a copy at home</li>
-                <li>Household chats, channels and guest invitations</li>
-                <li>Read, edit and share imported notes</li>
-                <li>Open files from anywhere</li>
-                <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
-                <li>As much storage as your Mac and drives hold</li>
-              </ul>
-              <p class="addon-line"><span><strong>Protect your personal cloud:</strong> <a href="/backup">Uncloud Backup with IDrive</a> is an optional encrypted offsite backup and recovery solution.</span></p>
-            </div>
-          </div>
+          </details>
         </section>
 
-        <section class="faq" id="faq" aria-labelledby="faq-heading">
+        <section class="faq scan-acq-faq" id="faq" aria-labelledby="faq-heading">
           <h2 id="faq-heading">Common questions</h2>
           <div class="faq-list">
-${indent(faq, 12)}
+${indent(faq,12)}
           </div>
         </section>
 
-        <section class="access-action signup-close" id="early-access" aria-labelledby="access-heading">
-          <h2 id="access-heading">Bring your digital life home.</h2>
-${indent(reserve("close", p.close), 10)}
-          <p class="close-questions">Questions? <a href="/faq">Read the FAQ</a> or see <a href="/switch">how switching works</a>.</p>
-        </section>
       </main>
 
       <footer class="site-footer">

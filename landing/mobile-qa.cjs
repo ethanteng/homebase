@@ -36,6 +36,31 @@ function inspectLayout() {
   const images=[...document.images].filter(e=>e.complete&&e.naturalWidth===0&&visible(e)).map(e=>e.getAttribute("src"));
   return {width:vw,scrollWidth:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth),offenders,nav,buy,images};
 }
+// Compare actual rendered FAQ edges and purchase placement, rather than just markup.
+function inspectFaqAndPurchase() {
+  const main=document.querySelector("main");
+  const faq=main?.querySelector(".scan-faq,.scan-acq-faq,.move-faq,.faq-questions");
+  const checks=[];
+  if(faq){
+    const list=faq.querySelector(".pc-faq,.faq-list");
+    const heading=faq.querySelector("#questions-heading,#faq-heading");
+    const mainRect=main.getBoundingClientRect(), listRect=list?.getBoundingClientRect();
+    const sameEdges=r=>!!r&&Math.abs(r.left-mainRect.left)<=2&&Math.abs(r.right-mainRect.right)<=2;
+    if(!sameEdges(listRect))checks.push({type:"faq-width",main:[mainRect.left,mainRect.right],list:listRect&&[listRect.left,listRect.right]});
+    if(heading&&(Math.abs(heading.getBoundingClientRect().left-mainRect.left)>2||getComputedStyle(heading).textAlign!=="left"))checks.push({type:"faq-heading-alignment",left:heading.getBoundingClientRect().left,alignment:getComputedStyle(heading).textAlign});
+    const question=list?.querySelector("summary");
+    if(question&&getComputedStyle(question).textAlign!=="left")checks.push({type:"faq-question-alignment",alignment:getComputedStyle(question).textAlign});
+  }
+  if(main?.classList.contains("scan-acquisition")){
+    const cta=main.querySelector("#buy-hero"), comparison=main.querySelector(".comparison-contrast");
+    if(!cta||!comparison||!cta.closest(".hero-copy"))checks.push({type:"hero-purchase-placement"});
+    else {
+      const rect=cta.getBoundingClientRect();
+      if(rect.bottom>comparison.getBoundingClientRect().top||rect.bottom>innerHeight+2)checks.push({type:"hero-purchase-below-fold",bottom:rect.bottom,viewport:innerHeight});
+    }
+  }
+  return checks;
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const origin="http://127.0.0.1:"+server.address().port;
@@ -56,6 +81,7 @@ function inspectLayout() {
         if(await page.locator(".site-nav").count())await page.locator(".site-nav.is-nav-ready").waitFor({state:"attached"});
         const layout=await page.evaluate(inspectLayout);
         findings.push({slug,viewport:width,...layout});
+        for(const issue of await page.evaluate(inspectFaqAndPurchase))errors.push({slug,width,...issue});
         if(layout.scrollWidth>width+2||layout.width>width+2||layout.offenders.length)errors.push({type:"overflow",slug,width,scrollWidth:layout.scrollWidth,offenders:layout.offenders});
         for(const item of layout.nav){if(item.height<43)errors.push({type:"nav-tap-target",slug,width,...item});}
         for(const cta of layout.buy){if(cta.href!=="/buy"||cta.height<40||cta.width>width)errors.push({type:"cta",slug,width,...cta});}
@@ -84,23 +110,35 @@ function inspectLayout() {
           assert.equal(await toggle.getAttribute("aria-expanded"),"false");
           assert.equal(await page.locator(".site-nav-items").isVisible(),false);
           if(width===320||width===768)await page.screenshot({path:path.join(output,"index-"+width+".png"),animations:"disabled"});
+          assert.equal(await page.locator("#savings-disclosure").getAttribute("open"),null);
+          await page.locator("#savings-disclosure > summary").click();
           const select=page.locator('input[value="dropbox"]'),password=page.locator('input[value="1password"]');
           await select.check();await password.check();
           assert.equal(await page.locator("#savings-total").innerText(),"$836.28");
           if(width===390)await page.locator("#savings").screenshot({path:path.join(output,"savings-390.png"),animations:"disabled"});
           await page.locator("#savings-clear").click();
           assert.equal(await page.locator("#savings-total").innerText(),"—");
+          await page.locator("#savings-disclosure > summary").click();
+          assert.equal(await page.locator("#savings-total").isVisible(),false);
           const tab=page.locator("#tour-tab-chat");
           if(await tab.count()){await tab.click();assert.equal(await tab.getAttribute("aria-selected"),"true");assert.equal(await page.locator("#tour-chat").isVisible(),true);}
           interactions.push({width,menus:true,savings:true,tour:true});
         }
-        if((slug==="index"||slug==="compare")&&width===390){
+        if(slug==="compare"&&width===390){
           const table=page.locator(".pc-overview-scrollbox");
           await table.scrollIntoViewIfNeeded();
           const scroll=await table.evaluate(e=>{e.scrollLeft=e.scrollWidth;return {left:e.scrollLeft,width:e.clientWidth,scrollWidth:e.scrollWidth};});
           assert.ok(scroll.left>0&&scroll.scrollWidth>scroll.width,"Comparison scroll region should scroll on a phone");
           await table.evaluate(e=>e.scrollLeft=0);
           await table.screenshot({path:path.join(output,slug+"-comparison-390.png")});
+        }
+        if(width===390 && ["files","uncloud-vs-nextcloud","dropbox-alternative","backup"].includes(slug)){
+          const disclosure=page.locator("main .scan-disclosure").first();
+          assert.equal(await disclosure.getAttribute("open"),null);
+          await disclosure.locator("summary").click();
+          const expanded=await page.evaluate(inspectLayout);
+          if(expanded.scrollWidth>width+2||expanded.offenders.length)errors.push({type:"disclosure-overflow",slug,width,...expanded});
+          await disclosure.locator("summary").click();
         }
         if(slug==="backup"&&width===390){
           await page.locator(".backup-diagram").screenshot({path:path.join(output,"backup-diagram-390.png")});
@@ -109,6 +147,25 @@ function inspectLayout() {
       }
       await context.close();
     }
+    // Desktop regression checks for the width/alignment and CTA order. The mobile
+    // interaction loop above remains unchanged and exercises the compact menu.
+    const desktop=await browser.newContext({viewport:{width:1280,height:900},deviceScaleFactor:1,reducedMotion:"reduce"});
+    await desktop.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
+    const desktopPage=await desktop.newPage();
+    let desktopChecks=0;
+    for(const slug of routes){
+      await desktopPage.goto(origin+"/"+(slug==="index"?"":slug),{waitUntil:"domcontentloaded"});
+      await desktopPage.evaluate(()=>document.fonts.ready);
+      if(!await desktopPage.locator("main :is(.scan-faq,.scan-acq-faq,.move-faq,.faq-questions)").count())continue;
+      desktopChecks++;
+      for(const issue of await desktopPage.evaluate(inspectFaqAndPurchase))errors.push({slug,width:1280,...issue});
+      if(["files","uncloud-vs-umbrel","switch"].includes(slug)){
+        await desktopPage.screenshot({path:path.join(output,slug+"-desktop.png"),animations:"disabled"});
+        await desktopPage.locator("main :is(.scan-faq,.scan-acq-faq,.move-faq,.faq-questions)").screenshot({path:path.join(output,slug+"-faq-desktop.png"),animations:"disabled"});
+      }
+    }
+    await desktop.close();
+    console.log("DESKTOP FAQ AND CTA CHECKS: "+desktopChecks);
     fs.writeFileSync(path.join(output,"layout-report.json"),JSON.stringify({routes,widths,findings,errors,interactions},null,2));
     console.log("MOBILE QA: "+routes.length+" pages x "+widths.length+" widths = "+findings.length+" layouts");
     console.log("INTERACTIONS: "+JSON.stringify(interactions));

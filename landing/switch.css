@@ -52,7 +52,7 @@
 .move-backup-note a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .move-faq { padding-block: clamp(56px, 7vw, 96px) clamp(48px, 6vw, 80px); }
-.move-faq .section-heading { text-align: center; }
+.move-faq .section-heading { max-width: none; margin-inline: 0; text-align: left; }
 .move-faq .section-heading h2 { margin-top: 12px; font-size: clamp(2rem, 3.2vw, 2.8rem); letter-spacing: -.05em; }
 
 /* The closing call to action, as on the FAQ and storage pages. */

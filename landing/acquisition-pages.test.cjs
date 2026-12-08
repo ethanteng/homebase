@@ -32,7 +32,8 @@ test('each page is canonical at its own clean URL, with valid FAQ structured dat
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
     const faq = ld['@graph'].find((node) => node['@type'] === 'FAQPage');
     assert.deepEqual(faq.mainEntity.map((q) => q.name), PAGES[slug].faq.map((f) => f.q));
-    assert.deepEqual(buyIds(html), ['buy-hero', 'buy-pricing', 'buy-close'], `${slug} has the buy button in the hero, the pricing card and at the close`);
+    assert.deepEqual(buyIds(html), ['buy-hero'], `${slug} has one purchase CTA, in the opening hero`);
+    assert.doesNotMatch(html,/scan-acq-buy|class="backup-hero-link"|class="backup-reassurance"/);
   }
 });
 
@@ -65,11 +66,13 @@ test('the homepage and every acquisition page link to /partners in the footer', 
   for (const slug of SLUGS) assert.ok(footer(render(slug)).includes('href="/partners">For Partners</a>'), `${slug} footer lacks /partners`);
 });
 
-test('the homepage, FAQ and storage page buy straight from their calls to action', () => {
+test('the homepage links directly to checkout; FAQ and hardware use the shared header', () => {
   const read = (name) => fs.readFileSync(`${__dirname}/${name}.html`, 'utf8');
-  assert.deepEqual(buyIds(read('index')), ['buy-hero', 'buy-pricing', 'buy-close']);
-  assert.deepEqual(buyIds(read('faq')), ['buy-close']);
-  assert.deepEqual(buyIds(read('hardware')), ['buy-close']);
+  assert.deepEqual(buyIds(read('index')), ['buy-hero', 'buy-pricing']);
+  assert.deepEqual(buyIds(read('faq')), []);
+  assert.match(read('faq'), /class="header-cta" href="\/#early-access">Buy now/);
+  assert.deepEqual(buyIds(read('hardware')), []);
+  assert.match(read('hardware'), /class="header-cta" href="\/#early-access">Buy now/);
   for (const name of ['index', 'faq', 'hardware']) assert.ok(!read(name).includes('buymeacoffee.com'), `${name} still links the old reservation`);
 });
 
@@ -84,7 +87,7 @@ test('every page charges the full $99: no $79 offer, and every buy button just s
   }
 });
 
-test('comparison pages establish competitor-specific trade-offs before the matching Uncloud benefits and CTA', async () => {
+test('comparison pages lead with a clear headline, early purchase CTA, and matched competitor trade-offs', async () => {
   const {SLUGS,PAGES,render}=await load();
   for(const slug of SLUGS){
     const html=render(slug), p=PAGES[slug];
@@ -98,7 +101,8 @@ test('comparison pages establish competitor-specific trade-offs before the match
       assert.ok(card.includes(p.comparison.name),slug);
       assert.match(card,/<p class="comparison-contrast-label">Uncloud<\/p>/,slug);
     }
-    assert.ok(html.indexOf('class="comparison-contrast-grid"') < html.indexOf('id="buy-hero"'),slug);
+    assert.ok(html.indexOf('class="hero-description"') < html.indexOf('id="buy-hero"'),slug);
+    assert.ok(html.indexOf('id="buy-hero"') < html.indexOf('class="comparison-contrast-grid"'),slug);
     assert.ok(p.comparison.sources.length>0,slug);
     for(const [,table] of html.matchAll(/<table class="cost-table comparison-table[^"]*">([\s\S]*?)<\/table>/g)){
       assert.ok(table.indexOf('class="comparison-ours" scope="col"') < table.indexOf('class="comparison-other" scope="col"'),slug);
@@ -111,5 +115,15 @@ test('comparison pages establish competitor-specific trade-offs before the match
     }else{
       assert.doesNotMatch(html,/class="comparison-saving"/,slug);
     }
+  }
+});
+
+test('comparison pages keep detailed comparisons and migration steps available on demand', async () => {
+  const {SLUGS,render}=await load();
+  for(const slug of SLUGS){
+    const html=render(slug);
+    assert.match(html,/class="scan-disclosure">\s*<summary><span><strong>See the full comparison/);
+    assert.match(html,/class="scan-switch-detail"/);
+    assert.doesNotMatch(html,/<iframe/);
   }
 });
