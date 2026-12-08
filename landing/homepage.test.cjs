@@ -3,15 +3,17 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
 const home = fs.readFileSync(`${__dirname}/index.html`, 'utf8');
-const cents = (text) => Math.round(Number(text.replace(/[$,]/g, '')) * 100);
-
-test("the hero's yearly bills add up to the total it shows", () => {
+test("subscription options use the documented prices and start unselected", () => {
   const panel = home.slice(home.indexOf('id="savings"'), home.indexOf('</section>', home.indexOf('id="savings"')));
-  const body = panel.slice(panel.indexOf('<tbody>'), panel.indexOf('</tbody>'));
-  const rows = [...body.matchAll(/<td>([^<]+)<\/td>/g)].map(([, amount]) => cents(amount));
-  assert.equal(rows.length, 7, 'the example has seven plans');
-  const total = panel.match(/<tr class="cost-total"><th scope="row">Every year<\/th><td>([^<]+)<\/td>/)[1];
-  assert.equal(rows.reduce((sum, amount) => sum + amount, 0), cents(total));
+  const rows = [...panel.matchAll(/<input type="checkbox" name="subscription" value="([^"]+)" data-annual-cents="(\d+)"\s*\/>/g)];
+  assert.deepEqual(Object.fromEntries(rows.map(([, key, annual]) => [key, Number(annual)])), {
+    dropbox: 23988, drive: 2388, icloud: 3588, onedrive: 2388,
+    evernote: 17988, notion: 12000, "1password": 7188, lastpass: 4800,
+  });
+  for (const [tag] of panel.matchAll(/<input[^>]*>/g)) assert.doesNotMatch(tag, /\bchecked\b/);
+  assert.doesNotMatch(panel, /id="monthly-spend"|\$695/);
+  assert.match(panel, /id="savings-total"/);
+  assert.match(panel, /id="savings-clear"/);
 });
 
 test('every page that names Bitwarden says Uncloud isn’t affiliated with it', async () => {

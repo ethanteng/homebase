@@ -190,4 +190,4 @@ Since September 28, 2026, the link under the teaser video reads “Watch in a ne
 
 ## Personal-cloud redesign
 
-The redesigned site keeps the existing production-only GTM snippet, `data-buy` CTA tracking and social link IDs. Before publishing, update the GTM event parameter `landing_version` from `cloud-subscriptions-v1` to `personal-cloud-v2` and publish it alongside the new site. The savings calculator is local-only and does not transmit entered amounts.
+The redesigned site keeps the existing production-only GTM snippet, `data-buy` CTA tracking and social link IDs. Before publishing, update the GTM event parameter `landing_version` from `cloud-subscriptions-v1` to `personal-cloud-v2` and publish it alongside the new site. The subscription picker is local-only and does not transmit selected plans or amounts.

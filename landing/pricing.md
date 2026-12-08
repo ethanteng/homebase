@@ -24,9 +24,9 @@ The website sells Uncloud Home through Stripe Checkout at $99: each “Buy now�
 
 Each buy point (hero, pricing card, closing section) carries the “Buy now” button; the closing sections add a line above it: **“Pay $99 once for your files and passwords.”** on the homepage, **“Pay $99 once for your passwords and files.”** on the password manager pages, and **“Pay $99 once. No monthly storage bill.”** elsewhere. Keep the hero’s $99 price, pricing card, closing section, comparison tables, metadata, JSON-LD description and the Stripe Price aligned when changing the offer. Do not introduce storage-capacity tiers or describe the one-time purchase as a subscription.
 
-## Household savings example
+## Subscription savings picker
 
-The homepage’s **What you stop paying** panel, since December 2, 2026. USD, U.S. consumer plans, before tax, shown per year. Trials and promotions are not used.
+The homepage’s subscription picker lets visitors select the plans they could cancel. USD, U.S. consumer plans, before tax. Trials and promotions are not used.
 
 | Subscription | Per year | How the price was read | Checked | Official source |
 | --- | ---: | --- | --- | --- |
@@ -37,31 +37,20 @@ The homepage’s **What you stop paying** panel, since December 2, 2026. USD, U.
 | iCloud+ (200 GB) | $35.88 | $2.99 a month | September 24, 2026 | [Apple iCloud+](https://www.apple.com/icloud/) |
 | Google One Basic (100 GB) | $23.88 | $1.99 a month, U.S. monthly pricing | September 24, 2026 | [Google One plans](https://one.google.com/about/plans) |
 | Microsoft 365 Basic / OneDrive (100 GB) | $23.88 | $1.99 a month, billed monthly | September 24, 2026 | [Microsoft Store](https://www.microsoft.com/en-us/microsoft-365/p/microsoft-365-basic/cfq7ttc0ktxs) |
+| LastPass Families (6 people) | $48.00 | $4.00 a month, billed yearly | December 2, 2026 | [LastPass Families](https://perspectives.lastpass.com/choosing-a-password-manager-for-your-family-what-lastpass-families-includes) |
 
 The storage rows are the monthly-billing prices times twelve, as before. Notion and 1Password are read differently, and in both cases the figure is the lower one, so the example understates rather than overstates:
 
 - **Notion Plus.** The pricing page’s default view shows $10 per member a month and offers “Save up to 20% with yearly”, without saying which billing period the $10 is. If it’s the monthly price, $120 is twelve months of it; if it’s the yearly-billing price, monthly billing costs more. Either way $120 a year is the least a member pays.
 - **1Password Families.** The page’s static text gives only the yearly-billing price, $5.99 a month. Any monthly-billing price would be higher.
 
-The household example uses one subscription to each plan. Dropbox Family replaces an individual Dropbox Plus plan because this offer is for a household; its $19.99 monthly price was verified in the rendered Dropbox pricing page after selecting monthly billing; $16.99 is the annual-billing monthly equivalent and must not be substituted.
+No plans are selected by default. Each option displays the plan and monthly cost (or monthly equivalent). The visitor selects only subscriptions they can cancel. The annual cost in integer cents is stored on each checkbox in `index.html`, and `savings-math.mjs` calculates net savings in years 1, 3 and 5 by subtracting the $99 one-time license once. Break-even months are rounded up from the monthly equivalent. If the selected costs are below the license price, the result states the additional cost rather than claiming savings. The price sources are linked below the picker. The calculation is local and is not sent to analytics.
 
-Calculation in cents:
-
-- Yearly bills: 23,988 + 17,988 + 12,000 + 7,188 + 3,588 + 2,388 + 2,388 = 69,528 ($695.28).
-- First year after the purchase: 69,528 − 9,900 = 59,628 ($596.28).
-- Subsequent years: $695.28 in avoided subscription bills, assuming unchanged prices and no renewals of those subscriptions.
-
-The panel shows the exact total, struck through, above “Uncloud $99 once”. It is a conditional example, not a claim of typical household savings: all seven plans must be canceled for twelve months, and keeping any reduces the result. Electricity, additional drives, backup and tax are excluded. `homepage.test.cjs` checks that the rows add up to the total.
-
-This is a spending comparison, not feature equivalence. Moving files and notes does not replace everything Evernote or Notion do (Uncloud can read, change and share the notes and pages it imports, but can’t make new ones or add pictures), Gmail/Outlook storage, iCloud device backups, or other bundled benefits. Uncloud’s password vaults do replace a password manager for a household that uses Bitwarden’s apps. Cancel only plans whose other features are no longer needed.
-
-Before December 2, 2026 the example was the five storage plans alone, billed monthly: $41.95 a month, $503.40 a year, shown as “Five common storage plans cost $503 a year.” with the hero caption “Save up to $503 a year on cloud storage costs.”
-
-When changing the example, check each row on its official page, record the billing period and date here, and update the panel and the calculations above together.
+This compares subscription spending with the license alone, not feature equivalence. Actual savings depend on canceled plans and unchanged prices. Other household expenses are outside the estimate. Verify plan prices before paid campaigns; update the HTML, pricing record and `homepage.test.cjs` together. `savings.test.cjs` covers calculations and selection/reset behavior.
 
 ## Acquisition page comparisons
 
-Checked September 26, 2026 by web search (the official pricing pages were not reachable from the build environment; spot-check them before paid traffic). USD, U.S. consumer plans, monthly billing. The 2 TB family-sized plans are used because the 100–200 GB plans above cost about as much as Uncloud's $99, or less, over three years.
+Checked September 26, 2026 by web search (the official pricing pages were not reachable from the build environment; spot-check them before paid traffic). USD, U.S. consumer plans, monthly billing. The 2 TB family-sized plans are used because the 100–200 GB options in the homepage picker may cost less than the Uncloud license over three years.
 
 | Page | Plan | Monthly | Per year | 3 years | 5 years | 5 years minus $99 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -85,7 +74,7 @@ Both are sold billed monthly or yearly. The pages use the yearly-billing price, 
 | Evernote alternative | Evernote Starter | $8.25 ($99 a year) | $14.99 | $99.00 | $297.00 | $495.00 | $396.00 | [Evernote plans](https://evernote.com/compare-plans) |
 | Notion alternative | Notion Plus (1 member) | $10.00 | $12.00 | $120.00 | $360.00 | $600.00 | $501.00 | [Notion pricing](https://www.notion.com/pricing) |
 
-The homepage’s household example counts Evernote Starter at its monthly-billing price ($179.88 a year), like the storage plans beside it; the Evernote page uses the yearly-billing price on its own. Both are true of the same plan.
+The homepage’s picker lists Evernote Starter at its monthly-billing price ($179.88 a year), like the storage plans beside it; the Evernote page uses the yearly-billing price on its own. Both are true of the same plan.
 
 Each page’s **What you can do with your notes** (or **pages**) table lists what Uncloud doesn’t do yet beside what it does, because these pages compete on keeping the notes a household already has, not on replacing a notes app. Evernote’s free plan allows 50 notes and 1 notebook on 1 device, and Notion has a free plan for individuals; the pages compare against the paid plans, which are what someone leaving would stop paying for.
 

@@ -2,7 +2,7 @@
 
 Uncloud Home is a personal cloud for households: **Bring your digital life home.** The public site positions the product as one native app on a Mac the household already owns, with files and photos, imported notes, password vaults, email and chats, plus optional encrypted offsite backup. The $99 one-time license and existing purchase flow are unchanged. No backup price is advertised.
 
-The homepage (`index.html`) uses a static hero, the existing product tour, a comparison of personal-cloud approaches, a household use case, privacy and migration guidance, setup video, subscription savings calculator, founder story and pricing. The tour assets are partly illustrative; use real captures when available. `personal-cloud.css` adds the shared responsive design system; `site-navigation.mjs` defines grouped header/footer navigation. Static resource pages use the same design while preserving their detailed content, forms and existing routes.
+The homepage (`index.html`) uses a static hero, the existing product tour, a comparison of personal-cloud approaches, a household use case, privacy and migration guidance, setup video, interactive subscription picker with 1-, 3- and 5-year estimates, founder story and pricing. The tour assets are partly illustrative; use real captures when available. `personal-cloud.css` adds the shared responsive design system; `site-navigation.mjs` defines grouped header/footer navigation. Static resource pages use the same design while preserving their detailed content, forms and existing routes.
 
 ## Pages and generation
 
@@ -129,7 +129,7 @@ From October 12 to November 25, 2026, the button was “Reserve your spot – $5
 
 ## Refine the message
 
-Visitor-facing homepage copy and metadata are in `index.html`; its layout is styled in `homepage.css`. `styles.css` and `hero-visual.css` remain shared with other landing pages. The hero’s picture, the savings example and the cards use HTML and CSS with the services’ marks from Simple Icons (see [icons/README.md](icons/README.md)), drawn in one slate color as CSS masks. GA4 measurement is delivered through GTM; see [measurement.md](measurement.md). Purchases go through Stripe Checkout; see above.
+Visitor-facing homepage copy and metadata are in `index.html`; its layout is styled in `homepage.css`. `styles.css` and `hero-visual.css` remain shared with other landing pages. The hero’s picture, the subscription picker and the cards use HTML and CSS with the services’ marks from Simple Icons (see [icons/README.md](icons/README.md)), drawn in one slate color as CSS masks. GA4 measurement is delivered through GTM; see [measurement.md](measurement.md). Purchases go through Stripe Checkout; see above.
 
 Canonical, Open Graph, structured-data, and sitemap URLs use `https://www.uncloud.life/`, matching the production host that the bare domain redirects to. Keep these URLs and the robots.txt sitemap reference aligned. These metadata tags do not configure DNS, hosting, or deployment.
 
