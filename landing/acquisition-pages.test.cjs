@@ -83,3 +83,25 @@ test('every page charges the full $99: no $79 offer, and every buy button just s
     for (const [label] of html.matchAll(/data-buy>[^<]*</g)) assert.equal(label, 'data-buy>Buy now<', name);
   }
 });
+
+test('comparison pages lead with an explicit Uncloud benefit and a branded primary panel', async () => {
+  const {SLUGS,PAGES,render}=await load();
+  for(const slug of SLUGS){
+    const html=render(slug), p=PAGES[slug];
+    assert.match(p.h1a,/^Uncloud\b/,slug);
+    assert.ok(html.includes('Uncloud vs. '+p.comparison.name),slug);
+    assert.ok(html.indexOf('class="comparison-hero-ours"') < html.indexOf('class="comparison-hero-other"'),slug);
+    assert.match(html, /<h1 id="hero-heading">Uncloud\b/,slug);
+    for(const [,table] of html.matchAll(/<table class="cost-table comparison-table[^"]*">([\s\S]*?)<\/table>/g)){
+      assert.ok(table.indexOf('class="comparison-ours" scope="col"') < table.indexOf('class="comparison-other" scope="col"'),slug);
+      assert.match(table, /class="comparison-ours"/,slug);
+    }
+    if(p.monthly){
+      assert.match(html,/Potential savings over 5 years/,slug);
+      assert.match(html,/class="comparison-bar-row comparison-bar-row--ours"/,slug);
+      assert.match(html,/assuming you can cancel the plan/,slug);
+    }else{
+      assert.doesNotMatch(html,/class="comparison-saving"/,slug);
+    }
+  }
+});

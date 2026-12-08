@@ -179,61 +179,70 @@
       <main id="main">
         <section class="hero" aria-labelledby="hero-heading">
           <div class="hero-copy">
-            <p class="hero-kicker">An alternative for individuals and households.</p>
-            <h1 id="hero-heading">Uncloud vs. Nextcloud. <span>A personal cloud, not a server project.</span></h1>
-            <p class="hero-description">Nextcloud is a powerful private productivity platform. Uncloud brings household files, imported notes, password vaults, email and chats together in an app installed on your existing Mac.</p>
+            <p class="hero-kicker comparison-kicker">Uncloud vs. Nextcloud</p>
+            <h1 id="hero-heading">Uncloud is your personal cloud. <span>Just install one Mac app.</span></h1>
+            <p class="hero-description">Uncloud brings files, imported notes, password vaults, email and chats together on a Mac you already own. Unlike a Nextcloud server deployment, the standard Uncloud setup is a native Mac installation.</p>
             <div class="hero-actions">
               <a class="primary-link" id="buy-hero" href="/buy" rel="nofollow" data-buy>Buy now</a>
-              <p class="hero-price"><strong>$99</strong> once, no monthly bill</p>
+              <p class="hero-price"><strong>$99 once</strong> for your household</p>
             </div>
             <ul class="hero-benefits" role="list">
-              <li>No new operating system</li>
-              <li>Household accounts</li>
-              <li>$99 once</li>
+              <li>Native Mac installer</li>
+              <li>Household tools built in</li>
+              <li>Built-in remote access</li>
             </ul>
           </div>
 
-          <aside class="why-uncloud" aria-labelledby="why-heading">
-            <h2 id="why-heading">What Uncloud does</h2>
-            <ul class="why-reasons" role="list">
-              <li>
-                <h3>Install one Mac app.</h3>
-                <p>No Docker stack to deploy. Uncloud packages its services and guides you through remote access.</p>
-              </li>
-              <li>
-                <h3>Designed around household life.</h3>
-                <p>Private accounts, easy imports, chat guests, email retention and integrated password vaults.</p>
-              </li>
-              <li>
-                <h3>Keep your Mac and drives.</h3>
-                <p>Use a compatible Mac you own; you choose the storage.</p>
-              </li>
-            </ul>
-            <ul class="platforms" aria-label="Supported computers" role="list">
-              <li><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac · macOS 12 or later</li>
-            </ul>
+          <aside class="comparison-hero-panel" aria-labelledby="why-heading">
+            <div class="comparison-hero-ours">
+              <div class="comparison-hero-brand"><img src="./uncloud.png" width="44" height="44" alt="" /><div><strong>Uncloud</strong><span>YOUR PERSONAL CLOUD</span></div></div>
+              <h2 id="why-heading">One integrated household app.</h2>
+              <ul class="why-reasons" role="list">
+                <li>
+                  <h3>Install one Mac app.</h3>
+                  <p>No Docker stack to deploy. Uncloud packages its services and guides you through remote access.</p>
+                </li>
+                <li>
+                  <h3>Designed around household life.</h3>
+                  <p>Private accounts, easy imports, chat guests, email retention and integrated password vaults.</p>
+                </li>
+                <li>
+                  <h3>Keep your Mac and drives.</h3>
+                  <p>Use a compatible Mac you own; you choose the storage.</p>
+                </li>
+              </ul>
+              <ul class="platforms" aria-label="Supported computers" role="list"><li><span class="platform-mark platform-mac" aria-hidden="true"></span>Mac · macOS 12 or later</li></ul>
+            </div>
+            <div class="comparison-hero-other">
+              <p class="comparison-other-label">Nextcloud</p>
+              <p>A self-hosted productivity platform, with guided server installation and hosted options.</p>
+              
+            </div>
           </aside>
         </section>
 
-        <section class="savings" id="savings" aria-labelledby="savings-heading">
+        <section class="savings comparison-section" id="savings" aria-labelledby="savings-heading">
           <div class="savings-copy">
+            <p class="comparison-kicker">The Uncloud difference</p>
             <h2 id="savings-heading">Two different kinds of private cloud</h2>
             <p class="section-intro">Both approaches put your data on hardware you control. Nextcloud offers a broad workspace and guided server installation or hosting; Uncloud brings everyday household tools together in one Mac app.</p>
+            <div class="comparison-proof"><strong>One app</strong><span>on the Mac you already own</span></div>
           </div>
           <div class="savings-example">
-            <table class="cost-table cost-table--left">
+            <table class="cost-table comparison-table">
               <caption>Self-hosted Nextcloud vs. Uncloud <span>Product capabilities vary by setup and optional apps.</span></caption>
-              <thead><tr><th scope="col">Compare</th><th scope="col">Nextcloud</th><th scope="col">Uncloud</th></tr></thead>
+              <colgroup><col class="comparison-label-col" /><col class="comparison-ours-col" /><col class="comparison-other-col" /></colgroup>
+              <thead><tr><th scope="col">Compare</th><th class="comparison-ours" scope="col"><span class="comparison-brand"><img src="./uncloud.png" width="23" height="23" alt="" />Uncloud</span></th><th class="comparison-other" scope="col">Nextcloud</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Core focus</th><td>Files, office, groupware, chat and apps</td><td>Integrated household personal cloud</td></tr>
-                <tr><th scope="row">Installation</th><td>Guided Docker AIO, other server installs or hosting</td><td>Native Mac app</td></tr>
-                <tr><th scope="row">Passwords</th><td>Additional apps / integrations</td><td>Integrated Vaultwarden, compatible clients</td></tr>
-                <tr><th scope="row">Communication</th><td>Mail, Talk chat and video calls</td><td>Local email copy and household chat</td></tr>
-                <tr><th scope="row">Price</th><td>Free self-hosted options; hosting varies</td><td>$99 once</td></tr>
+                <tr><th scope="row">Core focus</th><td class="comparison-ours">Integrated household personal cloud</td><td class="comparison-other">Files, office, groupware, chat and apps</td></tr>
+                <tr><th scope="row">Installation</th><td class="comparison-ours">Native Mac app</td><td class="comparison-other">Guided Docker AIO, other server installs or hosting</td></tr>
+                <tr><th scope="row">Passwords</th><td class="comparison-ours">Integrated Vaultwarden, compatible clients</td><td class="comparison-other">Additional apps / integrations</td></tr>
+                <tr><th scope="row">Communication</th><td class="comparison-ours">Local email copy and household chat</td><td class="comparison-other">Mail, Talk chat and video calls</td></tr>
+                <tr><th scope="row">Price</th><td class="comparison-ours">$99 once</td><td class="comparison-other">Free self-hosted options; hosting varies</td></tr>
               </tbody>
             </table>
-            <p class="annual-total"><strong>One app</strong> <span>on the Mac you already own</span></p>
             <p class="comparison-source"><a href="https://nextcloud.com/hub/">Nextcloud Hub features <span aria-hidden="true">↗</span></a></p>
+            
           </div>
         </section>
 

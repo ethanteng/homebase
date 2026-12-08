@@ -39,7 +39,23 @@ body{background:#fff}
 .pc-card .pc-kicker{font-size:.73rem;color:var(--accent)}
 .pc-card a,.pc-text-link,.pc-section a:not(.primary-link):not(.pc-button){color:var(--accent);font-weight:680;text-decoration:underline;text-underline-offset:3px}
 .pc-card a{align-self:end}
-.pc-compare .pc-card:last-child{background:var(--pc-wash);border-color:#b4ccef}
+/* Comparison overview: the product gets one prominent branded panel, then the
+   alternative approaches are quieter reference cards. */
+.pc-compare-stack{display:grid;gap:14px}
+.pc-compare-featured{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px;background:#152b4e;color:#fff;border-radius:22px;padding:clamp(24px,4vw,38px)}
+.pc-compare-featured>div{display:grid;gap:12px;min-width:0}
+.pc-compare-featured .pc-kicker{color:#b6d1f6;font-size:.75rem;font-weight:800}
+.pc-compare-featured h3{color:#fff;font-size:clamp(1.6rem,3vw,2.5rem);line-height:1.13;letter-spacing:-.035em}
+.pc-compare-featured p:not(.pc-kicker){color:#d9e7f8;font-size:1rem;line-height:1.6}
+.pc-compare-featured .pc-compare-featured-link{background:white;color:#152b4e;text-decoration:none;border-radius:12px;padding:13px 18px;font-size:.9rem;font-weight:750;white-space:normal;text-align:center}
+.pc-compare-featured .pc-compare-featured-link:hover{background:#e7f0fd}
+.pc-compare-featured .pc-compare-featured-link:focus-visible{outline:3px solid #b6d1f6;outline-offset:4px}
+.pc-compare-alternatives{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.pc-compare-alternatives .pc-card{background:#f8fafc;padding:20px;border-radius:16px}
+.pc-compare-alternatives .pc-card h3{font-size:1.05rem;color:#394a64}
+.pc-compare-alternatives .pc-card .pc-kicker{color:#52617a;font-size:.72rem}
+.pc-compare-alternatives .pc-card p:not(.pc-kicker){font-size:.9rem;line-height:1.5}
+@media(max-width:720px){.pc-compare-featured{grid-template-columns:1fr}.pc-compare-featured .pc-compare-featured-link{justify-self:start}.pc-compare-alternatives{grid-template-columns:1fr}}
 .pc-band{background:var(--pc-wash);border-radius:var(--pc-radius);padding:clamp(24px,4vw,48px)}
 .pc-split{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:clamp(24px,5vw,65px)}
 .pc-split>div{min-width:0}

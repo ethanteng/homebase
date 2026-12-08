@@ -521,8 +521,8 @@ export const PAGES = {
     "label": "Compare personal clouds",
     "title": "Compare Personal Clouds | Uncloud, Nextcloud, Umbrel",
     "description": "Compare Uncloud with Nextcloud, Umbrel and BeeStation, and find alternatives to your existing cloud storage, notes and password subscriptions.",
-    "headline": "Find the personal cloud that fits you.",
-    "lede": "There are several good ways to take ownership of your digital life. The best one depends on whether you want a broad platform, a home server operating system, dedicated hardware, or one app on your Mac.",
+    "headline": "Uncloud makes your own personal cloud simple.",
+    "lede": "Install one app on the Mac you already own. Compare Uncloud’s integrated household experience with the other approaches to personal cloud ownership.",
     "cards": [
       [
         "Nextcloud",
@@ -538,11 +538,6 @@ export const PAGES = {
         "Synology BeeStation",
         "A dedicated storage appliance with strong photo management and backup features.",
         "uncloud-vs-beestation"
-      ],
-      [
-        "Uncloud",
-        "A focused household personal cloud app on your existing Mac, with integrated files, imported notes, passwords, email and chat.",
-        "personal-cloud"
       ]
     ],
     "detailTitle": "Already paying for cloud services?",
@@ -805,8 +800,8 @@ ${headerActions(slug)}
 ${image}
 </section>
 <section class="pc-section" aria-labelledby="features-heading">
-<div class="pc-heading"><p class="pc-kicker">What you can do</p><h2 id="features-heading">${slug==="compare"?"Four approaches to ownership.":"Made for everyday life."}</h2></div>
-<div class="pc-grid">${cards}</div>
+<div class="pc-heading"><p class="pc-kicker">${slug==="compare"?"Why choose Uncloud":"What you can do"}</p><h2 id="features-heading">${slug==="compare"?"One app, rather than another infrastructure project.":"Made for everyday life."}</h2></div>
+${slug==="compare"?'<div class="pc-compare-stack"><article class="pc-compare-featured"><div><p class="pc-kicker">Uncloud · $99 once</p><h3>Your personal cloud on the Mac you own.</h3><p>Files, imported notes, passwords, email and chats together, with private household accounts, guided migration and remote access.</p></div><a class="pc-compare-featured-link" href="/personal-cloud">Explore Uncloud →</a></article><div class="pc-compare-alternatives">'+cards+'</div></div>':'<div class="pc-grid">'+cards+'</div>'}
 </section>
 <section class="pc-section"><div class="pc-band pc-split"><div><p class="pc-kicker">Good to know</p><h2>${esc(p.detailTitle)}</h2><p>${esc(p.detail)}</p></div><div><h3>Explore more</h3><ul class="pc-list">${related}</ul></div></div></section>
 <section class="pc-section" aria-labelledby="questions-heading"><div class="pc-faq"><div class="pc-heading"><h2 id="questions-heading">Common questions</h2></div>${faq}</div></section>
