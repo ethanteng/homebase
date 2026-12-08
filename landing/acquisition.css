@@ -1,36 +1,42 @@
 /* Comparison pages: Uncloud is the protagonist. Neutral competitor references, a
    prominent branded product panel, and a highlighted Uncloud column throughout. */
-.acquisition .hero { align-items: center; gap: clamp(30px,5vw,72px); }
-.acquisition .hero-copy { flex: 1 1 425px; }
-.acquisition .hero h1 { font-size: clamp(2.6rem,4.8vw,4.1rem); text-wrap: pretty; }
-.acquisition .hero h1 span { display: block; margin-top: 7px; }
-.acquisition .hero-kicker.comparison-kicker { padding: 0; border-radius: 0; background: none; }
-.comparison-kicker { color: var(--accent); font-size: .78rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; line-height: 1.4; }
-.acquisition .hero-benefits { gap: 10px 18px; font-size: .88rem; }
-.acquisition .hero-benefits li { white-space: normal; align-items: flex-start; }
-.acquisition .hero-benefits li::before { flex: none; }
-.comparison-hero-panel { flex: 1 1 420px; min-width: 0; display: grid; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 28px; background: #f1f6fc; }
-.comparison-hero-ours { display: grid; gap: 17px; border-radius: 20px; padding: clamp(20px,3vw,32px); color: #fff; background: #152b4e; box-shadow: 0 12px 32px #152b4e21; }
-.comparison-hero-brand { display: flex; align-items: center; gap: 12px; }
-.comparison-hero-brand img { border-radius: 11px; flex: none; }
-.comparison-hero-brand div { display: grid; gap: 3px; }
-.comparison-hero-brand strong { font-size: 1.25rem; font-weight: 800; letter-spacing: -.025em; }
-.comparison-hero-brand span { font-size: .65rem; font-weight: 700; letter-spacing: .10em; color: #b6d1f6; }
-.comparison-hero-ours h2 { color: #fff; font-size: clamp(1.45rem,2.4vw,2.05rem); line-height: 1.14; font-weight: 750; letter-spacing: -.035em; }
-.why-reasons { display: grid; margin: 0; padding: 0; list-style: none; }
-.why-reasons li { display: grid; grid-template-columns: 21px minmax(0,1fr); column-gap: 12px; padding: 15px 0; border-top: 1px solid #ffffff22; }
-.why-reasons li:last-child { padding-bottom: 0; }
-.why-reasons li::before { content: ""; grid-row: 1 / 3; width: 20px; height: 20px; margin-top: 2px; background: #b6d1f6; mask: var(--check-mark) center / contain no-repeat; }
-.why-reasons h3 { color: #fff; font-size: 1rem; line-height: 1.35; letter-spacing: -.012em; }
-.why-reasons p { margin-top: 4px; color: #d9e7f8; font-size: .9rem; line-height: 1.5; }
-.comparison-hero-ours .platforms { padding-top: 3px; }
-.comparison-hero-ours .platforms li { color: #c5d7ef; font-size: .8rem; }
-.comparison-hero-ours .platform-mark { background: #c5d7ef; }
-.comparison-hero-other { display: grid; gap: 6px; padding: 16px 20px; border: 1px solid #dce5ef; background: #fff; border-radius: 15px; }
-.comparison-other-label { color: #52617a; font-size: .83rem; font-weight: 750; }
-.comparison-hero-other > p:not(.comparison-other-label) { color: #52617a; font-size: .88rem; line-height: 1.45; }
-.comparison-hero-other .comparison-other-price { font-weight: 650; }
-.comparison-other-price span { font-weight: 400; }
+/* Lead with the competitor's specific friction, followed by the corresponding Uncloud benefit. */
+.acquisition .hero.comparison-hero { display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:clamp(24px,3vw,38px);padding-bottom:clamp(38px,5vw,64px); }
+.acquisition .comparison-hero .hero-copy { max-width:960px;gap:18px; }
+.acquisition .comparison-hero h1 { font-size:clamp(2.45rem,4.6vw,4rem);text-wrap:pretty;line-height:1.06; }
+.acquisition .comparison-hero h1 span { display:block;margin-top:7px; }
+.acquisition .comparison-hero .hero-description { max-width:830px; }
+.acquisition .hero-kicker.comparison-kicker { padding:0;border-radius:0;background:none; }
+.comparison-kicker { color:var(--accent);font-size:.78rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;line-height:1.4; }
+.comparison-contrast { display:grid;gap:14px;min-width:0; }
+.comparison-contrast > h2 { color:var(--ink);font-size:clamp(1.18rem,2vw,1.48rem);font-weight:750;letter-spacing:-.025em;line-height:1.25; }
+.comparison-contrast-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px; }
+.comparison-contrast-card { display:grid;grid-template-rows:auto 1fr 1fr;gap:8px;min-width:0;border:1px solid #dce5ef;border-radius:20px;padding:8px;background:#f1f6fc; }
+.comparison-contrast-card h3 { margin:5px 10px 4px;font-size:.85rem;line-height:1.35;font-weight:750;color:#394a64; }
+.comparison-contrast-other,.comparison-contrast-ours { display:grid;align-content:start;gap:8px;min-width:0;border-radius:13px;padding:clamp(16px,2.2vw,23px); }
+.comparison-contrast-other { background:#fff;border:1px solid #dce5ef;color:#17233a; }
+.comparison-contrast-ours { background:#152b4e;color:#fff; }
+.comparison-contrast-label { font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;line-height:1.4; }
+.comparison-contrast-other .comparison-contrast-label { color:#52617a; }
+.comparison-contrast-ours .comparison-contrast-label { color:#b6d1f6; }
+.comparison-contrast-card h4 { margin:0;font-size:clamp(1.1rem,1.7vw,1.35rem);font-weight:750;letter-spacing:-.025em;line-height:1.2; }
+.comparison-contrast-card p:not(.comparison-contrast-label) { font-size:.91rem;line-height:1.55; }
+.comparison-contrast-other p:not(.comparison-contrast-label) { color:#52617a; }
+.comparison-contrast-ours p:not(.comparison-contrast-label) { color:#d9e7f8; }
+.comparison-contrast .comparison-source { margin-top:0; }
+.comparison-hero-cta { display:flex;align-items:center;justify-content:space-between;gap:14px 28px;flex-wrap:wrap; }
+.comparison-hero-cta .hero-actions { padding:0; }
+.comparison-hero-cta .backup-hero-link { align-self:center; }
+@media(max-width:850px) {
+  .comparison-contrast-grid { grid-template-columns:1fr; }
+  .comparison-contrast-card { grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr; }
+  .comparison-contrast-card h3 { grid-column:1/-1; }
+}
+@media(max-width:540px) {
+  .acquisition .comparison-hero h1 { font-size:clamp(2.05rem,8.6vw,2.65rem); }
+  .comparison-contrast-card { grid-template-columns:1fr;grid-template-rows:auto auto auto; }
+  .comparison-hero-cta,.comparison-hero-cta .hero-actions { width:100%; }
+}
 
 .acquisition .savings.comparison-section { margin-bottom: 0; padding: clamp(22px,4vw,44px); border-color: var(--line); scroll-margin-top: 24px; align-items: start; grid-template-columns: minmax(0,.9fr) minmax(0,1.25fr); gap: clamp(22px,4vw,52px); }
 .acquisition .comparison-section h2 { margin-top: 10px; font-size: clamp(1.9rem,3.2vw,2.6rem); line-height: 1.1; letter-spacing: -.04em; font-weight: 800; }
@@ -80,9 +86,6 @@
 @media(max-width:620px) {
   .acquisition .hero h1 { font-size: clamp(2.15rem,9vw,2.8rem); }
   .acquisition .hero-benefits { justify-content: flex-start; }
-  .comparison-hero-panel { padding: 7px; border-radius: 22px; }
-  .comparison-hero-ours { padding: 21px 18px; border-radius: 16px; }
-  .comparison-hero-other { padding: 14px 16px; }
   .acquisition .savings.comparison-section { padding: 20px 12px; }
   .acquisition .savings-copy { padding-inline: 6px; }
   .comparison-table th,.comparison-table td { padding: 11px 7px; }

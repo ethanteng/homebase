@@ -6,7 +6,7 @@ The homepage (`index.html`) uses a static hero, the existing product tour, a sha
 
 ## Pages and generation
 
-- `acquisition-pages.mjs` generates the eight service comparison pages and the Nextcloud, Umbrel and BeeStation comparisons. Each hero explicitly leads with Uncloud’s benefit, then a prominent branded Uncloud panel and a quieter competitor reference. Product tables put Uncloud first with a highlighted column; subscription pages show proportional five-year cost bars and net savings, while home-server comparisons focus on architecture and integration. Run `node landing/acquisition-pages.mjs` after changing it.
+- `acquisition-pages.mjs` generates the eight service comparison pages and the Nextcloud, Umbrel and BeeStation comparisons. Each hero names the competitor’s specific trade-off and contrasts it with Uncloud’s advantage. Three matched, competitor-first contrast cards explain the differences before the purchase CTA and cite official competitor documentation. Product tables put Uncloud first with a highlighted column; subscription pages show proportional five-year cost bars and net savings, while home-server comparisons focus on architecture and integration. Run `node landing/acquisition-pages.mjs` after changing it.
 - `feature-pages.mjs` generates seven dedicated feature pages, a comparison hub, personal-cloud overview, personal-cloud software and Mac guides, and founder page. Run `node landing/feature-pages.mjs` after changing it.
 - Update the sitemap (`public/sitemap.xml`) and check Vite’s landing inputs when adding routes. New generated pages are tested against their source.
 - Keep the existing buy IDs and `data-buy` hook; existing tracking and checkout are unchanged.
