@@ -1285,6 +1285,12 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
             <p class="hero-kicker comparison-kicker">Uncloud vs. ${esc(comparison.name)}</p>
             <h1 id="hero-heading">${esc(p.h1a)} <span>${esc(p.h1b)}</span></h1>
             <p class="hero-description">${esc(SCAN_LEDES[slug] || p.detail)}</p>
+            <div class="comparison-hero-cta" id="pricing">
+              <div class="hero-actions" id="early-access">
+${indent(reserve("hero"),14)}
+                <p class="hero-price"><strong>$99 once</strong> for your household · macOS 12 or later</p>
+              </div>
+            </div>
           </div>
           <section class="comparison-contrast" aria-labelledby="why-heading">
             <h2 id="why-heading">Why choose Uncloud?</h2>
@@ -1292,12 +1298,6 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
 ${indent(contrastCards,12)}
             </div>
           </section>
-          <div class="comparison-hero-cta" id="pricing">
-            <div class="hero-actions" id="early-access">
-${indent(reserve("hero"),14)}
-              <p class="hero-price"><strong>$99 once</strong> for your household · macOS 12 or later</p>
-            </div>
-          </div>
         </section>
 
         <section class="scan-comparison-detail" id="savings" aria-labelledby="savings-heading">

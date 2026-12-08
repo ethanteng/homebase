@@ -79,7 +79,7 @@
 .comparison-source a { text-decoration: underline; text-underline-offset: 3px; color: #1c5dbd; }
 
 .acquisition .faq { padding-top: clamp(64px,9vw,112px); scroll-margin-top: 24px; }
-.acquisition .faq > h2 { max-width: 860px; margin: 0 auto; font-size: clamp(1.9rem,3.4vw,2.8rem); line-height: 1.08; letter-spacing: -.04em; font-weight: 800; }
+.acquisition .faq > h2 { width: 100%; max-width: none; margin: 0; text-align: left; font-size: clamp(1.9rem,3.4vw,2.8rem); line-height: 1.08; letter-spacing: -.04em; font-weight: 800; }
 .acquisition .faq-list { margin-top: 24px; }
 @media(max-width:1024px) { .acquisition .savings.comparison-section { grid-template-columns: 1fr; } .comparison-saving { max-width: none; } }
 @media(max-width:620px) {
@@ -109,8 +109,10 @@
 .scan-acquisition .comparison-contrast-other,.scan-acquisition .comparison-contrast-ours{gap:4px;padding:11px 12px;border-radius:9px;min-height:64px}
 .scan-acquisition .comparison-contrast-card h4{font-size:1rem;letter-spacing:-.01em}
 .scan-acquisition .comparison-contrast-label{font-size:.66rem}
-.scan-acquisition .comparison-hero-cta .primary-link[data-buy]{min-width:0;min-height:48px;max-width:none;width:auto;font-size:1rem;padding:0 22px}
-.scan-acquisition .comparison-hero-cta .hero-actions{gap:9px 12px}
+.scan-acquisition .comparison-hero-cta .primary-link[data-buy]{min-width:150px;min-height:52px;max-width:none;width:auto;font-size:1.05rem;padding:0 24px}
+.scan-acquisition .comparison-hero-cta .hero-actions{gap:10px 16px}
+.scan-acquisition .comparison-hero-cta .hero-price{text-align:left;margin:0;line-height:1.45}
+.scan-acquisition .comparison-hero-cta{margin-top:4px;scroll-margin-top:24px}
 .scan-comparison-detail{display:grid;gap:14px;margin:0 0 22px}
 .scan-saving-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:center;gap:18px;border-radius:15px;background:#f1f6fc;padding:12px}
 .scan-saving-layout .comparison-saving{margin:0;padding:18px;border-radius:11px;grid-template-columns:1fr}
@@ -124,8 +126,10 @@
 .scan-compare-table{display:grid;gap:10px;min-width:0}
 .scan-compare-table .comparison-source{margin:0}
 .scan-switch-detail{margin-bottom:20px}
-.scan-acquisition .scan-acq-faq{padding:6px 0 20px}
+.scan-acquisition .scan-acq-faq{padding:6px 0 20px;text-align:left}
 .scan-acquisition .scan-acq-faq>h2{font-size:1.5rem;max-width:none}
 .scan-acquisition .scan-acq-faq .faq-list{margin:12px 0 0;max-width:none}
 @media(max-width:850px){.scan-acquisition .comparison-contrast-card{grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr}}
 @media(max-width:620px){.acquisition .scan-acquisition .comparison-hero h1{font-size:clamp(2rem,8.5vw,2.65rem)}.scan-acquisition .comparison-contrast-card{grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr}.scan-acquisition .comparison-contrast-card h4{font-size:.9rem}.scan-acquisition .comparison-contrast-other,.scan-acquisition .comparison-contrast-ours{padding:9px;min-height:58px}.scan-acquisition .comparison-hero-cta .hero-actions{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap}.scan-saving-layout{grid-template-columns:1fr;gap:8px}.scan-saving-layout .comparison-assumption{max-width:none;padding:4px 6px}}
+
+@media(max-width:620px){.scan-acquisition .comparison-hero-cta .primary-link[data-buy]{min-width:128px;min-height:48px;padding:0 18px;font-size:.98rem}.scan-acquisition .comparison-hero-cta .hero-price{flex:1 1 120px;font-size:.84rem}.scan-acquisition .comparison-hero-cta .hero-price strong{font-size:1.08rem}}

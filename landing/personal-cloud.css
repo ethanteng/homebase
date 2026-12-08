@@ -96,7 +96,7 @@ body{background:#fff}
 .pc-feature-art .pc-card h3{font-size:1.5rem}
 .pc-feature-art .pc-card p{line-height:1.6}
 .pc-feature-page .pc-section{border-top:1px solid var(--soft-line)}
-.pc-feature-page .pc-faq{max-width:850px;margin:auto}
+.pc-feature-page .pc-faq{width:100%;max-width:none;margin:0;text-align:left}
 .pc-faq details{padding:18px 0;border-bottom:1px solid var(--line)}
 .pc-faq summary{font-weight:700;cursor:pointer;line-height:1.4}
 .pc-faq details p{padding-top:12px}
@@ -271,7 +271,7 @@ body{background:#fff}
 .scan-detail-copy h3{font-size:1.08rem;line-height:1.4}
 .scan-detail-copy p{font-size:.94rem;color:var(--muted);line-height:1.55}
 .pc-feature-page .scan-faq{padding:20px 0 26px}
-.pc-feature-page .scan-faq .pc-heading{margin-bottom:6px}
+.pc-feature-page .scan-faq .pc-heading{width:100%;max-width:none;margin:0 0 6px;text-align:left}
 .pc-feature-page .scan-faq h2{font-size:1.5rem}
 .pc-feature-page .backup-recovery{padding:26px 0}
 .pc-feature-page .backup-recovery .pc-heading{margin-bottom:16px}

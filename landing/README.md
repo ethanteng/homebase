@@ -6,7 +6,7 @@ The homepage (`index.html`) uses a concise static hero, user-controlled product 
 
 ## Pages and generation
 
-- `acquisition-pages.mjs` generates the eight service comparison pages and the Nextcloud, Umbrel and BeeStation comparisons. Each hero names the competitor’s specific trade-off and contrasts it with Uncloud’s advantage. Three matched, competitor-first contrast cards explain the differences before the purchase CTA and cite official competitor documentation. Product tables put Uncloud first with a highlighted column; subscription pages show proportional five-year cost bars and net savings, while home-server comparisons focus on architecture and integration. Run `node landing/acquisition-pages.mjs` after changing it.
+- `acquisition-pages.mjs` generates the eight service comparison pages and the Nextcloud, Umbrel and BeeStation comparisons. Each hero names the competitor’s specific trade-off and contrasts it with Uncloud’s advantage. The purchase CTA sits directly beneath the introductory headline and description; three matched, competitor-first contrast cards then explain the differences, with official sources in the expandable details. Product tables put Uncloud first with a highlighted column; subscription pages show proportional five-year cost bars and net savings, while home-server comparisons focus on architecture and integration. Run `node landing/acquisition-pages.mjs` after changing it.
 - `feature-pages.mjs` generates seven dedicated feature pages, a comparison hub, personal-cloud overview, personal-cloud software and Mac guides, and founder page. Run `node landing/feature-pages.mjs` after changing it.
 - Update the sitemap (`public/sitemap.xml`) and check Vite’s landing inputs when adding routes. New generated pages are tested against their source.
 - Keep the existing buy IDs and `data-buy` hook; existing tracking and checkout are unchanged.
@@ -276,3 +276,5 @@ The shared header uses `navigation.js` for a compact mobile menu at widths up to
 ### First-visit presentation
 
 The homepage shows the personal-cloud proposition, price, supported Mac, compact product tour, alternatives, setup, optional IDrive backup, and purchase. Keep one contextual supporting action per section, not a collection of secondary links. The savings calculator is collapsed by default. Feature and acquisition templates use concise benefit/contrast cards, with detailed descriptions, relevant source links, migration instructions and FAQs available on demand. The backup recovery diagram and steps live on `/backup`; avoid repeating the same crash reassurance across unrelated pages. URLs, metadata, structured FAQs, checkout, tracking and navigation stay intact.
+
+Common questions use the same content width and left edge as the rest of the page. Browser QA checks FAQ alignment and the comparison hero purchase position at phone and desktop widths.
