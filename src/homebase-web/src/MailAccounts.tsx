@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { LoaderCircle, X } from "lucide-react";
+import { Check, LoaderCircle } from "lucide-react";
 import { api } from "./api";
 import { StatusLine } from "./Settings";
 import {
+  ACCOUNT_COLORS,
   aliasState,
+  colorName,
   copyState,
   isProtonAddress,
   onlyInUncloudWords,
@@ -14,6 +16,7 @@ import {
   serviceName,
 } from "./mailApi";
 import type {
+  AccountColor,
   MailAccount,
   MailAlias,
   MailProvider,
@@ -627,38 +630,97 @@ function backupsOff(service: string) {
  * addresses each sends as, when its mail leaves the provider, connecting another, and
  * disconnecting one, with or without its copy.
  */
-export function MailAccountsSheet({
-  open,
+/**
+ * What an account is marked with wherever Mail shows it (docs/mail.md, Account colors): one of a few,
+ * always in sight with its name, chosen with a click and kept on the host for every browser.
+ */
+function ColorSetting({
+  account,
+  mark,
+  onChosen,
+}: {
+  account: MailAccount;
+  /** Its mark as it's drawn now, for a host from before colors that doesn't say. */
+  mark: number;
+  onChosen: (account: MailAccount) => void;
+}) {
+  const shown: AccountColor = account.color ?? ACCOUNT_COLORS[mark % ACCOUNT_COLORS.length];
+  const [error, setError] = useState("");
+
+  async function choose(color: AccountColor) {
+    if (color === shown) return;
+    setError("");
+    // Shown at once, and put back if the host won't keep it.
+    onChosen({ ...account, color });
+    try {
+      onChosen(
+        await api<MailAccount>(`/mail/accounts/${account.id}`, { method: "PATCH", body: JSON.stringify({ color }) }),
+      );
+    } catch (failure) {
+      onChosen(account);
+      setError(failure instanceof Error ? failure.message : "Couldn’t change its color.");
+    }
+  }
+
+  return (
+    <fieldset className="mail-color">
+      <legend>Color</legend>
+      <div className="mail-color-swatches">
+        {ACCOUNT_COLORS.map((color, index) => (
+          <label key={color} className="mail-color-swatch" title={colorName(color)}>
+            <input
+              type="radio"
+              name={`color-${account.id}`}
+              value={color}
+              checked={color === shown}
+              onChange={() => void choose(color)}
+              aria-label={colorName(color)}
+            />
+            <span className={`account-mark m${index}`} aria-hidden="true">
+              {color === shown && <Check size={14} strokeWidth={3} />}
+            </span>
+          </label>
+        ))}
+      </div>
+      <span className="muted">{colorName(shown)}</span>
+      {error && (
+        <p className="error-message mail-color-error" role="alert">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * Mail › Accounts (docs/mail.md, The web app): each account with how far its copy has got, its color,
+ * the addresses it sends as and when its mail leaves the provider; disconnecting one; and connecting
+ * another.
+ */
+export function MailAccountsPage({
   accounts,
   marks,
-  onClose,
   onChanged,
   onAliasesChanged,
+  onAccount,
   onSetUpBridge,
 }: {
-  open: boolean;
   accounts: MailAccount[];
   marks: Map<string, number>;
-  onClose: () => void;
   onChanged: (notice: string) => void;
   /** An alias added, checked again or removed, or a setting changed: only the accounts need reading again. */
   onAliasesChanged: (notice: string) => void;
+  /** One account as it is now, after its color was changed. */
+  onAccount: (account: MailAccount) => void;
   /** For an administrator: opens Settings where Proton Mail Bridge is set up. */
   onSetUpBridge?: () => void;
 }) {
-  const sheet = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [backups, setBackups] = useState<boolean | null>(null);
 
-  useEffect(() => {
-    if (open && !sheet.current?.open) sheet.current?.showModal();
-    if (!open && sheet.current?.open) sheet.current.close();
-  }, [open]);
-
   // Whether removing mail from a provider can be offered: it needs backups on.
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     api<{ configured: boolean }>("/backups/available", { signal: controller.signal })
       .then((available) => setBackups(available.configured))
@@ -666,7 +728,7 @@ export function MailAccountsSheet({
         // Not known: offered all the same, and saving says if backups are off.
       });
     return () => controller.abort();
-  }, [open]);
+  }, []);
 
   async function disconnect(account: MailAccount) {
     if (
@@ -705,55 +767,52 @@ export function MailAccountsSheet({
   }
 
   return (
-    <dialog ref={sheet} className="side-sheet" aria-labelledby="mail-accounts-title" onClose={onClose}>
-      <div className="side-sheet-body">
-        <div className="dialog-header">
-          <h2 id="mail-accounts-title">Mail accounts</h2>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
-            <X size={20} />
-          </button>
-        </div>
-        {accounts.length > 0 && (
-          <ul className="mail-accounts">
-            {accounts.map((account) => (
-              <li key={account.id}>
-                <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
-                <div className="mail-account-text">
-                  <strong>{account.address}</strong>
-                  <span className="muted">{account.providerName}</span>
-                  <span className={account.copy.state === "failed" ? "mail-copy-problem" : "muted"}>
-                    {copyState(account.copy)}
-                  </span>
-                  <Aliases account={account} onChanged={onAliasesChanged} />
-                  <RemovalSetting account={account} backups={backups} onChanged={onAliasesChanged} />
-                </div>
-                <button
-                  type="button"
-                  className="row-action danger"
-                  disabled={busy === account.id}
-                  onClick={() => void disconnect(account)}
-                  aria-label={`Disconnect ${account.address}`}
-                >
-                  Disconnect
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {error && (
-          <p className="error-message" role="alert">
-            {error}
-          </p>
-        )}
-        <h3 className="mail-sheet-heading">Connect an account</h3>
+    <div className="mail-accounts-page">
+      {accounts.length > 0 && (
+        <ul className="mail-accounts">
+          {accounts.map((account) => (
+            <li key={account.id}>
+              <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
+              <div className="mail-account-text">
+                <strong>{account.address}</strong>
+                <span className="muted">{account.providerName}</span>
+                <span className={account.copy.state === "failed" ? "mail-copy-problem" : "muted"}>
+                  {copyState(account.copy)}
+                </span>
+                <ColorSetting account={account} mark={marks.get(account.id) ?? 0} onChosen={onAccount} />
+                <Aliases account={account} onChanged={onAliasesChanged} />
+                <RemovalSetting account={account} backups={backups} onChanged={onAliasesChanged} />
+              </div>
+              <button
+                type="button"
+                className="row-action danger"
+                disabled={busy === account.id}
+                onClick={() => void disconnect(account)}
+                aria-label={`Disconnect ${account.address}`}
+              >
+                Disconnect
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+      <section id="mail-connect" className="mail-connect" aria-labelledby="mail-connect-title">
+        <h2 id="mail-connect-title" className="mail-sheet-heading">
+          Connect an account
+        </h2>
         <ConnectForm
-          idPrefix="sheet-connect"
+          idPrefix="accounts-connect"
           onSetUpBridge={onSetUpBridge}
           onConnected={(account) =>
             onChanged(`${account.address} is connected. Uncloud is copying its mail now, newest first.`)
           }
         />
-      </div>
-    </dialog>
+      </section>
+    </div>
   );
 }

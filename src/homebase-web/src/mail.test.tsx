@@ -6,7 +6,7 @@ import { noticeFor } from "./Notice";
 import MailTools, { MailManyTools } from "./MailTools";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
-import { removalQuestion } from "./mailApi";
+import { accountMarks, removalQuestion } from "./mailApi";
 import type {
   MailAccount,
   MailAlias,
@@ -230,6 +230,14 @@ async function show() {
     render(<Mail onSignedOut={() => {}} />);
   });
   await screen.findByRole("navigation", { name: "Mailboxes" });
+}
+
+/** Mail › Accounts, as the sidebar opens it. */
+async function showAccounts() {
+  await act(async () => {
+    render(<Mail page="accounts" onSignedOut={() => {}} />);
+  });
+  await screen.findByRole("heading", { name: "Mail accounts" });
 }
 
 describe("Mail", () => {
@@ -789,10 +797,7 @@ describe("Mail", () => {
   });
 
   it("disconnects an account and keeps its copy unless told to delete it", async () => {
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
     // Yes to disconnecting; anything but yes to deleting the copy keeps it.
     vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
     await act(async () => {
@@ -800,6 +805,49 @@ describe("Mail", () => {
     });
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
     expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its mail is still here.");
+  });
+
+  it("marks each account with the color chosen for it, and keeps that on the host", async () => {
+    accounts = [{ ...account("a1", "ada@gmail.com"), color: "blue" }];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path !== "/mail/accounts/a1" || init?.method !== "PATCH") return base(input, init);
+      const body = readBody(init.body) as { color: MailAccount["color"] };
+      sent.push({ method: "PATCH", path, body });
+      accounts = [{ ...accounts[0], color: body.color }];
+      return Promise.resolve(json(accounts[0]));
+    });
+    await showAccounts();
+    const colors = screen.getByRole("group", { name: "Color" });
+    expect(within(colors).getAllByRole("radio")).toHaveLength(8);
+    expect(within(colors).getByRole("radio", { name: "Blue" })).toBeChecked();
+
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Teal" }));
+    });
+    expect(sent).toContainEqual({ method: "PATCH", path: "/mail/accounts/a1", body: { color: "teal" } });
+    expect(within(colors).getByRole("radio", { name: "Teal" })).toBeChecked();
+    expect(within(colors).getByText("Teal")).toBeInTheDocument();
+    // The account's own mark beside its address is the one chosen.
+    expect(document.querySelector(".mail-accounts > li > .account-mark")).toHaveClass("m5");
+  });
+
+  it("puts an account's color back if the host won't keep it", async () => {
+    accounts = [{ ...account("a1", "ada@gmail.com"), color: "green" }];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path !== "/mail/accounts/a1" || init?.method !== "PATCH") return base(input, init);
+      return Promise.resolve(json({ detail: "Choose one of these colors." }, 400));
+    });
+    await showAccounts();
+    const colors = screen.getByRole("group", { name: "Color" });
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Pink" }));
+    });
+    expect(within(colors).getByRole("radio", { name: "Green" })).toBeChecked();
+    expect(within(colors).getByRole("alert")).toHaveTextContent("Choose one of these colors.");
   });
 
   it("adds an address to send as, and shows it checked, checked again and removed", async () => {
@@ -822,10 +870,7 @@ describe("Mail", () => {
       return Promise.resolve(json({ removed: true }));
     });
     const every = vi.spyOn(window, "setInterval");
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
     await act(async () => {
       screen.getByRole("button", { name: "Send as another address…" }).click();
     });
@@ -893,10 +938,7 @@ describe("Mail", () => {
         return Promise.resolve(json({ detail: "ada@gmail.com is this account’s own address, which it sends as already." }, 400));
       return base(input, init);
     });
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
     const aliases = screen.getByRole("list", { name: "Addresses ada@gmail.com also sends as" });
     expect(within(aliases).getByText("Gmail sends as ada@gmail.com instead")).toHaveClass("mail-copy-problem");
     expect(within(aliases).getByText(/under Accounts, “Send mail as”/)).toBeInTheDocument();
@@ -914,10 +956,7 @@ describe("Mail", () => {
   });
 
   it("deletes an account's copy only when told to", async () => {
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
     vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(true);
     await act(async () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
@@ -2964,10 +3003,7 @@ describe("Removing mail from the provider", () => {
   });
 
   async function openAccounts() {
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
   }
 
   it("says how many messages would go, and saves only once that's agreed to", async () => {
@@ -3147,5 +3183,31 @@ describe("All Mail", () => {
       fireEvent.submit(screen.getByRole("search"));
     });
     expect(asked.filter((path) => path.startsWith("/mail/search"))).toEqual(["/mail/search?q=tickets&mailbox=all", "/mail/search?q=tickets"]);
+  });
+});
+
+describe("Account marks", () => {
+  it("are the colors chosen, and a copy kept after its account went takes one no account has", () => {
+    const marks = accountMarks(
+      [
+        { ...account("a1", "ada@gmail.com"), color: "teal" },
+        { ...account("a2", "ada@icloud.com"), color: "blue" },
+      ],
+      ["a1", "a2", "gone"],
+    );
+    expect([...marks]).toEqual([
+      ["a1", 5],
+      ["a2", 0],
+      ["gone", 1],
+    ]);
+  });
+
+  it("go by place with a host from before colors, as they did then", () => {
+    const marks = accountMarks([account("a1", "ada@gmail.com"), account("a2", "ada@icloud.com")], ["a3"]);
+    expect([...marks]).toEqual([
+      ["a1", 0],
+      ["a2", 1],
+      ["a3", 2],
+    ]);
   });
 });

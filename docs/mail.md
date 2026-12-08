@@ -847,6 +847,22 @@ conversation in All Mail, until the page is full. On a copy of 150,000 messages 
 30 ms, the first or one halfway down, where grouping them all to find each conversation's newest took
 over 100 ms, and longer the larger the copy (`MailAllMailTests`). A search in All Mail starts from what the search found, as any search does.
 
+## Account colors
+
+Each account is marked with a color wherever Mail shows which account something is in: beside it
+on Accounts, its address over its folders, and each conversation in a list of more than one
+account's mail. It's one of eight (blue, orange, green, purple, pink, teal, amber, slate), fixed so
+each reads in light and dark alike, and kept with the account on the host (`color` in
+`mail_accounts`, `MailColors`) so every browser shows the same. A new account takes the first none
+of the person's other accounts has, round again once all eight are taken; **Color** on Accounts
+changes it, every choice in sight with the one it has named. Two accounts may share one if that's
+what somebody chooses.
+
+Accounts from before colors could be chosen keep the ones they were shown with: the web app gave
+out the first six in the order accounts were connected, round again after six, and the host fills
+them in that way once. A copy kept after its account was disconnected has no account row to keep a
+color on, so it's drawn with the first color no connected account has.
+
 ## Search
 
 SQLite's full-text search (FTS5, which the SQLite Uncloud ships includes) over sender, recipients,
@@ -891,7 +907,7 @@ a copy kept after its account was disconnected is read like any other.
 | --- | --- |
 | `GET /providers` | The services Uncloud knows the servers of. Built. |
 | `GET`, `POST`, `DELETE /accounts` | The person's mail accounts: connect (checked before keeping), list with how far each copy has got, disconnect. Each says when its mail leaves the provider (`removal`: `unit`, `amount`, `since`), how a sentence names the provider (`serviceName`), and how many messages are only in Uncloud (`copy.onlyInUncloud`). Built. |
-| `PATCH /accounts/{id}` | `{ removal: { unit, amount } }`: when its mail leaves the provider's server once copied and backed up ([Removing mail from the provider](#removing-mail-from-the-provider)). `unit` is `never`, or `hours`, `days`, `weeks`, `months` or `years`, as many as `amount` (0 is right away, at most 1,000). Refused while backups are off, unless to never. Built. |
+| `PATCH /accounts/{id}` | `{ removal: { unit, amount } }`: when its mail leaves the provider's server once copied and backed up ([Removing mail from the provider](#removing-mail-from-the-provider)). `unit` is `never`, or `hours`, `days`, `weeks`, `months` or `years`, as many as `amount` (0 is right away, at most 1,000). Refused while backups are off, unless to never. `{ color }`: what the apps mark it with ([Account colors](#account-colors)). Built. |
 | `GET /accounts/{id}/removal?unit=&amount=` | What that setting would take off, asked before it's saved: `messages` copied, which go after the next backup, `notCopied`, which follow, and whether `backups` are on. Without `unit`, the account's setting as it is. Built. |
 | `GET /mailboxes` | Every inbox together, with Starred, Sent, Drafts, All Mail, Junk and Trash likewise, then each account's own: its inbox, Starred, Sent, Drafts and Archive where it has them, All Mail always ([All Mail](#all-mail)), Spam or Junk where it has them, Trash, and its folders, or on Gmail its labels. With how many conversations in each have something unread, where that's worth showing (not All Mail). Built. |
 | `GET /conversations?mailbox=&before=&limit=&q=` | A page of a mailbox's conversations, newest first by their newest message there, at most 100. `before` is the `next` of the page before. With `ids=` (at most 100, a comma between), those conversations alone, if they're still in the mailbox, as they are now: how a list catches up on what changed further down than the page it reads again. Built. |
@@ -947,8 +963,9 @@ only when Mail is opened):
   the page is out of sight. While Mail is open, Mail hands over the count it reads itself.
 - **Connecting the first account** is the whole page until there is one: the address, the
   password, and the service, worked out from the address unless one is chosen (or typed in, for
-  anything else). The chosen service's own words say which password it wants. **Accounts** opens a
-  sheet with each account, how far its copy has got, when its mail leaves the provider (**Change…**,
+  anything else). The chosen service's own words say which password it wants. **Accounts**, under
+  Mail in the sidebar, is a page of its own with each account, how far its copy has got, its color
+  ([Account colors](#account-colors)), when its mail leaves the provider (**Change…**,
   which says how many messages a choice takes off before saving it), connecting another, and
   disconnecting one, keeping its copy or not: deleting a copy with mail only in Uncloud says how many
   messages it deletes for good. A message only in Uncloud is marked so in the conversation.
