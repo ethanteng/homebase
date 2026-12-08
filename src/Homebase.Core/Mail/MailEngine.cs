@@ -211,7 +211,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
 
     internal const string BackupsFirst =
         "Uncloud’s backups need to be on first, so there’s always a second copy of mail removed from your provider. An admin " +
-        "can turn them on in Settings, under Offsite backup.";
+        "can turn them on in Settings, under Backup.";
 
     /// <summary>Whether the host's backups are on, which taking mail off a provider's server needs.</summary>
     public bool BackupsOn => options.BackupsNow().On;

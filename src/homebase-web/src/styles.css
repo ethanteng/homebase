@@ -3407,6 +3407,10 @@ tbody tr.drop-target,
   gap: 12px;
   padding: 4px 20px 20px;
 }
+/* A row whose details are all conditional and none apply, like Access from anywhere while off. */
+.setting-detail:empty {
+  display: none;
+}
 .setting-detail > * {
   max-width: 100%;
 }

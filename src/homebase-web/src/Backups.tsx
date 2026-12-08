@@ -304,7 +304,7 @@ export default function Backups({ onChanged, open }: Props) {
             <div className="empty-state">
               <History size={36} />
               <h2>Backups aren’t set up</h2>
-              <p>An admin can turn them on in Settings, under Offsite backup.</p>
+              <p>An admin can turn them on in Settings, under Backup.</p>
             </div>
           ) : backups.length === 0 ? (
             <div className="empty-state">

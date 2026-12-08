@@ -41,7 +41,7 @@ test("IDrive backup is first-class on the homepage, feature pages and comparison
   assert.match(backup, /IDrive e2/);
   assert.match(backup, /class="backup-diagram"/);
   assert.match(backup, /id="recovery"/);
-  assert.match(backup, /Use a recovery kit/);
+  assert.match(backup, /Restore from a recovery kit/);
   assert.match(backup, /Rebuild from the backup/);
   assert.match(backup, /successful backup, not changes made after it/);
   assert.match(backup, /Optional offsite backup, managed through Uncloud/);

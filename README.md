@@ -685,12 +685,12 @@ Before you rely on Uncloud:
 
 **Offsite backup (trial).** Uncloud is testing a backup of its own: an encrypted copy of everyone's
 files, kept offsite and updated every night. During the trial, joining needs an invite code. In
-**Settings → Offsite backup**, enter the code and click **Join**. Uncloud then shows a **recovery
-kit**, a backup password and a recovery token, only once: click **Download the kit** and keep it
+**Settings → Backup**, enter the code and click **Turn on backup**. Uncloud then shows a **recovery
+kit**, a backup password and a recovery token, only once: click **Download kit** and keep it
 away from the host, because it's the only way to get everything back if the host is lost. Once
 backups run, everyone has **Backups** in the sidebar, where they pick a date and **Restore** their own
-files; newer files aren't overwritten. To rebuild a lost host, set up a new one and choose **Use a
-recovery kit** under **Offsite backup**. The [design](docs/backup.md) says how it works and what's
+files; newer files aren't overwritten. To rebuild a lost host, set up a new one and choose **Restore from a
+recovery kit** under **Backup** in Settings. The [design](docs/backup.md) says how it works and what's
 still to come.
 
 **Who can see what:**
