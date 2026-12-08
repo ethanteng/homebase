@@ -3,13 +3,14 @@
 // generated landing/<slug>.html files and commit them. landing/acquisition-pages.test.cjs
 // fails when a generated page is out of step with this file.
 import { writeFileSync } from "node:fs";
+import { headerActions, footerNavigation } from "./site-navigation.mjs";
 import { fileURLToPath } from "node:url";
 
 const ORIGIN = "https://www.uncloud.life";
 const SRC = "U.S. prices · USD · monthly billing · checked October 2026";
 
 const A = {
-  cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, password vaults, remote access, imports and updates are included." },
+  cost: { q: "What does Uncloud cost?", a: "$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included." },
   storage: { q: "How much storage do I get?", a: "As much as your Mac and connected drives can hold. To get more room, add a bigger drive. There are no storage tiers or per-person charges." },
   family: { q: "Does everyone get their own space?", a: "Yes. Each person gets their own account and private files. There’s no limit on household members or devices." },
   platform: { q: "Does Uncloud work on Windows?", a: "Not yet. Uncloud runs on a Mac with macOS 12 or later, and Windows is coming soon. Once your Mac is set up, everyone in your household can open their files from any web browser, including on a Windows PC or an Android phone." },
@@ -299,40 +300,323 @@ export const PAGES = {
     ],
     close: "Pay $99 once for your passwords and files.",
   },
-  "uncloud-vs-nextcloud": {
-    label: "Uncloud vs. Nextcloud",
-    title: "Uncloud vs. Nextcloud: File Storage Without Running a Server",
-    description: "Compare Uncloud and Nextcloud. Uncloud is a Mac app that sets up in about 5 minutes, with remote access and a private account for each person.",
-    h1a: "Uncloud vs. Nextcloud", h1b: "for household file storage.",
-    lede: "Cloud storage on a Mac you already own.",
-    detail: "Both keep your files on your own hardware. Uncloud is a Mac app for household file storage. Nextcloud is a server with a wider set of apps.",
-    why: [
-      { title: "Sets up in about 5 minutes.", body: "Install the app and choose where files go. There’s no server to configure." },
-      { title: "Remote access is built in.", body: "Turn it on in Uncloud to open files from a phone or browser." },
-      { title: "An account for each person.", body: "Each person gets private files. There are no server apps to manage." },
-    ],
-    benefits: ["About 5 minutes to set up", "No server to run", "Remote access built in"],
-    cmp: { heading: "How they compare", intro: "Uncloud is for simple household file storage. Nextcloud is for a broader workspace, if you want to run and manage its server.", caption: "Uncloud vs. self-hosted Nextcloud", captionSub: "Nextcloud also offers hosted providers", colA: "Nextcloud", colB: "Uncloud", align: "left", rows: [
-      { label: "Focus", a: "Files, office, calendars, chat and apps", b: "Your household’s files" },
-      { label: "Setup", a: "Set up a server with a guided installer", b: "Install an app; about 5 minutes" },
-      { label: "Away from home", a: "Configure server access or choose a provider", b: "Turn on built-in remote access" },
-      { label: "Storage", a: "Your own drives or a hosting plan", b: "Your Mac and connected drives" },
-      { label: "Price", a: "Free software; hardware or hosting extra", b: "$99 once" },
-    ], boxBig: "About 5 minutes", boxSmall: "to set up Uncloud on a Mac", source: "https://nextcloud.com/install/", sourceLabel: "Nextcloud setup options" },
-    sw: { section: "other", heading: "How to move from Nextcloud", intro: "Uncloud copies your files into each person’s private space.",
-      steps: [
-        { title: "Install Uncloud", body: "Install it on your Mac and choose where your files go." },
-        { title: "Add your Nextcloud files", body: "Choose the local folder your Nextcloud desktop app keeps on your computer." },
-        { title: "Add your household", body: "Give each person their own account and private space." },
-      ] },
-    faq: [
-      { q: "When is Nextcloud the better fit?", a: "When you want office documents, calendars, contacts, chat and a large set of apps. Its All-in-One installer makes running a server easier, and hosted providers can run the server for you." },
-      { q: "Is Uncloud built on Nextcloud?", a: "No. Uncloud is its own app, for household file storage. It uses Syncthing to sync laptops and Tailscale for remote access." },
-      { q: "Do I need a domain name or open router ports?", a: "No. Turn on remote access in Uncloud to get a secure address for your files." },
-      A.family, A.cost, A.platform,
-    ],
-  },
+
 };
+
+
+// Personal-cloud comparisons, checked against official product documentation in December 2026.
+const personalComparisons = {
+  "uncloud-vs-nextcloud": {
+    "label": "Uncloud vs. Nextcloud",
+    "title": "Uncloud vs. Nextcloud: Personal Cloud for Home",
+    "description": "Compare Nextcloud and Uncloud: a broad self-hosted workspace versus an integrated personal cloud app on a Mac you already own.",
+    "h1a": "Uncloud vs. Nextcloud.",
+    "h1b": "A personal cloud, not a server project.",
+    "lede": "An alternative for individuals and households.",
+    "detail": "Nextcloud is a powerful private productivity platform. Uncloud brings household files, imported notes, password vaults, email and chats together in an app installed on your existing Mac.",
+    "why": [
+      {
+        "title": "Install one Mac app.",
+        "body": "No Docker stack to deploy. Uncloud packages its services and guides you through remote access."
+      },
+      {
+        "title": "Designed around household life.",
+        "body": "Private accounts, easy imports, chat guests, email retention and integrated password vaults."
+      },
+      {
+        "title": "Keep your Mac and drives.",
+        "body": "Use a compatible Mac you own; you choose the storage."
+      }
+    ],
+    "benefits": [
+      "No new operating system",
+      "Household accounts",
+      "$99 once"
+    ],
+    "cmp": {
+      "heading": "Two different kinds of private cloud",
+      "intro": "Nextcloud’s All-in-One installer and hosted options reduce setup work. Its broader office and collaboration tools may be a better fit for teams.",
+      "caption": "Self-hosted Nextcloud vs. Uncloud",
+      "captionSub": "Product capabilities vary by setup and optional apps.",
+      "colA": "Nextcloud",
+      "colB": "Uncloud",
+      "align": "left",
+      "rows": [
+        {
+          "label": "Core focus",
+          "a": "Files, office, groupware, chat and apps",
+          "b": "Integrated household personal cloud"
+        },
+        {
+          "label": "Installation",
+          "a": "Guided Docker AIO, other server installs or hosting",
+          "b": "Native Mac app"
+        },
+        {
+          "label": "Passwords",
+          "a": "Additional apps / integrations",
+          "b": "Integrated Vaultwarden, compatible clients"
+        },
+        {
+          "label": "Communication",
+          "a": "Mail, Talk chat and video calls",
+          "b": "Local email copy and household chat"
+        },
+        {
+          "label": "Collaboration",
+          "a": "Office, calendars and contacts",
+          "b": "Imported notes and sharing; no office suite"
+        },
+        {
+          "label": "Price",
+          "a": "Free self-hosted options; hosting varies",
+          "b": "$99 once"
+        }
+      ],
+      "boxBig": "One app",
+      "boxSmall": "on the Mac you already own",
+      "source": "https://nextcloud.com/hub/",
+      "sourceLabel": "Nextcloud Hub features"
+    },
+    "sw": {
+      "section": "other",
+      "heading": "Move files from Nextcloud",
+      "intro": "Copy your files without committing to a full migration first.",
+      "steps": [
+        {
+          "title": "Install Uncloud",
+          "body": "Choose the folder or drive for your personal cloud."
+        },
+        {
+          "title": "Copy your files",
+          "body": "Use the local folder synced by Nextcloud’s desktop app, or an export."
+        },
+        {
+          "title": "Verify and add your household",
+          "body": "Check what arrived and set up individual accounts. Other Nextcloud app data may need separate exports."
+        }
+      ]
+    },
+    "faq": [
+      {
+        "q": "When is Nextcloud a better fit?",
+        "a": "When you need collaborative office documents, calendars, contacts, video calling, app extensibility or open-source software. Its All-in-One installer and hosted providers make deployment easier."
+      },
+      {
+        "q": "Does Uncloud run Nextcloud underneath?",
+        "a": "No. Uncloud is its own application; it bundles components including Syncthing and Vaultwarden and uses Tailscale for remote access."
+      }
+    ]
+  },
+  "uncloud-vs-umbrel": {
+    "label": "Uncloud vs. Umbrel",
+    "title": "Uncloud vs. Umbrel: One App or a Home Server OS?",
+    "description": "Compare Uncloud and Umbrel. Run an integrated household personal cloud on your existing Mac, or use umbrelOS with its flexible app ecosystem.",
+    "h1a": "Uncloud vs. Umbrel.",
+    "h1b": "A personal cloud, not another OS.",
+    "lede": "An alternative to running a home server OS.",
+    "detail": "Umbrel makes running a home server and adding applications approachable. Uncloud is a Mac app with a focused set of integrated household features, without installing a separate operating system.",
+    "why": [
+      {
+        "title": "Keep your existing Mac setup.",
+        "body": "Install Uncloud as an app, without replacing macOS or setting up a virtual machine."
+      },
+      {
+        "title": "One household experience.",
+        "body": "Files, imported notes, passwords, mail and chat are already part of the product."
+      },
+      {
+        "title": "Built to move your data home.",
+        "body": "Guided imports and built-in remote access help you get started."
+      }
+    ],
+    "benefits": [
+      "Keep macOS",
+      "No separate app stack",
+      "$99 once"
+    ],
+    "cmp": {
+      "heading": "Integrated app or flexible home server?",
+      "intro": "Both can use hardware you already own. Umbrel also offers preconfigured appliances and built-in file and photo tools.",
+      "caption": "Umbrel vs. Uncloud",
+      "captionSub": "Compared December 2026",
+      "colA": "Umbrel",
+      "colB": "Uncloud",
+      "align": "left",
+      "rows": [
+        {
+          "label": "Product",
+          "a": "umbrelOS and optional hardware",
+          "b": "Native Mac app"
+        },
+        {
+          "label": "Existing hardware",
+          "a": "Compatible hardware or VM",
+          "b": "Compatible Mac with existing macOS"
+        },
+        {
+          "label": "Core tools",
+          "a": "Built-in Files and Photos; app store",
+          "b": "Files, notes, passwords, email, chats"
+        },
+        {
+          "label": "Phone photo backup",
+          "a": "Built in",
+          "b": "Import today; automatic backup planned"
+        },
+        {
+          "label": "Additional apps",
+          "a": "Broad ecosystem, including media and local AI",
+          "b": "Focused integrated household tools"
+        },
+        {
+          "label": "Price",
+          "a": "Free for personal use; hardware optional",
+          "b": "$99 once"
+        }
+      ],
+      "boxBig": "No new OS",
+      "boxSmall": "install Uncloud like any other Mac app",
+      "source": "https://umbrel.com/downloads",
+      "sourceLabel": "Umbrel installation and licensing"
+    },
+    "sw": {
+      "section": "other",
+      "heading": "Bring your files from Umbrel",
+      "intro": "Uncloud is a separate product, not an umbrelOS app.",
+      "steps": [
+        {
+          "title": "Install on your Mac",
+          "body": "Use a compatible Mac and choose storage."
+        },
+        {
+          "title": "Export or copy your files",
+          "body": "Copy files from your Umbrel to a local folder or drive, then import into Uncloud."
+        },
+        {
+          "title": "Set up your household",
+          "body": "Verify the imported files and connect household accounts. Separate apps may need their own export."
+        }
+      ]
+    },
+    "faq": [
+      {
+        "q": "When is Umbrel a better fit?",
+        "a": "If you want to run many different applications, local AI, media services, or use a wide range of compatible hardware. Umbrel also has more advanced native photo organization and automatic phone photo backup."
+      },
+      {
+        "q": "Do I have to buy Umbrel hardware?",
+        "a": "No. Umbrel provides downloads for compatible hardware and virtual machines. Uncloud’s distinction is that it installs as an application on an existing Mac, not that it is the only option that reuses hardware."
+      }
+    ]
+  },
+  "uncloud-vs-beestation": {
+    "label": "Uncloud vs. BeeStation",
+    "title": "Uncloud vs. BeeStation: Use the Mac You Already Own",
+    "description": "Compare Synology BeeStation’s dedicated storage appliance with Uncloud, a $99 personal cloud app for files, passwords, email and chats on your Mac.",
+    "h1a": "Uncloud vs. BeeStation.",
+    "h1b": "Your Mac is already the hardware.",
+    "lede": "A software-first personal cloud.",
+    "detail": "BeeStation offers a convenient dedicated storage and photo appliance. If you own a suitable Mac, Uncloud turns it into a household cloud with files, imported notes, passwords, email and chat.",
+    "why": [
+      {
+        "title": "No dedicated appliance required.",
+        "body": "Use a compatible Mac and its internal or connected storage."
+      },
+      {
+        "title": "More than files and photos.",
+        "body": "Keep your household’s notes, password vaults, email and conversations together."
+      },
+      {
+        "title": "Room for your household.",
+        "body": "The license includes unlimited household members and devices, with storage limited by your drives."
+      }
+    ],
+    "benefits": [
+      "Reuse your Mac",
+      "Choose your drives",
+      "$99 once"
+    ],
+    "cmp": {
+      "heading": "Software or a dedicated storage appliance?",
+      "intro": "BeeStation is a strong fit for people who prioritize turnkey photo organization and computer backups. Uncloud takes a broader household-app approach.",
+      "caption": "Synology BeeStation vs. Uncloud",
+      "captionSub": "BeeStation features vary by model.",
+      "colA": "BeeStation",
+      "colB": "Uncloud",
+      "align": "left",
+      "rows": [
+        {
+          "label": "Product",
+          "a": "Dedicated hardware appliance",
+          "b": "App on an existing Mac"
+        },
+        {
+          "label": "Storage",
+          "a": "Built-in capacity depends on model",
+          "b": "Mac and connected drives"
+        },
+        {
+          "label": "Photos",
+          "a": "Automatic phone backup and advanced organization",
+          "b": "Photo imports and browsing; automatic backup planned"
+        },
+        {
+          "label": "Household",
+          "a": "Invite up to eight people",
+          "b": "No per-person license limit"
+        },
+        {
+          "label": "Other tools",
+          "a": "Files, photos and computer backup",
+          "b": "Files, notes, passwords, email and chats"
+        },
+        {
+          "label": "Purchase",
+          "a": "Buy a BeeStation device",
+          "b": "$99 software license"
+        }
+      ],
+      "boxBig": "Use your Mac",
+      "boxSmall": "instead of buying another appliance",
+      "source": "https://bee.synology.com/en-us/BeeStation/Plus-Series",
+      "sourceLabel": "Synology BeeStation features"
+    },
+    "sw": {
+      "section": "other",
+      "heading": "Move your files to Uncloud",
+      "intro": "Keep your BeeStation intact while you check your copied data.",
+      "steps": [
+        {
+          "title": "Install Uncloud",
+          "body": "Use a Mac with enough internal or connected storage."
+        },
+        {
+          "title": "Copy your existing files",
+          "body": "Export or sync files to a folder on your Mac and add them to Uncloud."
+        },
+        {
+          "title": "Verify your library",
+          "body": "Compare the originals and copies before retiring any device. Photo albums and metadata may need separate exports."
+        }
+      ]
+    },
+    "faq": [
+      {
+        "q": "When is BeeStation a better fit?",
+        "a": "When you want a dedicated appliance, advanced photo organization, automatic phone photo backup or turnkey computer backup."
+      },
+      {
+        "q": "Does Uncloud need a Synology device?",
+        "a": "No. The supported consumer host is a compatible Mac running macOS 12 or later."
+      }
+    ]
+  }
+};
+for (const [slug,page] of Object.entries(personalComparisons)) {
+  page.faq.push(A.family,A.cost,A.platform);
+  PAGES[slug] = page;
+}
 
 export const SLUGS = Object.keys(PAGES);
 
@@ -351,10 +635,7 @@ const GITHUB = '<svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="tru
 const reserve = (where, close = "Pay $99 once. No monthly storage bill.") => `${where === "close" ? `<p class="reserve-offer">${esc(close)}</p>\n` : ""}<a class="primary-link" id="buy-${where}" href="/buy" rel="nofollow" data-buy>Buy now</a>`;
 
 /** The footer's links to every acquisition page; the homepage uses it too. */
-export function compareNav(current) {
-  const links = ['<a href="/switch">Switching to Uncloud</a>', ...SLUGS.map((s) => `<a href="/${s}"${s === current ? ' aria-current="page"' : ""}>${esc(PAGES[s].label)}</a>`)];
-  return `<nav class="compare-nav" aria-label="Compare Uncloud">\n  ${links.join("\n  ")}\n</nav>`;
-}
+export function compareNav(current) { return footerNavigation(current); }
 
 function structuredData(slug, p) {
   const url = `${ORIGIN}/${slug}`;
@@ -368,7 +649,7 @@ function structuredData(slug, p) {
       ] },
       { "@type": "FAQPage", "@id": `${url}#faq`, mainEntity: p.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
       { "@type": "WebSite", "@id": `${ORIGIN}/#website`, name: "Uncloud", url: `${ORIGIN}/` },
-      { "@type": "SoftwareApplication", "@id": `${ORIGIN}/#software`, name: "Uncloud Home", url: `${ORIGIN}/`, applicationCategory: "UtilitiesApplication", applicationSubCategory: "Private cloud storage", operatingSystem: ["macOS"] },
+      { "@type": "SoftwareApplication", "@id": `${ORIGIN}/#software`, name: "Uncloud Home", url: `${ORIGIN}/`, applicationCategory: "UtilitiesApplication", applicationSubCategory: "Personal cloud", operatingSystem: ["macOS"] },
     ],
   };
 }
@@ -451,12 +732,12 @@ ${indent(p.vs.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${esc
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${esc(p.title)}" />
     <meta name="twitter:description" content="${esc(p.description)}" />
     <meta name="twitter:image" content="${ORIGIN}/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta name="twitter:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <link rel="canonical" href="${url}" />
     <script type="application/ld+json">
 ${indent(jsonLd(structuredData(slug, p)), 6)}
@@ -465,6 +746,7 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./hero-visual.css" />
     <link rel="stylesheet" href="./acquisition.css" />
+    <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
   </head>
   <body class="acquisition">
@@ -475,12 +757,7 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <div class="header-actions">
-          <a class="how-link" href="#switch">How to switch</a>
-          <a class="pricing-link" href="#pricing">Pricing</a>
-          <a class="faq-link" href="/faq">FAQ</a>
-          <a class="header-cta" href="#early-access">Buy now</a>
-        </div>
+        ${headerActions(slug)}
       </header>
 
       <main id="main">
@@ -553,7 +830,7 @@ ${indent(steps, 14)}
             <div class="pricing-offer">
               <h2 id="pricing-heading">Uncloud Home</h2>
               <p class="price"><strong>$99</strong> <span>one time</span></p>
-              <p class="price-promise">No monthly fees. Software updates included.</p>
+              <p class="price-promise">No monthly storage fees. Software updates included.</p>
 ${indent(reserve("pricing"), 14)}
               <p class="price-note">Runs on one Mac with macOS 12 or later</p>
             </div>
@@ -563,6 +840,9 @@ ${indent(reserve("pricing"), 14)}
                 <li>Unlimited household members and devices</li>
                 <li>Private files for each person</li>
                 <li>A password vault for each person</li>
+                <li>Compatible email accounts in one inbox, with a copy at home</li>
+                <li>Household chats, channels and guest invitations</li>
+                <li>Read, edit and share imported notes</li>
                 <li>Open files from anywhere</li>
                 <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
                 <li>As much storage as your Mac and drives hold</li>
@@ -580,7 +860,7 @@ ${indent(faq, 12)}
         </section>
 
         <section class="access-action signup-close" id="early-access" aria-labelledby="access-heading">
-          <h2 id="access-heading">Get Uncloud for your Mac.</h2>
+          <h2 id="access-heading">Bring your digital life home.</h2>
 ${indent(reserve("close", p.close), 10)}
           <p class="close-questions">Questions? <a href="/faq">Read the FAQ</a> or see <a href="/switch">how switching works</a>.</p>
         </section>

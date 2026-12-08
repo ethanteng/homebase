@@ -32,7 +32,7 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Frequently Asked Questions | Uncloud" />
     <meta name="twitter:description" content="Answers to common questions about Uncloud: when your computer is off, offsite backup, notes from Evernote, freeing email space, and chats." />
@@ -96,7 +96,7 @@
                 "name": "What happens when my computer is off or asleep and I need a file from my phone?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine. On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in. If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on. Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on."
+                  "text": "Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine. Keep the Mac awake. Uncloud restarts automatically, but with FileVault enabled someone must unlock the Mac after a restart. If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on. Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on."
                 }
               },
               {
@@ -136,7 +136,7 @@
                 "name": "Can family and friends without an account join our chats?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make. Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone. Chats are kept on your Mac, not with a chat company. Admins can’t read anyone’s direct messages, or private channels they aren’t in."
+                  "text": "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make. Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone. Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are not end-to-end encrypted; a macOS administrator with disk access can deliberately read host data."
                 }
               }
             ]
@@ -153,7 +153,7 @@
             "name": "Uncloud Home",
             "url": "https://www.uncloud.life/",
             "applicationCategory": "UtilitiesApplication",
-            "applicationSubCategory": "Private cloud storage",
+            "applicationSubCategory": "Personal cloud",
             "operatingSystem": [
               "macOS"
             ]
@@ -165,6 +165,7 @@
     <link rel="icon" type="image/png" href="./uncloud.png" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./faq.css" />
+    <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
   </head>
   <body>
@@ -175,12 +176,19 @@
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <div class="header-actions">
-          <a class="how-link" href="/#how">How it works</a>
-          <a class="pricing-link" href="/#pricing">Pricing</a>
-          <a class="faq-link" href="/faq" aria-current="page">FAQ</a>
-          <a class="header-cta" href="/#early-access">Buy now</a>
-        </div>
+        <nav class="header-actions site-nav" aria-label="Main navigation"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="faq-link" href="/faq" aria-current="page">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
+<a href="/hardware">Storage hardware</a>
+<a href="/about">About Uncloud</a></div></details><a class="header-cta" href="/#early-access">Buy now</a></nav>
       </header>
 
       <main id="main">
@@ -204,7 +212,7 @@
             <details>
               <summary><h2>What happens when my computer is off or asleep and I need a file from my phone?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine.</p>
-              <p>On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in.</p>
+              <p>Keep the Mac awake. Uncloud restarts automatically, but with FileVault enabled someone must unlock the Mac after a restart.</p>
               <p>If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on.</p>
               <p>Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on.</p>
             </details>
@@ -239,7 +247,7 @@
               <summary><h2>Can family and friends without an account join our chats?</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
               <p>Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make.</p>
               <p>Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone.</p>
-              <p>Chats are kept on your Mac, not with a chat company. Admins can’t read anyone’s direct messages, or private channels they aren’t in.</p>
+              <p>Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are not end-to-end encrypted; a macOS administrator with disk access can deliberately read host data.</p>
             </details>
             <!-- questions:end -->
           </div>
@@ -253,18 +261,27 @@
       </main>
 
       <footer class="site-footer">
-        <nav class="compare-nav" aria-label="Compare Uncloud">
-          <a href="/switch">Switching to Uncloud</a>
-          <a href="/dropbox-alternative">Dropbox alternative</a>
-          <a href="/google-drive-alternative">Google Drive alternative</a>
-          <a href="/icloud-alternative">iCloud alternative</a>
-          <a href="/onedrive-alternative">OneDrive alternative</a>
-          <a href="/evernote-alternative">Evernote alternative</a>
-          <a href="/notion-alternative">Notion alternative</a>
-          <a href="/1password-alternative">1Password alternative</a>
-          <a href="/lastpass-alternative">LastPass alternative</a>
-          <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
-        </nav>
+        <nav class="compare-nav site-directory" aria-label="Explore Uncloud"><div><strong>Personal cloud</strong><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div><div><strong>Compare</strong><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href="/dropbox-alternative">Dropbox alternative</a>
+<a href="/google-drive-alternative">Google Drive alternative</a>
+<a href="/icloud-alternative">iCloud alternative</a>
+<a href="/onedrive-alternative">OneDrive alternative</a>
+<a href="/evernote-alternative">Evernote alternative</a>
+<a href="/notion-alternative">Notion alternative</a>
+<a href="/1password-alternative">1Password alternative</a>
+<a href="/lastpass-alternative">LastPass alternative</a></div><div><strong>Resources</strong><a href="/switch">Switching to Uncloud</a>
+<a href="/personal-cloud-software">Personal cloud software</a>
+<a href="/mac-personal-cloud">Personal cloud for Mac</a>
+<a href="/about">About Uncloud</a><a href="/#pricing">Pricing</a></div></nav>
         <div class="footer-links">
           <a class="partners-link" href="/help">Help</a>
           <a class="partners-link" href="/faq" aria-current="page">FAQ</a>

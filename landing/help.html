@@ -32,7 +32,7 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Help: Set Up and Use Uncloud | Uncloud" />
     <meta name="twitter:description" content="How to set up Uncloud, add people, bring in your files, notes and emails, chat with family and friends, and share by link." />
@@ -68,6 +68,7 @@
     <link rel="icon" type="image/png" href="./uncloud.png" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./help.css" />
+    <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
   </head>
   <body>
@@ -78,12 +79,19 @@
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <div class="header-actions">
-          <a class="how-link" href="/#how">How it works</a>
-          <a class="pricing-link" href="/#pricing">Pricing</a>
-          <a class="faq-link" href="/faq">FAQ</a>
-          <a class="header-cta" href="/#early-access">Buy now</a>
-        </div>
+        <nav class="header-actions site-nav" aria-label="Main navigation"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help" aria-current="page">Help guide</a>
+<a href="/hardware">Storage hardware</a>
+<a href="/about">About Uncloud</a></div></details><a class="header-cta" href="/#early-access">Buy now</a></nav>
       </header>
 
       <main id="main" class="help-layout">
@@ -679,10 +687,10 @@
               <li>Or use any backup that keeps <strong>older versions</strong> of files, so you can get back something deleted weeks ago.</li>
             </ul>
 
-            <h3 id="offsite-backup">Offsite backup (trial)</h3>
-            <p>Uncloud is testing its own offsite backup: an encrypted copy of everyone’s files, kept somewhere else and updated every night. During the trial, joining needs an invite code.</p>
+            <h3 id="offsite-backup">Offsite backup</h3>
+            <p>Uncloud offers optional offsite backup: an encrypted copy of household data, kept somewhere else and updated every night.</p>
             <ol>
-              <li>In <strong>Settings</strong> → <strong>Offsite backup</strong>, enter your invite code and click <strong>Join</strong>.</li>
+              <li>In <strong>Settings</strong> → <strong>Offsite backup</strong>, follow the enrollment prompts.</li>
               <li>Uncloud shows a <strong>recovery kit</strong>: a backup password and a recovery token. Click <strong>Download the kit</strong> and keep it somewhere safe, away from the Uncloud computer. It’s shown only once, and it’s the only way to get everything back if the Mac is lost.</li>
             </ol>
             <p>Once backups are running, everyone sees <strong>Backups</strong> in the sidebar. Pick a date and click <strong>Restore</strong> next to a file or folder. Newer files are not overwritten. You only see your own files in the backups.</p>
@@ -758,25 +766,34 @@
               <li>No storage limit per person, only one for the whole Uncloud.</li>
               <li>Notes and pages can be changed, but you can’t make new ones, add pictures to them, or edit one together at the same time.</li>
               <li>No signing in to Google Drive, iCloud, OneDrive, Evernote or Notion. Use their exports or apps as described in <a href="#add-files">Bring your files in</a>.</li>
-              <li>No built-in backup, except the offsite backup trial.</li>
+              <li>Uncloud is not a backup by itself. Set up a separate local backup or enable optional offsite backup.</li>
             </ul>
           </section>
         </article>
       </main>
 
       <footer class="site-footer">
-        <nav class="compare-nav" aria-label="Compare Uncloud">
-          <a href="/switch">Switching to Uncloud</a>
-          <a href="/dropbox-alternative">Dropbox alternative</a>
-          <a href="/google-drive-alternative">Google Drive alternative</a>
-          <a href="/icloud-alternative">iCloud alternative</a>
-          <a href="/onedrive-alternative">OneDrive alternative</a>
-          <a href="/evernote-alternative">Evernote alternative</a>
-          <a href="/notion-alternative">Notion alternative</a>
-          <a href="/1password-alternative">1Password alternative</a>
-          <a href="/lastpass-alternative">LastPass alternative</a>
-          <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
-        </nav>
+        <nav class="compare-nav site-directory" aria-label="Explore Uncloud"><div><strong>Personal cloud</strong><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div><div><strong>Compare</strong><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href="/dropbox-alternative">Dropbox alternative</a>
+<a href="/google-drive-alternative">Google Drive alternative</a>
+<a href="/icloud-alternative">iCloud alternative</a>
+<a href="/onedrive-alternative">OneDrive alternative</a>
+<a href="/evernote-alternative">Evernote alternative</a>
+<a href="/notion-alternative">Notion alternative</a>
+<a href="/1password-alternative">1Password alternative</a>
+<a href="/lastpass-alternative">LastPass alternative</a></div><div><strong>Resources</strong><a href="/switch">Switching to Uncloud</a>
+<a href="/personal-cloud-software">Personal cloud software</a>
+<a href="/mac-personal-cloud">Personal cloud for Mac</a>
+<a href="/about">About Uncloud</a><a href="/#pricing">Pricing</a></div></nav>
         <div class="footer-links">
           <a class="partners-link" href="/help" aria-current="page">Help</a>
           <a class="partners-link" href="/faq">FAQ</a>

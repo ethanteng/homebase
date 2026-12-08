@@ -19,7 +19,7 @@ export const QUESTIONS = [
     q: "What happens when my computer is off or asleep and I need a file from my phone?",
     a: [
       "Uncloud serves your files from your host computer, so to reach them at any time, keep the host on and awake. It doesn’t need to be a powerful machine. An old laptop that stays plugged in, or a desktop you already leave on, is fine.",
-      "On a Mac, turn off sleep in System Settings. Uncloud starts again on its own after a restart, before anyone signs in.",
+      "Keep the Mac awake. Uncloud restarts automatically, but with FileVault enabled someone must unlock the Mac after a restart.",
       "If your laptop keeps a folder in sync with Uncloud, those files are on your laptop too, so you can open them while the host is off. Changes sync when it’s back on.",
       "Passwords still fill in while the host is asleep or off, because the password apps keep a copy of your vault. New and changed passwords save once it’s back on.",
     ],
@@ -64,7 +64,7 @@ export const QUESTIONS = [
     a: [
       "Yes. Anyone in a channel can invite family and friends with a link. They type their name and join that channel, with no account to make.",
       "Guests see only the channels they’re invited to and the people in them, and can’t open anything else in Uncloud. An admin can remove guests, or turn invitations off for everyone.",
-      "Chats are kept on your Mac, not with a chat company. Admins can’t read anyone’s direct messages, or private channels they aren’t in.",
+      "Chats are kept on your Mac, not with a chat company. Uncloud admins cannot open direct messages or private channels they aren’t in through the app. Chats are not end-to-end encrypted; a macOS administrator with disk access can deliberately read host data.",
     ],
   },
 ];

@@ -33,12 +33,12 @@
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Notion Alternative for Your Pages, $99 Once | Uncloud" />
     <meta name="twitter:description" content="A Notion alternative on your own Mac. Uncloud imports your workspace with its folders and links, and you can read, change and share pages. $99 once." />
     <meta name="twitter:image" content="https://www.uncloud.life/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — your files and passwords on your own Mac. Cloud storage and a password manager, with no monthly fee." />
+    <meta name="twitter:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
     <link rel="canonical" href="https://www.uncloud.life/notion-alternative" />
     <script type="application/ld+json">
       {
@@ -129,7 +129,7 @@
                 "name": "What does Uncloud cost?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "$99, paid once. Household members, devices, password vaults, remote access, imports and updates are included."
+                  "text": "$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included."
                 }
               },
               {
@@ -154,7 +154,7 @@
             "name": "Uncloud Home",
             "url": "https://www.uncloud.life/",
             "applicationCategory": "UtilitiesApplication",
-            "applicationSubCategory": "Private cloud storage",
+            "applicationSubCategory": "Personal cloud",
             "operatingSystem": [
               "macOS"
             ]
@@ -166,6 +166,7 @@
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./hero-visual.css" />
     <link rel="stylesheet" href="./acquisition.css" />
+    <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
   </head>
   <body class="acquisition">
@@ -176,12 +177,19 @@
           <img src="./uncloud.png" width="32" height="32" alt="" />
           Uncloud
         </a>
-        <div class="header-actions">
-          <a class="how-link" href="#switch">How to switch</a>
-          <a class="pricing-link" href="#pricing">Pricing</a>
-          <a class="faq-link" href="/faq">FAQ</a>
-          <a class="header-cta" href="#early-access">Buy now</a>
-        </div>
+        <nav class="header-actions site-nav" aria-label="Main navigation"><details class="site-menu"><summary>Features</summary><div class="site-menu-panel"><a href="/personal-cloud">Overview</a>
+<a href="/files">Files</a>
+<a href="/photos">Photos</a>
+<a href="/notes">Notes</a>
+<a href="/passwords">Passwords</a>
+<a href="/email">Email</a>
+<a href="/chat">Chats</a>
+<a href="/backup">Backup & recovery</a></div></details><details class="site-menu"><summary>Compare</summary><div class="site-menu-panel"><a href="/compare">All comparisons</a>
+<a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+<a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+<a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div></details><a class="site-nav-link" href="/switch">Switching</a><a class="site-nav-link" href="/#pricing">Pricing</a><a class="faq-link" href="/faq">FAQ</a><details class="site-menu"><summary>Resources</summary><div class="site-menu-panel"><a href="/help">Help guide</a>
+<a href="/hardware">Storage hardware</a>
+<a href="/about">About Uncloud</a></div></details><a class="header-cta" href="/#early-access">Buy now</a></nav>
       </header>
 
       <main id="main">
@@ -312,7 +320,7 @@
             <div class="pricing-offer">
               <h2 id="pricing-heading">Uncloud Home</h2>
               <p class="price"><strong>$99</strong> <span>one time</span></p>
-              <p class="price-promise">No monthly fees. Software updates included.</p>
+              <p class="price-promise">No monthly storage fees. Software updates included.</p>
               <a class="primary-link" id="buy-pricing" href="/buy" rel="nofollow" data-buy>Buy now</a>
               <p class="price-note">Runs on one Mac with macOS 12 or later</p>
             </div>
@@ -322,6 +330,9 @@
                 <li>Unlimited household members and devices</li>
                 <li>Private files for each person</li>
                 <li>A password vault for each person</li>
+                <li>Compatible email accounts in one inbox, with a copy at home</li>
+                <li>Household chats, channels and guest invitations</li>
+                <li>Read, edit and share imported notes</li>
                 <li>Open files from anywhere</li>
                 <li>Imports from Dropbox, Google Drive, iCloud, Evernote and Notion</li>
                 <li>As much storage as your Mac and drives hold</li>
@@ -356,7 +367,7 @@
             </details>
             <details>
               <summary><h3>What does Uncloud cost?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
-              <p>$99, paid once. Household members, devices, password vaults, remote access, imports and updates are included.</p>
+              <p>$99, paid once. Household members, devices, files, imported notes, password vaults, email, chat, remote access, imports and updates are included.</p>
             </details>
             <details>
               <summary><h3>Does Uncloud work on Windows?</h3><span class="faq-sign" aria-hidden="true">+</span></summary>
@@ -366,7 +377,7 @@
         </section>
 
         <section class="access-action signup-close" id="early-access" aria-labelledby="access-heading">
-          <h2 id="access-heading">Get Uncloud for your Mac.</h2>
+          <h2 id="access-heading">Bring your digital life home.</h2>
           <p class="reserve-offer">Pay $99 once for your pages, files and passwords.</p>
           <a class="primary-link" id="buy-close" href="/buy" rel="nofollow" data-buy>Buy now</a>
           <p class="close-questions">Questions? <a href="/faq">Read the FAQ</a> or see <a href="/switch">how switching works</a>.</p>
@@ -374,18 +385,27 @@
       </main>
 
       <footer class="site-footer">
-        <nav class="compare-nav" aria-label="Compare Uncloud">
-          <a href="/switch">Switching to Uncloud</a>
-          <a href="/dropbox-alternative">Dropbox alternative</a>
-          <a href="/google-drive-alternative">Google Drive alternative</a>
-          <a href="/icloud-alternative">iCloud alternative</a>
-          <a href="/onedrive-alternative">OneDrive alternative</a>
-          <a href="/evernote-alternative">Evernote alternative</a>
-          <a href="/notion-alternative" aria-current="page">Notion alternative</a>
-          <a href="/1password-alternative">1Password alternative</a>
-          <a href="/lastpass-alternative">LastPass alternative</a>
-          <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
-        </nav>
+        <nav class="compare-nav site-directory" aria-label="Explore Uncloud"><div><strong>Personal cloud</strong><a href="/personal-cloud">Overview</a>
+        <a href="/files">Files</a>
+        <a href="/photos">Photos</a>
+        <a href="/notes">Notes</a>
+        <a href="/passwords">Passwords</a>
+        <a href="/email">Email</a>
+        <a href="/chat">Chats</a>
+        <a href="/backup">Backup & recovery</a></div><div><strong>Compare</strong><a href="/compare">All comparisons</a>
+        <a href="/uncloud-vs-nextcloud">Uncloud vs. Nextcloud</a>
+        <a href="/uncloud-vs-umbrel">Uncloud vs. Umbrel</a>
+        <a href="/uncloud-vs-beestation">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href="/dropbox-alternative">Dropbox alternative</a>
+        <a href="/google-drive-alternative">Google Drive alternative</a>
+        <a href="/icloud-alternative">iCloud alternative</a>
+        <a href="/onedrive-alternative">OneDrive alternative</a>
+        <a href="/evernote-alternative">Evernote alternative</a>
+        <a href="/notion-alternative" aria-current="page">Notion alternative</a>
+        <a href="/1password-alternative">1Password alternative</a>
+        <a href="/lastpass-alternative">LastPass alternative</a></div><div><strong>Resources</strong><a href="/switch">Switching to Uncloud</a>
+        <a href="/personal-cloud-software">Personal cloud software</a>
+        <a href="/mac-personal-cloud">Personal cloud for Mac</a>
+        <a href="/about">About Uncloud</a><a href="/#pricing">Pricing</a></div></nav>
         <div class="footer-links">
           <a class="partners-link" href="/help">Help</a>
           <a class="partners-link" href="/faq">FAQ</a>
