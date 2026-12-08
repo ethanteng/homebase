@@ -266,3 +266,7 @@ Each size links to its own OWC product page. Every link goes through Uncloud's I
 `/privacy` and `/terms` are the site's and the app's legal pages, from Ethan Teng Consulting LLC, with `hello@uncloud.life` as the contact. They are plain HTML (`privacy.html`, `terms.html`) with the storage page's header and footer; their own styles are in `legal.css`. Every footer ends with a line holding the copyright and links to both, and `legal.test.cjs` fails if a page's footer lacks them or if either page drops out of the build or the sitemap.
 
 The Privacy Policy describes what the site and the apps actually collect. Update it, and its effective date, when that changes: a new analytics, advertising, signup or embed service on the site; anything the apps send off the user's computers (telemetry, update checks, crash reports, a license or payment server); or a new service users can connect.
+
+## Mobile browser QA
+
+The Website workflow runs `landing/mobile-qa.cjs` on the production Vite build using Chromium at 320, 375, 390, 430 and 768 CSS pixels. It checks page-level overflow, navigation panels and purchase link geometry, and exercises the homepage subscription picker, tour and scrollable comparison matrix. The workflow publishes a `mobile-website-qa` artifact with the layout report and representative 390px screenshots; external requests and checkout are blocked. To run locally, build the landing site, make Playwright and Chrome available, and run `node landing/mobile-qa.cjs`.
