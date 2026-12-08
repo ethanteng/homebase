@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  AtSign,
   Files,
   HardDrive,
   History,
@@ -14,7 +15,6 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   Settings2,
   Sun,
   Trash2,
@@ -61,7 +61,22 @@ const Mail = lazy(() => import("./Mail"));
 // So is Chat (docs/chat.md), which everybody has but not everybody opens on every visit.
 const Chat = lazy(() => import("./Chat"));
 
-type View = "files" | "shares" | "bin" | "backups" | "sync" | "passwords" | "mail" | "chat" | "users" | "settings" | "account";
+type View =
+  | "files"
+  | "shares"
+  | "bin"
+  | "backups"
+  | "sync"
+  | "passwords"
+  | "mail"
+  | "mailAccounts"
+  | "chat"
+  | "users"
+  | "settings"
+  | "account";
+
+/** Pages that belong to another, under it in the sidebar: what's done to files, and Mail's accounts. */
+const UNDER: Partial<Record<View, View>> = { shares: "files", sync: "files", backups: "files", mailAccounts: "mail" };
 type Dialog = "add" | null;
 
 function readPath() {
@@ -404,7 +419,7 @@ export default function App() {
   }, []);
 
   // Unread in the inboxes, beside Mail in the sidebar. Mail says it itself while it's open.
-  const mailOpen = view === "mail" && library?.rootPath != null;
+  const mailOpen = (view === "mail" || view === "mailAccounts") && library?.rootPath != null;
   const [mailUnread, setMailUnread] = useMailUnread(signedIn ?? null, mailOn && !mailOpen, signedOut);
   // New direct messages and mentions, beside Chat. Chat says it itself while it's open.
   const chatOpen = view === "chat" && library?.rootPath != null;
@@ -685,16 +700,25 @@ export default function App() {
     target: View,
     icon: ReactNode,
     label: string,
-    disabled = false,
-    unread: number | null = null,
-    /** What the count is of, as a screen reader and the compact sidebar's tooltip say it. */
-    kind = "unread",
+    {
+      disabled = false,
+      unread = null,
+      kind = "unread",
+    }: {
+      disabled?: boolean;
+      unread?: number | null;
+      /** What the count is of, as a screen reader and the compact sidebar's tooltip say it. */
+      kind?: string;
+    } = {},
   ) => {
     const counted = unread !== null && unread > 0;
     const said = counted ? `${unread.toLocaleString()} ${kind}` : "";
+    // Under another in the sidebar, its name alone beside the sidebar's full width; and the one it's
+    // under keeps its color while one of its own is open.
+    const under = UNDER[target] !== undefined;
     return (
       <button
-        className={`nav-item${view === target ? " active" : ""}`}
+        className={`nav-item${under ? " sub" : ""}${view === target ? " active" : UNDER[view] === target ? " within" : ""}`}
         aria-current={view === target ? "page" : undefined}
         onClick={() => show(target)}
         disabled={disabled}
@@ -733,33 +757,29 @@ export default function App() {
           </button>
         }
       >
-        {hasFolder && (
-          <button
-            className="button primary header-add"
-            aria-label="Add files"
-            onClick={() => {
-              // Files from this device go into the folder open in My files.
-              if (view !== "files") setView("files");
-              setDialog("add");
-            }}
-          >
-            <Plus size={18} />
-            <span className="header-add-label">Add files</span>
-          </button>
-        )}
         <AccountMenu me={me} onAccount={() => show("account")} onSignOut={() => void signOut()} />
       </Header>
       <div className="app-body">
         <aside className={`sidebar${sidebar.compact ? " compact" : ""}`} id="sidebar">
           <nav className="sidebar-section" aria-label="Main">
             {navItem("files", <Files size={20} />, "My files")}
-            {navItem("shares", <Link2 size={20} />, "Shared links", !hasFolder, view === "shares" ? null : commentsUnseen, "new comments")}
-            {navItem("sync", <Laptop size={20} />, "Computers", !hasFolder)}
-            {(mailOn || view === "mail") && navItem("mail", <MailIcon size={20} />, "Mail", !hasFolder, mailUnread)}
-            {(chatOn || view === "chat") && navItem("chat", <MessagesSquare size={20} />, "Chat", !hasFolder, chatAttention)}
+            {/* What's done to files, under them: each one opens a folder in My files. */}
+            {navItem("shares", <Link2 size={18} />, "Shared links", {
+              disabled: !hasFolder,
+              unread: view === "shares" ? null : commentsUnseen,
+              kind: "new comments",
+            })}
+            {navItem("sync", <Laptop size={18} />, "Computers", { disabled: !hasFolder })}
+            {backupsAvailable && navItem("backups", <History size={18} />, "Backups", { disabled: !hasFolder })}
+            {(mailOn || view === "mail" || view === "mailAccounts") && (
+              <>
+                {navItem("mail", <MailIcon size={20} />, "Mail", { disabled: !hasFolder, unread: mailUnread })}
+                {navItem("mailAccounts", <AtSign size={18} />, "Accounts", { disabled: !hasFolder })}
+              </>
+            )}
+            {(chatOn || view === "chat") &&
+              navItem("chat", <MessagesSquare size={20} />, "Chat", { disabled: !hasFolder, unread: chatAttention })}
             {(passwords || view === "passwords") && navItem("passwords", <KeyRound size={20} />, "Passwords")}
-            {backupsAvailable && navItem("backups", <History size={20} />, "Backups", !hasFolder)}
-            {navItem("bin", <Trash2 size={20} />, "Trash", !hasFolder)}
           </nav>
           {me.isAdmin && (
             <nav className="sidebar-section" aria-label="Manage">
@@ -768,11 +788,16 @@ export default function App() {
               {navItem("settings", <Settings2 size={20} />, "Settings")}
             </nav>
           )}
-          {hasFolder && (
-            <div className="sidebar-pill">
-              <StoragePill storage={storage} />
+          {/* Trash keeps its place at the foot, above how much room is left, wherever the rest ends. */}
+          <div className="sidebar-end">
+            <div className="sidebar-section sidebar-trash">
+              {navItem("bin", <Trash2 size={20} />, "Trash", { disabled: !hasFolder })}
             </div>
-          )}
+            {hasFolder && (
+              <div className="sidebar-pill">
+                <StoragePill storage={storage} />
+              </div>
+            )}
           <div className="sidebar-bottom">
             {hasFolder ? (
               <StorageCard storage={storage} isAdmin={me.isAdmin} />
@@ -790,6 +815,7 @@ export default function App() {
                 </p>
               </div>
             )}
+          </div>
           </div>
         </aside>
         <main>
@@ -833,7 +859,8 @@ export default function App() {
                   <HostBackup onChanged={() => setRevision((value) => value + 1)} />
                 </div>
               </>
-            ) : hasFolder && view === "mail" ? (
+            ) : hasFolder && (view === "mail" || view === "mailAccounts") ? (
+              // One Mail for both its pages, so going to Accounts and back keeps the mailbox as it was.
               <Suspense
                 fallback={
                   <div className="file-loading" role="status">
@@ -843,6 +870,7 @@ export default function App() {
                 }
               >
                 <Mail
+                  page={view === "mailAccounts" ? "accounts" : "mail"}
                   onSignedOut={signedOut}
                   onUnread={setMailUnread}
                   onSetUpBridge={

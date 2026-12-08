@@ -8,6 +8,7 @@ namespace Homebase.Core.Mail;
 /// One mail account somebody has connected: an address they already have, at a provider, read and sent through its
 /// own servers. It belongs to one Uncloud account. Its id names the folder its copy is kept in, so it is opaque.
 /// </summary>
+/// <param name="Color">What the apps mark it with, one of <see cref="MailColors"/>.</param>
 public sealed record MailAccount(
     string Id,
     string UserId,
@@ -16,7 +17,8 @@ public sealed record MailAccount(
     string Username,
     MailServer Imap,
     MailServer Smtp,
-    DateTimeOffset AddedAt)
+    DateTimeOffset AddedAt,
+    string Color = "blue")
 {
     public string ProviderName => MailProviders.Find(ProviderId)?.Name ?? ProviderId;
 
@@ -41,7 +43,7 @@ public sealed record MailAccount(
 public sealed partial class MailAccountStore(ControlDatabase database, SecretProtector protector)
 {
     private const string Columns =
-        "id, user_id, address, provider, username, imap_host, imap_port, imap_security, smtp_host, smtp_port, smtp_security, added_at";
+        "id, user_id, address, provider, username, imap_host, imap_port, imap_security, smtp_host, smtp_port, smtp_security, added_at, color";
 
     /// <summary>This person's mail accounts, in the order they were connected.</summary>
     public IReadOnlyList<MailAccount> For(string userId) =>
@@ -71,15 +73,18 @@ public sealed partial class MailAccountStore(ControlDatabase database, SecretPro
     public MailAccount Add(string userId, string address, string providerId, string username, MailServer imap, MailServer smtp,
         string password)
     {
+        // Marked with a color none of their other accounts has, so each stands apart until they choose otherwise.
+        var color = MailColors.Next(For(userId).Select(other => (string?)other.Color).ToList());
         var account = new MailAccount(Guid.NewGuid().ToString("N"), userId, address, providerId, username, imap, smtp,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow, color);
         using var connection = database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = $"""
             INSERT INTO mail_accounts({Columns}, secret)
             VALUES ($id, $user, $address, $provider, $username, $imapHost, $imapPort, $imapSecurity,
-                    $smtpHost, $smtpPort, $smtpSecurity, $added, $secret)
+                    $smtpHost, $smtpPort, $smtpSecurity, $added, $color, $secret)
             """;
+        command.Parameters.AddWithValue("$color", color);
         command.Parameters.AddWithValue("$id", account.Id);
         command.Parameters.AddWithValue("$user", userId);
         command.Parameters.AddWithValue("$address", address);
@@ -179,6 +184,21 @@ public sealed partial class MailAccountStore(ControlDatabase database, SecretPro
         return saved;
     }
 
+    /// <summary>Marks one of this person's accounts with another of <see cref="MailColors"/>.</summary>
+    public MailAccount SetColor(MailAccount account, string? color)
+    {
+        if (!MailColors.IsColor(color))
+            throw new LibraryException($"Choose one of these colors: {string.Join(", ", MailColors.All)}.", "invalid");
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE mail_accounts SET color = $color WHERE user_id = $user AND id = $id";
+        command.Parameters.AddWithValue("$user", account.UserId);
+        command.Parameters.AddWithValue("$id", account.Id);
+        command.Parameters.AddWithValue("$color", color);
+        if (command.ExecuteNonQuery() == 0) throw new LibraryException("There’s no such mail account.", "not_found");
+        return account with { Color = color! };
+    }
+
     /// <summary>Forgets one of this person's accounts and its password. False when there was no such account of theirs.</summary>
     public bool Remove(string userId, string id)
     {
@@ -204,7 +224,8 @@ public sealed partial class MailAccountStore(ControlDatabase database, SecretPro
                 reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
                 new MailServer(reader.GetString(5), reader.GetInt32(6), Enum.Parse<MailSecurity>(reader.GetString(7))),
                 new MailServer(reader.GetString(8), reader.GetInt32(9), Enum.Parse<MailSecurity>(reader.GetString(10))),
-                DateTimeOffset.Parse(reader.GetString(11), CultureInfo.InvariantCulture)));
+                DateTimeOffset.Parse(reader.GetString(11), CultureInfo.InvariantCulture),
+                reader.IsDBNull(12) ? MailColors.All[0] : reader.GetString(12)));
         }
         return accounts;
     }

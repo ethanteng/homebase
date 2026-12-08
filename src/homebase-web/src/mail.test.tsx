@@ -6,7 +6,7 @@ import { noticeFor } from "./Notice";
 import MailTools, { MailManyTools } from "./MailTools";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { mailSchema, toggleQuote } from "./MailEditor";
-import { removalQuestion } from "./mailApi";
+import { accountMarks, removalQuestion } from "./mailApi";
 import type {
   MailAccount,
   MailAlias,
@@ -232,6 +232,14 @@ async function show() {
   await screen.findByRole("navigation", { name: "Mailboxes" });
 }
 
+/** Mail › Accounts, as the sidebar opens it. */
+async function showAccounts() {
+  await act(async () => {
+    render(<Mail page="accounts" onSignedOut={() => {}} />);
+  });
+  await screen.findByRole("heading", { name: "Mail accounts" });
+}
+
 describe("Mail", () => {
   it("starts by connecting an account, with the service's own words about its password", async () => {
     accounts = [];
@@ -301,6 +309,20 @@ describe("Mail", () => {
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "ada@proton.me" } });
     await screen.findByText(/An admin can set it up in Settings/);
     expect(screen.queryByRole("button", { name: "Set up Proton Mail Bridge" })).not.toBeInTheDocument();
+  });
+
+  it("shows how many messages a conversation has with its people, apart from its date", async () => {
+    inbox = [summary(1, "Lunch", { from: ["Bo", "Ada"], messages: 9 }), summary(2, "Tickets")];
+    await show();
+    const lunch = await screen.findByRole("button", { name: /Lunch/ });
+    const count = lunch.querySelector(".mail-row-count");
+    // After the names and before the date, in a pill of its own, and said as what it is.
+    expect(count?.previousElementSibling).toHaveClass("mail-row-from");
+    expect(count?.nextElementSibling?.tagName).toBe("TIME");
+    expect(count).toHaveAttribute("title", "9 messages");
+    expect(lunch).toHaveAccessibleName(expect.stringMatching(/^Bo, Ada, 9 messages,/));
+    // One message is no count at all.
+    expect(screen.getByRole("button", { name: /Tickets/ }).querySelector(".mail-row-count")).toBeNull();
   });
 
   it("lists a mailbox's conversations, and one account's folders and labels under every inbox", async () => {
@@ -789,10 +811,7 @@ describe("Mail", () => {
   });
 
   it("disconnects an account and keeps its copy unless told to delete it", async () => {
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
     // Yes to disconnecting; anything but yes to deleting the copy keeps it.
     vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
     await act(async () => {
@@ -800,6 +819,131 @@ describe("Mail", () => {
     });
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1?keep=true", body: undefined });
     expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com is disconnected. Its mail is still here.");
+  });
+
+  it("marks each account with the color chosen for it, and keeps that on the host", async () => {
+    accounts = [{ ...account("a1", "ada@gmail.com"), color: "blue" }];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path !== "/mail/accounts/a1" || init?.method !== "PATCH") return base(input, init);
+      const body = readBody(init.body) as { color: MailAccount["color"] };
+      sent.push({ method: "PATCH", path, body });
+      accounts = [{ ...accounts[0], color: body.color }];
+      return Promise.resolve(json(accounts[0]));
+    });
+    await showAccounts();
+    const colors = screen.getByRole("group", { name: "Color" });
+    expect(within(colors).getAllByRole("radio")).toHaveLength(8);
+    expect(within(colors).getByRole("radio", { name: "Blue" })).toBeChecked();
+
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Teal" }));
+    });
+    expect(sent).toContainEqual({ method: "PATCH", path: "/mail/accounts/a1", body: { color: "teal" } });
+    expect(within(colors).getByRole("radio", { name: "Teal" })).toBeChecked();
+    expect(within(colors).getByText("Teal")).toBeInTheDocument();
+    // The account's own mark beside its address is the one chosen.
+    expect(document.querySelector(".mail-accounts > li > .account-mark")).toHaveClass("m5");
+  });
+
+  it("saves colors picked quickly one at a time, so the host ends with the newest", async () => {
+    accounts = [{ ...account("a1", "ada@gmail.com"), color: "blue" }];
+    const base = globalThis.fetch;
+    const answers: ((response: Response) => void)[] = [];
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path !== "/mail/accounts/a1" || init?.method !== "PATCH") return base(input, init);
+      const { color } = readBody(init.body) as { color: NonNullable<MailAccount["color"]> };
+      asked.push(color);
+      return new Promise<Response>((resolve) => {
+        answers.push(resolve);
+      }).then((response) => {
+        if (response.ok) accounts = [{ ...accounts[0], color }];
+        return response;
+      });
+    });
+    await showAccounts();
+    const colors = screen.getByRole("group", { name: "Color" });
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Teal" }));
+    });
+    // Two more while Teal is still on its way: neither is sent yet, and the newest is shown.
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Pink" }));
+    });
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Amber" }));
+    });
+    expect(asked).toEqual(["teal"]);
+    expect(within(colors).getByRole("radio", { name: "Amber" })).toBeChecked();
+
+    // Teal refused, late: Amber is still what's shown, and it's sent next; Pink never is.
+    await act(async () => {
+      answers[0](json({ detail: "Not now." }, 409));
+    });
+    expect(asked).toEqual(["teal", "amber"]);
+    expect(within(colors).getByRole("radio", { name: "Amber" })).toBeChecked();
+    await act(async () => {
+      answers[1](json({ ...accounts[0], color: "amber" }));
+    });
+    expect(within(colors).getByRole("radio", { name: "Amber" })).toBeChecked();
+    expect(within(colors).queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps a color just chosen when a list read earlier arrives afterwards", async () => {
+    accounts = [{ ...account("a1", "ada@gmail.com"), color: "blue" }];
+    await showAccounts();
+    const base = globalThis.fetch;
+    let releaseList: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      releaseList = resolve;
+    });
+    let holding = false;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/accounts/a1" && init?.method === "PATCH") {
+        const { color } = readBody(init.body) as { color: NonNullable<MailAccount["color"]> };
+        return Promise.resolve(json({ ...accounts[0], color }));
+      }
+      if (holding && path === "/mail/accounts" && (init?.method ?? "GET") === "GET") return held;
+      return base(input, init);
+    });
+
+    // Mail changed, so the accounts are read again, and that read is still out when the color is chosen.
+    holding = true;
+    await act(async () => {
+      answerChanges!({ cursor: 6, conversations: [1], many: false, reset: false });
+    });
+    const colors = screen.getByRole("group", { name: "Color" });
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Teal" }));
+    });
+    expect(within(colors).getByRole("radio", { name: "Teal" })).toBeChecked();
+
+    holding = false;
+    await act(async () => {
+      releaseList(json([{ ...accounts[0], color: "blue" }]));
+    });
+    expect(within(colors).getByRole("radio", { name: "Teal" })).toBeChecked();
+  });
+
+  it("puts an account's color back if the host won't keep it", async () => {
+    accounts = [{ ...account("a1", "ada@gmail.com"), color: "green" }];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path !== "/mail/accounts/a1" || init?.method !== "PATCH") return base(input, init);
+      return Promise.resolve(json({ detail: "Choose one of these colors." }, 400));
+    });
+    await showAccounts();
+    const colors = screen.getByRole("group", { name: "Color" });
+    await act(async () => {
+      fireEvent.click(within(colors).getByRole("radio", { name: "Pink" }));
+    });
+    expect(within(colors).getByRole("radio", { name: "Green" })).toBeChecked();
+    expect(within(colors).getByRole("alert")).toHaveTextContent("Choose one of these colors.");
   });
 
   it("adds an address to send as, and shows it checked, checked again and removed", async () => {
@@ -822,10 +966,7 @@ describe("Mail", () => {
       return Promise.resolve(json({ removed: true }));
     });
     const every = vi.spyOn(window, "setInterval");
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
     await act(async () => {
       screen.getByRole("button", { name: "Send as another address…" }).click();
     });
@@ -893,10 +1034,7 @@ describe("Mail", () => {
         return Promise.resolve(json({ detail: "ada@gmail.com is this account’s own address, which it sends as already." }, 400));
       return base(input, init);
     });
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
     const aliases = screen.getByRole("list", { name: "Addresses ada@gmail.com also sends as" });
     expect(within(aliases).getByText("Gmail sends as ada@gmail.com instead")).toHaveClass("mail-copy-problem");
     expect(within(aliases).getByText(/under Accounts, “Send mail as”/)).toBeInTheDocument();
@@ -914,10 +1052,7 @@ describe("Mail", () => {
   });
 
   it("deletes an account's copy only when told to", async () => {
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
     vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(true);
     await act(async () => {
       screen.getByRole("button", { name: "Disconnect ada@gmail.com" }).click();
@@ -2964,10 +3099,7 @@ describe("Removing mail from the provider", () => {
   });
 
   async function openAccounts() {
-    await show();
-    await act(async () => {
-      screen.getByRole("button", { name: /Accounts/ }).click();
-    });
+    await showAccounts();
   }
 
   it("says how many messages would go, and saves only once that's agreed to", async () => {
@@ -3147,5 +3279,31 @@ describe("All Mail", () => {
       fireEvent.submit(screen.getByRole("search"));
     });
     expect(asked.filter((path) => path.startsWith("/mail/search"))).toEqual(["/mail/search?q=tickets&mailbox=all", "/mail/search?q=tickets"]);
+  });
+});
+
+describe("Account marks", () => {
+  it("are the colors chosen, and a copy kept after its account went takes one no account has", () => {
+    const marks = accountMarks(
+      [
+        { ...account("a1", "ada@gmail.com"), color: "teal" },
+        { ...account("a2", "ada@icloud.com"), color: "blue" },
+      ],
+      ["a1", "a2", "gone"],
+    );
+    expect([...marks]).toEqual([
+      ["a1", 5],
+      ["a2", 0],
+      ["gone", 1],
+    ]);
+  });
+
+  it("go by place with a host from before colors, as they did then", () => {
+    const marks = accountMarks([account("a1", "ada@gmail.com"), account("a2", "ada@icloud.com")], ["a3"]);
+    expect([...marks]).toEqual([
+      ["a1", 0],
+      ["a2", 1],
+      ["a3", 2],
+    ]);
   });
 });

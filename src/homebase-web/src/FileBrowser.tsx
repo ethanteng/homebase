@@ -585,6 +585,11 @@ export default function FileBrowser({
             <FolderPlus size={16} />
             <span>New folder</span>
           </button>
+          {/* Into the folder that's open: from this device, a cloud service, or an export. */}
+          <button className="button primary add-files-button" onClick={onAdd} aria-label="Add files" title="Add files">
+            <Plus size={16} />
+            <span>Add files</span>
+          </button>
         </div>
       </div>
       {status}

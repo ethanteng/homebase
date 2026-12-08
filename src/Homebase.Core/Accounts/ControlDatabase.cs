@@ -1,3 +1,4 @@
+using Homebase.Core.Mail;
 using Microsoft.Data.Sqlite;
 
 namespace Homebase.Core.Accounts;
@@ -171,6 +172,8 @@ public sealed class ControlDatabase(string directory)
                     -- Whether its mail is taken off the provider's server once Uncloud has a safe copy, and how long
                     -- after it arrived (MailRemoval): never, or hours, days, weeks, months or years; since when.
                     remove_unit TEXT NOT NULL DEFAULT 'never', remove_amount INTEGER NOT NULL DEFAULT 0, remove_since TEXT,
+                    -- What the apps mark it with (Mail.MailColors).
+                    color TEXT NOT NULL DEFAULT 'blue',
                     UNIQUE (user_id, address)
                 );
                 -- Other addresses each mail account may send as (docs/mail.md, Sending as an alias), and what the
@@ -233,6 +236,7 @@ public sealed class ControlDatabase(string directory)
             LinkLevels(connection);
             KeepMailOn(connection);
             RemoveMail(connection);
+            ColorMail(connection);
             // Password hashes and sealed tokens live here; nobody else on the host needs to read it.
             if (!OperatingSystem.IsWindows() && File.Exists(_path))
                 File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
@@ -319,6 +323,46 @@ public sealed class ControlDatabase(string directory)
             ALTER TABLE mail_accounts ADD COLUMN remove_since TEXT;
             """;
         migrate.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Mail accounts from before their color could be chosen keep the one the web app gave them: each person's in the
+    /// order they were connected, round again after six (Mail.MailColors.Before).
+    /// </summary>
+    private static void ColorMail(SqliteConnection connection)
+    {
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('mail_accounts') WHERE name = 'color'";
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        // Checked again under the write lock, as OwnPlaces is.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        columns.Transaction = transaction;
+        if (Convert.ToInt64(columns.ExecuteScalar()) > 0) return;
+        using var migrate = connection.CreateCommand();
+        migrate.Transaction = transaction;
+        migrate.CommandText = "ALTER TABLE mail_accounts ADD COLUMN color TEXT NOT NULL DEFAULT 'blue'";
+        migrate.ExecuteNonQuery();
+        var accounts = new List<(string Id, string UserId)>();
+        using (var read = connection.CreateCommand())
+        {
+            read.Transaction = transaction;
+            read.CommandText = "SELECT id, user_id FROM mail_accounts ORDER BY user_id, added_at, id";
+            using var reader = read.ExecuteReader();
+            while (reader.Read()) accounts.Add((reader.GetString(0), reader.GetString(1)));
+        }
+        using var color = connection.CreateCommand();
+        color.Transaction = transaction;
+        color.CommandText = "UPDATE mail_accounts SET color = $color WHERE id = $id";
+        var id = color.Parameters.Add("$id", SqliteType.Text);
+        var chosen = color.Parameters.Add("$color", SqliteType.Text);
+        foreach (var group in accounts.GroupBy(account => account.UserId))
+            foreach (var (account, index) in group.Select((account, index) => (account, index)))
+            {
+                id.Value = account.Id;
+                chosen.Value = MailColors.All[index % MailColors.Before];
+                color.ExecuteNonQuery();
+            }
         transaction.Commit();
     }
 

@@ -97,6 +97,8 @@ export interface MailAccount {
   serviceName?: string;
   /** Missing from a host older than this, which never removes anything. */
   removal?: MailRemoval;
+  /** What it's marked with. Missing from a host older than this, where it was given by its place. */
+  color?: AccountColor;
   imap: MailServer | null;
   smtp: MailServer | null;
   addedAt: string;
@@ -310,8 +312,40 @@ export function longDate(value: string) {
   });
 }
 
+/**
+ * The colors an account can be marked with, as the host names them, in the order they're given out
+ * (docs/mail.md, Account colors). Each one's mark is drawn as `account-mark m<its place here>`.
+ */
+export const ACCOUNT_COLORS = ["blue", "orange", "green", "purple", "pink", "teal", "amber", "slate"] as const;
+export type AccountColor = (typeof ACCOUNT_COLORS)[number];
+
 /** How many marks there are to tell accounts apart by: after that they come round again. */
-export const ACCOUNT_MARKS = 6;
+export const ACCOUNT_MARKS = ACCOUNT_COLORS.length;
+
+/** An account's color as a sentence names it. */
+export function colorName(color: AccountColor) {
+  return color.charAt(0).toUpperCase() + color.slice(1);
+}
+
+/**
+ * The same mark for an account wherever it's shown: the color each connected account has, and for a
+ * copy kept after its account was disconnected, the first no account here has (round again once each
+ * is taken). With a host from before colors, connected accounts in order, as then.
+ */
+export function accountMarks(accounts: readonly MailAccount[], kept: readonly string[]) {
+  const map = new Map<string, number>();
+  for (const account of accounts) {
+    const chosen = account.color ? ACCOUNT_COLORS.indexOf(account.color) : -1;
+    map.set(account.id, chosen >= 0 ? chosen : map.size % ACCOUNT_MARKS);
+  }
+  for (const id of kept) {
+    if (map.has(id)) continue;
+    const taken = new Set(map.values());
+    const free = ACCOUNT_COLORS.findIndex((_, index) => !taken.has(index));
+    map.set(id, free >= 0 ? free : map.size % ACCOUNT_MARKS);
+  }
+  return map;
+}
 
 /** What an account's copy is doing, in a few words. */
 export function copyState(copy: MailCopy) {

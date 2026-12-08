@@ -195,9 +195,6 @@ p {
   align-items: center;
   gap: 10px;
 }
-.header-add {
-  padding: 10px 16px;
-}
 .round-button {
   display: grid;
   place-items: center;
@@ -333,6 +330,35 @@ p {
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+/* Under another (Shared links, Computers and Backups under My files; Accounts under Mail): its name
+   alone, in line with the names above it, and the one it's under keeps its color while it's open. */
+.nav-item.sub {
+  min-height: 36px;
+  padding-left: 44px;
+  font-size: 15px;
+  color: var(--muted);
+}
+.nav-item.sub > svg {
+  display: none;
+}
+.nav-item.sub.active {
+  color: var(--nav-active-text);
+}
+.nav-item.within {
+  color: var(--nav-active-text);
+  font-weight: 700;
+}
+/* Trash in the same place at the foot of every page, above how much room is left. */
+.sidebar-end {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sidebar-trash {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
 .sidebar-bottom {
   margin-top: auto;
 }
@@ -372,6 +398,13 @@ p {
   .sidebar.compact .nav-label,
   .sidebar.compact .sidebar-bottom {
     display: none;
+  }
+  /* Down to icons, those under another are icons too, a little smaller, beneath the one they're under. */
+  .sidebar.compact .nav-item.sub {
+    min-height: 38px;
+  }
+  .sidebar.compact .nav-item.sub > svg {
+    display: block;
   }
   .sidebar.compact .nav-count {
     position: absolute;
@@ -1317,6 +1350,18 @@ tbody tr.selected {
     width: auto;
     white-space: nowrap;
   }
+  .nav-item.sub {
+    min-height: 44px;
+    padding-left: 12px;
+  }
+  /* Trash takes its turn in the row, and how much room is left stays at its end. */
+  .sidebar-end {
+    display: contents;
+  }
+  .sidebar-trash {
+    padding-top: 0;
+    border-top: 0;
+  }
   .sidebar-pill {
     display: flex;
     margin-left: auto;
@@ -1404,10 +1449,15 @@ tbody tr.selected {
   .sidebar {
     justify-content: space-between;
   }
-  .nav-item {
+  .nav-item,
+  .nav-item.sub {
     gap: 0;
     padding: 0 9px;
     font-size: 0;
+  }
+  /* Those under another are icons here too, the same as the rest. */
+  .nav-item.sub > svg {
+    display: block;
   }
   .sidebar-pill .storage-pill > svg {
     display: none;
@@ -1439,14 +1489,8 @@ tbody tr.selected {
   .header-actions {
     gap: 8px;
   }
-  .header-add-label {
-    display: none;
-  }
   .sidebar-pill .storage-bar {
     display: none;
-  }
-  .header-add {
-    padding: 10px 12px;
   }
   .main-content {
     padding: 22px 16px 28px;
@@ -4627,6 +4671,12 @@ dialog.side-sheet::backdrop {
 .account-mark.m5 {
   background: #0c8599;
 }
+.account-mark.m6 {
+  background: #c47400;
+}
+.account-mark.m7 {
+  background: #6b7684;
+}
 .mail-list {
   min-width: 0;
   overflow: hidden;
@@ -4706,15 +4756,29 @@ dialog.side-sheet::backdrop {
   font-size: 15px;
 }
 .mail-row-from {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mail-row-count,
+/* How many messages, right after the names, which give way to it; the date on its own at the end. */
+.mail-row-count {
+  flex-shrink: 0;
+  min-width: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .mail-row time {
   flex-shrink: 0;
+  margin-left: auto;
+  padding-left: 4px;
   font-size: 13px;
   color: var(--muted);
 }
@@ -5320,6 +5384,72 @@ dialog.side-sheet.mail-compose {
 .mail-sheet-heading {
   font-size: 17px;
   font-weight: 700;
+}
+/* Mail › Accounts: the accounts, then connecting another, at a width that reads as one column. */
+.mail-accounts-page {
+  max-width: 760px;
+}
+/* Below the accounts, where Connect account scrolls to. The first-account form uses this class too
+   and keeps its place under the welcome. */
+.mail-accounts-page > .mail-connect {
+  margin-top: 28px;
+  scroll-margin-top: 88px;
+}
+/* An account's color, among its settings: every choice in sight, with the one it has named. */
+.mail-color {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.mail-color legend {
+  float: left;
+  padding: 0;
+  font-weight: 700;
+}
+.mail-color-swatches {
+  display: flex;
+  gap: 6px;
+}
+.mail-color-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.mail-color-swatch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.mail-color-swatch .account-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  color: #ffffff;
+}
+.mail-color-swatch:has(input:checked) {
+  box-shadow: 0 0 0 2px var(--text);
+}
+.mail-color-swatch:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mail-color-error {
+  flex-basis: 100%;
+  margin: 0;
 }
 /* The other addresses an account sends as, under it in the accounts sheet. */
 .mail-aliases {

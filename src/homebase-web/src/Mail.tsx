@@ -3,7 +3,6 @@ import type { FormEvent, ReactNode } from "react";
 import {
   Archive,
   ArrowLeft,
-  AtSign,
   ChevronDown,
   FileText,
   Folder,
@@ -11,6 +10,7 @@ import {
   LoaderCircle,
   Mail as MailIcon,
   Mails,
+  Plus,
   RefreshCw,
   Search,
   SquarePen,
@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { ACCOUNT_MARKS, comesBefore, conversations, conversationsAmong, isAllMail, ownAddresses, shortDate } from "./mailApi";
+import { accountMarks, comesBefore, conversations, conversationsAmong, isAllMail, ownAddresses, shortDate } from "./mailApi";
 import type {
   MailDraftSummary,
   MailKeptDraft,
@@ -33,7 +33,7 @@ import type {
   MailMailbox,
   MailMailboxes,
 } from "./mailApi";
-import { ConnectForm, MailAccountsSheet } from "./MailAccounts";
+import { ConnectForm, MailAccountsPage } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
 import MailCompose from "./MailCompose";
 import type { ComposeStart } from "./MailCompose";
@@ -136,12 +136,16 @@ function savedFolded(): Set<string> {
  * Mail (docs/mail.md, The web app): every account's mail in one inbox, or one account's at a time,
  * its folders and labels beside the list, and the conversation open beside that. Everything is read
  * from the copy on this Uncloud, which /changes keeps the page in step with as it fills and changes.
+ * Its accounts are a page of their own, under Mail in the sidebar, drawn by the same Mail so the
+ * mailbox is as it was on the way back.
  */
 export default function Mail({
+  page = "mail",
   onSignedOut,
   onUnread,
   onSetUpBridge,
 }: {
+  page?: "mail" | "accounts";
   onSignedOut: () => void;
   /** How many conversations in the inboxes have something unread, each time it's read, for the sidebar. */
   onUnread?: (count: number) => void;
@@ -177,7 +181,6 @@ export default function Mail({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const dismissNotice = useCallback(() => setNotice(""), []);
-  const [sheet, setSheet] = useState(false);
   // Accounts whose folders and labels are folded away under their address.
   const [folded, setFolded] = useState<Set<string>>(savedFolded);
   // What's being written, if anything.
@@ -196,8 +199,13 @@ export default function Mail({
     [onSignedOut],
   );
 
+  // A list read earlier can answer after a color was chosen, or after a later read. The later one stands.
+  const accountsEpoch = useRef(0);
   const loadAccounts = useCallback(async () => {
-    setAccounts(await api<MailAccount[]>("/mail/accounts"));
+    const epoch = ++accountsEpoch.current;
+    const next = await api<MailAccount[]>("/mail/accounts");
+    if (epoch !== accountsEpoch.current) return;
+    setAccounts(next);
   }, []);
 
   // Messages being written, kept on the host: shown at the top of Drafts.
@@ -625,15 +633,10 @@ export default function Mail({
 
   // The same mark for an account wherever it's shown: connected accounts in the order they were
   // connected, then copies kept after their accounts were disconnected.
-  const marks = useMemo(() => {
-    const order = [
-      ...(accounts ?? []).map((account) => account.id),
-      ...(boxes?.accounts ?? []).map((account) => account.id),
-    ];
-    const map = new Map<string, number>();
-    for (const id of order) if (!map.has(id)) map.set(id, map.size % ACCOUNT_MARKS);
-    return map;
-  }, [accounts, boxes]);
+  const marks = useMemo(
+    () => accountMarks(accounts ?? [], (boxes?.accounts ?? []).map((account) => account.id)),
+    [accounts, boxes],
+  );
 
   // A return to the list that hasn't scrolled yet, so a newer move can cancel it.
   const scrollJob = useRef(0);
@@ -776,6 +779,20 @@ export default function Mail({
     void loadAccounts().catch(fail);
   }
 
+  /**
+   * One account's color, as just chosen. A list already on its way was read before it, so that list
+   * can't put the old color back.
+   */
+  function keepColor(changed: MailAccount) {
+    accountsEpoch.current += 1;
+    setAccounts(
+      (current) =>
+        current?.map((each) =>
+          each.id === changed.id ? { ...each, color: changed.color ?? each.color } : each,
+        ) ?? current,
+    );
+  }
+
   // While an address an account sends as is being checked, which takes a minute or two at most,
   // the accounts are asked again every few seconds to show what it found.
   const checking = accounts?.some((each) => each.aliases.some((alias) => alias.state === "checking")) ?? false;
@@ -800,7 +817,7 @@ export default function Mail({
 
   const heading = (actions?: ReactNode) => (
     <div className="page-heading">
-      <h1>Mail</h1>
+      <h1>{page === "accounts" ? "Mail accounts" : "Mail"}</h1>
       {actions && <div className="heading-actions">{actions}</div>}
     </div>
   );
@@ -819,6 +836,40 @@ export default function Mail({
             Loading…
           </div>
         )}
+      </>
+    );
+
+  if (page === "accounts")
+    return (
+      <>
+        {heading(
+          accounts.length > 0 && (
+            <button
+              className="button primary"
+              onClick={() => {
+                document.getElementById("mail-connect")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                document.getElementById("accounts-connect-address")?.focus({ preventScroll: true });
+              }}
+            >
+              <Plus size={16} />
+              <span>Connect account</span>
+            </button>
+          ),
+        )}
+        {notice && <Notice text={notice} onDismiss={dismissNotice} />}
+        {error && (
+          <p className="error-message" role="alert">
+            {error}
+          </p>
+        )}
+        <MailAccountsPage
+          accounts={accounts}
+          marks={marks}
+          onChanged={changedAccounts}
+          onAliasesChanged={changedAliases}
+          onAccount={keepColor}
+          onSetUpBridge={onSetUpBridge}
+        />
       </>
     );
 
@@ -916,10 +967,6 @@ export default function Mail({
             title="Refresh"
           >
             <RefreshCw size={16} />
-          </button>
-          <button className="button secondary" onClick={() => setSheet(true)}>
-            <AtSign size={16} />
-            <span>Accounts</span>
           </button>
           {accounts.length > 0 && (
             <button className="button primary" onClick={() => setCompose({ kind: "new" })}>
@@ -1160,15 +1207,6 @@ export default function Mail({
           onSignedOut={onSignedOut}
         />
       )}
-      <MailAccountsSheet
-        open={sheet}
-        accounts={accounts}
-        marks={marks}
-        onClose={() => setSheet(false)}
-        onChanged={changedAccounts}
-        onAliasesChanged={changedAliases}
-        onSetUpBridge={onSetUpBridge}
-      />
     </>
   );
 }

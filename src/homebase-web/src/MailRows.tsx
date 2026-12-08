@@ -173,7 +173,14 @@ export default function MailRows({
               <span className="mail-row-top">
                 {marks && <span className={`account-mark m${marks.get(item.account) ?? 0}`} aria-hidden="true" />}
                 <span className="mail-row-from">{item.from.join(", ") || "Unknown sender"}</span>
-                {item.messages > 1 && <span className="mail-row-count">{item.messages}</span>}
+                {/* How many messages, with the people who wrote them: a pill of its own, so it's
+                    never read into the date after it. */}
+                {item.messages > 1 && (
+                  <span className="mail-row-count" title={`${item.messages.toLocaleString()} messages`}>
+                    <span aria-hidden="true">{item.messages.toLocaleString()}</span>
+                    <span className="sr-only">{`, ${item.messages.toLocaleString()} messages, `}</span>
+                  </span>
+                )}
                 <time dateTime={item.latest}>{shortDate(item.latest)}</time>
               </span>
               <span className="mail-row-subject">
