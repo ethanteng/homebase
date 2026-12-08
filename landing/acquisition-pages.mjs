@@ -1168,7 +1168,8 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
     <link rel="stylesheet" href="./acquisition.css" />
     <link rel="stylesheet" href="./personal-cloud.css" />
     <script type="module" src="./main.js"></script>
-  </head>
+      <script type="module" src="./navigation.js"></script>
+</head>
   <body class="acquisition">
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="page">

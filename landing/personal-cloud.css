@@ -186,3 +186,40 @@ body{background:#fff}
 .backup-history-grid span { font-size: .87rem; font-weight: 650; color: #52617a; line-height: 1.4; }
 @media(max-width:1024px){.backup-reassurance{grid-template-columns:auto minmax(0,1fr)}.backup-action{grid-column:2;justify-self:start}}
 @media(max-width:620px){.backup-reassurance{grid-template-columns:1fr;gap:16px;padding:22px 20px;border-radius:17px}.backup-reassurance-icon{width:46px;height:46px;border-radius:12px}.backup-reassurance-icon svg{width:28px;height:28px}.backup-action{grid-column:1;justify-self:stretch}.backup-diagram{border-radius:18px}.backup-steps{grid-template-columns:1fr}.backup-history-grid{gap:6px}.backup-history-grid>div{padding:12px 9px}.backup-history-grid span{font-size:.73rem}.backup-diagram-lock{display:none}}
+
+/* Responsive navigation: a compact, accessible menu and a persistent purchase CTA.
+   The unenhanced version keeps the ordinary links visible if JavaScript is disabled. */
+.site-nav-items{display:contents}
+.site-nav-toggle{display:none}
+.site-menu:not([open])>.site-menu-panel{display:none}
+.site-nav .site-nav-toggle:focus-visible,.site-nav a:focus-visible{outline:3px solid #1f62cb;outline-offset:3px}
+@media(max-width:950px){
+  .site-header:has(.site-nav.is-nav-ready){display:flex;flex-wrap:nowrap;min-height:68px!important;justify-content:space-between;gap:8px;padding:12px 0;position:relative;z-index:10}
+  .site-header:has(.site-nav.is-nav-ready) .wordmark{font-size:1.15rem;gap:7px;flex:none}
+  .site-header:has(.site-nav.is-nav-ready) .wordmark img{width:30px;height:30px}
+  .site-header .site-nav.is-nav-ready{display:flex;position:static;width:auto;flex:none;gap:7px;flex-wrap:nowrap;align-items:center;justify-content:flex-end}
+  .site-nav.is-nav-ready .site-nav-toggle:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:0 9px;border:1px solid #dce5ef;border-radius:10px;background:#fff;color:var(--ink);font:inherit;font-size:.8rem;font-weight:700;cursor:pointer}
+  .site-nav.is-nav-ready .site-nav-toggle svg{width:18px;height:18px;flex:none}
+  .site-nav.is-nav-ready .header-cta{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;font-size:.8rem;white-space:nowrap}
+  .site-nav.is-nav-ready .site-nav-items{display:none;position:absolute;inset:100% 0 auto;z-index:12;background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 12px 32px #17233a22;max-height:min(70dvh,560px);overflow:auto;overscroll-behavior:contain}
+  .site-nav.is-nav-ready.is-open .site-nav-items{display:grid;gap:1px}
+  .site-nav.is-nav-ready .site-nav-items>a,.site-nav.is-nav-ready .site-nav-items>details>summary{display:flex!important;align-items:center;justify-content:space-between;min-height:44px;line-height:1.4;padding:10px 12px;font-size:.94rem;border-radius:8px;white-space:normal}
+  .site-nav.is-nav-ready .site-nav-items>a:hover,.site-nav.is-nav-ready .site-nav-items>details>summary:hover{background:var(--pc-wash)}
+  .site-nav.is-nav-ready .site-nav-items>details{position:static;min-width:0}
+  .site-nav.is-nav-ready .site-menu-panel{position:static;min-width:0;width:auto;margin:0 8px 7px;padding:4px;background:#f3f7fc;box-shadow:none;border:0;border-radius:8px}
+  .site-nav.is-nav-ready .site-menu-panel a{display:flex;align-items:center;min-height:44px;padding:10px 12px;line-height:1.4;font-size:.87rem}
+  .site-nav:not(.is-nav-ready){position:relative;justify-content:flex-start;gap:6px 12px}
+  .site-nav:not(.is-nav-ready) .site-menu{position:static}
+  .site-nav:not(.is-nav-ready) .site-menu-panel{position:absolute;inset:100% 0 auto;min-width:0}
+  .site-nav:not(.is-nav-ready) .site-nav-link,.site-nav:not(.is-nav-ready) .faq-link,.site-nav:not(.is-nav-ready) summary{min-height:44px;display:inline-flex;align-items:center}
+}
+@media(max-width:380px){
+  .site-header:has(.site-nav.is-nav-ready) .wordmark{font-size:1.05rem;gap:5px}
+  .site-header:has(.site-nav.is-nav-ready) .wordmark img{width:28px;height:28px}
+  .site-nav.is-nav-ready .site-nav-toggle:not([hidden]){padding-inline:7px;font-size:.75rem}
+  .site-nav.is-nav-ready .header-cta{padding-inline:9px;font-size:.75rem}
+}
+@media(max-width:950px){
+  .pc-overview-table :is(thead,tbody,tfoot) tr>th:first-child:not(.pc-overview-ours):not(.pc-overview-other){position:sticky;left:0;z-index:1;background:#fff;box-shadow:2px 0 0 #dce5ef}
+  .pc-overview-table thead .pc-overview-groups>th:first-child{z-index:2;background:#f5f7fa}
+}

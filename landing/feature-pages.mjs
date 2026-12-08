@@ -814,6 +814,7 @@ ${TRACKING}
 <link rel="stylesheet" href="./styles.css" />
 <link rel="stylesheet" href="./personal-cloud.css" />
 <script type="module" src="./main.js"></script>
+    <script type="module" src="./navigation.js"></script>
 </head>
 <body class="pc-feature-page">
 <a class="skip-link" href="#main">Skip to content</a>
