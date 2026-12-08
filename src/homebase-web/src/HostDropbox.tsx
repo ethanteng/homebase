@@ -12,9 +12,10 @@ interface Props {
 
 /**
  * The Dropbox app this Uncloud offers everybody. Only a convenience: with it set, everybody here
- * connects their own Dropbox in one click; without it, Uncloud's own app does that where it can,
- * and anybody can set up their own under My account. It shares nobody's files — each person still
- * signs in to their own Dropbox.
+ * connects their own Dropbox in one click from any device; without it, Uncloud's own app connects
+ * them from any device too, but away from the Uncloud computer Dropbox ends on a code they copy
+ * back by hand. Anybody can set up their own under My account. It shares nobody's files — each
+ * person still signs in to their own Dropbox.
  */
 export default function HostDropbox({ expanded = false }: Props) {
   const [dropbox, setDropbox] = useState<DropboxAppSettings | null>(null);
@@ -55,7 +56,7 @@ export default function HostDropbox({ expanded = false }: Props) {
       setNotice(
         !result.configured
           ? dropbox?.relayProvides
-            ? "Removed. People can connect Dropbox only from this Mac again."
+            ? "Removed. People can still connect Dropbox from any device. Away from the Uncloud computer, they copy a code back from Dropbox."
             : "Removed. People can set up Dropbox themselves in My account."
           : result.disconnected > 0
             ? `Saved. ${result.disconnected} ${result.disconnected === 1 ? "person was" : "people were"} signed out of Dropbox and can reconnect from Add files.`
@@ -72,22 +73,23 @@ export default function HostDropbox({ expanded = false }: Props) {
 
   if (!dropbox) return null;
 
-  // Uncloud brings its own Dropbox app, which works from the Uncloud computer itself. Somebody's
-  // own app is only needed to connect from anywhere else, so that's what setting one up is for.
+  // Uncloud brings its own Dropbox app, which connects from any device: in one step on the Uncloud
+  // computer itself, and anywhere else with a code Dropbox shows at the end to copy back. Somebody's
+  // own app only saves that copying, so that's what setting one up is for.
   const builtIn = dropbox.relayProvides && !dropbox.appKey && !dropbox.fromEnvironment;
 
   return (
     <SettingsGroup>
       <SettingRow
         id="dropbox-setup"
-        label="Connecting"
+        label="People can connect"
         value={
           builtIn ? (
             <>
-              Only from this Mac
+              <span className="ok">From any device</span>
               <small className="setting-sub">
-                To let people connect Dropbox from any computer or phone, register a free Dropbox app. It takes about 5
-                minutes.
+                Away from the Uncloud computer, people copy a code back from Dropbox. A free Dropbox app of your own
+                skips that step. It takes about 5 minutes to register.
               </small>
             </>
           ) : dropbox.configured ? (
@@ -115,7 +117,7 @@ export default function HostDropbox({ expanded = false }: Props) {
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
-            {open ? "Cancel" : builtIn ? "Set up for all devices" : dropbox.configured ? "Change key" : "Set up"}
+            {open ? "Cancel" : builtIn ? "Skip the code step" : dropbox.configured ? "Change key" : "Set up"}
           </button>
         }
       >

@@ -562,8 +562,10 @@ function glances(summary: Summary, hasFolder: boolean): Glance[] {
       id: "dropbox",
       label: "Dropbox",
       section: "dropbox",
-      value: builtIn ? "People can connect it only on this Mac" : dropbox.configured ? "People can connect it from any device" : "Not set up",
-      chip: builtIn ? { tone: "off", text: "Limited" } : dropbox.configured ? { tone: "ok", text: "On" } : undefined,
+      // Uncloud's own app connects from any device too; elsewhere than the Uncloud computer it just
+      // ends on a code to copy back, which the Dropbox section explains.
+      value: builtIn || dropbox.configured ? "People can connect it from any device" : "Not set up",
+      chip: builtIn || dropbox.configured ? { tone: "ok", text: "On" } : undefined,
     });
   }
 

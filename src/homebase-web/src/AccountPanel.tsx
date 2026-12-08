@@ -99,17 +99,15 @@ export default function AccountPanel({ me, dropboxExpanded = false }: Props) {
 
   // Uncloud's own app finishes a sign-in by handing it to Uncloud at its plain local address, and
   // there is more than one way that can fail to arrive: a browser on another computer, a proxy in
-  // between, a host answering on its own secure address. Whoever this is true for has just been
-  // turned away from Connect, and this is the screen they were sent to.
-  const relayIsNoUseHere =
+  // between, a host answering on its own secure address. Connecting still works for them — Dropbox
+  // shows a code at the end to copy back — so this only changes what they are told to expect.
+  const codeToCopyBack =
     dropbox !== null && dropbox.source === "Relay" && !dropbox.relayReachable;
 
-  // Nothing is connecting this account to Dropbox yet, it is their own key doing it, or what would
-  // have can't reach them: either way the app-key form is the thing they came here for, so it is
-  // not tucked away.
+  // Nothing is connecting this account to Dropbox yet, or it is their own key doing it: either way
+  // the app-key form is the thing they came here for, so it is not tucked away.
   const settleForOwn =
-    dropbox !== null &&
-    (dropbox.source === "Own" || dropbox.source === "None" || relayIsNoUseHere);
+    dropbox !== null && (dropbox.source === "Own" || dropbox.source === "None");
 
   const form = dropbox && (
     <>
@@ -221,8 +219,8 @@ export default function AccountPanel({ me, dropboxExpanded = false }: Props) {
           <p className="field-help">
             {dropbox.source === "Own"
               ? "You use your own Dropbox app. Only you can see or change it."
-              : relayIsNoUseHere
-                ? "Right now Dropbox only connects from the Uncloud computer. To connect from here, set up your own Dropbox app below (about five minutes)."
+              : codeToCopyBack
+                ? "Ready. Connect your Dropbox from Add files. From this browser, Dropbox shows a code at the end to copy back into Uncloud."
                 : dropbox.source === "None"
                   ? "Dropbox isn’t set up yet. You can set it up yourself in about five minutes."
                   : "Ready. Connect your Dropbox from Add files."}
@@ -238,7 +236,7 @@ export default function AccountPanel({ me, dropboxExpanded = false }: Props) {
               <summary>Use my own Dropbox setup instead</summary>
               <p className="field-help">
                 {dropbox.source === "Relay"
-                  ? "Use this to sign in through your own Dropbox app, or to connect from any device."
+                  ? "Use this to sign in through your own Dropbox app. It also skips copying a code when you connect away from the Uncloud computer."
                   : "Use this if you’d rather not depend on the shared setup."}
               </p>
               {form}
