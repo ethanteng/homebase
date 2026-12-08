@@ -32,7 +32,8 @@ test('each page is canonical at its own clean URL, with valid FAQ structured dat
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
     const faq = ld['@graph'].find((node) => node['@type'] === 'FAQPage');
     assert.deepEqual(faq.mainEntity.map((q) => q.name), PAGES[slug].faq.map((f) => f.q));
-    assert.deepEqual(buyIds(html), ['buy-hero', 'buy-pricing'], `${slug} has two purchase CTAs, in the hero and at the close`);
+    assert.deepEqual(buyIds(html), ['buy-hero'], `${slug} has one purchase CTA, after the main comparison`);
+    assert.doesNotMatch(html,/scan-acq-buy|class="backup-hero-link"|class="backup-reassurance"/);
   }
 });
 
@@ -65,11 +66,13 @@ test('the homepage and every acquisition page link to /partners in the footer', 
   for (const slug of SLUGS) assert.ok(footer(render(slug)).includes('href="/partners">For Partners</a>'), `${slug} footer lacks /partners`);
 });
 
-test('the homepage, FAQ and storage page buy straight from their calls to action', () => {
+test('the homepage links directly to checkout; FAQ and hardware use the shared header', () => {
   const read = (name) => fs.readFileSync(`${__dirname}/${name}.html`, 'utf8');
   assert.deepEqual(buyIds(read('index')), ['buy-hero', 'buy-pricing']);
-  assert.deepEqual(buyIds(read('faq')), ['buy-close']);
-  assert.deepEqual(buyIds(read('hardware')), ['buy-close']);
+  assert.deepEqual(buyIds(read('faq')), []);
+  assert.match(read('faq'), /class="header-cta" href="\/#early-access">Buy now/);
+  assert.deepEqual(buyIds(read('hardware')), []);
+  assert.match(read('hardware'), /class="header-cta" href="\/#early-access">Buy now/);
   for (const name of ['index', 'faq', 'hardware']) assert.ok(!read(name).includes('buymeacoffee.com'), `${name} still links the old reservation`);
 });
 

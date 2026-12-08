@@ -36,9 +36,9 @@ test('each service links to its own page, and every link within the page has som
   for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes(`id="${id}"`), `#${id} is linked but nothing has that id`);
 });
 
-test('the page ends on the buy button, and every full footer links to it', async () => {
-  assert.deepEqual([...html.matchAll(/<a [^>]*data-buy[^>]*>/g)].map(([tag]) => tag.match(/id="([^"]+)"/)[1]), ['buy-close']);
-  assert.match(html, /<a class="primary-link" id="buy-close" href="\/buy" rel="nofollow" data-buy>Buy now<\/a>/);
+test('the page uses the shared header purchase link, and every full footer links to switching', async () => {
+  assert.deepEqual([...html.matchAll(/<a [^>]*data-buy[^>]*>/g)].map(([tag]) => tag.match(/id="([^"]+)"/)[1]), []);
+  assert.match(html, /class="header-cta" href="\/#early-access">Buy now/);
   assert.ok(footer(html).includes('<a href="/switch" aria-current="page">Switching to Uncloud</a>'), "the page's own footer doesn't mark it current");
   const { SLUGS, render } = await import('./acquisition-pages.mjs');
   const pages = {};

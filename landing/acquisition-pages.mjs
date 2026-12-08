@@ -4,7 +4,6 @@
 // fails when a generated page is out of step with this file.
 import { writeFileSync } from "node:fs";
 import { headerActions, footerNavigation } from "./site-navigation.mjs";
-import { backupCallout } from "./backup-marketing.mjs";
 import { fileURLToPath } from "node:url";
 
 const ORIGIN = "https://www.uncloud.life";
@@ -1293,12 +1292,11 @@ ${indent(jsonLd(structuredData(slug, p)), 6)}
 ${indent(contrastCards,12)}
             </div>
           </section>
-          <div class="comparison-hero-cta">
-            <div class="hero-actions">
+          <div class="comparison-hero-cta" id="pricing">
+            <div class="hero-actions" id="early-access">
 ${indent(reserve("hero"),14)}
               <p class="hero-price"><strong>$99 once</strong> for your household · macOS 12 or later</p>
             </div>
-            <a class="backup-hero-link" href="/backup">Optional encrypted offsite backup with IDrive <span aria-hidden="true">→</span></a>
           </div>
         </section>
 
@@ -1321,8 +1319,6 @@ ${indent(reserve("hero"),14)}
           </details>
         </section>
 
-        ${backupCallout()}
-
         <section class="scan-switch-detail" id="switch" aria-labelledby="switch-heading">
           <h2 id="switch-heading" class="sr-only">${esc(p.sw.heading)}</h2>
           <details class="scan-disclosure">
@@ -1344,12 +1340,6 @@ ${indent(faq,12)}
           </div>
         </section>
 
-        <section class="pricing scan-acq-pricing" id="pricing" aria-labelledby="pricing-heading">
-          <div class="scan-acq-buy" id="early-access">
-            <div><h2 id="pricing-heading">Uncloud Home · $99 once.</h2><p>For your entire household. No monthly storage fees.</p><p><a href="/personal-cloud">Explore all features</a> · <a href="/switch">How to switch</a> · <a href="/video">Watch the demo</a></p></div>
-${indent(reserve("pricing"),12)}
-          </div>
-        </section>
       </main>
 
       <footer class="site-footer">
