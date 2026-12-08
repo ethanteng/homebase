@@ -149,6 +149,19 @@ describe("the password vault in Settings", () => {
     expect(screen.queryByText("There’s only one copy of these passwords")).not.toBeInTheDocument();
   });
 
+  it("says new passwords stay on this Mac while backups are paused", async () => {
+    vault = { ...off, on: true, running: true, accounts: [] };
+    const backup = vi.fn();
+    await act(async () => {
+      render(<HostPasswords backedUp backupPaused onOpenBackup={backup} />);
+    });
+    expect(screen.getByText("New passwords aren’t being backed up")).toBeInTheDocument();
+    expect(screen.queryByText("Included in the nightly offsite backup")).not.toBeInTheDocument();
+    expect(screen.queryByText("There’s only one copy of these passwords")).not.toBeInTheDocument();
+    await click(screen.getByRole("button", { name: "Open Backup" }));
+    expect(backup).toHaveBeenCalled();
+  });
+
   it("gives the address to type into Bitwarden's apps", async () => {
     vault = { ...off, on: true, running: true, address: "https://home.tail9f3a.ts.net:8443", accounts: [] };
     await show();

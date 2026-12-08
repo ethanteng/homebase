@@ -183,7 +183,10 @@ export function attentionOf(summary: Summary): Attention[] {
       key: "remote-step",
       section: "access",
       title: "Access from anywhere needs one more step",
-      detail: "Approve this Uncloud in Tailscale. You only do this once.",
+      detail:
+        remote.status === "needs_funnel"
+          ? "Let Tailscale make this Uncloud reachable from the internet. You only do this once."
+          : "Approve this Uncloud in Tailscale. You only do this once.",
       action: "Finish turning it on",
     });
   if (vault?.carried && vault.on && vault.outside === "off")
@@ -194,7 +197,9 @@ export function attentionOf(summary: Summary): Attention[] {
       detail: "They need Access from anywhere, which is off.",
       action: "Turn it on",
     });
-  if (vault?.carried && vault.on && backup && !backup.configured)
+  // Joined but not configured yet is "getting ready", not off: asking to turn Backup on again is wrong,
+  // and a paused backup has its own item above.
+  if (vault?.carried && vault.on && backup && !backup.configured && !account?.joined)
     items.push({
       key: "vault-backup",
       section: "backup",
@@ -275,10 +280,11 @@ export default function SettingsView({
   dropboxFocus = false,
   bridgeFocus = false,
 }: Props) {
-  // Read again each time the overview is opened, so it shows what was just changed elsewhere.
+  // Read again each time a section opens. Passwords and Access from anywhere say how backup and the
+  // vault stand from this same read, so it has to be taken when they open, not only on the overview.
   const [round, setRound] = useState(0);
   useEffect(() => {
-    if (section === "overview") setRound((value) => value + 1);
+    setRound((value) => value + 1);
   }, [section]);
   const summary = useSummary(hasFolder, round);
 
@@ -311,6 +317,7 @@ export default function SettingsView({
     ) ?? SECTIONS[0];
   const attention = summary ? attentionOf(summary) : [];
   const flagged = new Set(attention.map((item) => item.section));
+  const vaultBackup = passwordsBackup(summary);
 
   function open(next: SettingsSection) {
     onSection(next);
@@ -372,7 +379,8 @@ export default function SettingsView({
             onOpenPeople={onOpenPeople}
             onOpenAccess={() => open("access")}
             onOpenBackup={() => open("backup")}
-            backedUp={summary?.backup ? summary.backup.configured : null}
+            backedUp={vaultBackup.on}
+            backupPaused={vaultBackup.paused}
           />
         ) : current.id === "chat" ? (
           <>
@@ -387,6 +395,19 @@ export default function SettingsView({
       </div>
     </div>
   );
+}
+
+/**
+ * What Passwords should say about the offsite copy. Null while that isn't known, or while backup
+ * has been turned on and its storage is still getting ready: that is not "off".
+ */
+export function passwordsBackup(summary: Summary | null): { on: boolean | null; paused: boolean } {
+  const backup = summary?.backup;
+  if (!backup) return { on: null, paused: false };
+  if (backup.configured && summary.backupAccount?.paused) return { on: true, paused: true };
+  if (backup.configured) return { on: true, paused: false };
+  if (summary.backupAccount?.joined) return { on: null, paused: false };
+  return { on: false, paused: false };
 }
 
 const dayAndTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

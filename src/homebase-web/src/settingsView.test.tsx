@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import SettingsView, { attentionOf } from "./SettingsView";
 import type { Summary, SettingsSection } from "./SettingsView";
-import type { BackupAccount, BackupStatus, HostPower, VaultState } from "./api";
+import type { BackupAccount, BackupStatus, HostPower, RemoteAccessState, VaultState } from "./api";
 
 /**
  * Settings as a whole: its menu of sections, and the overview that says how this Uncloud stands
@@ -55,6 +55,17 @@ const vaultOn: VaultState = {
     { id: "cy", email: "cy@example.com", registered: true, enabled: true, lastActive: null, person: "Cy", formerly: false },
   ],
   accountsDetail: null,
+};
+
+const remoteOn: RemoteAccessState = {
+  provider: "tailscale",
+  hostname: "home.tail9f3a.ts.net",
+  url: "https://home.tail9f3a.ts.net",
+  status: "on",
+  detail: null,
+  signInUrl: "https://login.tailscale.com/a/example",
+  publicUrl: "https://home.tail9f3a.ts.net",
+  canChange: true,
 };
 
 const power: HostPower = {
@@ -180,6 +191,25 @@ describe("what needs attention", () => {
     ]);
   });
 
+  it("doesn't ask to turn Backup on while it's already joined and still getting ready", () => {
+    const items = attentionOf({
+      ...empty,
+      vault: vaultOn,
+      backupAccount: { ...account, storage: "setting_up" },
+      backup: { ...backedUp, configured: false, lastOutcome: null, lastSucceeded: null },
+    });
+    expect(items.map((item) => item.key)).toEqual([]);
+  });
+
+  it("names the Tailscale step that's actually left", () => {
+    expect(attentionOf({ ...empty, remote: { ...remoteOn, status: "needs_sign_in" } })[0]?.detail).toMatch(
+      /Approve this Uncloud in Tailscale/,
+    );
+    expect(attentionOf({ ...empty, remote: { ...remoteOn, status: "needs_funnel" } })[0]?.detail).toMatch(
+      /reachable from the internet/,
+    );
+  });
+
   it("says nothing when all is well", () => {
     expect(
       attentionOf({
@@ -278,6 +308,43 @@ describe("Settings", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("reads backup again when Passwords opens, so a backup just turned on counts", async () => {
+    answers["/host/backup"] = { ...backedUp, configured: false, lastOutcome: null, lastSucceeded: null };
+    answers["/host/backup/account"] = { ...account, joined: false, storage: null };
+    await show();
+    answers["/host/backup"] = backedUp;
+    answers["/host/backup/account"] = { ...account, recoveryKitMadeAt: "2026-12-01T10:00:00Z" };
+    const menu = screen.getByRole("navigation", { name: "Settings sections" });
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole("button", { name: "Passwords" }));
+    });
+    expect(screen.getByText("Included in the nightly offsite backup")).toBeInTheDocument();
+    expect(screen.queryByText("There’s only one copy of these passwords")).not.toBeInTheDocument();
+  });
+
+  it("doesn't say passwords have only one copy while backup is still getting ready, or that they're backed up while it's paused", async () => {
+    answers["/host/backup"] = { ...backedUp, configured: false, lastOutcome: null, lastSucceeded: null };
+    answers["/host/backup/account"] = { ...account, storage: "setting_up" };
+    await show();
+    const menu = screen.getByRole("navigation", { name: "Settings sections" });
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole("button", { name: "Passwords" }));
+    });
+    expect(screen.queryByText("There’s only one copy of these passwords")).not.toBeInTheDocument();
+    expect(screen.queryByText("Included in the nightly offsite backup")).not.toBeInTheDocument();
+
+    answers["/host/backup"] = backedUp;
+    answers["/host/backup/account"] = { ...account, paused: true, recoveryKitMadeAt: "2026-12-01T10:00:00Z" };
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole("button", { name: "Overview" }));
+    });
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole("button", { name: "Passwords" }));
+    });
+    expect(screen.getByText("New passwords aren’t being backed up")).toBeInTheDocument();
+    expect(screen.queryByText("Included in the nightly offsite backup")).not.toBeInTheDocument();
   });
 
   it("has no line for this Mac on a host that isn't one", async () => {

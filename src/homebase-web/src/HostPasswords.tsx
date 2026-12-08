@@ -15,14 +15,17 @@ export function HostPasswords({
   onOpenAccess,
   onOpenBackup,
   backedUp = null,
+  backupPaused = false,
 }: {
   onOpenPeople?: () => void;
   /** Opens Access from anywhere, which Bitwarden's apps need. */
   onOpenAccess?: () => void;
   /** Opens Backup, which keeps a second copy of everyone's passwords. */
   onOpenBackup?: () => void;
-  /** Whether Offsite backup is on, or null where that isn't known. */
+  /** Whether Offsite backup is on, or null where that isn't known or is still getting ready. */
   backedUp?: boolean | null;
+  /** Backup is on but paused, so it is not copying new passwords. */
+  backupPaused?: boolean;
 } = {}) {
   const [vault, setVault] = useState<VaultState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -211,10 +214,25 @@ export function HostPasswords({
             )}
           </SettingRow>
         )}
-        {vault.on && backedUp === true && (
+        {vault.on && backedUp === true && !backupPaused && (
           <StatusLine tone="ok">Included in the nightly offsite backup</StatusLine>
         )}
-        {vault.on && backedUp === false && (
+        {vault.on && backupPaused && (
+          <StatusLine
+            tone="warn"
+            action={
+              onOpenBackup && (
+                <button type="button" className="button secondary" onClick={onOpenBackup}>
+                  Open Backup
+                </button>
+              )
+            }
+          >
+            New passwords aren’t being backed up
+            <small>Backups are paused, so they stay only on this Mac until you resume.</small>
+          </StatusLine>
+        )}
+        {vault.on && backedUp === false && !backupPaused && (
           <StatusLine
             tone="warn"
             action={
