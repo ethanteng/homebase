@@ -292,3 +292,31 @@ body{background:#fff}
 .scan-service-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px;list-style:none;margin:8px 0 0;padding:0}
 .scan-service-links a{display:flex;align-items:center;min-height:44px;font-size:.88rem;color:var(--accent)}
 @media(max-width:620px){.pc-feature-page .scan-feature-hero .hero-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}.pc-feature-page .scan-feature-hero .hero-actions .scan-feature-price{max-width:none}.scan-service-links{grid-template-columns:minmax(0,1fr)}}
+
+/* Email and Passwords: privacy is part of the opening story, not another banner. */
+.pc-feature-page .scan-feature-hero--privacy{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:clamp(24px,4vw,58px)}
+.pc-feature-page .scan-feature-hero--privacy>div{min-width:0}
+.privacy-hero-message{display:grid;gap:9px;margin:20px 0 0}
+.privacy-hero-message h2{color:var(--accent);font-size:clamp(1.4rem,2.5vw,2.05rem);font-weight:750;letter-spacing:-.035em;line-height:1.18;text-wrap:balance}
+.privacy-hero-message p{color:var(--muted);font-size:clamp(1rem,1.45vw,1.16rem);line-height:1.55;max-width:48ch}
+.pc-feature-page .scan-feature-hero--privacy .hero-actions{margin-top:23px}
+.privacy-hero-art{margin:0;min-width:0;display:grid;gap:12px;padding:clamp(16px,2.8vw,30px);background:var(--pc-wash);border:1px solid var(--line);border-radius:20px}
+.privacy-graphic-title h2{color:var(--ink);font-size:clamp(1.25rem,2.2vw,1.65rem);line-height:1.2;letter-spacing:-.03em;font-weight:750;margin:0 0 4px;text-wrap:balance}
+.privacy-graphic-provider,.privacy-graphic-local{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;min-width:0;padding:16px;border:1px solid var(--line);border-radius:13px;background:#fff}
+.privacy-graphic-local{grid-template-columns:auto minmax(0,1fr) auto;background:var(--pc-navy);border-color:var(--pc-navy);color:#fff}
+.privacy-graphic-provider>div,.privacy-graphic-local>div{display:grid;gap:4px;min-width:0}
+.privacy-graphic-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:11px;background:#eef2f6;color:#52617a}
+.privacy-graphic-local .privacy-graphic-icon{background:#ffffff19;color:#c7e0ff}
+.privacy-graphic-end-icon{color:#b6d1f6;display:grid;place-items:center}
+.privacy-graphic-label{font-size:.69rem;line-height:1.4;letter-spacing:.065em;text-transform:uppercase;font-weight:750;color:var(--muted)}
+.privacy-graphic-local .privacy-graphic-label{color:#b6d1f6}
+.privacy-graphic-provider strong,.privacy-graphic-local strong{font-size:clamp(.98rem,1.5vw,1.18rem);line-height:1.3;font-weight:750;letter-spacing:-.015em}
+.privacy-graphic-provider p,.privacy-graphic-local p{font-size:.84rem;line-height:1.4;color:var(--muted)}
+.privacy-graphic-local p{color:#d9e7f8}
+.privacy-graphic-flow{display:flex;gap:8px;align-items:center;justify-content:center;color:var(--accent);font-size:.81rem;line-height:1.4;font-weight:650;text-align:center}
+.privacy-graphic-flow svg{width:19px;height:19px;flex:none}
+.privacy-hero-art figcaption{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.81rem;line-height:1.5}
+.privacy-hero-art figcaption svg{color:var(--accent);width:19px;height:19px;flex:none}
+.scan-feature-more .pc-feature-art{max-width:780px;margin:0 auto;width:100%}
+@media(max-width:950px){.pc-feature-page .scan-feature-hero--privacy{grid-template-columns:minmax(0,1fr);gap:20px}.privacy-hero-art{width:100%;max-width:640px}}
+@media(max-width:620px){.privacy-hero-message{margin-top:14px;gap:7px}.privacy-hero-message h2{font-size:clamp(1.35rem,5.4vw,1.7rem)}.privacy-hero-message p{font-size:.98rem;line-height:1.5}.pc-feature-page .scan-feature-hero--privacy .hero-actions{margin-top:18px}.privacy-hero-art{padding:14px;gap:9px;border-radius:16px}.privacy-graphic-provider,.privacy-graphic-local{padding:12px;gap:10px}.privacy-graphic-icon{width:36px;height:36px;border-radius:8px}.privacy-graphic-icon svg{width:22px;height:22px}.privacy-graphic-end-icon{display:none}.privacy-graphic-local{grid-template-columns:auto minmax(0,1fr)}.privacy-graphic-provider p,.privacy-graphic-local p{font-size:.8rem}.privacy-hero-art figcaption{font-size:.78rem}}
