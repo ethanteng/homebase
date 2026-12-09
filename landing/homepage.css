@@ -324,9 +324,12 @@
 .homepage .scan-hero .hero-description{font-size:clamp(1.07rem,1.5vw,1.22rem);line-height:1.5}
 .scan-hero-price{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 10px;color:var(--muted);line-height:1.4;font-size:.94rem}
 .scan-hero-price strong{color:var(--ink);font-size:1.4rem;font-weight:800}
-.homepage .scan-hero .hero-actions{align-items:center;gap:9px 12px;padding:0}
-.homepage .scan-hero .hero-actions .primary-link{min-height:52px;min-width:0;padding:0 24px;font-size:1.05rem;max-width:none}
-.homepage .scan-hero .pc-button{min-height:52px;font-size:.95rem;padding:0 18px}
+.homepage .scan-hero .hero-actions{align-items:center;gap:10px 24px;padding:4px 0}
+.homepage .scan-hero .hero-actions .primary-link[data-buy]{min-height:62px;min-width:210px;padding:0 38px;font-size:1.25rem;font-weight:800;max-width:100%;border-radius:13px;box-shadow:0 10px 24px #1f62cb25}
+.homepage .scan-hero .hero-demo-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0;color:var(--muted);background:transparent;font-size:.92rem;font-weight:650;text-decoration:none;white-space:nowrap}
+.homepage .scan-hero .hero-demo-link svg{flex:none;color:var(--accent)}
+.homepage .scan-hero .hero-demo-link:hover{color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+.homepage .scan-hero .hero-demo-link:focus-visible{outline:3px solid var(--accent);outline-offset:4px;border-radius:3px}
 .scan-host-note{color:var(--muted);font-size:.84rem;line-height:1.45}
 .scan-hero .backup-hero-link{font-size:.85rem}
 .homepage .scan-household{display:grid;gap:14px;padding:18px;min-width:0}
@@ -374,8 +377,9 @@
   .homepage .hero.scan-hero{padding-top:18px;gap:22px}
   .homepage .scan-hero h1{font-size:clamp(2.5rem,10.5vw,3.35rem)}
   .homepage .scan-hero .hero-copy{gap:12px}
-  .homepage .scan-hero .hero-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .homepage .scan-hero .hero-actions .primary-link,.homepage .scan-hero .pc-button{width:100%;min-height:48px;font-size:.9rem;padding:0 10px}
+  .homepage .scan-hero .hero-actions{display:grid;grid-template-columns:minmax(0,1fr);justify-items:stretch;gap:2px}
+  .homepage .scan-hero .hero-actions .primary-link[data-buy]{width:100%;min-width:0;min-height:56px;font-size:1.15rem;padding:0 18px}
+  .homepage .scan-hero .hero-demo-link{justify-self:start;min-height:44px;padding-inline:2px;font-size:.88rem}
   .scan-hero-price{gap:3px 8px;font-size:.83rem}
   .scan-hero-price strong{font-size:1.25rem}
   .homepage .scan-household{padding:0;gap:9px}

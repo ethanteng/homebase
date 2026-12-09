@@ -81,3 +81,17 @@ test("the homepage signposts the alternatives and the comparison hub keeps the f
   assert.match(full,/<table class="pc-overview-table">/);
   for(const html of [compact,full])for(const competitor of ["Nextcloud","Umbrel","BeeStation"])assert.match(html,new RegExp("Uncloud vs\\. "+competitor));
 });
+
+test("email and password ownership claims are specific, qualified and sourced", async () => {
+  const {renderFeature}=await import("./feature-pages.mjs");
+  const email=renderFeature("email"), passwords=renderFeature("passwords");
+  assert.match(email,/Keep AI out of your email archive/);
+  assert.match(email,/requires optional offsite backup with IDrive to be enabled and successful/);
+  assert.match(email,/does not undo earlier processing or remove copies held elsewhere/);
+  assert.match(email,/does not train its foundational AI models on personal emails/);
+  assert.match(passwords,/Your vault, not their servers/);
+  assert.match(passwords,/https:\/\/blog\.lastpass\.com\/posts\/notice-of-security-incident/);
+  assert.match(passwords,/https:\/\/1password\.com\/blog\/update-on-nov-2026-security-incident/);
+  assert.match(passwords,/the company says vault contents and their encryption keys were unaffected/);
+  assert.match(passwords,/Use a strong master password and keep your devices secure/);
+});

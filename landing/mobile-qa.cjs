@@ -110,8 +110,10 @@ function inspectFaqAndPurchase() {
           assert.equal(await toggle.getAttribute("aria-expanded"),"false");
           assert.equal(await page.locator(".site-nav-items").isVisible(),false);
           if(width===320||width===768)await page.screenshot({path:path.join(output,"index-"+width+".png"),animations:"disabled"});
-          assert.equal(await page.locator("#savings-disclosure").getAttribute("open"),null);
-          await page.locator("#savings-disclosure > summary").click();
+          assert.equal(await page.locator("#savings-disclosure").getAttribute("open"),"");
+          assert.equal(await page.locator("#savings-total").isVisible(),true);
+          const heroAction=await page.locator("#buy-hero").boundingBox(), demoAction=await page.locator(".hero-demo-link").boundingBox();
+          assert.ok(heroAction && demoAction && heroAction.width>demoAction.width && heroAction.height>demoAction.height,"Primary hero purchase must dominate its supporting link");
           const select=page.locator('input[value="dropbox"]'),password=page.locator('input[value="1password"]');
           await select.check();await password.check();
           assert.equal(await page.locator("#savings-total").innerText(),"$836.28");
@@ -120,6 +122,8 @@ function inspectFaqAndPurchase() {
           assert.equal(await page.locator("#savings-total").innerText(),"—");
           await page.locator("#savings-disclosure > summary").click();
           assert.equal(await page.locator("#savings-total").isVisible(),false);
+          await page.locator("#savings-disclosure > summary").click();
+          assert.equal(await page.locator("#savings-total").isVisible(),true);
           const tab=page.locator("#tour-tab-chat");
           if(await tab.count()){await tab.click();assert.equal(await tab.getAttribute("aria-selected"),"true");assert.equal(await page.locator("#tour-chat").isVisible(),true);}
           interactions.push({width,menus:true,savings:true,tour:true});
