@@ -1103,7 +1103,13 @@ there takes the tab away. It has:
   asking.
 - **A conversation:** earlier messages folded to a line, the newest and anything unread open, each
   shown as [above](#reading-a-message-safely) and sized to its page, pictures from the internet on
-  request, and attachments downloaded and opened in Quick Look. Opening it marks it read. Along the
+  request, and attachments downloaded and opened in Quick Look. One laid out wider than the phone,
+  as most newsletters and receipts are, is fitted as in the web app: given its own width (the page's
+  viewport, set from a script world of the app's own) and shrunk to fit, as far as half its size,
+  and past that scrolls sideways. It's fitted again when the phone turns. Laid out at the phone's
+  width instead, it ran off the side, out of reach, since the view is as tall as the page and
+  doesn't scroll. It can't be zoomed: a view as tall as its page can't be zoomed out past its
+  height, nor moved about zoomed in (`MessageFit.swift`). Opening it marks it read. Along the
   bottom are the web toolbar's actions, by the same rules (`MailTools.tsx`).
 - **Staying current** through `/changes`, asked while the tab is on screen and the app in front:
   lists and an open conversation are read again when something in them changed, as far down as

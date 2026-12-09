@@ -31,8 +31,12 @@ struct MessagePage: UIViewRepresentable {
         configuration.dataDetectorTypes = []
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
+        // As tall as its page, so it doesn't scroll, but for a page wider than it shrinks to (MessageFit).
         view.scrollView.isScrollEnabled = false
         view.scrollView.bounces = false
+        view.scrollView.showsVerticalScrollIndicator = false
+        // Somewhere in a conversation, not at the screen's edges: nothing of the page goes under a bar.
+        view.scrollView.contentInsetAdjustmentBehavior = .never
         // What somebody sent is laid out for a white page, whatever the app's own appearance.
         view.isOpaque = false
         view.backgroundColor = .white
@@ -95,7 +99,8 @@ struct MessagePage: UIViewRepresentable {
             }
         }
 
-        /// Measures the page again whenever its layout changes: pictures arriving, or the phone turning.
+        /// Measures the page again whenever its layout changes: pictures arriving, the phone turning, or the page
+        /// being given a width of its own.
         func watch(_ view: WKWebView) {
             watching = view.scrollView.observe(\.contentSize, options: [.new]) { [weak self, weak view] _, _ in
                 Task { @MainActor in
@@ -105,15 +110,13 @@ struct MessagePage: UIViewRepresentable {
             }
         }
 
-        /// How tall the page is. The web view's content size can't say when the page gets shorter (it's never
-        /// less than the view), so the page is asked, from a script world of the app's own that the page can
-        /// neither see nor change. The page's own scripts stay off.
+        /// Fits the page to the view's width (MessageFit) and says how tall it is then. The web view's content
+        /// size can't say when the page gets shorter (it's never less than the view), so the page is asked.
         func measure(_ view: WKWebView) {
-            view.evaluateJavaScript("document.body ? document.body.scrollHeight : 0", in: nil, in: .defaultClient) { [weak self] result in
-                guard let self, case .success(let value) = result, let number = value as? NSNumber else { return }
-                let measured = CGFloat(number.doubleValue)
-                guard measured > 0, abs(self.height.wrappedValue - measured) > 1 else { return }
-                self.height.wrappedValue = measured
+            Task { [weak self, weak view] in
+                guard let view, let fitted = await MessageFit.fit(view), let self else { return }
+                guard abs(self.height.wrappedValue - fitted.height) > 1 else { return }
+                self.height.wrappedValue = fitted.height
             }
         }
 
@@ -225,9 +228,10 @@ final class MessageParts: NSObject, WKURLSchemeHandler {
     }
 
     /// The host's page is laid out for a frame in the web app, which has a width of its own. A phone's web
-    /// view would otherwise lay it out at a desktop's width and shrink it: this says to use the phone's.
+    /// view would otherwise lay it out at a desktop's width and shrink it: this says to use the phone's. A page
+    /// laid out wider than that is given its own width once it's loaded (MessageFit).
     nonisolated static func sizedForThePhone(_ page: Data) -> Data {
-        let viewport = #"<meta name="viewport" content="width=device-width, initial-scale=1">"#
+        let viewport = #"<meta name="viewport" content="\#(MessageFit.viewport)">"#
         guard var html = String(data: page, encoding: .utf8) else { return page }
         if let head = html.range(of: "<head>", options: .caseInsensitive) {
             html.insert(contentsOf: viewport, at: head.upperBound)
