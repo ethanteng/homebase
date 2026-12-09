@@ -303,7 +303,7 @@ export const PAGES = {
         "Connect supported IMAP and SMTP accounts using compatible credentials or app passwords. Proton users can connect through Proton Mail Bridge with an eligible plan."
       ]
     ],
-    "detailTitle": "Keep AI out of your email archive.",
+    "detailTitle": "How your email archive stays at home.",
     "detail": "Email providers increasingly use AI to summarize and search your inbox. Bring your mail home and choose to remove it from your provider’s mailbox, leaving less of your history available to those features. This workflow requires optional offsite backup with IDrive to be enabled and successful. It is off by default. Your provider still handles sending and receiving new mail; removing messages does not undo earlier processing or remove copies held elsewhere.",
     "links": [
       [
@@ -826,8 +826,8 @@ const SCAN_HIGHLIGHTS = {
   ],
   "passwords": [
     [
-      "Your vault, not their servers",
-      "Encrypted on your devices and hosted on your Mac. Reduce exposure to password-provider breaches."
+      "Encrypted on your devices",
+      "Your master password protects your vault before it reaches your Mac."
     ],
     [
       "Familiar autofill",
@@ -844,12 +844,12 @@ const SCAN_HIGHLIGHTS = {
       "Connect Gmail, iCloud and other supported providers."
     ],
     [
-      "Keep a searchable copy",
-      "Read, search and send mail from one inbox."
+      "Read, search and send",
+      "Manage your mail from a single inbox."
     ],
     [
-      "Keep AI out of your email archive",
-      "Move your email history off your provider’s servers and keep it searchable on your Mac."
+      "Free up provider storage",
+      "Reclaim space in your mailbox while keeping your email history."
     ]
   ],
   "chat": [
@@ -952,10 +952,72 @@ const PRIVACY_CONTEXT = {
   passwords: '<p class="scan-source-note">In <a href="https://blog.lastpass.com/posts/notice-of-security-incident">December 2022</a>, LastPass disclosed that attackers had copied backups containing encrypted vault data. In <a href="https://blog.lastpass.com/posts/klue-supply-chain-incident-and-lastpass-response">June 2026</a>, LastPass reported a supplier breach exposing customer contact and support information, but not vaults. <a href="https://1password.com/blog/update-on-nov-2026-security-incident">1Password’s November 2026 incident</a> exposed some customer account information; the company says vault contents and their encryption keys were unaffected. With Uncloud, your encrypted vault is hosted at home, reducing dependence on centralized password-provider storage.</p>'
 };
 
+// Privacy benefits belong in the hero, with lightweight, accessible illustrations.
+const PRIVACY_HERO = {
+  email: {
+    heading: "Keep AI out of your email archive.",
+    copy: "Move your email history off your provider’s servers and keep it searchable on your Mac.",
+    diagramTitle: "Your email history belongs at home.",
+    fromLabel: "Email provider",
+    fromTitle: "Your incoming mail",
+    fromCopy: "Mail delivery and inbox AI features",
+    transition: "Bring your email history home",
+    toLabel: "Uncloud",
+    toTitle: "Your searchable email archive",
+    toCopy: "Stored on your own Mac",
+    toIcon: "archive",
+    caption: "Less of your email history available to your provider’s AI."
+  },
+  passwords: {
+    heading: "Reduce exposure to password-provider breaches.",
+    copy: "Keep encrypted vaults on your own Mac, with familiar autofill through Bitwarden’s free apps.",
+    diagramTitle: "Your vault, not their servers.",
+    fromLabel: "Typical hosted password manager",
+    fromTitle: "Provider-hosted vaults",
+    fromCopy: "Encrypted vault data on shared infrastructure",
+    transition: "Choose where your vault lives",
+    toLabel: "Uncloud",
+    toTitle: "Your own encrypted vault",
+    toCopy: "Hosted on your Mac",
+    toIcon: "lock",
+    caption: "Encrypted on your devices. Stored on hardware you control."
+  }
+};
+const PRIVACY_ICONS = {
+  cloud:'<path d="M6.5 19a5 5 0 1 1 1-9.9A6.2 6.2 0 0 1 19.2 9a5 5 0 0 1-.7 10z"/>',
+  mac:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
+  archive:'<rect x="4" y="4" width="16" height="4" rx="1"/><path d="M5 8v12h14V8M9 12h6"/>',
+  arrow:'<path d="M12 4v15m-5-5 5 5 5-5"/>',
+  shield:'<path d="m12 3 8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>'
+};
+function privacyIcon(name) {
+  return '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+PRIVACY_ICONS[name]+'</svg>';
+}
+function privacyGraphic(slug) {
+  const p=PRIVACY_HERO[slug];
+  return `<figure class="privacy-hero-art" aria-labelledby="privacy-graphic-heading">
+    <div class="privacy-graphic-title"><h2 id="privacy-graphic-heading">${esc(p.diagramTitle)}</h2></div>
+    <div class="privacy-graphic-provider">
+      <span class="privacy-graphic-icon">${privacyIcon("cloud")}</span>
+      <div><span class="privacy-graphic-label">${esc(p.fromLabel)}</span><strong>${esc(p.fromTitle)}</strong><p>${esc(p.fromCopy)}</p></div>
+    </div>
+    <div class="privacy-graphic-flow">${privacyIcon("arrow")}<span>${esc(p.transition)}</span></div>
+    <div class="privacy-graphic-local">
+      <span class="privacy-graphic-icon">${privacyIcon("mac")}</span>
+      <div><span class="privacy-graphic-label">${esc(p.toLabel)}</span><strong>${esc(p.toTitle)}</strong><p>${esc(p.toCopy)}</p></div>
+      <span class="privacy-graphic-end-icon">${privacyIcon(p.toIcon)}</span>
+    </div>
+    <figcaption>${privacyIcon("shield")}<span>${esc(p.caption)}</span></figcaption>
+  </figure>`;
+}
+
 export function renderFeature(slug) {
   const p = PAGES[slug], url = ORIGIN+"/"+slug;
   const ld = {"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#webpage",url,name:p.title,description:p.description,inLanguage:"en",isPartOf:{"@id":ORIGIN+"/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem",position:1,name:"Uncloud",item:ORIGIN+"/"},{"@type":"ListItem",position:2,name:p.label,item:url}]},{"@type":"FAQPage",mainEntity:p.faq.map(([q,a])=>({"@type":"Question",name:q,acceptedAnswer:{"@type":"Answer",text:a}}))}]};
-  const image = slug === "backup" ? backupDiagram() : p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : "";
+  const privacy = PRIVACY_HERO[slug];
+  const productImage = p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : "";
+  const image = slug === "backup" ? backupDiagram() : privacy ? privacyGraphic(slug) : productImage;
   const cardMarkup = ([title,body,dest])=>'<article class="pc-card"><h3>'+(slug==="personal-cloud"&&dest?'<a class="feature-title-link" href="/'+esc(dest)+'">'+esc(title)+'</a>':esc(title))+'</h3><p>'+esc(body)+'</p></article>';
   const cards = (SCAN_HIGHLIGHTS[slug] || p.cards).map(cardMarkup).join("\n");
   const fullCards = SCAN_HIGHLIGHTS[slug] ? p.cards.map(cardMarkup).join("\n") : "";
@@ -999,8 +1061,8 @@ ${TRACKING}
 ${headerActions(slug)}
 </header>
 <main id="main">
-<section class="pc-feature-hero scan-feature-hero${image?"":" scan-feature-hero--text"}" aria-labelledby="hero-heading">
-<div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1><p class="pc-lede">${esc(p.lede)}</p>${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a></div><p class="pc-small scan-feature-price">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<p class="pc-small scan-feature-price">$99 once for your household · macOS 12 or later</p></div>'}</div>
+<section class="pc-feature-hero scan-feature-hero${image?"":" scan-feature-hero--text"}${privacy?" scan-feature-hero--privacy":""}" aria-labelledby="hero-heading">
+<div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1>${privacy?'<div class="privacy-hero-message"><h2>'+esc(privacy.heading)+'</h2><p>'+esc(privacy.copy)+'</p></div>':'<p class="pc-lede">'+esc(p.lede)+'</p>'}${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a></div><p class="pc-small scan-feature-price">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<p class="pc-small scan-feature-price">$99 once for your household · macOS 12 or later</p></div>'}</div>
 ${image}
 </section>
 ${slug==="compare"?renderComparisonOverview(true):`<section class="pc-section scan-feature-highlights" aria-labelledby="features-heading">
@@ -1013,7 +1075,7 @@ ${slug==="backup"?recoverySteps():""}
   <details class="scan-disclosure">
     <summary><span><strong>${slug==="compare"?"Compare other services":"More about "+esc(p.label.toLowerCase())}</strong><small>${slug==="compare"?"Dropbox, iCloud, Google Drive and more":"Features, setup and details"}</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
     <div class="scan-disclosure-body">
-      ${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}
+      ${privacy?productImage+"\n      ":""}${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}
       ${slug==="backup"?backupHistory():""}
       <div class="scan-detail-copy"><h3>${esc(p.detailTitle)}</h3><p>${esc(p.detail)}</p>${PRIVACY_CONTEXT[slug] || ""}${detailLink?'<p><a class="quiet-link" href="/'+esc(detailLink[0])+'">'+esc(detailLink[1])+' <span aria-hidden="true">→</span></a></p>':""}${otherServices?'<ul class="scan-service-links">'+otherServices+'</ul>':""}</div>
     </div>

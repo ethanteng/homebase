@@ -51,6 +51,16 @@ function inspectFaqAndPurchase() {
     const question=list?.querySelector("summary");
     if(question&&getComputedStyle(question).textAlign!=="left")checks.push({type:"faq-question-alignment",alignment:getComputedStyle(question).textAlign});
   }
+  const privacy=main?.querySelector(".scan-feature-hero--privacy");
+  if(privacy){
+    const message=privacy.querySelector(".privacy-hero-message h2"),graphic=privacy.querySelector(".privacy-hero-art"),cta=privacy.querySelector("#buy-hero");
+    if(!message||!graphic||!cta)checks.push({type:"privacy-hero-content"});
+    else{
+      const rect=message.getBoundingClientRect(), art=graphic.getBoundingClientRect(), button=cta.getBoundingClientRect();
+      if(rect.width<=0||rect.height<=0||rect.bottom>innerHeight+2||button.bottom>innerHeight+2)checks.push({type:"privacy-hero-priority",messageBottom:rect.bottom,ctaBottom:button.bottom,viewport:innerHeight});
+      if(art.left<-2||art.right>document.documentElement.clientWidth+2)checks.push({type:"privacy-graphic-overflow"});
+    }
+  }
   if(main?.classList.contains("scan-acquisition")){
     const cta=main.querySelector("#buy-hero"), comparison=main.querySelector(".comparison-contrast");
     if(!cta||!comparison||!cta.closest(".hero-copy"))checks.push({type:"hero-purchase-placement"});
@@ -136,7 +146,7 @@ function inspectFaqAndPurchase() {
           await table.evaluate(e=>e.scrollLeft=0);
           await table.screenshot({path:path.join(output,slug+"-comparison-390.png")});
         }
-        if(width===390 && ["files","uncloud-vs-nextcloud","dropbox-alternative","backup"].includes(slug)){
+        if(width===390 && ["files","uncloud-vs-nextcloud","dropbox-alternative","backup","email","passwords"].includes(slug)){
           const disclosure=page.locator("main .scan-disclosure").first();
           assert.equal(await disclosure.getAttribute("open"),null);
           await disclosure.locator("summary").click();
@@ -163,7 +173,7 @@ function inspectFaqAndPurchase() {
       if(!await desktopPage.locator("main :is(.scan-faq,.scan-acq-faq,.move-faq,.faq-questions)").count())continue;
       desktopChecks++;
       for(const issue of await desktopPage.evaluate(inspectFaqAndPurchase))errors.push({slug,width:1280,...issue});
-      if(["files","uncloud-vs-umbrel","switch"].includes(slug)){
+      if(["files","uncloud-vs-umbrel","switch","email","passwords"].includes(slug)){
         await desktopPage.screenshot({path:path.join(output,slug+"-desktop.png"),animations:"disabled"});
         await desktopPage.locator("main :is(.scan-faq,.scan-acq-faq,.move-faq,.faq-questions)").screenshot({path:path.join(output,slug+"-faq-desktop.png"),animations:"disabled"});
       }

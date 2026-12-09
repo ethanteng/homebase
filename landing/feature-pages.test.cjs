@@ -95,3 +95,23 @@ test("email and password ownership claims are specific, qualified and sourced", 
   assert.match(passwords,/the company says vault contents and their encryption keys were unaffected/);
   assert.match(passwords,/Use a strong master password and keep your devices secure/);
 });
+
+test("email and password privacy benefits are visible in the hero with one purchase action", async () => {
+  const {renderFeature}=await import("./feature-pages.mjs");
+  for(const [slug,message] of [["email","Keep AI out of your email archive."],["passwords","Reduce exposure to password-provider breaches."]]){
+    const html=renderFeature(slug);
+    const start=html.indexOf('<section class="pc-feature-hero');
+    const end=html.indexOf('</section>',start);
+    const hero=html.slice(start,end);
+    assert.ok(hero.includes('<h2>'+message+'</h2>'),slug);
+    assert.match(hero,/class="privacy-hero-art"/);
+    assert.match(hero,/class="privacy-graphic-provider"/);
+    assert.match(hero,/class="privacy-graphic-local"/);
+    assert.equal((hero.match(/data-buy>/g)||[]).length,1);
+    assert.ok(hero.indexOf(message)<hero.indexOf('id="buy-hero"'));
+    assert.doesNotMatch(hero,/Opt in|safely backed-up mail/i);
+    assert.ok(html.indexOf('./screens/tour-'+slug+'.webp')>html.indexOf('class="scan-feature-more"'),"product screenshot retained in expanded details");
+    const highlights=html.slice(html.indexOf('class="pc-section scan-feature-highlights"'),html.indexOf('class="scan-feature-more"'));
+    assert.ok(!highlights.includes(message.slice(0,-1)),"avoid repeating the hero");
+  }
+});

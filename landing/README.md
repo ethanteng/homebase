@@ -280,3 +280,5 @@ The homepage shows the personal-cloud proposition, price, supported Mac, compact
 Common questions use the same content width and left edge as the rest of the page. Browser QA checks FAQ alignment and the comparison hero purchase position at phone and desktop widths.
 
 Email and password marketing discusses data ownership and reduced third-party exposure, not blanket guarantees. Keep the successful IDrive backup prerequisite for provider mail removal. Cite dated vendor disclosures and distinguish LastPass’s 2022 vault-backup theft from the 2026 LastPass supplier and 1Password backend incidents (neither 2026 disclosure reported compromised vault contents). Gmail AI processing is not the same as foundation-model training.
+
+The Email and Passwords landing pages lead with the privacy benefit in their heroes, supported by a compact diagram showing provider-hosted data versus data kept on your Mac. Product screenshots and detailed evidence remain in expandable feature descriptions. Keep hero claims specific to reducing exposure to provider AI and centralized vault breaches, not guarantees of immunity.
