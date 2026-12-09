@@ -849,7 +849,7 @@ const SCAN_HIGHLIGHTS = {
     ],
     [
       "Keep AI out of your email archive",
-      "Opt in to remove safely backed-up mail from your provider’s inbox. Keep it searchable on your Mac."
+      "Move your email history off your provider’s servers and keep it searchable on your Mac."
     ]
   ],
   "chat": [
