@@ -2,7 +2,7 @@
 
 Uncloud Home is a personal cloud for households: **Bring your digital life home.** The public site positions the product as one native app on a Mac the household already owns, with files and photos, imported notes, password vaults, email and chats, plus optional encrypted offsite backup. The $99 one-time license and existing purchase flow are unchanged. No backup price is advertised.
 
-The homepage (`index.html`) uses a concise static hero, user-controlled product tour, compact alternative comparisons, three-step setup, a quiet IDrive recovery explanation after setup, pricing and an opt-in savings picker. The full comparison matrix is on `/compare`; the founder story is on `/about`. `personal-cloud.css` and `homepage.css` provide the responsive design; `site-navigation.mjs` defines grouped navigation.
+The homepage (`index.html`) uses a concise static hero, user-controlled product tour, compact alternative comparisons, three-step setup, a quiet IDrive recovery explanation after setup, pricing and an expanded-by-default savings picker. The full comparison matrix is on `/compare`; the founder story is on `/about`. `personal-cloud.css` and `homepage.css` provide the responsive design; `site-navigation.mjs` defines grouped navigation.
 
 ## Pages and generation
 
@@ -77,7 +77,7 @@ Video files live in a **public** Vercel Blob store (Storage → Create Database 
 
 ## Checkout
 
-The homepage has two purchase buttons (hero and pricing). Feature and acquisition pages have one purchase action near the top, except `/backup`, which leads to its recovery instructions. FAQ, migration and hardware pages rely on the shared header. Direct purchase buttons still link to `/buy` and retain `data-buy`; the header Buy now links to the homepage offer at `/#early-access`. Do not add sales banners below FAQs.
+The homepage has two purchase buttons (hero and pricing). The hero makes Buy now the dominant action; See it in action is an unboxed text link. Feature and acquisition pages have one purchase action near the top, except `/backup`, which leads to its recovery instructions. FAQ, migration and hardware pages rely on the shared header. Direct purchase buttons still link to `/buy` and retain `data-buy`; the header Buy now links to the homepage offer at `/#early-access`. Do not add sales banners below FAQs.
 
 How a purchase goes:
 
@@ -275,6 +275,8 @@ The shared header uses `navigation.js` for a compact mobile menu at widths up to
 
 ### First-visit presentation
 
-The homepage shows the personal-cloud proposition, price, supported Mac, compact product tour, alternatives, setup, optional IDrive backup, and purchase. Keep one contextual supporting action per section, not a collection of secondary links. The savings calculator is collapsed by default. Feature and acquisition templates use concise benefit/contrast cards, with detailed descriptions, relevant source links, migration instructions and FAQs available on demand. The backup recovery diagram and steps live on `/backup`; avoid repeating the same crash reassurance across unrelated pages. URLs, metadata, structured FAQs, checkout, tracking and navigation stay intact.
+The homepage shows the personal-cloud proposition, price, supported Mac, compact product tour, alternatives, setup, optional IDrive backup, and purchase. Keep one contextual supporting action per section, not a collection of secondary links. The savings calculator is expanded by default, with no plans preselected; visitors can collapse it. Feature and acquisition templates use concise benefit/contrast cards, with detailed descriptions, relevant source links, migration instructions and FAQs available on demand. The backup recovery diagram and steps live on `/backup`; avoid repeating the same crash reassurance across unrelated pages. URLs, metadata, structured FAQs, checkout, tracking and navigation stay intact.
 
 Common questions use the same content width and left edge as the rest of the page. Browser QA checks FAQ alignment and the comparison hero purchase position at phone and desktop widths.
+
+Email and password marketing discusses data ownership and reduced third-party exposure, not blanket guarantees. Keep the successful IDrive backup prerequisite for provider mail removal. Cite dated vendor disclosures and distinguish LastPass’s 2022 vault-backup theft from the 2026 LastPass supplier and 1Password backend incidents (neither 2026 disclosure reported compromised vault contents). Gmail AI processing is not the same as foundation-model training.

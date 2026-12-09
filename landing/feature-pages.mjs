@@ -211,7 +211,7 @@ export const PAGES = {
     "cards": [
       [
         "Encrypted on your devices",
-        "Your master password protects your vault before it reaches the host. Neither Uncloud nor household administrators can decrypt it without the key."
+        "Your master password protects your vault before it reaches your Mac. Neither Uncloud nor household administrators can decrypt it without the key. Hosting your own vault reduces reliance on a password company’s shared infrastructure."
       ],
       [
         "Autofill where you need it",
@@ -234,8 +234,8 @@ export const PAGES = {
         "Set up emergency access with someone you trust. Nobody can simply reset a forgotten master password."
       ]
     ],
-    "detailTitle": "An established password-manager ecosystem, hosted at home.",
-    "detail": "Uncloud bundles Vaultwarden and guides household setup, instead of asking you to configure a separate password server. Bitwarden clients are separate applications. Uncloud isn’t affiliated with Bitwarden.",
+    "detailTitle": "Why host your own vault?",
+    "detail": "Uncloud bundles Vaultwarden and guides household setup, so your encrypted vault lives on your Mac rather than a password provider’s servers. This reduces exposure to breaches of centralized vault storage. Use a strong master password and keep your devices secure. Bitwarden clients are separate applications. Uncloud isn’t affiliated with Bitwarden.",
     "links": [
       [
         "1password-alternative",
@@ -291,8 +291,8 @@ export const PAGES = {
         "Your Mac retains the mail it has copied. Your provider still handles sending and receiving new messages."
       ],
       [
-        "Reclaim provider storage",
-        "Opt in per account to remove mail from the provider after it has been copied and successfully backed up through Uncloud Backup with IDrive. Preview the affected messages before enabling removal."
+        "Reclaim storage and reduce AI exposure",
+        "Opt in to remove messages from your provider after they have been copied and successfully backed up through Uncloud Backup with IDrive. Your archive stays searchable on your Mac."
       ],
       [
         "Protect your inbox",
@@ -303,8 +303,8 @@ export const PAGES = {
         "Connect supported IMAP and SMTP accounts using compatible credentials or app passwords. Proton users can connect through Proton Mail Bridge with an eligible plan."
       ]
     ],
-    "detailTitle": "Running out of Gmail storage?",
-    "detail": "Rather than automatically buying more storage, you can choose to remove safely backed-up messages from the provider while retaining them in Uncloud. This workflow requires optional offsite backup with IDrive to be enabled and successful. It is off by default.",
+    "detailTitle": "Keep AI out of your email archive.",
+    "detail": "Email providers increasingly use AI to summarize and search your inbox. Bring your mail home and choose to remove it from your provider’s mailbox, leaving less of your history available to those features. This workflow requires optional offsite backup with IDrive to be enabled and successful. It is off by default. Your provider still handles sending and receiving new mail; removing messages does not undo earlier processing or remove copies held elsewhere.",
     "links": [
       [
         "backup",
@@ -826,8 +826,8 @@ const SCAN_HIGHLIGHTS = {
   ],
   "passwords": [
     [
-      "Encrypted on your devices",
-      "Only your household holds the keys to its vaults."
+      "Your vault, not their servers",
+      "Encrypted on your devices and hosted on your Mac. Reduce exposure to password-provider breaches."
     ],
     [
       "Familiar autofill",
@@ -848,8 +848,8 @@ const SCAN_HIGHLIGHTS = {
       "Read, search and send mail from one inbox."
     ],
     [
-      "Reclaim provider storage",
-      "Opt in to remove messages after successful IDrive backup."
+      "Keep AI out of your email archive",
+      "Move your email history off your provider’s servers and keep it searchable on your Mac."
     ]
   ],
   "chat": [
@@ -946,6 +946,12 @@ const DETAIL_LINKS = {
   ]
 };
 
+// Dated primary-source disclosures. Distinguish vault exposure from account-data incidents.
+const PRIVACY_CONTEXT = {
+  email: '<p class="scan-source-note">For example, <a href="https://support.google.com/mail/answer/16789526">Gmail’s AI Overviews</a> use the contents of relevant emails to answer questions. <a href="https://blog.google/products-and-platforms/products/gmail/privacy-in-gmail-with-gemini/">Google says</a> it does not train its foundational AI models on personal emails. Moving your archive home reduces the mail available to your provider’s inbox AI.</p>',
+  passwords: '<p class="scan-source-note">In <a href="https://blog.lastpass.com/posts/notice-of-security-incident">December 2022</a>, LastPass disclosed that attackers had copied backups containing encrypted vault data. In <a href="https://blog.lastpass.com/posts/klue-supply-chain-incident-and-lastpass-response">June 2026</a>, LastPass reported a supplier breach exposing customer contact and support information, but not vaults. <a href="https://1password.com/blog/update-on-nov-2026-security-incident">1Password’s November 2026 incident</a> exposed some customer account information; the company says vault contents and their encryption keys were unaffected. With Uncloud, your encrypted vault is hosted at home, reducing dependence on centralized password-provider storage.</p>'
+};
+
 export function renderFeature(slug) {
   const p = PAGES[slug], url = ORIGIN+"/"+slug;
   const ld = {"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#webpage",url,name:p.title,description:p.description,inLanguage:"en",isPartOf:{"@id":ORIGIN+"/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem",position:1,name:"Uncloud",item:ORIGIN+"/"},{"@type":"ListItem",position:2,name:p.label,item:url}]},{"@type":"FAQPage",mainEntity:p.faq.map(([q,a])=>({"@type":"Question",name:q,acceptedAnswer:{"@type":"Answer",text:a}}))}]};
@@ -1009,7 +1015,7 @@ ${slug==="backup"?recoverySteps():""}
     <div class="scan-disclosure-body">
       ${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}
       ${slug==="backup"?backupHistory():""}
-      <div class="scan-detail-copy"><h3>${esc(p.detailTitle)}</h3><p>${esc(p.detail)}</p>${detailLink?'<p><a class="quiet-link" href="/'+esc(detailLink[0])+'">'+esc(detailLink[1])+' <span aria-hidden="true">→</span></a></p>':""}${otherServices?'<ul class="scan-service-links">'+otherServices+'</ul>':""}</div>
+      <div class="scan-detail-copy"><h3>${esc(p.detailTitle)}</h3><p>${esc(p.detail)}</p>${PRIVACY_CONTEXT[slug] || ""}${detailLink?'<p><a class="quiet-link" href="/'+esc(detailLink[0])+'">'+esc(detailLink[1])+' <span aria-hidden="true">→</span></a></p>':""}${otherServices?'<ul class="scan-service-links">'+otherServices+'</ul>':""}</div>
     </div>
   </details>
 </section>

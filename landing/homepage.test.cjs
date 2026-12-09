@@ -25,9 +25,9 @@ test('every page that names Bitwarden says Uncloud isn’t affiliated with it', 
   }
 });
 
-test("first visit keeps the homepage short and the calculator opt-in", () => {
+test("first visit keeps the homepage short with the savings calculator expanded", () => {
   const main=home.slice(home.indexOf('<main id="main">'),home.indexOf("</main>"));
-  assert.ok(main.includes('<details class="scan-disclosure savings-disclosure" id="savings-disclosure">'));
+  assert.ok(main.includes('<details class="scan-disclosure savings-disclosure" id="savings-disclosure" open>'));
   assert.ok(!main.includes('id="household-heading"')&&!main.includes('id="founder-heading"'));
   assert.ok(!main.includes('class="pc-overview-table"'));
   assert.ok(main.indexOf('class="scan-hero-price"')<main.indexOf('id="tour"'));
@@ -44,4 +44,12 @@ test("homepage has a restrained action hierarchy and one late backup explanation
   assert.equal((main.match(/href="\/backup"/g)||[]).length,1,"one backup link");
   assert.ok(main.indexOf('id="how"')<main.indexOf('class="backup-reassurance"'));
   assert.doesNotMatch(main,/scan-end-links|backup-hero-link|savings-pricing-link/);
+});
+
+test("the homepage hero has one prominent purchase button and an understated product-tour link", () => {
+  const hero=home.slice(home.indexOf('<section class="hero scan-hero"'),home.indexOf('<figure class="household scan-household"'));
+  assert.match(hero, /id="buy-hero" href="\/buy" rel="nofollow" data-buy>Buy now/);
+  assert.match(hero, /class="hero-demo-link" href="#tour"/);
+  assert.doesNotMatch(hero, /class="pc-button"/);
+  assert.equal((hero.match(/data-buy>/g)||[]).length,1);
 });
