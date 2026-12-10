@@ -32,6 +32,30 @@ if (names.length > 1) {
 const buyLinks = [...document.querySelectorAll("[data-buy]")];
 let buyClicked = false;
 
+// The campaign a visitor arrived with (utm_* and a ?ref= code) goes on to /buy, which keeps it on
+// the Stripe session, so a sale can be tied to the post or email that brought it. It's remembered
+// for the visit, so it survives a click through to another page before buying.
+const CAMPAIGN_FIELDS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref"];
+let campaign = "";
+try {
+  const arrived = new URLSearchParams(window.location.search);
+  const kept = new URLSearchParams();
+  for (const name of CAMPAIGN_FIELDS) {
+    const value = arrived.get(name);
+    if (value) kept.set(name, value.slice(0, 100));
+  }
+  if ([...kept].length > 0) window.sessionStorage.setItem("uncloud-campaign", kept.toString());
+  campaign = window.sessionStorage.getItem("uncloud-campaign") || "";
+} catch {
+  // Storage can be off; the links then stay plain /buy.
+}
+if (campaign) {
+  for (const link of buyLinks) {
+    const url = new URL(link.getAttribute("href"), window.location.href);
+    if (url.pathname === "/buy" && !url.search) link.setAttribute("href", `/buy?${campaign}`);
+  }
+}
+
 for (const link of buyLinks) {
   link.addEventListener("click", () => {
     if (buyClicked) return;
