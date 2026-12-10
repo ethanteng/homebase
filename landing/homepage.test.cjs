@@ -28,9 +28,10 @@ test('every page that names Bitwarden says Uncloud isn’t affiliated with it', 
 test("first visit keeps the homepage short with the savings calculator expanded", () => {
   const main=home.slice(home.indexOf('<main id="main">'),home.indexOf("</main>"));
   assert.ok(main.includes('<details class="scan-disclosure savings-disclosure" id="savings-disclosure" open>'));
-  assert.ok(!main.includes('id="household-heading"')&&!main.includes('id="founder-heading"'));
+  assert.ok(!main.includes('id="household-heading"')&&main.includes('id="founder-heading"'));
+  assert.ok(main.includes('id="problem-heading"'));
   assert.ok(!main.includes('class="pc-overview-table"'));
-  assert.ok(main.indexOf('class="scan-hero-price"')<main.indexOf('id="tour"'));
+  assert.ok(main.indexOf('class="hero-price scan-hero-price"')<main.indexOf('id="tour"'));
   assert.ok(main.includes('href="/backup"'));
   assert.ok(main.includes('id="early-access"'));
   assert.ok(main.includes('href="/video"'));
@@ -47,9 +48,34 @@ test("homepage has a restrained action hierarchy and one late backup explanation
 });
 
 test("the homepage hero has one prominent purchase button and an understated product-tour link", () => {
-  const hero=home.slice(home.indexOf('<section class="hero scan-hero"'),home.indexOf('<figure class="household scan-household"'));
+  const hero=home.slice(home.indexOf('<section class="hero real-hero"'),home.indexOf('<figure class="hardware"'));
   assert.match(hero, /id="buy-hero" href="\/buy" rel="nofollow" data-buy>Buy now/);
-  assert.match(hero, /class="hero-demo-link" href="#tour"/);
+  assert.match(hero, /class="quiet hero-demo-link" href="#tour"/);
   assert.doesNotMatch(hero, /class="pc-button"/);
   assert.equal((hero.match(/data-buy>/g)||[]).length,1);
+});
+
+test("approved first-visit homepage uses the supplied hardware and six real product views", () => {
+  const main=home.slice(home.indexOf('<main id="main">'),home.indexOf("</main>"));
+  const anchors=['id="hero-heading"','id="problem-heading"','id="tour"','id="how"','id="founder-heading"','class="backup-reassurance"','id="pricing"','id="savings"'];
+  for(let i=1;i<anchors.length;i++)assert.ok(main.indexOf(anchors[i-1])>=0&&main.indexOf(anchors[i-1])<main.indexOf(anchors[i]),anchors[i]);
+  assert.match(main,/src="\.\/screens\/macmini-2014\.webp"/);
+  assert.match(main,/Install in about 5 minutes\. Bring your data over at your own pace\./);
+  assert.match(main,/You don’t have to move everything on day one/);
+  assert.match(main,/Actual Uncloud desktop and mobile browser captures with sample data/);
+  assert.doesNotMatch(main,/data:image|purchase-preview|Design preview only|class="home-compare"/);
+  const tabs=[...main.matchAll(/<button[^>]*role="tab"[^>]*>/g)];
+  assert.equal(tabs.length,6);
+  for(const feature of ["files","photos","notes","passwords","email","chats"]){
+    for(const size of ["desktop","mobile"]){
+      const file="screens/"+feature+"-"+size+".webp";
+      assert.ok(main.includes('src="./'+file+'"'),file);
+      const bytes=fs.readFileSync(__dirname+"/"+file);
+      assert.equal(bytes.toString("ascii",0,4),"RIFF",file);
+      assert.equal(bytes.toString("ascii",8,12),"WEBP",file);
+    }
+  }
+  assert.match(home,/sample-photo-credits/);
+  assert.match(home,/Alexey Avilov/);
+  assert.match(home,/Osman Özavcı/);
 });
