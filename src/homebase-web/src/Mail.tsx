@@ -35,7 +35,7 @@ import type {
 import { ConnectForm, MailAccountsPage } from "./MailAccounts";
 import MailConversationView from "./MailConversation";
 import MailCompose from "./MailCompose";
-import type { ComposeStart } from "./MailCompose";
+import type { ComposeStart, MailOutgoing } from "./MailCompose";
 import MailRows from "./MailRows";
 import type { ListPlace, MailRowsHandle, RowPick } from "./MailRows";
 import MailTools, { MailManyTools } from "./MailTools";
@@ -182,8 +182,12 @@ export default function Mail({
   const dismissNotice = useCallback(() => setNotice(""), []);
   // Accounts whose folders and labels are folded away under their address.
   const [folded, setFolded] = useState<Set<string>>(savedFolded);
-  // What's being written, if anything.
+  // What's being written, if anything; and as it is now, for a send that answers later.
   const [compose, setCompose] = useState<ComposeStart | null>(null);
+  const composing = useRef(compose);
+  composing.current = compose;
+  // Each sheet handed over to be sent is done with: one opened after it, even at once, is another.
+  const [sheets, setSheets] = useState(0);
   const [cursor, setCursor] = useState<number | null>(null);
 
   // What the list shows now, for answers that arrive after somebody has moved on.
@@ -207,10 +211,13 @@ export default function Mail({
     setAccounts(next);
   }, []);
 
-  // Messages being written, kept on the host: shown at the top of Drafts.
-  const [drafts, setDrafts] = useState<MailDraftSummary[]>([]);
+  // Messages being written, kept on the host: shown at the top of Drafts, but for those being sent, unless they
+  // come back.
+  const [keptDrafts, setKeptDrafts] = useState<MailDraftSummary[]>([]);
+  const [outgoing, setOutgoing] = useState<string[]>([]);
+  const drafts = useMemo(() => keptDrafts.filter((draft) => !outgoing.includes(draft.id)), [keptDrafts, outgoing]);
   const loadDrafts = useCallback(async () => {
-    setDrafts(await api<MailDraftSummary[]>("/mail/drafts"));
+    setKeptDrafts(await api<MailDraftSummary[]>("/mail/drafts"));
   }, []);
 
   const loadBoxes = useCallback(async () => {
@@ -759,6 +766,54 @@ export default function Mail({
     }
   }
 
+  /**
+   * Sends a message in the background, its sheet gone, so a big one doesn't hold the person up while the host passes it
+   * on. It's out of Drafts while it goes. One that can't go opens again as it was kept, saying why, unless something
+   * else is being written by then: that waits, and it waits in Drafts.
+   */
+  async function send(message: MailOutgoing) {
+    setCompose(null);
+    composing.current = null;
+    setSheets((count) => count + 1);
+    setOutgoing((current) => [...current, message.draft]);
+    // Said at once, over whatever was said before.
+    setNotice("");
+    try {
+      const sent = await api<{ recipients: string[] }>("/mail/send", { method: "POST", body: JSON.stringify(message) });
+      setNotice(sent.recipients.length === 1 ? `Sent to ${sent.recipients[0]}.` : `Sent to ${sent.recipients.length} people.`);
+    } catch (failure) {
+      if (failure instanceof SignedOutError) {
+        onSignedOut();
+        return;
+      }
+      const said = failure instanceof Error ? failure.message : "Couldn’t send that message.";
+      const waiting = `Not sent: ${said} It’s in Drafts.`;
+      try {
+        const draft = composing.current ? null : await api<MailKeptDraft>(`/mail/drafts/${message.draft}`);
+        // Whatever's been started meanwhile stays open.
+        if (draft && !composing.current) setCompose({ kind: "draft", draft, error: said });
+        else setNotice(waiting);
+      } catch (again) {
+        if (again instanceof SignedOutError) onSignedOut();
+        else setNotice(waiting);
+      }
+    } finally {
+      setOutgoing((current) => current.filter((each) => each !== message.draft));
+      void loadDrafts().catch(() => {});
+    }
+  }
+
+  // What's just been done, said at the foot of the window; or, with nothing to say, that something's being sent.
+  const notices = () =>
+    notice ? (
+      <Notice text={notice} onDismiss={dismissNotice} />
+    ) : outgoing.length > 0 ? (
+      <div className="notice notice-busy" role="status">
+        <LoaderCircle className="spin" size={16} aria-hidden="true" />
+        <span>Sending…</span>
+      </div>
+    ) : null;
+
   function refresh() {
     setError("");
     // What's shown, read again for as far as it went, so somebody further down stays where they are.
@@ -842,7 +897,7 @@ export default function Mail({
     return (
       <>
         {heading()}
-        {notice && <Notice text={notice} onDismiss={dismissNotice} />}
+        {notices()}
         {error && (
           <p className="error-message" role="alert">
             {error}
@@ -962,7 +1017,7 @@ export default function Mail({
           )}
         </>,
       )}
-      {notice && <Notice text={notice} onDismiss={dismissNotice} />}
+      {notices()}
       {error && (
         <p className="error-message" role="alert">
           {error}
@@ -1175,6 +1230,7 @@ export default function Mail({
       </div>
       {compose && (
         <MailCompose
+          key={sheets}
           start={compose}
           accounts={accounts}
           // A new message goes from the account being looked at, when it's one account's mailbox.
@@ -1184,11 +1240,7 @@ export default function Mail({
             if (said) setNotice(said);
             void loadDrafts().catch(() => {});
           }}
-          onSent={(sent) => {
-            setCompose(null);
-            setNotice(sent);
-            void loadDrafts().catch(() => {});
-          }}
+          onSend={(message) => void send(message)}
           onKept={() => void loadDrafts().catch(() => {})}
           onSignedOut={onSignedOut}
         />

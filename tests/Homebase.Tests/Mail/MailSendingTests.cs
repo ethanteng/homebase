@@ -31,12 +31,13 @@ public sealed class MailSendingTests : IAsyncDisposable
         catch (IOException) { }
     }
 
-    private TestHost CreateApp(long? largest = null, Func<string, StorageReport?>? space = null) => new(Path.Combine(_temporary, "Config"), mail: new MailOptions
+    private TestHost CreateApp(long? largest = null, Func<string, StorageReport?>? space = null, TimeSpan? timeout = null) =>
+        new(Path.Combine(_temporary, "Config"), mail: new MailOptions
     {
         PinnedCertificates = [_server.Fingerprint],
         AskEvery = TimeSpan.FromSeconds(30),
         RetryAfter = TimeSpan.FromMilliseconds(200),
-        Timeout = TimeSpan.FromSeconds(10),
+        Timeout = timeout ?? TimeSpan.FromSeconds(10),
         SentSettle = TimeSpan.FromMilliseconds(300),
         LargestSend = largest ?? 25L * 1024 * 1024,
         Space = space,
@@ -251,6 +252,44 @@ public sealed class MailSendingTests : IAsyncDisposable
         {
             forward = forwarded, to = new[] { "bo@elsewhere.test" }, attachments = new[] { upload },
         })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_server_slow_to_take_a_message_is_waited_for()
+    {
+        // A big message can keep a server busy past the usual wait once it has all of it, scanning it or passing it on,
+        // as Bridge does. Given up on then, it would be said not to have gone, and sent again.
+        await using var app = CreateApp(timeout: TimeSpan.FromSeconds(1));
+        var (client, id, _) = await ConnectAsync(app);
+        var held = _server.HoldNextSend();
+        var sending = client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi" });
+        await held.Holding.WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        held.LetGo();
+        (await sending).EnsureSuccessStatusCode();
+        Assert.Equal("Video", Parse(Assert.Single(_server.Sent)).Subject);
+    }
+
+    [Fact]
+    public async Task A_send_goes_on_when_whoever_asked_stops_waiting()
+    {
+        // The web app sends in the background, and a phone puts an app away: a page closed or an app suspended once the
+        // host has the message mustn't stop it halfway, or leave the draft to be sent again.
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var held = _server.HoldNextSend();
+        using var away = new CancellationTokenSource();
+        var sending = client.PostAsJsonAsync("/api/mail/send",
+            new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft }, away.Token);
+        await held.Holding.WaitAsync(TimeSpan.FromSeconds(30));
+        await away.CancelAsync();
+        held.LetGo();
+        await Until(async () => (await client.GetAsync($"/api/mail/drafts/{draft}")).StatusCode == HttpStatusCode.NotFound,
+            "The draft wasn't thrown away once it was sent.");
+        Assert.Equal("Video", Parse(Assert.Single(_server.Sent)).Subject);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sending);
     }
 
     [Fact]

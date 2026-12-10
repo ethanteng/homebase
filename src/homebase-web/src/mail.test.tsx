@@ -2098,6 +2098,78 @@ describe("Writing", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Sent to bo@example.test.");
   });
 
+  it("keeps it as a draft and sends it in the background, out of Drafts while it goes", async () => {
+    boxes.together.push({ id: "drafts", name: "Drafts", role: "drafts", unread: null });
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Video" } });
+    // A big message the host takes a while to pass on; the drafts list has it, as the host does.
+    let answer: (response: Response) => void = () => {};
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/send") {
+        sent.push({ method: "POST", path, body: readBody(init?.body) });
+        return new Promise<Response>((resolve) => (answer = resolve));
+      }
+      if (path === "/mail/drafts" && (init?.method ?? "GET") === "POST")
+        kept = [{ id: "d1", kind: "new", account: "a1", to: ["bo@example.test"], subject: "Video", snippet: "", attachments: 0, saved: "2026-12-10T10:00:00Z" }];
+      return base(input, init);
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+
+    // Kept first, then sent naming that draft, with the sheet already gone.
+    const paths = sent.map((request) => request.path);
+    expect(paths.indexOf("/mail/drafts")).toBeGreaterThanOrEqual(0);
+    expect(paths.indexOf("/mail/drafts")).toBeLessThan(paths.indexOf("/mail/send"));
+    expect(sends()).toEqual([expect.objectContaining({ to: ["bo@example.test"], subject: "Video", draft: "d1" })]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    await waitFor(() => expect(asked.filter((path) => path === "/mail/drafts").length).toBeGreaterThan(1));
+    expect(within(nav).queryByLabelText("1 saved here")).not.toBeInTheDocument();
+
+    kept = [];
+    await act(async () => {
+      answer(json({ account: "a1", messageId: "<sent@gmail.com>", recipients: ["bo@example.test"] }));
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Sent to bo@example.test.");
+  });
+
+  it("opens a message that couldn't be sent again as it was kept, saying why", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Video" } });
+    let posted: Partial<MailKeptDraft> = {};
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/drafts" && init?.method === "POST") posted = JSON.parse(String(init.body)) as Partial<MailKeptDraft>;
+      if (path === "/mail/drafts/d1" && (init?.method ?? "GET") === "GET")
+        return Promise.resolve(json({ ...KEPT, ...posted, attachments: [], id: "d1" }));
+      if (path === "/mail/send")
+        return Promise.resolve(json({ detail: "Gmail wouldn’t send it: 552 Message size exceeds fixed limit" }, 400));
+      return base(input, init);
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+
+    const again = await screen.findByRole("dialog", { name: "New message" });
+    expect(within(again).getByRole("alert")).toHaveTextContent("Gmail wouldn’t send it: 552 Message size exceeds fixed limit");
+    expect(within(again).getByLabelText("Subject")).toHaveValue("Video");
+  });
+
   describe("as an alias", () => {
     const alias = (address: string, state: MailAlias["state"] = "works"): MailAlias => ({
       address,

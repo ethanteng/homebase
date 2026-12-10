@@ -436,9 +436,12 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             var asAlias = !sender.Address.Equals(account.Address, StringComparison.OrdinalIgnoreCase);
             if (asAlias)
                 using (var index = store.OpenIndex()) index.SentAs(account.Id, message.MessageId!, sender.Address, now);
+            // From here it goes, whoever asked: the web app sends in the background, a phone puts an app away, and a page
+            // closed or an app suspended mustn't stop it halfway, leaving a message that may have gone and a draft that
+            // says it hasn't. Only the host stopping stops it.
             try
             {
-                await SendAsync(account, password, message, cancellationToken);
+                await SendAsync(account, password, message, _stop.Token);
             }
             catch (Exception error)
             {
@@ -536,6 +539,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             await MailSignIn.ConnectAsync(smtp, provider, account.Smtp, options, cancellationToken);
             await smtp.AuthenticateAsync(account.Username, password, cancellationToken);
+            // Signed in, the message itself is given longer: see MailOptions.SendTimeout.
+            smtp.Timeout = (int)Math.Min(options.SendTimeout.TotalMilliseconds, int.MaxValue);
             var recipients = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes)
                 .DistinctBy(mailbox => mailbox.Address, StringComparer.OrdinalIgnoreCase).ToList();
             await smtp.SendAsync(new MailKit.SendRequest(message, new MimeKit.MailboxAddress(null, account.Address), recipients),
