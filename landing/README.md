@@ -2,7 +2,7 @@
 
 Uncloud Home is a personal cloud for households: **Bring your digital life home.** The public site positions the product as one native app on a Mac the household already owns, with files and photos, imported notes, password vaults, email and chats, plus optional encrypted offsite backup. The $99 one-time license and existing purchase flow are unchanged. No backup price is advertised.
 
-The homepage (`index.html`) uses a concise static hero, user-controlled product tour, compact alternative comparisons, three-step setup, a quiet IDrive recovery explanation after setup, pricing and an expanded-by-default savings picker. The full comparison matrix is on `/compare`; the founder story is on `/about`. `personal-cloud.css` and `homepage.css` provide the responsive design; `site-navigation.mjs` defines grouped navigation.
+The homepage (`index.html`) follows the approved real-product design: the supplied Mac mini image, four relatable customer frustrations, six actual desktop/mobile captures with sample content, low-pressure switching steps, a brief founder story, optional IDrive backup, pricing, and the default-expanded savings picker. The full comparison matrix stays on `/compare`, accessible through the shared navigation. `homepage-real.css` contains the homepage-specific approved layout; other pages retain their existing styles and content. The reviewed WebP screenshots and cropped Mac image live in `landing/screens`; preserve the sample photo credits and avoid exposing personal data. The existing `main.js`, `navigation.js`, `savings.js`, metadata, tracking and checkout remain in use.
 
 ## Pages and generation
 
@@ -275,10 +275,13 @@ The shared header uses `navigation.js` for a compact mobile menu at widths up to
 
 ### First-visit presentation
 
-The homepage shows the personal-cloud proposition, price, supported Mac, compact product tour, alternatives, setup, optional IDrive backup, and purchase. Keep one contextual supporting action per section, not a collection of secondary links. The savings calculator is expanded by default, with no plans preselected; visitors can collapse it. Feature and acquisition templates use concise benefit/contrast cards, with detailed descriptions, relevant source links, migration instructions and FAQs available on demand. The backup recovery diagram and steps live on `/backup`; avoid repeating the same crash reassurance across unrelated pages. URLs, metadata, structured FAQs, checkout, tracking and navigation stay intact.
+The homepage shows the personal-cloud proposition, price, supported Mac, compact product tour, alternatives, setup, optional IDrive backup, and purchase. Keep one contextual supporting action per section, not a collection of secondary links. The savings calculator is expanded by default, with Dropbox selected as an editable example; visitors can clear selections or collapse it. Feature and acquisition templates use concise benefit/contrast cards, with detailed descriptions, relevant source links, migration instructions and FAQs available on demand. The backup recovery diagram and steps live on `/backup`; avoid repeating the same crash reassurance across unrelated pages. URLs, metadata, structured FAQs, checkout, tracking and navigation stay intact.
 
 Common questions use the same content width and left edge as the rest of the page. Browser QA checks FAQ alignment and the comparison hero purchase position at phone and desktop widths.
 
 Email and password marketing discusses data ownership and reduced third-party exposure, not blanket guarantees. Keep the successful IDrive backup prerequisite for provider mail removal. Cite dated vendor disclosures and distinguish LastPass’s 2022 vault-backup theft from the 2026 LastPass supplier and 1Password backend incidents (neither 2026 disclosure reported compromised vault contents). Gmail AI processing is not the same as foundation-model training.
 
 The Email and Passwords landing pages lead with the privacy benefit in their heroes, supported by a compact diagram showing provider-hosted data versus data kept on your Mac. Product screenshots and detailed evidence remain in expandable feature descriptions. Keep hero claims specific to reducing exposure to provider AI and centralized vault breaches, not guarantees of immunity.
+
+
+The real-product homepage intentionally keeps the Passwords capture as a setup screen rather than depicting autofill that was not captured. No new testimonials, external-drive imagery, or unverified customer claims were introduced.

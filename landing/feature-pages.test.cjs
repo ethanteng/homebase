@@ -67,12 +67,14 @@ test("Backup sits between Pricing and FAQ in the shared header", async () => {
   assert.ok(home.includes(headerActions("")));
 });
 
-test("the homepage signposts the alternatives and the comparison hub keeps the full matrix", async () => {
+test("the homepage leaves competitor comparisons to navigation and the dedicated comparison hub", async () => {
   const {renderComparisonOverview}=await import("./comparison-overview.mjs");
   const {renderFeature}=await import("./feature-pages.mjs");
   const home=fs.readFileSync(__dirname+"/index.html","utf8");
   const compact=renderComparisonOverview(false),full=renderComparisonOverview(true);
-  assert.ok(home.includes(compact));
+  assert.ok(!home.includes(compact));
+  assert.match(home,/href="\/compare"/);
+  assert.match(home,/id="problem-heading"/);
   assert.ok(renderFeature("compare").includes(full));
   assert.match(compact,/Compare alternatives/);
   assert.doesNotMatch(compact,/<table/);
