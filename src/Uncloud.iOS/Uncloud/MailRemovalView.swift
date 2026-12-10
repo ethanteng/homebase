@@ -7,7 +7,7 @@ import UncloudKit
 /// Not offered while backups are off, and with it on already, only Never is offered then, as in the web app.
 struct MailRemovalView: View {
     let account: MailAccount
-    @Environment(MailModel.self) private var mail
+    @Environment(MailModel.self) private var mail: MailModel?
     @Environment(\.dismiss) private var dismiss
     @State private var choice: Choice = .never
     @State private var amount = 3
@@ -114,9 +114,13 @@ struct MailRemovalView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle(account.address)
         .navigationBarTitleDisplayMode(.inline)
         .task { await start() }
+        .onChange(of: mail == nil) { _, off in
+            if off { dismiss() }
+        }
         .alert("Remove from \(service)?", isPresented: Binding(
             get: { question != nil },
             set: { if !$0 { question = nil } })) {
@@ -161,6 +165,7 @@ struct MailRemovalView: View {
             amount = removal.amount
             unit = removal.unit
         }
+        guard let mail else { return }
         let id = account.id
         backups = (try? await mail.ask { try await $0.mailRemovalCount(account: id) })?.backups
     }
@@ -174,6 +179,7 @@ struct MailRemovalView: View {
             await save()
             return
         }
+        guard let mail else { return }
         busy = true
         defer { busy = false }
         do {
@@ -191,7 +197,7 @@ struct MailRemovalView: View {
     }
 
     private func save() async {
-        guard let chosen else { return }
+        guard let chosen, let mail else { return }
         busy = true
         defer { busy = false }
         do {

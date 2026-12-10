@@ -119,6 +119,48 @@ struct ClientTests {
         #expect(host.requests.first?.value(forHTTPHeaderField: "Cookie") == "uncloud_session=t")
     }
 
+    @Test func changesThePassword() async throws {
+        let host = StubHost { _ in .json(#"{"changed":true}"#) }
+        try await host.client(token: "t").changePassword(current: "old password", to: "new password!")
+        let request = try #require(host.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/api/account/password")
+        #expect(request.value(forHTTPHeaderField: "Cookie") == "uncloud_session=t")
+        let sent = try JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: String]
+        #expect(sent == ["currentPassword": "old password", "newPassword": "new password!"])
+    }
+
+    @Test func aWrongCurrentPasswordKeepsTheSession() async {
+        let host = StubHost { request in
+            request.url?.path == "/api/session"
+                ? .json(#"{"setupNeeded":false,"hostConfigured":true,"user":\#(Self.owner)}"#)
+                : .json(#"{"status":401,"detail":"That isn’t your current password."}"#, status: 401)
+        }
+        await #expect(throws: UncloudError.refused(status: 401, message: "That isn’t your current password.")) {
+            try await host.client(token: "t").changePassword(current: "wrong", to: "new password!")
+        }
+    }
+
+    @Test func aSessionGoneWhileChangingThePasswordIsSaidSo() async {
+        let host = StubHost { request in
+            request.url?.path == "/api/session"
+                ? .json(#"{"setupNeeded":false,"hostConfigured":true,"user":null}"#)
+                : .json(#"{"status":401,"detail":"Sign in to Uncloud to continue."}"#, status: 401)
+        }
+        await #expect(throws: UncloudError.signedOut("Sign in to Uncloud to continue.")) {
+            try await host.client(token: "old").changePassword(current: "pw", to: "new password!")
+        }
+    }
+
+    @Test func aTooShortPasswordIsRefusedInTheHostsWords() async {
+        let host = StubHost { _ in
+            .json(#"{"status":400,"detail":"Use a password with at least 10 characters."}"#, status: 400)
+        }
+        await #expect(throws: UncloudError.refused(status: 400, message: "Use a password with at least 10 characters.")) {
+            try await host.client(token: "t").changePassword(current: "pw", to: "short")
+        }
+    }
+
     // MARK: Refusals
 
     @Test func aSessionThatHasGoneIsSaidSo() async {

@@ -606,7 +606,7 @@ on, and their rating, and `PUT /gifs` with `{ on, rating }` changes them. Built.
   ([`mail-push.md`](mail-push.md)).
 - **One push address for both.** The phone's push address is the one Mail registers, registered for
   chat too (`PUT /api/chat/device`, kept in `chat_devices`, gone with the sign-in), so each can be
-  turned off on its own: a switch for each under **Account**. The host tells each person's phones at
+  turned off on its own: a switch for each under **Notifications** in the Settings tab. The host tells each person's phones at
   most once every 30 seconds for chat, as for mail.
 - **Replies in threads** tell whoever follows the thread, and whoever they mention, unless they chose
   nothing for the conversation. Whoever wrote the reply isn't told, as with any message. A reply sent

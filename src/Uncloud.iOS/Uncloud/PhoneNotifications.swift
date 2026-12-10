@@ -4,7 +4,7 @@ import UncloudKit
 import UserNotifications
 
 /// Notifications on this iPhone, of new mail (docs/mail.md, Notifications) and of new messages in Chat (docs/chat.md,
-/// Notifications), each with its own switch under Account. iOS asks the person the first time Mail or Chat opens. The
+/// Notifications), each with its own switch in the Settings tab. iOS asks the person the first time Mail or Chat opens. The
 /// push address Apple then gives the app is registered with the host for this sign-in, once for each that's wanted, and
 /// the host has the relay at uncloud.life tell the phone. Every notification says "New mail" or "New message", and
 /// tapping one opens Mail's Inbox or Chat.
@@ -21,7 +21,7 @@ final class PhoneNotifications {
     let kind: Kind
     /// What iOS lets the app do, as last asked.
     private(set) var permission: UNAuthorizationStatus = .notDetermined
-    /// Whether they're wanted on this iPhone: on until turned off under Account.
+    /// Whether they're wanted on this iPhone: on until turned off in the Settings tab.
     private(set) var wanted: Bool
     /// One was tapped: its tab shows (Mail's Inbox, or Chat), and sets this back.
     var opened = false
@@ -114,7 +114,7 @@ final class PhoneNotifications {
         if granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
-    /// Turned on or off under Account. The switch moves at once. Off, the host is told to stop, now or the next time
+    /// Turned on or off in the Settings tab. The switch moves at once. Off, the host is told to stop, now or the next time
     /// the app comes to the front if it can't be reached.
     func want(_ on: Bool) {
         wanted = on

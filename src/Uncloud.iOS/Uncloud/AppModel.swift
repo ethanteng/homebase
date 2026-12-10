@@ -206,6 +206,17 @@ final class AppModel {
         end(account, notice: nil)
     }
 
+    /// Changes the password. The host signs out everywhere else; this iPhone stays signed in.
+    func changePassword(current: String, to new: String) async throws {
+        guard let client else { throw CancellationError() }
+        do {
+            try await client.changePassword(current: current, to: new)
+        } catch UncloudError.signedOut(let message) {
+            if self.client?.token == client.token { sessionEnded(message) }
+            throw CancellationError()
+        }
+    }
+
     /// The host ended this session: it ran out, was signed out elsewhere, or the password changed.
     private func sessionEnded(_ message: String) {
         guard case .files(let account) = phase else { return }
