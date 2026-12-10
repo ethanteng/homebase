@@ -1075,7 +1075,7 @@ ${slug==="backup"?recoverySteps():""}
 <section class="scan-feature-more" aria-labelledby="details-heading">
   <h2 id="details-heading" class="sr-only">More details</h2>
   <details class="scan-disclosure">
-    <summary><span><strong>${slug==="compare"?"Compare other services":"More about "+esc(p.label.toLowerCase())}</strong><small>${slug==="compare"?"Dropbox, iCloud, Google Drive and more":"Features, setup and details"}</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
+    <summary><span><strong>${slug==="compare"?"Compare other services":"More about "+esc(slug==="about"?"Uncloud":p.label[0].toLowerCase()+p.label.slice(1))}</strong><small>${slug==="compare"?"Dropbox, iCloud, Google Drive and more":"Features, setup and details"}</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
     <div class="scan-disclosure-body">
       ${privacy?productImage+"\n      ":""}${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}
       ${slug==="backup"?backupHistory():""}
