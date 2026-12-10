@@ -515,8 +515,8 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
   messages and search back, but not the flags and labels only the server knew.
 - **An index made by an earlier version is brought up to date in place**, not thrown away, which
   would mean reading every kept message again and losing flags and labels until the server was read.
-  The index says which layout it's in (`PRAGMA user_version`, now 4: 4 added the indexes All Mail is
-  read in order by).
+  The index says which layout it's in (`PRAGMA user_version`, now 5: 5 keeps what a Gmail
+  message answers, so a reply joins a conversation Uncloud took off Gmail).
 
 ## Conversations
 
