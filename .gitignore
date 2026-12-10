@@ -16,3 +16,4 @@ artifacts/
 **/xcuserdata/
 **/.swiftpm/
 src/Uncloud.iOS/UncloudKit/.build/
+.login
