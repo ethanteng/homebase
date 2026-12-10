@@ -15,7 +15,6 @@ if (picker) {
       set("savings-period", "Potential savings");
       total.dataset.result = "empty";
       set("savings-total", "—");
-      set("savings-message", "Select a subscription to see your potential savings.");
       set("annual-spend", "—");
       set("year-saving-label", "First-year savings");
       set("year-saving", "—");
@@ -24,7 +23,7 @@ if (picker) {
       return;
     }
     const annual = selected.reduce((sum, plan) => sum + Number(plan.dataset.annualCents), 0);
-    const { yearOne, yearThree, yearFive, breakEvenMonths } = estimateSavings(annual);
+    const { yearOne, yearThree, yearFive } = estimateSavings(annual);
     set("savings-period", yearThree < 0 ? "Additional cost" : yearThree === 0 ? "Break-even amount" : "You could save");
     total.dataset.result = yearThree < 0 ? "cost" : yearThree === 0 ? "even" : "saving";
     set("savings-total", dollars(yearThree));
@@ -33,9 +32,6 @@ if (picker) {
     set("year-saving", dollars(yearOne));
     set("five-year-label", yearFive < 0 ? "Five-year additional cost" : "Five-year savings");
     set("five-year-saving", dollars(yearFive));
-    set("savings-message", annual > 0
-      ? "Break even in about " + breakEvenMonths.toLocaleString("en-US") + (breakEvenMonths === 1 ? " month." : " months.")
-      : "Select a subscription to see your potential savings.");
   };
   plans.forEach(plan => plan.addEventListener("change", update));
   clear.addEventListener("click", () => { plans.forEach(plan => { plan.checked = false; }); update(); plans[0]?.focus(); });

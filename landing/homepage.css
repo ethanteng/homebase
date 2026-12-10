@@ -164,7 +164,6 @@
 .savings-total[data-result="cost"] { color: #ffd09b; }
 .savings-horizon { color: #fff; font-size: 1.1rem; font-weight: 650; line-height: 1.35; }
 .savings-result-brand { border-top: 1px solid #ffffff30; padding-top: 16px; }
-.savings-message { margin-top: 4px; color: #d6e5f8; font-size: .9rem; line-height: 1.45; }
 .savings-breakdown { display: grid; gap: 11px; border-top: 1px solid #ffffff30; padding-top: 18px; margin: 0; }
 .savings-breakdown > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .savings-breakdown dt { color: #d6e5f8; font-size: .84rem; line-height: 1.4; }

@@ -16,7 +16,7 @@ test("subscription options use the documented prices and start with only Dropbox
   assert.match(panel,/id="savings-total" class="savings-total" data-result="saving">\$620\.64/);
   assert.match(panel,/<p class="savings-horizon">over 3 years<\/p>/);
   assert.ok(panel.indexOf('id="savings-total"')<panel.indexOf('class="savings-result-brand"'));
-  assert.match(panel,/Break even in about 5 months/);
+  assert.doesNotMatch(panel,/Break even in about|id="savings-message"/);
   assert.doesNotMatch(panel, /id="monthly-spend"|\$695/);
   assert.match(panel, /id="savings-total"/);
   assert.match(panel, /id="savings-clear"/);
