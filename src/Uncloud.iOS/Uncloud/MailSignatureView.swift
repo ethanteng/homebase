@@ -6,13 +6,16 @@ import UncloudKit
 /// (docs/mail.md, Signatures), and when its mail leaves the provider.
 struct MailAccountView: View {
     let id: String
-    @Environment(MailModel.self) private var mail
+    @Environment(MailModel.self) private var mail: MailModel?
+    @Environment(\.dismiss) private var dismiss
 
-    private var account: MailAccount? { mail.accounts?.first { $0.id == id } }
+    private var account: MailAccount? { mail?.accounts?.first { $0.id == id } }
 
     var body: some View {
         Form {
-            if let account {
+            if mail == nil {
+                Text("Mail is turned off.")
+            } else if let account {
                 Section {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account.providerName)
@@ -61,6 +64,11 @@ struct MailAccountView: View {
         .readableWidth()
         .navigationTitle(account?.address ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        // Mail turned off under People while this page is open: back to Settings, rather than a page
+        // that no longer has the accounts it reads.
+        .onChange(of: mail == nil) { _, off in
+            if off { dismiss() }
+        }
     }
 
     /// What an account's copy is doing, in the web app's words.
@@ -92,7 +100,7 @@ struct MailAccountView: View {
 struct MailSignatureView: View {
     let accountID: String
     let address: String
-    @Environment(MailModel.self) private var mail
+    @Environment(MailModel.self) private var mail: MailModel?
     @Environment(\.dismiss) private var dismiss
     @State private var same = false
     @State private var words = ""
@@ -112,54 +120,58 @@ struct MailSignatureView: View {
         var replies: Bool
     }
 
-    private var account: MailAccount? { mail.accounts?.first { $0.id == accountID } }
+    private var account: MailAccount? { mail?.accounts?.first { $0.id == accountID } }
     private var isAlias: Bool { account.map { $0.address.lowercased() != address.lowercased() } ?? false }
     private var choice: Choice { Choice(same: same, words: words, pictures: pictures, replies: replies) }
 
     var body: some View {
         Form {
-            if isAlias, let account {
-                Section {
-                    Toggle("Same as \(account.address)", isOn: $same)
+            if mail == nil {
+                Text("Mail is turned off.")
+            } else {
+                if isAlias, let account {
+                    Section {
+                        Toggle("Same as \(account.address)", isOn: $same)
+                    }
                 }
-            }
-            if !same {
-                Section {
-                    TextEditor(text: $words)
-                        .frame(minHeight: 110)
-                        .accessibilityLabel("Signature")
-                }
-                Section("Pictures") {
-                    ForEach($pictures) { $picture in
-                        VStack(alignment: .leading, spacing: 10) {
-                            SignaturePicture(picture: picture)
-                            TextField("Description", text: $picture.alt)
-                                .textInputAutocapitalization(.sentences)
-                            Picker("Size", selection: $picture.width) {
-                                ForEach(MailWriting.pictureWidths, id: \.width) { size in
-                                    Text(size.name).tag(size.width)
+                if !same {
+                    Section {
+                        TextEditor(text: $words)
+                            .frame(minHeight: 110)
+                            .accessibilityLabel("Signature")
+                    }
+                    Section("Pictures") {
+                        ForEach($pictures) { $picture in
+                            VStack(alignment: .leading, spacing: 10) {
+                                SignaturePicture(picture: picture)
+                                TextField("Description", text: $picture.alt)
+                                    .textInputAutocapitalization(.sentences)
+                                Picker("Size", selection: $picture.width) {
+                                    ForEach(MailWriting.pictureWidths, id: \.width) { size in
+                                        Text(size.name).tag(size.width)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                            }
+                            .padding(.vertical, 4)
+                            .swipeActions {
+                                Button("Remove", role: .destructive) { pictures.removeAll { $0.id == picture.id } }
+                            }
+                        }
+                        if pictures.count < 5 {
+                            PhotosPicker(selection: $photo, matching: .images) {
+                                if adding {
+                                    ProgressView()
+                                } else {
+                                    Label("Add Picture", systemImage: "photo")
                                 }
                             }
-                            .pickerStyle(.segmented)
-                        }
-                        .padding(.vertical, 4)
-                        .swipeActions {
-                            Button("Remove", role: .destructive) { pictures.removeAll { $0.id == picture.id } }
+                            .disabled(adding)
                         }
                     }
-                    if pictures.count < 5 {
-                        PhotosPicker(selection: $photo, matching: .images) {
-                            if adding {
-                                ProgressView()
-                            } else {
-                                Label("Add Picture", systemImage: "photo")
-                            }
-                        }
-                        .disabled(adding)
+                    Section {
+                        Toggle("Replies and Forwards", isOn: $replies)
                     }
-                }
-                Section {
-                    Toggle("Replies and Forwards", isOn: $replies)
                 }
             }
         }
@@ -173,6 +185,9 @@ struct MailSignatureView: View {
             }
         }
         .onAppear(perform: open)
+        .onChange(of: mail == nil) { _, off in
+            if off { dismiss() }
+        }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             photo = nil
@@ -200,6 +215,7 @@ struct MailSignatureView: View {
     private func add(_ item: PhotosPickerItem) async {
         adding = true
         defer { adding = false }
+        guard let mail else { return }
         do {
             guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
                 failure = "Couldn’t read that picture."
@@ -215,6 +231,7 @@ struct MailSignatureView: View {
     }
 
     private func save() async {
+        guard let mail else { return }
         busy = true
         defer { busy = false }
         let (account, address, choice) = (accountID, address, choice)
@@ -304,7 +321,7 @@ struct SignatureBlock: View {
 /// A signature's picture, from the host, as wide as it's set to be shown.
 struct SignaturePicture: View {
     let picture: MailSignature.Picture
-    @Environment(MailModel.self) private var mail
+    @Environment(MailModel.self) private var mail: MailModel?
     @State private var image: UIImage?
 
     var body: some View {
@@ -319,7 +336,10 @@ struct SignaturePicture: View {
             }
         }
         .accessibilityLabel(picture.alt.isEmpty ? "Picture" : picture.alt)
-        .task(id: picture.id) { image = await Self.load(picture.id, mail: mail) }
+        .task(id: picture.id) {
+            guard let mail else { return }
+            image = await Self.load(picture.id, mail: mail)
+        }
     }
 
     /// Pictures already fetched, by id: a picture kept on the host never changes.
