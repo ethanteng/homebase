@@ -71,6 +71,18 @@ function inspectFaqAndPurchase() {
   }
   return checks;
 }
+// The HTML dimensions reserve space; responsive CSS must preserve the intrinsic ratio.
+async function assertHardwareAspectRatio(page) {
+  const dimensions = await page.locator(".real-hero .hardware img").evaluate(async img => {
+    await img.decode();
+    const rect = img.getBoundingClientRect();
+    return { width: rect.width, height: rect.height, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight };
+  });
+  assert.ok(dimensions.width > 0 && dimensions.height > 0 && dimensions.naturalWidth > 0 && dimensions.naturalHeight > 0, "Hardware image must be visible and loaded");
+  const expectedHeight = dimensions.width * dimensions.naturalHeight / dimensions.naturalWidth;
+  assert.ok(Math.abs(dimensions.height - expectedHeight) <= 1, "Mac mini image must retain its intrinsic aspect ratio: " + JSON.stringify(dimensions));
+}
+
 (async()=>{
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const origin="http://127.0.0.1:"+server.address().port;
@@ -138,8 +150,7 @@ function inspectFaqAndPurchase() {
           assert.equal(await page.locator("#savings-total").isVisible(),false);
           await page.locator("#savings-disclosure > summary").click();
           assert.equal(await page.locator("#savings-total").isVisible(),true);
-          await page.locator(".real-hero .hardware img").evaluate(img=>img.decode());
-          assert.ok(await page.locator(".real-hero .hardware img").evaluate(img=>img.naturalWidth>0));
+          await assertHardwareAspectRatio(page);
           const tourTabs=page.locator("#tour [role=tab]");
           assert.equal(await tourTabs.count(),6);
           for(const tab of await tourTabs.all()){
@@ -191,7 +202,7 @@ function inspectFaqAndPurchase() {
       if(slug==="index"){
         const layout=await desktopPage.evaluate(inspectLayout);
         if(layout.scrollWidth>1282||layout.offenders.length)errors.push({type:"desktop-home-overflow",slug,width:1280,...layout});
-        await desktopPage.locator(".real-hero .hardware img").evaluate(img=>img.decode());
+        await assertHardwareAspectRatio(desktopPage);
         const tabs=desktopPage.locator("#tour [role=tab]");
         assert.equal(await tabs.count(),6);
         for(const tab of await tabs.all()){

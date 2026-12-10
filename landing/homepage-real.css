@@ -26,7 +26,7 @@
 .homepage #main .hardware .caps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%}
 .homepage #main .capability{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px 3px 10px;min-width:0;background:#fff;border-radius:13px;color:var(--blue);box-shadow:0 5px 14px #263f6810}
 .homepage #main .capability strong{font-size:.7rem;line-height:1.1;color:var(--ink);letter-spacing:-.02em}
-.homepage #main .hardware img{width:100%;max-width:495px;mix-blend-mode:multiply;margin:14px 0 0}
+.homepage #main .hardware img{width:100%;height:auto;max-width:495px;mix-blend-mode:multiply;margin:14px 0 0}
 .homepage #main .hardware figcaption{text-align:center;display:grid;gap:3px}
 .homepage #main .hardware figcaption strong{font-size:1.08rem;letter-spacing:-.02em}
 .homepage #main .hardware figcaption span{font-size:.86rem;color:var(--muted)}
