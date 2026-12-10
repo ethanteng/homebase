@@ -117,10 +117,18 @@ test("link previews, prefetches and scripts get a continue page and make no sess
     { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0" },
     { "user-agent": "LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)" },
     { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" },
+    { "user-agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)" },
+    { "user-agent": "TelegramBot (like TwitterBot)" },
+    // Microsoft Teams' link preview.
+    { "user-agent": "Mozilla/5.0 (Windows NT 6.1; WOW64) SkypeUriPreview Preview/0.5 skype-url-preview@microsoft.com" },
+    // WhatsApp's link preview, which Signal also sends.
+    { "user-agent": "WhatsApp/2.23.20.0 A" },
     { "user-agent": "curl/8.4.0" },
     { "user-agent": "" },
     { "sec-purpose": "prefetch;prerender" },
-    { purpose: "prefetch" }
+    { purpose: "prefetch" },
+    // Safari loading a Top Sites thumbnail.
+    { "x-purpose": "preview" }
   ];
   for (const headers of automated) {
     const fetchImpl = stripe();
@@ -140,7 +148,12 @@ test("people on phones and in-app browsers still go straight to checkout", () =>
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [LinkedInApp]/9.30"
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [LinkedInApp]/9.30",
+    // WhatsApp's in-app browser, which names WhatsApp after a normal browser agent.
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 WhatsApp/2.24.25",
+    // A CUBOT phone, and a browser build that calls itself a preview.
+    "Mozilla/5.0 (Linux; Android 13; CUBOT P50) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15 Preview"
   ]) {
     assert.equal(isAutomated(visit("https://www.uncloud.life/buy", { headers: { "user-agent": agent } })), false, agent);
   }

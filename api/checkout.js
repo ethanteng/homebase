@@ -33,11 +33,15 @@ const ATTRIBUTION = ["utm_source", "utm_medium", "utm_campaign", "utm_content", 
 const ATTRIBUTION_MAX = 100;
 
 // User agents that are a program fetching the link rather than a person clicking it: chat and
-// social link previews, search and SEO crawlers, and command-line or scripted clients.
+// social link previews, search and SEO crawlers, and command-line or scripted clients. Each is
+// written so a real browser doesn't match: "bot" skips CUBOT phones ("CUBOT P50"), WhatsApp is its
+// bare preview fetcher ("WhatsApp/2.23.20.0 A"), not its in-app browser (a Chrome or Safari agent
+// with "WhatsApp/2.x" at the end), and "preview" is named preview services, not a browser build.
 const AUTOMATED_AGENT = new RegExp(
   [
-    "bot\\b", "bot/", "crawler", "spider", "slurp", "preview", "facebookexternalhit", "facebot",
-    "whatsapp", "skypeuripreview", "embedly", "quora link", "outbrain",
+    "(?<!cu)bot\\b", "crawler", "spider", "slurp", "facebookexternalhit", "facebot",
+    "^whatsapp/", "skypeuripreview", "url preview", "link ?preview", "web preview",
+    "embedly", "quora link", "outbrain",
     "vkshare", "w3c_validator", "headlesschrome", "lighthouse", "curl/", "wget/", "python-requests",
     "python-urllib", "go-http-client", "node-fetch", "axios/", "okhttp", "java/", "libwww",
     "httpclient", "scrapy", "phantomjs"
@@ -82,10 +86,11 @@ function siteOrigin(requestUrl) {
 
 /**
  * Whether a request is a prefetch, a link preview or another program rather than a person about to
- * pay. Browsers mark speculative loads with Sec-Purpose or Purpose; an empty user agent is a script.
+ * pay. Browsers mark speculative loads with Sec-Purpose, Purpose, X-Purpose (Safari's Top Sites) or
+ * X-Moz; an empty user agent is a script.
  */
 function isAutomated(request) {
-  const purpose = `${request.headers.get("sec-purpose") || ""} ${request.headers.get("purpose") || ""} ${request.headers.get("x-moz") || ""}`;
+  const purpose = ["sec-purpose", "purpose", "x-purpose", "x-moz"].map((name) => request.headers.get(name) || "").join(" ");
   if (/prefetch|prerender|preview/i.test(purpose)) return true;
   const agent = text(request.headers.get("user-agent"));
   if (!agent) return true;
