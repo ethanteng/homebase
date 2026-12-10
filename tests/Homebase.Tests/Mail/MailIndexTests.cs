@@ -267,6 +267,46 @@ public sealed class MailIndexTests : IDisposable
         Assert.Equal(_index.ConversationOf(plans), _index.ConversationOf(reply));
     }
 
+    /// <summary>
+    /// Puts a Gmail message back from its file, as a rebuilt index does: without Gmail's conversation, and named in the
+    /// account's list as one Uncloud may have taken off, which it might not have.
+    /// </summary>
+    private long Restore(uint uid, string messageId, string subject, string? answers = null) =>
+        _index.Restore(Account, $"g{uid:x}", Gmail(uid, messageId, subject, answers) with { GmailThread = null }, "", "",
+            answers is null ? null : [answers], new RemovalEntry($"g{uid:x}", [new KeptPlace("INBOX", MailRoles.Inbox)], [], 0))
+            ? _index.Find(Account, messageId)!.Value.Id
+            : throw new InvalidOperationException("It wasn't put back.");
+
+    [Fact]
+    public void After_a_rebuild_Gmail_split_stands_for_what_it_turns_out_Uncloud_never_took_off()
+    {
+        var plans = Restore(1, "plans@elsewhere.test", "Plans");
+        var aside = Restore(2, "aside@example.test", "Something else", answers: "plans@elsewhere.test");
+
+        // Both still on Gmail, which put them apart: read again there before the look finds out they were never taken off.
+        _index.Record(Account, "INBOX", 1, Gmail(2, "aside@example.test", "Something else", answers: "plans@elsewhere.test"));
+        _index.Record(Account, "INBOX", 1, Gmail(1, "plans@elsewhere.test", "Plans"));
+        _index.Resolve(Account);
+
+        Assert.False(_index.Removed(plans));
+        Assert.NotEqual(_index.ConversationOf(plans), _index.ConversationOf(aside));
+    }
+
+    [Fact]
+    public void After_a_rebuild_a_Gmail_reply_rejoins_what_Uncloud_took_off_once_the_look_finds_it_gone()
+    {
+        var plans = Restore(1, "plans@elsewhere.test", "Plans");
+        var reply = Restore(2, "reply@example.test", "Re: Plans", answers: "plans@elsewhere.test");
+
+        // Only the reply is on Gmail, in a conversation of Gmail's own: until the look is done, plans might be too.
+        _index.Record(Account, "INBOX", 1, Gmail(2, "reply@example.test", "Re: Plans", answers: "plans@elsewhere.test"));
+        Assert.NotEqual(_index.ConversationOf(plans), _index.ConversationOf(reply));
+        _index.Resolve(Account);
+
+        Assert.True(_index.IsKept(plans));
+        Assert.Equal(_index.ConversationOf(plans), _index.ConversationOf(reply));
+    }
+
     [Fact]
     public void A_reply_already_apart_from_what_Uncloud_took_off_Gmail_joins_it_when_the_index_is_brought_up_to_date()
     {

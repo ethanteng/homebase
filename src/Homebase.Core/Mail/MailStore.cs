@@ -416,16 +416,16 @@ internal sealed partial class MailIndex : IDisposable
         foreach (var row in rows) AddRefs(row.Id, row.MessageId, [row.InReplyTo]);
 
         var linked = new List<(long Id, string Account, string? MessageId, long Thread)>();
-        using (var command = Command("""
+        using (var command = Command($"""
                    SELECT g.id, g.account, g.message_id, g.gmail_thread FROM messages g
                    JOIN refs r ON r.message = g.id
                    JOIN messages k ON k.account = g.account AND k.message_id = r.ref
-                   WHERE g.gmail_thread IS NOT NULL AND k.removed != 0
+                   WHERE g.gmail_thread IS NOT NULL AND k.removed = {Kept}
                    UNION
                    SELECT g.id, g.account, g.message_id, g.gmail_thread FROM messages k
                    JOIN refs r ON r.message = k.id
                    JOIN messages g ON g.account = k.account AND g.message_id = r.ref
-                   WHERE k.removed != 0 AND k.gmail_thread IS NULL AND g.gmail_thread IS NOT NULL
+                   WHERE k.removed = {Kept} AND k.gmail_thread IS NULL AND g.gmail_thread IS NOT NULL
                    ORDER BY 1
                    """))
         using (var reader = command.ExecuteReader())
@@ -892,7 +892,8 @@ internal sealed partial class MailIndex : IDisposable
     /// nothing else in common stay apart, as they may be about different things.
     /// What Uncloud took off Gmail, Gmail can't put anything with: a message there that answers one, a reply sent from
     /// Uncloud included, comes with a conversation of Gmail's own, and joins that one's too. One put back from its file
-    /// has lost Gmail's conversation, and goes by what it answers and what answers it, Gmail's messages as well.
+    /// has lost Gmail's conversation, and once a look finds it's off Gmail, goes by what it answers and what answers it,
+    /// Gmail's messages as well.
     /// </summary>
     private void Thread(long id, string account, string? messageId, ulong? gmailThread)
     {
@@ -911,19 +912,21 @@ internal sealed partial class MailIndex : IDisposable
                 WHERE account = $account AND gmail_thread = $thread AND conversation IS NOT NULL
                 """, ("$account", account), ("$thread", (long)thread));
         // Along what it answers and what answers it. Without Gmail's conversation, with any other message that has none,
-        // and, if Uncloud took this one off, with Gmail's too; with Gmail's, only what Uncloud took off Gmail.
+        // and, if Uncloud took this one off, with Gmail's too; with Gmail's, only what Uncloud took off Gmail. Not what's
+        // only perhaps taken off (put back from its file, until a look finds out): it may still be there, in a
+        // conversation of Gmail's that a join here would undo for good. Resolve joins it once it's found to be off.
         var loose = gmailThread is null ? 1 : 0;
-        var kept = Removed(id) ? 1 : 0;
-        Collect("""
+        var kept = IsKept(id) ? 1 : 0;
+        Collect($"""
             SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.account = $account AND m.message_id = r.ref
             WHERE r.message = $id AND m.conversation IS NOT NULL
-              AND (m.removed != 0 OR ($loose AND (m.gmail_thread IS NULL OR $kept)))
+              AND (m.removed = {Kept} OR ($loose AND (m.gmail_thread IS NULL OR $kept)))
             """, ("$account", account), ("$id", id), ("$loose", loose), ("$kept", kept));
         if (MessageIdOf(messageId) is { } own)
-            Collect("""
+            Collect($"""
                 SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.id = r.message
                 WHERE r.ref = $mid AND m.account = $account AND m.conversation IS NOT NULL
-                  AND ($kept OR (m.gmail_thread IS NULL AND ($loose OR m.removed != 0)))
+                  AND ($kept OR (m.gmail_thread IS NULL AND ($loose OR m.removed = {Kept})))
                 """, ("$account", account), ("$mid", own), ("$loose", loose), ("$kept", kept));
 
         var target = joined.Count == 0 ? id : joined.Min;

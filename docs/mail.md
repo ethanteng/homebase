@@ -533,7 +533,9 @@ Messages are put into conversations as they're recorded, in the index:
   of Gmail's own; it joins the one it answers here as well, and what answers it in Gmail follows. In
   Gmail it stays apart. Where Gmail still has both messages, its own conversations stand, split as
   Gmail split them. A message put back from its file has lost Gmail's conversation for good when
-  Uncloud took it off, and goes by what it answers and what answers it.
+  Uncloud took it off, and goes by what it answers and what answers it, but only once the next look
+  finds it's off Gmail: the list names messages that may still be there, and joining one of those to
+  a reply Gmail put apart couldn't be undone.
 - **Not by subject.** Two messages called *Plans* with nothing else in common may be about different
   plans.
 - **Within one account.** The same conversation copied to two of a person's accounts is two, each

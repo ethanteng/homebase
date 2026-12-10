@@ -170,6 +170,8 @@ internal sealed partial class MailIndex
     /// Messages put back from their files that the list names, now every followed folder has been read: one found in a
     /// folder on the server follows it again, and is listed afresh, so it waits for a backup like anything else; one
     /// found nowhere, or only in the provider's Trash, where taking it off got to, was taken off by Uncloud, and is kept.
+    /// That one joins the conversations of what it answers and what answers it, as what Uncloud took off Gmail does,
+    /// which the look couldn't do while it might still have been there.
     /// </summary>
     public void Resolve(string account)
     {
@@ -179,7 +181,15 @@ internal sealed partial class MailIndex
             """, ("$account", account));
         Execute($"UPDATE messages SET removed = 0, listed_at = NULL WHERE account = $account AND removed = {Unsure} AND {InAFolder}",
             ("$account", account));
-        Execute($"UPDATE messages SET removed = {Kept} WHERE account = $account AND removed = {Unsure}", ("$account", account));
+        var off = new List<(long Id, string? MessageId, long? Thread)>();
+        using (var command = Command($"""
+                   UPDATE messages SET removed = {Kept} WHERE account = $account AND removed = {Unsure}
+                   RETURNING id, message_id, gmail_thread
+                   """, ("$account", account)))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                off.Add((reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetInt64(2)));
+        foreach (var message in off) Thread(message.Id, account, message.MessageId, (ulong?)message.Thread);
         transaction.Commit();
     }
 
