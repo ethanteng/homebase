@@ -106,3 +106,10 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
   assert.match(docs,/github\.com\/bitwarden\/brand/);
   assert.match(main,/One Mac · macOS 12 or later/);
 });
+
+test("the Peerlist badge sits in the footer's link row, not above the footer", () => {
+  const footer=home.slice(home.indexOf('<footer class="site-footer">'),home.indexOf('</footer>'));
+  const links=footer.slice(footer.indexOf('<div class="footer-links">'),footer.indexOf('<div class="footer-legal">'));
+  assert.match(links,/<a id="peerlist-badge" class="peerlist-badge" href="https:\/\/peerlist\.io\/ethanteng\/project\/uncloud"/);
+  assert.equal(home.match(/id="peerlist-badge"/g).length,1);
+});

@@ -237,8 +237,9 @@
 /* The price, on the soft band. */
 .homepage .pricing { padding-block: clamp(64px, 8vw, 104px); }
 
-.peerlist-badge { display: flex; justify-content: center; padding-bottom: 40px; }
-.peerlist-badge img { display: block; width: auto; height: 72px; }
+/* In the footer's link row, after the social icons. */
+.peerlist-badge { display: block; }
+.peerlist-badge img { display: block; width: auto; height: 44px; }
 
 @media (max-width: 1024px) {
   .skip { grid-template-columns: 1fr; }
