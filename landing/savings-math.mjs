@@ -7,6 +7,5 @@ export function estimateSavings(annualCents) {
     yearOne: annualCents - LICENSE_CENTS,
     yearThree: annualCents * 3 - LICENSE_CENTS,
     yearFive: annualCents * 5 - LICENSE_CENTS,
-    breakEvenMonths: annualCents ? Math.ceil(LICENSE_CENTS * 12 / annualCents) : null,
   };
 }

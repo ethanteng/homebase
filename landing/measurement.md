@@ -168,7 +168,7 @@ before then.
 
 ## Peerlist badge clicks
 
-The homepage's Peerlist badge, between the signup section and the footer, is measured
+The homepage's Peerlist badge, in the footer beside the social links, is measured
 the same way: GA4's automatic outbound **`click`**, with no new tag or emitter. It opens
 Peerlist in a new tab.
 

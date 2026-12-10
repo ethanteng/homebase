@@ -158,9 +158,12 @@
 .savings-result-brand strong { font-size: 1.02rem; font-weight: 750; }
 .savings-result-brand small { color: #c9d9ee; font-size: .84rem; }
 .savings-result-main { display: grid; gap: 8px; }
-.savings-result-label { color: #d6e5f8; font-size: .85rem; font-weight: 650; }
+.savings-result-label { color: #fff; font-size: 1.3rem; font-weight: 750; line-height: 1.25; }
 .savings-total { font-size: clamp(2.2rem, 4vw, 3.8rem); font-weight: 780; line-height: 1.1; letter-spacing: -.055em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: #fff; }
-.savings-message { min-height: 2.8em; color: #d6e5f8; font-size: .9rem; line-height: 1.45; }
+.savings-total[data-result="saving"] { color: #a0edc3; }
+.savings-total[data-result="cost"] { color: #ffd09b; }
+.savings-horizon { color: #fff; font-size: 1.1rem; font-weight: 650; line-height: 1.35; }
+.savings-result-brand { border-top: 1px solid #ffffff30; padding-top: 16px; }
 .savings-breakdown { display: grid; gap: 11px; border-top: 1px solid #ffffff30; padding-top: 18px; margin: 0; }
 .savings-breakdown > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .savings-breakdown dt { color: #d6e5f8; font-size: .84rem; line-height: 1.4; }
@@ -234,8 +237,9 @@
 /* The price, on the soft band. */
 .homepage .pricing { padding-block: clamp(64px, 8vw, 104px); }
 
-.peerlist-badge { display: flex; justify-content: center; padding-bottom: 40px; }
-.peerlist-badge img { display: block; width: auto; height: 72px; }
+/* In the footer's link row, after the social icons. */
+.peerlist-badge { display: block; }
+.peerlist-badge img { display: block; width: auto; height: 44px; }
 
 @media (max-width: 1024px) {
   .skip { grid-template-columns: 1fr; }

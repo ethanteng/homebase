@@ -12,8 +12,11 @@ test("subscription options use the documented prices and start with only Dropbox
   });
   const checked=[...panel.matchAll(/<input[^>]*\bchecked\b[^>]*>/g)].map(([tag])=>tag.match(/value="([^"]+)"/)?.[1]);
   assert.deepEqual(checked,["dropbox"]);
-  assert.match(panel,/id="savings-total" class="savings-total">\$620\.64/);
-  assert.match(panel,/Break even in about 5 months/);
+  assert.match(panel,/id="savings-period" class="savings-result-label">You could save<\/p>/);
+  assert.match(panel,/id="savings-total" class="savings-total" data-result="saving">\$620\.64/);
+  assert.match(panel,/<p class="savings-horizon">over 3 years<\/p>/);
+  assert.ok(panel.indexOf('id="savings-total"')<panel.indexOf('class="savings-result-brand"'));
+  assert.doesNotMatch(panel,/Break even in about|id="savings-message"/);
   assert.doesNotMatch(panel, /id="monthly-spend"|\$695/);
   assert.match(panel, /id="savings-total"/);
   assert.match(panel, /id="savings-clear"/);
@@ -50,17 +53,18 @@ test("homepage has a restrained action hierarchy and one late backup explanation
   assert.doesNotMatch(main,/scan-end-links|backup-hero-link|savings-pricing-link/);
 });
 
-test("the homepage hero has one prominent purchase button and an understated product-tour link", () => {
+test("the homepage hero has a single prominent purchase action", () => {
   const hero=home.slice(home.indexOf('<section class="hero real-hero"'),home.indexOf('<figure class="hardware"'));
   assert.match(hero, /id="buy-hero" href="\/buy" rel="nofollow" data-buy>Buy now/);
-  assert.match(hero, /class="quiet hero-demo-link" href="#tour"/);
+  assert.doesNotMatch(hero, /hero-demo-link|See it in action|Requires macOS 12 or later/);
+  assert.equal((hero.match(/<a /g)||[]).length,1);
   assert.doesNotMatch(hero, /class="pc-button"/);
   assert.equal((hero.match(/data-buy>/g)||[]).length,1);
 });
 
 test("approved first-visit homepage uses the supplied hardware and six real product views", () => {
   const main=home.slice(home.indexOf('<main id="main">'),home.indexOf("</main>"));
-  const anchors=['id="hero-heading"','id="problem-heading"','id="tour"','id="how"','id="founder-heading"','class="backup-reassurance"','id="pricing"','id="savings"'];
+  const anchors=['id="hero-heading"','id="problem-heading"','id="founder-heading"','id="tour"','id="how"','class="backup-reassurance"','id="pricing"','id="savings"'];
   for(let i=1;i<anchors.length;i++)assert.ok(main.indexOf(anchors[i-1])>=0&&main.indexOf(anchors[i-1])<main.indexOf(anchors[i]),anchors[i]);
   assert.match(main,/src="\.\/screens\/macmini-2014\.webp"/);
   assert.match(main,/Install in about 5 minutes\. Bring your data over at your own pace\./);
@@ -71,7 +75,7 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
   assert.doesNotMatch(main,/data:image|purchase-preview|Design preview only|class="home-compare"/);
   const tabs=[...main.matchAll(/<button[^>]*role="tab"[^>]*>/g)];
   assert.equal(tabs.length,6);
-  for(const feature of ["files","photos","notes","passwords","email","chats"]){
+  for(const feature of ["files","photos","notes","email","chats"]){
     for(const size of ["desktop","mobile"]){
       const file="screens/"+feature+"-"+size+".webp";
       assert.ok(main.includes('src="./'+file+'"'),file);
@@ -80,7 +84,32 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
       assert.equal(bytes.toString("ascii",8,12),"WEBP",file);
     }
   }
-  assert.match(home,/sample-photo-credits/);
-  assert.match(home,/Alexey Avilov/);
-  assert.match(home,/Osman Özavcı/);
+  const problems=main.match(/<section class="band real-problems"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(problems && problems.includes('<h3 id="founder-heading">Why I built Uncloud</h3>'));
+  assert.doesNotMatch(problems,/I wanted this for myself\.|<p class="kicker">Why I built Uncloud/);
+  assert.equal((main.match(/id="founder-heading"/g)||[]).length,1);
+  assert.doesNotMatch(main,/<section class="band founder/);
+  assert.match(main,/<p id="tour-description" class="tour-description" aria-live="polite">Keep, sync and share your files on your own storage\.<\/p>/);
+  assert.doesNotMatch(main,/A real look at your personal cloud/);
+  assert.match(main,/Access your Uncloud-hosted vault using Bitwarden’s desktop and mobile apps/);
+  for(const size of ["desktop","mobile"]){
+    const file="screens/bitwarden-"+size+".png";
+    assert.ok(main.includes('src="./'+file+'"'),file);
+    const bytes=fs.readFileSync(__dirname+"/"+file);
+    assert.equal(bytes.toString("hex",0,8),"89504e470d0a1a0a",file);
+  }
+  assert.doesNotMatch(main,/screens\/passwords-(desktop|mobile)\.webp/);
+  assert.doesNotMatch(home,/class="sample-photo-credits"|Sample photos:/);
+  const docs=fs.readFileSync(__dirname+"/README.md","utf8");
+  assert.match(docs,/Alexey Avilov/);
+  assert.match(docs,/Osman Özavcı/);
+  assert.match(docs,/github\.com\/bitwarden\/brand/);
+  assert.match(main,/One Mac · macOS 12 or later/);
+});
+
+test("the Peerlist badge sits in the footer's link row, not above the footer", () => {
+  const footer=home.slice(home.indexOf('<footer class="site-footer">'),home.indexOf('</footer>'));
+  const links=footer.slice(footer.indexOf('<div class="footer-links">'),footer.indexOf('<div class="footer-legal">'));
+  assert.match(links,/<a id="peerlist-badge" class="peerlist-badge" href="https:\/\/peerlist\.io\/ethanteng\/project\/uncloud"/);
+  assert.equal(home.match(/id="peerlist-badge"/g).length,1);
 });

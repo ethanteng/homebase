@@ -134,18 +134,29 @@ async function assertHardwareAspectRatio(page) {
           if(width===320||width===768)await page.screenshot({path:path.join(output,"index-"+width+".png"),animations:"disabled"});
           assert.equal(await page.locator("#savings-disclosure").getAttribute("open"),"");
           assert.equal(await page.locator("#savings-total").isVisible(),true);
-          const heroAction=await page.locator("#buy-hero").boundingBox(), demoAction=await page.locator(".hero-demo-link").boundingBox();
-          assert.ok(heroAction && demoAction && heroAction.width>demoAction.width && heroAction.height>demoAction.height,"Primary hero purchase must dominate its supporting link");
+          const heroAction=await page.locator("#buy-hero").boundingBox();
+          assert.ok(heroAction && heroAction.height>=56,"Primary hero purchase remains prominent");
+          assert.equal(await page.locator(".real-hero .hero-actions a").count(),1);
+          assert.equal(await page.locator(".real-problems .real-founder").count(),1);
+          assert.equal(await page.locator("#tour-description").innerText(),"Keep, sync and share your files on your own storage.");
           const select=page.locator('input[value="dropbox"]'),password=page.locator('input[value="1password"]');
           assert.equal(await select.isChecked(),true);
           assert.equal(await page.locator("#savings input:checked").count(),1);
           assert.equal(await page.locator("#savings-total").innerText(),"$620.64");
+          assert.equal(await page.locator("#savings-period").innerText(),"You could save");
+          assert.equal(await page.locator("#savings-total").getAttribute("data-result"),"saving");
           assert.equal(await page.locator("#savings-clear").isEnabled(),true);
           await password.check();
           assert.equal(await page.locator("#savings-total").innerText(),"$836.28");
           if(width===390)await page.locator("#savings").screenshot({path:path.join(output,"savings-390.png"),animations:"disabled"});
           await page.locator("#savings-clear").click();
           assert.equal(await page.locator("#savings-total").innerText(),"—");
+          assert.equal(await page.locator("#savings-total").getAttribute("data-result"),"empty");
+          await page.locator('#savings input[value="drive"]').check();
+          assert.equal(await page.locator("#savings-period").innerText(),"Additional cost");
+          assert.equal(await page.locator("#savings-total").getAttribute("data-result"),"cost");
+          assert.equal(await page.locator("#savings-total").innerText(),"$27.36");
+          await page.locator("#savings-clear").click();
           await page.locator("#savings-disclosure > summary").click();
           assert.equal(await page.locator("#savings-total").isVisible(),false);
           await page.locator("#savings-disclosure > summary").click();
@@ -158,6 +169,8 @@ async function assertHardwareAspectRatio(page) {
             assert.equal(await tab.getAttribute("aria-selected"),"true");
             const panel=page.locator("#"+await tab.getAttribute("aria-controls"));
             assert.equal(await panel.isVisible(),true);
+            assert.equal(await page.locator("#tour-description").innerText(),(await panel.locator(".tour-panel-description").textContent()).trim());
+            assert.equal(await panel.locator(".tour-panel-description").isVisible(),false);
             const phone=panel.locator(".phone-capture img");
             await phone.scrollIntoViewIfNeeded();
             await phone.evaluate(img=>img.decode());
@@ -208,6 +221,8 @@ async function assertHardwareAspectRatio(page) {
         for(const tab of await tabs.all()){
           await tab.click();
           const panel=desktopPage.locator("#"+await tab.getAttribute("aria-controls"));
+          assert.equal(await desktopPage.locator("#tour-description").innerText(),(await panel.locator(".tour-panel-description").textContent()).trim());
+          assert.equal(await panel.locator(".tour-panel-description").isVisible(),false);
           for(const img of await panel.locator("img").all()){
             assert.equal(await img.isVisible(),true);
             await img.scrollIntoViewIfNeeded();
