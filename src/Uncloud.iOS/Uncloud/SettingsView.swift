@@ -8,6 +8,8 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    /// Whether the host has been asked for the mail accounts since Settings opened, so an empty list can say why.
+    @State private var accountsAsked = false
 
     var body: some View {
         NavigationStack {
@@ -32,19 +34,31 @@ struct SettingsView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                if let mail = model.mail, let accounts = mail.accounts, !accounts.isEmpty {
-                    Section("Mail Accounts") {
-                        ForEach(accounts) { each in
-                            NavigationLink {
-                                MailAccountView(id: each.id)
-                            } label: {
-                                Label(each.address, systemImage: "envelope")
+                if let mail = model.mail {
+                    if let accounts = mail.accounts, !accounts.isEmpty {
+                        Section("Mail Accounts") {
+                            ForEach(accounts) { each in
+                                NavigationLink {
+                                    MailAccountView(id: each.id)
+                                } label: {
+                                    Label(each.address, systemImage: "envelope")
+                                }
+                            }
+                        }
+                    } else if mail.accounts == nil, accountsAsked {
+                        // Nothing kept on the phone yet, and the host didn't answer.
+                        Section("Mail Accounts") {
+                            HStack {
+                                Text("Can’t load accounts")
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Try Again") { Task { await mail.refreshAccounts() } }
                             }
                         }
                     }
                 }
                 if model.mail != nil || model.chat != nil {
-                    Section("Notifications") {
+                    Section {
                         // Only a feature that's on counts. Mail alone must not stay hidden because Chat, which
                         // isn't here, still remembers that iOS had notifications off.
                         if notificationsDenied {
@@ -57,6 +71,10 @@ struct SettingsView: View {
                             if model.mail != nil { NotificationSwitch(title: "Mail", notifications: .mail) }
                             if model.chat != nil { NotificationSwitch(title: "Chat", notifications: .chat) }
                         }
+                    } header: {
+                        Text("Notifications")
+                    } footer: {
+                        if !notificationsDenied { Text(notificationWords) }
                     }
                 }
                 Section {
@@ -78,6 +96,7 @@ struct SettingsView: View {
                 await PhoneNotifications.mail.readPermission()
                 await PhoneNotifications.chat.readPermission()
                 await model.mail?.refreshAccounts()
+                accountsAsked = true
             }
         }
         // For an account's signatures and when its mail leaves the provider.
@@ -88,6 +107,15 @@ struct SettingsView: View {
     private var notificationsDenied: Bool {
         (model.mail != nil && PhoneNotifications.mail.permission == .denied)
             || (model.chat != nil && PhoneNotifications.chat.permission == .denied)
+    }
+
+    /// What a notification says, and so all it says: never who it's from or what it's about.
+    private var notificationWords: String {
+        switch (model.mail != nil, model.chat != nil) {
+        case (true, true): "They only say “New mail” or “New message”."
+        case (true, false): "They only say “New mail”."
+        default: "They only say “New message”."
+        }
     }
 
     private static var version: String {
