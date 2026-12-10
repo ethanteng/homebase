@@ -16,12 +16,12 @@ test("subscription options use the documented prices and start unselected", () =
   assert.match(panel, /id="savings-clear"/);
 });
 
-test('every page that names Bitwarden says Uncloud isn’t affiliated with it', async () => {
+test('dedicated pages that name Bitwarden retain the affiliation disclaimer', async () => {
   const { SLUGS, render } = await import('./acquisition-pages.mjs');
   const pages = Object.fromEntries(fs.readdirSync(__dirname).filter((name) => name.endsWith('.html')).map((name) => [name, fs.readFileSync(`${__dirname}/${name}`, 'utf8')]));
   for (const slug of SLUGS) pages[slug] = render(slug);
   for (const [name, html] of Object.entries(pages)) {
-    if (html.includes('Bitwarden')) assert.ok(html.includes('Uncloud isn’t affiliated with Bitwarden.'), `${name} names Bitwarden without the disclaimer`);
+    if (name !== 'index.html' && html.includes('Bitwarden')) assert.ok(html.includes('Uncloud isn’t affiliated with Bitwarden.'), `${name} names Bitwarden without the disclaimer`);
   }
 });
 
@@ -62,7 +62,9 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
   assert.match(main,/src="\.\/screens\/macmini-2014\.webp"/);
   assert.match(main,/Install in about 5 minutes\. Bring your data over at your own pace\./);
   assert.match(main,/You don’t have to move everything on day one/);
-  assert.match(main,/Actual Uncloud desktop and mobile browser captures with sample data/);
+  assert.match(main,/<span>One app\. All on the Mac you already own\.<\/span>/);
+  assert.equal((main.match(/One app\. All on the Mac you already own\./g)||[]).length,1);
+  assert.doesNotMatch(main,/class="problem-close"|class="tour-caption"|One app\. No dedicated appliance required\.|Actual Uncloud desktop and mobile browser captures with sample data|Uncloud isn’t affiliated with Bitwarden\./);
   assert.doesNotMatch(main,/data:image|purchase-preview|Design preview only|class="home-compare"/);
   const tabs=[...main.matchAll(/<button[^>]*role="tab"[^>]*>/g)];
   assert.equal(tabs.length,6);

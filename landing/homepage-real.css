@@ -37,7 +37,6 @@
 .homepage #main .p-icon,.homepage #main .step-icon{background:#eaf2fd;color:var(--blue);width:56px;height:56px;border-radius:15px;display:grid;place-items:center}
 .homepage #main .problem h3{font-size:1.15rem;line-height:1.3;letter-spacing:-.025em;margin:1px 0 5px}
 .homepage #main .problem p{font-size:.94rem;line-height:1.55;max-width:53ch}
-.homepage #main .problem-close{margin-top:27px;padding-top:20px;border-top:1px solid var(--line);font-size:1.18rem;font-weight:750;color:var(--ink);text-align:center;letter-spacing:-.02em}
 .homepage #main .tour-heading{align-items:end;margin-bottom:20px}
 .homepage #main .tour-heading p{margin-top:7px}
 .homepage #main .tour-tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:14px}
@@ -49,7 +48,6 @@
 .homepage #main .product-pair{display:grid;grid-template-columns:minmax(0,3.3125fr) minmax(0,1fr);gap:13px;align-items:center}
 .homepage #main .product-pair figure{overflow:hidden;border-radius:14px}
 .homepage #main .product-pair img{width:100%;height:auto}
-.homepage #main .tour-caption{font-size:.78rem;margin-top:11px;color:#738097}
 .homepage #main .setup{border-top:0;padding:30px 32px;background:#f8fafe;border:1px solid var(--line);border-radius:20px;margin-bottom:34px}
 .homepage #main .setup h2{font-size:clamp(1.7rem,3vw,2.28rem)}
 .homepage #main .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:24px 0;padding:0;list-style:none}
@@ -107,7 +105,6 @@
 .homepage #main .p-icon svg{width:23px;height:23px}
 .homepage #main .problem h3{font-size:1.06rem}
 .homepage #main .problem p{font-size:.9rem}
-.homepage #main .problem-close{font-size:1.04rem;margin-top:22px;padding-top:15px}
 .homepage #main .tour-heading{display:block}
 .homepage #main .tour-heading p{font-size:.92rem}
 .homepage #main .tour-heading .quiet{margin-top:8px}
@@ -142,7 +139,6 @@
 .homepage #main .real-tour .tour-panel>p{margin:0 0 13px;font-size:.91rem}
 .homepage #main .real-tour .product-pair figure{margin:0;min-width:0}
 .homepage #main .real-tour .product-pair img{width:100%;max-width:none;height:auto;display:block}
-.homepage #main .real-tour .tour-caption{margin-top:11px;font-size:.78rem;color:var(--muted)}
 .homepage #main .real-setup{margin-top:0;max-width:none;text-align:left}
 .homepage #main .real-setup .setup-note{margin:0}
 .homepage #main .real-setup h2{line-height:1.12;letter-spacing:-.035em;font-weight:760}
