@@ -67,7 +67,7 @@ function sessionParameters(price, origin) {
   form.set("metadata[product]", PRODUCT);
   form.set("payment_intent_data[description]", "Uncloud Home");
   form.set("payment_intent_data[metadata][product]", PRODUCT);
-  form.set("custom_text[submit][message]", "We’ll email the download link for the Mac app, and your install code, to this address.");
+  form.set("custom_text[submit][message]", "We’ll email the download link for the Mac app, and your install code, to this address. Not for you? Email us within 30 days for a full refund.");
   return form;
 }
 

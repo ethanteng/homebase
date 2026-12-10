@@ -8,6 +8,13 @@ import { fileURLToPath } from "node:url";
 // Each answer is a list of paragraphs.
 export const QUESTIONS = [
   {
+    q: "What if Uncloud isn’t right for me?",
+    a: [
+      "Email hello@uncloud.life within 30 days of buying and we’ll refund the full $99. You don’t need to give a reason.",
+      "Your files and photos stay on your Mac either way, as ordinary files and folders on your own storage."
+    ],
+  },
+  {
     q: "What happens if my Mac crashes or my drive fails?",
     a: [
       "Uncloud Backup is our optional encrypted offsite backup solution, using IDrive e2 cloud storage. It keeps a nightly copy of your household’s data away from home, encrypted on your Mac before it is uploaded.",
