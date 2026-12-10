@@ -163,7 +163,8 @@ in Safari** link for it (and, until uploads ship, for **Add files**).
 ## Settings
 
 Files, Mail and Chat are tabs, Mail and Chat only for whoever has each, and **Settings** is always
-the last. On iPad the tabs can become a sidebar.
+the last. On iPad the tabs can become a sidebar, and Settings keeps its rows to a readable width in
+the middle of the screen, with its title in the tab bar above rather than out at the left edge.
 
 - **Who's signed in** is a card at the top, which opens **Profile**: name, username, the Uncloud
   it's signed in to, **Admin** for an administrator, **Change Password** and **Sign Out**, which

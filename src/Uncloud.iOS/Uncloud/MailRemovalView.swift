@@ -114,6 +114,7 @@ struct MailRemovalView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle(account.address)
         .navigationBarTitleDisplayMode(.inline)
         .task { await start() }

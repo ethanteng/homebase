@@ -66,6 +66,7 @@ struct SettingsView: View {
                         .padding(.top, 8)
                 }
             }
+            .readableWidth(largeTitle: true)
             .navigationTitle("Settings")
             // Changed in Settings meanwhile, perhaps, or connected in the web app.
             .task {
@@ -144,6 +145,7 @@ struct ProfileView: View {
                     }
             }
         }
+        .readableWidth()
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             if let notice {
@@ -201,6 +203,7 @@ struct ChangePasswordView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("Change Password")
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
@@ -251,5 +254,35 @@ struct Avatar: View {
     static func initials(_ name: String) -> String {
         let letters = name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
         return letters.isEmpty ? "?" : String(letters).uppercased()
+    }
+}
+
+extension View {
+    /// A form's rows kept to a width that reads well, in the middle of a screen as wide as an iPad's. Narrower, as on an
+    /// iPhone, nothing changes. A screen with a large title has it inline there instead, which leaves the tab bar's name
+    /// for the screen above the rows, rather than a large title out at the left edge.
+    func readableWidth(largeTitle: Bool = false) -> some View {
+        modifier(ReadableWidth(largeTitle: largeTitle))
+    }
+}
+
+private struct ReadableWidth: ViewModifier {
+    /// The widest the rows get, about as wide as a readable line of text.
+    static let widest: CGFloat = 680
+    let largeTitle: Bool
+    @State private var width: CGFloat = 0
+
+    private var margin: CGFloat { max(0, (width - Self.widest) / 2) }
+
+    func body(content: Content) -> some View {
+        // Added to the safe area, so the rows keep their own margins inside it and the background still fills the screen.
+        let padded = content
+            .safeAreaPadding(.horizontal, margin)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        if largeTitle {
+            padded.navigationBarTitleDisplayMode(margin > 0 ? .inline : .large)
+        } else {
+            padded
+        }
     }
 }

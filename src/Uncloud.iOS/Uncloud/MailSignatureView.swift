@@ -58,6 +58,7 @@ struct MailAccountView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle(account?.address ?? "")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -162,6 +163,7 @@ struct MailSignatureView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("Signature")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
