@@ -135,6 +135,15 @@ final class MailModel {
         await cache.keep(fresh, as: Kept.accounts)
     }
 
+    /// The accounts last read, shown at once, then what the host says now. Settings opens them even when the host
+    /// can't be reached, as the mailboxes are shown from what the phone kept.
+    func refreshAccounts() async {
+        if accounts == nil, let kept = await cache.kept([MailAccount].self, named: Kept.accounts), accounts == nil {
+            accounts = kept.value
+        }
+        await loadAccounts()
+    }
+
     func loadDrafts() async {
         guard let fresh = try? await ask({ try await $0.mailDrafts() }) else { return }
         drafts = fresh

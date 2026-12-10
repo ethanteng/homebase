@@ -7,6 +7,7 @@ struct SettingsView: View {
     let account: AppModel.Account
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -70,11 +71,13 @@ struct SettingsView: View {
             }
             .readableWidth(largeTitle: true)
             .navigationTitle("Settings")
-            // Changed in Settings meanwhile, perhaps, or connected in the web app.
-            .task {
+            // Changed in iOS Settings meanwhile, or a mail account connected in the web app: asked again each time
+            // the app is in front. What's kept of the accounts shows at once if the host can't be reached.
+            .task(id: scenePhase == .active) {
+                guard scenePhase == .active else { return }
                 await PhoneNotifications.mail.readPermission()
                 await PhoneNotifications.chat.readPermission()
-                await model.mail?.loadAccounts()
+                await model.mail?.refreshAccounts()
             }
         }
         // For an account's signatures and when its mail leaves the provider.
