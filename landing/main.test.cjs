@@ -5,9 +5,15 @@ const fs = require('node:fs');
 
 // The landing page's main.js, with `buttons` buy buttons on the page, and the teaser's player
 // when `teaser` is given. `observers` collects each IntersectionObserver main.js makes.
-function page({ buttons = 1, teaser = null, reducedMotion = false, saveData = false, observing = true } = {}) {
-  const links = Array.from({ length: buttons }, () => {
-    const link = { listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
+function page({ buttons = 1, hrefs, teaser = null, reducedMotion = false, saveData = false, observing = true, search = '', sessionStorage } = {}) {
+  const links = Array.from({ length: buttons }, (_, i) => {
+    const link = {
+      href: hrefs ? hrefs[i] : '/buy',
+      listeners: {},
+      getAttribute(name) { return name === 'href' ? this.href : null; },
+      setAttribute(name, value) { if (name === 'href') this.href = value; },
+      addEventListener(type, fn) { this.listeners[type] = fn; },
+    };
     link.click = () => link.listeners.click();
     return link;
   });
@@ -19,11 +25,17 @@ function page({ buttons = 1, teaser = null, reducedMotion = false, saveData = fa
     observe(target) { this.targets.push(target); }
     disconnect() { this.disconnected = true; }
   }
+  const store = new Map();
   const window = {
     dataLayer: [],
     matchMedia: () => ({ matches: reducedMotion, addEventListener() {} }),
     addEventListener: on,
     navigator: { connection: { saveData } },
+    location: { search, href: `https://www.uncloud.life/${search}` },
+    sessionStorage: sessionStorage || {
+      getItem: (key) => store.has(key) ? store.get(key) : null,
+      setItem: (key, value) => store.set(key, String(value)),
+    },
     ...(observing ? { IntersectionObserver } : {}),
   };
   vm.runInNewContext(fs.readFileSync(__dirname + '/main.js', 'utf8'), {
@@ -33,6 +45,8 @@ function page({ buttons = 1, teaser = null, reducedMotion = false, saveData = fa
       addEventListener: on,
     },
     window,
+    URL,
+    URLSearchParams,
   });
   return {
     observers,
@@ -82,4 +96,42 @@ test('the teaser waits for Play for anyone who asks for less motion or data', ()
 
 test('a page without the teaser watches for nothing', () => {
   assert.equal(page().observers.length, 0);
+});
+
+test('the campaign on the address is copied onto buy links and remembered', () => {
+  const memory = {
+    saved: null,
+    getItem() { return this.saved; },
+    setItem(key, value) { assert.equal(key, 'uncloud-campaign'); this.saved = String(value); },
+  };
+  const arrived = page({
+    buttons: 2,
+    hrefs: ['/buy', '/faq'],
+    search: '?utm_source=hn&utm_campaign=show&email=a@b.c&utm_content=' + 'y'.repeat(150),
+    sessionStorage: memory,
+  });
+  assert.equal(arrived.links[0].href, '/buy?utm_source=hn&utm_campaign=show&utm_content=' + 'y'.repeat(100));
+  assert.equal(arrived.links[1].href, '/faq');
+  assert.equal(memory.saved, 'utm_source=hn&utm_campaign=show&utm_content=' + 'y'.repeat(100));
+
+  const later = page({ sessionStorage: memory });
+  assert.equal(later.links[0].href, '/buy?utm_source=hn&utm_campaign=show&utm_content=' + 'y'.repeat(100));
+  later.links[0].click();
+  assert.deepEqual(later.events(), ['cta_click']);
+});
+
+test('a blocked store still puts this page\'s campaign on its buy links', () => {
+  const blocked = {
+    getItem() { throw new Error('blocked'); },
+    setItem() { throw new Error('blocked'); },
+  };
+  const arrived = page({ search: '?utm_source=hn&ref=friends', sessionStorage: blocked });
+  assert.equal(arrived.links[0].href, '/buy?utm_source=hn&ref=friends');
+  arrived.links[0].click();
+  assert.deepEqual(arrived.events(), ['cta_click']);
+
+  const later = page({ sessionStorage: blocked });
+  assert.equal(later.links[0].href, '/buy');
+  later.links[0].click();
+  assert.deepEqual(later.events(), ['cta_click']);
 });

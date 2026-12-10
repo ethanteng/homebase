@@ -34,7 +34,8 @@ let buyClicked = false;
 
 // The campaign a visitor arrived with (utm_* and a ?ref= code) goes on to /buy, which keeps it on
 // the Stripe session, so a sale can be tied to the post or email that brought it. It's remembered
-// for the visit, so it survives a click through to another page before buying.
+// for the visit, so it survives a click through to another page before buying. If storage is
+// blocked, this page's links still carry the campaign; a later page won't remember it.
 const CAMPAIGN_FIELDS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref"];
 let campaign = "";
 try {
@@ -44,10 +45,18 @@ try {
     const value = arrived.get(name);
     if (value) kept.set(name, value.slice(0, 100));
   }
-  if ([...kept].length > 0) window.sessionStorage.setItem("uncloud-campaign", kept.toString());
-  campaign = window.sessionStorage.getItem("uncloud-campaign") || "";
+  if ([...kept].length > 0) {
+    campaign = kept.toString();
+    try {
+      window.sessionStorage.setItem("uncloud-campaign", campaign);
+    } catch {
+      // Storage can be off. This page's buy links still carry the campaign.
+    }
+  } else {
+    campaign = window.sessionStorage.getItem("uncloud-campaign") || "";
+  }
 } catch {
-  // Storage can be off; the links then stay plain /buy.
+  // The address can't be read; the links stay plain /buy.
 }
 if (campaign) {
   for (const link of buyLinks) {
