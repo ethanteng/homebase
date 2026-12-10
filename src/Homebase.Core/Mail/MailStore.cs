@@ -415,16 +415,18 @@ internal sealed partial class MailIndex : IDisposable
                 rows.Add((reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2)));
         foreach (var row in rows) AddRefs(row.Id, row.MessageId, [row.InReplyTo]);
 
+        // From each kept message along refs, in that order (CROSS JOIN keeps SQLite to it): left to choose, it would go
+        // through every kept message of the account for each Gmail message, which on a large mailbox doesn't finish.
         var linked = new List<(long Id, string Account, string? MessageId, long Thread)>();
         using (var command = Command($"""
-                   SELECT g.id, g.account, g.message_id, g.gmail_thread FROM messages g
-                   JOIN refs r ON r.message = g.id
-                   JOIN messages k ON k.account = g.account AND k.message_id = r.ref
-                   WHERE g.gmail_thread IS NOT NULL AND k.removed = {Kept}
+                   SELECT g.id, g.account, g.message_id, g.gmail_thread FROM messages k
+                   CROSS JOIN refs r ON r.ref = k.message_id
+                   CROSS JOIN messages g ON g.id = r.message
+                   WHERE k.removed = {Kept} AND g.account = k.account AND g.gmail_thread IS NOT NULL
                    UNION
                    SELECT g.id, g.account, g.message_id, g.gmail_thread FROM messages k
-                   JOIN refs r ON r.message = k.id
-                   JOIN messages g ON g.account = k.account AND g.message_id = r.ref
+                   CROSS JOIN refs r ON r.message = k.id
+                   CROSS JOIN messages g INDEXED BY ix_messages_message_id ON g.account = k.account AND g.message_id = r.ref
                    WHERE k.removed = {Kept} AND k.gmail_thread IS NULL AND g.gmail_thread IS NOT NULL
                    ORDER BY 1
                    """))
@@ -915,16 +917,19 @@ internal sealed partial class MailIndex : IDisposable
         // and, if Uncloud took this one off, with Gmail's too; with Gmail's, only what Uncloud took off Gmail. Not what's
         // only perhaps taken off (put back from its file, until a look finds out): it may still be there, in a
         // conversation of Gmail's that a join here would undo for good. Resolve joins it once it's found to be off.
+        // From this message's refs, or the refs naming it, to the messages they lead to: CROSS JOIN holds SQLite to that
+        // order, which would otherwise read every message of the account to find the few, for each message threaded.
         var loose = gmailThread is null ? 1 : 0;
         var kept = IsKept(id) ? 1 : 0;
         Collect($"""
-            SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.account = $account AND m.message_id = r.ref
+            SELECT DISTINCT m.conversation FROM refs r
+            CROSS JOIN messages m INDEXED BY ix_messages_message_id ON m.account = $account AND m.message_id = r.ref
             WHERE r.message = $id AND m.conversation IS NOT NULL
               AND (m.removed = {Kept} OR ($loose AND (m.gmail_thread IS NULL OR $kept)))
             """, ("$account", account), ("$id", id), ("$loose", loose), ("$kept", kept));
         if (MessageIdOf(messageId) is { } own)
             Collect($"""
-                SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.id = r.message
+                SELECT DISTINCT m.conversation FROM refs r CROSS JOIN messages m ON m.id = r.message
                 WHERE r.ref = $mid AND m.account = $account AND m.conversation IS NOT NULL
                   AND ($kept OR (m.gmail_thread IS NULL AND ($loose OR m.removed = {Kept})))
                 """, ("$account", account), ("$mid", own), ("$loose", loose), ("$kept", kept));
