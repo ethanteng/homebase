@@ -85,7 +85,8 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
     }
   }
   const problems=main.match(/<section class="band real-problems"[\s\S]*?<\/section>/)?.[0];
-  assert.ok(problems && problems.includes('id="founder-heading"'));
+  assert.ok(problems && problems.includes('<h3 id="founder-heading">Why I built Uncloud</h3>'));
+  assert.doesNotMatch(problems,/I wanted this for myself\.|<p class="kicker">Why I built Uncloud/);
   assert.equal((main.match(/id="founder-heading"/g)||[]).length,1);
   assert.doesNotMatch(main,/<section class="band founder/);
   assert.match(main,/<p id="tour-description" class="tour-description" aria-live="polite">Keep, sync and share your files on your own storage\.<\/p>/);
