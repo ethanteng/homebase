@@ -5655,52 +5655,270 @@ dialog.side-sheet.mail-compose {
   grid-template-columns: minmax(0, 1fr) 80px 120px;
   gap: 10px;
 }
-.mail-accounts {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.mail-accounts li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-}
-.mail-accounts .account-mark {
-  margin-top: 7px;
-}
-.mail-account-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-.mail-account-text .muted,
 .mail-copy-problem {
   font-size: 14px;
-}
-.mail-copy-problem {
   color: var(--danger-text);
 }
 .mail-sheet-heading {
   font-size: 17px;
   font-weight: 700;
 }
-/* Mail › Accounts: the accounts, then connecting another, at a width that reads as one column. */
+/* Mail › Accounts: the accounts in a list, and the one chosen beside it, in sections of its own. On a
+   narrow screen the list goes above it. */
 .mail-accounts-page {
-  max-width: 760px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px 36px;
+  max-width: 1120px;
 }
-/* Below the accounts, where Connect account scrolls to. The first-account form uses this class too
-   and keeps its place under the welcome. */
-.mail-accounts-page > .mail-connect {
-  margin-top: 28px;
-  scroll-margin-top: 88px;
+.mail-accounts-nav {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 300px;
+}
+.mail-accounts-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mail-accounts-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--text);
+  text-align: left;
+}
+.mail-accounts-nav-item:hover {
+  background: var(--surface);
+}
+.mail-accounts-nav-item[aria-current="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+.mail-accounts-nav-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mail-accounts-nav-text strong {
+  font-size: 15px;
+}
+.mail-accounts-nav-text .muted,
+.mail-accounts-nav-text .mail-copy-problem {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.mail-accounts-nav-item[aria-current="true"] .muted {
+  color: inherit;
+}
+.mail-accounts-connect {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--accent-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+.mail-accounts-connect:hover,
+.mail-accounts-connect[aria-current="true"] {
+  background: var(--nav-active-bg);
+}
+.mail-account-detail {
+  display: flex;
+  flex: 999 1 520px;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+.mail-account-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.mail-account-head .account-mark {
+  width: 14px;
+  height: 14px;
+}
+.mail-account-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mail-account-title h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.button.danger-outline {
+  border: 1px solid var(--danger-line);
+  background: var(--paper);
+  color: var(--danger-text);
+}
+.button.danger-outline:hover:not(:disabled) {
+  border-color: var(--danger-text);
+}
+.mail-account-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mail-account-section h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.mail-account-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mail-account-section-head .link-button {
+  font-weight: 700;
+}
+/* Every address the account sends as: how each stands, and its signature, a row each, opened to change them. */
+.mail-addresses {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.mail-addresses > li + li {
+  border-top: 1px solid var(--line);
+}
+.mail-address-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) 96px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 16px;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+}
+.mail-address-row:hover {
+  background: var(--surface);
+}
+.mail-address-name {
+  overflow-wrap: anywhere;
+}
+.mail-address-signature {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mail-address-chevron {
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.mail-addresses > li.open .mail-address-chevron {
+  transform: rotate(180deg);
+}
+.mail-address-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 16px 16px;
+  font-size: 14px;
+}
+.mail-address-panel .row-actions {
+  justify-content: flex-start;
+  margin-left: -10px;
+}
+.mail-address-panel .mail-signature-setting {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mail-pill {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mail-pill.main {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+.mail-pill.works {
+  background: color-mix(in srgb, var(--ok) 14%, var(--paper));
+  color: var(--ok);
+}
+.mail-pill.problem {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+@media (max-width: 640px) {
+  .mail-address-row {
+    grid-template-columns: minmax(0, 1fr) 96px 18px;
+  }
+  .mail-address-signature {
+    display: none;
+  }
+}
+/* Its color and when its mail leaves the provider, each in a box of its own under its heading. */
+.mail-account-section > .mail-color,
+.mail-account-section > .mail-removal {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mail-account-section > .mail-color legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mail-account-section > .mail-removal {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 15px;
+}
+.mail-account-section > .mail-removal > .mail-removal-summary {
+  flex: 1;
+}
+.mail-account-section > .mail-removal > :not(.mail-removal-summary, .mail-alias-add) {
+  flex-basis: 100%;
+}
+.mail-account-section > .mail-removal .mail-alias-add {
+  margin-left: 0;
+}
+.mail-connect h2 {
+  margin: 0 0 12px;
+  font-size: 22px;
 }
 /* An account's color, among its settings: every choice in sight, with the one it has named. */
 .mail-color {

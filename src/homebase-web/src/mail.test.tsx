@@ -810,6 +810,25 @@ describe("Mail", () => {
     expect(await within(list).findByText("Four")).toBeInTheDocument();
   });
 
+  it("shows one account at a time beside the list, and connecting another in its place", async () => {
+    accounts = [account("a1", "ada@gmail.com"), account("a2", "ada@zoho.example", { providerName: "Zoho Mail" })];
+    await showAccounts();
+    const list = screen.getByRole("navigation", { name: "Mail accounts" });
+    expect(screen.getByRole("heading", { level: 2, name: "ada@gmail.com" })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /ada@gmail\.com/ })).toHaveAttribute("aria-current", "true");
+
+    await act(async () => within(list).getByRole("button", { name: /ada@zoho\.example/ }).click());
+    expect(screen.getByRole("heading", { level: 2, name: "ada@zoho.example" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: "ada@gmail.com" })).not.toBeInTheDocument();
+    for (const section of ["Addresses and signatures", "Color", "Removing mail"])
+      expect(screen.getByRole("heading", { level: 3, name: section })).toBeInTheDocument();
+
+    await act(async () => within(list).getByRole("button", { name: "Connect account" }).click());
+    expect(screen.getByRole("heading", { level: 2, name: "Connect an account" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email address")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: "ada@zoho.example" })).not.toBeInTheDocument();
+  });
+
   it("disconnects an account and keeps its copy unless told to delete it", async () => {
     await showAccounts();
     // Yes to disconnecting; anything but yes to deleting the copy keeps it.
@@ -843,8 +862,9 @@ describe("Mail", () => {
     expect(sent).toContainEqual({ method: "PATCH", path: "/mail/accounts/a1", body: { color: "teal" } });
     expect(within(colors).getByRole("radio", { name: "Teal" })).toBeChecked();
     expect(within(colors).getByText("Teal")).toBeInTheDocument();
-    // The account's own mark beside its address is the one chosen.
-    expect(document.querySelector(".mail-accounts > li > .account-mark")).toHaveClass("m5");
+    // The account's own mark, in the list and beside its address, is the one chosen.
+    expect(document.querySelector(".mail-account-head > .account-mark")).toHaveClass("m5");
+    expect(document.querySelector(".mail-accounts-nav-item > .account-mark")).toHaveClass("m5");
   });
 
   it("saves colors picked quickly one at a time, so the host ends with the newest", async () => {
@@ -968,7 +988,7 @@ describe("Mail", () => {
     const every = vi.spyOn(window, "setInterval");
     await showAccounts();
     await act(async () => {
-      screen.getByRole("button", { name: "Send as another address…" }).click();
+      screen.getByRole("button", { name: "Add address" }).click();
     });
     fireEvent.change(screen.getByLabelText("Address to send as"), { target: { value: " desk@ada.example " } });
     fireEvent.change(screen.getByLabelText("Name to send it under"), { target: { value: "Ada's desk" } });
@@ -983,8 +1003,10 @@ describe("Mail", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Checking that Uncloud can send as desk@ada.example. It’ll send a test message from it to ada@gmail.com, then delete it.",
     );
-    const aliases = await screen.findByRole("list", { name: "Addresses ada@gmail.com also sends as" });
-    expect(within(aliases).getByText("Ada's desk <desk@ada.example>")).toBeInTheDocument();
+    // Its row, opened, says how it stands.
+    const aliases = await screen.findByRole("list", { name: "Addresses ada@gmail.com sends as" });
+    expect(await within(aliases).findByText("Ada's desk <desk@ada.example>")).toBeInTheDocument();
+    expect(within(aliases).getByText("Checking")).toHaveClass("mail-pill");
     expect(within(aliases).getByText("Checking…")).toBeInTheDocument();
     expect(within(aliases).getByRole("button", { name: "Check desk@ada.example again" })).toBeDisabled();
 
@@ -1008,9 +1030,7 @@ describe("Mail", () => {
     });
     expect(sent).toContainEqual({ method: "DELETE", path: "/mail/accounts/a1/aliases/desk%40ada.example", body: undefined });
     expect(screen.getByRole("status")).toHaveTextContent("ada@gmail.com no longer sends as desk@ada.example here.");
-    await waitFor(() =>
-      expect(screen.queryByRole("list", { name: "Addresses ada@gmail.com also sends as" })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(within(aliases).queryByText("Ada's desk <desk@ada.example>")).not.toBeInTheDocument());
   });
 
   it("says what a check found when an address doesn't work, and why one can't be added", async () => {
@@ -1035,12 +1055,14 @@ describe("Mail", () => {
       return base(input, init);
     });
     await showAccounts();
-    const aliases = screen.getByRole("list", { name: "Addresses ada@gmail.com also sends as" });
+    const aliases = screen.getByRole("list", { name: "Addresses ada@gmail.com sends as" });
+    expect(within(aliases).getByText("Not working")).toHaveClass("problem");
+    await act(async () => within(aliases).getByRole("button", { name: /^desk@ada\.example/ }).click());
     expect(within(aliases).getByText("Gmail sends as ada@gmail.com instead")).toHaveClass("mail-copy-problem");
     expect(within(aliases).getByText(/under Accounts, “Send mail as”/)).toBeInTheDocument();
 
     await act(async () => {
-      screen.getByRole("button", { name: "Send as another address…" }).click();
+      screen.getByRole("button", { name: "Add address" }).click();
     });
     fireEvent.change(screen.getByLabelText("Address to send as"), { target: { value: "ada@gmail.com" } });
     await act(async () => {
@@ -3434,6 +3456,9 @@ describe("Signatures", () => {
       return base(input, init);
     });
     await showAccounts();
+    const addresses = screen.getByRole("list", { name: "Addresses ada@gmail.com sends as" });
+    expect(within(addresses).getByText("Shop")).toHaveClass("mail-address-signature");
+    await act(async () => within(addresses).getByRole("button", { name: /^ada@gmail\.com/ }).click());
     const preview = document.querySelector(".mail-signature-preview")!;
     expect(preview).toHaveTextContent("Adaengines.example");
     expect(within(preview as HTMLElement).getByRole("link", { name: "engines.example" })).toHaveAttribute(
@@ -3456,8 +3481,8 @@ describe("Signatures", () => {
       body: { html: '<p>Ada<br><a href="https://engines.example">engines.example</a></p>', replies: false },
     });
 
-    expect(screen.getByText("Its own signature")).toBeInTheDocument();
-    await act(async () => screen.getByRole("button", { name: "Signature for shop@ada.example" }).click());
+    await act(async () => within(addresses).getByRole("button", { name: /^shop@ada\.example/ }).click());
+    await act(async () => screen.getByRole("button", { name: "Change the signature for shop@ada.example" }).click());
     const aliasForm = screen.getByRole("form", { name: "Signature for shop@ada.example" });
     await act(async () => within(aliasForm).getByLabelText("Same as ada@gmail.com").click());
     await act(async () => {

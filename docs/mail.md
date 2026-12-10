@@ -1014,11 +1014,15 @@ only when Mail is opened):
 - **Connecting the first account** is the whole page until there is one: the address, the
   password, and the service, worked out from the address unless one is chosen (or typed in, for
   anything else). The chosen service's own words say which password it wants. **Accounts**, under
-  Mail in the sidebar, is a page of its own with each account, how far its copy has got, its color
-  ([Account colors](#account-colors)), when its mail leaves the provider (**Change…**,
-  which says how many messages a choice takes off before saving it), connecting another, and
-  disconnecting one, keeping its copy or not: deleting a copy with mail only in Uncloud says how many
-  messages it deletes for good. A message only in Uncloud is marked so in the conversation.
+  Mail in the sidebar, is a page of its own: the accounts in a list, with **Connect account** below
+  them, and beside it the one chosen (the first, to start with), so one account's settings are never
+  mixed up with another's. The account chosen has its address, how far its copy has got and
+  **Disconnect** at the top, then a section for each kind of setting, each under its own heading:
+  **Addresses and signatures** ([Sending as an alias](#sending-as-an-alias), [Signatures](#signatures)),
+  **Color** ([Account colors](#account-colors)) and **Removing mail** (**Change…**, which says how
+  many messages a choice takes off before saving it). Disconnecting keeps its copy or not: deleting a
+  copy with mail only in Uncloud says how many messages it deletes for good. On a phone's width the
+  list goes above the account. A message only in Uncloud is marked so in the conversation.
 - **Mailboxes** beside the list: every inbox together, Starred, Sent, Drafts, All Mail, Junk and
   Trash, then each account's own; with one account, only what's its own is under it. A copy kept after its
   account was disconnected is there too. Clicking an account's address folds its folders and labels
@@ -1112,16 +1116,18 @@ only when Mail is opened):
   message it passes on go with it. **Send** ends the draft: the host deletes it once the message is
   sent. A reply nothing's been written in isn't kept; one moved to another From is.
 
-- **Sending as another address** (phase 4): under **Accounts**, each account lists the other
-  addresses it sends as, each with what checking it found (*Sends as this*, *won't send as this*,
-  *sends as your own address instead*, *Couldn't tell yet*, or *Checking…*) and the server's words,
-  with **Check again** and **Remove**. **Send as another address…** adds one, with the name to send
-  it under. **From**, when writing, offers each account's address and its aliases that work, and a
+- **Sending as another address** (phase 4): under **Accounts**, **Addresses and signatures** has a
+  row for each address the account sends as: its own first, marked *Main*, then each alias with a
+  short mark of how it stands (*Works*, *Checking*, *Not checked*, *Refused*, *Not working*) and its
+  signature in a few words. Opening an alias's row says what checking it found (*Sends as this*,
+  *won't send as this*, *sends as your own address instead*, *Couldn't tell yet*, or *Checking…*) with
+  the server's words, and has **Check again** and **Remove address**. **Add address** adds one, with
+  the name to send it under. **From**, when writing, offers each account's address and its aliases that work, and a
   reply starts from the alias its message was sent to.
 
-- **Signatures** ([Signatures](#signatures)): under **Accounts**, each account shows its signature as
-  it's sent, with **Change…** (or **Add…**) and **Remove**; each alias has **Signature…**, to use the
-  account's or one of its own. Writing one has bold, italics, links and **Add a picture**; a picture
+- **Signatures** ([Signatures](#signatures)): under **Accounts**, an address's row, opened, shows its
+  signature as it's sent, with **Change signature…** (or **Add signature…**), and for the account's
+  own address **Remove signature**; an alias's can be the same as its account's or one of its own. Writing one has bold, italics, links and **Add a picture**; a picture
   chosen in it has Small, Medium and Large, **Description** and **Remove picture**, and **Replies and
   forwards** says whether those get it. When writing a message, the signature is below what's
   written, and **Signature** in the editor's toolbar takes it out or puts it back.

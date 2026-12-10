@@ -10,7 +10,6 @@ import {
   LoaderCircle,
   Mail as MailIcon,
   Mails,
-  Plus,
   RefreshCw,
   Search,
   SquarePen,
@@ -842,20 +841,7 @@ export default function Mail({
   if (page === "accounts")
     return (
       <>
-        {heading(
-          accounts.length > 0 && (
-            <button
-              className="button primary"
-              onClick={() => {
-                document.getElementById("mail-connect")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                document.getElementById("accounts-connect-address")?.focus({ preventScroll: true });
-              }}
-            >
-              <Plus size={16} />
-              <span>Connect account</span>
-            </button>
-          ),
-        )}
+        {heading()}
         {notice && <Notice text={notice} onDismiss={dismissNotice} />}
         {error && (
           <p className="error-message" role="alert">
