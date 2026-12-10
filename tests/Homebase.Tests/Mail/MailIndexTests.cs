@@ -349,4 +349,73 @@ public sealed class MailIndexTests : IDisposable
             Assert.Equal([plans, reply], index.Changed(cursor, 10).Conversations.Order());
         }
     }
+
+    [Fact]
+    public async Task A_large_index_is_brought_up_to_date_in_seconds()
+    {
+        // 20,000 Gmail messages in conversations of five, most of them taken off Gmail, whose replies Gmail put apart.
+        // Left to choose how to join messages to their refs, SQLite went through every kept message of the account for
+        // each message, and this never finished on a real mailbox, keeping every other reader of the index waiting.
+        const int Conversations = 4_000, Length = 5;
+        var store = new Homebase.Core.Mail.MailStore(Directory.CreateDirectory(Path.Combine(_root, "large")).FullName);
+        store.OpenIndex().Dispose();
+        var path = Path.Combine(store.Root, Homebase.Core.Mail.MailStore.IndexName);
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+            using var insert = connection.CreateCommand();
+            insert.Transaction = transaction;
+            insert.CommandText = """
+                INSERT INTO messages(id, account, file, message_id, in_reply_to, gmail_thread, received_at, conversation, removed)
+                VALUES ($id, $account, $file, $mid, $reply, $thread, '2026-12-03T12:00:00Z', $conversation, $removed)
+                """;
+            var id = insert.Parameters.Add("$id", SqliteType.Integer);
+            insert.Parameters.AddWithValue("$account", Account);
+            var file = insert.Parameters.Add("$file", SqliteType.Text);
+            var messageId = insert.Parameters.Add("$mid", SqliteType.Text);
+            var reply = insert.Parameters.Add("$reply", SqliteType.Text);
+            var thread = insert.Parameters.Add("$thread", SqliteType.Integer);
+            var conversation = insert.Parameters.Add("$conversation", SqliteType.Integer);
+            var removed = insert.Parameters.Add("$removed", SqliteType.Integer);
+            long next = 1;
+            for (var c = 0; c < Conversations; c++)
+            {
+                var first = next;
+                var takenOff = c % 10 < 7;
+                for (var m = 0; m < Length; m++, next++)
+                {
+                    // The last answers a message Uncloud took off, so Gmail started a conversation of its own for it.
+                    var apart = takenOff && m == Length - 1;
+                    id.Value = next;
+                    file.Value = $"g{next:x}";
+                    messageId.Value = $"c{c}m{m}@example.test";
+                    reply.Value = m == 0 ? DBNull.Value : $"<c{c}m{m - 1}@example.test>";
+                    thread.Value = apart ? 2_000_000L + c : 1_000_000L + c;
+                    conversation.Value = apart ? next : first;
+                    removed.Value = takenOff && !apart ? 1 : 0;
+                    insert.ExecuteNonQuery();
+                }
+            }
+            using var layout = connection.CreateCommand();
+            layout.Transaction = transaction;
+            layout.CommandText = "PRAGMA user_version = 4";
+            layout.ExecuteNonQuery();
+            transaction.Commit();
+        }
+
+        var upgrade = Task.Run(() => store.OpenIndex().Dispose());
+        Assert.True(await Task.WhenAny(upgrade, Task.Delay(TimeSpan.FromSeconds(30))) == upgrade,
+            "Bringing the index up to date took over 30 seconds.");
+        await upgrade;
+        using var index = store.OpenIndex();
+        Assert.Equal(5L, index.Layout());
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var count = connection.CreateCommand();
+            count.CommandText = "SELECT COUNT(DISTINCT conversation) FROM messages";
+            Assert.Equal((long)Conversations, (long)count.ExecuteScalar()!);
+        }
+    }
 }
