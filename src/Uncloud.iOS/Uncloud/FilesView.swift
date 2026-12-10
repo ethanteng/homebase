@@ -12,7 +12,6 @@ struct Folder: Hashable {
 
 /// My files: a folder per screen, and a file opened in Quick Look.
 struct FilesView: View {
-    let account: AppModel.Account
     @Environment(AppModel.self) private var model
     @State private var folders: [Folder] = []
 

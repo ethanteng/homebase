@@ -46,7 +46,7 @@ struct SignedInView: View {
     var body: some View {
         TabView(selection: $shown) {
             Tab("Files", systemImage: "folder", value: Shown.files) {
-                FilesView(account: account)
+                FilesView()
             }
             if let mail = model.mail {
                 Tab("Mail", systemImage: "envelope", value: Shown.mail) {
