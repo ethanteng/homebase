@@ -491,6 +491,7 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
     <account id>/
       messages/                every message exactly as it came, one .eml file each
       removal.jsonl            what Uncloud may take off the provider's server, and where each was
+    pictures/                  the pictures in signatures, kept while a signature or a draft has them
     index.db                   lists, conversations, flags, labels, search and changes; rebuilt from messages/
 ```
 
@@ -792,6 +793,53 @@ How the check goes, as built:
   few seconds while one runs. A check the host stopped partway shows as *not checked yet*. An account
   has at most 20 aliases.
 
+## Signatures
+
+Each address a message can go from has a signature of its own: the account's own address, and each of
+its aliases, which uses the account's until it's given one (or none). Decided by the user, 10 Dec 2026,
+from the designs:
+
+- **What one holds:** lines of words, bold, italics, links, and pictures (a logo, a headshot) at
+  Small, Medium or Large, 100, 200 or 300 pixels wide, each with a description for people who can't
+  see it. No lists or quotes. Most mail apps space paragraphs apart, so Enter in a signature starts a
+  line, not a paragraph.
+- **Where it goes:** below what's written, above what's answered or passed on. New messages always
+  get it; replies and forwards too unless that's turned off for it.
+- **Writing a message:** the web app's editor holds it as a block of its own under a dashed line
+  (the editor's, never sent), which can be changed in that message or taken out with **Signature**
+  in the toolbar, which puts it back too. Choosing another From swaps it for that address's, unless
+  it was changed in that message; taken out, it stays out. On the iPhone, which writes plain text,
+  it's a block below what's written, shown as it's set, pictures and all, and taken out with
+  **Remove**, but not changed there; what's quoted has a place of its own below it.
+- **As it's sent:** the HTML part has it as it was set, in `<div class="mail-signature">`, which is
+  how a draft opened again finds it. The text part starts it with a `-- ` line, which mail apps know a
+  signature by, and leaves its pictures out. A message from the iPhone with a signature goes as HTML
+  too: its words as typed, the signature, and what's quoted; without one, it's text as before.
+- **Pictures go inside each message**, never as a link to the host: a link would load from the
+  host each time the message is opened, telling it who opened it and when, and wouldn't show while
+  the host is away. Each picture is kept beside the copy (`pictures/`), named in the signature by its
+  place on the host (`/api/mail/pictures/<id>`), which only its owner can load; as it's sent, each
+  one goes in the message once, beside the HTML, by a Content-ID. A picture is a PNG, JPEG or GIF of
+  at most 512 KB; the apps make one wider than 600 pixels smaller before it's kept. One neither a
+  signature nor a draft names is let go of a day after it was kept.
+- **Kept** in the control database beside the account (`mail_signatures`: the account, the address,
+  the HTML, the text, whether replies get it), and gone with the account, or with the alias.
+  Whatever an app gives is cleaned down to what a signature can hold before it's kept: other
+  elements give up their words, scripts and styles go entirely, links go only to the web or to an
+  address, and pictures only from the person's own. At most five pictures, and 20,000 characters.
+- **Changed on the iPhone,** a signature is its words and its pictures below them. Words left as
+  they were keep their bold and links from the web, and pictures still in the same order keep their
+  places, only resized; words changed are plain lines.
+
+**API:** `GET /accounts` gives each account's `signature` and each alias's (`html`, `text`,
+`replies`, `pictures` with each one's `id`, `width` and `alt`): null for none, or for an alias that
+uses its account's, and empty for an alias that has none although its account does.
+`PUT /accounts/{id}/signatures/{address}` keeps one, as `{ html, replies }` from the web app or
+`{ text, pictures, replies }` from the iPhone; empty, the account's own address has none.
+`DELETE /accounts/{id}/signatures/{address}` takes it away, and an alias uses its account's again.
+`POST /pictures` keeps a picture, given as the request body, and answers with its `id` and `url`;
+`GET /pictures/{id}` shows it to its owner.
+
 ## Addresses to write to
 
 As an address is typed in To, Cc or Bcc, the people in the person's own mail whose name or address
@@ -924,6 +972,8 @@ a copy kept after its account was disconnected is read like any other.
 | `GET /drafts`, `GET /drafts/{id}` | Drafts kept on the host, the one saved last first; one draft whole, with what it answers found again if the index has been rebuilt, and for a forward the names of what it passes on (`passing`). Built. |
 | `GET /people?q=` | People from the person's own mail whose name or address starts with each word typed, best first, for To, Cc and Bcc ([Addresses to write to](#addresses-to-write-to)). Built. |
 | `POST /drafts`, `PUT /drafts/{id}`, `DELETE /drafts/{id}` | Keeping a message being written, changing it, and throwing it away. Built. |
+| `PUT /accounts/{id}/signatures/{address}`, `DELETE /accounts/{id}/signatures/{address}` | An address's signature ([Signatures](#signatures)): `{ html, replies }`, or `{ text, pictures, replies }` from the iPhone; and taken away. `GET /accounts` gives each account's `signature` and each alias's. Built. |
+| `POST /pictures`, `GET /pictures/{id}` | A picture for a signature, as the request body: a PNG, JPEG or GIF of up to 512 KB. Built. |
 | `PUT /device`, `DELETE /device` | `{ token, sandbox }`: the phone this session is signed in on, to tell of new mail ([Notifications](#notifications)), and no longer. Built. |
 
 **Mailboxes are named by Uncloud**, and the apps give back what they were given: `inbox` (and
@@ -1069,6 +1119,13 @@ only when Mail is opened):
   it under. **From**, when writing, offers each account's address and its aliases that work, and a
   reply starts from the alias its message was sent to.
 
+- **Signatures** ([Signatures](#signatures)): under **Accounts**, each account shows its signature as
+  it's sent, with **Change…** (or **Add…**) and **Remove**; each alias has **Signature…**, to use the
+  account's or one of its own. Writing one has bold, italics, links and **Add a picture**; a picture
+  chosen in it has Small, Medium and Large, **Description** and **Remove picture**, and **Replies and
+  forwards** says whether those get it. When writing a message, the signature is below what's
+  written, and **Signature** in the editor's toolbar takes it out or puts it back.
+
 Not yet: drafts kept in the provider's Drafts too, and addresses mail arrives for offered as aliases.
 
 ## The iPhone app
@@ -1121,6 +1178,11 @@ there takes the tab away. It has:
   `Fwd:`, and the quote below where it's written, are worked out as the web does. From lists each
   account's address and its aliases that work. People from the person's own mail are offered as an
   address is typed (`/people`). What a forward passes on is listed, and the host attaches it.
+- **Signatures** ([Signatures](#signatures)): each account in the accounts sheet opens to its
+  signatures, an address at a time, and to when its mail leaves the provider. A signature here is its
+  words, its pictures from Photos at Small, Medium or Large, and whether replies and forwards get it;
+  an alias's can be the same as its account's. A message started here has its signature as a block
+  below what's written, which **Remove** takes out, with what's quoted below that.
 - **Drafts** are kept on the host a moment after each change, as the web keeps them, so either can
   carry on with one. Cancel asks to save or delete it; Drafts lists them at the top, with how many
   there are. A reply whose message the copy renumbered while it was open (an index rebuilt) is found

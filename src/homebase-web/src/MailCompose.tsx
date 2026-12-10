@@ -11,12 +11,13 @@ import {
   prefixed,
   replyFrom,
   sendsFrom,
+  signatureFor,
   uploadAttachment,
   written,
 } from "./mailApi";
 import type { MailAccount, MailDraft, MailDraftWrite, MailKeptDraft, MailMessage, MailUpload } from "./mailApi";
 import MailAddressField from "./MailAddressField";
-import MailEditor from "./MailEditor";
+import MailEditor, { signatureHtml } from "./MailEditor";
 import type { Block, MailEditorHandle } from "./MailEditor";
 
 /**
@@ -71,12 +72,15 @@ function blocksOf(text: string): Block[] {
 
 /**
  * How a message starts: empty, or with what it answers quoted below, or what it passes on. Quoted
- * as text in the editor, so it can be trimmed or taken out before it goes.
+ * as text in the editor, so it can be trimmed or taken out before it goes. The signature, if there's
+ * one, goes between what's written and what's quoted.
  */
-function startingWith(start: ComposeStart): Block[] {
+function startingWith(start: ComposeStart, signature: string | null): Block[] {
   // A draft kept with words but no HTML (saved by something other than this sheet) starts from its text.
   if (start.kind === "draft" && !start.draft.html && start.draft.text) return blocksOf(start.draft.text);
-  if (start.kind === "new" || start.kind === "draft") return [{ kind: "paragraph", text: "" }];
+  if (start.kind === "draft") return [{ kind: "paragraph", text: "" }];
+  const signed: Block[] = signature === null ? [] : [{ kind: "signature", html: signature }];
+  if (start.kind === "new") return [{ kind: "paragraph", text: "" }, ...signed];
   const { message } = start;
   const sender = message.from[0] ? personName(message.from[0]) : "Somebody";
   const text =
@@ -87,6 +91,7 @@ function startingWith(start: ComposeStart): Block[] {
   if (start.kind === "forward")
     return [
       { kind: "paragraph", text: "" },
+      ...signed,
       {
         kind: "paragraph",
         text: [
@@ -101,6 +106,7 @@ function startingWith(start: ComposeStart): Block[] {
     ];
   return [
     { kind: "paragraph", text: "" },
+    ...signed,
     ...(quoted.length > 0 ? [{ kind: "paragraph" as const, text: `On ${longDate(message.date)}, ${sender} wrote:` }] : []),
     ...quoted,
   ];
@@ -196,6 +202,39 @@ export default function MailCompose({
     return { account: chosen.id, from };
   });
   const { account, from } = sender;
+
+  // The signature a message from an address starts with: always on a new message, and on a reply or forward
+  // unless it's been turned off for those (docs/mail.md, Signatures).
+  function wanted(accountId: string, address: string) {
+    const signature = signatureFor(accounts.find((each) => each.id === accountId), address);
+    return signature && (kind === "new" || signature.replies) ? signature : null;
+  }
+  // What it starts with, worked out once: a draft opened again has whatever signature it was kept with.
+  const [initial] = useState(() => startingWith(start, start.kind === "draft" ? null : (wanted(account, from)?.html ?? null)));
+  // Taken out by hand: changing From doesn't put one back.
+  const removed = useRef(false);
+
+  /** Goes from another address: its signature in place of the last one's, unless that was changed here. */
+  function choose(accountId: string, address: string) {
+    const before = wanted(account, from);
+    const after = wanted(accountId, address);
+    const current = editor.current?.signature() ?? null;
+    if (current === null ? !removed.current : before !== null && current === signatureHtml(before.html))
+      editor.current?.setSignature(after?.html ?? null);
+    setSender({ account: accountId, from: address });
+  }
+
+  /** The Signature button: takes it out, or puts this address's back. */
+  function toggleSignature() {
+    if (editor.current?.signature() != null) {
+      removed.current = true;
+      editor.current.setSignature(null);
+    } else {
+      removed.current = false;
+      editor.current?.setSignature(signatureFor(accounts.find((each) => each.id === account), from)?.html ?? null);
+    }
+    editor.current?.focus();
+  }
   // Named only when it isn't the account's own.
   const fromAlias = accounts.some((each) => each.id === account && each.address.toLowerCase() !== from.toLowerCase())
     ? from
@@ -550,7 +589,7 @@ export default function MailCompose({
             onChange={(event) => {
               // An account's id, then the address: an address has no spaces in it.
               const [id, ...rest] = event.target.value.split(" ");
-              setSender({ account: id, from: rest.join(" ") });
+              choose(id, rest.join(" "));
             }}
           >
             {accounts.map((each) => {
@@ -594,11 +633,15 @@ export default function MailCompose({
         )}
         <MailEditor
           ref={editor}
-          initial={startingWith(start)}
+          initial={initial}
           initialHtml={kept?.html ? kept.html : undefined}
           label="Message"
           onFiles={attach}
           onChange={changed}
+          signature={{
+            available: signatureFor(accounts.find((each) => each.id === account), from) !== null,
+            onToggle: toggleSignature,
+          }}
         />
         {passing.length > 0 && (
           <p className="field-help">

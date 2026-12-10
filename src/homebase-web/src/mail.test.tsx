@@ -3307,3 +3307,162 @@ describe("Account marks", () => {
     ]);
   });
 });
+
+describe("Signatures", () => {
+  const signature = (html: string, text: string, replies = true) => ({ html, text, replies, pictures: [] });
+  const sends = () => sent.filter((request) => request.path === "/mail/send").map((request) => request.body as Record<string, unknown>);
+  const works = (address: string, fields: Partial<MailAlias> = {}): MailAlias => ({
+    address,
+    name: null,
+    state: "works",
+    detail: null,
+    checkedAt: "2026-12-04T10:00:00Z",
+    ...fields,
+  });
+
+  async function write() {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    return screen.getByRole("dialog", { name: "New message" });
+  }
+
+  async function sendIt(sheet: HTMLElement) {
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Plans" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    return sends().at(-1)!;
+  }
+
+  it("starts a new message with its address's signature, marked in the text part with -- ", async () => {
+    accounts = [account("a1", "ada@gmail.com", { signature: signature("<p><strong>Ada</strong><br>Engines</p>", "Ada\nEngines") })];
+    const sheet = await write();
+    const message = within(sheet).getByRole("textbox", { name: "Message" });
+    expect(message.querySelector(".mail-signature")).toHaveTextContent("AdaEngines");
+    expect(within(sheet).getByRole("button", { name: "Signature" })).toHaveAttribute("aria-pressed", "true");
+
+    const body = await sendIt(sheet);
+    expect(body.html).toContain('<div class="mail-signature"><p><strong>Ada</strong><br>Engines</p></div>');
+    expect(body.text).toBe("\n\n-- \nAda\nEngines");
+  });
+
+  it("takes it out with the Signature button, and puts it back", async () => {
+    accounts = [account("a1", "ada@gmail.com", { signature: signature("<p>Ada</p>", "Ada") })];
+    const sheet = await write();
+    const button = within(sheet).getByRole("button", { name: "Signature" });
+    await act(async () => button.click());
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(within(sheet).getByRole("textbox", { name: "Message" }).querySelector(".mail-signature")).toBeNull();
+    await act(async () => button.click());
+    expect(within(sheet).getByRole("textbox", { name: "Message" }).querySelector(".mail-signature")).toHaveTextContent("Ada");
+  });
+
+  it("goes between a reply and what it quotes, unless it's not for replies", async () => {
+    accounts = [account("a1", "ada@gmail.com", { signature: signature("<p>Ada</p>", "Ada") })];
+    await show();
+    const list = screen.getByRole("region", { name: "Conversations" });
+    await act(async () => {
+      (await within(list).findByText("Lunch")).closest("button")!.click();
+    });
+    await act(async () => {
+      (await within(screen.getByRole("region", { name: "Conversation" })).findByRole("button", { name: "Reply" })).click();
+    });
+    const message = within(screen.getByRole("dialog")).getByRole("textbox", { name: "Message" });
+    const blocks = [...message.children].map((block) => block.tagName.toLowerCase());
+    expect(blocks.slice(0, 2)).toEqual(["p", "div"]);
+    expect(blocks.at(-1)).toBe("blockquote");
+    cleanup();
+
+    accounts = [account("a1", "ada@gmail.com", { signature: signature("<p>Ada</p>", "Ada", false) })];
+    await show();
+    await act(async () => {
+      (await within(screen.getByRole("region", { name: "Conversations" })).findByText("Lunch")).closest("button")!.click();
+    });
+    await act(async () => {
+      (await within(screen.getByRole("region", { name: "Conversation" })).findByRole("button", { name: "Reply" })).click();
+    });
+    const sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByRole("textbox", { name: "Message" }).querySelector(".mail-signature")).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Signature" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("swaps it for the next address's when From changes, and leaves one taken out", async () => {
+    accounts = [
+      account("a1", "ada@gmail.com", {
+        signature: signature("<p>Ada Lovelace</p>", "Ada Lovelace"),
+        aliases: [works("shop@ada.example", { signature: signature("<p>Family Shop</p>", "Family Shop") }), works("desk@ada.example")],
+      }),
+      account("a2", "ada@zoho.example"),
+    ];
+    const sheet = await write();
+    const from = within(sheet).getByLabelText("From");
+    const signed = () => within(sheet).getByRole("textbox", { name: "Message" }).querySelector(".mail-signature")?.textContent ?? null;
+    expect(signed()).toBe("Ada Lovelace");
+    // An alias with its own, then one using its account's, then an address with none at all.
+    await act(async () => fireEvent.change(from, { target: { value: "a1 shop@ada.example" } }));
+    expect(signed()).toBe("Family Shop");
+    await act(async () => fireEvent.change(from, { target: { value: "a1 desk@ada.example" } }));
+    expect(signed()).toBe("Ada Lovelace");
+    await act(async () => fireEvent.change(from, { target: { value: "a2 ada@zoho.example" } }));
+    expect(signed()).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Signature" })).toBeDisabled();
+    // Back to one with a signature, it's put back; taken out by hand, changing From leaves it out.
+    await act(async () => fireEvent.change(from, { target: { value: "a1 ada@gmail.com" } }));
+    expect(signed()).toBe("Ada Lovelace");
+    await act(async () => within(sheet).getByRole("button", { name: "Signature" }).click());
+    await act(async () => fireEvent.change(from, { target: { value: "a1 shop@ada.example" } }));
+    expect(signed()).toBeNull();
+  });
+
+  it("is shown, written and kept under Accounts, and an alias can use the account's", async () => {
+    accounts = [
+      account("a1", "ada@gmail.com", {
+        signature: signature('<p>Ada<br><a href="https://engines.example">engines.example</a></p>', "Ada\nengines.example"),
+        aliases: [works("shop@ada.example", { signature: signature("<p>Shop</p>", "Shop") })],
+      }),
+    ];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/accounts/a1/signatures/")) {
+        sent.push({ method: init?.method ?? "GET", path, body: readBody(init?.body) });
+        return Promise.resolve(json(accounts[0]));
+      }
+      return base(input, init);
+    });
+    await showAccounts();
+    const preview = document.querySelector(".mail-signature-preview")!;
+    expect(preview).toHaveTextContent("Adaengines.example");
+    expect(within(preview as HTMLElement).getByRole("link", { name: "engines.example" })).toHaveAttribute(
+      "href",
+      "https://engines.example",
+    );
+
+    await act(async () => screen.getByRole("button", { name: "Change the signature for ada@gmail.com" }).click());
+    const form = screen.getByRole("form", { name: "Signature for ada@gmail.com" });
+    expect(within(form).getByRole("button", { name: "Add a picture" })).toBeInTheDocument();
+    expect(within(form).queryByRole("button", { name: "Quote" })).not.toBeInTheDocument();
+    await act(async () => within(form).getByLabelText("Replies and forwards").click());
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    const saved = sent.filter((request) => request.path.startsWith("/mail/accounts/a1/signatures/"));
+    expect(saved.at(-1)).toEqual({
+      method: "PUT",
+      path: "/mail/accounts/a1/signatures/ada%40gmail.com",
+      body: { html: '<p>Ada<br><a href="https://engines.example">engines.example</a></p>', replies: false },
+    });
+
+    expect(screen.getByText("Its own signature")).toBeInTheDocument();
+    await act(async () => screen.getByRole("button", { name: "Signature for shop@ada.example" }).click());
+    const aliasForm = screen.getByRole("form", { name: "Signature for shop@ada.example" });
+    await act(async () => within(aliasForm).getByLabelText("Same as ada@gmail.com").click());
+    await act(async () => {
+      fireEvent.submit(aliasForm);
+    });
+    expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/mail/accounts/a1/signatures/shop%40ada.example", body: undefined });
+  });
+});

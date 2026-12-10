@@ -17,7 +17,7 @@ final class Compose: Identifiable {
     }
 
     enum Field: Hashable {
-        case to, cc, bcc, subject, body
+        case to, cc, bcc, subject, body, quote
     }
 
     /// Whether what's written is kept on the host yet.
@@ -48,7 +48,15 @@ final class Compose: Identifiable {
     var cc: String
     var bcc: String
     var subject: String
+    /// What the person writes. A message started here keeps what it answers or passes on apart, in `quote`, so its
+    /// signature can go between them; a draft opened again has it all here, as it was kept.
     var body: String
+    /// What it answers or passes on, below the signature: still the person's to trim.
+    var quote: String
+    /// Whether it started with something quoted, which has a place of its own below the signature.
+    let quotes: Bool
+    /// The signature it goes with (docs/mail.md, Signatures): shown as it's set, and taken out, but not changed here.
+    private(set) var signature: MailSignature?
     var showsCopies: Bool
     /// What a forward passes on, by name: the host attaches them as it sends.
     let passing: [String]
@@ -82,7 +90,11 @@ final class Compose: Identifiable {
     @ObservationIgnored private var asking: Task<Void, Never>?
     /// Sent or thrown away: nothing more is kept after that.
     @ObservationIgnored private var finished = false
-    @ObservationIgnored private var started: (fields: [String], sender: String, body: String)
+    /// A draft opened again: its signature, if it has one, is in its words already.
+    @ObservationIgnored private let fromDraft: Bool
+    /// Taken out by hand: choosing another From doesn't put one back.
+    @ObservationIgnored private var signatureRemoved = false
+    @ObservationIgnored private var started: (fields: [String], sender: String, body: String, quote: String, signature: MailSignature?)
     /// Why the last attempt to keep it failed, in the host's words.
     @ObservationIgnored private var notKept: String?
 
@@ -112,13 +124,14 @@ final class Compose: Identifiable {
         let asked = draft?.from ?? (replying ? answered.map { MailWriting.replyFrom($0, account: chosen) } : nil)
         let from = MailWriting.sendsFrom(chosen).first { $0.lowercased() == asked?.lowercased() } ?? chosen.address
 
-        let to: String, cc: String, bcc: String, subject: String, body: String
+        let to: String, cc: String, bcc: String, subject: String, body: String, quote: String
         if let draft {
             to = draft.to.joined(separator: ", ")
             cc = draft.cc.joined(separator: ", ")
             bcc = draft.bcc.joined(separator: ", ")
             subject = draft.subject
             body = draft.text
+            quote = ""
             keptText = draft.text
             keptHTML = draft.html.isEmpty ? nil : draft.html
             number = draft.kind == .forward ? draft.forward : draft.inReplyTo
@@ -136,7 +149,8 @@ final class Compose: Identifiable {
             bcc = ""
             let prefix = kind == .forward ? "Fwd:" : "Re:"
             subject = answered.map { MailWriting.prefixed(prefix, $0.subject ?? subjectGiven) } ?? ""
-            body = MailWriting.start(kind, answering: answered, when: Self.longDate)
+            body = ""
+            quote = String(MailWriting.start(kind, answering: answered, when: Self.longDate).drop { $0 == "\n" })
             keptText = nil
             keptHTML = nil
             number = answered?.id
@@ -158,8 +172,13 @@ final class Compose: Identifiable {
         self.bcc = bcc
         self.subject = subject
         self.body = body
+        self.quote = quote
+        quotes = !quote.isEmpty
+        fromDraft = draft != nil
+        let signature = draft == nil ? Self.signature(kind, account: chosen, from: from) : nil
+        self.signature = signature
         showsCopies = !cc.isEmpty || !bcc.isEmpty
-        started = ([to, cc, bcc, subject], "\(chosen.id) \(from)", body)
+        started = ([to, cc, bcc, subject], "\(chosen.id) \(from)", body, quote, signature)
         if draft != nil { lastKept = snapshot() }
     }
 
@@ -186,7 +205,24 @@ final class Compose: Identifiable {
     func choose(account: String, from address: String) {
         self.account = account
         from = address
+        if !fromDraft && !signatureRemoved {
+            signature = Self.signature(kind, account: accounts.first { $0.id == account }, from: address)
+        }
         changed()
+    }
+
+    /// Goes without its signature.
+    func removeSignature() {
+        signature = nil
+        signatureRemoved = true
+        changed()
+    }
+
+    /// The signature a message from an address starts with: always on a new one, and on a reply or forward unless
+    /// it's been turned off for those.
+    private static func signature(_ kind: MailDraftKind, account: MailAccount?, from address: String) -> MailSignature? {
+        guard let signature = MailWriting.signature(for: account, address: address), kind == .new || signature.replies else { return nil }
+        return signature
     }
 
     /// Named only when it isn't the account's own.
@@ -204,24 +240,30 @@ final class Compose: Identifiable {
     /// quote, which aren't.
     func anythingWritten() -> Bool {
         [to, cc, bcc, subject] != started.fields || "\(account) \(from)" != started.sender || body != started.body
+            || quote != started.quote || signature != started.signature
     }
 
     /// Whether closing has to ask what to do with it.
     var needsAsking: Bool { draftID != nil || anythingWritten() }
 
-    /// The HTML to keep and send: a web draft's own, while its words haven't changed here; otherwise none, and
-    /// the host sends the words as plain text.
-    private var html: String {
-        if let keptHTML, body == keptText { return keptHTML }
-        return ""
+    /// What to keep and send. A draft opened again: its words, with its own HTML while they haven't changed here,
+    /// and otherwise none, so the host sends the words as plain text. Started here: what's written, the signature
+    /// and what's quoted, with HTML only when there's a signature, which carries its formatting and pictures.
+    private var written: (text: String, html: String) {
+        if fromDraft {
+            if let keptHTML, body == keptText { return (body, keptHTML) }
+            return (body, "")
+        }
+        return MailWriting.signed(body, signature: signature, quote: quote)
     }
 
     private func snapshot() -> MailDraftWrite {
         let answering = lost ? nil : number
+        let (text, html) = written
         return MailDraftWrite(
             kind: kind, account: account, to: MailWriting.addresses(to), cc: MailWriting.addresses(cc),
             bcc: MailWriting.addresses(bcc), subject: subject.trimmingCharacters(in: .whitespacesAndNewlines), html: html,
-            text: body, inReplyTo: kind == .reply || kind == .replyAll ? answering : nil,
+            text: text, inReplyTo: kind == .reply || kind == .replyAll ? answering : nil,
             forward: kind == .forward ? answering : nil, answers: answers, attachments: attachments.map(\.id),
             from: fromAlias)
     }
@@ -479,6 +521,7 @@ final class Compose: Identifiable {
         case .bcc: bcc
         case .subject: subject
         case .body: body
+        case .quote: quote
         }
     }
 

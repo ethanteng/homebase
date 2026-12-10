@@ -175,8 +175,10 @@ internal static class MailComposer
 {
     public const int MostRecipients = 100;
 
+    /// <param name="pictures">The person's own pictures, by id, which go inside the message where its HTML shows one.</param>
     public static MimeMessage Compose(MailAccount account, MailboxAddress from, MailDraft draft, MimeMessage? original, string? originalId,
-        string? originalSubject, IReadOnlyList<(string Path, MailUpload Upload)> uploads, DateTimeOffset now)
+        string? originalSubject, IReadOnlyList<(string Path, MailUpload Upload)> uploads, DateTimeOffset now,
+        Func<string, (string Path, string Type)?>? pictures = null)
     {
         var message = new MimeMessage();
         message.From.Add(from);
@@ -207,11 +209,9 @@ internal static class MailComposer
             message.References.Add(answered);
         }
 
-        var body = new BodyBuilder
-        {
-            TextBody = draft.Text ?? MailText.LinesFromHtml(draft.Html) ?? "",
-            HtmlBody = string.IsNullOrWhiteSpace(draft.Html) ? null : draft.Html,
-        };
+        var body = new BodyBuilder { TextBody = draft.Text ?? MailText.LinesFromHtml(draft.Html) ?? "" };
+        // A signature's pictures go inside the message, never as a link to the host.
+        body.HtmlBody = string.IsNullOrWhiteSpace(draft.Html) ? null : MailSignatures.Embed(draft.Html, pictures ?? (_ => null), body, domain);
         if (draft.Forward is not null && original is not null)
             foreach (var attachment in original.Attachments.ToList()) body.Attachments.Add(attachment);
         foreach (var (path, upload) in uploads)

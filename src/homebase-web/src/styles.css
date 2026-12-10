@@ -5449,6 +5449,8 @@ dialog.side-sheet.mail-compose {
 }
 .mail-editor-tools {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 2px;
   padding: 4px 6px;
   border-bottom: 1px solid var(--line);
@@ -5802,6 +5804,123 @@ dialog.side-sheet.mail-compose {
 }
 .mail-alias-add {
   margin-left: -10px;
+}
+/* An address's signature, among its account's settings: as it will be sent, and the way to change it. */
+.mail-signature-setting {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.mail-signature-setting > .row-actions {
+  justify-content: flex-start;
+  margin-left: -10px;
+}
+.mail-signature-preview {
+  align-self: stretch;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mail-signature-preview p {
+  margin: 0;
+  min-height: 1.5em;
+}
+.mail-signature-preview a {
+  color: var(--accent-text);
+}
+.mail-signature-preview img,
+.mail-editor-text img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+.mail-signature-form {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 10px;
+  margin: 4px 0;
+  font-size: 15px;
+}
+.mail-signature-editor .mail-editor {
+  min-height: 0;
+}
+.mail-signature-editor .mail-editor-text {
+  min-height: 110px;
+}
+.mail-signature-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.mail-signature-choice label,
+.mail-signature-replies {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mail-signature-choice input,
+.mail-signature-replies input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+/* In a message, below what's written: the dashed line above it is the editor's alone, never sent. */
+.mail-editor-text .mail-signature {
+  margin-top: 1.1em;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+}
+.mail-editor-text .mail-signature p + p {
+  margin-top: 0;
+}
+.mail-editor-text .mail-signature + * {
+  margin-top: 1.1em;
+}
+.mail-editor-text img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A picture chosen in a signature: its size, its description, and taking it out. */
+.mail-editor-picture {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.mail-editor-size {
+  min-width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.mail-editor-size:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.mail-editor-size[aria-pressed="true"],
+.mail-editor-signature[aria-pressed="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+.mail-editor-signature {
+  margin-left: auto;
+}
+.mail-editor-signature:disabled {
+  opacity: 0.45;
 }
 /* When an account's mail leaves the provider: a sentence, then the way to change it. */
 .mail-removal {

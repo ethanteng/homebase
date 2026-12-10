@@ -62,6 +62,24 @@ export interface MailAlias {
   state: "unchecked" | "checking" | "works" | "refused" | "rewritten";
   detail: string | null;
   checkedAt: string | null;
+  /** Its own signature, empty for none; null or missing while it uses its account's. */
+  signature?: MailSignature | null;
+}
+
+/** A picture in a signature, kept on the host, and how wide it's shown. */
+export interface MailSignaturePicture {
+  id: string;
+  width: number;
+  alt: string;
+}
+
+/** What goes below a message from one address (docs/mail.md, Signatures). */
+export interface MailSignature {
+  html: string;
+  text: string;
+  /** Whether replies and forwards get it too, as new messages always do. */
+  replies: boolean;
+  pictures: MailSignaturePicture[];
 }
 
 /** How long after it arrives an account's mail leaves the provider's server, once it's safe here. */
@@ -104,6 +122,8 @@ export interface MailAccount {
   addedAt: string;
   copy: MailCopy;
   aliases: MailAlias[];
+  /** What goes below a message from its own address. Null for none, and missing from a host older than this. */
+  signature?: MailSignature | null;
 }
 
 export interface MailMailbox {
@@ -549,6 +569,73 @@ export function answerRecipients(message: MailMessage, ours: ReadonlySet<string>
 /** The addresses an account can send from: its own, then its aliases that work. */
 export function sendsFrom(account: MailAccount) {
   return [account.address, ...account.aliases.filter((alias) => alias.state === "works").map((alias) => alias.address)];
+}
+
+/**
+ * The signature for a message from one of an account's addresses: an alias's own, or its account's while it has none
+ * of its own. Null when there's nothing to add.
+ */
+export function signatureFor(account: MailAccount | undefined, address: string): MailSignature | null {
+  if (!account) return null;
+  const alias = account.aliases.find((each) => each.address.toLowerCase() === address.toLowerCase());
+  const signature = alias?.signature ?? account.signature ?? null;
+  return signature && (signature.text !== "" || signature.pictures.length > 0) ? signature : null;
+}
+
+/** The widths a signature's picture can be shown at. */
+export const PICTURE_SIZES = { small: 100, medium: 200, large: 300 } as const;
+
+/**
+ * Keeps a picture for a signature: made smaller first, if it's wider than a signature shows one, so it goes with every
+ * message without weighing it down. Gives back the place the signature names it by.
+ */
+export async function uploadPicture(file: File, signal?: AbortSignal): Promise<{ id: string; url: string }> {
+  const body = await shrunk(file);
+  const response = await fetch("/api/mail/pictures", {
+    method: "POST",
+    body,
+    signal,
+    credentials: "same-origin",
+    headers: { "Content-Type": body.type || "application/octet-stream", "X-Homebase-Request": "1" },
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    const detail = problem?.detail ?? `Couldn’t add that picture (error ${response.status}).`;
+    if (response.status === 401) throw new SignedOutError(detail);
+    throw new Error(detail);
+  }
+  return (await response.json()) as { id: string; url: string };
+}
+
+/** Twice the largest a signature shows, for sharp screens. */
+const WIDEST_PICTURE = 600;
+
+/**
+ * A picture as it's kept: as it is when it's a PNG, JPEG or GIF no wider than that (a GIF keeps its moving), and
+ * otherwise drawn again at that width, as a PNG when it may be see-through and a JPEG when it can't be.
+ */
+async function shrunk(file: File): Promise<Blob> {
+  const plain = ["image/png", "image/jpeg", "image/gif"].includes(file.type);
+  if (typeof createImageBitmap !== "function") return file;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    // Not something the browser can draw: the host says what's wrong with it.
+    return file;
+  }
+  try {
+    if (plain && (bitmap.width <= WIDEST_PICTURE || file.type === "image/gif")) return file;
+    const scale = Math.min(1, WIDEST_PICTURE / bitmap.width);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const type = file.type === "image/jpeg" ? "image/jpeg" : "image/png";
+    return await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob ?? file), type, 0.88));
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** The person's own addresses, their aliases among them, which a reply never goes back to. */

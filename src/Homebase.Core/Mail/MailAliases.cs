@@ -132,7 +132,11 @@ public sealed partial class MailAccountStore
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM mail_aliases WHERE account_id = $account AND address = $address";
+        // Its signature goes with it, or it would come back if the alias were added again.
+        command.CommandText = """
+            DELETE FROM mail_signatures WHERE account_id = $account AND address = $address;
+            DELETE FROM mail_aliases WHERE account_id = $account AND address = $address;
+            """;
         command.Parameters.AddWithValue("$account", accountId);
         command.Parameters.AddWithValue("$address", address.Trim());
         return command.ExecuteNonQuery() > 0;

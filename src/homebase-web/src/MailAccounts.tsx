@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Check, LoaderCircle } from "lucide-react";
 import { api } from "./api";
+import MailEditor, { SignaturePreview } from "./MailEditor";
+import type { MailEditorHandle } from "./MailEditor";
 import { StatusLine } from "./Settings";
 import {
   ACCOUNT_COLORS,
@@ -14,11 +16,13 @@ import {
   removalQuestion,
   removalWords,
   serviceName,
+  uploadPicture,
 } from "./mailApi";
 import type {
   AccountColor,
   MailAccount,
   MailAlias,
+  MailSignature,
   MailProvider,
   MailRemoval,
   MailRemovalCount,
@@ -264,13 +268,188 @@ export function ConnectForm({
   );
 }
 
+/** Where an address's signature is kept, the address encoded as the path has it. */
+function signaturePath(account: MailAccount, address: string) {
+  return `/mail/accounts/${account.id}/signatures/${encodeURIComponent(address)}`;
+}
+
+/**
+ * Writing a signature: bold, italics, links and pictures, and whether replies and forwards get it. For an alias,
+ * whether it uses its account's instead.
+ */
+function SignatureForm({
+  label,
+  signature,
+  sameAs,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  /** What it starts from. */
+  signature: MailSignature | null;
+  /** For an alias: the account's address, and whether it uses that account's signature now. */
+  sameAs?: { address: string; same: boolean };
+  /** Kept: as HTML with whether replies get it, or null to use the account's. */
+  onSave: (written: { html: string; replies: boolean } | null) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const editor = useRef<MailEditorHandle>(null);
+  const [same, setSame] = useState(sameAs?.same ?? false);
+  const [replies, setReplies] = useState(signature?.replies ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await onSave(same ? null : { html: editor.current?.value().html ?? "", replies });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t save that signature.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="mail-signature-form" onSubmit={(event) => void save(event)} aria-label={label}>
+      {sameAs && (
+        <div className="mail-signature-choice" role="radiogroup" aria-label="Signature">
+          <label>
+            <input type="radio" checked={same} onChange={() => setSame(true)} />
+            Same as {sameAs.address}
+          </label>
+          <label>
+            <input type="radio" checked={!same} onChange={() => setSame(false)} />
+            Its own
+          </label>
+        </div>
+      )}
+      {!same && (
+        <>
+          <div className="mail-signature-editor">
+            <MailEditor
+              ref={editor}
+              initial={[{ kind: "paragraph", text: "" }]}
+              initialHtml={signature?.html || undefined}
+              label={label}
+              pictures={{ upload: async (file) => (await uploadPicture(file)).url, onProblem: setError }}
+            />
+          </div>
+          <label className="mail-signature-replies">
+            <input type="checkbox" checked={replies} onChange={(event) => setReplies(event.target.checked)} />
+            Replies and forwards
+          </label>
+        </>
+      )}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="mail-connect-actions">
+        <button type="button" className="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="button primary" disabled={busy}>
+          {busy && <LoaderCircle className="spin" size={16} />}
+          Save
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** An account's own signature (docs/mail.md, Signatures): shown as it's sent, changed, or taken away. */
+function SignatureSetting({ account, onAccount }: { account: MailAccount; onAccount: (account: MailAccount) => void }) {
+  const signature = account.signature ?? null;
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(written: { html: string; replies: boolean } | null) {
+    const saved = await api<MailAccount>(signaturePath(account, account.address), {
+      method: "PUT",
+      body: JSON.stringify(written ?? { html: "" }),
+    });
+    setEditing(false);
+    onAccount(saved);
+  }
+
+  async function remove() {
+    setError("");
+    try {
+      onAccount(await api<MailAccount>(signaturePath(account, account.address), { method: "DELETE" }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t remove that signature.");
+    }
+  }
+
+  return (
+    <div className="mail-signature-setting">
+      <strong>Signature</strong>
+      {editing ? (
+        <SignatureForm
+          label={`Signature for ${account.address}`}
+          signature={signature}
+          onSave={save}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <>
+          {signature ? (
+            <SignaturePreview html={signature.html} className="mail-signature-preview" />
+          ) : (
+            <span className="muted">None</span>
+          )}
+          {signature && !signature.replies && <span className="muted">Not on replies or forwards</span>}
+          <div className="row-actions">
+            <button
+              type="button"
+              className="row-action"
+              onClick={() => setEditing(true)}
+              aria-label={`${signature ? "Change" : "Add"} the signature for ${account.address}`}
+            >
+              {signature ? "Change…" : "Add…"}
+            </button>
+            {signature && (
+              <button
+                type="button"
+                className="row-action danger"
+                onClick={() => void remove()}
+                aria-label={`Remove the signature for ${account.address}`}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * The other addresses an account sends as (docs/mail.md, Sending as an alias): each with what
  * checking it found, checked again or removed; and a form to add one, which Uncloud checks at once
  * by sending the account a message from it, deleted once it's seen who it arrived from.
  */
-function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (notice: string) => void }) {
+function Aliases({
+  account,
+  onChanged,
+  onAccount,
+}: {
+  account: MailAccount;
+  onChanged: (notice: string) => void;
+  onAccount: (account: MailAccount) => void;
+}) {
   const [adding, setAdding] = useState(false);
+  // The alias whose signature is being written.
+  const [signing, setSigning] = useState<string | null>(null);
   const [address, setAddress] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -317,8 +496,36 @@ function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (not
                   {aliasState(alias, account)}
                 </span>
                 {alias.detail && <span className="muted">{alias.detail}</span>}
+                {alias.signature && (
+                  <span className="muted">{alias.signature.html === "" ? "No signature" : "Its own signature"}</span>
+                )}
               </div>
+              {signing === alias.address && (
+                <SignatureForm
+                  label={`Signature for ${alias.address}`}
+                  signature={alias.signature ?? account.signature ?? null}
+                  sameAs={{ address: account.address, same: !alias.signature }}
+                  onCancel={() => setSigning(null)}
+                  onSave={async (written) => {
+                    const saved = await api<MailAccount>(signaturePath(account, alias.address), {
+                      method: written ? "PUT" : "DELETE",
+                      ...(written ? { body: JSON.stringify(written) } : {}),
+                    });
+                    setSigning(null);
+                    onAccount(saved);
+                  }}
+                />
+              )}
               <div className="row-actions">
+                <button
+                  type="button"
+                  className="row-action"
+                  disabled={signing !== null}
+                  aria-label={`Signature for ${alias.address}`}
+                  onClick={() => setSigning(alias.address)}
+                >
+                  Signature…
+                </button>
                 <button
                   type="button"
                   className="row-action"
@@ -804,7 +1011,8 @@ export function MailAccountsPage({
                   {copyState(account.copy)}
                 </span>
                 <ColorSetting account={account} mark={marks.get(account.id) ?? 0} onChosen={onAccount} />
-                <Aliases account={account} onChanged={onAliasesChanged} />
+                <SignatureSetting account={account} onAccount={onAccount} />
+                <Aliases account={account} onChanged={onAliasesChanged} onAccount={onAccount} />
                 <RemovalSetting account={account} backups={backups} onChanged={onAliasesChanged} />
               </div>
               <button

@@ -245,6 +245,8 @@ public struct MailAccount: Codable, Sendable, Hashable, Identifiable {
     public let aliases: [Alias]
     /// Whether its mail is taken off the provider's server once Uncloud has a safe copy.
     public let removal: MailRemoval
+    /// What goes below a message from its own address, or nil for nothing (docs/mail.md, Signatures).
+    public let signature: MailSignature?
 
     public struct Copy: Codable, Sendable, Hashable {
         /// starting, reading, downloading, current, paused, failed or stopped.
@@ -260,14 +262,17 @@ public struct MailAccount: Codable, Sendable, Hashable, Identifiable {
         public let address: String
         /// unchecked, checking, works, refused or rewritten: only one that works is sent from.
         public let state: String
+        /// Its own signature, empty for none; nil while it uses its account's.
+        public let signature: MailSignature?
 
-        public init(address: String, state: String) {
+        public init(address: String, state: String, signature: MailSignature? = nil) {
             self.address = address
             self.state = state
+            self.signature = signature
         }
     }
 
-    enum CodingKeys: String, CodingKey { case id, address, providerName, serviceName, copy, aliases, removal }
+    enum CodingKeys: String, CodingKey { case id, address, providerName, serviceName, copy, aliases, removal, signature }
 
     /// Aliases and removal are newer than the rest: a host from before them leaves them out.
     public init(from decoder: any Decoder) throws {
@@ -279,7 +284,40 @@ public struct MailAccount: Codable, Sendable, Hashable, Identifiable {
         copy = try container.decode(Copy.self, forKey: .copy)
         aliases = try container.decodeIfPresent([Alias].self, forKey: .aliases) ?? []
         removal = try container.decodeIfPresent(MailRemoval.self, forKey: .removal) ?? .never
+        signature = try container.decodeIfPresent(MailSignature.self, forKey: .signature)
     }
+}
+
+/// What goes below a message from one address (docs/mail.md, Signatures): as HTML, as the web app writes it, with
+/// bold, italics, links and pictures; as text, a line each; and whether replies and forwards get it too.
+public struct MailSignature: Codable, Sendable, Hashable {
+    public let html: String
+    public let text: String
+    public let replies: Bool
+    public let pictures: [Picture]
+
+    /// A picture kept on the host, and how wide it's shown.
+    public struct Picture: Codable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public var width: Int
+        public let alt: String
+
+        public init(id: String, width: Int, alt: String) {
+            self.id = id
+            self.width = width
+            self.alt = alt
+        }
+    }
+
+    public init(html: String, text: String, replies: Bool, pictures: [Picture]) {
+        self.html = html
+        self.text = text
+        self.replies = replies
+        self.pictures = pictures
+    }
+
+    /// Nothing to add: an alias's way of having none although its account has one.
+    public var isEmpty: Bool { text.isEmpty && pictures.isEmpty }
 }
 
 /// What can be done to a conversation (docs/mail.md, What people do in Uncloud).
