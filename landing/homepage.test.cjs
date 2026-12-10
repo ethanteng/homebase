@@ -12,7 +12,10 @@ test("subscription options use the documented prices and start with only Dropbox
   });
   const checked=[...panel.matchAll(/<input[^>]*\bchecked\b[^>]*>/g)].map(([tag])=>tag.match(/value="([^"]+)"/)?.[1]);
   assert.deepEqual(checked,["dropbox"]);
-  assert.match(panel,/id="savings-total" class="savings-total">\$620\.64/);
+  assert.match(panel,/id="savings-period" class="savings-result-label">You could save<\/p>/);
+  assert.match(panel,/id="savings-total" class="savings-total" data-result="saving">\$620\.64/);
+  assert.match(panel,/<p class="savings-horizon">over 3 years<\/p>/);
+  assert.ok(panel.indexOf('id="savings-total"')<panel.indexOf('class="savings-result-brand"'));
   assert.match(panel,/Break even in about 5 months/);
   assert.doesNotMatch(panel, /id="monthly-spend"|\$695/);
   assert.match(panel, /id="savings-total"/);
