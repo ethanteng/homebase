@@ -17,7 +17,7 @@ import {
 } from "./mailApi";
 import type { MailAccount, MailDraft, MailDraftWrite, MailKeptDraft, MailMessage, MailUpload } from "./mailApi";
 import MailAddressField from "./MailAddressField";
-import MailEditor, { signatureHtml } from "./MailEditor";
+import MailEditor from "./MailEditor";
 import type { Block, MailEditorHandle } from "./MailEditor";
 
 /**
@@ -211,16 +211,21 @@ export default function MailCompose({
   }
   // What it starts with, worked out once: a draft opened again has whatever signature it was kept with.
   const [initial] = useState(() => startingWith(start, start.kind === "draft" ? null : (wanted(account, from)?.html ?? null)));
-  // Taken out by hand: changing From doesn't put one back.
-  const removed = useRef(false);
+  // The signature the message has as it was put there, as the editor holds it: the one it started with, or
+  // the one this sheet put in last; null when it put none in, or took its own out.
+  const placed = useRef<string | null>(null);
+  // Taken out by the person, with the button or by deleting it: changing From doesn't put one back. A draft
+  // opened again is the person's as it was kept, signature or none.
+  const removed = useRef(start.kind === "draft");
 
   /** Goes from another address: its signature in place of the last one's, unless that was changed here. */
   function choose(accountId: string, address: string) {
-    const before = wanted(account, from);
     const after = wanted(accountId, address);
     const current = editor.current?.signature() ?? null;
-    if (current === null ? !removed.current : before !== null && current === signatureHtml(before.html))
-      editor.current?.setSignature(after?.html ?? null);
+    // What was put there is gone, so the person took it out.
+    if (current === null && placed.current !== null) removed.current = true;
+    if (current === null ? !removed.current : current === placed.current)
+      placed.current = editor.current?.setSignature(after?.html ?? null) ?? null;
     setSender({ account: accountId, from: address });
   }
 
@@ -228,10 +233,12 @@ export default function MailCompose({
   function toggleSignature() {
     if (editor.current?.signature() != null) {
       removed.current = true;
+      placed.current = null;
       editor.current.setSignature(null);
     } else {
       removed.current = false;
-      editor.current?.setSignature(signatureFor(accounts.find((each) => each.id === account), from)?.html ?? null);
+      placed.current =
+        editor.current?.setSignature(signatureFor(accounts.find((each) => each.id === account), from)?.html ?? null) ?? null;
     }
     editor.current?.focus();
   }
@@ -300,6 +307,7 @@ export default function MailCompose({
     if (!sheet.current?.open) sheet.current?.showModal();
     const value = editor.current?.value();
     started.current = { fields, sender: `${account} ${from}`, text: value?.text ?? "", html: value?.html ?? "" };
+    placed.current = editor.current?.signature() ?? null;
     if (kept) lastKept.current = JSON.stringify(snapshot());
     // A reply starts where it's written, above what it quotes.
     editor.current?.focus();

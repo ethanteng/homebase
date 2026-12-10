@@ -3439,6 +3439,81 @@ describe("Signatures", () => {
     expect(signed()).toBeNull();
   });
 
+  it("leaves out a signature deleted from the message, when From changes", async () => {
+    accounts = [
+      account("a1", "ada@gmail.com", {
+        signature: signature("<p>Ada Lovelace</p>", "Ada Lovelace"),
+        aliases: [works("shop@ada.example", { signature: signature("<p>Family Shop</p>", "Family Shop") })],
+      }),
+    ];
+    const sheet = await write();
+    const message = within(sheet).getByRole("textbox", { name: "Message" });
+    // Deleted in the message itself, not with the button: the editor reads what changed on the page.
+    await act(async () => {
+      message.querySelector(".mail-signature")!.remove();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => fireEvent.change(within(sheet).getByLabelText("From"), { target: { value: "a1 shop@ada.example" } }));
+    expect(message.querySelector(".mail-signature")).toBeNull();
+  });
+
+  it("doesn't put a signature into a draft opened again without one", async () => {
+    accounts = [account("a1", "ada@gmail.com", { aliases: [works("shop@ada.example", { signature: signature("<p>Shop</p>", "Shop") })] })];
+    kept = [{ id: "d1", kind: "reply", account: "a1", to: ["Bo <bo@example.test>"], subject: "Re: Lunch", snippet: "Friday works.", attachments: 1, saved: "2026-12-04T10:00:00Z" }];
+    boxes = structuredClone(BOXES);
+    boxes.together.push({ id: "drafts", name: "Drafts", role: "drafts", unread: null });
+    await show();
+    await act(async () => {
+      within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /Drafts/ }).click();
+    });
+    await act(async () => {
+      within(await screen.findByRole("list", { name: "Drafts saved here" })).getByRole("button").click();
+    });
+    const sheet = await screen.findByRole("dialog", { name: "Reply" });
+    await act(async () => fireEvent.change(within(sheet).getByLabelText("From"), { target: { value: "a1 shop@ada.example" } }));
+    expect(within(sheet).getByRole("textbox", { name: "Message" }).querySelector(".mail-signature")).toBeNull();
+    // Still there to add.
+    await act(async () => within(sheet).getByRole("button", { name: "Signature" }).click());
+    expect(within(sheet).getByRole("textbox", { name: "Message" }).querySelector(".mail-signature")).toHaveTextContent("Shop");
+  });
+
+  it("waits for a picture on its way before saving a signature", async () => {
+    let arrive: (response: Response) => void = () => {};
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/pictures") return new Promise<Response>((resolve) => (arrive = resolve));
+      if (path.startsWith("/mail/accounts/a1/signatures/")) {
+        sent.push({ method: init?.method ?? "GET", path, body: readBody(init?.body) });
+        return Promise.resolve(json(accounts[0]));
+      }
+      return base(input, init);
+    });
+    await showAccounts();
+    const addresses = screen.getByRole("list", { name: "Addresses ada@gmail.com sends as" });
+    await act(async () => within(addresses).getByRole("button", { name: /^ada@gmail\.com/ }).click());
+    await act(async () => screen.getByRole("button", { name: "Add the signature for ada@gmail.com" }).click());
+    const form = screen.getByRole("form", { name: "Signature for ada@gmail.com" });
+    await act(async () => {
+      fireEvent.change(within(form).getByLabelText("Picture to add"), {
+        target: { files: [new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "logo.png", { type: "image/png" })] },
+      });
+    });
+    const save = within(form).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    // Sent anyway, as Enter in a field would: it waits.
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    expect(sent.filter((request) => request.path.startsWith("/mail/accounts/a1/signatures/"))).toEqual([]);
+    await act(async () => {
+      arrive(json({ id: "a".repeat(32), url: `/api/mail/pictures/${"a".repeat(32)}` }));
+    });
+    await waitFor(() => expect(sent.filter((request) => request.path.startsWith("/mail/accounts/a1/signatures/"))).toHaveLength(1));
+    const body = sent.find((request) => request.path.startsWith("/mail/accounts/a1/signatures/"))!.body as { html: string };
+    expect(body.html).toContain(`<img src="/api/mail/pictures/${"a".repeat(32)}"`);
+  });
+
   it("is shown, written and kept under Accounts, and an alias can use the account's", async () => {
     accounts = [
       account("a1", "ada@gmail.com", {

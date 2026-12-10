@@ -305,11 +305,18 @@ export interface MailEditorHandle {
    * signature as the editor holds it, to tell later whether it's been changed.
    */
   setSignature: (html: string | null) => string | null;
+  /** Once every picture being added has been added, or has failed. */
+  settled: () => Promise<void>;
 }
 
-/** A signature as the editor would hold it, to compare with the one in a message. */
-export function signatureHtml(html: string) {
-  return htmlOf(signatureOf(html).content);
+/**
+ * How a signature's pictures are kept on the host: `upload` gives back where one is; while one is on its way,
+ * `onBusy` says so, for nothing to be saved without it.
+ */
+export interface PictureUploads {
+  upload: (file: File) => Promise<string>;
+  onProblem: (problem: string) => void;
+  onBusy?: (busy: boolean) => void;
 }
 
 /** The sizes a picture can be shown at, by width. */
@@ -393,8 +400,8 @@ export default function MailEditor({
   onChange?: () => void;
   /** A message's Signature button: whether its From has one, and what pressing it does. */
   signature?: { available: boolean; onToggle: () => void };
-  /** Writing a signature: its pictures are kept on the host by this, which gives back where. */
-  pictures?: { upload: (file: File) => Promise<string>; onProblem: (problem: string) => void };
+  /** Writing a signature: where its pictures are kept, and what to say while one is on its way. */
+  pictures?: PictureUploads;
   ref?: Ref<MailEditorHandle>;
 }) {
   const mount = useRef<HTMLDivElement>(null);
@@ -408,6 +415,11 @@ export default function MailEditor({
   const [signed, setSigned] = useState(false);
   const [chosen, setChosen] = useState<{ width: number; alt: string } | null>(null);
   const [adding, setAdding] = useState(false);
+  // Pictures on their way, for what saves the signature to wait for.
+  const arriving = useRef<Promise<void>>(Promise.resolve());
+  const busy = useRef(pictures?.onBusy);
+  busy.current = pictures?.onBusy;
+  useEffect(() => busy.current?.(adding), [adding]);
 
   useEffect(() => {
     if (!mount.current) return;
@@ -484,6 +496,7 @@ export default function MailEditor({
       if (transaction.docChanged) editor.dispatch(transaction);
       return replacement ? htmlOf(replacement.content) : null;
     },
+    settled: () => arriving.current,
   }));
 
   /** Changes the picture chosen: its width, or its description. */
@@ -502,9 +515,14 @@ export default function MailEditor({
     if (given !== null) setPicture({ alt: given.trim().slice(0, 200) });
   }
 
-  async function addPicture(file: File | undefined) {
+  function addPicture(file: File | undefined) {
     if (picker.current) picker.current.value = "";
     if (!file || !pictures) return;
+    const adding = arriving.current.then(() => add(file, pictures));
+    arriving.current = adding;
+  }
+
+  async function add(file: File, pictures: PictureUploads) {
     setAdding(true);
     try {
       const src = await pictures.upload(file);
@@ -578,7 +596,7 @@ export default function MailEditor({
               accept="image/png,image/jpeg,image/gif,image/webp"
               hidden
               aria-label="Picture to add"
-              onChange={(event) => void addPicture(event.target.files?.[0])}
+              onChange={(event) => addPicture(event.target.files?.[0])}
             />
           </>
         )}

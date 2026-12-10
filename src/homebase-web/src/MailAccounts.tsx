@@ -297,6 +297,8 @@ function SignatureForm({
   const [same, setSame] = useState(sameAs?.same ?? false);
   const [replies, setReplies] = useState(signature?.replies ?? true);
   const [busy, setBusy] = useState(false);
+  // A picture on its way: saving now would keep the signature without it.
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
 
   async function save(event: FormEvent) {
@@ -304,6 +306,7 @@ function SignatureForm({
     setBusy(true);
     setError("");
     try {
+      await editor.current?.settled();
       await onSave(same ? null : { html: editor.current?.value().html ?? "", replies });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Couldn’t save that signature.");
@@ -333,7 +336,7 @@ function SignatureForm({
               initial={[{ kind: "paragraph", text: "" }]}
               initialHtml={signature?.html || undefined}
               label={label}
-              pictures={{ upload: async (file) => (await uploadPicture(file)).url, onProblem: setError }}
+              pictures={{ upload: async (file) => (await uploadPicture(file)).url, onProblem: setError, onBusy: setAdding }}
             />
           </div>
           <label className="mail-signature-replies">
@@ -351,8 +354,8 @@ function SignatureForm({
         <button type="button" className="button" onClick={onCancel}>
           Cancel
         </button>
-        <button className="button primary" disabled={busy}>
-          {busy && <LoaderCircle className="spin" size={16} />}
+        <button className="button primary" disabled={busy || adding}>
+          {(busy || adding) && <LoaderCircle className="spin" size={16} />}
           Save
         </button>
       </div>
