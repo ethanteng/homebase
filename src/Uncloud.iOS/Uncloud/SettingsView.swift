@@ -44,7 +44,9 @@ struct SettingsView: View {
                 }
                 if model.mail != nil || model.chat != nil {
                     Section("Notifications") {
-                        if PhoneNotifications.mail.permission == .denied || PhoneNotifications.chat.permission == .denied {
+                        // Only a feature that's on counts. Mail alone must not stay hidden because Chat, which
+                        // isn't here, still remembers that iOS had notifications off.
+                        if notificationsDenied {
                             Button("Turn On in Settings") {
                                 if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
                                     openURL(settings)
@@ -77,6 +79,12 @@ struct SettingsView: View {
         }
         // For an account's signatures and when its mail leaves the provider.
         .environment(model.mail)
+    }
+
+    /// Notifications are off for Uncloud in iOS Settings, for a feature this person actually has.
+    private var notificationsDenied: Bool {
+        (model.mail != nil && PhoneNotifications.mail.permission == .denied)
+            || (model.chat != nil && PhoneNotifications.chat.permission == .denied)
     }
 
     private static var version: String {
