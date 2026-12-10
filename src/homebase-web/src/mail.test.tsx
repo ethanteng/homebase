@@ -3514,6 +3514,24 @@ describe("Signatures", () => {
     expect(body.html).toContain(`<img src="/api/mail/pictures/${"a".repeat(32)}"`);
   });
 
+  it("stops at five pictures, which is all a signature holds", async () => {
+    const pictures = Array.from({ length: 5 }, (_, n) => ({ id: n.toString(16).padStart(32, "0"), width: 200, alt: "" }));
+    accounts = [
+      account("a1", "ada@gmail.com", {
+        signature: {
+          html: pictures.map((picture) => `<p><img src="/api/mail/pictures/${picture.id}" width="200" alt=""></p>`).join(""),
+          text: "",
+          replies: true,
+          pictures,
+        },
+      }),
+    ];
+    await showAccounts();
+    await act(async () => within(screen.getByRole("list", { name: "Addresses ada@gmail.com sends as" })).getByRole("button", { name: /^ada@gmail\.com/ }).click());
+    await act(async () => screen.getByRole("button", { name: "Change the signature for ada@gmail.com" }).click());
+    expect(screen.getByRole("button", { name: "Add a picture" })).toBeDisabled();
+  });
+
   it("is shown, written and kept under Accounts, and an alias can use the account's", async () => {
     accounts = [
       account("a1", "ada@gmail.com", {

@@ -326,6 +326,17 @@ export const PICTURE_WIDTHS = [
   { name: "Large", short: "L", width: 300 },
 ] as const;
 
+/** How many pictures a signature holds (docs/mail.md, Signatures). The host keeps no more. */
+const MOST_PICTURES = 5;
+
+function imagesIn(doc: ProseNode) {
+  let count = 0;
+  doc.descendants((node) => {
+    if (node.type === nodes.image) count++;
+  });
+  return count;
+}
+
 const lineBreak: Command = (state, dispatch) => {
   if (dispatch) dispatch(state.tr.replaceSelectionWith(nodes.hard_break.create()).scrollIntoView());
   return true;
@@ -415,6 +426,7 @@ export default function MailEditor({
   const [signed, setSigned] = useState(false);
   const [chosen, setChosen] = useState<{ width: number; alt: string } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [images, setImages] = useState(0);
   // Pictures on their way, for what saves the signature to wait for.
   const arriving = useRef<Promise<void>>(Promise.resolve());
   const busy = useRef(pictures?.onBusy);
@@ -469,6 +481,8 @@ export default function MailEditor({
         ? { width: selection.node.attrs.width as number, alt: selection.node.attrs.alt as string }
         : null,
     );
+    // Writing a signature: the add button stops at five, which is all the host keeps.
+    if (pictures) setImages(imagesIn(state.doc));
   }
 
   useImperativeHandle(ref, () => ({
@@ -523,15 +537,25 @@ export default function MailEditor({
   }
 
   async function add(file: File, pictures: PictureUploads) {
+    const editor = view.current;
+    if (!editor) return;
+    if (imagesIn(editor.state.doc) >= MOST_PICTURES) {
+      pictures.onProblem("A signature can have up to 5 pictures.");
+      return;
+    }
     setAdding(true);
     try {
       const src = await pictures.upload(file);
-      const editor = view.current;
-      if (!editor) return;
+      const current = view.current;
+      if (!current) return;
+      if (imagesIn(current.state.doc) >= MOST_PICTURES) {
+        pictures.onProblem("A signature can have up to 5 pictures.");
+        return;
+      }
       const picture = nodes.image.create({ src, alt: "", width: 200 });
-      const transaction = editor.state.tr.replaceSelectionWith(picture, false);
-      editor.dispatch(transaction.scrollIntoView());
-      editor.focus();
+      const transaction = current.state.tr.replaceSelectionWith(picture, false);
+      current.dispatch(transaction.scrollIntoView());
+      current.focus();
     } catch (failure) {
       pictures.onProblem(failure instanceof Error ? failure.message : "Couldn’t add that picture.");
     } finally {
@@ -583,8 +607,8 @@ export default function MailEditor({
               type="button"
               className="icon-button"
               aria-label="Add a picture"
-              title="Add a picture"
-              disabled={adding}
+              title={images >= MOST_PICTURES ? "A signature can have up to 5 pictures" : "Add a picture"}
+              disabled={adding || images >= MOST_PICTURES}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => picker.current?.click()}
             >
