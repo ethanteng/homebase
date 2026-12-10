@@ -98,6 +98,7 @@ const tour = document.querySelector(".tour");
 if (tour) {
   const tabs = [...tour.querySelectorAll('[role="tab"]')];
   const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
+  const description = tour.querySelector("#tour-description");
   const show = (index, focus = false) => {
     tabs.forEach((tab, n) => {
       const on = n === index;
@@ -105,6 +106,10 @@ if (tour) {
       tab.tabIndex = on ? 0 : -1;
       panels[n].hidden = !on;
     });
+    if (description) {
+      const copy = panels[index]?.querySelector(".tour-panel-description")?.textContent.trim();
+      if (copy && description.textContent !== copy) description.textContent = copy;
+    }
     if (focus) tabs[index].focus();
   };
   tabs.forEach((tab, n) => {

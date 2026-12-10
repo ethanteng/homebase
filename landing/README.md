@@ -2,7 +2,7 @@
 
 Uncloud Home is a personal cloud for households: **Bring your digital life home.** The public site positions the product as one native app on a Mac the household already owns, with files and photos, imported notes, password vaults, email and chats, plus optional encrypted offsite backup. The $99 one-time license and existing purchase flow are unchanged. No backup price is advertised.
 
-The homepage (`index.html`) follows the approved real-product design: the supplied Mac mini image, four relatable customer frustrations, six actual desktop/mobile captures with sample content, low-pressure switching steps, a brief founder story, optional IDrive backup, pricing, and the default-expanded savings picker. The full comparison matrix stays on `/compare`, accessible through the shared navigation. `homepage-real.css` contains the homepage-specific approved layout; other pages retain their existing styles and content. The reviewed WebP screenshots and cropped Mac image live in `landing/screens`; preserve the sample photo credits and avoid exposing personal data. The existing `main.js`, `navigation.js`, `savings.js`, metadata, tracking and checkout remain in use.
+The homepage (`index.html`) follows the approved real-product design: the supplied Mac mini image, four relatable customer frustrations with a brief founder story underneath, five sets of actual Uncloud desktop/mobile captures with sample content plus official Bitwarden app examples, low-pressure switching steps, optional IDrive backup, pricing, and the default-expanded savings picker. The full comparison matrix stays on `/compare`, accessible through the shared navigation. `homepage-real.css` contains the homepage-specific approved layout; other pages retain their existing styles and content. The reviewed WebP screenshots and cropped Mac image live in `landing/screens`; keep source credits in this README and avoid exposing personal data. The existing `main.js`, `navigation.js`, `savings.js`, metadata, tracking and checkout remain in use.
 
 ## Pages and generation
 
@@ -77,7 +77,7 @@ Video files live in a **public** Vercel Blob store (Storage → Create Database 
 
 ## Checkout
 
-The homepage has two purchase buttons (hero and pricing). The hero makes Buy now the dominant action; See it in action is an unboxed text link. Feature and acquisition pages have one purchase action near the top, except `/backup`, which leads to its recovery instructions. FAQ, migration and hardware pages rely on the shared header. Direct purchase buttons still link to `/buy` and retain `data-buy`; the header Buy now links to the homepage offer at `/#early-access`. Do not add sales banners below FAQs.
+The homepage has two purchase buttons (hero and pricing). The hero has one primary action, Buy now. The tour subtitle updates when a feature tab is selected. Feature and acquisition pages have one purchase action near the top, except `/backup`, which leads to its recovery instructions. FAQ, migration and hardware pages rely on the shared header. Direct purchase buttons still link to `/buy` and retain `data-buy`; the header Buy now links to the homepage offer at `/#early-access`. Do not add sales banners below FAQs.
 
 How a purchase goes:
 
@@ -284,4 +284,9 @@ Email and password marketing discusses data ownership and reduced third-party ex
 The Email and Passwords landing pages lead with the privacy benefit in their heroes, supported by a compact diagram showing provider-hosted data versus data kept on your Mac. Product screenshots and detailed evidence remain in expandable feature descriptions. Keep hero claims specific to reducing exposure to provider AI and centralized vault breaches, not guarantees of immunity.
 
 
-The real-product homepage intentionally keeps the Passwords capture as a setup screen rather than depicting autofill that was not captured. No new testimonials, external-drive imagery, or unverified customer claims were introduced.
+The Passwords tab shows official Bitwarden desktop and iOS vault examples, not captures from an Uncloud-connected account. The original Uncloud setup screenshots remain in the repository. No new testimonials, external-drive imagery, or unverified customer claims were introduced.
+
+### Homepage media sources
+
+- Sample photos in the Uncloud captures: [Alexey Avilov](https://www.pexels.com/photo/lakeside-wooden-house-with-view-of-mountains-9956964/) and [Osman Özavcı](https://www.pexels.com/photo/scenic-mountain-cabin-in-a-pine-forest-landscape-33955830/) via Pexels. Credits retained here rather than in the visible homepage footer.
+- Bitwarden desktop and mobile screenshots: official [Bitwarden brand repository](https://github.com/bitwarden/brand/tree/main/screenshots), `mac app-vault.png` and `mobile-ios-myvault.png`. These are the vendor's example images, not Uncloud account screenshots. Bitwarden is a registered trademark of Bitwarden Inc.; Uncloud is not affiliated with Bitwarden.

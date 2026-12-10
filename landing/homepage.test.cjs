@@ -50,17 +50,18 @@ test("homepage has a restrained action hierarchy and one late backup explanation
   assert.doesNotMatch(main,/scan-end-links|backup-hero-link|savings-pricing-link/);
 });
 
-test("the homepage hero has one prominent purchase button and an understated product-tour link", () => {
+test("the homepage hero has a single prominent purchase action", () => {
   const hero=home.slice(home.indexOf('<section class="hero real-hero"'),home.indexOf('<figure class="hardware"'));
   assert.match(hero, /id="buy-hero" href="\/buy" rel="nofollow" data-buy>Buy now/);
-  assert.match(hero, /class="quiet hero-demo-link" href="#tour"/);
+  assert.doesNotMatch(hero, /hero-demo-link|See it in action|Requires macOS 12 or later/);
+  assert.equal((hero.match(/<a /g)||[]).length,1);
   assert.doesNotMatch(hero, /class="pc-button"/);
   assert.equal((hero.match(/data-buy>/g)||[]).length,1);
 });
 
 test("approved first-visit homepage uses the supplied hardware and six real product views", () => {
   const main=home.slice(home.indexOf('<main id="main">'),home.indexOf("</main>"));
-  const anchors=['id="hero-heading"','id="problem-heading"','id="tour"','id="how"','id="founder-heading"','class="backup-reassurance"','id="pricing"','id="savings"'];
+  const anchors=['id="hero-heading"','id="problem-heading"','id="founder-heading"','id="tour"','id="how"','class="backup-reassurance"','id="pricing"','id="savings"'];
   for(let i=1;i<anchors.length;i++)assert.ok(main.indexOf(anchors[i-1])>=0&&main.indexOf(anchors[i-1])<main.indexOf(anchors[i]),anchors[i]);
   assert.match(main,/src="\.\/screens\/macmini-2014\.webp"/);
   assert.match(main,/Install in about 5 minutes\. Bring your data over at your own pace\./);
@@ -71,7 +72,7 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
   assert.doesNotMatch(main,/data:image|purchase-preview|Design preview only|class="home-compare"/);
   const tabs=[...main.matchAll(/<button[^>]*role="tab"[^>]*>/g)];
   assert.equal(tabs.length,6);
-  for(const feature of ["files","photos","notes","passwords","email","chats"]){
+  for(const feature of ["files","photos","notes","email","chats"]){
     for(const size of ["desktop","mobile"]){
       const file="screens/"+feature+"-"+size+".webp";
       assert.ok(main.includes('src="./'+file+'"'),file);
@@ -80,7 +81,24 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
       assert.equal(bytes.toString("ascii",8,12),"WEBP",file);
     }
   }
-  assert.match(home,/sample-photo-credits/);
-  assert.match(home,/Alexey Avilov/);
-  assert.match(home,/Osman Özavcı/);
+  const problems=main.match(/<section class="band real-problems"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(problems && problems.includes('id="founder-heading"'));
+  assert.equal((main.match(/id="founder-heading"/g)||[]).length,1);
+  assert.doesNotMatch(main,/<section class="band founder/);
+  assert.match(main,/<p id="tour-description" class="tour-description" aria-live="polite">Keep, sync and share your files on your own storage\.<\/p>/);
+  assert.doesNotMatch(main,/A real look at your personal cloud/);
+  assert.match(main,/Access your Uncloud-hosted vault using Bitwarden’s desktop and mobile apps/);
+  for(const size of ["desktop","mobile"]){
+    const file="screens/bitwarden-"+size+".png";
+    assert.ok(main.includes('src="./'+file+'"'),file);
+    const bytes=fs.readFileSync(__dirname+"/"+file);
+    assert.equal(bytes.toString("hex",0,8),"89504e470d0a1a0a",file);
+  }
+  assert.doesNotMatch(main,/screens\/passwords-(desktop|mobile)\.webp/);
+  assert.doesNotMatch(home,/class="sample-photo-credits"|Sample photos:/);
+  const docs=fs.readFileSync(__dirname+"/README.md","utf8");
+  assert.match(docs,/Alexey Avilov/);
+  assert.match(docs,/Osman Özavcı/);
+  assert.match(docs,/github\.com\/bitwarden\/brand/);
+  assert.match(main,/One Mac · macOS 12 or later/);
 });

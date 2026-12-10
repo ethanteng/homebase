@@ -134,8 +134,11 @@ async function assertHardwareAspectRatio(page) {
           if(width===320||width===768)await page.screenshot({path:path.join(output,"index-"+width+".png"),animations:"disabled"});
           assert.equal(await page.locator("#savings-disclosure").getAttribute("open"),"");
           assert.equal(await page.locator("#savings-total").isVisible(),true);
-          const heroAction=await page.locator("#buy-hero").boundingBox(), demoAction=await page.locator(".hero-demo-link").boundingBox();
-          assert.ok(heroAction && demoAction && heroAction.width>demoAction.width && heroAction.height>demoAction.height,"Primary hero purchase must dominate its supporting link");
+          const heroAction=await page.locator("#buy-hero").boundingBox();
+          assert.ok(heroAction && heroAction.height>=56,"Primary hero purchase remains prominent");
+          assert.equal(await page.locator(".real-hero .hero-actions a").count(),1);
+          assert.equal(await page.locator(".real-problems .real-founder").count(),1);
+          assert.equal(await page.locator("#tour-description").innerText(),"Keep, sync and share your files on your own storage.");
           const select=page.locator('input[value="dropbox"]'),password=page.locator('input[value="1password"]');
           assert.equal(await select.isChecked(),true);
           assert.equal(await page.locator("#savings input:checked").count(),1);
@@ -158,6 +161,8 @@ async function assertHardwareAspectRatio(page) {
             assert.equal(await tab.getAttribute("aria-selected"),"true");
             const panel=page.locator("#"+await tab.getAttribute("aria-controls"));
             assert.equal(await panel.isVisible(),true);
+            assert.equal(await page.locator("#tour-description").innerText(),(await panel.locator(".tour-panel-description").textContent()).trim());
+            assert.equal(await panel.locator(".tour-panel-description").isVisible(),false);
             const phone=panel.locator(".phone-capture img");
             await phone.scrollIntoViewIfNeeded();
             await phone.evaluate(img=>img.decode());
@@ -208,6 +213,8 @@ async function assertHardwareAspectRatio(page) {
         for(const tab of await tabs.all()){
           await tab.click();
           const panel=desktopPage.locator("#"+await tab.getAttribute("aria-controls"));
+          assert.equal(await desktopPage.locator("#tour-description").innerText(),(await panel.locator(".tour-panel-description").textContent()).trim());
+          assert.equal(await panel.locator(".tour-panel-description").isVisible(),false);
           for(const img of await panel.locator("img").all()){
             assert.equal(await img.isVisible(),true);
             await img.scrollIntoViewIfNeeded();
