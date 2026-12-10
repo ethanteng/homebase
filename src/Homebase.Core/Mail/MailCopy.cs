@@ -290,6 +290,12 @@ internal sealed class MailCopy : IAsyncDisposable
         var store = _store();
         // An attachment uploaded and never sent is only meant to wait a day, whether or not another is uploaded.
         store.ForgetUploadsBefore(Now.UtcDateTime.AddDays(-1));
+        // A picture kept for a signature, the same: one neither a signature nor a draft names is let go of a day after
+        // it was kept, not only the next time another picture is uploaded (docs/mail.md, Signatures). Every account's
+        // signatures: this look is one account's, and the pictures belong to the person.
+        var keptPictures = _accounts.SignaturesFor(_account.UserId).Values.SelectMany(signatures => signatures.Values)
+            .SelectMany(signature => signature.Pictures).Select(picture => picture.Id).ToHashSet(StringComparer.Ordinal);
+        store.ForgetPicturesBefore(Now.UtcDateTime.AddDays(-1), keptPictures);
         // Before the first look: whatever is kept here and the index doesn't know of is put back from its file, so
         // it's matched to the server rather than downloaded again.
         if (!_rebuilt)

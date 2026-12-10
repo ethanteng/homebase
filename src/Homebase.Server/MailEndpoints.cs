@@ -88,8 +88,9 @@ internal static class MailEndpoints
         app.MapGet("/api/mail/accounts", (CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
         {
             var aliases = engine.AliasesFor(user.Id);
+            var signatures = accounts.SignaturesFor(user.Id);
             return Results.Ok(accounts.For(user.Id).Select(account =>
-                Describe(account, engine, aliases[account.Id], accounts.RemovalOf(account.Id))));
+                Describe(account, engine, aliases[account.Id], accounts.RemovalOf(account.Id), signatures.GetValueOrDefault(account.Id))));
         });
 
         // Changes an account's settings. removal says whether its mail is taken off the provider's server once Uncloud
@@ -104,7 +105,40 @@ internal static class MailEndpoints
             var removal = request.Removal is { } asked
                 ? engine.SetRemoval(account, MailRemoval.Choose(asked.Unit, asked.Amount))
                 : accounts.RemovalOf(account.Id);
-            return Results.Ok(Describe(account, engine, engine.Aliases(account), removal));
+            return Results.Ok(Describe(account, engine, engine.Aliases(account), removal, accounts.Signatures(account)));
+        });
+
+        // What goes below a message from one of the account's addresses (docs/mail.md, Signatures): its own address, or one
+        // of its aliases. As HTML, from the web app, or as words and pictures, from the iPhone app; replies says whether
+        // replies and forwards get it too. Deleted, its own address has none, and an alias uses the account's again.
+        app.MapPut("/api/mail/accounts/{id}/signatures/{address}", (string id, string address, MailSignatureRequest request,
+            CurrentUser user, MailAccountStore accounts, MailEngine engine) =>
+        {
+            var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
+            engine.SetSignature(account, address, request.Html, request.Text, request.Pictures, request.Replies ?? true);
+            return Results.Ok(Describe(account, engine, engine.Aliases(account), accounts.RemovalOf(account.Id), accounts.Signatures(account)));
+        });
+        app.MapDelete("/api/mail/accounts/{id}/signatures/{address}", (string id, string address, CurrentUser user,
+            MailAccountStore accounts, MailEngine engine) =>
+        {
+            var account = accounts.Find(user.Id, id) ?? throw new LibraryException("There’s no such mail account.", "not_found");
+            accounts.RemoveSignature(account, address);
+            return Results.Ok(Describe(account, engine, engine.Aliases(account), accounts.RemovalOf(account.Id), accounts.Signatures(account)));
+        });
+
+        // A picture for a signature, as the request body: a PNG, JPEG or GIF, small enough to go with every message. A
+        // signature names it by the url this gives back, and it goes inside each message that has it.
+        app.MapPost("/api/mail/pictures", async (HttpContext context, CurrentUser user, MailEngine engine,
+            CancellationToken cancellationToken) =>
+        {
+            var picture = await engine.SavePictureAsync(user.Id, context.Request.Body, cancellationToken);
+            return Results.Ok(new { picture.Id, url = MailSignatures.PictureUrl(picture.Id), picture.Type, picture.Size });
+        });
+        app.MapGet("/api/mail/pictures/{id}", (string id, HttpContext context, CurrentUser user, MailEngine engine) =>
+        {
+            var picture = engine.StoreFor(user.Id).Picture(id) ?? throw new LibraryException("That picture isn’t here any more.", "not_found");
+            Seal(context, "private, max-age=86400");
+            return Results.File(picture.Path, picture.Type);
         });
 
         // What a removal setting would take off the server, asked before it's saved: messages copied, which go after the
@@ -126,7 +160,7 @@ internal static class MailEndpoints
             var (account, check) = await connector.ConnectAsync(user.Id, request.ToConnection(), cancellationToken);
             // As their accounts start when mail is turned on for them: one turned off meanwhile doesn't start.
             engine.StartFor(user.Id);
-            return Results.Ok(new { account = Describe(account, engine, [], MailRemoval.Off), gmail = check.IsGmail, folders = check.Folders });
+            return Results.Ok(new { account = Describe(account, engine, [], MailRemoval.Off, null), gmail = check.IsGmail, folders = check.Folders });
         });
 
         // Another address the account may send as (docs/mail.md, Sending as an alias), with a name to send it under if
@@ -333,23 +367,36 @@ internal static class MailEndpoints
 
     private static TimeSpan Shortest(TimeSpan one, TimeSpan other) => one < other ? one : other;
 
-    private static object Describe(MailAlias alias) => new
+    private static object Describe(MailAlias alias, MailSignature? signature = null) => new
     {
         alias.Address,
         alias.Name,
         alias.State,
         alias.Detail,
         alias.CheckedAt,
+        // Its own signature, empty for none; null while it uses its account's.
+        signature = Describe(signature),
     };
 
-    private static object Describe(MailAccount account, MailEngine engine, IEnumerable<MailAlias> aliases, MailRemoval removal)
+    private static object? Describe(MailSignature? signature) => signature is null ? null : new
+    {
+        signature.Html,
+        signature.Text,
+        signature.Replies,
+        pictures = signature.Pictures.Select(picture => new { picture.Id, picture.Width, picture.Alt }),
+    };
+
+    private static object Describe(MailAccount account, MailEngine engine, IEnumerable<MailAlias> aliases, MailRemoval removal,
+        IReadOnlyDictionary<string, MailSignature>? signatures)
     {
         var progress = engine.Progress(account);
         return new
         {
             account.Id,
             account.Address,
-            aliases = aliases.Select(Describe),
+            aliases = aliases.Select(alias => Describe(alias, signatures?.GetValueOrDefault(alias.Address))),
+            // What goes below a message from its own address, or null for nothing.
+            signature = Describe(signatures?.GetValueOrDefault(account.Address)),
             provider = account.ProviderId,
             providerName = account.ProviderName,
             // The provider as a sentence names it: "Remove from Gmail".
@@ -442,6 +489,10 @@ public sealed record MailRemovalRequest(string? Unit, int? Amount = null);
 
 /// <summary>Another address a mail account may send as, and the name to send it under, if not the person's own.</summary>
 public sealed record AddMailAlias(string? Address, string? Name = null);
+
+/// <summary>A signature: as HTML, or as words with pictures below them, and whether replies and forwards get it.</summary>
+public sealed record MailSignatureRequest(string? Html = null, string? Text = null, MailSignaturePicture[]? Pictures = null,
+    bool? Replies = null);
 
 /// <summary>Something to do to messages, and to every message of the conversations named.</summary>
 /// <param name="Folder">Where to move them, for move.</param>

@@ -339,6 +339,40 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     }
 
     /// <summary>
+    /// Keeps a picture for one of this person's signatures (docs/mail.md, Signatures). Pictures neither a signature nor a
+    /// draft names, and older than a day, are let go of first.
+    /// </summary>
+    public Task<MailSignatureFile> SavePictureAsync(string userId, Stream content, CancellationToken cancellationToken)
+    {
+        var store = StoreFor(userId);
+        var kept = accounts.SignaturesFor(userId).Values.SelectMany(account => account.Values)
+            .SelectMany(signature => signature.Pictures).Select(picture => picture.Id).ToHashSet(StringComparer.Ordinal);
+        store.ForgetPicturesBefore(options.Clock.GetUtcNow().UtcDateTime.AddDays(-1), kept);
+        return store.SavePictureAsync(content, MailSignatures.LargestPicture, Space, cancellationToken);
+    }
+
+    /// <summary>
+    /// Keeps the signature for one of the account's addresses: from HTML, as the web app writes one, or from words and
+    /// pictures, as the iPhone app does. Only the person's own pictures go in it.
+    /// </summary>
+    public void SetSignature(MailAccount account, string address, string? html, string? text,
+        IReadOnlyList<MailSignaturePicture>? pictures, bool replies)
+    {
+        var store = StoreFor(account.UserId);
+        bool Exists(string id) => store.Picture(id) is not null;
+        MailSignature signature;
+        if (html is not null) signature = MailSignatures.FromHtml(html, replies, Exists);
+        else
+        {
+            // What the words were changed from: the address's own, or for an alias without one, its account's.
+            var signatures = accounts.Signatures(account);
+            var current = signatures.GetValueOrDefault(address.Trim()) ?? signatures.GetValueOrDefault(account.Address);
+            signature = MailSignatures.FromText(current, text, pictures ?? [], replies, Exists);
+        }
+        accounts.SetSignature(account, address, signature, options.Clock.GetUtcNow());
+    }
+
+    /// <summary>
     /// Sends a message as one of this person's accounts, through that account's own server, so it passes the same checks
     /// as mail sent from the provider's own app, and only ever as that account's address. A reply or forward goes from
     /// the account its message came to unless another is named. Sent, it's filed in the account's Sent folder by its
@@ -390,7 +424,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                     $"That message is larger than {Storage.Describe(options.LargestSend)}, the limit for most mail services.", "too_large");
             var sender = Sender(account, draft.From, name);
             var now = options.Clock.GetUtcNow();
-            using var message = MailComposer.Compose(account, sender, draft, original, originalId, originalSubject, uploads, now);
+            using var message = MailComposer.Compose(account, sender, draft, original, originalId, originalSubject, uploads, now,
+                store.Picture);
             if (MailComposer.SizeOf(message) is var size && size > options.LargestSend)
                 throw new LibraryException($"That message is {Storage.Describe(size)}, over the {Storage.Describe(options.LargestSend)} " +
                                            "limit for most mail services.", "too_large");

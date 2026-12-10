@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Check, LoaderCircle } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Plus } from "lucide-react";
 import { api } from "./api";
+import MailEditor, { SignaturePreview } from "./MailEditor";
+import type { MailEditorHandle } from "./MailEditor";
 import { StatusLine } from "./Settings";
 import {
   ACCOUNT_COLORS,
@@ -14,11 +16,13 @@ import {
   removalQuestion,
   removalWords,
   serviceName,
+  uploadPicture,
 } from "./mailApi";
 import type {
   AccountColor,
   MailAccount,
   MailAlias,
+  MailSignature,
   MailProvider,
   MailRemoval,
   MailRemovalCount,
@@ -264,13 +268,229 @@ export function ConnectForm({
   );
 }
 
+/** Where an address's signature is kept, the address encoded as the path has it. */
+function signaturePath(account: MailAccount, address: string) {
+  return `/mail/accounts/${account.id}/signatures/${encodeURIComponent(address)}`;
+}
+
 /**
- * The other addresses an account sends as (docs/mail.md, Sending as an alias): each with what
- * checking it found, checked again or removed; and a form to add one, which Uncloud checks at once
- * by sending the account a message from it, deleted once it's seen who it arrived from.
+ * Writing a signature: bold, italics, links and pictures, and whether replies and forwards get it. For an alias,
+ * whether it uses its account's instead.
  */
-function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (notice: string) => void }) {
+function SignatureForm({
+  label,
+  signature,
+  sameAs,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  /** What it starts from. */
+  signature: MailSignature | null;
+  /** For an alias: the account's address, and whether it uses that account's signature now. */
+  sameAs?: { address: string; same: boolean };
+  /** Kept: as HTML with whether replies get it, or null to use the account's. */
+  onSave: (written: { html: string; replies: boolean } | null) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const editor = useRef<MailEditorHandle>(null);
+  const [same, setSame] = useState(sameAs?.same ?? false);
+  const [replies, setReplies] = useState(signature?.replies ?? true);
+  const [busy, setBusy] = useState(false);
+  // A picture on its way: saving now would keep the signature without it.
   const [adding, setAdding] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await editor.current?.settled();
+      await onSave(same ? null : { html: editor.current?.value().html ?? "", replies });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t save that signature.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="mail-signature-form" onSubmit={(event) => void save(event)} aria-label={label}>
+      {sameAs && (
+        <div className="mail-signature-choice" role="radiogroup" aria-label="Signature">
+          <label>
+            <input type="radio" checked={same} onChange={() => setSame(true)} />
+            Same as {sameAs.address}
+          </label>
+          <label>
+            <input type="radio" checked={!same} onChange={() => setSame(false)} />
+            Its own
+          </label>
+        </div>
+      )}
+      {!same && (
+        <>
+          <div className="mail-signature-editor">
+            <MailEditor
+              ref={editor}
+              initial={[{ kind: "paragraph", text: "" }]}
+              initialHtml={signature?.html || undefined}
+              label={label}
+              pictures={{ upload: async (file) => (await uploadPicture(file)).url, onProblem: setError, onBusy: setAdding }}
+            />
+          </div>
+          <label className="mail-signature-replies">
+            <input type="checkbox" checked={replies} onChange={(event) => setReplies(event.target.checked)} />
+            Replies and forwards
+          </label>
+        </>
+      )}
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="mail-connect-actions">
+        <button type="button" className="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="button primary" disabled={busy || adding}>
+          {(busy || adding) && <LoaderCircle className="spin" size={16} />}
+          Save
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * An address's signature (docs/mail.md, Signatures): shown as it's sent, changed, or taken away. An alias's
+ * can be its account's.
+ */
+function SignatureSetting({
+  account,
+  alias,
+  onAccount,
+}: {
+  account: MailAccount;
+  /** The alias it's for; the account's own address when there's none. */
+  alias?: MailAlias;
+  onAccount: (account: MailAccount) => void;
+}) {
+  const address = alias?.address ?? account.address;
+  // What it sends with now: an alias's own, or its account's.
+  const own = alias ? (alias.signature ?? null) : (account.signature ?? null);
+  const shown = alias ? (alias.signature ?? account.signature ?? null) : own;
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(written: { html: string; replies: boolean } | null) {
+    const saved = await api<MailAccount>(signaturePath(account, address), {
+      method: written || !alias ? "PUT" : "DELETE",
+      ...(written || !alias ? { body: JSON.stringify(written ?? { html: "" }) } : {}),
+    });
+    setEditing(false);
+    onAccount(saved);
+  }
+
+  async function remove() {
+    setError("");
+    try {
+      onAccount(await api<MailAccount>(signaturePath(account, address), { method: "DELETE" }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t remove that signature.");
+    }
+  }
+
+  if (editing)
+    return (
+      <div className="mail-signature-setting">
+        <SignatureForm
+          label={`Signature for ${address}`}
+          signature={shown}
+          sameAs={alias ? { address: account.address, same: !alias.signature } : undefined}
+          onSave={save}
+          onCancel={() => setEditing(false)}
+        />
+      </div>
+    );
+  const empty = !shown || (shown.text === "" && shown.pictures.length === 0);
+  return (
+    <div className="mail-signature-setting">
+      {alias && !alias.signature && <span className="muted">Same as {account.address}</span>}
+      {empty ? <span className="muted">No signature</span> : <SignaturePreview html={shown.html} className="mail-signature-preview" />}
+      {!empty && !shown.replies && <span className="muted">Not on replies or forwards</span>}
+      <div className="row-actions">
+        <button
+          type="button"
+          className="row-action"
+          onClick={() => setEditing(true)}
+          aria-label={`${empty && !alias ? "Add" : "Change"} the signature for ${address}`}
+        >
+          {empty && !alias ? "Add signature…" : "Change signature…"}
+        </button>
+        {own && !alias && (
+          <button
+            type="button"
+            className="row-action danger"
+            onClick={() => void remove()}
+            aria-label={`Remove the signature for ${address}`}
+          >
+            Remove signature
+          </button>
+        )}
+      </div>
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** An address's signature in a few words, for its row: its first line, or that it has none or its account's. */
+function signatureWords(account: MailAccount, alias?: MailAlias) {
+  const signature = alias ? alias.signature : account.signature;
+  if (alias && !signature) return "Same as main";
+  if (!signature || (signature.text === "" && signature.pictures.length === 0)) return "No signature";
+  return signature.text.split("\n")[0] || "Picture";
+}
+
+/** How an address stands, as a short label for its row; the full words are in its row once it's opened. */
+function addressPill(alias: MailAlias | undefined): { label: string; tone: string } {
+  if (!alias) return { label: "Main", tone: "main" };
+  switch (alias.state) {
+    case "works":
+      return { label: "Works", tone: "works" };
+    case "checking":
+      return { label: "Checking", tone: "" };
+    case "refused":
+      return { label: "Refused", tone: "problem" };
+    case "rewritten":
+      return { label: "Not working", tone: "problem" };
+    case "unchecked":
+      return { label: "Not checked", tone: "" };
+  }
+}
+
+/**
+ * Every address the account sends as (docs/mail.md, Sending as an alias, and Signatures): its own, then its
+ * aliases, each a row with how it stands and its signature, opened to change them. An alias is checked as it's
+ * added, by sending the account a message from it, deleted once it's seen who it arrived from.
+ */
+function Addresses({
+  account,
+  onChanged,
+  onAccount,
+}: {
+  account: MailAccount;
+  onChanged: (notice: string) => void;
+  onAccount: (account: MailAccount) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  // The address whose row is open.
+  const [open, setOpen] = useState<string | null>(null);
   const [address, setAddress] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -300,59 +520,97 @@ function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (not
       setAdding(false);
       setAddress("");
       setName("");
+      setOpen(added.address);
       return `Checking that Uncloud can send as ${added.address}. It’ll send a test message from it to ${account.address}, then delete it.`;
     });
   }
 
-  return (
-    <div className="mail-aliases">
-      {account.aliases.length > 0 && (
-        <ul aria-label={`Addresses ${account.address} also sends as`}>
-          {account.aliases.map((alias) => (
-            <li key={alias.address}>
+  const row = (alias?: MailAlias) => {
+    const key = alias?.address ?? account.address;
+    const opened = open === key;
+    const pill = addressPill(alias);
+    const panel = `address-${account.id}-${key}`;
+    return (
+      <li key={key} className={opened ? "open" : undefined}>
+        <button
+          type="button"
+          className="mail-address-row"
+          aria-expanded={opened}
+          aria-controls={panel}
+          onClick={() => setOpen(opened ? null : key)}
+        >
+          <span className="mail-address-name">{alias?.name ? `${alias.name} <${alias.address}>` : key}</span>
+          <span className={`mail-pill ${pill.tone}`}>
+            {alias?.state === "checking" && <LoaderCircle className="spin" size={12} aria-hidden="true" />}
+            {pill.label}
+          </span>
+          <span className="mail-address-signature">{signatureWords(account, alias)}</span>
+          <ChevronDown className="mail-address-chevron" size={18} aria-hidden="true" />
+        </button>
+        {opened && (
+          <div id={panel} className="mail-address-panel">
+            {alias && (
               <div className="mail-alias-text">
-                <span>{alias.name ? `${alias.name} <${alias.address}>` : alias.address}</span>
                 <span className={alias.state === "refused" || alias.state === "rewritten" ? "mail-copy-problem" : "muted"}>
-                  {alias.state === "checking" && <LoaderCircle className="spin" size={14} aria-hidden="true" />}
                   {aliasState(alias, account)}
                 </span>
                 {alias.detail && <span className="muted">{alias.detail}</span>}
+                <div className="row-actions">
+                  <button
+                    type="button"
+                    className="row-action"
+                    disabled={busy !== null || alias.state === "checking"}
+                    aria-label={`Check ${alias.address} again`}
+                    onClick={() =>
+                      void run(alias.address, async () => {
+                        await api(`${path(alias)}/check`, { method: "POST" });
+                        return `Checking ${alias.address} again.`;
+                      })
+                    }
+                  >
+                    Check again
+                  </button>
+                  <button
+                    type="button"
+                    className="row-action danger"
+                    disabled={busy !== null}
+                    aria-label={`Stop sending as ${alias.address}`}
+                    onClick={() =>
+                      void run(alias.address, async () => {
+                        await api(path(alias), { method: "DELETE" });
+                        setOpen(null);
+                        return `${account.address} no longer sends as ${alias.address} here.`;
+                      })
+                    }
+                  >
+                    Remove address
+                  </button>
+                </div>
               </div>
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="row-action"
-                  disabled={busy !== null || alias.state === "checking"}
-                  aria-label={`Check ${alias.address} again`}
-                  onClick={() =>
-                    void run(alias.address, async () => {
-                      await api(`${path(alias)}/check`, { method: "POST" });
-                      return `Checking ${alias.address} again.`;
-                    })
-                  }
-                >
-                  Check again
-                </button>
-                <button
-                  type="button"
-                  className="row-action danger"
-                  disabled={busy !== null}
-                  aria-label={`Stop sending as ${alias.address}`}
-                  onClick={() =>
-                    void run(alias.address, async () => {
-                      await api(path(alias), { method: "DELETE" });
-                      return `${account.address} no longer sends as ${alias.address} here.`;
-                    })
-                  }
-                >
-                  Remove
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding ? (
+            )}
+            <SignatureSetting account={account} alias={alias} onAccount={onAccount} />
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  return (
+    <section className="mail-account-section" aria-labelledby={id("heading")}>
+      <div className="mail-account-section-head">
+        <h3 id={id("heading")}>Addresses and signatures</h3>
+        {!adding && (
+          <button type="button" className="link-button" onClick={() => setAdding(true)}>
+            <Plus size={16} aria-hidden="true" />
+            Add address
+          </button>
+        )}
+      </div>
+      <ul className="mail-addresses" aria-label={`Addresses ${account.address} sends as`}>
+        {row()}
+        {account.aliases.map((alias) => row(alias))}
+      </ul>
+      {adding && (
         <form className="mail-alias-form" onSubmit={add} aria-label={`Another address for ${account.address} to send as`}>
           <div className="field">
             <label htmlFor={id("address")}>Address to send as</label>
@@ -369,8 +627,7 @@ function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (not
               aria-describedby={id("address-help")}
             />
             <p id={id("address-help")} className="field-help">
-              An address {account.providerName} lets this account send from. Uncloud checks it by sending a test
-              message from it to {account.address}, then deletes the message.
+              Uncloud sends a test message from it to {account.address}, then deletes it.
             </p>
           </div>
           <div className="field">
@@ -382,11 +639,8 @@ function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (not
               onChange={(event) => setName(event.target.value)}
               maxLength={100}
               autoComplete="off"
-              aria-describedby={id("name-help")}
+              placeholder="Your own"
             />
-            <p id={id("name-help")} className="field-help">
-              Leave it empty to use your own.
-            </p>
           </div>
           <div className="mail-connect-actions">
             <button type="button" className="button" onClick={() => setAdding(false)}>
@@ -398,17 +652,13 @@ function Aliases({ account, onChanged }: { account: MailAccount; onChanged: (not
             </button>
           </div>
         </form>
-      ) : (
-        <button type="button" className="row-action mail-alias-add" onClick={() => setAdding(true)}>
-          Send as another address…
-        </button>
       )}
       {error && (
         <p className="error-message" role="alert">
           {error}
         </p>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -716,10 +966,13 @@ function ColorSetting({
   );
 }
 
+/** Connecting another account is shown beside the list in place of one. */
+const CONNECT = "connect";
+
 /**
- * Mail › Accounts (docs/mail.md, The web app): each account with how far its copy has got, its color,
- * the addresses it sends as and when its mail leaves the provider; disconnecting one; and connecting
- * another.
+ * Mail › Accounts (docs/mail.md, The web app): the accounts in a list, and beside it the one chosen, in
+ * sections of its own: the addresses it sends as with each one's signature, its color, and when its mail
+ * leaves the provider; disconnecting it; or, chosen from the list, connecting another.
  */
 export function MailAccountsPage({
   accounts,
@@ -790,53 +1043,100 @@ export function MailAccountsPage({
     }
   }
 
+  // The account shown beside the list, or connecting another; the first until another is chosen, and
+  // the one just connected once it's here.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const shown = chosen === CONNECT ? null : (accounts.find((account) => account.id === chosen) ?? accounts[0] ?? null);
+  const connecting = shown === null;
+
   return (
     <div className="mail-accounts-page">
-      {accounts.length > 0 && (
-        <ul className="mail-accounts">
-          {accounts.map((account) => (
-            <li key={account.id}>
-              <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
-              <div className="mail-account-text">
-                <strong>{account.address}</strong>
-                <span className="muted">{account.providerName}</span>
-                <span className={account.copy.state === "failed" ? "mail-copy-problem" : "muted"}>
-                  {copyState(account.copy)}
+      <nav className="mail-accounts-nav" aria-label="Mail accounts">
+        {accounts.length > 0 && (
+          <ul>
+            {accounts.map((account) => (
+              <li key={account.id}>
+                <button
+                  type="button"
+                  className="mail-accounts-nav-item"
+                  aria-current={account.id === shown?.id ? "true" : undefined}
+                  onClick={() => setChosen(account.id)}
+                >
+                  <span className={`account-mark m${marks.get(account.id) ?? 0}`} aria-hidden="true" />
+                  <span className="mail-accounts-nav-text">
+                    <strong>{account.address}</strong>
+                    <span className={account.copy.state === "failed" ? "mail-copy-problem" : "muted"}>
+                      {account.copy.state === "failed" ? "Needs attention" : account.providerName}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button
+          type="button"
+          className="mail-accounts-connect"
+          aria-current={connecting ? "true" : undefined}
+          onClick={() => {
+            setChosen(CONNECT);
+            requestAnimationFrame(() => document.getElementById("accounts-connect-address")?.focus());
+          }}
+        >
+          <Plus size={16} aria-hidden="true" />
+          Connect account
+        </button>
+      </nav>
+      <div className="mail-account-detail">
+        {shown ? (
+          <>
+            <header className="mail-account-head">
+              <span className={`account-mark m${marks.get(shown.id) ?? 0}`} aria-hidden="true" />
+              <div className="mail-account-title">
+                <h2>{shown.address}</h2>
+                <span className={shown.copy.state === "failed" ? "mail-copy-problem" : "muted"}>
+                  {shown.providerName} · {copyState(shown.copy)}
                 </span>
-                <ColorSetting account={account} mark={marks.get(account.id) ?? 0} onChosen={onAccount} />
-                <Aliases account={account} onChanged={onAliasesChanged} />
-                <RemovalSetting account={account} backups={backups} onChanged={onAliasesChanged} />
               </div>
               <button
                 type="button"
-                className="row-action danger"
-                disabled={busy === account.id}
-                onClick={() => void disconnect(account)}
-                aria-label={`Disconnect ${account.address}`}
+                className="button danger-outline"
+                disabled={busy === shown.id}
+                onClick={() => void disconnect(shown)}
+                aria-label={`Disconnect ${shown.address}`}
               >
                 Disconnect
               </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {error && (
-        <p className="error-message" role="alert">
-          {error}
-        </p>
-      )}
-      <section id="mail-connect" className="mail-connect" aria-labelledby="mail-connect-title">
-        <h2 id="mail-connect-title" className="mail-sheet-heading">
-          Connect an account
-        </h2>
-        <ConnectForm
-          idPrefix="accounts-connect"
-          onSetUpBridge={onSetUpBridge}
-          onConnected={(account) =>
-            onChanged(`${account.address} is connected. Uncloud is copying its mail now, newest first.`)
-          }
-        />
-      </section>
+            </header>
+            {error && (
+              <p className="error-message" role="alert">
+                {error}
+              </p>
+            )}
+            <Addresses key={shown.id} account={shown} onChanged={onAliasesChanged} onAccount={onAccount} />
+            <section className="mail-account-section" aria-labelledby={`color-${shown.id}`}>
+              <h3 id={`color-${shown.id}`}>Color</h3>
+              <ColorSetting account={shown} mark={marks.get(shown.id) ?? 0} onChosen={onAccount} />
+            </section>
+            <section className="mail-account-section" aria-labelledby={`removal-${shown.id}`}>
+              <h3 id={`removal-${shown.id}`}>Removing mail</h3>
+              <RemovalSetting key={shown.id} account={shown} backups={backups} onChanged={onAliasesChanged} />
+            </section>
+          </>
+        ) : (
+          <section id="mail-connect" className="mail-connect" aria-labelledby="mail-connect-title">
+            <h2 id="mail-connect-title">Connect an account</h2>
+            <ConnectForm
+              idPrefix="accounts-connect"
+              onSetUpBridge={onSetUpBridge}
+              onConnected={(account) => {
+                setChosen(account.id);
+                onChanged(`${account.address} is connected. Uncloud is copying its mail now, newest first.`);
+              }}
+            />
+          </section>
+        )}
+      </div>
     </div>
   );
 }

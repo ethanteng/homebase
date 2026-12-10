@@ -47,9 +47,20 @@ struct ComposeView: View {
                     }
                     TextField("", text: $compose.body, selection: $selection, axis: .vertical)
                         .focused($focus, equals: .body)
-                        .lineLimit(12...)
+                        .lineLimit(compose.quotes || compose.signature != nil ? 4... : 12...)
                         .padding()
                         .accessibilityLabel("Message")
+                    if let signature = compose.signature {
+                        SignatureBlock(signature: signature) { compose.removeSignature() }
+                            .padding(.horizontal)
+                    }
+                    if compose.quotes {
+                        TextField("", text: $compose.quote, axis: .vertical)
+                            .focused($focus, equals: .quote)
+                            .foregroundStyle(.secondary)
+                            .padding()
+                            .accessibilityLabel("Quoted")
+                    }
                     passing
                 }
             }
@@ -109,9 +120,10 @@ struct ComposeView: View {
         .onChange(of: compose.bcc) { written(.bcc) }
         .onChange(of: compose.subject) { compose.changed() }
         .onChange(of: compose.body) { compose.changed() }
+        .onChange(of: compose.quote) { compose.changed() }
         .onChange(of: focus) { compose.suggest(for: focus, at: focus.flatMap(place)) }
         .onChange(of: carets) {
-            if let focus, focus != .subject, focus != .body { compose.suggest(for: focus, at: place(focus)) }
+            if let focus, focus != .subject, focus != .body, focus != .quote { compose.suggest(for: focus, at: place(focus)) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { Task { await compose.save() } }

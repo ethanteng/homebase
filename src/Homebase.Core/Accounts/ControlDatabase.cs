@@ -185,6 +185,15 @@ public sealed class ControlDatabase(string directory)
                     state TEXT NOT NULL, detail TEXT, checked_at TEXT, added_at TEXT NOT NULL,
                     PRIMARY KEY (account_id, address)
                 );
+                -- What goes below a message from each address (docs/mail.md, Signatures): the account's own, or one of
+                -- its aliases, which uses the account's until it has one. As HTML and as text, and whether replies and
+                -- forwards get it too. Pictures in it are named by their place on the host and kept beside the copy.
+                CREATE TABLE IF NOT EXISTS mail_signatures (
+                    account_id TEXT NOT NULL REFERENCES mail_accounts(id) ON DELETE CASCADE,
+                    address TEXT NOT NULL COLLATE NOCASE,
+                    html TEXT NOT NULL, text TEXT NOT NULL, replies INTEGER NOT NULL DEFAULT 1, saved_at TEXT NOT NULL,
+                    PRIMARY KEY (account_id, address)
+                );
                 -- The phones each person's new-mail notifications go to (docs/mail.md, Notifications): the push address
                 -- Apple gave the app on each, and whether it's a build from Xcode, which Apple's sandbox reaches. One
                 -- for each sign-in, and gone with it.
