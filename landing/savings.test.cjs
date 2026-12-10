@@ -14,15 +14,15 @@ test("savings are net of the one-time license at each time horizon", async () =>
 test("checking, unchecking and clearing subscriptions updates the actual displayed values", async () => {
   const { estimateSavings } = await import("./savings-math.mjs");
   const element = () => ({ textContent: "", events: {}, addEventListener(name, fn) { this.events[name] = fn; }, focus() { this.focused = true; } });
-  const plans = [23988, 7188, 2388].map(annualCents => ({...element(), checked: false, dataset: {annualCents: String(annualCents)}}));
+  const plans = [23988, 7188, 2388].map(annualCents => ({...element(), checked: annualCents === 23988, dataset: {annualCents: String(annualCents)}}));
   const ids = Object.fromEntries(["savings-clear","savings-period","savings-total","savings-message","annual-spend","year-saving-label","year-saving","five-year-label","five-year-saving"].map(id => [id, element()]));
   ids.savings = {querySelectorAll: () => plans};
   const document = {getElementById: id => ids[id]};
   const script = fs.readFileSync(__dirname+"/savings.js","utf8").replace(/^import .*\n/, "");
   vm.runInNewContext(script, {document, window: element(), estimateSavings, Intl, Number, Math});
-  assert.equal(ids["savings-total"].textContent, "—");
-  assert.equal(ids["savings-clear"].disabled, true);
-  plans[0].checked = true; plans[0].events.change();
+  assert.equal(ids["savings-total"].textContent, "$620.64");
+  assert.equal(ids["savings-clear"].disabled, false);
+  assert.equal(ids["savings-message"].textContent, "Break even in about 5 months.");
   assert.equal(ids["annual-spend"].textContent, "$239.88");
   assert.equal(ids["year-saving"].textContent, "$140.88");
   plans[1].checked = true; plans[1].events.change();

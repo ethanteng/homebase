@@ -125,7 +125,11 @@ function inspectFaqAndPurchase() {
           const heroAction=await page.locator("#buy-hero").boundingBox(), demoAction=await page.locator(".hero-demo-link").boundingBox();
           assert.ok(heroAction && demoAction && heroAction.width>demoAction.width && heroAction.height>demoAction.height,"Primary hero purchase must dominate its supporting link");
           const select=page.locator('input[value="dropbox"]'),password=page.locator('input[value="1password"]');
-          await select.check();await password.check();
+          assert.equal(await select.isChecked(),true);
+          assert.equal(await page.locator("#savings input:checked").count(),1);
+          assert.equal(await page.locator("#savings-total").innerText(),"$620.64");
+          assert.equal(await page.locator("#savings-clear").isEnabled(),true);
+          await password.check();
           assert.equal(await page.locator("#savings-total").innerText(),"$836.28");
           if(width===390)await page.locator("#savings").screenshot({path:path.join(output,"savings-390.png"),animations:"disabled"});
           await page.locator("#savings-clear").click();

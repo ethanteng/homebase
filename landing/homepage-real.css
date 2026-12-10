@@ -107,7 +107,6 @@
 .homepage #main .problem p{font-size:.9rem}
 .homepage #main .tour-heading{display:block}
 .homepage #main .tour-heading p{font-size:.92rem}
-.homepage #main .tour-heading .quiet{margin-top:8px}
 .homepage #main .tour-tabs{flex-wrap:nowrap;overflow-x:auto;gap:3px;scrollbar-width:thin}
 .homepage #main .tour-tabs button{flex:none;padding:8px 12px;font-size:.83rem}
 .homepage #main .product-pair{grid-template-columns:1fr;justify-items:center}
