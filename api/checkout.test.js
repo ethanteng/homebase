@@ -42,6 +42,9 @@ test("a visit starts a Checkout Session for the configured price and goes to it"
   assert.equal(form.get("allow_promotion_codes"), "true");
   // The webhook sends download links only for sessions carrying this.
   assert.equal(form.get("metadata[product]"), PRODUCT);
+  // The refund promise sits under the Pay button, apart from the delivery note above it.
+  assert.equal(form.get("custom_text[after_submit][message]"), "30-day money-back guarantee.");
+  assert.doesNotMatch(form.get("custom_text[submit][message]"), /refund/);
 });
 
 test("a preview deployment gets its buyers back to itself", async () => {

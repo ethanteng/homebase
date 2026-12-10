@@ -149,6 +149,12 @@
 .homepage #main .scan-pricing .pricing-offer{background:var(--navy)}
 .homepage #main .scan-pricing .primary-link[data-buy]{width:min(100%,270px);min-height:58px;font-size:1.15rem;border-radius:12px}
 .homepage #main .scan-savings{padding:18px 0 28px}
+/* The 30-day refund: next to both Buy now buttons, and last in what's included. */
+.homepage #main .price-guarantee{display:flex;align-items:center;gap:8px;margin:0;color:#e6ecf5;font-size:.95rem;font-weight:600}
+.homepage #main .hero-guarantee{display:inline-flex;align-items:center;gap:8px;color:#3b4a5e;font-size:.95rem;font-weight:600}
+.homepage #main .price-guarantee svg{flex:none;color:#a0edc3}
+.homepage #main .hero-guarantee svg{flex:none;color:#1f9d5c}
+.homepage #main .included-guarantee strong{color:var(--ink)}
 @media(max-width:950px){
  .homepage #main .real-hero{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 }

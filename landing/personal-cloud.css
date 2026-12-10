@@ -100,6 +100,7 @@ body{background:#fff}
 .pc-faq details{padding:18px 0;border-bottom:1px solid var(--line)}
 .pc-faq summary{font-weight:700;cursor:pointer;line-height:1.4}
 .pc-faq details p{padding-top:12px}
+.pc-faq details p a{color:var(--blue-strong);text-decoration:underline;text-underline-offset:2px}
 .pc-feature-page .pc-close{background:var(--pc-navy);border-radius:var(--pc-radius);color:white;text-align:center;padding:clamp(28px,5vw,60px);display:grid;justify-items:center;gap:18px;margin:30px 0 64px}
 .pc-close h2{font-size:clamp(1.8rem,3.5vw,2.8rem);letter-spacing:-.04em}
 .pc-close p{color:#d9e7fa;line-height:1.6}
