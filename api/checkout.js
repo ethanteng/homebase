@@ -67,7 +67,9 @@ function sessionParameters(price, origin) {
   form.set("metadata[product]", PRODUCT);
   form.set("payment_intent_data[description]", "Uncloud Home");
   form.set("payment_intent_data[metadata][product]", PRODUCT);
-  form.set("custom_text[submit][message]", "We’ll email the download link for the Mac app, and your install code, to this address. Not for you? Email us within 30 days for a full refund.");
+  form.set("custom_text[submit][message]", "We’ll email the download link for the Mac app, and your install code, to this address.");
+  // Shown under the Pay button. Refunds are made by hand in the Stripe dashboard.
+  form.set("custom_text[after_submit][message]", "30-day money-back guarantee.");
   return form;
 }
 

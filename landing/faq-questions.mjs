@@ -8,10 +8,9 @@ import { fileURLToPath } from "node:url";
 // Each answer is a list of paragraphs.
 export const QUESTIONS = [
   {
-    q: "What if Uncloud isn’t right for me?",
+    q: "Can I get a refund?",
     a: [
-      "Email hello@uncloud.life within 30 days of buying and we’ll refund the full $99. You don’t need to give a reason.",
-      "Your files and photos stay on your Mac either way, as ordinary files and folders on your own storage."
+      "Yes. Email hello@uncloud.life within 30 days of buying and we’ll refund the full $99, no questions asked. Your files stay on your Mac either way.",
     ],
   },
   {
@@ -82,6 +81,8 @@ const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").re
 const unesc = (s) => s.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&");
 // JSON inside <script> must not be able to close the element.
 const jsonLd = (data) => JSON.stringify(data, null, 2).replace(/</g, "\\u003c");
+// The page shows the support address as a link; the structured data keeps it as plain text.
+const linkEmail = (html) => html.replaceAll("hello@uncloud.life", '<a href="mailto:hello@uncloud.life">hello@uncloud.life</a>');
 const indent = (text, n) => text.split("\n").map((line) => (line ? " ".repeat(n) + line : line)).join("\n");
 
 // The page's own title and description name the WebPage, so they are written once, in faq.html.
@@ -105,7 +106,7 @@ function structuredData(page) {
 
 const renderList = () => QUESTIONS.map((f) => `<details>
   <summary><h2>${esc(f.q)}</h2><span class="faq-sign" aria-hidden="true">+</span></summary>
-${f.a.map((para) => `  <p>${esc(para)}</p>`).join("\n")}
+${f.a.map((para) => `  <p>${linkEmail(esc(para))}</p>`).join("\n")}
 </details>`).join("\n");
 
 export const file = fileURLToPath(new URL("./faq.html", import.meta.url));

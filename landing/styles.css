@@ -542,6 +542,7 @@ h1 span {
 .faq-list details[open] .faq-sign { transform: rotate(45deg); }
 .faq-list details p { padding: 0 52px 0 0; color: var(--muted); font-size: 1rem; line-height: 1.65; text-wrap: pretty; }
 .faq-list details p + p { margin-top: 12px; }
+.faq-list details p a { color: var(--blue-strong); text-decoration: underline; text-underline-offset: 2px; }
 .faq-list details p:last-child { padding-bottom: 24px; }
 
 @media (max-width: 1024px) {
