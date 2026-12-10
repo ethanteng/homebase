@@ -261,7 +261,7 @@ public sealed class MailReadingTests : IAsyncDisposable
         // What the upgrade wrote isn't a change to tell the apps of.
         Assert.Empty(reader.Changes(0).Conversations);
         using var index = store.OpenIndex();
-        Assert.Equal(4L, index.Layout());
+        Assert.Equal(5L, index.Layout());
     }
 
     [Fact]

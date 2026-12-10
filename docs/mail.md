@@ -432,7 +432,8 @@ Decided December 2026.
   can be deleted: deleting it deletes them for good. A message is counted, and marked *Only in
   Uncloud*, from when Uncloud starts taking it off, so one the provider hasn't let go of yet is counted
   too, and the warning says so: it errs toward warning rather than missing one.
-- **Sending** doesn't change.
+- **Sending** doesn't change. A reply to a conversation that's only in Uncloud joins it here, though
+  Gmail, having nothing left of it, starts one of its own ([Conversations](#conversations)).
 
 What's built: the setting is kept with the account (`remove_unit`, `remove_amount`, and
 `remove_since`, when it was last changed). `PATCH /api/mail/accounts/{id}` changes it, and is refused
@@ -514,8 +515,8 @@ Each person's mail is in their own folder on the host, beside `.homebase`:
   messages and search back, but not the flags and labels only the server knew.
 - **An index made by an earlier version is brought up to date in place**, not thrown away, which
   would mean reading every kept message again and losing flags and labels until the server was read.
-  The index says which layout it's in (`PRAGMA user_version`, now 4: 4 added the indexes All Mail is
-  read in order by).
+  The index says which layout it's in (`PRAGMA user_version`, now 5: 5 keeps what a Gmail
+  message answers, so a reply joins a conversation Uncloud took off Gmail).
 
 ## Conversations
 
@@ -526,6 +527,15 @@ Messages are put into conversations as they're recorded, in the index:
   `References` once it's downloaded, which links a reply to the start of a conversation even when the
   messages between never reached this account. Whichever arrives first, a message and the ones it
   answers or that answer it end up together; where that joins two conversations they become one.
+- **What Uncloud took off Gmail** ([Removing mail from the provider](#removing-mail-from-the-provider))
+  is by what each message answers too. Gmail has nothing left to put a reply with, so a reply to a
+  conversation that's only in Uncloud, sent from Uncloud or arriving later, comes with a conversation
+  of Gmail's own; it joins the one it answers here as well, and what answers it in Gmail follows. In
+  Gmail it stays apart. Where Gmail still has both messages, its own conversations stand, split as
+  Gmail split them. A message put back from its file has lost Gmail's conversation for good when
+  Uncloud took it off, and goes by what it answers and what answers it, but only once the next look
+  finds it's off Gmail: the list names messages that may still be there, and joining one of those to
+  a reply Gmail put apart couldn't be undone.
 - **Not by subject.** Two messages called *Plans* with nothing else in common may be about different
   plans.
 - **Within one account.** The same conversation copied to two of a person's accounts is two, each
@@ -535,7 +545,8 @@ Messages are put into conversations as they're recorded, in the index:
 
 An index of layout 1 gets its conversations from `In-Reply-To` alone; `References` join in as messages
 are downloaded again, which isn't often, so an old conversation with a missing message between may
-stay in two until then.
+stay in two until then. Layouts 2 to 4 kept nothing of what Gmail's messages answer: brought up to 5,
+a reply already apart from what Uncloud took off Gmail joins it by its `In-Reply-To`.
 
 ## Reading a message safely
 

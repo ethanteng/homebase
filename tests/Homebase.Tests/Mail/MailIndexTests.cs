@@ -1,10 +1,11 @@
 using Homebase.Core;
 using Homebase.Core.Mail;
 using MailKit;
+using Microsoft.Data.Sqlite;
 
 namespace Homebase.Tests.Mail;
 
-/// <summary>The index's own rules for deleted mail and for messages seen again, without a server.</summary>
+/// <summary>The index's own rules for deleted mail, for messages seen again, and for conversations, without a server.</summary>
 public sealed class MailIndexTests : IDisposable
 {
     private const string Account = "0123456789abcdef0123456789abcdef";
@@ -212,5 +213,140 @@ public sealed class MailIndexTests : IDisposable
         Assert.Equal(id, _index.Record(Account, "INBOX", 1, Details(4, null, "Recipe")));
         Assert.Equal([id], _index.Search("pineapple"));
         Assert.Equal((1, 1), (_index.Counts(Account).Messages, _index.Counts(Account).Downloaded));
+    }
+
+    /// <summary>A Gmail message, in a conversation of Gmail's own (its own id, unless given), answering one by its Message-ID.</summary>
+    private static MessageDetails Gmail(uint uid, string messageId, string subject, string? answers = null, ulong? thread = null) =>
+        Details(uid, messageId, subject) with { InReplyTo = answers, GmailId = uid, GmailThread = thread ?? uid };
+
+    /// <summary>Takes a message off the server, as Uncloud does once it's copied and backed up.</summary>
+    private void TakeOff(long id)
+    {
+        _index.Downloaded(id, "", "", 100);
+        _index.Listed([id], Now);
+        var marked = Assert.Single(_index.MarkForRemoval(Account, Now.ToUnixTimeMilliseconds(), Now.AddMinutes(1).ToUnixTimeMilliseconds(), 10));
+        Assert.Equal(id, marked.Id);
+        _index.TakenOff([.. marked.Places.Select(place => (id, place))]);
+    }
+
+    [Fact]
+    public void A_Gmail_reply_to_what_Uncloud_took_off_Gmail_joins_its_conversation()
+    {
+        var plans = _index.Record(Account, "INBOX", 1, Gmail(1, "plans@elsewhere.test", "Plans"));
+        TakeOff(plans);
+
+        // Gmail has nothing left to put the reply with, so it comes in a conversation of Gmail's own.
+        var reply = _index.Record(Account, "INBOX", 1, Gmail(2, "reply@example.test", "Re: Plans", answers: "<plans@elsewhere.test>"));
+        Assert.Equal(_index.ConversationOf(plans), _index.ConversationOf(reply));
+        // What answers the reply is in that conversation of Gmail's, and so here in the one they're in.
+        var again = _index.Record(Account, "INBOX", 1, Gmail(3, "again@elsewhere.test", "Re: Plans", answers: "reply@example.test", thread: 2));
+        Assert.Equal(_index.ConversationOf(plans), _index.ConversationOf(again));
+    }
+
+    [Fact]
+    public void Where_Gmail_still_has_both_its_own_split_stands()
+    {
+        var plans = _index.Record(Account, "INBOX", 1, Gmail(1, "plans@elsewhere.test", "Plans"));
+        // Gmail put it apart, as it does when a reply's subject changes.
+        var aside = _index.Record(Account, "INBOX", 1, Gmail(2, "aside@example.test", "Something else", answers: "plans@elsewhere.test"));
+        _index.Downloaded(aside, "", "", 100, ["plans@elsewhere.test"]);
+
+        Assert.NotEqual(_index.ConversationOf(plans), _index.ConversationOf(aside));
+    }
+
+    [Fact]
+    public void A_Gmail_message_joins_what_Uncloud_took_off_Gmail_that_its_References_name()
+    {
+        var plans = _index.Record(Account, "INBOX", 1, Gmail(1, "plans@elsewhere.test", "Plans"));
+        TakeOff(plans);
+        // It answers a message this account never had, between it and the start of the conversation.
+        var reply = _index.Record(Account, "INBOX", 1, Gmail(2, "reply@elsewhere.test", "Re: Plans", answers: "between@elsewhere.test"));
+        Assert.NotEqual(_index.ConversationOf(plans), _index.ConversationOf(reply));
+
+        _index.Downloaded(reply, "", "", 100, ["plans@elsewhere.test", "between@elsewhere.test"]);
+        Assert.Equal(_index.ConversationOf(plans), _index.ConversationOf(reply));
+    }
+
+    /// <summary>
+    /// Puts a Gmail message back from its file, as a rebuilt index does: without Gmail's conversation, and named in the
+    /// account's list as one Uncloud may have taken off, which it might not have.
+    /// </summary>
+    private long Restore(uint uid, string messageId, string subject, string? answers = null) =>
+        _index.Restore(Account, $"g{uid:x}", Gmail(uid, messageId, subject, answers) with { GmailThread = null }, "", "",
+            answers is null ? null : [answers], new RemovalEntry($"g{uid:x}", [new KeptPlace("INBOX", MailRoles.Inbox)], [], 0))
+            ? _index.Find(Account, messageId)!.Value.Id
+            : throw new InvalidOperationException("It wasn't put back.");
+
+    [Fact]
+    public void After_a_rebuild_Gmail_split_stands_for_what_it_turns_out_Uncloud_never_took_off()
+    {
+        var plans = Restore(1, "plans@elsewhere.test", "Plans");
+        var aside = Restore(2, "aside@example.test", "Something else", answers: "plans@elsewhere.test");
+
+        // Both still on Gmail, which put them apart: read again there before the look finds out they were never taken off.
+        _index.Record(Account, "INBOX", 1, Gmail(2, "aside@example.test", "Something else", answers: "plans@elsewhere.test"));
+        _index.Record(Account, "INBOX", 1, Gmail(1, "plans@elsewhere.test", "Plans"));
+        _index.Resolve(Account);
+
+        Assert.False(_index.Removed(plans));
+        Assert.NotEqual(_index.ConversationOf(plans), _index.ConversationOf(aside));
+    }
+
+    [Fact]
+    public void After_a_rebuild_a_Gmail_reply_rejoins_what_Uncloud_took_off_once_the_look_finds_it_gone()
+    {
+        var plans = Restore(1, "plans@elsewhere.test", "Plans");
+        var reply = Restore(2, "reply@example.test", "Re: Plans", answers: "plans@elsewhere.test");
+
+        // Only the reply is on Gmail, in a conversation of Gmail's own: until the look is done, plans might be too.
+        _index.Record(Account, "INBOX", 1, Gmail(2, "reply@example.test", "Re: Plans", answers: "plans@elsewhere.test"));
+        Assert.NotEqual(_index.ConversationOf(plans), _index.ConversationOf(reply));
+        _index.Resolve(Account);
+
+        Assert.True(_index.IsKept(plans));
+        Assert.Equal(_index.ConversationOf(plans), _index.ConversationOf(reply));
+    }
+
+    [Fact]
+    public void A_reply_already_apart_from_what_Uncloud_took_off_Gmail_joins_it_when_the_index_is_brought_up_to_date()
+    {
+        // An index of layout 4, as it was left: what Gmail's messages answer not kept, and the reply on its own.
+        var store = new Homebase.Core.Mail.MailStore(Directory.CreateDirectory(Path.Combine(_root, "old")).FullName);
+        long plans, reply, other;
+        using (var index = store.OpenIndex())
+        {
+            index.SetFolders(Account, [("INBOX", MailRoles.Inbox)]);
+            plans = index.Record(Account, "INBOX", 1, Gmail(1, "plans@elsewhere.test", "Plans"));
+            index.Downloaded(plans, "", "", 100);
+            index.Listed([plans], Now);
+            var marked = Assert.Single(index.MarkForRemoval(Account, Now.ToUnixTimeMilliseconds(), Now.AddMinutes(1).ToUnixTimeMilliseconds(), 10));
+            index.TakenOff([.. marked.Places.Select(place => (plans, place))]);
+            reply = index.Record(Account, "INBOX", 1, Gmail(2, "reply@example.test", "Re: Plans", answers: "plans@elsewhere.test"));
+            // Gmail put this one apart while it still had what it answers, which isn't taken off.
+            index.Record(Account, "INBOX", 1, Gmail(3, "kept@elsewhere.test", "Kept"));
+            other = index.Record(Account, "INBOX", 1, Gmail(4, "other@example.test", "Something else", answers: "kept@elsewhere.test"));
+        }
+        long cursor;
+        using (var connection = new SqliteConnection($"Data Source={Path.Combine(store.Root, Homebase.Core.Mail.MailStore.IndexName)};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                DELETE FROM refs WHERE message IN ({reply}, {other});
+                UPDATE messages SET conversation = id;
+                PRAGMA user_version = 4;
+                SELECT value FROM meta WHERE key = 'changes';
+                """;
+            cursor = (long)command.ExecuteScalar()!;
+        }
+
+        using (var index = store.OpenIndex())
+        {
+            Assert.Equal(5L, index.Layout());
+            Assert.Equal(plans, index.ConversationOf(reply));
+            Assert.Equal(other, index.ConversationOf(other));
+            // The apps hear the reply's conversation is gone, and what it joined changed.
+            Assert.Equal([plans, reply], index.Changed(cursor, 10).Conversations.Order());
+        }
     }
 }

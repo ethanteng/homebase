@@ -300,6 +300,40 @@ public sealed class MailRemovalTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_reply_to_a_conversation_only_in_Uncloud_joins_it_though_Gmail_starts_one_of_its_own()
+    {
+        _server.Gmail = true;
+        _server.FilesSent = true;
+        _server.AddFolder("[Gmail]/All Mail", "\\All");
+        _server.AddFolder("[Gmail]/Trash", "\\Trash");
+        _server.Deliver("[Gmail]/All Mail", TestMailServer.Message("Plans", LongAgo, from: "Ada <ada@elsewhere.test>", messageId: "plans@elsewhere.test"),
+            gmailId: 101, gmailThread: 101, labels: ["\\Inbox"]);
+        await using var app = CreateApp();
+        var (client, id, root) = await ConnectAsync(app);
+        (await ChooseAsync(client, id, "days", 30)).EnsureSuccessStatusCode();
+        await ListedAsync(app, root, id);
+        BackedUp();
+        await LookAsync(app, id);
+        Assert.Empty(_server.Uids("[Gmail]/All Mail"));
+        var conversation = Assert.Single(await ConversationsAsync(client, "inbox"));
+
+        (await client.PostAsJsonAsync("/api/mail/send", new { inReplyTo = (await MessageAsync(client, conversation)).GetProperty("id").GetInt64(), text = "Yes!" }))
+            .EnsureSuccessStatusCode();
+        // Gmail files it in a conversation of its own, having nothing left to put it with: here it joins the one it answers.
+        var reply = MimeKit.MimeMessage.Load(new MemoryStream(Assert.Single(_server.Sent))).MessageId;
+        Assert.NotNull(reply);
+        for (var looks = 1; Find(root, id, reply) is null; looks++)
+        {
+            Assert.True(looks < 10, "The reply wasn't copied.");
+            await LookAsync(app, id);
+        }
+        Assert.Single(_server.Uids("[Gmail]/All Mail"));
+        Assert.Equal([conversation], await ConversationsAsync(client, "all"));
+        var messages = (await client.GetFromJsonAsync<JsonElement>($"/api/mail/conversations/{conversation}")).GetProperty("messages");
+        Assert.Equal(["Plans", "Re: Plans"], messages.EnumerateArray().Select(message => message.GetProperty("subject").GetString()));
+    }
+
+    [Fact]
     public async Task Where_a_folder_of_all_mail_keeps_it_too_it_leaves_there_as_well()
     {
         // As Proton keeps every message in All Mail as well as its own folder.

@@ -205,9 +205,10 @@ internal sealed partial class MailIndex : IDisposable
     /// <summary>
     /// The index's layout. 2 added conversations, the time to sort by, and the record of what changed; 3, what Uncloud
     /// takes off the server and keeps (MailRemoval.cs); 4, the order All Mail is read in, newest first, for every account
-    /// together and each on its own, and a change told of when mail marked as junk waits for the provider.
+    /// together and each on its own, and a change told of when mail marked as junk waits for the provider; 5, what Gmail's
+    /// messages answer, so one that answers a message Uncloud took off Gmail joins its conversation.
     /// </summary>
-    private const int Version = 4;
+    private const int Version = 5;
 
     public MailIndex(string path)
     {
@@ -387,14 +388,50 @@ internal sealed partial class MailIndex : IDisposable
                     ? at.ToUnixTimeMilliseconds()
                     : 0;
                 Execute("UPDATE messages SET received = $received WHERE id = $id", ("$id", row.Id), ("$received", received));
-                if (row.Thread is null) AddRefs(row.Id, row.MessageId, [row.InReplyTo]);
+                AddRefs(row.Id, row.MessageId, [row.InReplyTo]);
             }
             foreach (var row in rows) Thread(row.Id, row.Account, row.MessageId, (ulong?)row.Thread);
         }
+        else if (version is > 1 and < 5) ThreadWithKept();
         // Last, so what the upgrade itself wrote isn't counted as changes.
         Execute(Triggers);
         Execute($"PRAGMA user_version = {Version}");
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// For an index of layouts 2 to 4, whose Gmail messages kept nothing of what they answer: their In-Reply-To, which
+    /// their details had (References come as each is next downloaded), and the conversations that joins. A reply that
+    /// answers a message Uncloud took off Gmail, and was put in a conversation of its own, joins it; so does a Gmail
+    /// message that one put back from its file answers. An index that took any off has its triggers already, so the
+    /// apps hear of each.
+    /// </summary>
+    private void ThreadWithKept()
+    {
+        var rows = new List<(long Id, string? MessageId, string InReplyTo)>();
+        using (var command = Command("SELECT id, message_id, in_reply_to FROM messages WHERE gmail_thread IS NOT NULL AND in_reply_to IS NOT NULL"))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                rows.Add((reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2)));
+        foreach (var row in rows) AddRefs(row.Id, row.MessageId, [row.InReplyTo]);
+
+        var linked = new List<(long Id, string Account, string? MessageId, long Thread)>();
+        using (var command = Command($"""
+                   SELECT g.id, g.account, g.message_id, g.gmail_thread FROM messages g
+                   JOIN refs r ON r.message = g.id
+                   JOIN messages k ON k.account = g.account AND k.message_id = r.ref
+                   WHERE g.gmail_thread IS NOT NULL AND k.removed = {Kept}
+                   UNION
+                   SELECT g.id, g.account, g.message_id, g.gmail_thread FROM messages k
+                   JOIN refs r ON r.message = k.id
+                   JOIN messages g ON g.account = k.account AND g.message_id = r.ref
+                   WHERE k.removed = {Kept} AND k.gmail_thread IS NULL AND g.gmail_thread IS NOT NULL
+                   ORDER BY 1
+                   """))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                linked.Add((reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetInt64(3)));
+        foreach (var row in linked) Thread(row.Id, row.Account, row.MessageId, (ulong)row.Thread);
     }
 
     /// <summary>
@@ -622,7 +659,8 @@ internal sealed partial class MailIndex : IDisposable
                 ("$id", id), ("$flags", (long)details.Flags), ("$keywords", details.Keywords));
             // Read back from its file after the index was thrown away, it didn't know its Gmail conversation until now,
             // and was put with what it answers. Gmail's own says otherwise where Gmail split them, as when a reply's
-            // subject changed, so it leaves that one rather than joining it to Gmail's.
+            // subject changed, so it leaves that one rather than joining it to Gmail's: but for what Uncloud took off
+            // Gmail, which Gmail's says nothing of.
             if (details.GmailThread is { } thread
                 && Execute("UPDATE messages SET gmail_thread = $thread WHERE id = $id AND gmail_thread IS NULL",
                     ("$id", id), ("$thread", (long)thread)) > 0)
@@ -649,7 +687,7 @@ internal sealed partial class MailIndex : IDisposable
             added = true;
             Execute("INSERT OR REPLACE INTO search(rowid, sender, recipients, subject, body, attachments) VALUES ($id, $sender, $recipients, $subject, '', '')",
                 ("$id", id), ("$sender", details.Sender), ("$recipients", details.Everybody), ("$subject", details.Subject));
-            if (details.GmailThread is null) AddRefs(id, details.MessageId, [details.InReplyTo]);
+            AddRefs(id, details.MessageId, [details.InReplyTo]);
             Thread(id, account, details.MessageId, details.GmailThread);
         }
 
@@ -732,9 +770,9 @@ internal sealed partial class MailIndex : IDisposable
 
     /// <summary>
     /// The message's body is in its file now: what it says joins the search, its size is known if it wasn't, and the
-    /// messages its References name join its conversation, which In-Reply-To alone may not have done. All at once, so
-    /// the change is told of only when what it says can be found: an app that read the change in between would
-    /// never hear of it again.
+    /// messages its References name join its conversation, which In-Reply-To alone may not have done (on Gmail, those
+    /// Uncloud took off Gmail). All at once, so the change is told of only when what it says can be found: an app that
+    /// read the change in between would never hear of it again.
     /// </summary>
     public void Downloaded(long id, string body, string attachments, long length, IReadOnlyList<string>? references = null)
     {
@@ -743,11 +781,12 @@ internal sealed partial class MailIndex : IDisposable
         {
             using var command = Command("SELECT account, message_id, gmail_thread FROM messages WHERE id = $id", ("$id", id));
             using var reader = command.ExecuteReader();
-            if (reader.Read() && reader.IsDBNull(2))
+            if (reader.Read())
             {
                 var (account, messageId) = (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+                ulong? thread = reader.IsDBNull(2) ? null : (ulong)reader.GetInt64(2);
                 reader.Close();
-                if (AddRefs(id, messageId, references)) Thread(id, account, messageId, null);
+                if (AddRefs(id, messageId, references)) Thread(id, account, messageId, thread);
             }
         }
         Execute("UPDATE messages SET downloaded = 1, size = CASE WHEN size > 0 THEN size ELSE $length END WHERE id = $id",
@@ -851,6 +890,10 @@ internal sealed partial class MailIndex : IDisposable
     /// Elsewhere it's every message this one answers, and every one that answers it, whichever came first; where that
     /// joins two conversations they become one, under the older one's number. Two messages with the same subject and
     /// nothing else in common stay apart, as they may be about different things.
+    /// What Uncloud took off Gmail, Gmail can't put anything with: a message there that answers one, a reply sent from
+    /// Uncloud included, comes with a conversation of Gmail's own, and joins that one's too. One put back from its file
+    /// has lost Gmail's conversation, and once a look finds it's off Gmail, goes by what it answers and what answers it,
+    /// Gmail's messages as well.
     /// </summary>
     private void Thread(long id, string account, string? messageId, ulong? gmailThread)
     {
@@ -868,18 +911,23 @@ internal sealed partial class MailIndex : IDisposable
                 SELECT DISTINCT conversation FROM messages
                 WHERE account = $account AND gmail_thread = $thread AND conversation IS NOT NULL
                 """, ("$account", account), ("$thread", (long)thread));
-        else
-        {
-            Collect("""
-                SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.account = $account AND m.message_id = r.ref
-                WHERE r.message = $id AND m.conversation IS NOT NULL AND m.gmail_thread IS NULL
-                """, ("$account", account), ("$id", id));
-            if (MessageIdOf(messageId) is { } own)
-                Collect("""
-                    SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.id = r.message
-                    WHERE r.ref = $mid AND m.account = $account AND m.conversation IS NOT NULL AND m.gmail_thread IS NULL
-                    """, ("$account", account), ("$mid", own));
-        }
+        // Along what it answers and what answers it. Without Gmail's conversation, with any other message that has none,
+        // and, if Uncloud took this one off, with Gmail's too; with Gmail's, only what Uncloud took off Gmail. Not what's
+        // only perhaps taken off (put back from its file, until a look finds out): it may still be there, in a
+        // conversation of Gmail's that a join here would undo for good. Resolve joins it once it's found to be off.
+        var loose = gmailThread is null ? 1 : 0;
+        var kept = IsKept(id) ? 1 : 0;
+        Collect($"""
+            SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.account = $account AND m.message_id = r.ref
+            WHERE r.message = $id AND m.conversation IS NOT NULL
+              AND (m.removed = {Kept} OR ($loose AND (m.gmail_thread IS NULL OR $kept)))
+            """, ("$account", account), ("$id", id), ("$loose", loose), ("$kept", kept));
+        if (MessageIdOf(messageId) is { } own)
+            Collect($"""
+                SELECT DISTINCT m.conversation FROM refs r JOIN messages m ON m.id = r.message
+                WHERE r.ref = $mid AND m.account = $account AND m.conversation IS NOT NULL
+                  AND ($kept OR (m.gmail_thread IS NULL AND ($loose OR m.removed = {Kept})))
+                """, ("$account", account), ("$mid", own), ("$loose", loose), ("$kept", kept));
 
         var target = joined.Count == 0 ? id : joined.Min;
         Execute("UPDATE messages SET conversation = $target WHERE id = $id AND conversation IS NOT $target", ("$id", id), ("$target", target));
