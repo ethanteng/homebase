@@ -130,16 +130,22 @@ public sealed partial class MailAccountStore
     /// <summary>Stops an account sending as an address. False when it couldn't anyway.</summary>
     public bool RemoveAlias(string accountId, string address)
     {
+        var plain = address.Trim();
         using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
         using var command = connection.CreateCommand();
-        // Its signature goes with it, or it would come back if the alias were added again.
-        command.CommandText = """
-            DELETE FROM mail_signatures WHERE account_id = $account AND address = $address;
-            DELETE FROM mail_aliases WHERE account_id = $account AND address = $address;
-            """;
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM mail_aliases WHERE account_id = $account AND address = $address";
         command.Parameters.AddWithValue("$account", accountId);
-        command.Parameters.AddWithValue("$address", address.Trim());
-        return command.ExecuteNonQuery() > 0;
+        command.Parameters.AddWithValue("$address", plain);
+        // Its signature goes with it, or it would come back if the alias were added again. Only once the alias
+        // itself is gone: this address may instead be the account's own, which has a signature and isn't an alias,
+        // and deleting that first would take the signature and still say the alias was removed.
+        if (command.ExecuteNonQuery() == 0) return false;
+        command.CommandText = "DELETE FROM mail_signatures WHERE account_id = $account AND address = $address";
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return true;
     }
 
     private List<MailAlias> ReadAliases(string where, Action<SqliteCommand> parameters)

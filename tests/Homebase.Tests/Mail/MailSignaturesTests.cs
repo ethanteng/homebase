@@ -121,6 +121,11 @@ public sealed class MailSignaturesTests : IAsyncDisposable
         Assert.False(listed.GetProperty("signature").GetProperty("replies").GetBoolean());
         Assert.Equal(JsonValueKind.Null, AliasOf(listed).GetProperty("signature").ValueKind);
 
+        // The account's own address isn't an alias. Removing it as one must leave the signature where it is.
+        var notAnAlias = await client.DeleteAsync($"/api/mail/accounts/{id}/aliases/{own}");
+        Assert.Equal(HttpStatusCode.NotFound, notAnAlias.StatusCode);
+        Assert.Equal("Ada\nEngines", (await AccountAsync(client)).GetProperty("signature").GetProperty("text").GetString());
+
         // The alias's own, then none of its own although the account has one, then the account's again.
         (await client.PutAsJsonAsync($"/api/mail/accounts/{id}/signatures/{alias}", new { text = "Ada\nFamily Shop" })).EnsureSuccessStatusCode();
         Assert.Equal("Ada\nFamily Shop", AliasOf(await AccountAsync(client)).GetProperty("signature").GetProperty("text").GetString());
