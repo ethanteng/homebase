@@ -61,8 +61,9 @@
 .homepage #main .setup-note strong{color:var(--ink)}
 .homepage #main .setup-note span{display:block;margin-top:3px}
 .homepage #main .setup .quiet{margin-top:7px}
-.homepage #main .founder{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:34px;margin-top:30px;padding:27px 0 0;border-top:1px solid var(--line);align-items:start}
-.homepage #main .founder h3{margin-top:0;font-size:clamp(1.5rem,2.6vw,2.1rem);font-weight:760;line-height:1.16;letter-spacing:-.035em}
+.homepage #main .founder{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:34px;margin-top:30px;padding:27px 0 0;border-top:1px solid var(--line);align-items:center}
+/* As large as the section heading above it, centered beside the story. */
+.homepage #main .founder h3{margin-top:0;font-size:clamp(1.65rem,3.3vw,2.65rem);font-weight:760;line-height:1.12;letter-spacing:-.035em;text-wrap:balance}
 .homepage #main .founder-copy{display:grid;gap:10px;font-size:1rem;line-height:1.6}
 .homepage #main .founder-byline{display:flex;align-items:center;gap:12px;margin-top:4px}
 .homepage #main .byline-rule{width:30px;height:2px;background:var(--blue)}
