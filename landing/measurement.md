@@ -41,7 +41,8 @@ The event tag includes `landing_version=cloud-subscriptions-v1`, registered as t
 
 - `cta_click` means a visitor clicked through to checkout, not that they paid.
 - The homepage and each acquisition page have three buy buttons (hero, pricing card, close), and the FAQ and storage pages one each. `cta_click` doesn't say which was used.
-- `/buy` doesn't pass the page's `utm_*` parameters or click IDs to Stripe, so a sale in Stripe can't be tied to a campaign. GA4 is the authority on which campaigns brought the clicks.
+- Since December 10, 2026, `main.js` adds the `utm_*` parameters and any `?ref=` code a visitor arrived with (remembered for the visit) to the page's `/buy` links, and `/buy` copies them onto the Stripe Checkout Session's and PaymentIntent's metadata, so a sale in Stripe can be tied to its campaign. Click IDs (`gclid` and the like) aren't copied; GA4 stays the authority on paid clicks.
+- Since the same date, `/buy` makes no Checkout Session for link previews, prefetches, crawlers or scripts (judged by `Sec-Purpose`/`Purpose` and the user agent). They get a page with a “Continue to checkout” button that POSTs to `/buy`. Before then every such fetch made a session, so Stripe's count of unpaid sessions from November 25 to December 10 overstates people who reached checkout. Each real session now logs “Checkout session started” to Vercel's runtime logs.
 - Email addresses, payment details and user IDs never reach the data layer or event parameters.
 - GA4 email redaction remains enabled. Avoid personal data in campaign parameters or URLs.
 - Google signals and advertising personalization signals are disabled by the page; personalized advertising is disabled on the GA4–Ads link. No enhanced conversions or remarketing audience was configured.
