@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 import UncloudKit
 
-/// One mail account, from the accounts sheet: how far its copy has got, the signature for each address it sends as
+/// One mail account, from Settings: how far its copy has got, the signature for each address it sends as
 /// (docs/mail.md, Signatures), and when its mail leaves the provider.
 struct MailAccountView: View {
     let id: String
@@ -16,9 +16,14 @@ struct MailAccountView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account.providerName)
-                        Text(MailAccountsSheet.copyState(account.copy))
+                        Text(Self.copyState(account.copy))
                             .font(.caption)
                             .foregroundStyle(account.copy.state == "failed" ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                        if let only = MailRemoval.onlyInUncloudWords(account.copy.onlyInUncloud) {
+                            Text(only)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -55,6 +60,20 @@ struct MailAccountView: View {
         }
         .navigationTitle(account?.address ?? "")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// What an account's copy is doing, in the web app's words.
+    static func copyState(_ copy: MailAccount.Copy) -> String {
+        let count = { (value: Int64) in value.formatted() }
+        switch copy.state {
+        case "starting": return "Starting…"
+        case "reading": return copy.messages > 0 ? "Reading folders: \(count(copy.messages)) messages so far" : "Reading folders…"
+        case "downloading": return "Copying: \(count(copy.downloaded)) of \(count(copy.messages)) messages"
+        case "current": return "Up to date: \(count(copy.messages)) messages"
+        case "paused": return copy.problem ?? "Paused for now"
+        case "failed": return copy.problem ?? "Something went wrong. Uncloud will try again."
+        default: return "Stopped"
+        }
     }
 
     /// An address's signature in a few words: its first line, or that it has none or uses the account's.

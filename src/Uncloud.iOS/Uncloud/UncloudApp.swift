@@ -28,12 +28,14 @@ struct RootView: View {
     }
 }
 
-/// Files, and Mail and Chat beside it for whoever has each turned on.
+/// Files, Mail and Chat for whoever has each turned on, and Settings (docs/ios.md, Settings). On iPad the tabs can
+/// become a sidebar.
 struct SignedInView: View {
     enum Shown: Hashable {
         case files
         case mail
         case chat
+        case settings
     }
 
     let account: AppModel.Account
@@ -42,28 +44,30 @@ struct SignedInView: View {
     @State private var shown = Shown.files
 
     var body: some View {
-        Group {
-            if model.mail != nil || model.chat != nil {
-                TabView(selection: $shown) {
-                    Tab("Files", systemImage: "folder", value: Shown.files) {
-                        FilesView(account: account)
-                    }
-                    if let mail = model.mail {
-                        Tab("Mail", systemImage: "envelope", value: Shown.mail) {
-                            MailView(account: account, mail: mail)
-                        }
-                    }
-                    if let chat = model.chat {
-                        Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: Shown.chat) {
-                            ChatView(chat: chat)
-                        }
-                        // New direct messages, and mentions in channels.
-                        .badge(chat.overview?.attention ?? 0)
-                    }
-                }
-            } else {
+        TabView(selection: $shown) {
+            Tab("Files", systemImage: "folder", value: Shown.files) {
                 FilesView(account: account)
             }
+            if let mail = model.mail {
+                Tab("Mail", systemImage: "envelope", value: Shown.mail) {
+                    MailView(account: account, mail: mail)
+                }
+            }
+            if let chat = model.chat {
+                Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: Shown.chat) {
+                    ChatView(chat: chat)
+                }
+                // New direct messages, and mentions in channels.
+                .badge(chat.overview?.attention ?? 0)
+            }
+            Tab("Settings", systemImage: "gear", value: Shown.settings) {
+                SettingsView(account: account)
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        // Mail or Chat turned off under People while its tab was showing: Files, rather than nothing.
+        .onChange(of: model.mail == nil && shown == .mail || model.chat == nil && shown == .chat) { _, gone in
+            if gone { shown = .files }
         }
         .task(id: scenePhase == .active) {
             if scenePhase == .active { await model.refreshSession() }

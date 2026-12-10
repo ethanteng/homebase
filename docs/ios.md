@@ -7,7 +7,7 @@ and the end of this document says what they will need so that nothing built now 
 **Milestone 1 is built**, in [`src/Uncloud.iOS`](../src/Uncloud.iOS): typing the address, signing
 in, browsing, opening files in Quick Look, sharing them, and signing out, on iPhone and iPad. The
 rest of [milestone 2](#milestones) isn't yet: resuming a dropped download, asking before a large
-one, the cache's size limit and its line on the account screen, how much room is left, and finding
+one, the cache's size limit and its line in Settings, how much room is left, and finding
 the host over Bonjour. This document describes all of it; where something is still to come, the
 milestones say so.
 
@@ -19,6 +19,7 @@ kept on the phone and new-mail notifications are built. What it does, and why, i
 - [What the first version does](#what-the-first-version-does)
 - [How the phone reaches the host](#how-the-phone-reaches-the-host)
 - [Connecting](#connecting) and [signing in](#signing-in)
+- [Settings](#settings): who's signed in, mail accounts, notifications
 - [Browsing](#browsing) and [opening a file](#opening-a-file)
 - [The code](#the-code)
 - [Testing and shipping](#testing-and-shipping), and [building it](#building-it)
@@ -151,19 +152,43 @@ but it would be a second way to authenticate in the one piece of middleware ever
 through, and it buys nothing the cookie doesn't: the cookie *is* an opaque bearer token, stored only
 as its SHA-256 on the host. If a later client can't set a cookie header, add it then.
 
-**A lost phone.** Changing the password signs out every other session (`/api/account/password`),
-which is the remedy today. Naming each session's device and revoking one from **My account** is
-already Phase 2 of [multi-user.md](multi-user.md#phases), and a phone app makes it more worth doing.
+**A lost phone.** Changing the password, in the web app or the phone's **Profile**, signs out every
+other session (`/api/account/password`), which is the remedy today. Naming each session's device
+and revoking one from **My account** is already Phase 2 of [multi-user.md](multi-user.md#phases),
+and a phone app makes it more worth doing.
 
 Administrators sign in like anybody else. The app shows no administration, and has an **Open Uncloud
 in Safari** link for it (and, until uploads ship, for **Add files**).
+
+## Settings
+
+Files, Mail and Chat are tabs, Mail and Chat only for whoever has each, and **Settings** is always
+the last. On iPad the tabs can become a sidebar.
+
+- **Who's signed in** is a card at the top, which opens **Profile**: name, username, the Uncloud
+  it's signed in to, **Admin** for an administrator, **Change Password** and **Sign Out**, which
+  asks first and says what it deletes from the phone.
+- **Change Password** sends `POST /api/account/password` with the current password and a new one.
+  The host signs out every other session and keeps this one. A wrong current password is refused
+  with a `401`, as a wrong one at sign-in is, so the app asks `/api/session` before taking it for
+  the session ending.
+- **Mail Accounts**, for whoever has mail: each account by its address alone, opening to how far
+  its copy has got, its signatures and when its mail leaves the provider
+  ([mail.md](mail.md#the-iphone-app)).
+- **Notifications:** a switch for Mail and one for Chat. If they're off for Uncloud in iOS Settings,
+  a button that opens it takes their place.
+- **Open Uncloud in Safari**, for what the app doesn't do, and the app's version.
+
+These used to be an **Account** sheet behind a person button on Files, and the mail accounts a
+sheet behind the same button on Mail. One button meant two things, Chat had neither, and the
+notification switches sat in the profile. A tab keeps who's signed in apart from what's set.
 
 ## Browsing
 
 | Endpoint | Answers | Used for |
 | --- | --- | --- |
 | `GET /api/files?path=` | `{ path, entries: [{ name, path, isDirectory, size, modifiedAt }], skippedCount, indexedAt }` | A folder |
-| `GET /api/storage` | `{ freeBytes, totalBytes, usedBytes, capped }` | Room left, on the account screen |
+| `GET /api/storage` | `{ freeBytes, totalBytes, usedBytes, capped }` | Room left, in Settings |
 | `GET /api/session` | `{ setupNeeded, hostConfigured, user }` | Who is signed in, at launch |
 
 - **One screen, pushed per folder,** in a `NavigationStack` whose path is the list of folder paths.
@@ -201,7 +226,7 @@ doesn't need to.
 4. **Downloaded files are kept.** The cache is keyed by host, account and path, and remembers each
    file's size and modification time: if the listing still shows the same, it opens without
    downloading again. It lives in `Library/Caches`, so iOS can reclaim it, is capped at 1 GB with
-   the least recently opened going first, is shown on the account screen (*"Downloaded files: 340 MB
+   the least recently opened going first, is shown in Settings (*"Downloaded files: 340 MB
    — Clear"*), and is deleted on sign-out. Files in it are protected with
    `completeUnlessOpen`: unreadable while the phone is locked, but still writable by a download that
    is finishing.
@@ -221,8 +246,10 @@ phones. A typed endpoint for media is listed [below](#server-changes-worth-makin
 src/Uncloud.iOS/
   Uncloud.xcodeproj
   Uncloud/            the app: SwiftUI screens, Quick Look, the share sheet
+    SettingsView.swift       the Settings tab, Profile, and changing the password
     MailModel.swift          the Mail tab's state: lists, conversations, actions, staying current
-    MailView.swift           the tab, the mailboxes and the accounts sheet
+    MailView.swift           the tab and the mailboxes
+    MailSignatureView.swift  a mail account from Settings: its signatures, and when its mail leaves the provider
     ConversationListView.swift   a mailbox or a search, and swiping
     ConversationView.swift   a conversation and what can be done to it
     MessagePage.swift        a message's page, in a web view locked to the app's own scheme
@@ -512,7 +539,7 @@ record, in an App Group container that the app and the extension share:
 - The library's last `PHPersistentChangeToken`. `fetchPersistentChanges(since:)` says what was added
   since, so neither the app nor the extension walks the whole library each time.
 
-That record is where *"All 12,408 backed up"* and *"312 to go"* come from on the account screen,
+That record is where *"All 12,408 backed up"* and *"312 to go"* come from in Settings,
 along with when the phone last got through, which matters on the day the host's tunnel is down. If
 the app is deleted the record goes with it, and setting backup up again should choose *Only new*.
 A server that could say *"a file with these contents is already here"* would remove that caveat, and
@@ -632,8 +659,8 @@ The first decides whether this section is built as written or as the fallback.
 1. **Viewing** (built). Typed address, sign-in, browsing, Quick Look, sharing, sign-out, on iPhone
    and iPad. `UncloudKit` tests, and the server's `NativeClientTests`. On TestFlight for the
    household, uploaded by CI from `main`, once it is [turned on](#turning-on-testflight).
-2. **Finish.** Finding the host over Bonjour, room left, the cache's size limit and its line on the
-   account screen, asking before large downloads and resuming dropped ones, the contract test in
+2. **Finish.** Finding the host over Bonjour, room left, the cache's size limit and its line in
+   Settings, asking before large downloads and resuming dropped ones, the contract test in
    CI, `version` in `/api/health`.
 3. **Thumbnails.** The server endpoint, and a grid for folders that are mostly photos.
 4. **Uploading.** From Photos, from Files, and from the share sheet in other apps.

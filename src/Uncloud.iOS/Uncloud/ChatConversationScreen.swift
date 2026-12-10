@@ -826,7 +826,7 @@ struct ChatDetailsSheet: View {
                             Text("Nothing").tag(ChatNotify.none)
                         }
                     } footer: {
-                        Text("What you’re notified about here, if notifications are on under Account. They only ever say “New message”.")
+                        Text("What you’re notified about here, if Chat notifications are on in Settings. They only ever say “New message”.")
                     }
                 }
                 Section {

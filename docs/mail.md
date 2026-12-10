@@ -1165,10 +1165,11 @@ there takes the tab away. It has:
 
 - **Mailboxes:** every inbox together, with Starred, Sent, Drafts, All Mail, Junk and Trash, then each
   account's own folders (and labels, for Gmail), with what's unread. A disconnected account's copy
-  is still there to read. Connecting, disconnecting and aliases stay in the web app for now: the
-  accounts sheet says how far each copy has got and opens the host in Safari. Each account there opens
-  when its mail leaves the provider ([Removing mail from the provider](#removing-mail-from-the-provider)),
-  asked as the web app asks it, and a message only in Uncloud says so.
+  is still there to read. Connecting, disconnecting and aliases stay in the web app for now. Each
+  account is listed by its address alone under **Mail Accounts** in the Settings tab
+  ([ios.md](ios.md#settings)), and opens to how far its copy has got, how many messages are only in
+  Uncloud, and when its mail leaves the provider
+  ([Removing mail from the provider](#removing-mail-from-the-provider)), asked as the web app asks it.
 - **A mailbox's conversations,** newest first, more loading as the end comes near, and pulling down
   to ask again. A search goes through all the person's mail, as the web's does; from All Mail,
   through what's in it.
@@ -1195,8 +1196,8 @@ there takes the tab away. It has:
   `Fwd:`, and the quote below where it's written, are worked out as the web does. From lists each
   account's address and its aliases that work. People from the person's own mail are offered as an
   address is typed (`/people`). What a forward passes on is listed, and the host attaches it.
-- **Signatures** ([Signatures](#signatures)): each account in the accounts sheet opens to its
-  signatures, an address at a time, and to when its mail leaves the provider. A signature here is its
+- **Signatures** ([Signatures](#signatures)): each account under Mail Accounts in Settings opens to
+  its signatures, an address at a time, and to when its mail leaves the provider. A signature here is its
   words, its pictures from Photos at Small, Medium or Large, and whether replies and forwards get it;
   an alias's can be the same as its account's. A message started here has its signature as a block
   below what's written, which **Remove** takes out, with what's quoted below that.
@@ -1255,7 +1256,7 @@ subject. The host notices the mail, and a relay at uncloud.life asks Apple to te
   signing profile does.
 - Tapping a notification opens Mail on the Inbox, every account's together. While Mail is on screen
   a notification doesn't show, since the list shows the mail itself.
-- **New Mail Notifications** under Account turns them off, and tells the host to stop at once, or,
+- The **Mail** switch under Notifications in the Settings tab turns them off, and tells the host to stop at once, or,
   if it can't be reached, each time the app comes to the front until it has heard. It turns them
   back on too. If they're off for Uncloud in Settings, a button there opens Settings, and the host
   stops telling the phone until they're allowed again.

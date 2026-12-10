@@ -82,7 +82,6 @@ struct MailView: View {
 struct MailboxesView: View {
     let account: AppModel.Account
     @Environment(MailModel.self) private var mail
-    @State private var showingAccounts = false
 
     var body: some View {
         List {
@@ -135,13 +134,6 @@ struct MailboxesView: View {
             if mail.accounts == nil { await mail.loadAccounts() }
         }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    showingAccounts = true
-                } label: {
-                    Label("Mail Accounts", systemImage: "person.crop.circle")
-                }
-            }
             if !(mail.mailboxes?.accounts ?? []).isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     WriteButton(account: nil)
@@ -149,9 +141,6 @@ struct MailboxesView: View {
             }
         }
         .overlay { placeholder }
-        .sheet(isPresented: $showingAccounts) {
-            MailAccountsSheet(account: account)
-        }
     }
 
     /// Every inbox together, with Starred, Sent and the rest; and Drafts, for drafts kept here, though no
@@ -227,81 +216,6 @@ struct MailboxRow: View {
         case "all": "tray.full"
         case "archive": "archivebox"
         default: mailbox.label != nil ? "tag" : "folder"
-        }
-    }
-}
-
-/// The person's mail accounts, how far each copy has got, and when each one's mail leaves the provider; each opens
-/// to its signatures and that setting. Connecting one, and the rest of managing them, is in the web app for now.
-struct MailAccountsSheet: View {
-    let account: AppModel.Account
-    @Environment(MailModel.self) private var mail
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                if let accounts = mail.accounts {
-                    Section {
-                        ForEach(accounts) { each in
-                            NavigationLink {
-                                MailAccountView(id: each.id)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(each.address)
-                                    Text(each.providerName)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text(Self.copyState(each.copy))
-                                        .font(.caption)
-                                        .foregroundStyle(each.copy.state == "failed" ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                                    Text("Remove from \(each.serviceName) after it’s copied: \(each.removal.choiceWords)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    if let only = MailRemoval.onlyInUncloudWords(each.copy.onlyInUncloud) {
-                                        Text(only)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                .accessibilityElement(children: .combine)
-                            }
-                        }
-                    }
-                } else {
-                    ProgressView()
-                }
-                Section {
-                    Link(destination: account.address.url) {
-                        Label("Open Uncloud in Safari", systemImage: "safari")
-                    }
-                } footer: {
-                    Text("For now, use Uncloud in your browser to connect or disconnect accounts, or to send from another address.")
-                }
-            }
-            .navigationTitle("Mail Accounts")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .task { await mail.loadAccounts() }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    /// What an account's copy is doing, in the web app's words.
-    static func copyState(_ copy: MailAccount.Copy) -> String {
-        let count = { (value: Int64) in value.formatted() }
-        switch copy.state {
-        case "starting": return "Starting…"
-        case "reading": return copy.messages > 0 ? "Reading folders: \(count(copy.messages)) messages so far" : "Reading folders…"
-        case "downloading": return "Copying: \(count(copy.downloaded)) of \(count(copy.messages)) messages"
-        case "current": return "Up to date: \(count(copy.messages)) messages"
-        case "paused": return copy.problem ?? "Paused for now"
-        case "failed": return copy.problem ?? "Something went wrong. Uncloud will try again."
-        default: return "Stopped"
         }
     }
 }

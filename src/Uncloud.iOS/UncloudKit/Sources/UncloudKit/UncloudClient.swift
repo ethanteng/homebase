@@ -81,6 +81,22 @@ public struct UncloudClient: Sendable {
         }
     }
 
+    /// Changes the password of whoever this session is. The host signs out everywhere else, and keeps this session.
+    public func changePassword(current: String, to new: String) async throws {
+        struct Change: Encodable { let currentPassword: String; let newPassword: String }
+        let body = try JSONEncoder().encode(Change(currentPassword: current, newPassword: new))
+        let (data, response) = try await send(request("POST", "/api/account/password", body: body))
+        guard !(200..<300).contains(response.statusCode) else { return }
+        let refusal = UncloudError.from(status: response.statusCode, body: data)
+        // A wrong current password is refused as a failed sign-in is, while the session is still good. Only a session
+        // the host no longer knows has ended; one that can't be asked about just now is taken as still good.
+        if case .signedOut(let message) = refusal {
+            let state = try? await sessionState()
+            if state == nil || state?.user != nil { throw UncloudError.refused(status: 401, message: message) }
+        }
+        throw refusal
+    }
+
     /// One folder of My files; "" is the top.
     public func listing(of path: String) async throws -> DirectoryListing {
         try await get("/api/files", query: ["path": path])

@@ -10,26 +10,16 @@ struct Folder: Hashable {
     static let top = Folder(path: "", name: "My files")
 }
 
-/// My files: a folder per screen, a file opened in Quick Look, and the account behind the button.
+/// My files: a folder per screen, and a file opened in Quick Look.
 struct FilesView: View {
     let account: AppModel.Account
     @Environment(AppModel.self) private var model
     @State private var folders: [Folder] = []
-    @State private var showingAccount = false
 
     var body: some View {
         @Bindable var model = model
         NavigationStack(path: $folders) {
             FolderView(folder: .top)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showingAccount = true
-                        } label: {
-                            Label("Account", systemImage: "person.crop.circle")
-                        }
-                    }
-                }
                 .navigationDestination(for: Folder.self) { folder in
                     FolderView(folder: folder)
                 }
@@ -44,9 +34,6 @@ struct FilesView: View {
             Button("OK", role: .cancel) {}
         } message: { failure in
             Text(failure)
-        }
-        .sheet(isPresented: $showingAccount) {
-            AccountView(account: account)
         }
     }
 }
