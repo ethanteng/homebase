@@ -5,7 +5,7 @@ import Mail from "./Mail";
 import { noticeFor } from "./Notice";
 import MailTools, { MailManyTools } from "./MailTools";
 import { EditorState, TextSelection } from "prosemirror-state";
-import { mailSchema, toggleQuote } from "./MailEditor";
+import { breakInSignature, mailSchema, toggleQuote } from "./MailEditor";
 import { accountMarks, removalQuestion } from "./mailApi";
 import type {
   MailAccount,
@@ -2893,6 +2893,28 @@ describe("The editor's Quote", () => {
     expect(state.doc.toString()).toBe('doc(blockquote(paragraph("two")))');
     apply();
     expect(state.doc.toString()).toBe('doc(paragraph("two"))');
+  });
+});
+
+describe("The editor's Enter in a signature", () => {
+  const { nodes } = mailSchema;
+  const doc = nodes.doc.create(null, [
+    nodes.paragraph.create(null, mailSchema.text("Hello")),
+    nodes.signature.create(null, [nodes.paragraph.create(null, mailSchema.text("Ada"))]),
+  ]);
+  const at = (pos: number) => EditorState.create({ doc, selection: TextSelection.create(doc, pos) });
+
+  it("starts a line, not a paragraph, inside the signature", () => {
+    // After "Ada": the paragraph 0–7, the signature from 7, its paragraph from 8, "Ada" 9–12.
+    let state = at(12);
+    expect(breakInSignature(state, (transaction) => (state = state.apply(transaction)))).toBe(true);
+    const signature = state.doc.child(1);
+    expect(signature.childCount).toBe(1);
+    expect(signature.child(0).lastChild?.type).toBe(nodes.hard_break);
+  });
+
+  it("leaves Enter elsewhere to make a paragraph", () => {
+    expect(breakInSignature(at(6), () => {})).toBe(false);
   });
 });
 

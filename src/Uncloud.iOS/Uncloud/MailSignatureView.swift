@@ -113,6 +113,8 @@ struct MailSignatureView: View {
                     ForEach($pictures) { $picture in
                         VStack(alignment: .leading, spacing: 10) {
                             SignaturePicture(picture: picture)
+                            TextField("Description", text: $picture.alt)
+                                .textInputAutocapitalization(.sentences)
                             Picker("Size", selection: $picture.width) {
                                 ForEach(MailWriting.pictureWidths, id: \.width) { size in
                                     Text(size.name).tag(size.width)
@@ -182,7 +184,7 @@ struct MailSignatureView: View {
                 failure = "Couldn’t read that picture."
                 return
             }
-            let (bytes, type) = Self.prepared(image)
+            let (bytes, type) = Self.prepared(image, from: data)
             let upload = try await mail.ask { try await $0.uploadMailPicture(bytes, type: type) }
             pictures.append(MailSignature.Picture(id: upload.id, width: 200, alt: ""))
         } catch is CancellationError {
@@ -212,10 +214,18 @@ struct MailSignatureView: View {
         }
     }
 
-    /// A picture as it's kept: at most twice as wide as a signature shows one, as a PNG when it may be see-through
-    /// and a JPEG when it can't be.
-    static func prepared(_ image: UIImage) -> (Data, String) {
+    /// A picture as it's kept, as the web app keeps one: as it is when it's a PNG, JPEG or GIF no wider than twice
+    /// what a signature shows (a GIF whatever its width, so it keeps its moving); otherwise drawn again at that
+    /// width, as a PNG when it may be see-through and a JPEG when it can't be.
+    static func prepared(_ image: UIImage, from data: Data) -> (Data, String) {
         let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let type: String? = switch Array(data.prefix(4)) {
+        case [0x89, 0x50, 0x4E, 0x47]: "image/png"
+        case [0x47, 0x49, 0x46, 0x38]: "image/gif"
+        case let start where start.count >= 3 && start[0] == 0xFF && start[1] == 0xD8 && start[2] == 0xFF: "image/jpeg"
+        default: nil
+        }
+        if let type, pixels.width <= 600 || type == "image/gif" { return (data, type) }
         let scale = min(1, 600 / max(pixels.width, 1))
         let size = CGSize(width: (pixels.width * scale).rounded(), height: (pixels.height * scale).rounded())
         let clear: Bool = switch image.cgImage?.alphaInfo {

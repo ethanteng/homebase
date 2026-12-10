@@ -300,7 +300,7 @@ public struct MailSignature: Codable, Sendable, Hashable {
     public struct Picture: Codable, Sendable, Hashable, Identifiable {
         public let id: String
         public var width: Int
-        public let alt: String
+        public var alt: String
 
         public init(id: String, width: Int, alt: String) {
             self.id = id

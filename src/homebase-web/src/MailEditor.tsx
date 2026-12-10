@@ -18,7 +18,7 @@ import type { DOMOutputSpec, Node as ProseNode } from "prosemirror-model";
 import { EditorState, NodeSelection } from "prosemirror-state";
 import type { Command } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { baseKeymap, toggleMark, wrapIn } from "prosemirror-commands";
+import { baseKeymap, chainCommands, toggleMark, wrapIn } from "prosemirror-commands";
 import { findWrapping, liftTarget } from "prosemirror-transform";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
@@ -342,6 +342,13 @@ const lineBreak: Command = (state, dispatch) => {
   return true;
 };
 
+/** Enter in a message's signature: a line, as the signature was written, not a paragraph mail apps space apart. */
+export const breakInSignature: Command = (state, dispatch) => {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) if ($from.node(depth).type === nodes.signature) return lineBreak(state, dispatch);
+  return false;
+};
+
 const run = (view: EditorView | null, command: Command) => {
   if (!view) return;
   command(view.state, view.dispatch, view);
@@ -447,7 +454,7 @@ export default function MailEditor({
             "Mod-b": toggleMark(marks.strong),
             "Mod-i": toggleMark(marks.em),
             // A signature is lines, not paragraphs, which most mail apps space far apart.
-            Enter: pictures ? lineBreak : splitListItem(nodes.list_item),
+            Enter: pictures ? lineBreak : chainCommands(breakInSignature, splitListItem(nodes.list_item)),
             "Shift-Enter": lineBreak,
             Tab: sinkListItem(nodes.list_item),
             "Shift-Tab": liftListItem(nodes.list_item),
