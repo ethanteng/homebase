@@ -43,6 +43,7 @@ import PairApproval from "./PairApproval";
 import UsersPanel from "./UsersPanel";
 import Passwords from "./Passwords";
 import AccountPanel from "./AccountPanel";
+import { forgetOutgoing } from "./mailOutbox";
 import { useMailUnread } from "./mailUnread";
 import { useChatAttention } from "./chatAttention";
 import { useUnseenComments } from "./comments";
@@ -405,6 +406,7 @@ export default function App() {
     );
     setLibrary(undefined);
     setStorage(null);
+    forgetOutgoing();
     // A computer asking to be added was asking whoever opened its code. Left unanswered, it isn't
     // put to whoever signs in next on this browser, who would be adding somebody else's computer
     // to their own account — unless whoever opened it signed out from the question itself, having

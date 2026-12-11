@@ -37,6 +37,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private Task _rebuilding = Task.CompletedTask;
     /// <summary>The checks of addresses to send as running now, by account and address.</summary>
     private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The drafts being sent now, by person and draft.</summary>
+    private readonly HashSet<string> _sending = new(StringComparer.Ordinal);
 
     /// <summary>How many checks of addresses to send as are running now: for tests, which wait for them to be done.</summary>
     internal int ChecksRunning
@@ -379,6 +381,27 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// copy, where the provider doesn't keep one itself, and found there by the copy at its next look.
     /// </summary>
     public async Task<MailSent> SendAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
+        CancellationToken cancellationToken)
+    {
+        // A draft goes once at a time: sends go on in the background, so the same draft opened again somewhere else and
+        // sent while the first is on its way would otherwise go twice. Once it has gone, the draft has too.
+        var claim = string.IsNullOrEmpty(draft.Draft) ? null : $"{userId}/{draft.Draft}";
+        if (claim is not null)
+            lock (_lock)
+                if (!_sending.Add(claim))
+                    throw new LibraryException("That message is already being sent.", "conflict");
+        try
+        {
+            return await SendClaimedAsync(userId, connected, name, draft, cancellationToken);
+        }
+        finally
+        {
+            if (claim is not null)
+                lock (_lock) _sending.Remove(claim);
+        }
+    }
+
+    private async Task<MailSent> SendClaimedAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
         CancellationToken cancellationToken)
     {
         var store = StoreFor(userId);

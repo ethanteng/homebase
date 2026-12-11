@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   Archive,
@@ -39,6 +39,8 @@ import type { ComposeStart, MailOutgoing } from "./MailCompose";
 import MailRows from "./MailRows";
 import type { ListPlace, MailRowsHandle, RowPick } from "./MailRows";
 import MailTools, { MailManyTools } from "./MailTools";
+import { onOutgoing, outgoingNow, sendInBackground, takeFinished } from "./mailOutbox";
+import type { MailSendOutcome } from "./mailOutbox";
 import { inboxUnread } from "./mailUnread";
 import Notice from "./Notice";
 import type { MailAction } from "./MailTools";
@@ -214,7 +216,7 @@ export default function Mail({
   // Messages being written, kept on the host: shown at the top of Drafts, but for those being sent, unless they
   // come back.
   const [keptDrafts, setKeptDrafts] = useState<MailDraftSummary[]>([]);
-  const [outgoing, setOutgoing] = useState<string[]>([]);
+  const outgoing = useSyncExternalStore(onOutgoing, outgoingNow);
   const drafts = useMemo(() => keptDrafts.filter((draft) => !outgoing.includes(draft.id)), [keptDrafts, outgoing]);
   const loadDrafts = useCallback(async () => {
     setKeptDrafts(await api<MailDraftSummary[]>("/mail/drafts"));
@@ -768,40 +770,54 @@ export default function Mail({
 
   /**
    * Sends a message in the background, its sheet gone, so a big one doesn't hold the person up while the host passes it
-   * on. It's out of Drafts while it goes. One that can't go opens again as it was kept, saying why, unless something
-   * else is being written by then: that waits, and it waits in Drafts.
+   * on. It's out of Drafts while it goes, and goes on if somebody moves to Files or Chat meanwhile (mailOutbox).
    */
-  async function send(message: MailOutgoing) {
+  function send(message: MailOutgoing) {
     setCompose(null);
     composing.current = null;
     setSheets((count) => count + 1);
-    setOutgoing((current) => [...current, message.draft]);
     // Said at once, over whatever was said before.
     setNotice("");
-    try {
-      const sent = await api<{ recipients: string[] }>("/mail/send", { method: "POST", body: JSON.stringify(message) });
-      setNotice(sent.recipients.length === 1 ? `Sent to ${sent.recipients[0]}.` : `Sent to ${sent.recipients.length} people.`);
-    } catch (failure) {
-      if (failure instanceof SignedOutError) {
-        onSignedOut();
-        return;
-      }
-      const said = failure instanceof Error ? failure.message : "Couldn’t send that message.";
-      const waiting = `Not sent: ${said} It’s in Drafts.`;
-      try {
-        const draft = composing.current ? null : await api<MailKeptDraft>(`/mail/drafts/${message.draft}`);
-        // Whatever's been started meanwhile stays open.
-        if (draft && !composing.current) setCompose({ kind: "draft", draft, error: said });
-        else setNotice(waiting);
-      } catch (again) {
-        if (again instanceof SignedOutError) onSignedOut();
-        else setNotice(waiting);
-      }
-    } finally {
-      setOutgoing((current) => current.filter((each) => each !== message.draft));
-      void loadDrafts().catch(() => {});
-    }
+    sendInBackground(message);
   }
+
+  /**
+   * How a send ended, said by whichever Mail screen is open then, or the next one opened. One that can't go opens again
+   * as it was kept, saying why, unless something else is being written by then: that waits, and it waits in Drafts.
+   */
+  const settled = useRef<(outcome: MailSendOutcome) => Promise<void>>(async () => {});
+  settled.current = async (outcome) => {
+    if ("recipients" in outcome) {
+      // Gone from Drafts as it stops being on its way, not a moment after.
+      setKeptDrafts((current) => current.filter((draft) => draft.id !== outcome.draft));
+      setNotice(outcome.recipients.length === 1 ? `Sent to ${outcome.recipients[0]}.` : `Sent to ${outcome.recipients.length} people.`);
+      void loadDrafts().catch(() => {});
+      return;
+    }
+    void loadDrafts().catch(() => {});
+    if (outcome.failure instanceof SignedOutError) {
+      onSignedOut();
+      return;
+    }
+    const said = outcome.failure instanceof Error ? outcome.failure.message : "Couldn’t send that message.";
+    const waiting = `Not sent: ${said} It’s in Drafts.`;
+    try {
+      const draft = composing.current ? null : await api<MailKeptDraft>(`/mail/drafts/${outcome.draft}`);
+      // Whatever's been started meanwhile stays open.
+      if (draft && !composing.current) setCompose({ kind: "draft", draft, error: said });
+      else setNotice(waiting);
+    } catch (again) {
+      if (again instanceof SignedOutError) onSignedOut();
+      else setNotice(waiting);
+    }
+  };
+  useEffect(() => {
+    const settle = () => {
+      for (const outcome of takeFinished()) void settled.current(outcome);
+    };
+    settle();
+    return onOutgoing(settle);
+  }, []);
 
   // What's just been done, said at the foot of the window; or, with nothing to say, that something's being sent.
   const notices = () =>
@@ -1240,7 +1256,7 @@ export default function Mail({
             if (said) setNotice(said);
             void loadDrafts().catch(() => {});
           }}
-          onSend={(message) => void send(message)}
+          onSend={send}
           onKept={() => void loadDrafts().catch(() => {})}
           onSignedOut={onSignedOut}
         />

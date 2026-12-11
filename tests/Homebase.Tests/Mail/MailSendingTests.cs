@@ -293,6 +293,31 @@ public sealed class MailSendingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_draft_goes_once_at_a_time()
+    {
+        // Sent in the background, a draft can be opened again elsewhere, in another tab, and sent while it's on its way.
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var message = new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft };
+        var held = _server.HoldNextSend();
+        var first = client.PostAsJsonAsync("/api/mail/send", message);
+        await held.Holding.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var again = await client.PostAsJsonAsync("/api/mail/send", message);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Contains("already being sent", (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        // Somebody else's draft of the same name isn't in the way.
+        var bo = await app.AddUserAsync(client, "bo", mail: true);
+        Assert.NotEqual(HttpStatusCode.Conflict, (await bo.PostAsJsonAsync("/api/mail/send", message)).StatusCode);
+
+        held.LetGo();
+        (await first).EnsureSuccessStatusCode();
+        Assert.Equal("Video", Parse(Assert.Single(_server.Sent)).Subject);
+    }
+
+    [Fact]
     public async Task What_cant_be_sent_is_said_in_words()
     {
         _server.RefuseRecipient = "nobody@elsewhere.test";
