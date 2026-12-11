@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Mail;
@@ -290,6 +291,43 @@ public sealed class MailSendingTests : IAsyncDisposable
             "The draft wasn't thrown away once it was sent.");
         Assert.Equal("Video", Parse(Assert.Single(_server.Sent)).Subject);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sending);
+    }
+
+    [Fact]
+    public async Task A_draft_asked_for_again_with_the_same_words_goes_out_once()
+    {
+        // A phone gives up after a minute and the person sends again, or the page lost the answer and sends the draft
+        // once more. The first is still going, or has already gone: it must not be delivered twice.
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var body = new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft };
+        var held = _server.HoldNextSend();
+        var first = client.PostAsJsonAsync("/api/mail/send", body);
+        await held.Holding.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = client.PostAsJsonAsync("/api/mail/send", body);
+        held.LetGo();
+        (await first).EnsureSuccessStatusCode();
+        (await second).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/mail/send", body)).EnsureSuccessStatusCode();
+        Assert.Equal("Video", Parse(Assert.Single(_server.Sent)).Subject);
+    }
+
+    [Fact]
+    public async Task A_draft_asked_for_again_with_different_words_goes_out_again()
+    {
+        // The same draft with different words is a different message, not the one already sent.
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        (await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft }))
+            .EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi again", draft }))
+            .EnsureSuccessStatusCode();
+        Assert.Equal(new[] { "Video", "Video" }, _server.Sent.Select(raw => Parse(raw).Subject!).ToArray());
+        Assert.Contains("Hi again", Encoding.UTF8.GetString(_server.Sent.Last()));
     }
 
     [Fact]
