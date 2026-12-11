@@ -23,12 +23,16 @@ import type { Block, MailEditorHandle } from "./MailEditor";
 /**
  * What's being written: a new message, an answer to one, one passed on, or a draft kept from before.
  * `lost` says the copy's index was rebuilt while it was open, which numbers messages afresh, so the
- * one it answers or passes on can't be named by its number any more.
+ * one it answers or passes on can't be named by its number any more. A draft that came back because
+ * it couldn't be sent says why in `error`.
  */
 export type ComposeStart =
   | { kind: "new" }
   | { kind: "reply" | "replyAll" | "forward"; message: MailMessage; subject: string | null; lost?: boolean; rebuilt?: number }
-  | { kind: "draft"; draft: MailKeptDraft; lost?: boolean; rebuilt?: number };
+  | { kind: "draft"; draft: MailKeptDraft; lost?: boolean; rebuilt?: number; error?: string };
+
+/** A message ready to go, and the draft it's kept as until it has. */
+export type MailOutgoing = MailDraft & { draft: string };
 
 /** As much of a message as a reply quotes: more than anybody reads below a reply, and said where it stops. */
 const QUOTED_MOST = 20_000;
@@ -115,14 +119,15 @@ function startingWith(start: ComposeStart, signature: string | null): Block[] {
 /**
  * Writing a message (docs/mail.md, Writing and sending): from which of the person's accounts, to
  * whom, what it says, and its attachments, uploaded as they're added. Kept on the host as a draft as
- * it's written, so closing keeps it; sent through the account's own server, which ends the draft.
+ * it's written, so closing keeps it. Sending keeps it once more and hands it to `onSend`, which sends
+ * it in the background: the draft goes once it has, and stays in Drafts if it can't.
  */
 export default function MailCompose({
   start,
   accounts,
   preferred,
   onClose,
-  onSent,
+  onSend,
   onKept,
   onSignedOut,
 }: {
@@ -133,7 +138,8 @@ export default function MailCompose({
   preferred: string | null;
   /** Closed, with what to say about it: kept in Drafts, or thrown away. */
   onClose: (notice?: string) => void;
-  onSent: (notice: string) => void;
+  /** Ready to go, kept as a draft: this sheet is done with it. */
+  onSend: (message: MailOutgoing) => void;
   /** A draft was kept or changed, for the list of drafts to show it. */
   onKept?: () => void;
   /** The session ended while this was open: back to signing in, as everywhere else. */
@@ -266,7 +272,7 @@ export default function MailCompose({
   );
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(start.kind === "draft" ? (start.error ?? "") : "");
 
   // How it started, so closing asks first only when something's been written since: a reply starts
   // with its recipients, subject and quote, which aren't anything of the person's own yet. Bold,
@@ -282,6 +288,8 @@ export default function MailCompose({
   const timer = useRef<number | undefined>(undefined);
   // Sending or throwing it away: nothing more is kept after that.
   const finished = useRef(false);
+  // Why it couldn't be kept last time, for a send that has to say.
+  const keepFailure = useRef("");
   const [keptState, setKeptState] = useState<"" | "saving" | "saved" | "failed">(kept ? "saved" : "");
 
   function snapshot(): MailDraftWrite {
@@ -327,13 +335,16 @@ export default function MailCompose({
     );
   }
 
-  /** Keeps what's written as a draft, after whatever saving is going on; true once it's kept, or there was nothing to keep. */
-  function save(): Promise<boolean> {
+  /**
+   * Keeps what's written as a draft, after whatever saving is going on; true once it's kept, or there was nothing to
+   * keep. `always` keeps it even with nothing of the person's own in it, as sending does.
+   */
+  function save(always = false): Promise<boolean> {
     window.clearTimeout(timer.current);
     const run = async () => {
       if (finished.current) return true;
       // Nothing of the person's own yet, and nothing kept before: no draft for it.
-      if (!draftId.current && !anythingWritten()) return true;
+      if (!always && !draftId.current && !anythingWritten()) return true;
       const write = snapshot();
       const body = JSON.stringify(write);
       if (body === lastKept.current) return true;
@@ -354,6 +365,7 @@ export default function MailCompose({
         return true;
       } catch (failure) {
         if (failure instanceof SignedOutError) onSignedOut();
+        keepFailure.current = failure instanceof Error ? failure.message : "";
         setKeptState("failed");
         return false;
       }
@@ -508,32 +520,18 @@ export default function MailCompose({
     if (!draft.subject && !window.confirm("Send it without a subject?")) return;
     setBusy(true);
     setSending(true);
-    // Nothing more kept while it goes; what was being kept finishes first, so the draft that goes is the
-    // one the host has.
-    finished.current = true;
-    window.clearTimeout(timer.current);
-    await saving.current;
-    try {
-      const sent = await api<{ recipients: string[] }>("/mail/send", {
-        method: "POST",
-        body: JSON.stringify({ ...draft, ...(draftId.current ? { draft: draftId.current } : {}) }),
-      });
-      onSent(
-        sent.recipients.length === 1 ? `Sent to ${sent.recipients[0]}.` : `Sent to ${sent.recipients.length} people.`,
-      );
-    } catch (failure) {
-      if (failure instanceof SignedOutError) {
-        onSignedOut();
-        return;
-      }
-      // Not sent: it's still being written, and kept as it was.
-      finished.current = false;
-      changed();
-      setError(failure instanceof Error ? failure.message : "Couldn’t send that message.");
-    } finally {
+    // Kept as it goes, so a send that can't go comes back as it was, or waits in Drafts, whatever happens to this page
+    // meanwhile; and so what goes is what the host has. Then nothing more is kept here.
+    const ready = await save(true);
+    if (!ready || !draftId.current) {
       setBusy(false);
       setSending(false);
+      setError(keepFailure.current || "Couldn’t send that message.");
+      return;
     }
+    finished.current = true;
+    window.clearTimeout(timer.current);
+    onSend({ ...draft, draft: draftId.current });
   }
 
   function keys(event: KeyboardEvent) {

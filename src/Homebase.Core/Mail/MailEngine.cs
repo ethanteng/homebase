@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Homebase.Core.Accounts;
 using Homebase.Core.Sync;
 using Microsoft.Extensions.Logging;
@@ -37,6 +40,12 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private Task _rebuilding = Task.CompletedTask;
     /// <summary>The checks of addresses to send as running now, by account and address.</summary>
     private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// A send of a kept draft, by the person, the draft and the words, while it's going and for a day after it went.
+    /// Asking again for those same words — a phone that gave up waiting, a page that lost the answer — joins this one
+    /// instead of delivering it twice. Different words are another message.
+    /// </summary>
+    private readonly Dictionary<string, (Task<MailSent> Task, DateTimeOffset At)> _sends = new(StringComparer.Ordinal);
 
     /// <summary>How many checks of addresses to send as are running now: for tests, which wait for them to be done.</summary>
     internal int ChecksRunning
@@ -381,6 +390,71 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     public async Task<MailSent> SendAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
         CancellationToken cancellationToken)
     {
+        // The send goes on after whoever asked has given up (see DeliverAsync). The same draft asked for again, with
+        // the same words, must not go out a second time: the first may still be with the server, or already gone.
+        var key = SendKey(userId, draft);
+        TaskCompletionSource<MailSent>? gate = null;
+        if (key is not null)
+        {
+            Task<MailSent>? joined;
+            lock (_lock)
+            {
+                DropFinishedSends();
+                if (_sends.TryGetValue(key, out var existing))
+                    joined = existing.Task;
+                else
+                {
+                    joined = null;
+                    gate = new TaskCompletionSource<MailSent>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _sends[key] = (gate.Task, options.Clock.GetUtcNow());
+                }
+            }
+            if (joined is not null)
+                return await joined.WaitAsync(cancellationToken);
+        }
+
+        try
+        {
+            var sent = await DeliverAsync(userId, connected, name, draft, cancellationToken);
+            gate?.TrySetResult(sent);
+            return sent;
+        }
+        catch (Exception error)
+        {
+            // It didn't go, so the next ask for these words may try again.
+            gate?.TrySetException(error);
+            if (key is not null)
+                lock (_lock) _sends.Remove(key);
+            throw;
+        }
+    }
+
+    /// <summary>The person, the draft and a digest of the words, or null when the send isn't of a kept draft.</summary>
+    private static string? SendKey(string userId, MailDraft draft)
+    {
+        if (string.IsNullOrEmpty(draft.Draft)) return null;
+        static string Listed(IReadOnlyList<string>? values) => values is null ? "" : string.Join('\u001f', values);
+        var words = string.Join('\u001e',
+            draft.Account ?? "", draft.From ?? "", Listed(draft.To), Listed(draft.Cc), Listed(draft.Bcc),
+            draft.Subject ?? "", draft.Text ?? "", draft.Html ?? "", Listed(draft.Attachments),
+            draft.InReplyTo?.ToString(CultureInfo.InvariantCulture) ?? "",
+            draft.Forward?.ToString(CultureInfo.InvariantCulture) ?? "");
+        return userId + "\n" + draft.Draft + "\n" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(words)));
+    }
+
+    /// <summary>Forgets sends that finished more than a day ago. Called with <see cref="_lock"/> held.</summary>
+    private void DropFinishedSends()
+    {
+        var cutoff = options.Clock.GetUtcNow().AddDays(-1);
+        foreach (var key in _sends.Where(pair => pair.Value.Task.IsCompleted && pair.Value.At < cutoff).Select(pair => pair.Key)
+                     .ToArray())
+            _sends.Remove(key);
+    }
+
+    /// <summary>Sends one message. A second ask for the same draft and the same words is <see cref="SendAsync"/>'s to join.</summary>
+    private async Task<MailSent> DeliverAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
+        CancellationToken cancellationToken)
+    {
         var store = StoreFor(userId);
         // A file uploaded and never sent is only meant to wait a day, so one older than that is already gone.
         store.ForgetUploadsBefore(options.Clock.GetUtcNow().UtcDateTime.AddDays(-1));
@@ -436,9 +510,12 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             var asAlias = !sender.Address.Equals(account.Address, StringComparison.OrdinalIgnoreCase);
             if (asAlias)
                 using (var index = store.OpenIndex()) index.SentAs(account.Id, message.MessageId!, sender.Address, now);
+            // From here it goes, whoever asked: the web app sends in the background, a phone puts an app away, and a page
+            // closed or an app suspended mustn't stop it halfway, leaving a message that may have gone and a draft that
+            // says it hasn't. Only the host stopping stops it.
             try
             {
-                await SendAsync(account, password, message, cancellationToken);
+                await SendAsync(account, password, message, _stop.Token);
             }
             catch (Exception error)
             {
@@ -536,6 +613,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         {
             await MailSignIn.ConnectAsync(smtp, provider, account.Smtp, options, cancellationToken);
             await smtp.AuthenticateAsync(account.Username, password, cancellationToken);
+            // Signed in, the message itself is given longer: see MailOptions.SendTimeout.
+            smtp.Timeout = (int)Math.Min(options.SendTimeout.TotalMilliseconds, int.MaxValue);
             var recipients = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes)
                 .DistinctBy(mailbox => mailbox.Address, StringComparer.OrdinalIgnoreCase).ToList();
             await smtp.SendAsync(new MailKit.SendRequest(message, new MimeKit.MailboxAddress(null, account.Address), recipients),

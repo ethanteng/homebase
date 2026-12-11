@@ -643,6 +643,24 @@ server won't take, a message too big) is said in words. A message goes from the 
 address, or from one of its aliases that works, when `from` names it
 ([Sending as an alias](#sending-as-an-alias)).
 
+Sending a big message takes as long as the host's connection takes to upload it, plus whatever the
+server does before it answers (scanning it, or Bridge passing it on to Proton), so nobody waits for it:
+
+- **The web app sends in the background.** Send keeps the draft once more, closes the sheet and says
+  *Sending…* at the foot of the window, then who it went to. The draft is out of Drafts while it goes.
+  One that can't go opens again as it was kept, saying why, or, if something else is being written
+  by then, waits in Drafts and says so. Sends are kept apart from the Mail screen for as long as the
+  page is open, so going to Files or Chat and back doesn't lose one: what's on its way stays out of
+  Drafts, and how it went is said once Mail is open again. Signing out forgets them.
+- **Once the host has a send, it finishes it**, whoever asked: a page closed or an app put away
+  doesn't stop it halfway and leave a message that may have gone beside a draft that says it hasn't.
+  Only the host stopping does. Asking again for that same draft, with the same words, is the send
+  already going or already gone, and doesn't deliver it a second time. Different words are another
+  message.
+- **Signed in, the server gets 10 minutes** for each part of a message and for its answer once it has
+  all of it, as RFC 5321 (4.5.3.2) asks, rather than the minute anything else gets. Given up on sooner,
+  a message the server went on to send would be said not to have gone, and sent again.
+
 A copy in Sent is the account's copy's to file, as what people do is
 ([What people do in Uncloud](#keeping-a-copy)). Gmail always keeps its own, so nothing is filed.
 Elsewhere, the first time an account sends, the copy waits 30 seconds and looks in Sent for the

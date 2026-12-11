@@ -42,6 +42,14 @@ public sealed class MailOptions
     /// <summary>How long a server may take to answer before it is given up on.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// How long a server may take over a message being sent, once signed in: taking each part of it, and answering once
+    /// it has all of it, which a big one can keep it busy past <see cref="Timeout"/> (scanning it, or Bridge passing it
+    /// on to Proton). Given up on then, a message the server went on to send would be said not to have gone, and sent
+    /// again; RFC 5321 (4.5.3.2) asks a client to wait 10 minutes for that answer for the same reason.
+    /// </summary>
+    public TimeSpan SendTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
     /// <summary>How much may be downloaded from one Gmail account in a day.</summary>
     public long GmailAllowance { get; init; } = GmailBytesPerDay;
 

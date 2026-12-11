@@ -4823,6 +4823,11 @@ dialog.side-sheet::backdrop {
   opacity: 1;
   background: rgba(128, 128, 128, 0.25);
 }
+/* Something under way, with nothing to dismiss: as tall as one that has, and even on both sides. */
+.notice-busy {
+  min-height: 48px;
+  padding: 8px 18px;
+}
 @keyframes notice-in {
   from {
     opacity: 0;
