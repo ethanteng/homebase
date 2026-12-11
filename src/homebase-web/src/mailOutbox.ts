@@ -39,7 +39,9 @@ export function sendInBackground(message: MailOutgoing) {
     )
     .then((outcome) => {
       if (asked !== signedIn) return;
-      sending = sending.filter((each) => each !== message.draft);
+      // One send of this draft, not every one: another of it may still be on its way.
+      const index = sending.indexOf(message.draft);
+      sending = index < 0 ? sending : [...sending.slice(0, index), ...sending.slice(index + 1)];
       finished = [...finished, outcome];
       changed();
     });
