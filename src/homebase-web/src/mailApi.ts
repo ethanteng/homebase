@@ -721,6 +721,8 @@ export interface MailDraftSummary {
   snippet: string;
   attachments: number;
   saved: string;
+  /** The host is sending it now: for another page or app, or for this one before it was reloaded. */
+  sending?: boolean;
 }
 
 /** What's saved of a message being written. */

@@ -51,6 +51,8 @@ final class MailModel {
     private var keptDrafts: [MailDraftSummary]?
     /// Messages on their way, whose drafts are out of Drafts while they go.
     private(set) var outbox = MailOutbox()
+    /// The drafts read again while the host is still sending some of them.
+    @ObservationIgnored private var draftsAgain: Task<Void, Never>?
     /// How many sends have been started. An earlier one finishing afterwards doesn't speak over a later one.
     @ObservationIgnored private var sendsStarted = 0
     /// A send that couldn't go, kept on screen until it's dismissed or another is started. A success must not cover it.
@@ -161,6 +163,16 @@ final class MailModel {
         guard let fresh = try? await ask({ try await $0.mailDrafts() }) else { return }
         keptDrafts = fresh
         await cache.keep(fresh, as: Kept.drafts)
+        // Drafts the host is sending for another device, or for this app before it was opened again: read again until
+        // they've gone, or come back because they couldn't.
+        draftsAgain?.cancel()
+        if fresh.contains(where: \.sending) {
+            draftsAgain = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                await self?.loadDrafts()
+            }
+        }
     }
 
     /// What this phone kept, shown until the host answers: the mailboxes, as they were when last read, the

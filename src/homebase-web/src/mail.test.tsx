@@ -2340,6 +2340,22 @@ describe("Writing", () => {
       expect(within(again).getByRole("alert")).toHaveTextContent(reason);
       expect(within(again).getByLabelText("Subject")).toHaveValue("Video");
     });
+
+    it("keeps a draft the host is sending out of Drafts after a reload, until it's gone", async () => {
+      // Reloaded while it went: this page knows nothing of the send, but the host does.
+      boxes.together.push({ id: "drafts", name: "Drafts", role: "drafts", unread: null });
+      kept = [{ id: "d1", kind: "new", account: "a1", to: ["bo@example.test"], subject: "Video", snippet: "", attachments: 0, saved: "2026-12-10T10:00:00Z", sending: true }];
+      await show();
+      const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+      expect(within(nav).queryByLabelText("1 saved here")).not.toBeInTheDocument();
+
+      // It couldn't go: back in Drafts once the list is read again.
+      kept = [{ ...kept[0], sending: false }];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      await waitFor(() => expect(within(nav).getByLabelText("1 saved here")).toBeInTheDocument());
+    });
   });
 
   describe("as an alias", () => {

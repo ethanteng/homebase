@@ -88,6 +88,26 @@ public struct MailDraftSummary: Codable, Sendable, Hashable, Identifiable {
     public let snippet: String
     public let attachments: Int
     public let saved: Date
+    /// The host is sending it now: for another device, or for this app before it was opened again.
+    public let sending: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, account, to, subject, snippet, attachments, saved, sending
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        kind = try container.decode(MailDraftKind.self, forKey: .kind)
+        account = try container.decodeIfPresent(String.self, forKey: .account)
+        to = try container.decode([String].self, forKey: .to)
+        subject = try container.decode(String.self, forKey: .subject)
+        snippet = try container.decode(String.self, forKey: .snippet)
+        attachments = try container.decode(Int.self, forKey: .attachments)
+        saved = try container.decode(Date.self, forKey: .saved)
+        // A host from before, and a list this phone kept, don't say.
+        sending = try container.decodeIfPresent(Bool.self, forKey: .sending) ?? false
+    }
 }
 
 /// What's saved of a message being written. What it answers or passes on is named by its number, and by
@@ -206,9 +226,9 @@ public struct MailOutbox: Sendable, Equatable {
         if let at = going.firstIndex(of: draft) { going.remove(at: at) }
     }
 
-    /// Drafts as Drafts shows them: not those being sent.
+    /// Drafts as Drafts shows them: not those being sent, from here or as the host says.
     public func shown(_ drafts: [MailDraftSummary]) -> [MailDraftSummary] {
-        drafts.filter { !going.contains($0.id) }
+        drafts.filter { !$0.sending && !going.contains($0.id) }
     }
 
     /// Sends a message kept as a draft, and says what came of it. Once a send has failed its draft is read back: while

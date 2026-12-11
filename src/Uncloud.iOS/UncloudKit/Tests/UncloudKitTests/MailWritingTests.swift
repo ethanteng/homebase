@@ -287,6 +287,13 @@ struct MailWritingTests {
         #expect(outbox.shown(drafts).map(\.id) == ["d2"])
         outbox.end("d1")
         #expect(!outbox.isSending && outbox.shown(drafts).map(\.id) == ["d1", "d2"])
+        // Being sent as the host says, for another device or this app before it was opened again: out of Drafts too.
+        let listed = try JSONDecoder.uncloud().decode([MailDraftSummary].self, from: Data(#"""
+            [{"id":"d1","kind":"new","account":"a1","to":[],"subject":"","snippet":"","attachments":0,"saved":"2026-12-05T10:00:00Z","sending":true},
+             {"id":"d2","kind":"new","account":"a1","to":[],"subject":"","snippet":"","attachments":0,"saved":"2026-12-05T10:00:00Z"}]
+            """#.utf8))
+        #expect(listed.map(\.sending) == [true, false])
+        #expect(outbox.shown(listed).map(\.id) == ["d2"])
     }
 
     @Test func saysWhoItWentTo() async {

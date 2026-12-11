@@ -452,15 +452,42 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     public MailKeptDraft Draft(string userId, string id)
     {
         var draft = StoreFor(userId).Draft(id);
-        var prefix = userId + "\n" + id + "\n";
+        var now = options.Clock.GetUtcNow();
         lock (_lock)
         {
-            return draft with
+            string? why = null;
+            if (_notSent.TryGetValue((userId, id), out var notSent))
             {
-                Sending = _sends.Any(send => send.Key.StartsWith(prefix, StringComparison.Ordinal) && !send.Value.Task.IsCompleted),
-                NotSent = _notSent.TryGetValue((userId, id), out var notSent) ? notSent.Why : null,
-            };
+                // Said for an hour: after that, nobody is waiting to be told.
+                if (now - notSent.At <= TimeSpan.FromHours(1)) why = notSent.Why;
+                else _notSent.Remove((userId, id));
+            }
+            return draft with { Sending = SendingNow(userId).Contains(id), NotSent = why };
         }
+    }
+
+    /// <summary>
+    /// The drafts kept, newest first, saying which are being sent now: another page's or app's, or this one's before it
+    /// was opened again. They're out of Drafts while they go.
+    /// </summary>
+    public IReadOnlyList<MailDraftSummary> Drafts(string userId)
+    {
+        var drafts = StoreFor(userId).Drafts();
+        HashSet<string> sending;
+        lock (_lock) sending = SendingNow(userId);
+        return [.. drafts.Select(draft => sending.Contains(draft.Id) ? draft with { Sending = true } : draft)];
+    }
+
+    /// <summary>The ids of the person's drafts being sent now. Called with <see cref="_lock"/> held.</summary>
+    private HashSet<string> SendingNow(string userId)
+    {
+        var prefix = userId + "\n";
+        return
+        [
+            .. _sends
+                .Where(send => !send.Value.Task.IsCompleted && send.Key.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(send => send.Key[prefix.Length..send.Key.LastIndexOf('\n')]),
+        ];
     }
 
     /// <summary>The person, the draft and a digest of the words, or null when the send isn't of a kept draft.</summary>

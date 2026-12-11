@@ -627,8 +627,8 @@ Message-ID. Opened again after the index has numbered everything afresh, it's fo
 or said to be lost. A send that names the draft follows that message, rather than a number the index
 has since given to another. At most 500 drafts, of 4 MB
 each. `POST /send` with `draft` deletes it once the message is sent. While it's being sent,
-`GET /drafts/{id}` says `sending`; one that couldn't go says why in `notSent` for an hour. Neither is
-kept in its file.
+`GET /drafts` and `GET /drafts/{id}` say `sending`; one that couldn't go says why in `notSent` for an
+hour. Neither is kept in its file.
 
 What's built: attachments are uploaded first (`POST /api/mail/uploads?name=`, the file as the
 body), kept beside the copy until they're sent or a day has gone by, and named by the id that gives
@@ -660,7 +660,8 @@ server does before it answers (scanning it, or Bridge passing it on to Proton), 
 - **An answer lost all the same** (an iPhone put away longer, a dropped connection, a gateway that gave
   up) says nothing of the send. Either app reads the draft back and waits, still *Sending…*, while the
   host is sending it, reading it every few seconds: gone, it went; still there, it opens again with why
-  the host couldn't send it.
+  the host couldn't send it. A draft the host is sending is out of Drafts in either app, even one
+  reloaded or opened again meanwhile, until it's gone or back.
 - **Once the host has a send, it finishes it**, whoever asked: a page closed or an app put away
   doesn't stop it halfway and leave a message that may have gone beside a draft that says it hasn't.
   Only the host stopping does. Asking again for that same draft, with the same words, is the send

@@ -218,14 +218,24 @@ export default function Mail({
     setAccounts(next);
   }, []);
 
-  // Messages being written, kept on the host: shown at the top of Drafts, but for those being sent, unless they
-  // come back.
+  // Messages being written, kept on the host: shown at the top of Drafts, but for those being sent, here or as the host
+  // says, unless they come back.
   const [keptDrafts, setKeptDrafts] = useState<MailDraftSummary[]>([]);
   const outgoing = useSyncExternalStore(onOutgoing, outgoingNow);
-  const drafts = useMemo(() => keptDrafts.filter((draft) => !outgoing.includes(draft.id)), [keptDrafts, outgoing]);
+  const drafts = useMemo(
+    () => keptDrafts.filter((draft) => !draft.sending && !outgoing.includes(draft.id)),
+    [keptDrafts, outgoing],
+  );
   const loadDrafts = useCallback(async () => {
     setKeptDrafts(await api<MailDraftSummary[]>("/mail/drafts"));
   }, []);
+  // Drafts the host is sending for something else, or for this page before it was reloaded: read again until they've
+  // gone, or come back because they couldn't.
+  useEffect(() => {
+    if (!keptDrafts.some((draft) => draft.sending)) return;
+    const timer = window.setTimeout(() => void loadDrafts().catch(() => {}), 3000);
+    return () => window.clearTimeout(timer);
+  }, [keptDrafts, loadDrafts]);
 
   const loadBoxes = useCallback(async () => {
     const answer = await api<MailMailboxes>("/mail/mailboxes");

@@ -45,7 +45,7 @@ public sealed record MailKeptDraft(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Sending = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NotSent = null);
 
-/// <summary>A kept draft as a list shows it.</summary>
+/// <summary>A kept draft as a list shows it. <paramref name="Sending"/>: the host is sending it now.</summary>
 public sealed record MailDraftSummary(
     string Id,
     string Kind,
@@ -54,7 +54,8 @@ public sealed record MailDraftSummary(
     string Subject,
     string Snippet,
     int Attachments,
-    DateTimeOffset Saved);
+    DateTimeOffset Saved,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Sending = false);
 
 /// <summary>What an app saves of a message being written. Its attachments are named by the ids their uploads gave back.</summary>
 public sealed record MailDraftWrite(
