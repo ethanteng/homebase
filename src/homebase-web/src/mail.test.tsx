@@ -7,6 +7,7 @@ import MailTools, { MailManyTools } from "./MailTools";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { breakInSignature, mailSchema, toggleQuote } from "./MailEditor";
 import { accountMarks, removalQuestion } from "./mailApi";
+import { forgetOutgoing } from "./mailOutbox";
 import type {
   MailAccount,
   MailAlias,
@@ -223,6 +224,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.localStorage.clear();
+  // Sends outlive the Mail screen, for as long as the page is open: one test's aren't the next one's.
+  forgetOutgoing();
 });
 
 async function show() {
@@ -2142,6 +2145,50 @@ describe("Writing", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Sent to bo@example.test.");
   });
 
+  it("keeps sending when somebody leaves Mail, and says how it went once they're back", async () => {
+    boxes.together.push({ id: "drafts", name: "Drafts", role: "drafts", unread: null });
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    const sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Video" } });
+    let answer: (response: Response) => void = () => {};
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/send") return new Promise<Response>((resolve) => (answer = resolve));
+      if (path === "/mail/drafts" && (init?.method ?? "GET") === "POST")
+        kept = [{ id: "d1", kind: "new", account: "a1", to: ["bo@example.test"], subject: "Video", snippet: "", attachments: 0, saved: "2026-12-10T10:00:00Z" }];
+      return base(input, init);
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+
+    // Off to Files and back: a new Mail screen, which knows it's still on its way and doesn't offer it as a draft.
+    cleanup();
+    await show();
+    expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    await act(async () => {
+      within(nav).getByRole("button", { name: /Drafts/ }).click();
+    });
+    expect(within(nav).queryByLabelText("1 saved here")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Drafts saved here" })).not.toBeInTheDocument();
+
+    // Away again as it's sent: said once Mail is open again.
+    cleanup();
+    kept = [];
+    await act(async () => {
+      answer(json({ account: "a1", messageId: "<sent@gmail.com>", recipients: ["bo@example.test"] }));
+    });
+    await show();
+    expect(await screen.findByRole("status")).toHaveTextContent("Sent to bo@example.test.");
+  });
+
   it("opens a message that couldn't be sent again as it was kept, saying why", async () => {
     await show();
     await act(async () => {
@@ -2168,6 +2215,50 @@ describe("Writing", () => {
     const again = await screen.findByRole("dialog", { name: "New message" });
     expect(within(again).getByRole("alert")).toHaveTextContent("Gmail wouldn’t send it: 552 Message size exceeds fixed limit");
     expect(within(again).getByLabelText("Subject")).toHaveValue("Video");
+  });
+
+  it("keeps a failure on screen when an earlier send finishes afterwards", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    let sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "ada@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "First" } });
+    let releaseFirst: (response: Response) => void = () => {};
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/send") {
+        const body = readBody(init?.body) as { subject?: string };
+        if (body.subject === "First") return new Promise<Response>((resolve) => (releaseFirst = resolve));
+        return Promise.resolve(json({ detail: "Gmail wouldn’t send it" }, 400));
+      }
+      if (path === "/mail/drafts/d1" && (init?.method ?? "GET") === "GET")
+        return Promise.resolve(json({ detail: "That draft isn’t here any more." }, 404));
+      return base(input, init);
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Second" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("It isn’t in Drafts");
+
+    await act(async () => {
+      releaseFirst(json({ account: "a1", messageId: "<sent@gmail.com>", recipients: ["ada@example.test"] }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("It isn’t in Drafts");
+    expect(screen.getByRole("status")).not.toHaveTextContent("Sent to");
   });
 
   describe("as an alias", () => {

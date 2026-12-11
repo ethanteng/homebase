@@ -233,9 +233,9 @@ public struct MailOutbox: Sendable, Equatable {
             failure = error
         }
         let why = (failure as? LocalizedError)?.errorDescription ?? "Couldn’t send that message."
-        // The host said no to this send itself. Anything else (no answer, or another send of it already going) and the
-        // host may be sending it still.
-        let refused = if case UncloudError.refused(let status, _) = failure, status < 500, status != 409 { true } else { false }
+        // The host said no to this send itself. Anything else (no answer) and the host may be sending it still, as it may
+        // be if it's sent from elsewhere meanwhile.
+        let refused = if case UncloudError.refused(let status, _) = failure, status < 500 { true } else { false }
         var waited = false
         while true {
             let draft: MailKeptDraft
@@ -300,19 +300,15 @@ extension UncloudClient {
         let _: Deleted = try await exchange(request("DELETE", "/api/mail/drafts/\(Self.encode(id))"))
     }
 
-    /// Sends a message through the account's own server, with the person's name on it. The host answers once the
-    /// server has taken it, which for a big one can be minutes: it's waited for as long as `sendingWait`, not the
-    /// half a minute anything else gets.
+    /// Sends a message through the account's own server, with the person's name on it.
     public func sendMail(_ message: MailOutgoing) async throws -> MailSent {
         var request = request("POST", "/api/mail/send", body: try JSONEncoder().encode(message))
-        request.timeoutInterval = Self.sendingWait
+        // The host gives the server 10 minutes to take the message once it has it, and uploading a large one comes
+        // first. The session otherwise gives up after a minute, while the host is still sending: the sheet would say
+        // it hadn't gone, and sending it again would deliver it twice.
+        request.timeoutInterval = 20 * 60
         return try await exchange(request)
     }
-
-    /// How long a send may go without a word from the host: longer than the host gives the server to answer once it
-    /// has all of a message (10 minutes, MailOptions.SendTimeout), with time to pass it on first. Given up on sooner,
-    /// a message the host went on to send would be said not to have gone, and sent again.
-    public static let sendingWait: TimeInterval = 15 * 60
 
     /// People to offer while an address is typed: from the person's own mail, whose name or address starts with
     /// each word typed, those they've written to first. Never their own addresses.

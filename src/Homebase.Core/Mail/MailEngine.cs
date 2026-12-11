@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Homebase.Core.Accounts;
 using Homebase.Core.Sync;
 using Microsoft.Extensions.Logging;
@@ -37,8 +40,12 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private Task _rebuilding = Task.CompletedTask;
     /// <summary>The checks of addresses to send as running now, by account and address.</summary>
     private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Drafts being sent now, by person and draft.</summary>
-    private readonly HashSet<(string User, string Draft)> _sending = [];
+    /// <summary>
+    /// A send of a kept draft, by the person, the draft and the words, while it's going and for a day after it went.
+    /// Asking again for those same words — a phone that gave up waiting, a page that lost the answer — joins this one
+    /// instead of delivering it twice. Different words are another message.
+    /// </summary>
+    private readonly Dictionary<string, (Task<MailSent> Task, DateTimeOffset At)> _sends = new(StringComparer.Ordinal);
     /// <summary>Why a draft couldn't go the last time it was sent, and when, by person and draft.</summary>
     private readonly Dictionary<(string User, string Draft), (string Why, DateTimeOffset At)> _notSent = [];
 
@@ -385,34 +392,54 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     public async Task<MailSent> SendAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
         CancellationToken cancellationToken)
     {
-        if (draft.Draft is not { } kept) return await SendOnceAsync(userId, connected, name, draft, cancellationToken);
-        // A draft goes once at a time. Asked again while it's going, by an app that stopped hearing about it or another
-        // tab, it's refused, rather than sent twice.
-        var key = (userId, kept);
-        lock (_lock)
+        // The send goes on after whoever asked has given up (see DeliverAsync). The same draft asked for again, with
+        // the same words, must not go out a second time: the first may still be with the server, or already gone.
+        var key = SendKey(userId, draft);
+        TaskCompletionSource<MailSent>? gate = null;
+        if (key is not null)
         {
-            if (!_sending.Add(key)) throw new LibraryException("That message is already being sent.", "conflict");
-            _notSent.Remove(key);
-        }
-        try
-        {
-            return await SendOnceAsync(userId, connected, name, draft, cancellationToken);
-        }
-        catch (LibraryException failure)
-        {
-            // Said for an hour, to whoever stopped hearing about it: long after that, nobody is waiting to be told.
-            var now = options.Clock.GetUtcNow();
+            Task<MailSent>? joined;
             lock (_lock)
             {
-                foreach (var old in _notSent.Where(entry => now - entry.Value.At > TimeSpan.FromHours(1)).Select(entry => entry.Key).ToList())
-                    _notSent.Remove(old);
-                _notSent[key] = (failure.Message, now);
+                DropFinishedSends();
+                if (_sends.TryGetValue(key, out var existing))
+                    joined = existing.Task;
+                else
+                {
+                    joined = null;
+                    gate = new TaskCompletionSource<MailSent>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _sends[key] = (gate.Task, options.Clock.GetUtcNow());
+                    _notSent.Remove((userId, draft.Draft!));
+                }
+            }
+            if (joined is not null)
+                return await joined.WaitAsync(cancellationToken);
+        }
+
+        try
+        {
+            var sent = await DeliverAsync(userId, connected, name, draft, cancellationToken);
+            gate?.TrySetResult(sent);
+            return sent;
+        }
+        catch (Exception error)
+        {
+            // It didn't go, so the next ask for these words may try again.
+            gate?.TrySetException(error);
+            if (key is not null)
+            {
+                var now = options.Clock.GetUtcNow();
+                lock (_lock)
+                {
+                    _sends.Remove(key);
+                    // Why, said for an hour to whoever stopped hearing about it: after that, nobody is waiting to be told.
+                    foreach (var old in _notSent.Where(entry => now - entry.Value.At > TimeSpan.FromHours(1)).Select(entry => entry.Key)
+                                 .ToList())
+                        _notSent.Remove(old);
+                    if (error is LibraryException refused) _notSent[(userId, draft.Draft!)] = (refused.Message, now);
+                }
             }
             throw;
-        }
-        finally
-        {
-            lock (_lock) _sending.Remove(key);
         }
     }
 
@@ -423,17 +450,41 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     public MailKeptDraft Draft(string userId, string id)
     {
         var draft = StoreFor(userId).Draft(id);
+        var prefix = userId + "\n" + id + "\n";
         lock (_lock)
         {
             return draft with
             {
-                Sending = _sending.Contains((userId, id)),
+                Sending = _sends.Any(send => send.Key.StartsWith(prefix, StringComparison.Ordinal) && !send.Value.Task.IsCompleted),
                 NotSent = _notSent.TryGetValue((userId, id), out var notSent) ? notSent.Why : null,
             };
         }
     }
 
-    private async Task<MailSent> SendOnceAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
+    /// <summary>The person, the draft and a digest of the words, or null when the send isn't of a kept draft.</summary>
+    private static string? SendKey(string userId, MailDraft draft)
+    {
+        if (string.IsNullOrEmpty(draft.Draft)) return null;
+        static string Listed(IReadOnlyList<string>? values) => values is null ? "" : string.Join('\u001f', values);
+        var words = string.Join('\u001e',
+            draft.Account ?? "", draft.From ?? "", Listed(draft.To), Listed(draft.Cc), Listed(draft.Bcc),
+            draft.Subject ?? "", draft.Text ?? "", draft.Html ?? "", Listed(draft.Attachments),
+            draft.InReplyTo?.ToString(CultureInfo.InvariantCulture) ?? "",
+            draft.Forward?.ToString(CultureInfo.InvariantCulture) ?? "");
+        return userId + "\n" + draft.Draft + "\n" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(words)));
+    }
+
+    /// <summary>Forgets sends that finished more than a day ago. Called with <see cref="_lock"/> held.</summary>
+    private void DropFinishedSends()
+    {
+        var cutoff = options.Clock.GetUtcNow().AddDays(-1);
+        foreach (var key in _sends.Where(pair => pair.Value.Task.IsCompleted && pair.Value.At < cutoff).Select(pair => pair.Key)
+                     .ToArray())
+            _sends.Remove(key);
+    }
+
+    /// <summary>Sends one message. A second ask for the same draft and the same words is <see cref="SendAsync"/>'s to join.</summary>
+    private async Task<MailSent> DeliverAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
         CancellationToken cancellationToken)
     {
         var store = StoreFor(userId);

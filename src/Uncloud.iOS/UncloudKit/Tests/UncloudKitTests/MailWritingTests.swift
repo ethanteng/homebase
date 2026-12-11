@@ -205,14 +205,13 @@ struct MailWritingTests {
         #expect(sent.recipients == ["bo@example.test"])
         let request = try #require(host.requests.first)
         #expect(request.httpMethod == "POST" && request.url?.path == "/api/mail/send")
+        // Longer than the session's minute: the host waits 10 minutes for the server, and the upload comes first.
+        #expect(request.timeoutInterval == 20 * 60)
         let data = try #require(request.httpBody)
         let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(body["draft"] as? String == "d1")
         #expect(body["from"] as? String == "shop@family.example")
         #expect(body["inReplyTo"] as? Int == 11)
-        // A big message keeps the host busy for minutes: given up on sooner, it would be said not to have gone.
-        #expect(request.timeoutInterval == UncloudClient.sendingWait)
-        #expect(UncloudClient.sendingWait > 10 * 60)
     }
 
     @Test func asksForPeopleByWhatsTyped() async throws {
@@ -348,12 +347,8 @@ struct MailWritingTests {
         #expect(host.requests.map { $0.url?.path } == ["/api/mail/send"] + Array(repeating: "/api/mail/drafts/d1", count: 3))
     }
 
-    @Test func waitsForAnotherSendOfItThatsGoing() async {
-        // Sent again from elsewhere while it was going: the host refuses to send it twice, and that send has the answer.
-        let twice = StubHost.Reply.json(#"{"detail":"That message is already being sent."}"#, status: 409)
-        let host = Self.host(send: twice, drafts: [Self.kept(#""sending":true"#), Self.gone])
-        #expect(await Self.send(through: host) == .sent("Sent."))
-        // Refused, then seen going from elsewhere before it's gone: that send took it.
+    @Test func waitsForASendOfItFromElsewhere() async {
+        // Refused, then seen going, sent from another tab meanwhile, before it's gone: that send took it.
         let after = Self.host(send: Self.refusing, drafts: [Self.kept(#""sending":true"#), Self.gone])
         #expect(await Self.send(through: after) == .sent("Sent."))
     }

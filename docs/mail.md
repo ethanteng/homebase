@@ -627,8 +627,8 @@ Message-ID. Opened again after the index has numbered everything afresh, it's fo
 or said to be lost. A send that names the draft follows that message, rather than a number the index
 has since given to another. At most 500 drafts, of 4 MB
 each. `POST /send` with `draft` deletes it once the message is sent. While it's being sent,
-`GET /drafts/{id}` says `sending`, and another send of it is refused (409); one that couldn't go says
-why in `notSent` for an hour. Neither is kept in its file.
+`GET /drafts/{id}` says `sending`; one that couldn't go says why in `notSent` for an hour. Neither is
+kept in its file.
 
 What's built: attachments are uploaded first (`POST /api/mail/uploads?name=`, the file as the
 body), kept beside the copy until they're sent or a day has gone by, and named by the id that gives
@@ -652,17 +652,19 @@ server does before it answers (scanning it, or Bridge passing it on to Proton), 
   *Sending…* at the foot of the window (over the Mail tab on the iPhone), then who it went to. The
   draft is out of Drafts while it goes. One that can't go opens again as it was kept, saying why, or,
   if something else is being written by then, waits in Drafts and says so (on the iPhone, over that
-  sheet, which covers the tab).
-- **The iPhone waits 15 minutes** for the host's answer to a send, not the half minute anything else
+  sheet, which covers the tab). In the web app, sends are kept apart from the Mail screen for as long
+  as the page is open, so going to Files or Chat and back doesn't lose one: what's on its way stays
+  out of Drafts, and how it went is said once Mail is open again. Signing out forgets them.
+- **The iPhone waits 20 minutes** for the host's answer to a send, not the half minute anything else
   gets, and put away, asks iOS for the time it gives to hear it. One whose answer it lost all the same
   (put away longer, or a connection dropped) it waits for while the host is still sending it, reading
   its draft every few seconds: gone, it went; still there, it opens again with why the host couldn't
   send it.
-- **A draft goes once at a time.** Sent again while it's going, from another tab or by an app that lost
-  the answer, it's refused rather than sent twice.
 - **Once the host has a send, it finishes it**, whoever asked: a page closed or an app put away
   doesn't stop it halfway and leave a message that may have gone beside a draft that says it hasn't.
-  Only the host stopping does.
+  Only the host stopping does. Asking again for that same draft, with the same words, is the send
+  already going or already gone, and doesn't deliver it a second time. Different words are another
+  message.
 - **Signed in, the server gets 10 minutes** for each part of a message and for its answer once it has
   all of it, as RFC 5321 (4.5.3.2) asks, rather than the minute anything else gets. Given up on sooner,
   a message the server went on to send would be said not to have gone, and sent again.
