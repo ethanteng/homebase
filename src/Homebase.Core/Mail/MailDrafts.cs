@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Homebase.Core.Mail;
@@ -19,6 +20,9 @@ namespace Homebase.Core.Mail;
 /// <param name="From">The address it's to go from, when it isn't the account's own: one of its aliases.</param>
 /// <param name="Passing">For a forward, the names of what's attached to the message it passes on, which go with it:
 /// read from that message when the draft is opened, and not kept. Null until that message is copied whole.</param>
+/// <param name="Sending">The host is sending it now. Said when it's read, and not kept.</param>
+/// <param name="NotSent">Why it couldn't go the last time it was sent, within the hour. Said when it's read, and not
+/// kept.</param>
 public sealed record MailKeptDraft(
     string Id,
     string Kind,
@@ -37,9 +41,11 @@ public sealed record MailKeptDraft(
     bool Lost = false,
     string? Source = null,
     string? From = null,
-    IReadOnlyList<string?>? Passing = null);
+    IReadOnlyList<string?>? Passing = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Sending = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NotSent = null);
 
-/// <summary>A kept draft as a list shows it.</summary>
+/// <summary>A kept draft as a list shows it. <paramref name="Sending"/>: the host is sending it now.</summary>
 public sealed record MailDraftSummary(
     string Id,
     string Kind,
@@ -48,7 +54,8 @@ public sealed record MailDraftSummary(
     string Subject,
     string Snippet,
     int Attachments,
-    DateTimeOffset Saved);
+    DateTimeOffset Saved,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Sending = false);
 
 /// <summary>What an app saves of a message being written. Its attachments are named by the ids their uploads gave back.</summary>
 public sealed record MailDraftWrite(
@@ -265,7 +272,7 @@ public sealed partial class MailStore
 
     private void WriteDraft(MailKeptDraft draft)
     {
-        var json = JsonSerializer.Serialize(draft with { Lost = false, Passing = null });
+        var json = JsonSerializer.Serialize(draft with { Lost = false, Passing = null, Sending = false, NotSent = null });
         if (json.Length > LongestDraft) throw new LibraryException("That draft is too long to save.", "too_large");
         var directory = DraftsDirectory();
         var path = Path.Combine(directory, draft.Id + ".json");

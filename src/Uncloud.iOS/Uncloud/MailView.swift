@@ -56,8 +56,12 @@ struct MailView: View {
                         .background(.regularMaterial, in: .rect(cornerRadius: 16))
                         .padding(.horizontal)
                 }
-                if let notice = mail.notice {
-                    Notice(words: notice) { mail.notice = nil }
+                // While something's still being sent and nothing has failed, say so. A failure stays until it's
+                // dismissed, rather than a success of another message covering it.
+                if mail.sending, !mail.failedSend {
+                    SendingNotice()
+                } else if let notice = mail.notice {
+                    Notice(words: notice) { mail.dismissNotice() }
                 }
                 if let opening = mail.opening {
                     AttachmentBanner(opening: opening) { mail.cancelOpening() }
@@ -260,6 +264,21 @@ struct WriteButton: View {
             Label("New Message", systemImage: "square.and.pencil")
         }
         .disabled(mail.unreachable)
+    }
+}
+
+/// Said while a message is on its way, when nothing else is.
+struct SendingNotice: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+            Text("Sending…")
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: .capsule)
+        .accessibilityElement(children: .combine)
     }
 }
 

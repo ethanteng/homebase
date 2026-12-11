@@ -15,6 +15,8 @@ struct ComposeView: View {
     @State private var closing = false
     @State private var question: Compose.Question?
     @State private var answered: Set<Compose.Question> = []
+    /// What's said over the tab while this is open, said here too.
+    @State private var said: String?
 
     var body: some View {
         NavigationStack {
@@ -82,7 +84,7 @@ struct ComposeView: View {
                     .disabled(compose.busy)
                 }
             }
-            .safeAreaInset(edge: .bottom) { status }
+            .safeAreaInset(edge: .bottom) { foot }
             .confirmationDialog("Keep this message?", isPresented: $closing, titleVisibility: .hidden) {
                 Button("Delete Draft", role: .destructive) {
                     Task { if await compose.discard() { dismiss() } }
@@ -122,6 +124,7 @@ struct ComposeView: View {
         .onChange(of: compose.body) { compose.changed() }
         .onChange(of: compose.quote) { compose.changed() }
         .onChange(of: focus) { compose.suggest(for: focus, at: focus.flatMap(place)) }
+        .onChange(of: compose.notice) { _, notice in if let notice { said = notice } }
         .onChange(of: carets) {
             if let focus, focus != .subject, focus != .body, focus != .quote { compose.suggest(for: focus, at: place(focus)) }
         }
@@ -260,6 +263,16 @@ struct ComposeView: View {
         }
     }
 
+    /// What's said over the tab, which this covers, above whether it's kept.
+    private var foot: some View {
+        VStack(spacing: 8) {
+            if let said {
+                Notice(words: said) { self.said = nil }
+            }
+            status
+        }
+    }
+
     @ViewBuilder
     private var status: some View {
         let words: String? = switch compose.kept {
@@ -292,8 +305,9 @@ struct ComposeView: View {
 
     private func send() async {
         switch await compose.send(answered: answered) {
-        case .sent:
-            dismiss()
+        case .handedOver:
+            // Closed by the mail model, which sends it.
+            break
         case .asking(let asked):
             question = asked
         case .stayed:

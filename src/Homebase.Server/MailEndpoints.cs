@@ -287,9 +287,9 @@ internal static class MailEndpoints
 
         // Drafts, kept on the host as they're written until they're sent or thrown away. Not in the copy's index: a file
         // each beside it, so a rebuilt index or a backup put back keeps them.
-        app.MapGet("/api/mail/drafts", (CurrentUser user, MailEngine engine) => Results.Ok(engine.StoreFor(user.Id).Drafts()));
+        app.MapGet("/api/mail/drafts", (CurrentUser user, MailEngine engine) => Results.Ok(engine.Drafts(user.Id)));
         app.MapGet("/api/mail/drafts/{id}", (string id, CurrentUser user, MailEngine engine) =>
-            Results.Ok(engine.StoreFor(user.Id).Draft(id)));
+            Results.Ok(engine.Draft(user.Id, id)));
         app.MapPost("/api/mail/drafts", (MailDraftWrite draft, CurrentUser user, MailEngine engine, MailOptions options) =>
             Results.Ok(engine.StoreFor(user.Id).SaveDraft(null, draft, options.Clock.GetUtcNow())));
         app.MapPut("/api/mail/drafts/{id}", (string id, MailDraftWrite draft, CurrentUser user, MailEngine engine, MailOptions options) =>

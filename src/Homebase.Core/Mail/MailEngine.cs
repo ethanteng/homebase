@@ -46,6 +46,8 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// instead of delivering it twice. Different words are another message.
     /// </summary>
     private readonly Dictionary<string, (Task<MailSent> Task, DateTimeOffset At)> _sends = new(StringComparer.Ordinal);
+    /// <summary>Why a draft couldn't go the last time it was sent, and when, by person and draft.</summary>
+    private readonly Dictionary<(string User, string Draft), (string Why, DateTimeOffset At)> _notSent = [];
 
     /// <summary>How many checks of addresses to send as are running now: for tests, which wait for them to be done.</summary>
     internal int ChecksRunning
@@ -407,6 +409,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
                     joined = null;
                     gate = new TaskCompletionSource<MailSent>(TaskCreationOptions.RunContinuationsAsynchronously);
                     _sends[key] = (gate.Task, options.Clock.GetUtcNow());
+                    _notSent.Remove((userId, draft.Draft!));
                 }
             }
             if (joined is not null)
@@ -421,12 +424,70 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
         catch (Exception error)
         {
-            // It didn't go, so the next ask for these words may try again.
+            // It didn't go, so the next ask for these words may try again. The caller awaits DeliverAsync, not this
+            // task: with nobody waiting on it, the fault would be unobserved once the send is forgotten.
             gate?.TrySetException(error);
+            if (gate is not null) _ = gate.Task.Exception;
             if (key is not null)
-                lock (_lock) _sends.Remove(key);
+            {
+                var now = options.Clock.GetUtcNow();
+                lock (_lock)
+                {
+                    _sends.Remove(key);
+                    // Why, said for an hour to whoever stopped hearing about it: after that, nobody is waiting to be told.
+                    foreach (var old in _notSent.Where(entry => now - entry.Value.At > TimeSpan.FromHours(1)).Select(entry => entry.Key)
+                                 .ToList())
+                        _notSent.Remove(old);
+                    if (error is LibraryException refused) _notSent[(userId, draft.Draft!)] = (refused.Message, now);
+                }
+            }
             throw;
         }
+    }
+
+    /// <summary>
+    /// A kept draft, saying whether it's being sent now and why it couldn't go the last time, so an app that stopped
+    /// hearing about a send knows whether to wait, and what to say (docs/mail.md, Writing and sending).
+    /// </summary>
+    public MailKeptDraft Draft(string userId, string id)
+    {
+        var draft = StoreFor(userId).Draft(id);
+        var now = options.Clock.GetUtcNow();
+        lock (_lock)
+        {
+            string? why = null;
+            if (_notSent.TryGetValue((userId, id), out var notSent))
+            {
+                // Said for an hour: after that, nobody is waiting to be told.
+                if (now - notSent.At <= TimeSpan.FromHours(1)) why = notSent.Why;
+                else _notSent.Remove((userId, id));
+            }
+            return draft with { Sending = SendingNow(userId).Contains(id), NotSent = why };
+        }
+    }
+
+    /// <summary>
+    /// The drafts kept, newest first, saying which are being sent now: another page's or app's, or this one's before it
+    /// was opened again. They're out of Drafts while they go.
+    /// </summary>
+    public IReadOnlyList<MailDraftSummary> Drafts(string userId)
+    {
+        var drafts = StoreFor(userId).Drafts();
+        HashSet<string> sending;
+        lock (_lock) sending = SendingNow(userId);
+        return [.. drafts.Select(draft => sending.Contains(draft.Id) ? draft with { Sending = true } : draft)];
+    }
+
+    /// <summary>The ids of the person's drafts being sent now. Called with <see cref="_lock"/> held.</summary>
+    private HashSet<string> SendingNow(string userId)
+    {
+        var prefix = userId + "\n";
+        return
+        [
+            .. _sends
+                .Where(send => !send.Value.Task.IsCompleted && send.Key.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(send => send.Key[prefix.Length..send.Key.LastIndexOf('\n')]),
+        ];
     }
 
     /// <summary>The person, the draft and a digest of the words, or null when the send isn't of a kept draft.</summary>

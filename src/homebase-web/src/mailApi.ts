@@ -705,6 +705,10 @@ export interface MailKeptDraft {
   from?: string | null;
   /** For a forward, the names of what's attached to the message it passes on, which go with it. */
   passing?: (string | null)[] | null;
+  /** The host is sending it now. */
+  sending?: boolean;
+  /** Why it couldn't go the last time it was sent, within the hour. */
+  notSent?: string | null;
 }
 
 /** A kept draft as the list shows it. */
@@ -717,6 +721,8 @@ export interface MailDraftSummary {
   snippet: string;
   attachments: number;
   saved: string;
+  /** The host is sending it now: for another page or app, or for this one before it was reloaded. */
+  sending?: boolean;
 }
 
 /** What's saved of a message being written. */

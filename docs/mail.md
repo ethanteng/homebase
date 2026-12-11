@@ -626,7 +626,9 @@ on, by its number in the copy, by its Message-ID, and by the file it's kept in w
 Message-ID. Opened again after the index has numbered everything afresh, it's found again by those,
 or said to be lost. A send that names the draft follows that message, rather than a number the index
 has since given to another. At most 500 drafts, of 4 MB
-each. `POST /send` with `draft` deletes it once the message is sent.
+each. `POST /send` with `draft` deletes it once the message is sent. While it's being sent,
+`GET /drafts` and `GET /drafts/{id}` say `sending`; one that couldn't go says why in `notSent` for an
+hour. Neither is kept in its file.
 
 What's built: attachments are uploaded first (`POST /api/mail/uploads?name=`, the file as the
 body), kept beside the copy until they're sent or a day has gone by, and named by the id that gives
@@ -646,12 +648,20 @@ address, or from one of its aliases that works, when `from` names it
 Sending a big message takes as long as the host's connection takes to upload it, plus whatever the
 server does before it answers (scanning it, or Bridge passing it on to Proton), so nobody waits for it:
 
-- **The web app sends in the background.** Send keeps the draft once more, closes the sheet and says
-  *Sending…* at the foot of the window, then who it went to. The draft is out of Drafts while it goes.
-  One that can't go opens again as it was kept, saying why, or, if something else is being written
-  by then, waits in Drafts and says so. Sends are kept apart from the Mail screen for as long as the
-  page is open, so going to Files or Chat and back doesn't lose one: what's on its way stays out of
-  Drafts, and how it went is said once Mail is open again. Signing out forgets them.
+- **The apps send in the background.** Send keeps the draft once more, closes the sheet and says
+  *Sending…* at the foot of the window (over the Mail tab on the iPhone), then who it went to. The
+  draft is out of Drafts while it goes. One that can't go opens again as it was kept, saying why, or,
+  if something else is being written by then, waits in Drafts and says so (on the iPhone, over that
+  sheet, which covers the tab). In the web app, sends are kept apart from the Mail screen for as long
+  as the page is open, so going to Files or Chat and back doesn't lose one: what's on its way stays
+  out of Drafts, and how it went is said once Mail is open again. Signing out forgets them.
+- **The iPhone waits 20 minutes** for the host's answer to a send, not the half minute anything else
+  gets, and put away, asks iOS for the time it gives to hear it.
+- **An answer lost all the same** (an iPhone put away longer, a dropped connection, a gateway that gave
+  up) says nothing of the send. Either app reads the draft back and waits, still *Sending…*, while the
+  host is sending it, reading it every few seconds: gone, it went; still there, it opens again with why
+  the host couldn't send it. A draft the host is sending is out of Drafts in either app, even one
+  reloaded or opened again meanwhile, until it's gone or back.
 - **Once the host has a send, it finishes it**, whoever asked: a page closed or an app put away
   doesn't stop it halfway and leave a message that may have gone beside a draft that says it hasn't.
   Only the host stopping does. Asking again for that same draft, with the same words, is the send
@@ -1221,7 +1231,8 @@ there takes the tab away. It has:
   below what's written, which **Remove** takes out, with what's quoted below that.
 - **Drafts** are kept on the host a moment after each change, as the web keeps them, so either can
   carry on with one. Cancel asks to save or delete it; Drafts lists them at the top, with how many
-  there are. A reply whose message the copy renumbered while it was open (an index rebuilt) is found
+  there are. Send closes the sheet and sends in the background, as the web does
+  ([Writing and sending](#writing-and-sending)). A reply whose message the copy renumbered while it was open (an index rebuilt) is found
   again by its Message-ID, or asks to go as a message of its own; a forward says to start again.
 
 - **Kept on the phone:** the mailboxes, each mailbox's list as it was last shown (up to 200

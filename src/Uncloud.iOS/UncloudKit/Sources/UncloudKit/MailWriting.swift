@@ -44,10 +44,14 @@ public struct MailKeptDraft: Decodable, Sendable, Hashable, Identifiable {
     public let from: String?
     /// For a forward, the names of what's attached to the message it passes on, which go with it.
     public let passing: [String?]?
+    /// The host is sending it now.
+    public let sending: Bool
+    /// Why it couldn't go the last time it was sent, within the hour.
+    public let notSent: String?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, account, to, cc, bcc, subject, html, text, inReplyTo, forward, answers, attachments, saved, lost, from,
-             passing
+             passing, sending, notSent
     }
 
     public init(from decoder: any Decoder) throws {
@@ -69,6 +73,8 @@ public struct MailKeptDraft: Decodable, Sendable, Hashable, Identifiable {
         lost = try container.decodeIfPresent(Bool.self, forKey: .lost) ?? false
         from = try container.decodeIfPresent(String.self, forKey: .from)
         passing = try container.decodeIfPresent([String?].self, forKey: .passing)
+        sending = try container.decodeIfPresent(Bool.self, forKey: .sending) ?? false
+        notSent = try container.decodeIfPresent(String.self, forKey: .notSent)
     }
 }
 
@@ -82,6 +88,26 @@ public struct MailDraftSummary: Codable, Sendable, Hashable, Identifiable {
     public let snippet: String
     public let attachments: Int
     public let saved: Date
+    /// The host is sending it now: for another device, or for this app before it was opened again.
+    public let sending: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, account, to, subject, snippet, attachments, saved, sending
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        kind = try container.decode(MailDraftKind.self, forKey: .kind)
+        account = try container.decodeIfPresent(String.self, forKey: .account)
+        to = try container.decode([String].self, forKey: .to)
+        subject = try container.decode(String.self, forKey: .subject)
+        snippet = try container.decode(String.self, forKey: .snippet)
+        attachments = try container.decode(Int.self, forKey: .attachments)
+        saved = try container.decode(Date.self, forKey: .saved)
+        // A host from before, and a list this phone kept, don't say.
+        sending = try container.decodeIfPresent(Bool.self, forKey: .sending) ?? false
+    }
 }
 
 /// What's saved of a message being written. What it answers or passes on is named by its number, and by
@@ -123,7 +149,8 @@ public struct MailDraftWrite: Encodable, Sendable, Equatable {
 }
 
 /// A message to send now, as one of the person's accounts: a new one, a reply (`inReplyTo`), or a forward
-/// (`forward`), whose attachments the host passes on with it. Naming the draft it was kept as ends that draft.
+/// (`forward`), whose attachments the host passes on with it. It's kept as a draft until it has gone, which the host
+/// ends then, so one that can't go is still there.
 public struct MailOutgoing: Encodable, Sendable, Equatable {
     public var account: String
     public var to: [String]
@@ -136,11 +163,11 @@ public struct MailOutgoing: Encodable, Sendable, Equatable {
     public var forward: Int64?
     public var attachments: [String]
     public var from: String?
-    public var draft: String?
+    public var draft: String
 
     public init(account: String, to: [String], cc: [String], bcc: [String], subject: String, text: String, html: String,
                 inReplyTo: Int64? = nil, forward: Int64? = nil, attachments: [String] = [], from: String? = nil,
-                draft: String? = nil) {
+                draft: String) {
         self.account = account
         self.to = to
         self.cc = cc
@@ -161,6 +188,110 @@ public struct MailSent: Decodable, Sendable, Equatable {
     public let account: String
     public let messageId: String
     public let recipients: [String]
+}
+
+/// Messages on their way (docs/mail.md, Writing and sending). A big one takes as long as the host's connection takes
+/// to upload it, and the server to answer, so nobody waits for it: kept as a draft, its sheet closes and it goes from
+/// here, as the web app's does (`Mail.tsx`). A draft being sent is out of Drafts while it goes. One that can't go
+/// opens again as it was kept, saying why, unless something else is being written by then: that stays open, and this
+/// one waits in Drafts, which is said. One whose answer was lost, to a phone put away or a connection dropped, is
+/// waited for while the host is still sending it, so it isn't opened again to be sent twice.
+public struct MailOutbox: Sendable, Equatable {
+    /// What came of a send.
+    public enum Outcome: Sendable, Equatable {
+        /// It went: what to say.
+        case sent(String)
+        /// It didn't: the draft as it was kept, to open again, and why.
+        case reopen(MailKeptDraft, failure: String)
+        /// It didn't, and isn't opened again: what to say.
+        case notSent(String)
+        /// The session ended, or the send was stopped, before it was answered: nothing to say.
+        case stopped
+    }
+
+    /// The drafts being sent, by id.
+    public private(set) var going: [String] = []
+
+    public init() {}
+
+    public var isSending: Bool { !going.isEmpty }
+
+    /// A draft starts going: it's out of Drafts until it has an answer.
+    public mutating func begin(_ draft: String) {
+        going.append(draft)
+    }
+
+    /// A draft's send has an answer.
+    public mutating func end(_ draft: String) {
+        if let at = going.firstIndex(of: draft) { going.remove(at: at) }
+    }
+
+    /// Drafts as Drafts shows them: not those being sent, from here or as the host says.
+    public func shown(_ drafts: [MailDraftSummary]) -> [MailDraftSummary] {
+        drafts.filter { !$0.sending && !going.contains($0.id) }
+    }
+
+    /// Sends a message kept as a draft, and says what came of it. Once a send has failed its draft is read back: while
+    /// the host is still sending it, it's read again after `pause`. `writing` says whether something else is being
+    /// written now, asked once the draft is read back, so a sheet opened meanwhile is never put aside for this one.
+    public static func send(
+        _ message: MailOutgoing,
+        sending: (MailOutgoing) async throws -> MailSent,
+        reading: (String) async throws -> MailKeptDraft,
+        writing: () -> Bool,
+        pause: () async throws -> Void = { try await Task.sleep(for: .seconds(3)) },
+        isolation: isolated (any Actor)? = #isolation
+    ) async -> Outcome {
+        let failure: any Error
+        do {
+            return .sent(said(try await sending(message)))
+        } catch UncloudError.signedOut {
+            return .stopped
+        } catch is CancellationError {
+            return .stopped
+        } catch {
+            failure = error
+        }
+        let why = (failure as? LocalizedError)?.errorDescription ?? "Couldn’t send that message."
+        // The host said no to this send itself. Anything else (no answer) and the host may be sending it still, as it may
+        // be if it's sent from elsewhere meanwhile.
+        let refused = if case UncloudError.refused(let status, _) = failure, status < 500 { true } else { false }
+        var waited = false
+        while true {
+            let draft: MailKeptDraft
+            do {
+                draft = try await reading(message.draft)
+            } catch UncloudError.refused(status: 404, _) {
+                // The host ends a draft once its message has gone. Said no to this send, and not seen going since, it
+                // was thrown away meanwhile.
+                return refused && !waited ? .notSent("Not sent: \(why)") : .sent("Sent.")
+            } catch UncloudError.signedOut {
+                return .stopped
+            } catch is CancellationError {
+                return .stopped
+            } catch {
+                return .notSent(waiting(why))
+            }
+            if draft.sending {
+                waited = true
+                do { try await pause() } catch { return .stopped }
+                continue
+            }
+            // Unless the host said no to this send, it says why it couldn't go: this phone only knows it lost the answer.
+            let because = refused ? why : draft.notSent ?? why
+            return writing() ? .notSent(waiting(because)) : .reopen(draft, failure: because)
+        }
+    }
+
+    /// What's said once a message has gone.
+    public static func said(_ sent: MailSent) -> String {
+        sent.recipients.count == 1 ? "Sent to \(sent.recipients[0])." : "Sent to \(sent.recipients.count) people."
+    }
+
+    /// What's said of one that couldn't go, and waits in Drafts.
+    public static func waiting(_ why: String) -> String {
+        "Not sent: \(why) It’s in Drafts."
+    }
 }
 
 extension UncloudClient {

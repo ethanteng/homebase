@@ -32,9 +32,11 @@ public sealed class MailSendingTests : IAsyncDisposable
         catch (IOException) { }
     }
 
-    private TestHost CreateApp(long? largest = null, Func<string, StorageReport?>? space = null, TimeSpan? timeout = null) =>
+    private TestHost CreateApp(long? largest = null, Func<string, StorageReport?>? space = null, TimeSpan? timeout = null,
+        TimeProvider? clock = null) =>
         new(Path.Combine(_temporary, "Config"), mail: new MailOptions
     {
+        Clock = clock ?? TimeProvider.System,
         PinnedCertificates = [_server.Fingerprint],
         AskEvery = TimeSpan.FromSeconds(30),
         RetryAfter = TimeSpan.FromMilliseconds(200),
@@ -43,6 +45,12 @@ public sealed class MailSendingTests : IAsyncDisposable
         LargestSend = largest ?? 25L * 1024 * 1024,
         Space = space,
     });
+
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 
     private async Task<(HttpClient Client, string Id, string Root)> ConnectAsync(TestHost app)
     {
@@ -328,6 +336,69 @@ public sealed class MailSendingTests : IAsyncDisposable
             .EnsureSuccessStatusCode();
         Assert.Equal(new[] { "Video", "Video" }, _server.Sent.Select(raw => Parse(raw).Subject!).ToArray());
         Assert.Contains("Hi again", Encoding.UTF8.GetString(_server.Sent.Last()));
+    }
+
+    [Fact]
+    public async Task A_draft_being_sent_says_so()
+    {
+        // An app that stopped hearing about a send reads its draft to know whether to wait.
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var held = _server.HoldNextSend();
+        var sending = client.PostAsJsonAsync("/api/mail/send",
+            new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft });
+        await held.Holding.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var kept = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}");
+        Assert.True(kept.GetProperty("sending").GetBoolean());
+        // So does the list, which a page reloaded or an app opened again reads first.
+        var listed = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/mail/drafts")).EnumerateArray());
+        Assert.True(listed.GetProperty("sending").GetBoolean());
+
+        held.LetGo();
+        (await sending).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/drafts/{draft}")).StatusCode);
+        Assert.Equal("Video", Parse(Assert.Single(_server.Sent)).Subject);
+    }
+
+    [Fact]
+    public async Task A_draft_that_couldnt_go_says_why()
+    {
+        // Said to an app that stopped hearing about the send, which would otherwise only know it lost the answer.
+        var clock = new TestClock();
+        await using var app = CreateApp(clock: clock);
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Offer" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var fresh = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}");
+        Assert.False(fresh.TryGetProperty("sending", out _) && fresh.GetProperty("sending").GetBoolean());
+        Assert.False(fresh.TryGetProperty("notSent", out var none) && none.ValueKind == JsonValueKind.String);
+
+        _server.RefuseMessagesWith = "free money";
+        var refused = await client.PostAsJsonAsync("/api/mail/send",
+            new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Offer", text = "free money", draft });
+        Assert.False(refused.IsSuccessStatusCode);
+        var said = (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString();
+
+        var kept = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}");
+        Assert.Equal(said, kept.GetProperty("notSent").GetString());
+        Assert.False(kept.TryGetProperty("sending", out var sending) && sending.GetBoolean());
+        // What's said is the host's to say: the draft's own file doesn't keep it.
+        var file = Assert.Single(Directory.GetFiles(_temporary, $"{draft}.json", SearchOption.AllDirectories));
+        Assert.DoesNotContain("NotSent", File.ReadAllText(file));
+        // Said for an hour: long after that, nobody is waiting to be told.
+        clock.Now += TimeSpan.FromMinutes(61);
+        var later = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}");
+        Assert.False(later.TryGetProperty("notSent", out var stale) && stale.ValueKind == JsonValueKind.String);
+        Assert.False((await client.GetFromJsonAsync<JsonElement>("/api/mail/drafts")).EnumerateArray().Single().TryGetProperty("sending", out _));
+
+        // Sent again, it goes.
+        _server.RefuseMessagesWith = null;
+        (await client.PostAsJsonAsync("/api/mail/send",
+            new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Offer", text = "Lunch?", draft })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/drafts/{draft}")).StatusCode);
     }
 
     [Fact]
