@@ -56,10 +56,12 @@ struct MailView: View {
                         .background(.regularMaterial, in: .rect(cornerRadius: 16))
                         .padding(.horizontal)
                 }
-                if let notice = mail.notice {
-                    Notice(words: notice) { mail.notice = nil }
-                } else if mail.sending {
+                // While something's still being sent and nothing has failed, say so. A failure stays until it's
+                // dismissed, rather than a success of another message covering it.
+                if mail.sending, !mail.failedSend {
                     SendingNotice()
+                } else if let notice = mail.notice {
+                    Notice(words: notice) { mail.dismissNotice() }
                 }
                 if let opening = mail.opening {
                     AttachmentBanner(opening: opening) { mail.cancelOpening() }

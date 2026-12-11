@@ -51,6 +51,10 @@ final class MailModel {
     private var keptDrafts: [MailDraftSummary]?
     /// Messages on their way, whose drafts are out of Drafts while they go.
     private(set) var outbox = MailOutbox()
+    /// How many sends have been started. An earlier one finishing afterwards doesn't speak over a later one.
+    @ObservationIgnored private var sendsStarted = 0
+    /// A send that couldn't go, kept on screen until it's dismissed or another is started. A success must not cover it.
+    private(set) var failedSend = false
     /// The message being written, in the sheet over the tab.
     var composing: Compose?
     /// A line said for a moment over the tab: what was sent, or kept.
@@ -895,6 +899,9 @@ final class MailModel {
         composing = nil
         // Sending… is said at once, over whatever was said before.
         notice = nil
+        failedSend = false
+        sendsStarted += 1
+        let order = sendsStarted
         outbox.begin(message.draft)
         Task {
             // Put away meanwhile, the app has what time iOS gives it to hear how it went.
@@ -907,14 +914,19 @@ final class MailModel {
                 writing: { self.composing != nil })
             outbox.end(message.draft)
             switch outcome {
-            case .sent(let words), .notSent(let words):
+            case .sent(let words):
+                // An earlier send answering after a later one, or after one that couldn't go, doesn't speak over it.
+                if order == sendsStarted && !failedSend { notice = words }
+            case .notSent(let words):
+                failedSend = true
                 notice = words
             case .reopen(let draft, let why):
-                if let accounts, !accounts.isEmpty {
+                if let accounts, !accounts.isEmpty, composing == nil {
                     let compose = Compose(start: .draft(draft), accounts: accounts, mail: self)
                     compose.failure = why
                     composing = compose
                 } else {
+                    failedSend = true
                     notice = MailOutbox.waiting(why)
                 }
             case .stopped:
@@ -922,6 +934,12 @@ final class MailModel {
             }
             await loadDrafts()
         }
+    }
+
+    /// The line over the tab was dismissed, so a send that finishes afterwards may say how it went.
+    func dismissNotice() {
+        notice = nil
+        failedSend = false
     }
 
     // MARK: Asking the host
