@@ -293,6 +293,64 @@ public sealed class MailSendingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_draft_being_sent_says_so_and_goes_once()
+    {
+        // An app that stopped hearing about a send reads its draft to know whether to wait; asked again meanwhile, by that
+        // app or another tab, the host doesn't send it twice.
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var message = new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft };
+        var held = _server.HoldNextSend();
+        var sending = client.PostAsJsonAsync("/api/mail/send", message);
+        await held.Holding.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var kept = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}");
+        Assert.True(kept.GetProperty("sending").GetBoolean());
+        var again = await client.PostAsJsonAsync("/api/mail/send", message);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Contains("already being sent", (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+
+        held.LetGo();
+        (await sending).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/drafts/{draft}")).StatusCode);
+        Assert.Equal("Video", Parse(Assert.Single(_server.Sent)).Subject);
+    }
+
+    [Fact]
+    public async Task A_draft_that_couldnt_go_says_why()
+    {
+        // Said to an app that stopped hearing about the send, which would otherwise only know it lost the answer.
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Offer" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var fresh = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}");
+        Assert.False(fresh.TryGetProperty("sending", out _) && fresh.GetProperty("sending").GetBoolean());
+        Assert.False(fresh.TryGetProperty("notSent", out var none) && none.ValueKind == JsonValueKind.String);
+
+        _server.RefuseMessagesWith = "free money";
+        var refused = await client.PostAsJsonAsync("/api/mail/send",
+            new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Offer", text = "free money", draft });
+        Assert.False(refused.IsSuccessStatusCode);
+        var said = (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString();
+
+        var kept = await client.GetFromJsonAsync<JsonElement>($"/api/mail/drafts/{draft}");
+        Assert.Equal(said, kept.GetProperty("notSent").GetString());
+        Assert.False(kept.TryGetProperty("sending", out var sending) && sending.GetBoolean());
+        // What's said is the host's to say: the draft's own file doesn't keep it.
+        var file = Assert.Single(Directory.GetFiles(_temporary, $"{draft}.json", SearchOption.AllDirectories));
+        Assert.DoesNotContain("NotSent", File.ReadAllText(file));
+
+        // Sent again, it's going, and what went wrong before is no longer said.
+        _server.RefuseMessagesWith = null;
+        (await client.PostAsJsonAsync("/api/mail/send",
+            new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Offer", text = "Lunch?", draft })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/mail/drafts/{draft}")).StatusCode);
+    }
+
+    [Fact]
     public async Task What_cant_be_sent_is_said_in_words()
     {
         _server.RefuseRecipient = "nobody@elsewhere.test";

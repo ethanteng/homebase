@@ -37,6 +37,10 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     private Task _rebuilding = Task.CompletedTask;
     /// <summary>The checks of addresses to send as running now, by account and address.</summary>
     private readonly Dictionary<string, Task> _checks = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Drafts being sent now, by person and draft.</summary>
+    private readonly HashSet<(string User, string Draft)> _sending = [];
+    /// <summary>Why a draft couldn't go the last time it was sent, and when, by person and draft.</summary>
+    private readonly Dictionary<(string User, string Draft), (string Why, DateTimeOffset At)> _notSent = [];
 
     /// <summary>How many checks of addresses to send as are running now: for tests, which wait for them to be done.</summary>
     internal int ChecksRunning
@@ -379,6 +383,57 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// copy, where the provider doesn't keep one itself, and found there by the copy at its next look.
     /// </summary>
     public async Task<MailSent> SendAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
+        CancellationToken cancellationToken)
+    {
+        if (draft.Draft is not { } kept) return await SendOnceAsync(userId, connected, name, draft, cancellationToken);
+        // A draft goes once at a time. Asked again while it's going, by an app that stopped hearing about it or another
+        // tab, it's refused, rather than sent twice.
+        var key = (userId, kept);
+        lock (_lock)
+        {
+            if (!_sending.Add(key)) throw new LibraryException("That message is already being sent.", "conflict");
+            _notSent.Remove(key);
+        }
+        try
+        {
+            return await SendOnceAsync(userId, connected, name, draft, cancellationToken);
+        }
+        catch (LibraryException failure)
+        {
+            // Said for an hour, to whoever stopped hearing about it: long after that, nobody is waiting to be told.
+            var now = options.Clock.GetUtcNow();
+            lock (_lock)
+            {
+                foreach (var old in _notSent.Where(entry => now - entry.Value.At > TimeSpan.FromHours(1)).Select(entry => entry.Key).ToList())
+                    _notSent.Remove(old);
+                _notSent[key] = (failure.Message, now);
+            }
+            throw;
+        }
+        finally
+        {
+            lock (_lock) _sending.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// A kept draft, saying whether it's being sent now and why it couldn't go the last time, so an app that stopped
+    /// hearing about a send knows whether to wait, and what to say (docs/mail.md, Writing and sending).
+    /// </summary>
+    public MailKeptDraft Draft(string userId, string id)
+    {
+        var draft = StoreFor(userId).Draft(id);
+        lock (_lock)
+        {
+            return draft with
+            {
+                Sending = _sending.Contains((userId, id)),
+                NotSent = _notSent.TryGetValue((userId, id), out var notSent) ? notSent.Why : null,
+            };
+        }
+    }
+
+    private async Task<MailSent> SendOnceAsync(string userId, IReadOnlyList<MailAccount> connected, string? name, MailDraft draft,
         CancellationToken cancellationToken)
     {
         var store = StoreFor(userId);

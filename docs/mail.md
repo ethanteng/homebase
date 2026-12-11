@@ -626,7 +626,9 @@ on, by its number in the copy, by its Message-ID, and by the file it's kept in w
 Message-ID. Opened again after the index has numbered everything afresh, it's found again by those,
 or said to be lost. A send that names the draft follows that message, rather than a number the index
 has since given to another. At most 500 drafts, of 4 MB
-each. `POST /send` with `draft` deletes it once the message is sent.
+each. `POST /send` with `draft` deletes it once the message is sent. While it's being sent,
+`GET /drafts/{id}` says `sending`, and another send of it is refused (409); one that couldn't go says
+why in `notSent` for an hour. Neither is kept in its file.
 
 What's built: attachments are uploaded first (`POST /api/mail/uploads?name=`, the file as the
 body), kept beside the copy until they're sent or a day has gone by, and named by the id that gives
@@ -652,8 +654,12 @@ server does before it answers (scanning it, or Bridge passing it on to Proton), 
   if something else is being written by then, waits in Drafts and says so (on the iPhone, over that
   sheet, which covers the tab).
 - **The iPhone waits 15 minutes** for the host's answer to a send, not the half minute anything else
-  gets, and put away, asks iOS for the time it gives to hear it. A send it stopped hearing about whose
-  draft has gone by the time it's read back went: the host ends a draft only once its message has.
+  gets, and put away, asks iOS for the time it gives to hear it. One whose answer it lost all the same
+  (put away longer, or a connection dropped) it waits for while the host is still sending it, reading
+  its draft every few seconds: gone, it went; still there, it opens again with why the host couldn't
+  send it.
+- **A draft goes once at a time.** Sent again while it's going, from another tab or by an app that lost
+  the answer, it's refused rather than sent twice.
 - **Once the host has a send, it finishes it**, whoever asked: a page closed or an app put away
   doesn't stop it halfway and leave a message that may have gone beside a draft that says it hasn't.
   Only the host stopping does.

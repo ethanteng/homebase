@@ -44,10 +44,14 @@ public struct MailKeptDraft: Decodable, Sendable, Hashable, Identifiable {
     public let from: String?
     /// For a forward, the names of what's attached to the message it passes on, which go with it.
     public let passing: [String?]?
+    /// The host is sending it now.
+    public let sending: Bool
+    /// Why it couldn't go the last time it was sent, within the hour.
+    public let notSent: String?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, account, to, cc, bcc, subject, html, text, inReplyTo, forward, answers, attachments, saved, lost, from,
-             passing
+             passing, sending, notSent
     }
 
     public init(from decoder: any Decoder) throws {
@@ -69,6 +73,8 @@ public struct MailKeptDraft: Decodable, Sendable, Hashable, Identifiable {
         lost = try container.decodeIfPresent(Bool.self, forKey: .lost) ?? false
         from = try container.decodeIfPresent(String.self, forKey: .from)
         passing = try container.decodeIfPresent([String?].self, forKey: .passing)
+        sending = try container.decodeIfPresent(Bool.self, forKey: .sending) ?? false
+        notSent = try container.decodeIfPresent(String.self, forKey: .notSent)
     }
 }
 
@@ -168,7 +174,8 @@ public struct MailSent: Decodable, Sendable, Equatable {
 /// to upload it, and the server to answer, so nobody waits for it: kept as a draft, its sheet closes and it goes from
 /// here, as the web app's does (`Mail.tsx`). A draft being sent is out of Drafts while it goes. One that can't go
 /// opens again as it was kept, saying why, unless something else is being written by then: that stays open, and this
-/// one waits in Drafts, which is said.
+/// one waits in Drafts, which is said. One whose answer was lost, to a phone put away or a connection dropped, is
+/// waited for while the host is still sending it, so it isn't opened again to be sent twice.
 public struct MailOutbox: Sendable, Equatable {
     /// What came of a send.
     public enum Outcome: Sendable, Equatable {
@@ -204,14 +211,15 @@ public struct MailOutbox: Sendable, Equatable {
         drafts.filter { !going.contains($0.id) }
     }
 
-    /// Sends a message kept as a draft, and says what came of it. `writing` says whether something else is being
-    /// written now: asked once the send has failed, and again once its draft is read back, so a sheet opened meanwhile
-    /// is never put aside for this one.
+    /// Sends a message kept as a draft, and says what came of it. Once a send has failed its draft is read back: while
+    /// the host is still sending it, it's read again after `pause`. `writing` says whether something else is being
+    /// written now, asked once the draft is read back, so a sheet opened meanwhile is never put aside for this one.
     public static func send(
         _ message: MailOutgoing,
         sending: (MailOutgoing) async throws -> MailSent,
         reading: (String) async throws -> MailKeptDraft,
         writing: () -> Bool,
+        pause: () async throws -> Void = { try await Task.sleep(for: .seconds(3)) },
         isolation: isolated (any Actor)? = #isolation
     ) async -> Outcome {
         let failure: any Error
@@ -225,21 +233,33 @@ public struct MailOutbox: Sendable, Equatable {
             failure = error
         }
         let why = (failure as? LocalizedError)?.errorDescription ?? "Couldn’t send that message."
-        if writing() { return .notSent(waiting(why)) }
-        do {
-            let draft = try await reading(message.draft)
-            return writing() ? .notSent(waiting(why)) : .reopen(draft, failure: why)
-        } catch UncloudError.refused(status: 404, _) {
-            // The host ends a draft once its message has gone. Unless it said no, it went: the host carried on after
-            // this phone stopped hearing from it. Said no, it was thrown away meanwhile.
-            if case UncloudError.refused(let status, _) = failure, status < 500 { return .notSent("Not sent: \(why)") }
-            return .sent("Sent.")
-        } catch UncloudError.signedOut {
-            return .stopped
-        } catch is CancellationError {
-            return .stopped
-        } catch {
-            return .notSent(waiting(why))
+        // The host said no to this send itself. Anything else (no answer, or another send of it already going) and the
+        // host may be sending it still.
+        let refused = if case UncloudError.refused(let status, _) = failure, status < 500, status != 409 { true } else { false }
+        var waited = false
+        while true {
+            let draft: MailKeptDraft
+            do {
+                draft = try await reading(message.draft)
+            } catch UncloudError.refused(status: 404, _) {
+                // The host ends a draft once its message has gone. Said no to this send, and not seen going since, it
+                // was thrown away meanwhile.
+                return refused && !waited ? .notSent("Not sent: \(why)") : .sent("Sent.")
+            } catch UncloudError.signedOut {
+                return .stopped
+            } catch is CancellationError {
+                return .stopped
+            } catch {
+                return .notSent(waiting(why))
+            }
+            if draft.sending {
+                waited = true
+                do { try await pause() } catch { return .stopped }
+                continue
+            }
+            // Unless the host said no to this send, it says why it couldn't go: this phone only knows it lost the answer.
+            let because = refused ? why : draft.notSent ?? why
+            return writing() ? .notSent(waiting(because)) : .reopen(draft, failure: because)
         }
     }
 

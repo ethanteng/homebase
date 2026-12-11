@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -242,16 +243,31 @@ struct MailWritingTests {
 
     private static let refusing = StubHost.Reply.json(#"{"detail":"The server refused bo@example.test."}"#, status: 400)
 
-    /// A pretend host that answers a send with `send`, and reading the draft back with `draft`.
-    private static func host(send: StubHost.Reply, draft: StubHost.Reply = .json(keptDraft)) -> StubHost {
-        StubHost { request in request.url?.path == "/api/mail/send" ? send : draft }
+    private static let gone = StubHost.Reply.json(#"{"detail":"That draft isn’t here any more."}"#, status: 404)
+
+    /// The draft as the host gives it back, with more said of it: whether it's being sent, and why it couldn't go.
+    private static func kept(_ more: String) -> StubHost.Reply {
+        .json(keptDraft.replacingOccurrences(of: #""passing":null}"#, with: #""passing":null,"# + more + "}"))
     }
 
-    /// Sends through the pretend host as the app does, with something else being written or not.
-    private static func send(through host: StubHost, writing: @escaping () -> Bool = { false }) async -> MailOutbox.Outcome {
+    /// A pretend host that answers a send with `send`, and each read of the draft with the next of `drafts`, the last
+    /// again once they run out.
+    private static func host(send: StubHost.Reply, drafts: [StubHost.Reply] = [.json(keptDraft)]) -> StubHost {
+        let replies = Replies(drafts)
+        return StubHost { request in request.url?.path == "/api/mail/send" ? send : replies.next() }
+    }
+
+    private static func host(send: StubHost.Reply, draft: StubHost.Reply) -> StubHost {
+        host(send: send, drafts: [draft])
+    }
+
+    /// Sends through the pretend host as the app does, with something else being written or not, and no wait between
+    /// reads of a draft the host is still sending.
+    private static func send(through host: StubHost, writing: () -> Bool = { false }, pause: () -> Void = {}) async
+        -> MailOutbox.Outcome {
         let client = host.client(token: "t")
         return await MailOutbox.send(outgoing, sending: { try await client.sendMail($0) },
-                                     reading: { try await client.mailDraft($0) }, writing: writing)
+                                     reading: { try await client.mailDraft($0) }, writing: writing, pause: pause)
     }
 
     @Test func keepsDraftsBeingSentOutOfDrafts() throws {
@@ -297,28 +313,65 @@ struct MailWritingTests {
 
     @Test func waitsInDraftsWhenSomethingElseIsBeingWritten() async {
         let waiting = MailOutbox.Outcome.notSent("Not sent: The server refused bo@example.test. It’s in Drafts.")
-        // Already writing another when it fails: the draft isn't read back.
         let already = Self.host(send: Self.refusing)
         #expect(await Self.send(through: already) { true } == waiting)
-        #expect(already.requests.map { $0.url?.path } == ["/api/mail/send"])
-        // Started while it was read back: that one stays open.
+        // Started while it was read back: asked once it's back, so that one stays open.
         let meanwhile = Self.host(send: Self.refusing)
-        let asked = Asked()
-        #expect(await Self.send(through: meanwhile) { asked.next() } == waiting)
-        #expect(meanwhile.requests.count == 2)
+        let client = meanwhile.client(token: "t")
+        var started = false
+        #expect(await MailOutbox.send(Self.outgoing, sending: { try await client.sendMail($0) },
+                                      reading: { started = true; return try await client.mailDraft($0) },
+                                      writing: { started }) == waiting)
+        #expect(meanwhile.requests.map { $0.url?.path } == ["/api/mail/send", "/api/mail/drafts/d1"])
         // Not read back, so there's nothing to open: it waits all the same.
         let unread = Self.host(send: Self.refusing, draft: .json(#"{"detail":"Uncloud is busy."}"#, status: 503))
         #expect(await Self.send(through: unread) == waiting)
     }
 
     @Test func saysItWentWhenTheHostEndedTheDraftAfterThePhoneStoppedHearing() async {
-        let gone = StubHost.Reply.json(#"{"detail":"There’s no such draft."}"#, status: 404)
         // No answer from the host, but it carried on: a draft ends only once its message has gone.
-        let unanswered = Self.host(send: .json("", status: 504), draft: gone)
+        let unanswered = Self.host(send: .json("", status: 504), draft: Self.gone)
         #expect(await Self.send(through: unanswered) == .sent("Sent."))
         // Said no, it didn't go: the draft was thrown away meanwhile, so it isn't in Drafts either.
-        let refused = Self.host(send: Self.refusing, draft: gone)
+        let refused = Self.host(send: Self.refusing, draft: Self.gone)
         #expect(await Self.send(through: refused) == .notSent("Not sent: The server refused bo@example.test."))
+    }
+
+    @Test func waitsWhileTheHostIsStillSendingIt() async {
+        // The answer lost, to a phone put away or a connection dropped, while the host goes on: opened again now, it
+        // would be sent twice.
+        let going = Self.kept(#""sending":true"#)
+        let host = Self.host(send: .json("", status: 504), drafts: [going, going, Self.gone])
+        var pauses = 0
+        #expect(await Self.send(through: host, pause: { pauses += 1 }) == .sent("Sent."))
+        #expect(pauses == 2)
+        #expect(host.requests.map { $0.url?.path } == ["/api/mail/send"] + Array(repeating: "/api/mail/drafts/d1", count: 3))
+    }
+
+    @Test func waitsForAnotherSendOfItThatsGoing() async {
+        // Sent again from elsewhere while it was going: the host refuses to send it twice, and that send has the answer.
+        let twice = StubHost.Reply.json(#"{"detail":"That message is already being sent."}"#, status: 409)
+        let host = Self.host(send: twice, drafts: [Self.kept(#""sending":true"#), Self.gone])
+        #expect(await Self.send(through: host) == .sent("Sent."))
+        // Refused, then seen going from elsewhere before it's gone: that send took it.
+        let after = Self.host(send: Self.refusing, drafts: [Self.kept(#""sending":true"#), Self.gone])
+        #expect(await Self.send(through: after) == .sent("Sent."))
+    }
+
+    @Test func saysWhyTheHostCouldntSendItOnceItStopped() async {
+        let refusal = "The server refused bo@example.test."
+        let lost = Self.host(send: .json("", status: 504),
+                             drafts: [Self.kept(#""sending":true"#), Self.kept(#""notSent":""# + refusal + "\"")])
+        let outcome = await Self.send(through: lost)
+        guard case .reopen(let draft, let failure) = outcome else {
+            Issue.record("Not opened again: \(outcome)")
+            return
+        }
+        #expect(draft.id == "d1" && !draft.sending && draft.notSent == refusal)
+        #expect(failure == refusal)
+        // Answered, it's this send's own reason that's said.
+        let answered = Self.host(send: .json(#"{"detail":"Too big."}"#, status: 400), draft: Self.kept(#""notSent":"Earlier.""#))
+        #expect(await Self.send(through: answered) { true } == .notSent("Not sent: Too big. It’s in Drafts."))
     }
 
     @Test func saysNothingMoreOnceSignedOut() async {
@@ -331,12 +384,15 @@ struct MailWritingTests {
     }
 }
 
-/// Says no the first time it's asked, then yes: something started while a draft was read back.
-private final class Asked {
-    private var times = 0
+/// Replies given one after another, the last again once the others have been given.
+private final class Replies: Sendable {
+    private let left: Mutex<[StubHost.Reply]>
 
-    func next() -> Bool {
-        times += 1
-        return times > 1
+    init(_ replies: [StubHost.Reply]) {
+        left = Mutex(replies)
+    }
+
+    func next() -> StubHost.Reply {
+        left.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] }
     }
 }
