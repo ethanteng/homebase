@@ -179,13 +179,20 @@ export default function Mail({
   const [conversation, setConversation] = useState<MailConversation | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const dismissNotice = useCallback(() => setNotice(""), []);
+  // A send that couldn't go, said until it's dismissed or another send is started: a later success must not cover it.
+  const failedSend = useRef(false);
+  const dismissNotice = useCallback(() => {
+    failedSend.current = false;
+    setNotice("");
+  }, []);
   // Accounts whose folders and labels are folded away under their address.
   const [folded, setFolded] = useState<Set<string>>(savedFolded);
   // What's being written, if anything; and as it is now, for a send that answers later.
   const [compose, setCompose] = useState<ComposeStart | null>(null);
   const composing = useRef(compose);
   composing.current = compose;
+  // Which send was started last, so one that answers later doesn't speak over it.
+  const latestSend = useRef(0);
   // Each sheet handed over to be sent is done with: one opened after it, even at once, is another.
   const [sheets, setSheets] = useState(0);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -772,30 +779,47 @@ export default function Mail({
    * else is being written by then: that waits, and it waits in Drafts.
    */
   async function send(message: MailOutgoing) {
+    const mine = ++latestSend.current;
     setCompose(null);
     composing.current = null;
     setSheets((count) => count + 1);
     setOutgoing((current) => [...current, message.draft]);
     // Said at once, over whatever was said before.
+    failedSend.current = false;
     setNotice("");
     try {
       const sent = await api<{ recipients: string[] }>("/mail/send", { method: "POST", body: JSON.stringify(message) });
-      setNotice(sent.recipients.length === 1 ? `Sent to ${sent.recipients[0]}.` : `Sent to ${sent.recipients.length} people.`);
+      // It's gone from the host, so it doesn't flash back into Drafts before the list is read again.
+      setKeptDrafts((current) => current.filter((draft) => draft.id !== message.draft));
+      // An earlier send answering after a later one, or after one that couldn't go, doesn't speak over it.
+      if (mine === latestSend.current && !failedSend.current)
+        setNotice(sent.recipients.length === 1 ? `Sent to ${sent.recipients[0]}.` : `Sent to ${sent.recipients.length} people.`);
     } catch (failure) {
       if (failure instanceof SignedOutError) {
         onSignedOut();
         return;
       }
       const said = failure instanceof Error ? failure.message : "Couldn’t send that message.";
-      const waiting = `Not sent: ${said} It’s in Drafts.`;
+      const sentence = /[.!?]$/.test(said) ? said : `${said}.`;
+      const waiting = `Not sent: ${sentence} It’s in Drafts.`;
       try {
         const draft = composing.current ? null : await api<MailKeptDraft>(`/mail/drafts/${message.draft}`);
         // Whatever's been started meanwhile stays open.
         if (draft && !composing.current) setCompose({ kind: "draft", draft, error: said });
-        else setNotice(waiting);
+        else {
+          failedSend.current = true;
+          setNotice(waiting);
+        }
       } catch (again) {
         if (again instanceof SignedOutError) onSignedOut();
-        else setNotice(waiting);
+        else {
+          failedSend.current = true;
+          // Gone already: the host may have sent it and thrown the draft away after this page lost the answer.
+          const gone = again instanceof ProblemError && again.status === 404;
+          setNotice(
+            gone ? `Not sent: ${sentence} It isn’t in Drafts. Check Sent before writing it again.` : waiting,
+          );
+        }
       }
     } finally {
       setOutgoing((current) => current.filter((each) => each !== message.draft));
@@ -803,15 +827,16 @@ export default function Mail({
     }
   }
 
-  // What's just been done, said at the foot of the window; or, with nothing to say, that something's being sent.
+  // What's just been done, said at the foot of the window; or, while something's still being sent and nothing has
+  // failed, that it is.
   const notices = () =>
-    notice ? (
-      <Notice text={notice} onDismiss={dismissNotice} />
-    ) : outgoing.length > 0 ? (
+    outgoing.length > 0 && !failedSend.current ? (
       <div className="notice notice-busy" role="status">
         <LoaderCircle className="spin" size={16} aria-hidden="true" />
         <span>Sending…</span>
       </div>
+    ) : notice ? (
+      <Notice text={notice} onDismiss={dismissNotice} />
     ) : null;
 
   function refresh() {
