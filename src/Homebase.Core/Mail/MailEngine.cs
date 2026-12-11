@@ -424,8 +424,10 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         }
         catch (Exception error)
         {
-            // It didn't go, so the next ask for these words may try again.
+            // It didn't go, so the next ask for these words may try again. The caller awaits DeliverAsync, not this
+            // task: with nobody waiting on it, the fault would be unobserved once the send is forgotten.
             gate?.TrySetException(error);
+            if (gate is not null) _ = gate.Task.Exception;
             if (key is not null)
             {
                 var now = options.Clock.GetUtcNow();
