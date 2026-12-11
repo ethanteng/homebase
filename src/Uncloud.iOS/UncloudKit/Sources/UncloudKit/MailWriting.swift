@@ -123,7 +123,8 @@ public struct MailDraftWrite: Encodable, Sendable, Equatable {
 }
 
 /// A message to send now, as one of the person's accounts: a new one, a reply (`inReplyTo`), or a forward
-/// (`forward`), whose attachments the host passes on with it. Naming the draft it was kept as ends that draft.
+/// (`forward`), whose attachments the host passes on with it. It's kept as a draft until it has gone, which the host
+/// ends then, so one that can't go is still there.
 public struct MailOutgoing: Encodable, Sendable, Equatable {
     public var account: String
     public var to: [String]
@@ -136,11 +137,11 @@ public struct MailOutgoing: Encodable, Sendable, Equatable {
     public var forward: Int64?
     public var attachments: [String]
     public var from: String?
-    public var draft: String?
+    public var draft: String
 
     public init(account: String, to: [String], cc: [String], bcc: [String], subject: String, text: String, html: String,
                 inReplyTo: Int64? = nil, forward: Int64? = nil, attachments: [String] = [], from: String? = nil,
-                draft: String? = nil) {
+                draft: String) {
         self.account = account
         self.to = to
         self.cc = cc
@@ -161,6 +162,96 @@ public struct MailSent: Decodable, Sendable, Equatable {
     public let account: String
     public let messageId: String
     public let recipients: [String]
+}
+
+/// Messages on their way (docs/mail.md, Writing and sending). A big one takes as long as the host's connection takes
+/// to upload it, and the server to answer, so nobody waits for it: kept as a draft, its sheet closes and it goes from
+/// here, as the web app's does (`Mail.tsx`). A draft being sent is out of Drafts while it goes. One that can't go
+/// opens again as it was kept, saying why, unless something else is being written by then: that stays open, and this
+/// one waits in Drafts, which is said.
+public struct MailOutbox: Sendable, Equatable {
+    /// What came of a send.
+    public enum Outcome: Sendable, Equatable {
+        /// It went: what to say.
+        case sent(String)
+        /// It didn't: the draft as it was kept, to open again, and why.
+        case reopen(MailKeptDraft, failure: String)
+        /// It didn't, and isn't opened again: what to say.
+        case notSent(String)
+        /// The session ended, or the send was stopped, before it was answered: nothing to say.
+        case stopped
+    }
+
+    /// The drafts being sent, by id.
+    public private(set) var going: [String] = []
+
+    public init() {}
+
+    public var isSending: Bool { !going.isEmpty }
+
+    /// A draft starts going: it's out of Drafts until it has an answer.
+    public mutating func begin(_ draft: String) {
+        going.append(draft)
+    }
+
+    /// A draft's send has an answer.
+    public mutating func end(_ draft: String) {
+        if let at = going.firstIndex(of: draft) { going.remove(at: at) }
+    }
+
+    /// Drafts as Drafts shows them: not those being sent.
+    public func shown(_ drafts: [MailDraftSummary]) -> [MailDraftSummary] {
+        drafts.filter { !going.contains($0.id) }
+    }
+
+    /// Sends a message kept as a draft, and says what came of it. `writing` says whether something else is being
+    /// written now: asked once the send has failed, and again once its draft is read back, so a sheet opened meanwhile
+    /// is never put aside for this one.
+    public static func send(
+        _ message: MailOutgoing,
+        sending: (MailOutgoing) async throws -> MailSent,
+        reading: (String) async throws -> MailKeptDraft,
+        writing: () -> Bool,
+        isolation: isolated (any Actor)? = #isolation
+    ) async -> Outcome {
+        let failure: any Error
+        do {
+            return .sent(said(try await sending(message)))
+        } catch UncloudError.signedOut {
+            return .stopped
+        } catch is CancellationError {
+            return .stopped
+        } catch {
+            failure = error
+        }
+        let why = (failure as? LocalizedError)?.errorDescription ?? "Couldn’t send that message."
+        if writing() { return .notSent(waiting(why)) }
+        do {
+            let draft = try await reading(message.draft)
+            return writing() ? .notSent(waiting(why)) : .reopen(draft, failure: why)
+        } catch UncloudError.refused(status: 404, _) {
+            // The host ends a draft once its message has gone. Unless it said no, it went: the host carried on after
+            // this phone stopped hearing from it. Said no, it was thrown away meanwhile.
+            if case UncloudError.refused(let status, _) = failure, status < 500 { return .notSent("Not sent: \(why)") }
+            return .sent("Sent.")
+        } catch UncloudError.signedOut {
+            return .stopped
+        } catch is CancellationError {
+            return .stopped
+        } catch {
+            return .notSent(waiting(why))
+        }
+    }
+
+    /// What's said once a message has gone.
+    public static func said(_ sent: MailSent) -> String {
+        sent.recipients.count == 1 ? "Sent to \(sent.recipients[0])." : "Sent to \(sent.recipients.count) people."
+    }
+
+    /// What's said of one that couldn't go, and waits in Drafts.
+    public static func waiting(_ why: String) -> String {
+        "Not sent: \(why) It’s in Drafts."
+    }
 }
 
 extension UncloudClient {
@@ -189,11 +280,19 @@ extension UncloudClient {
         let _: Deleted = try await exchange(request("DELETE", "/api/mail/drafts/\(Self.encode(id))"))
     }
 
-    /// Sends a message through the account's own server, with the person's name on it.
+    /// Sends a message through the account's own server, with the person's name on it. The host answers once the
+    /// server has taken it, which for a big one can be minutes: it's waited for as long as `sendingWait`, not the
+    /// half a minute anything else gets.
     public func sendMail(_ message: MailOutgoing) async throws -> MailSent {
-        let request = request("POST", "/api/mail/send", body: try JSONEncoder().encode(message))
+        var request = request("POST", "/api/mail/send", body: try JSONEncoder().encode(message))
+        request.timeoutInterval = Self.sendingWait
         return try await exchange(request)
     }
+
+    /// How long a send may go without a word from the host: longer than the host gives the server to answer once it
+    /// has all of a message (10 minutes, MailOptions.SendTimeout), with time to pass it on first. Given up on sooner,
+    /// a message the host went on to send would be said not to have gone, and sent again.
+    public static let sendingWait: TimeInterval = 15 * 60
 
     /// People to offer while an address is typed: from the person's own mail, whose name or address starts with
     /// each word typed, those they've written to first. Never their own addresses.

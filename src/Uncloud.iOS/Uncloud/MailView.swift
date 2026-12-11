@@ -58,6 +58,8 @@ struct MailView: View {
                 }
                 if let notice = mail.notice {
                     Notice(words: notice) { mail.notice = nil }
+                } else if mail.sending {
+                    SendingNotice()
                 }
                 if let opening = mail.opening {
                     AttachmentBanner(opening: opening) { mail.cancelOpening() }
@@ -260,6 +262,21 @@ struct WriteButton: View {
             Label("New Message", systemImage: "square.and.pencil")
         }
         .disabled(mail.unreachable)
+    }
+}
+
+/// Said while a message is on its way, when nothing else is.
+struct SendingNotice: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+            Text("Sending…")
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: .capsule)
+        .accessibilityElement(children: .combine)
     }
 }
 

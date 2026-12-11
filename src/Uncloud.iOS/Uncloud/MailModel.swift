@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import UncloudKit
 
 /// The person's mail, as the Mail tab shows it (docs/mail.md, The iPhone app): the mailboxes, the lists of
@@ -46,8 +47,10 @@ final class MailModel {
     var preview: URL?
     /// Why the last thing done to a conversation, or the last attachment opened, didn't work.
     var failure: String?
-    /// Drafts kept on the host, newest first: shown at the top of Drafts.
-    private(set) var drafts: [MailDraftSummary]?
+    /// Drafts kept on the host, newest first, as the host last said.
+    private var keptDrafts: [MailDraftSummary]?
+    /// Messages on their way, whose drafts are out of Drafts while they go.
+    private(set) var outbox = MailOutbox()
     /// The message being written, in the sheet over the tab.
     var composing: Compose?
     /// A line said for a moment over the tab: what was sent, or kept.
@@ -103,6 +106,12 @@ final class MailModel {
     /// Whether the mailboxes shown are the host's, read since the tab opened, or only the phone's own copy.
     var needsMailboxes: Bool { !mailboxesRead }
 
+    /// Drafts kept on the host, newest first: shown at the top of Drafts, but for those being sent.
+    var drafts: [MailDraftSummary]? { keptDrafts.map(outbox.shown) }
+
+    /// Something's being sent, which is said while nothing else is.
+    var sending: Bool { outbox.isSending }
+
     // MARK: Mailboxes
 
     /// Reads the mailboxes again: false only when the host couldn't be reached or couldn't cope, which asking
@@ -146,7 +155,7 @@ final class MailModel {
 
     func loadDrafts() async {
         guard let fresh = try? await ask({ try await $0.mailDrafts() }) else { return }
-        drafts = fresh
+        keptDrafts = fresh
         await cache.keep(fresh, as: Kept.drafts)
     }
 
@@ -160,8 +169,8 @@ final class MailModel {
         if accounts == nil, let kept = await cache.kept([MailAccount].self, named: Kept.accounts), accounts == nil {
             accounts = kept.value
         }
-        if drafts == nil, let kept = await cache.kept([MailDraftSummary].self, named: Kept.drafts), drafts == nil {
-            drafts = kept.value
+        if keptDrafts == nil, let kept = await cache.kept([MailDraftSummary].self, named: Kept.drafts), keptDrafts == nil {
+            keptDrafts = kept.value
         }
     }
 
@@ -867,7 +876,7 @@ final class MailModel {
 
     /// Throws a kept draft away, from the list.
     func deleteDraft(_ id: String) async {
-        drafts?.removeAll { $0.id == id }
+        keptDrafts?.removeAll { $0.id == id }
         do {
             try await ask { try await $0.deleteMailDraft(id) }
         } catch UncloudError.refused(status: 404, _) {
@@ -876,6 +885,43 @@ final class MailModel {
             failure = Self.words(error)
         }
         await loadDrafts()
+    }
+
+    /// Sends a message kept as a draft, its sheet closed, so a big one doesn't hold the person up while the host
+    /// passes it on (docs/mail.md, Writing and sending). *Sending…* is said meanwhile, then who it went to. One that
+    /// can't go opens again as it was kept, saying why, unless something else is being written by then: that stays
+    /// open, and this one waits in Drafts.
+    func send(_ message: MailOutgoing) {
+        composing = nil
+        // Sending… is said at once, over whatever was said before.
+        notice = nil
+        outbox.begin(message.draft)
+        Task {
+            // Put away meanwhile, the app has what time iOS gives it to hear how it went.
+            let awake = Awake("Sending mail")
+            defer { awake.end() }
+            let outcome = await MailOutbox.send(
+                message,
+                sending: { message in try await self.ask { try await $0.sendMail(message) } },
+                reading: { id in try await self.ask { try await $0.mailDraft(id) } },
+                writing: { self.composing != nil })
+            outbox.end(message.draft)
+            switch outcome {
+            case .sent(let words), .notSent(let words):
+                notice = words
+            case .reopen(let draft, let why):
+                if let accounts, !accounts.isEmpty {
+                    let compose = Compose(start: .draft(draft), accounts: accounts, mail: self)
+                    compose.failure = why
+                    composing = compose
+                } else {
+                    notice = MailOutbox.waiting(why)
+                }
+            case .stopped:
+                break
+            }
+            await loadDrafts()
+        }
     }
 
     // MARK: Asking the host
@@ -928,5 +974,21 @@ extension MailConversation {
     func with(_ change: (MailMessage) -> MailMessage) -> MailConversation {
         MailConversation(id: id, account: account, subject: subject,
                          messages: messages.map { $0.deletedAt == nil ? change($0) : $0 })
+    }
+}
+
+/// Time iOS gives an app put away to finish something it started, given back once it's done or the time is up.
+@MainActor
+private final class Awake {
+    private var task = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
     }
 }

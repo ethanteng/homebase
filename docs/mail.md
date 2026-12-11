@@ -646,10 +646,14 @@ address, or from one of its aliases that works, when `from` names it
 Sending a big message takes as long as the host's connection takes to upload it, plus whatever the
 server does before it answers (scanning it, or Bridge passing it on to Proton), so nobody waits for it:
 
-- **The web app sends in the background.** Send keeps the draft once more, closes the sheet and says
-  *Sending…* at the foot of the window, then who it went to. The draft is out of Drafts while it goes.
-  One that can't go opens again as it was kept, saying why, or, if something else is being written
-  by then, waits in Drafts and says so.
+- **The apps send in the background.** Send keeps the draft once more, closes the sheet and says
+  *Sending…* at the foot of the window (over the Mail tab on the iPhone), then who it went to. The
+  draft is out of Drafts while it goes. One that can't go opens again as it was kept, saying why, or,
+  if something else is being written by then, waits in Drafts and says so (on the iPhone, over that
+  sheet, which covers the tab).
+- **The iPhone waits 15 minutes** for the host's answer to a send, not the half minute anything else
+  gets, and put away, asks iOS for the time it gives to hear it. A send it stopped hearing about whose
+  draft has gone by the time it's read back went: the host ends a draft only once its message has.
 - **Once the host has a send, it finishes it**, whoever asked: a page closed or an app put away
   doesn't stop it halfway and leave a message that may have gone beside a draft that says it hasn't.
   Only the host stopping does.
@@ -1217,7 +1221,8 @@ there takes the tab away. It has:
   below what's written, which **Remove** takes out, with what's quoted below that.
 - **Drafts** are kept on the host a moment after each change, as the web keeps them, so either can
   carry on with one. Cancel asks to save or delete it; Drafts lists them at the top, with how many
-  there are. A reply whose message the copy renumbered while it was open (an index rebuilt) is found
+  there are. Send closes the sheet and sends in the background, as the web does
+  ([Writing and sending](#writing-and-sending)). A reply whose message the copy renumbered while it was open (an index rebuilt) is found
   again by its Message-ID, or asks to go as a message of its own; a forward says to start again.
 
 - **Kept on the phone:** the mailboxes, each mailbox's list as it was last shown (up to 200

@@ -4,7 +4,8 @@ import UncloudKit
 
 /// A message being written (docs/mail.md, Writing and sending), in plain text: from which of the person's
 /// addresses, to whom, and what it says. Kept on the host as a draft a moment after each change, so closing
-/// keeps it and the web app can carry on with it; sent through the account's own server, which ends the draft.
+/// keeps it and the web app can carry on with it. Sending keeps it once more and hands it to the mail model, which
+/// closes the sheet and sends it in the background: the draft goes once it has, and stays if it can't.
 /// The rules are the web's (MailCompose.tsx), so the same message starts the same on either.
 @MainActor
 @Observable
@@ -33,7 +34,8 @@ final class Compose: Identifiable {
     }
 
     enum Sending {
-        case sent
+        /// Kept, and handed to the mail model to send: the sheet is closed.
+        case handedOver
         case asking(Question)
         case stayed
     }
@@ -246,6 +248,9 @@ final class Compose: Identifiable {
     /// Whether closing has to ask what to do with it.
     var needsAsking: Bool { draftID != nil || anythingWritten() }
 
+    /// What's said over the tab, which this sheet covers: who another message went to, or that it didn't go.
+    var notice: String? { mail.notice }
+
     /// What to keep and send. A draft opened again: its words, with its own HTML while they haven't changed here,
     /// and otherwise none, so the host sends the words as plain text. Started here: what's written, the signature
     /// and what's quoted, with HTML only when there's a signature, which carries its formatting and pictures.
@@ -282,15 +287,15 @@ final class Compose: Identifiable {
     }
 
     /// Keeps what's written as a draft, after whatever saving is going on; true once it's kept, or there was
-    /// nothing to keep.
+    /// nothing to keep. `always` keeps it even with nothing of the person's own in it, as sending does.
     @discardableResult
-    func save() async -> Bool {
+    func save(always: Bool = false) async -> Bool {
         timer?.cancel()
         let before = saving
         let run = Task { [weak self] () -> Bool in
             _ = await before?.value
             guard let self else { return true }
-            return await self.keep()
+            return await self.keep(always: always)
         }
         saving = run
         return await run.value
@@ -302,11 +307,11 @@ final class Compose: Identifiable {
         return false
     }
 
-    private func keep() async -> Bool {
+    private func keep(always: Bool) async -> Bool {
         if finished { return true }
         // Nothing of the person's own yet, and nothing kept before: no draft for it. Kept all the same when the
         // message it answers was renumbered, so the host can find that message by its Message-ID.
-        if draftID == nil && !anythingWritten() && !(lost && namedByMessageID) { return true }
+        if !always && draftID == nil && !anythingWritten() && !(lost && namedByMessageID) { return true }
         let write = snapshot()
         if write == lastKept { return true }
         kept = .saving
@@ -325,7 +330,8 @@ final class Compose: Identifiable {
                 rebuildsAtStart = mail.rebuilds
             }
             kept = .saved
-            if isNew { await mail.loadDrafts() }
+            // Kept to be sent: Drafts is read again once the send has an answer.
+            if isNew && !always { await mail.loadDrafts() }
             return true
         } catch {
             kept = .failed
@@ -423,33 +429,21 @@ final class Compose: Identifiable {
         }
         if write.subject.isEmpty && !answered.contains(.noSubject) { return .asking(.noSubject) }
 
-        // Nothing more kept while it goes; what was being kept finishes first, so the draft that goes is the one the
-        // host has.
-        finished = true
-        timer?.cancel()
-        asking?.cancel()
-        _ = await saving?.value
-        let message = MailOutgoing(
-            account: write.account, to: write.to, cc: write.cc, bcc: write.bcc, subject: write.subject, text: write.text,
-            html: write.html, inReplyTo: write.inReplyTo, forward: write.forward, attachments: write.attachments,
-            from: write.from, draft: draftID)
-        do {
-            let sent = try await mail.ask { try await $0.sendMail(message) }
-            mail.notice = sent.recipients.count == 1 ? "Sent to \(sent.recipients[0])." : "Sent to \(sent.recipients.count) people."
-            await mail.loadDrafts()
-            return .sent
-        } catch is CancellationError {
-            // Not sent, and not a reason to stop: Send stays usable, and what's written is kept.
-            finished = false
-            changed()
-            return .stayed
-        } catch {
-            // Not sent: it's still being written, and kept as it was.
-            finished = false
-            changed()
-            failure = MailModel.words(error)
+        // Kept as it goes, even with nothing of the person's own in it, so a send that can't go opens again as it was,
+        // or waits in Drafts; and so what goes is what the host has. Then nothing more is kept here.
+        guard await save(always: true), let draftID else {
+            failure = notKept ?? "Couldn’t send that message."
             return .stayed
         }
+        finished = true
+        timer?.cancel()
+        stopSuggesting()
+        let goes = lastKept ?? write
+        mail.send(MailOutgoing(
+            account: goes.account, to: goes.to, cc: goes.cc, bcc: goes.bcc, subject: goes.subject, text: goes.text,
+            html: goes.html, inReplyTo: goes.inReplyTo, forward: goes.forward, attachments: goes.attachments,
+            from: goes.from, draft: draftID))
+        return .handedOver
     }
 
     // MARK: People to offer
