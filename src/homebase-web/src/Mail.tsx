@@ -794,11 +794,18 @@ export default function Mail({
   const settled = useRef<(outcome: MailSendOutcome) => Promise<void>>(async () => {});
   settled.current = async (outcome) => {
     if ("recipients" in outcome) {
+      const { recipients } = outcome;
       // It's gone from the host, so it doesn't flash back into Drafts before the list is read again.
       setKeptDrafts((current) => current.filter((draft) => draft.id !== outcome.draft));
       // An earlier send answering after a later one, or after one that couldn't go, doesn't speak over it.
       if (outcome.order === latestSend() && !failedSend.current)
-        setNotice(outcome.recipients.length === 1 ? `Sent to ${outcome.recipients[0]}.` : `Sent to ${outcome.recipients.length} people.`);
+        setNotice(
+          recipients === null
+            ? "Sent."
+            : recipients.length === 1
+              ? `Sent to ${recipients[0]}.`
+              : `Sent to ${recipients.length} people.`,
+        );
       void loadDrafts().catch(() => {});
       return;
     }
@@ -809,23 +816,14 @@ export default function Mail({
     }
     const said = outcome.failure instanceof Error ? outcome.failure.message : "Couldn’t send that message.";
     const sentence = /[.!?]$/.test(said) ? said : `${said}.`;
-    const waiting = `Not sent: ${sentence} It’s in Drafts.`;
-    try {
-      const draft = composing.current ? null : await api<MailKeptDraft>(`/mail/drafts/${outcome.draft}`);
-      // Whatever's been started meanwhile stays open.
-      if (draft && !composing.current) setCompose({ kind: "draft", draft, error: said });
-      else {
-        failedSend.current = true;
-        setNotice(waiting);
-      }
-    } catch (again) {
-      if (again instanceof SignedOutError) onSignedOut();
-      else {
-        failedSend.current = true;
-        // Gone already: the host may have sent it and thrown the draft away after this page lost the answer.
-        const gone = again instanceof ProblemError && again.status === 404;
-        setNotice(gone ? `Not sent: ${sentence} It isn’t in Drafts. Check Sent before writing it again.` : waiting);
-      }
+    // Whatever's been started meanwhile stays open.
+    if (outcome.kept && !composing.current) setCompose({ kind: "draft", draft: outcome.kept, error: said });
+    else {
+      failedSend.current = true;
+      // Gone already: thrown away meanwhile, or sent by another tab after this one was refused.
+      setNotice(
+        outcome.gone ? `Not sent: ${sentence} It isn’t in Drafts. Check Sent before writing it again.` : `Not sent: ${sentence} It’s in Drafts.`,
+      );
     }
   };
   useEffect(() => {

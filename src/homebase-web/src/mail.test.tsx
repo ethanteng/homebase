@@ -2261,6 +2261,87 @@ describe("Writing", () => {
     expect(screen.getByRole("status")).not.toHaveTextContent("Sent to");
   });
 
+  describe("when the answer is lost while the host is still sending", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function write() {
+      await show();
+      await act(async () => {
+        screen.getByRole("button", { name: "Write" }).click();
+      });
+      const sheet = screen.getByRole("dialog", { name: "New message" });
+      fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+      fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Video" } });
+      return sheet;
+    }
+
+    it("waits for it, still sending, then says it went", async () => {
+      const sheet = await write();
+      // The connection dropped; the host goes on, and ends the draft once it has sent it.
+      let reads = 0;
+      const base = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).replace(/^.*\/api/, "");
+        if (path === "/mail/send") return Promise.reject(new TypeError("Failed to fetch"));
+        if (path === "/mail/drafts/d1" && (init?.method ?? "GET") === "GET") {
+          reads += 1;
+          return Promise.resolve(reads === 1 ? json({ ...KEPT, sending: true }) : json({ detail: "That draft isn’t here any more." }, 404));
+        }
+        return base(input, init);
+      });
+      await act(async () => {
+        fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+      });
+      await waitFor(() => expect(reads).toBe(1));
+      expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(await screen.findByRole("status")).toHaveTextContent("Sent.");
+      expect(reads).toBe(2);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("opens it again with the host's reason when the host couldn't send it", async () => {
+      const sheet = await write();
+      const reason = "Gmail wouldn’t send it: 552 Message size exceeds fixed limit";
+      let posted: Partial<MailKeptDraft> = {};
+      let reads = 0;
+      const base = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).replace(/^.*\/api/, "");
+        if (path === "/mail/drafts" && init?.method === "POST") posted = JSON.parse(String(init.body)) as Partial<MailKeptDraft>;
+        // A gateway gave up waiting: that says nothing of the send.
+        if (path === "/mail/send") return Promise.resolve(json({ detail: "Bad gateway." }, 502));
+        if (path === "/mail/drafts/d1" && (init?.method ?? "GET") === "GET") {
+          reads += 1;
+          const kept = { ...KEPT, ...posted, attachments: [], id: "d1" };
+          return Promise.resolve(json(reads === 1 ? { ...kept, sending: true } : { ...kept, notSent: reason }));
+        }
+        return base(input, init);
+      });
+      await act(async () => {
+        fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+      });
+      await waitFor(() => expect(reads).toBe(1));
+      expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      const again = await screen.findByRole("dialog", { name: "New message" });
+      expect(within(again).getByRole("alert")).toHaveTextContent(reason);
+      expect(within(again).getByLabelText("Subject")).toHaveValue("Video");
+    });
+  });
+
   describe("as an alias", () => {
     const alias = (address: string, state: MailAlias["state"] = "works"): MailAlias => ({
       address,

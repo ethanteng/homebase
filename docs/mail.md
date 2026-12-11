@@ -656,10 +656,11 @@ server does before it answers (scanning it, or Bridge passing it on to Proton), 
   as the page is open, so going to Files or Chat and back doesn't lose one: what's on its way stays
   out of Drafts, and how it went is said once Mail is open again. Signing out forgets them.
 - **The iPhone waits 20 minutes** for the host's answer to a send, not the half minute anything else
-  gets, and put away, asks iOS for the time it gives to hear it. One whose answer it lost all the same
-  (put away longer, or a connection dropped) it waits for while the host is still sending it, reading
-  its draft every few seconds: gone, it went; still there, it opens again with why the host couldn't
-  send it.
+  gets, and put away, asks iOS for the time it gives to hear it.
+- **An answer lost all the same** (an iPhone put away longer, a dropped connection, a gateway that gave
+  up) says nothing of the send. Either app reads the draft back and waits, still *Sending…*, while the
+  host is sending it, reading it every few seconds: gone, it went; still there, it opens again with why
+  the host couldn't send it.
 - **Once the host has a send, it finishes it**, whoever asked: a page closed or an app put away
   doesn't stop it halfway and leave a message that may have gone beside a draft that says it hasn't.
   Only the host stopping does. Asking again for that same draft, with the same words, is the send
