@@ -654,9 +654,9 @@ server does before it answers (scanning it, or Bridge passing it on to Proton), 
   Drafts, and how it went is said once Mail is open again. Signing out forgets them.
 - **Once the host has a send, it finishes it**, whoever asked: a page closed or an app put away
   doesn't stop it halfway and leave a message that may have gone beside a draft that says it hasn't.
-  Only the host stopping does.
-- **A draft goes once at a time.** A send naming a draft that's already on its way (opened again in
-  another tab, say) is refused, *That message is already being sent*; once it's gone, so is the draft.
+  Only the host stopping does. Asking again for that same draft, with the same words, is the send
+  already going or already gone, and doesn't deliver it a second time. Different words are another
+  message.
 - **Signed in, the server gets 10 minutes** for each part of a message and for its answer once it has
   all of it, as RFC 5321 (4.5.3.2) asks, rather than the minute anything else gets. Given up on sooner,
   a message the server went on to send would be said not to have gone, and sent again.

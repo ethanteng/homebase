@@ -204,6 +204,8 @@ struct MailWritingTests {
         #expect(sent.recipients == ["bo@example.test"])
         let request = try #require(host.requests.first)
         #expect(request.httpMethod == "POST" && request.url?.path == "/api/mail/send")
+        // Longer than the session's minute: the host waits 10 minutes for the server, and the upload comes first.
+        #expect(request.timeoutInterval == 20 * 60)
         let data = try #require(request.httpBody)
         let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(body["draft"] as? String == "d1")

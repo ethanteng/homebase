@@ -2217,6 +2217,50 @@ describe("Writing", () => {
     expect(within(again).getByLabelText("Subject")).toHaveValue("Video");
   });
 
+  it("keeps a failure on screen when an earlier send finishes afterwards", async () => {
+    await show();
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    let sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "ada@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "First" } });
+    let releaseFirst: (response: Response) => void = () => {};
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path === "/mail/send") {
+        const body = readBody(init?.body) as { subject?: string };
+        if (body.subject === "First") return new Promise<Response>((resolve) => (releaseFirst = resolve));
+        return Promise.resolve(json({ detail: "Gmail wouldn’t send it" }, 400));
+      }
+      if (path === "/mail/drafts/d1" && (init?.method ?? "GET") === "GET")
+        return Promise.resolve(json({ detail: "That draft isn’t here any more." }, 404));
+      return base(input, init);
+    });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Write" }).click();
+    });
+    sheet = screen.getByRole("dialog", { name: "New message" });
+    fireEvent.change(within(sheet).getByLabelText("To"), { target: { value: "bo@example.test" } });
+    fireEvent.change(within(sheet).getByLabelText("Subject"), { target: { value: "Second" } });
+    await act(async () => {
+      fireEvent.submit(within(sheet).getByLabelText("Subject").closest("form")!);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("It isn’t in Drafts");
+
+    await act(async () => {
+      releaseFirst(json({ account: "a1", messageId: "<sent@gmail.com>", recipients: ["ada@example.test"] }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("It isn’t in Drafts");
+    expect(screen.getByRole("status")).not.toHaveTextContent("Sent to");
+  });
+
   describe("as an alias", () => {
     const alias = (address: string, state: MailAlias["state"] = "works"): MailAlias => ({
       address,

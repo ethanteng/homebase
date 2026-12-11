@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Mail;
@@ -293,28 +294,40 @@ public sealed class MailSendingTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_draft_goes_once_at_a_time()
+    public async Task A_draft_asked_for_again_with_the_same_words_goes_out_once()
     {
-        // Sent in the background, a draft can be opened again elsewhere, in another tab, and sent while it's on its way.
+        // A phone gives up after a minute and the person sends again, or the page lost the answer and sends the draft
+        // once more. The first is still going, or has already gone: it must not be delivered twice.
         await using var app = CreateApp();
         var (client, id, _) = await ConnectAsync(app);
-        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video" }))
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi" }))
             .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
-        var message = new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft };
+        var body = new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft };
         var held = _server.HoldNextSend();
-        var first = client.PostAsJsonAsync("/api/mail/send", message);
+        var first = client.PostAsJsonAsync("/api/mail/send", body);
         await held.Holding.WaitAsync(TimeSpan.FromSeconds(30));
-
-        var again = await client.PostAsJsonAsync("/api/mail/send", message);
-        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
-        Assert.Contains("already being sent", (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
-        // Somebody else's draft of the same name isn't in the way.
-        var bo = await app.AddUserAsync(client, "bo", mail: true);
-        Assert.NotEqual(HttpStatusCode.Conflict, (await bo.PostAsJsonAsync("/api/mail/send", message)).StatusCode);
-
+        var second = client.PostAsJsonAsync("/api/mail/send", body);
         held.LetGo();
         (await first).EnsureSuccessStatusCode();
+        (await second).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/mail/send", body)).EnsureSuccessStatusCode();
         Assert.Equal("Video", Parse(Assert.Single(_server.Sent)).Subject);
+    }
+
+    [Fact]
+    public async Task A_draft_asked_for_again_with_different_words_goes_out_again()
+    {
+        // The same draft with different words is a different message, not the one already sent.
+        await using var app = CreateApp();
+        var (client, id, _) = await ConnectAsync(app);
+        var draft = (await (await client.PostAsJsonAsync("/api/mail/drafts", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        (await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi", draft }))
+            .EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Video", text = "Hi again", draft }))
+            .EnsureSuccessStatusCode();
+        Assert.Equal(new[] { "Video", "Video" }, _server.Sent.Select(raw => Parse(raw).Subject!).ToArray());
+        Assert.Contains("Hi again", Encoding.UTF8.GetString(_server.Sent.Last()));
     }
 
     [Fact]

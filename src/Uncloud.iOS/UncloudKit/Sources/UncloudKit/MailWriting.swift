@@ -191,7 +191,11 @@ extension UncloudClient {
 
     /// Sends a message through the account's own server, with the person's name on it.
     public func sendMail(_ message: MailOutgoing) async throws -> MailSent {
-        let request = request("POST", "/api/mail/send", body: try JSONEncoder().encode(message))
+        var request = request("POST", "/api/mail/send", body: try JSONEncoder().encode(message))
+        // The host gives the server 10 minutes to take the message once it has it, and uploading a large one comes
+        // first. The session otherwise gives up after a minute, while the host is still sending: the sheet would say
+        // it hadn't gone, and sending it again would deliver it twice.
+        request.timeoutInterval = 20 * 60
         return try await exchange(request)
     }
 
