@@ -263,7 +263,7 @@ Each size links to its own OWC product page. Every link goes through Uncloud's I
 
 ## Privacy Policy and Terms of Service
 
-`/privacy` and `/terms` are the site's and the app's legal pages, from Ethan Teng Consulting LLC, with `hello@uncloud.life` as the contact. They are plain HTML (`privacy.html`, `terms.html`) with the storage page's header and footer; their own styles are in `legal.css`. Every footer ends with a line holding the copyright and links to both, and `legal.test.cjs` fails if a page's footer lacks them or if either page drops out of the build or the sitemap.
+`/privacy` and `/terms` are the site's and the app's legal pages, from Ethan Teng Consulting LLC dba Baud Studios (baudstudios.com), with `ethan@baudstudios.com` as the company contact and `hello@uncloud.life` for help with Uncloud. Footers carry `© 2026 Baud Studios`. They are plain HTML (`privacy.html`, `terms.html`) with the storage page's header and footer; their own styles are in `legal.css`. Every footer ends with a line holding the copyright and links to both, and `legal.test.cjs` fails if a page's footer lacks them or if either page drops out of the build or the sitemap.
 
 The Privacy Policy describes what the site and the apps actually collect. Update it, and its effective date, when that changes: a new analytics, advertising, signup or embed service on the site; anything the apps send off the user's computers (telemetry, update checks, crash reports, a license or payment server); or a new service users can connect.
 

@@ -1365,7 +1365,7 @@ ${indent(compareNav(slug), 8)}
           </span>
         </div>
         <div class="footer-legal">
-          <p>© 2026 Ethan Teng Consulting LLC</p>
+          <p>© 2026 Baud Studios</p>
           <a href="/privacy">Privacy</a>
           <a href="/terms">Terms</a>
         </div>
