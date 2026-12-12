@@ -3865,4 +3865,40 @@ describe("Signatures", () => {
     });
     expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/mail/accounts/a1/signatures/shop%40ada.example", body: undefined });
   });
+
+  it("shows a signature as soon as it's saved or removed, without reading the accounts again", async () => {
+    accounts = [account("a1", "ada@gmail.com", { aliases: [works("shop@ada.example")] })];
+    // The host's answer has the signatures; the list, if it were read again, still wouldn't.
+    let after = accounts[0];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^.*\/api/, "");
+      if (path.startsWith("/mail/accounts/a1/signatures/")) return Promise.resolve(json(after));
+      return base(input, init);
+    });
+    await showAccounts();
+    const addresses = screen.getByRole("list", { name: "Addresses ada@gmail.com sends as" });
+    const words = (address: RegExp) =>
+      within(addresses).getByRole("button", { name: address }).querySelector(".mail-address-signature");
+    expect(words(/^ada@gmail\.com/)).toHaveTextContent("No signature");
+    await act(async () => within(addresses).getByRole("button", { name: /^ada@gmail\.com/ }).click());
+    await act(async () => screen.getByRole("button", { name: "Add the signature for ada@gmail.com" }).click());
+
+    after = {
+      ...accounts[0],
+      signature: signature("<p>Ada Lovelace</p>", "Ada Lovelace"),
+      aliases: [works("shop@ada.example", { signature: signature("<p>Family Shop</p>", "Family Shop") })],
+    };
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("form", { name: "Signature for ada@gmail.com" }));
+    });
+    expect(words(/^ada@gmail\.com/)).toHaveTextContent("Ada Lovelace");
+    expect(document.querySelector(".mail-signature-preview")).toHaveTextContent("Ada Lovelace");
+    expect(words(/^shop@ada\.example/)).toHaveTextContent("Family Shop");
+
+    after = { ...accounts[0], aliases: after.aliases };
+    await act(async () => screen.getByRole("button", { name: "Remove the signature for ada@gmail.com" }).click());
+    expect(words(/^ada@gmail\.com/)).toHaveTextContent("No signature");
+    expect(document.querySelector(".mail-signature-preview")).toBeNull();
+  });
 });
