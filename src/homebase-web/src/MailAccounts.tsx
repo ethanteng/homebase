@@ -979,7 +979,8 @@ export function MailAccountsPage({
   marks,
   onChanged,
   onAliasesChanged,
-  onAccount,
+  onColor,
+  onSignatures,
   onSetUpBridge,
 }: {
   accounts: MailAccount[];
@@ -988,7 +989,9 @@ export function MailAccountsPage({
   /** An alias added, checked again or removed, or a setting changed: only the accounts need reading again. */
   onAliasesChanged: (notice: string) => void;
   /** One account as it is now, after its color was changed. */
-  onAccount: (account: MailAccount) => void;
+  onColor: (account: MailAccount) => void;
+  /** One account as it is now, after one of its addresses' signatures was saved or removed. */
+  onSignatures: (account: MailAccount) => void;
   /** For an administrator: opens Settings where Proton Mail Bridge is set up. */
   onSetUpBridge?: () => void;
 }) {
@@ -1113,10 +1116,10 @@ export function MailAccountsPage({
                 {error}
               </p>
             )}
-            <Addresses key={shown.id} account={shown} onChanged={onAliasesChanged} onAccount={onAccount} />
+            <Addresses key={shown.id} account={shown} onChanged={onAliasesChanged} onAccount={onSignatures} />
             <section className="mail-account-section" aria-labelledby={`color-${shown.id}`}>
               <h3 id={`color-${shown.id}`}>Color</h3>
-              <ColorSetting account={shown} mark={marks.get(shown.id) ?? 0} onChosen={onAccount} />
+              <ColorSetting account={shown} mark={marks.get(shown.id) ?? 0} onChosen={onColor} />
             </section>
             <section className="mail-account-section" aria-labelledby={`removal-${shown.id}`}>
               <h3 id={`removal-${shown.id}`}>Removing mail</h3>

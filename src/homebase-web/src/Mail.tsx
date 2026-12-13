@@ -889,6 +889,20 @@ export default function Mail({
     );
   }
 
+  /**
+   * One account's signatures, its own and its aliases', as the host has them after one was saved or removed. As
+   * with a color, a list already on its way was read before it.
+   */
+  function keepSignatures(changed: MailAccount) {
+    accountsEpoch.current += 1;
+    setAccounts(
+      (current) =>
+        current?.map((each) =>
+          each.id === changed.id ? { ...each, signature: changed.signature, aliases: changed.aliases } : each,
+        ) ?? current,
+    );
+  }
+
   // While an address an account sends as is being checked, which takes a minute or two at most,
   // the accounts are asked again every few seconds to show what it found.
   const checking = accounts?.some((each) => each.aliases.some((alias) => alias.state === "checking")) ?? false;
@@ -950,7 +964,8 @@ export default function Mail({
           marks={marks}
           onChanged={changedAccounts}
           onAliasesChanged={changedAliases}
-          onAccount={keepColor}
+          onColor={keepColor}
+          onSignatures={keepSignatures}
           onSetUpBridge={onSetUpBridge}
         />
       </>
