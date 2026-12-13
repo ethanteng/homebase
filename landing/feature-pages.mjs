@@ -548,7 +548,7 @@ export const PAGES = {
     "title": "Compare Personal Clouds | Uncloud, Nextcloud, Umbrel",
     "description": "Compare Uncloud with Nextcloud, Umbrel and BeeStation, and find alternatives to your existing cloud storage, notes and password subscriptions.",
     "headline": "Compare Uncloud with other personal clouds.",
-    "lede": "Compare Uncloud with Nextcloud, Umbrel and Synology BeeStation.",
+    "lede": "Choose Uncloud to set up a household cloud on your Mac, Nextcloud for collaborative work, Umbrel for a home server you can extend with apps, or BeeStation for dedicated file and photo storage.",
     "cards": [],
     "detailTitle": "Already paying for cloud services?",
     "detail": "Bring over the files, photos, notes and passwords you already have. See the migration and service comparisons below to find the workflows that fit your household.",
@@ -605,8 +605,8 @@ export const PAGES = {
     "label": "Personal cloud software",
     "title": "Personal Cloud Software Without a New OS | Uncloud",
     "description": "Compare personal cloud software approaches: a native Mac application, a self-hosted server stack, a home server OS, or a storage appliance.",
-    "headline": "Personal cloud software, not a new infrastructure project.",
-    "lede": "Get the benefits of a personal cloud by installing one app on your Mac. Keep macOS and choose your own storage.",
+    "headline": "Choose personal cloud software for your household.",
+    "lede": "A Mac app like Uncloud uses a compatible Mac and the drives you choose. You can also set up a server platform, install a home server operating system, or buy a dedicated storage appliance.",
     "cards": [
       [
         "Keep your operating system",
@@ -659,39 +659,42 @@ export const PAGES = {
   },
   "mac-personal-cloud": {
     "label": "Personal cloud for Mac",
-    "title": "Turn Your Mac Into a Personal Cloud | Uncloud",
-    "description": "Reuse a compatible Mac or Mac mini as your household’s private personal cloud. Install Uncloud, choose storage and turn on remote access.",
-    "headline": "Give the Mac you already own a second job.",
-    "lede": "Turn your Mac mini, desktop or suitable laptop into your household’s personal cloud.",
+    "title": "Turn a Mac mini Into a Personal Cloud | Uncloud",
+    "description": "Turn a Mac mini into a private home cloud. Check macOS compatibility, choose a drive, install Uncloud, and set up remote access and backups.",
+    "headline": "Turn a Mac mini into a personal cloud.",
+    "lede": "Uncloud turns a compatible Mac into a private cloud for your household. Keep files and photos on your own drive, with separate accounts and remote access for everyone.",
     "cards": [
       [
-        "Check compatibility",
-        "Use a Mac running macOS 12 or later, Intel or Apple silicon, with enough storage for your data."
+        "Check your Mac",
+        "Uncloud supports Intel and Apple silicon Macs running macOS 12 Monterey or later. Check your model and macOS version in About This Mac."
       ],
       [
-        "Choose the drive",
-        "Use internal storage or a connected Mac-compatible drive. Plan enough capacity for imports and growth."
+        "Choose your storage",
+        "Use the internal drive or a connected drive formatted as APFS or Mac OS Extended. Leave room for the files you plan to bring over and for new files.",
+        "hardware"
       ],
       [
-        "Keep it online",
-        "The host needs to be awake and connected for remote access. A closed laptop lid can make it sleep; FileVault may require a local unlock after restart."
+        "Install Uncloud",
+        "Choose Store everyone’s files here, enter your install code and choose where to store files. Leave Keep this Mac awake selected, then create the first account in your browser.",
+        "help#set-up-host"
       ],
       [
-        "Set up in minutes",
-        "Install the app, choose the host storage, create accounts and approve remote access. Large data imports take longer."
+        "Turn on remote access",
+        "In Settings, turn on Access from anywhere and approve the connection in Tailscale. Open a sample file on your phone using cellular data to check that it works away from home.",
+        "help#access-anywhere"
       ],
       [
-        "Access it from your other devices",
-        "Use browsers on computers, tablets and phones. Mac sync is built in; compatible Windows sync is available through Syncthing."
+        "Keep the Mac online",
+        "Leave the host powered, awake and connected. Keep a laptop plugged in with the lid open. With FileVault enabled, sign in to the Mac after it restarts so Uncloud can start."
       ],
       [
-        "Recover if your Mac fails",
-        "Enable optional Uncloud Backup with IDrive, keep your recovery kit somewhere safe and use it to rebuild Uncloud on a replacement Mac.",
-        "backup"
+        "Try restoring a file",
+        "Enable optional encrypted offsite backup with IDrive e2, keep your recovery kit away from the Mac, and try restoring a sample file. A successful backup and the kit let you recover data on a replacement Mac.",
+        "backup#recovery"
       ]
     ],
-    "detailTitle": "Already have a Mac mini gathering dust?",
-    "detail": "Start with the equipment you have. You can add storage later rather than paying for a larger cloud storage plan. For a laptop, make sure the power and sleep configuration suits an always-available host.",
+    "detailTitle": "Use your files from your other devices.",
+    "detail": "Sign in from a browser on a computer, tablet or phone. The Uncloud Mac app can keep a folder in sync, and supported Syncthing clients can be set up manually on Windows. Try a small import first before moving your household’s files.",
     "links": [
       [
         "hardware",
@@ -895,20 +898,6 @@ const SCAN_HIGHLIGHTS = {
       "Remote access built in",
       "Guided setup, without manual router port forwarding."
     ]
-  ],
-  "mac-personal-cloud": [
-    [
-      "Use your existing Mac",
-      "macOS 12 or later, Intel or Apple silicon."
-    ],
-    [
-      "Choose your storage",
-      "Internal or connected Mac-compatible drives."
-    ],
-    [
-      "Access it anywhere",
-      "Keep the host awake and online."
-    ]
   ]
 };
 
@@ -943,8 +932,8 @@ const DETAIL_LINKS = {
     "Compare personal clouds"
   ],
   "mac-personal-cloud": [
-    "hardware",
-    "Recommended storage"
+    "help#set-up",
+    "Read the full setup guide"
   ]
 };
 
@@ -1020,7 +1009,8 @@ export function renderFeature(slug) {
   const privacy = PRIVACY_HERO[slug];
   const productImage = p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : "";
   const image = slug === "backup" ? backupDiagram() : privacy ? privacyGraphic(slug) : productImage;
-  const cardMarkup = ([title,body,dest])=>'<article class="pc-card"><h3>'+(slug==="personal-cloud"&&dest?'<a class="feature-title-link" href="/'+esc(dest)+'">'+esc(title)+'</a>':esc(title))+'</h3><p>'+esc(body)+'</p></article>';
+  const macGuide = slug === "mac-personal-cloud";
+  const cardMarkup = ([title,body,dest])=>'<article class="pc-card"><h3>'+((slug==="personal-cloud"||macGuide)&&dest?'<a class="feature-title-link" href="/'+esc(dest)+'">'+esc(title)+'</a>':esc(title))+'</h3><p>'+esc(body)+'</p></article>';
   const cards = (SCAN_HIGHLIGHTS[slug] || p.cards).map(cardMarkup).join("\n");
   const fullCards = SCAN_HIGHLIGHTS[slug] ? p.cards.map(cardMarkup).join("\n") : "";
   const faq = p.faq.map(([q,a])=>'<details><summary>'+esc(q)+'</summary><p>'+linkEmail(esc(a))+'</p></details>').join("\n");
@@ -1068,7 +1058,10 @@ ${headerActions(slug)}
 ${image}
 </section>
 ${slug==="compare"?renderComparisonOverview(true):`<section class="pc-section scan-feature-highlights" aria-labelledby="features-heading">
-<h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":slug==="about"?"Why I built it.":"What you can do"}</h2>
+${macGuide?`<div class="pc-heading">
+  <h2 id="features-heading">How to use a Mac mini as a home server</h2>
+  <p><a href="/#founder-heading">Uncloud founder Ethan Teng</a> built Uncloud around a 2014 Mac mini and moved his family’s data onto it. The <a href="https://support.apple.com/en-us/102852">Late 2014 Mac mini supports macOS Monterey</a>, which meets the app’s minimum requirement.</p>
+</div>`:`<h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":slug==="about"?"Why I built it.":"What you can do"}</h2>`}
 <div class="pc-grid">${cards}</div>
 </section>`}
 ${slug==="backup"?recoverySteps():""}
@@ -1077,8 +1070,7 @@ ${slug==="backup"?recoverySteps():""}
   <details class="scan-disclosure">
     <summary><span><strong>${slug==="compare"?"Compare other services":"More about "+esc(slug==="about"?"Uncloud":p.label[0].toLowerCase()+p.label.slice(1))}</strong><small>${slug==="compare"?"Dropbox, iCloud, Google Drive and more":"Features, setup and details"}</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
     <div class="scan-disclosure-body">
-      ${privacy?productImage+"\n      ":""}${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}
-      ${slug==="backup"?backupHistory():""}
+${macGuide?"":`      ${privacy?productImage+"\n      ":""}${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}\n`}      ${slug==="backup"?backupHistory():""}
       <div class="scan-detail-copy"><h3>${esc(p.detailTitle)}</h3><p>${esc(p.detail)}</p>${PRIVACY_CONTEXT[slug] || ""}${detailLink?'<p><a class="quiet-link" href="/'+esc(detailLink[0])+'">'+esc(detailLink[1])+' <span aria-hidden="true">→</span></a></p>':""}${otherServices?'<ul class="scan-service-links">'+otherServices+'</ul>':""}</div>
     </div>
   </details>
