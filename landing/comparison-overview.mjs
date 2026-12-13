@@ -25,7 +25,7 @@ export function renderComparisonOverview(hub = false) {
   <div class="pc-heading">
     <p class="pc-kicker">Compare personal cloud products</p>
     <h2 id="${heading}">How Uncloud compares to other personal clouds.</h2>
-    <p>Compare setup, hardware, household tools and cost.</p>
+    <p>Compare setup, hardware, household tools and cost. If you have a spare Mac, see <a href="/mac-personal-cloud">how to turn a Mac mini into a personal cloud</a> or learn <a href="/personal-cloud-software">how to choose personal cloud software</a>.</p>
   </div>
   <div class="pc-overview-intro"><img src="./uncloud.png" width="40" height="40" alt="" /><div><strong>The Uncloud difference</strong><p>One app on a Mac you already own. No separate OS or dedicated appliance.</p></div></div>
   <p class="pc-overview-scroll">Swipe or scroll to compare all four products →</p>

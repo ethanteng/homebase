@@ -103,9 +103,9 @@ export const PAGES = {
     label: "iCloud alternative",
     title: "iCloud Alternative With No Monthly Storage Fee | Uncloud",
     description: "An iCloud Drive alternative that runs on your own Mac. Import your iCloud Drive files and photos, open them from any device, and pay $99 once.",
-    h1a: "Paying for more iCloud storage?", h1b: "Uncloud uses your own drives.",
+    h1a: "Replacing iCloud storage?", h1b: "Uncloud keeps your files on your Mac.",
     lede: "Cloud storage on a Mac you already own.",
-    detail: "Uncloud stores your iCloud Drive files and photos on your Mac. Everyone in your household can open their files from any device.",
+    detail: "Copy iCloud Drive files and exported photos to your Mac, then open or share them from your devices. A photo import copies the library at the time of the export. Keep using iCloud for Apple’s device backups and automatic iCloud Photos syncing.",
     why: [
       { title: "Uses the space you already have.", body: "Store files on your Mac and connected drives. There are no storage tiers." },
       noFee("Pay $99 once for your whole household."),
@@ -303,8 +303,8 @@ const personalComparisons = {
     "label": "Uncloud vs. Nextcloud",
     "title": "Uncloud vs. Nextcloud: Personal Cloud for Home",
     "description": "Compare Nextcloud and Uncloud: a broad self-hosted workspace versus an integrated personal cloud app on a Mac you already own.",
-    "h1a": "Nextcloud is a server platform.",
-    "h1b": "Uncloud is one Mac app.",
+    "h1a": "Looking for a Nextcloud alternative?",
+    "h1b": "Uncloud runs on your Mac.",
     "lede": "An alternative for individuals and households.",
     "detail": "Nextcloud is a powerful private productivity platform. Uncloud brings household files, imported notes, password vaults, email and chats together in an app installed on your existing Mac.",
     "why": [
@@ -1083,13 +1083,13 @@ function priceGraphic(p) {
 const SCAN_LEDES = {
   "dropbox-alternative": "Bring your Dropbox files onto your own Mac. Pay once for the household, using the drives you own.",
   "google-drive-alternative": "Keep existing Drive files, photo libraries and compatible mail accounts on storage you control.",
-  "icloud-alternative": "Keep copies of your existing iCloud files and photo libraries on your own Mac.",
+  "icloud-alternative": "Use Uncloud for household file storage and sharing on your own Mac. You can copy iCloud Drive files and import exported photos. Keep iCloud for iPhone and iPad backups and automatic iCloud Photos syncing.",
   "onedrive-alternative": "If you mainly need file storage, bring your files onto a Mac you already own.",
   "evernote-alternative": "Keep, edit and share your imported notebooks on your own Mac.",
   "notion-alternative": "Give your existing Notion pages and household files a home on your own Mac.",
   "1password-alternative": "Client-side encryption, with your household’s vaults hosted on your own Mac.",
   "lastpass-alternative": "Your household’s encrypted vaults on your Mac, with familiar autofill through compatible apps.",
-  "uncloud-vs-nextcloud": "Install one Mac app for your household’s everyday tools, instead of deploying a separate server stack.",
+  "uncloud-vs-nextcloud": "Choose Uncloud for household file storage, separate accounts and remote access on a Mac you already own. Choose Nextcloud if you need collaborative document editing, calendars or a wider app ecosystem, with self-hosted and managed options.",
   "uncloud-vs-umbrel": "Keep macOS. Get integrated household tools without installing a separate operating system.",
   "uncloud-vs-beestation": "Use the Mac and drives you already own for an integrated household cloud."
 };
