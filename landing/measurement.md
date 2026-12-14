@@ -2,9 +2,15 @@
 
 Configured September 20, 2026. The public page is https://www.uncloud.life/.
 
+## Stripe purchases
+
+As of December 14, 2026, checkout can attach the active Uncloud GA4 client and session IDs to the Stripe Checkout Session. The signed [Stripe webhook](../api/stripe-webhook.js) reports a `purchase` only for a paid, live Uncloud Checkout Session that carries those IDs. It uses Stripe's payment timestamp, purchase value after discounts before tax, currency and a stable hashed order ID that GA4 uses to deduplicate retries. Test checkouts, unpaid orders, full-discount codes and sessions without Analytics IDs are absent from GA4. Stripe remains the source of truth for sales and refunds.
+
+The Uncloud website stream's Measurement Protocol secret is stored as `GA4_PURCHASE_API_SECRET` in Vercel Production. To reconcile Ads, compare its Uncloud purchase action with paid Stripe orders whose `utm_campaign` is `uncloud_mac_v2`. The receipt page remains a page view and buy clicks remain diagnostic. The webhook keeps order email delivery independent of Analytics and logs a failed Measurement Protocol delivery after a bounded retry.
+
 ## Buy clicks
 
-Since November 25, 2026 each call to action is a “Buy now” link to `/buy` (labelled “Buy now – $79” at first, then just “Buy now”), which starts a Stripe Checkout (see [README.md](README.md#checkout)). `main.js` pushes `cta_click` the first time any buy button on the page is clicked, once per page view. `/buy` is on this site, so GA4's enhanced measurement no longer records an outbound `click` for it, and the button's placement (`buy-hero`, `buy-pricing`, `buy-close`) isn't recorded. The payment happens on Stripe and nothing about it comes back to the page, so the site sends no `purchase` event: **Stripe is the authority on sales**. Buyers land on `/thanks` afterwards, so its page views are a rough count of completed checkouts (a reload counts twice). GTM and GA4 needed no change.
+Since November 25, 2026 each call to action is a “Buy now” link to `/buy` (labelled “Buy now – $79” at first, then just “Buy now”), which starts a Stripe Checkout (see [README.md](README.md#checkout)). `main.js` pushes `cta_click` the first time any buy button on the page is clicked, once per page view. GA4's enhanced measurement does not record an outbound `click` for this on-site link, and the button's placement (`buy-hero`, `buy-pricing`, `buy-close`) is unavailable. Buyers land on `/thanks` afterwards, but page views there can include reloads and direct visits.
 
 From October 12 to November 25, 2026 the button was “Reserve your spot – $5”, an outbound link to a $5 reservation on Buy Me a Coffee: `cta_click` was then the first reserve click, and the outbound `click` carried `reserve-hero`, `reserve-pricing` or `reserve-close` as `link_id`. From September 25 to October 12, 2026 the form was a LaunchList widget whose head code posted signup events to the page: `cta_click` was then the first submit attempt and `generate_lead` a sent address. Compare across those dates with care.
 

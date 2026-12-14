@@ -27,6 +27,7 @@
 const crypto = require("node:crypto");
 const { PRODUCT } = require("./checkout.js");
 const { purchaseCode, report } = require("./install-code.js");
+const { reportPurchase } = require("../lib/purchase-measurement.js");
 
 // How old a signed delivery may be. Stripe's own libraries allow five minutes.
 const TOLERANCE_SECONDS = 300;
@@ -225,15 +226,20 @@ async function handle(request, env, fetchImpl, now) {
   }
 
   const payload = Buffer.from(await request.arrayBuffer());
-  const event = verifiedEvent(payload, request.headers.get("stripe-signature"), config.secret, now());
+  const nowMs = now();
+  const event = verifiedEvent(payload, request.headers.get("stripe-signature"), config.secret, nowMs);
   if (!event) return reply(400, { error: "Signature didn’t verify." });
 
   const purchase = purchaseIn(event);
   if (!purchase) return reply(200, { received: true });
 
+  // A paid order can count even if the receipt needs a separate retry. GA4 deduplicates
+  // deliveries for the same Analytics client and transaction id.
+  const measurement = reportPurchase(event, env, fetchImpl, nowMs);
   if (!EMAIL_PATTERN.test(purchase.email)) {
     // Retrying won't produce an address. The buyer will write in; Stripe has the payment.
     console.error(`Paid session ${purchase.session} has no usable email; the download wasn't sent.`);
+    await measurement;
     return reply(200, { received: true, sent: false });
   }
 
@@ -242,6 +248,7 @@ async function handle(request, env, fetchImpl, now) {
     await sendDownloadEmail(purchase, code, config, fetchImpl);
   } catch (failure) {
     console.error(`Download email for session ${purchase.session} failed:`, failure.message);
+    await measurement;
     return reply(500, { error: "Couldn’t send the email." });
   }
   // The session id finds the buyer in the Stripe dashboard when someone says it never arrived.
@@ -250,6 +257,7 @@ async function handle(request, env, fetchImpl, now) {
   if (purchase.live) {
     await report("/api/ledger/install-codes", { code, session: purchase.session, email: purchase.email }, env, fetchImpl);
   }
+  await measurement;
   return reply(200, { received: true, sent: true });
 }
 

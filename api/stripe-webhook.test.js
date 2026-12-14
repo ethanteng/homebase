@@ -24,7 +24,7 @@ function session(overrides = {}) {
 }
 
 const event = (object, type = "checkout.session.completed", livemode = false) =>
-  JSON.stringify({ id: "evt_1", object: "event", type, livemode, data: { object } });
+  JSON.stringify({ id: "evt_1", object: "event", type, livemode, created: NOW / 1000, data: { object } });
 
 const codeIn = (body) => /([2-9A-HJ-NP-Z]{4}-){3}[2-9A-HJ-NP-Z]{4}/.exec(body)?.[0];
 
@@ -93,6 +93,66 @@ test("a live purchase's code sets up a host, and a test-mode purchase's never do
   const testCode = codeIn(JSON.parse(test.calls[0].options.body).text);
   assert.notEqual(testCode, liveCode);
   assert.ok(!isValid(testCode, CODE_SECRET));
+}));
+
+test("only signed live payments with an Analytics session are counted, with a stable transaction ID", quiet(async () => {
+  const env = { ...CONFIGURED, GA4_PURCHASE_API_SECRET: "ga-test-secret" };
+  const checkout = session({
+    id: "cs_live_99",
+    currency: "usd",
+    amount_total: 10400,
+    total_details: { amount_tax: 500 },
+    metadata: { product: "uncloud-home", ga_client_id: "123.456", ga_session_id: "1790000000" }
+  });
+  const fetchImpl = mailtrap();
+  for (const payload of [
+    event(checkout, "checkout.session.completed", true),
+    event(checkout, "checkout.session.async_payment_succeeded", true),
+    event(checkout, "checkout.session.completed", false),
+    event({ ...checkout, payment_status: "unpaid" }, "checkout.session.completed", true),
+    event({ ...checkout, payment_status: "no_payment_required", amount_total: 0 }, "checkout.session.completed", true),
+    event({ ...checkout, metadata: { product: "uncloud-home" } }, "checkout.session.completed", true)
+  ]) {
+    const result = await handle(delivery(payload), env, fetchImpl, now);
+    assert.equal(result.status, 200);
+  }
+  const rejected = await handle(delivery(event(checkout, "checkout.session.completed", true), "invalid"), env, fetchImpl, now);
+  assert.equal(rejected.status, 400);
+  const measurements = fetchImpl.calls.filter(({ url }) => new URL(url).hostname === "www.google-analytics.com");
+  assert.equal(measurements.length, 2);
+  assert.equal(measurements[0].options.body, measurements[1].options.body);
+  const body = JSON.parse(measurements[0].options.body);
+  assert.equal(body.client_id, "123.456");
+  assert.equal(body.timestamp_micros, NOW * 1000);
+  assert.equal(body.events[0].name, "purchase");
+  assert.deepEqual(body.events[0].params, {
+    transaction_id: crypto.createHash("sha256").update("cs_live_99").digest("hex").slice(0, 32),
+    session_id: 1790000000,
+    value: 99,
+    tax: 5,
+    currency: "USD",
+    items: [{ item_id: "uncloud-home", item_name: "Uncloud Home", price: 99, quantity: 1 }]
+  });
+  assert.doesNotMatch(measurements[0].options.body, /buyer@example.com|cs_live_99/);
+}));
+
+test("an Analytics outage retries the measurement without resending the receipt", quiet(async () => {
+  const env = { ...CONFIGURED, GA4_PURCHASE_API_SECRET: "ga-test-secret" };
+  const payload = event(session({
+    id: "cs_live_99",
+    currency: "usd",
+    amount_total: 7400,
+    metadata: { product: "uncloud-home", ga_client_id: "123.456", ga_session_id: "1790000000" }
+  }), "checkout.session.completed", true);
+  const destinations = [];
+  const result = await handle(delivery(payload), env, async (url) => {
+    const host = new URL(url).hostname;
+    destinations.push(host);
+    return host === "www.google-analytics.com" ? { ok: false, status: 503 } : { ok: true };
+  }, now);
+  assert.equal(result.status, 200);
+  assert.equal(destinations.filter((host) => host === "www.google-analytics.com").length, 2);
+  assert.equal(destinations.filter((host) => host === "send.api.mailtrap.io").length, 1);
 }));
 
 test("a live purchase's code is reported to the backup service once the email has gone", quiet(async () => {
