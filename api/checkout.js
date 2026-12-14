@@ -24,6 +24,7 @@
 // kept on the session's metadata, so a sale in Stripe can be tied to the post or email it came from.
 
 const PRODUCT = "uncloud-home";
+const { checkoutMeasurement } = require("../lib/purchase-measurement.js");
 const STRIPE_SESSIONS = "https://api.stripe.com/v1/checkout/sessions";
 const TIMEOUT_MS = 8000;
 const SUPPORT = "hello@uncloud.life";
@@ -114,7 +115,7 @@ function attribution(requestUrl) {
 }
 
 /** The Checkout Session, as the form fields Stripe's API takes. */
-function sessionParameters(price, origin, campaign = {}) {
+function sessionParameters(price, origin, campaign = {}, measurement = {}) {
   const form = new URLSearchParams();
   form.set("mode", "payment");
   form.set("line_items[0][price]", price);
@@ -128,6 +129,7 @@ function sessionParameters(price, origin, campaign = {}) {
     form.set(`metadata[${name}]`, value);
     form.set(`payment_intent_data[metadata][${name}]`, value);
   }
+  for (const [name, value] of Object.entries(measurement)) form.set(`metadata[${name}]`, value);
   form.set("payment_intent_data[description]", "Uncloud Home");
   form.set("payment_intent_data[metadata][product]", PRODUCT);
   form.set("custom_text[submit][message]", "We’ll email the download link for the Mac app, and your install code, to this address.");
@@ -136,14 +138,14 @@ function sessionParameters(price, origin, campaign = {}) {
   return form;
 }
 
-async function createSession(config, origin, campaign, fetchImpl) {
+async function createSession(config, origin, campaign, measurement, fetchImpl) {
   const response = await fetchImpl(STRIPE_SESSIONS, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${config.key}`,
       "Content-Type": "application/x-www-form-urlencoded"
     },
-    body: sessionParameters(config.price, origin, campaign).toString(),
+    body: sessionParameters(config.price, origin, campaign, measurement).toString(),
     signal: AbortSignal.timeout(TIMEOUT_MS)
   });
   const body = await response.json().catch(() => ({}));
@@ -263,9 +265,10 @@ async function handle(request, env, fetchImpl) {
   }
 
   const campaign = attribution(request.url);
+  const measurement = env.GA4_PURCHASE_API_SECRET ? checkoutMeasurement(request.headers.get("cookie") || "") : {};
   let location;
   try {
-    location = await createSession(config, siteOrigin(request.url), campaign, fetchImpl);
+    location = await createSession(config, siteOrigin(request.url), campaign, measurement, fetchImpl);
     // One line per real session, with nothing personal in it, so Vercel's logs can count them.
     console.log("Checkout session started", JSON.stringify({ method: request.method, ...campaign }));
   } catch (failure) {

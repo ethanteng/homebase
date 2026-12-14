@@ -61,6 +61,22 @@ test("a preview deployment gets its buyers back to itself", async () => {
   assert.equal(siteOrigin("not a url"), "https://www.uncloud.life");
 });
 
+test("checkout keeps validated Analytics identifiers on the session only", async () => {
+  const env = { ...CONFIGURED, GA4_PURCHASE_API_SECRET: "ga-test-secret" };
+  const fetchImpl = stripe();
+  const cookie = "_ga=GA1.1.123.456; __Secure-uncloud-measurement=123.456|1790000000";
+  for (const headers of [{ cookie }, { cookie: cookie.replace("_ga=", "other=") }]) {
+    const result = await handle(visit("https://www.uncloud.life/buy?utm_campaign=uncloud_mac_v2", { headers }), env, fetchImpl);
+    assert.equal(result.status, 303);
+  }
+  const [measured, unmeasured] = fetchImpl.calls.map(({ options }) => new URLSearchParams(options.body));
+  assert.equal(measured.get("metadata[ga_client_id]"), "123.456");
+  assert.equal(measured.get("metadata[ga_session_id]"), "1790000000");
+  assert.equal(measured.get("payment_intent_data[metadata][ga_client_id]"), null);
+  assert.equal(unmeasured.get("metadata[ga_client_id]"), null);
+  assert.equal(unmeasured.get("payment_intent_data[metadata][utm_campaign]"), "uncloud_mac_v2");
+});
+
 test("an http request URL from Vercel still sends Stripe https return URLs", async () => {
   const fetchImpl = stripe();
   await handle(visit("http://www.uncloud.life/buy"), CONFIGURED, fetchImpl);

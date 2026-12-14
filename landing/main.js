@@ -27,10 +27,21 @@ if (names.length > 1) {
   update();
 }
 
-// "Buy now" goes to /buy, which hands the visitor to Stripe Checkout; whether they paid never comes
-// back to this page. A click on any of the page's buy buttons is the cta_click, once per page view.
+// A buy click is counted once per page view. The Stripe webhook reports confirmed purchases.
 const buyLinks = [...document.querySelectorAll("[data-buy]")];
 let buyClicked = false;
+
+// The Google tag's active session can be linked to a paid order without adding ids to a buy URL.
+// This cookie is sent only to /buy and expires when a typical GA session would go idle.
+const analyticsId = "G-233MB44VRQ";
+if (buyLinks.length && window.location.hostname === "www.uncloud.life" && window.gtag &&
+    !window[`ga-disable-${analyticsId}`]) {
+  const getAnalyticsField = (field) => new Promise((resolve) => window.gtag("get", analyticsId, field, resolve));
+  Promise.all([getAnalyticsField("client_id"), getAnalyticsField("session_id")]).then(([client, session]) => {
+    if (!/^\d{1,20}\.\d{1,20}$/.test(String(client)) || !/^\d{1,12}$/.test(String(session))) return;
+    document.cookie = `__Secure-uncloud-measurement=${client}|${session}; Path=/buy; Max-Age=1800; Secure; SameSite=Lax`;
+  });
+}
 
 // The campaign a visitor arrived with (utm_* and a ?ref= code) goes on to /buy, which keeps it on
 // the Stripe session, so a sale can be tied to the post or email that brought it. It's remembered

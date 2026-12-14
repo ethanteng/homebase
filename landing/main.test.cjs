@@ -5,7 +5,7 @@ const fs = require('node:fs');
 
 // The landing page's main.js, with `buttons` buy buttons on the page, and the teaser's player
 // when `teaser` is given. `observers` collects each IntersectionObserver main.js makes.
-function page({ buttons = 1, hrefs, teaser = null, reducedMotion = false, saveData = false, observing = true, search = '', sessionStorage } = {}) {
+function page({ buttons = 1, hrefs, teaser = null, reducedMotion = false, saveData = false, observing = true, search = '', sessionStorage, analytics, hostname = 'www.uncloud.life' } = {}) {
   const links = Array.from({ length: buttons }, (_, i) => {
     const link = {
       href: hrefs ? hrefs[i] : '/buy',
@@ -31,19 +31,21 @@ function page({ buttons = 1, hrefs, teaser = null, reducedMotion = false, saveDa
     matchMedia: () => ({ matches: reducedMotion, addEventListener() {} }),
     addEventListener: on,
     navigator: { connection: { saveData } },
-    location: { search, href: `https://www.uncloud.life/${search}` },
+    location: { search, hostname, href: `https://${hostname}/${search}` },
+    gtag: analytics,
     sessionStorage: sessionStorage || {
       getItem: (key) => store.has(key) ? store.get(key) : null,
       setItem: (key, value) => store.set(key, String(value)),
     },
     ...(observing ? { IntersectionObserver } : {}),
   };
+  const document = {
+    querySelectorAll: (selector) => selector === '[data-buy]' ? links : [],
+    querySelector: (selector) => selector === '.video-card__player iframe' ? teaser : null,
+    addEventListener: on,
+  };
   vm.runInNewContext(fs.readFileSync(__dirname + '/main.js', 'utf8'), {
-    document: {
-      querySelectorAll: (selector) => selector === '[data-buy]' ? links : [],
-      querySelector: (selector) => selector === '.video-card__player iframe' ? teaser : null,
-      addEventListener: on,
-    },
+    document,
     window,
     URL,
     URLSearchParams,
@@ -54,6 +56,7 @@ function page({ buttons = 1, hrefs, teaser = null, reducedMotion = false, saveDa
     see: (isIntersecting = true) => observers[0].callback([{ isIntersecting, target: teaser }]),
     links,
     events: () => window.dataLayer.map(e => e.event),
+    measurementCookie: () => document.cookie,
   };
 }
 
@@ -70,6 +73,20 @@ test('with three buy buttons on the page, any one counts, once per page view', (
   p.links[2].click();
   p.links[0].click();
   assert.deepEqual(p.events(), ['cta_click']);
+});
+
+test('the active Analytics session stays in a short-lived checkout cookie on production', async () => {
+  const analytics = (command, measurementId, field, callback) => {
+    assert.equal(command, 'get');
+    assert.equal(measurementId, 'G-233MB44VRQ');
+    callback({ client_id: '123.456', session_id: '1790000000' }[field]);
+  };
+  const production = page({ analytics, search: '?utm_campaign=uncloud_mac_v2' });
+  const preview = page({ analytics, hostname: 'preview.vercel.app' });
+  await new Promise(setImmediate);
+  assert.equal(production.measurementCookie(), '__Secure-uncloud-measurement=123.456|1790000000; Path=/buy; Max-Age=1800; Secure; SameSite=Lax');
+  assert.equal(production.links[0].href, '/buy?utm_campaign=uncloud_mac_v2');
+  assert.equal(preview.measurementCookie(), undefined);
 });
 
 test('the teaser starts, muted, once half of it is on screen', () => {
