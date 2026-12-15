@@ -270,7 +270,13 @@ public sealed class ControlDatabase(string directory)
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     booking_id TEXT NOT NULL
                 );
-                PRAGMA user_version = 13;
+                -- Sign-ins to Google still to be taken back (docs/calendar.md, Signing in through Google), each written down
+                -- before the account it was for goes, and gone once Google has been told. Nobody's here, since whoever it was
+                -- may have been deleted: which Google account it is, is sealed along with the token.
+                CREATE TABLE IF NOT EXISTS google_leaving (
+                    id TEXT PRIMARY KEY, sealed BLOB NOT NULL, created_at TEXT NOT NULL
+                );
+                PRAGMA user_version = 14;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

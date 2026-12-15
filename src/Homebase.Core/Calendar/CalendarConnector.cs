@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Data.Sqlite;
 using MimeKit;
 
 namespace Homebase.Core.Calendar;
@@ -28,11 +29,13 @@ public sealed class CalendarConnector : IDisposable
     private readonly CalendarAccountStore _accounts;
     private readonly GoogleSignIn _google;
     private readonly CalendarHttp _http;
+    private readonly CalendarOptions _options;
 
     public CalendarConnector(CalendarAccountStore accounts, GoogleSignIn google, CalendarOptions options)
     {
         _accounts = accounts;
         _google = google;
+        _options = options;
         _http = new CalendarHttp(options);
     }
 
@@ -128,7 +131,11 @@ public sealed class CalendarConnector : IDisposable
             catch (Exception error)
             {
                 // Signed in and not kept, it isn't left signed in, unless that would end a sign-in that is.
-                if (!_accounts.HasGoogle(whose)) await _google.RevokeAsync(tokens.Refresh ?? tokens.Access);
+                var leaving = Leaving(whose, tokens.Refresh ?? tokens.Access);
+                // It may be the database that went wrong. Google is told all the same, if only once.
+                try { _accounts.Leave(leaving); }
+                catch (SqliteException) { }
+                await TakeBackAsync(leaving, CancellationToken.None);
                 throw error switch
                 {
                     CalendarRefusedException refused => new LibraryException(refused.Message, "calendar_sign_in"),
@@ -153,28 +160,77 @@ public sealed class CalendarConnector : IDisposable
         await _google.GrantChanges.WaitAsync();
         try
         {
-            var secret = _accounts.Secret(account);
+            var leaving = Leaving([account]);
             if (!_accounts.Remove(account.UserId, account.Id)) throw CalendarAccountStore.Missing();
-            if (secret is not null && !_accounts.HasGoogle(account.Address)) await _google.RevokeAsync(secret);
+            await TakeBackAsync(leaving);
         }
         finally { _google.GrantChanges.Release(); }
     }
 
     /// <summary>
-    /// Deletes somebody after collecting the Google grants that go with them, then revokes grants nobody else uses.
+    /// Deletes somebody after writing down the Google grants that go with them, then revokes grants nobody else uses.
     /// </summary>
     internal async Task LeaveAsync(string userId, Action deleteAccount)
     {
         await _google.GrantChanges.WaitAsync();
         try
         {
-            var leaving = _accounts.For(userId).Where(account => account.Kind == CalendarKind.Google)
-                .Select(account => (account.Address, Secret: _accounts.Secret(account))).Where(account => account.Secret is not null).ToList();
+            var leaving = Leaving(_accounts.For(userId).Where(account => account.Kind == CalendarKind.Google));
             deleteAccount();
-            await Task.WhenAll(leaving.Where(account => !_accounts.HasGoogle(account.Address))
-                .Select(account => _google.RevokeAsync(account.Secret!)));
+            await TakeBackAsync(leaving);
         }
         finally { _google.GrantChanges.Release(); }
+    }
+
+    /// <summary>
+    /// Tries again to tell Google about every sign-in it couldn't be told of, and forgets any that has waited too long.
+    /// Returns how many those were.
+    /// </summary>
+    internal async Task<int> TakeBackLeftAsync(CancellationToken cancellationToken)
+    {
+        await _google.GrantChanges.WaitAsync(cancellationToken);
+        try
+        {
+            var now = _options.Clock.GetUtcNow();
+            var late = _accounts.Leaving().ToLookup(leaving => now - leaving.Since > _options.RevokeFor);
+            foreach (var leaving in late[true]) _accounts.Left(leaving.Id);
+            await Task.WhenAll(late[false].Select(leaving => TakeBackAsync(leaving, cancellationToken)));
+            return late[true].Count();
+        }
+        finally { _google.GrantChanges.Release(); }
+    }
+
+    private GoogleLeaving Leaving(string? address, string token) =>
+        new(Guid.NewGuid().ToString("N"), address, token, _options.Clock.GetUtcNow());
+
+    /// <summary>
+    /// Writes down the sign-ins to take back once these accounts have gone, while what unlocks them is still here. Should
+    /// they not go after all, they're found still connected, and nothing is taken back.
+    /// </summary>
+    private List<GoogleLeaving> Leaving(IEnumerable<CalendarAccount> accounts)
+    {
+        var all = accounts.Select(account => (account.Address, Secret: _accounts.Secret(account))).Where(account => account.Secret is not null)
+            .Select(account => Leaving(account.Address, account.Secret!)).ToList();
+        foreach (var leaving in all) _accounts.Leave(leaving);
+        return all;
+    }
+
+    private async Task TakeBackAsync(IEnumerable<GoogleLeaving> all) =>
+        await Task.WhenAll(all.Select(leaving => TakeBackAsync(leaving, CancellationToken.None)));
+
+    /// <summary>
+    /// Takes one sign-in back, unless somebody here uses that Google account, when it goes with the last of theirs. Asked
+    /// each time, and with <see cref="GoogleSignIn.GrantChanges"/> held: it may have been connected again meanwhile.
+    /// </summary>
+    private async Task TakeBackAsync(GoogleLeaving leaving, CancellationToken cancellationToken)
+    {
+        if (leaving.Token is null) return;
+        try
+        {
+            if (_accounts.HasGoogle(leaving.Address) || await _google.RevokeAsync(leaving.Token, cancellationToken)) _accounts.Left(leaving.Id);
+        }
+        // The account has gone already, which this mustn't undo. Still written down, it's tried again.
+        catch (SqliteException) { }
     }
 
     /// <summary>The server somebody typed: a whole address, or only its name.</summary>
