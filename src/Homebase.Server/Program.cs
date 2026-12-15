@@ -155,6 +155,11 @@ builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarPreferences>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.GoogleSignIn>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarConnector>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarEngine>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarWriter>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarInvitations>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.BookingNames>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.BookingLimits>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.BookingService>();
 builder.Services.AddHostedService<CalendarHost>();
 // The household's chat (docs/chat.md), kept under the host's folder and drawing on the same share of the drive.
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatPeople>();
@@ -481,7 +486,10 @@ string[] anonymous =
     "/api/chat/back",
     // A browser on this computer back from signing in to Google, which comes to 127.0.0.1 whatever address Uncloud is
     // open at. It finishes nothing without the session of whoever started that sign-in.
-    CalendarEndpoints.ReturnPath
+    CalendarEndpoints.ReturnPath,
+    // Booking pages, for people outside the house, and a booker's own link to what they booked (docs/calendar.md,
+    // Booking links). They say when somebody can be booked, and nothing of what fills the rest of their time.
+    BookingEndpoints.Open
 ];
 // Reached only by an administrator: the host's own folder, and the accounts on it.
 string[] administrative =
@@ -564,10 +572,12 @@ app.Use(async (context, next) =>
     context.Response.Headers["Content-Security-Policy"] =
         context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatGifs>().State.Available ? contentPolicyWithGifs : ContentPolicy;
     // A shared link's address is the whole of its key, so nothing that shows one is to be indexed. Nor an
-    // invitation into a channel, or a guest's link to come back by.
+    // invitation into a channel, or a guest's link to come back by. A booking page can be guessed, and is nobody's but
+    // whoever was sent it all the same.
     if (request.Path.StartsWithSegments("/s") || request.Path.StartsWithSegments("/api/shared")
         || request.Path.StartsWithSegments("/c") || request.Path.StartsWithSegments("/api/chat/join")
-        || request.Path.StartsWithSegments("/api/chat/back"))
+        || request.Path.StartsWithSegments("/api/chat/back")
+        || request.Path.StartsWithSegments("/book") || request.Path.StartsWithSegments(BookingEndpoints.Open))
         context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
     // Dropbox returns the browser here by redirect, so this one path is necessarily cross-site.
     // It carries no authority of its own: the state parameter names the account and is checked
@@ -2496,6 +2506,9 @@ app.MapMail();
 
 // Each person's own calendars (docs/calendar.md).
 app.MapCalendar();
+
+// And the links people outside the house book them from.
+app.MapBooking(LinkBase, () => Reachable() is not null);
 
 // The household's chat (docs/chat.md).
 app.MapChat(LinkBase, () => Reachable() is not null);

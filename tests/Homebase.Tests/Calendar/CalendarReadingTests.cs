@@ -240,7 +240,7 @@ public sealed class CalendarReadingTests
                     File(Event("DTSTART:20200101T090000Z", "DTEND:99991231T235959Z", "SUMMARY:Odd", "RRULE:FREQ=YEARLY")));
                 index.Put(calendar, [], "lunch", null, CalendarReading.Ics, File(Event("DTSTART:21501214T120000Z", "SUMMARY:Lunch")));
             }
-            Assert.Contains(new CalendarReader(store).Events("2150-12-14", "2150-12-15", null).Events, each => each.Title == "Lunch");
+            Assert.Contains(new CalendarReader(store, new CalendarOptions()).Events("2150-12-14", "2150-12-15", null).Events, each => each.Title == "Lunch");
         }
         finally { Directory.Delete(root, recursive: true); }
     }

@@ -96,7 +96,7 @@ internal static class CalendarText
     private static bool Changes(string raw) => Unfolded(raw).Any(line => Value(line.Text, "RECURRENCE-ID") is not null);
 
     /// <summary>The lines of a file with each one that was folded over several put back together, and as they came.</summary>
-    private static IEnumerable<(string Text, string Raw)> Unfolded(string text)
+    internal static IEnumerable<(string Text, string Raw)> Unfolded(string text)
     {
         StringBuilder? whole = null, raw = null;
         foreach (var line in text.Split('\n'))
@@ -135,12 +135,12 @@ internal static class CalendarText
         return null;
     }
 
-    private static bool Is(string line, string name, string value) =>
+    internal static bool Is(string line, string name, string value) =>
         line.Length == name.Length + 1 + value.Length + (line.Length - line.TrimEnd().Length)
         && line.StartsWith(name + ":" + value, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What a line gives a property, or null when the line is for another.</summary>
-    private static string? Value(string line, string name)
+    internal static string? Value(string line, string name)
     {
         if (!line.StartsWith(name, StringComparison.OrdinalIgnoreCase) || line.Length == name.Length) return null;
         if (line[name.Length] is not (':' or ';')) return null;
@@ -149,7 +149,7 @@ internal static class CalendarText
     }
 
     /// <summary>The time zone a line's time is in, as its TZID says.</summary>
-    private static string? Zone(string line)
+    internal static string? Zone(string line)
     {
         var colon = Colon(line);
         if (colon < 0) return null;
@@ -161,7 +161,7 @@ internal static class CalendarText
     }
 
     /// <summary>Where a line's value starts: its first colon that isn't in quotes.</summary>
-    private static int Colon(string line)
+    internal static int Colon(string line)
     {
         var quoted = false;
         for (var at = 0; at < line.Length; at++)

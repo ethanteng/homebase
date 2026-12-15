@@ -23,7 +23,8 @@ internal sealed record DavChanges(IReadOnlyList<DavEntry> Changed, IReadOnlyList
 /// <summary>
 /// Reading somebody's calendars over CalDAV (RFC 4791), signed in to with an app password: finding them, from the
 /// account's principal to its calendar home to each calendar in it, and then each calendar's events, by what changed
-/// where the server says (RFC 6578) and by their tags where it doesn't. It only ever reads.
+/// where the server says (RFC 6578) and by their tags where it doesn't. And writing one event at a time
+/// (<see cref="CalDavWriting"/>), only ever over the version of it that was read.
 /// </summary>
 internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri server, string username, string password)
 {
@@ -202,20 +203,62 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
         return (events, gone);
     }
 
-    private async Task<CalendarAnswer> AskAsync(HttpMethod method, Uri url, int depth, string body, CancellationToken cancellationToken)
+    /// <summary>Where a new event goes in a calendar, as its key.</summary>
+    public static string PlaceFor(string calendar, string id) => Key(new Uri(new Uri(calendar), id + ".ics").AbsolutePath);
+
+    /// <summary>
+    /// Writes an event: over the one with this tag, or, without one, where there's none yet. False when that isn't what's
+    /// there: somebody changed it, or there's one already.
+    /// </summary>
+    public async Task<bool> WriteAsync(string calendar, string key, string? tag, string body, CancellationToken cancellationToken)
     {
+        var answer = await SendAsync(new CalendarAsk(HttpMethod.Put, new Uri(new Uri(calendar), key))
+        {
+            Body = body,
+            ContentType = "text/calendar; charset=utf-8",
+            Headers = [tag is null ? ("If-None-Match", "*") : ("If-Match", tag)],
+        }, cancellationToken);
+        if (answer.Status == HttpStatusCode.PreconditionFailed) return false;
+        if (answer.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone && tag is not null) return false;
+        return answer.Ok ? true : throw NotWritten(answer);
+    }
+
+    /// <summary>Deletes an event, if it's still the one with this tag. One that's gone already is as good; false when it's changed.</summary>
+    public async Task<bool> DeleteAsync(string calendar, string key, string tag, CancellationToken cancellationToken)
+    {
+        var answer = await SendAsync(new CalendarAsk(HttpMethod.Delete, new Uri(new Uri(calendar), key))
+        {
+            Headers = [("If-Match", tag)],
+        }, cancellationToken);
+        if (answer.Status == HttpStatusCode.PreconditionFailed) return false;
+        return answer.Ok || answer.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone ? true : throw NotWritten(answer);
+    }
+
+    /// <summary>The server's no. Its own trouble, a 5xx, says nothing about whether it did it before that.</summary>
+    private LibraryException NotWritten(CalendarAnswer answer) => answer.Status switch
+    {
+        HttpStatusCode.Forbidden or HttpStatusCode.MethodNotAllowed => new($"{Name} didn’t let Uncloud change that calendar.", "calendar_refused"),
+        HttpStatusCode.InsufficientStorage => new($"There isn’t room in {Name} for that.", "calendar_refused"),
+        _ => new($"{Name} returned error {(int)answer.Status} when Uncloud wrote to your calendar.",
+            (int)answer.Status >= 500 ? "calendar_unreachable" : "calendar_refused"),
+    };
+
+    private Task<CalendarAnswer> AskAsync(HttpMethod method, Uri url, int depth, string body, CancellationToken cancellationToken) =>
+        SendAsync(new CalendarAsk(method, url)
+        {
+            Body = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + body,
+            Headers = [("Depth", depth.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("Prefer", "return=minimal")],
+        }, cancellationToken);
+
+    private async Task<CalendarAnswer> SendAsync(CalendarAsk ask, CancellationToken cancellationToken)
+    {
+        var url = ask.Url;
         // A server's own answers lead from one address to the next, and a password goes only to the service it's for.
         if (url.Scheme != Uri.UriSchemeHttps) throw CalendarHttp.NotSecure(url);
         if (!AllowsSignIn(url))
             throw new LibraryException($"{Name} says your calendars are at another site, {url.Authority}, so Uncloud didn’t sign in there. " +
                                        "If that’s right, enter it as the server.", "calendar_server");
-        var answer = await http.SendAsync(new CalendarAsk(method, url)
-        {
-            SignIn = _signIn,
-            AllowsSignIn = AllowsSignIn,
-            Body = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + body,
-            Headers = [("Depth", depth.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("Prefer", "return=minimal")],
-        }, Name, cancellationToken);
+        var answer = await http.SendAsync(ask with { SignIn = _signIn, AllowsSignIn = AllowsSignIn }, Name, cancellationToken);
         if (answer.Status == HttpStatusCode.Unauthorized)
             throw new CalendarRefusedException($"{Name} didn’t accept that address and password. {provider.Hint}");
         if (answer.Status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)

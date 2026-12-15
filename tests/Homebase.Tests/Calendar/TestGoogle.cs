@@ -67,6 +67,12 @@ internal sealed class TestGoogle : ITestSite
     public Dictionary<string, TestGoogleCalendar> Calendars { get; } = new(StringComparer.Ordinal);
     public int PageSize { get; set; } = 2500;
     public List<string> Revoked { get; } = [];
+    /// <summary>What Google has emailed people about, as "POST id", "PATCH id" and "DELETE id".</summary>
+    public List<string> Told { get; } = [];
+    /// <summary>Whether it makes a Meet when it's asked to; null for an account it refuses the whole event for.</summary>
+    public bool? MakesMeets { get; set; } = true;
+    /// <summary>Whether it goes on making a Meet after it has answered.</summary>
+    public bool MeetsLate { get; set; }
     public int Refreshes { get; private set; }
     /// <summary>When set, how it answers a request the test picks, in place of itself.</summary>
     public Func<TestRequest, HttpResponseMessage?>? Instead { get; set; }
@@ -128,8 +134,103 @@ internal sealed class TestGoogle : ITestSite
                 }),
             });
         var parts = path.Split('/');
-        if (parts is ["", "calendars", var id, "events"] && Calendars.TryGetValue(Uri.UnescapeDataString(id), out var found)) return Events(found, query);
+        if (parts is ["", "calendars", var id, "events"] && Calendars.TryGetValue(Uri.UnescapeDataString(id), out var found))
+            return request.Method == "POST" ? Add(found, request, scope, query) : Events(found, query);
+        if (parts is ["", "calendars", var of, "events", var one, "instances"] && Calendars.TryGetValue(Uri.UnescapeDataString(of), out var repeating))
+            return Instances(repeating, Uri.UnescapeDataString(one), query["originalStart"]);
+        if (parts is ["", "calendars", var its, "events", var which] && Calendars.TryGetValue(Uri.UnescapeDataString(its), out var calendar))
+            return One(calendar, request, Uri.UnescapeDataString(which), scope, query);
         return Error(HttpStatusCode.NotFound, "notFound", "Not Found");
+    }
+
+    private HttpResponseMessage Add(TestGoogleCalendar calendar, TestRequest request, string scope, Dictionary<string, string> query)
+    {
+        if (!scope.Contains(Write, StringComparison.Ordinal)) return Error(HttpStatusCode.Forbidden, "insufficientPermissions", "Request had insufficient authentication scopes.");
+        var json = JsonNode.Parse(request.Body)!.AsObject();
+        var id = json["id"]!.GetValue<string>();
+        Assert.Matches("^[a-v0-9]{5,1024}$", id);
+        if (calendar.Events.ContainsKey(id)) return Error(HttpStatusCode.Conflict, "duplicate", "The requested identifier already exists.");
+        if (json["conferenceData"] is JsonObject conference)
+        {
+            Assert.Equal("1", query["conferenceDataVersion"]);
+            if (MakesMeets is null) return Error(HttpStatusCode.BadRequest, "invalid", "Invalid conference type value.");
+            conference["createRequest"]!["status"] = new JsonObject { ["statusCode"] = MeetsLate ? "pending" : MakesMeets == true ? "success" : "failure" };
+            if (MakesMeets == true && !MeetsLate)
+            {
+                json["hangoutLink"] = "https://meet.google.com/abc-defg-hij";
+                conference["entryPoints"] = new JsonArray(new JsonObject { ["entryPointType"] = "video", ["uri"] = "https://meet.google.com/abc-defg-hij" });
+            }
+        }
+        json["kind"] = "calendar#event";
+        json["status"] = "confirmed";
+        json["iCalUID"] = id + "@google.com";
+        json["htmlLink"] = $"https://www.google.com/calendar/event?eid={id}";
+        json["organizer"] = new JsonObject { ["email"] = Address, ["self"] = true };
+        foreach (var guest in json["attendees"]?.AsArray() ?? []) guest!["responseStatus"] ??= "needsAction";
+        return Kept(calendar, request, json, query);
+    }
+
+    private HttpResponseMessage One(TestGoogleCalendar calendar, TestRequest request, string id, string scope, Dictionary<string, string> query)
+    {
+        var found = calendar.Events.TryGetValue(id, out var there) ? there.Event : Instance(calendar, id);
+        if (found is null) return Error(HttpStatusCode.NotFound, "notFound", "Not Found");
+        if (request.Method == "GET") return Json(found);
+        if (!scope.Contains(Write, StringComparison.Ordinal)) return Error(HttpStatusCode.Forbidden, "insufficientPermissions", "Request had insufficient authentication scopes.");
+        if (found["status"]!.GetValue<string>() == "cancelled") return Error(HttpStatusCode.Gone, "deleted", "Resource has been deleted");
+        if (request.IfMatch is { } over && over != found["etag"]!.GetValue<string>()) return Error(HttpStatusCode.PreconditionFailed, "conditionNotMet", "Precondition Failed");
+        if (request.Method == "DELETE")
+        {
+            calendar.Delete(id);
+            if (query.GetValueOrDefault("sendUpdates") == "all") Told.Add($"DELETE {id}");
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+        Assert.Equal("PATCH", request.Method);
+        var changed = found.DeepClone().AsObject();
+        // A list is put in place of the one there, all of it.
+        foreach (var (key, value) in JsonNode.Parse(request.Body)!.AsObject().ToList()) changed[key] = value?.DeepClone();
+        return Kept(calendar, request, changed, query);
+    }
+
+    private HttpResponseMessage Kept(TestGoogleCalendar calendar, TestRequest request, JsonObject json, Dictionary<string, string> query)
+    {
+        json["etag"] = $"\"{calendar.Version + 1}\"";
+        calendar.Put(json);
+        if (query.GetValueOrDefault("sendUpdates") == "all") Told.Add($"{request.Method} {json["id"]}");
+        return Json(json);
+    }
+
+    /// <summary>The one time of a repeating event its rules put then, each with an id made of when that is.</summary>
+    private static HttpResponseMessage Instances(TestGoogleCalendar calendar, string id, string original)
+    {
+        var instance = original.Length == 10
+            ? $"{id}_{original.Replace("-", "", StringComparison.Ordinal)}"
+            : $"{id}_{DateTimeOffset.Parse(original, CultureInfo.InvariantCulture).UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)}";
+        var found = calendar.Events.TryGetValue(instance, out var kept) ? kept.Event : Instance(calendar, instance);
+        return Json(new JsonObject { ["items"] = new JsonArray(found is null ? [] : [found.DeepClone()]) });
+    }
+
+    private static JsonObject? Instance(TestGoogleCalendar calendar, string id)
+    {
+        if (id.Split('_') is not [var series, var when] || !calendar.Events.TryGetValue(series, out var main)) return null;
+        var json = main.Event.DeepClone().AsObject();
+        json.Remove("recurrence");
+        json["id"] = id;
+        json["recurringEventId"] = series;
+        if (when.Length == 8)
+        {
+            var day = DateOnly.ParseExact(when, "yyyyMMdd", CultureInfo.InvariantCulture);
+            json["start"] = json["originalStartTime"] = new JsonObject { ["date"] = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
+            json["end"] = new JsonObject { ["date"] = day.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
+            return json;
+        }
+        static DateTimeOffset At(JsonNode time) => DateTimeOffset.Parse(time["dateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture);
+        var start = DateTimeOffset.ParseExact(when, "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+        JsonObject Time(DateTimeOffset at) => new() { ["dateTime"] = at.ToString("yyyy-MM-dd'T'HH:mm:ssK", CultureInfo.InvariantCulture), ["timeZone"] = main.Event["start"]!["timeZone"]!.DeepClone() };
+        var lasts = At(json["end"]!) - At(json["start"]!);
+        json["originalStartTime"] = Time(start);
+        json["start"] = Time(start);
+        json["end"] = Time(start + lasts);
+        return json;
     }
 
     private HttpResponseMessage Events(TestGoogleCalendar calendar, Dictionary<string, string> query)

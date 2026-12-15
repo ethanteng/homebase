@@ -25,7 +25,8 @@ internal sealed class CalendarHousehold : IAsyncDisposable
     public string Files => Directory.CreateDirectory(Path.Combine(_temporary, "Files")).FullName;
 
     /// <summary>A host that looks only when it's asked to, so each test says when.</summary>
-    public TestHost Host(GoogleApps? apps = null, IDictionary<string, string?>? settings = null, Homebase.Core.Sync.ISyncthingApi? syncthing = null) => new(Config,
+    public TestHost Host(GoogleApps? apps = null, IDictionary<string, string?>? settings = null, Homebase.Core.Sync.ISyncthingApi? syncthing = null,
+        TimeSpan? retryAtMost = null) => new(Config,
         settings: settings, syncthing: syncthing,
         calendar: new CalendarOptions
         {
@@ -33,7 +34,7 @@ internal sealed class CalendarHousehold : IAsyncDisposable
             AskEvery = TimeSpan.FromMinutes(10),
             FeedEvery = TimeSpan.FromMinutes(10),
             RetryAfter = TimeSpan.FromMilliseconds(50),
-            RetryAtMost = TimeSpan.FromMilliseconds(200),
+            RetryAtMost = retryAtMost ?? TimeSpan.FromMilliseconds(200),
             Clock = Clock,
             Internet = Internet,
         });

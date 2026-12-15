@@ -1,0 +1,488 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { ChevronDown, Plus, X } from "lucide-react";
+import { api, SignedOutError } from "./api";
+import { lengthWords, zones } from "./bookingApi";
+import type { BookingQuestion, MeetingSettings, MeetingSpan, MeetingType } from "./bookingApi";
+import { accountTitle } from "./calendarApi";
+import type { CalendarGroup } from "./calendarApi";
+import { addDays, dateOf, today, zoneHere } from "./calendarTime";
+import CalendarSheet from "./CalendarSheet";
+
+const WEEK = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+/** A Sunday, to name the days of the week from. */
+const SUNDAY = "2026-12-13";
+
+const MOST_QUESTIONS = 5;
+
+const within = (minutes: number): string => {
+  if (minutes === 0) return "None";
+  if (minutes % 1440 === 0) return minutes === 1440 ? "1 day" : `${minutes / 1440} days`;
+  return lengthWords(minutes);
+};
+
+/** A choice among the usual few, with what's there now among them if it isn't one. */
+function Choose<T extends number | null>({
+  label,
+  value,
+  usual,
+  words,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  usual: readonly T[];
+  words: (value: T) => string;
+  onChange: (value: T) => void;
+}) {
+  const id = useId();
+  const all = usual.includes(value) ? usual : [...usual, value].sort((one, other) => (one ?? -1) - (other ?? -1));
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} className="path-input" value={String(value)} onChange={(event) => onChange(all[event.target.selectedIndex])}>
+        {all.map((each) => (
+          <option key={String(each)} value={String(each)}>
+            {words(each)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** From one time to another. Midnight at the end of a day is 24:00 to the host, and 00:00 to a clock. */
+function Span({ label, span, onChange }: { label: string; span: MeetingSpan; onChange: (span: MeetingSpan) => void }) {
+  return (
+    <span className="booking-span">
+      <input type="time" className="path-input" required value={span.from} aria-label={`${label}, from`} onChange={(event) => onChange({ ...span, from: event.target.value })} />
+      <span aria-hidden="true">–</span>
+      <input
+        type="time"
+        className="path-input"
+        required
+        value={span.to === "24:00" ? "00:00" : span.to}
+        aria-label={`${label}, to`}
+        onChange={(event) => onChange({ ...span, to: event.target.value === "00:00" ? "24:00" : event.target.value })}
+      />
+    </span>
+  );
+}
+
+function Remove({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="icon-button" aria-label={label} onClick={onClick}>
+      <X size={18} />
+    </button>
+  );
+}
+
+/** The next hours to offer when a day gets some more: after its last, or the working day. */
+function another(spans: readonly MeetingSpan[]): MeetingSpan {
+  const last = spans[spans.length - 1];
+  const hour = last ? Number(last.to.slice(0, 2)) + 1 : 9;
+  const two = (value: number) => String(value).padStart(2, "0");
+  return last ? (hour >= 23 ? { from: "09:00", to: "10:00" } : { from: `${two(hour)}:00`, to: `${two(Math.min(hour + 1, 23))}:00` }) : { from: "09:00", to: "17:00" };
+}
+
+/**
+ * Something to be booked for (docs/calendar.md, Meeting types), made or changed in one form: what it is, where, which
+ * calendar it goes into and when; and, folded away, everything that's usually left as it starts.
+ */
+export default function MeetingTypeForm({
+  type,
+  at,
+  groups,
+  first,
+  onClose,
+  onDone,
+  onSignedOut,
+}: {
+  /** Null for a new one. */
+  type: MeetingType | null;
+  /** What its link starts with, up to its own part. */
+  at: string;
+  groups: readonly CalendarGroup[];
+  /** The day weeks start on, 0 for Sunday. */
+  first: number;
+  onClose: () => void;
+  onDone: (said: string) => void;
+  onSignedOut: (failure: SignedOutError) => void;
+}) {
+  const id = useId();
+  const into = useMemo(
+    () => groups.flatMap((group) => group.calendars.filter((calendar) => calendar.writable).map((calendar) => ({ calendar, group }))),
+    [groups],
+  );
+  const google = (calendar: number) => into.find((each) => each.calendar.id === calendar)?.group.provider === "google";
+  const [settings, setSettings] = useState<MeetingSettings>(() => {
+    if (type) return type;
+    // As the host would start one: in the main calendar of the person's own, Google's first for its Meet.
+    const usual = [...into].sort(
+      (one, other) =>
+        Number(other.calendar.owned) - Number(one.calendar.owned) ||
+        Number(other.group.provider === "google") - Number(one.group.provider === "google") ||
+        Number(other.calendar.main) - Number(one.calendar.main),
+    )[0];
+    return {
+      name: "",
+      about: "",
+      minutes: 30,
+      where: usual?.group.provider === "google" ? "meet" : "address",
+      address: "",
+      zone: zoneHere(),
+      hours: WEEK.slice(1, 6).map((day) => ({ day, from: "09:00", to: "17:00" })),
+      days: [],
+      busy: null,
+      calendar: usual?.calendar.id ?? 0,
+      before: 0,
+      after: 0,
+      notice: 240,
+      ahead: 60,
+      most: null,
+      every: null,
+      questions: [],
+      listed: true,
+      on: true,
+    };
+  });
+  const [path, setPath] = useState(type?.path ?? "");
+  const named = useRef<HTMLInputElement>(null);
+  // A new one starts with its name, once the panel is open.
+  useEffect(() => {
+    if (!type) named.current?.focus();
+  }, [type]);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (change: Partial<MeetingSettings>) => setSettings((current) => ({ ...current, ...change }));
+  // Without one, the day's hours as they were when it was last ticked.
+  const [were, setWere] = useState<Record<string, MeetingSpan[]>>({});
+
+  const weekday = (day: string) => new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(dateOf(addDays(SUNDAY, WEEK.indexOf(day))));
+  const spansOf = (day: string): MeetingSpan[] => settings.hours.filter((span) => span.day === day).map(({ from, to }) => ({ from, to }));
+  const setSpans = (day: string, spans: readonly MeetingSpan[]) =>
+    set({ hours: [...settings.hours.filter((span) => span.day !== day), ...spans.map((span) => ({ day, ...span }))] });
+  const setDay = (index: number, change: Partial<MeetingSettings["days"][number]>) =>
+    set({ days: settings.days.map((each, place) => (place === index ? { ...each, ...change } : each)) });
+  const setQuestion = (index: number, change: Partial<BookingQuestion>) =>
+    set({ questions: settings.questions.map((each, place) => (place === index ? { ...each, ...change } : each)) });
+
+  async function act(work: () => Promise<string>) {
+    setBusy(true);
+    setError("");
+    try {
+      onDone(await work());
+    } catch (failure) {
+      if (failure instanceof SignedOutError) onSignedOut(failure);
+      else setError(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+      setBusy(false);
+    }
+  }
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    const wanted = path.trim().toLowerCase();
+    // Only what's asked here: the rest of it, its link and what's wrong with it, is the host's to say.
+    const { name, about, minutes, where, address, zone, hours, days, busy: counted, calendar, before, after, notice, ahead, most, every, questions, listed, on } = settings;
+    const body = JSON.stringify({
+      name, about, minutes, where, address, zone, hours, days, busy: counted, calendar, before, after, notice, ahead, most, every, questions, listed, on,
+      ...(wanted ? { path: wanted } : {}),
+    });
+    void act(async () => {
+      if (type) await api(`/calendar/meeting-types/${type.id}`, { method: "PATCH", body });
+      else await api("/calendar/meeting-types", { method: "POST", body });
+      return "";
+    });
+  }
+
+  function remove() {
+    if (!type || !window.confirm(`Delete ${type.name}? Its link stops working. Meetings already booked stay.`)) return;
+    void act(async () => {
+      await api(`/calendar/meeting-types/${type.id}`, { method: "DELETE" });
+      return `${type.name} is deleted.`;
+    });
+  }
+
+  const field = (key: string, label: string, control: ReactNode) => (
+    <div className="field">
+      <label htmlFor={`${id}-${key}`}>{label}</label>
+      {control}
+    </div>
+  );
+  const calendars = groups.flatMap((group) => group.calendars);
+  const order = [...WEEK.slice(first), ...WEEK.slice(0, first)];
+  const none = (value: number) => within(value);
+  return (
+    <CalendarSheet title={type ? type.name : "New booking link"} className="booking-edit" onClose={onClose}>
+      <form className="calendar-form" onSubmit={save}>
+        {field(
+          "name",
+          "Name",
+          <input ref={named} id={`${id}-name`} className="path-input" value={settings.name} maxLength={100} required autoComplete="off" onChange={(event) => set({ name: event.target.value })} />,
+        )}
+        <div className="booking-pair">
+          <Choose label="Length" value={settings.minutes} usual={[10, 15, 20, 30, 45, 60, 90, 120]} words={lengthWords} onChange={(minutes) => set({ minutes })} />
+          {field(
+            "where",
+            "Where",
+            <select id={`${id}-where`} className="path-input" value={settings.where} onChange={(event) => set({ where: event.target.value as MeetingSettings["where"] })}>
+              {(google(settings.calendar) || settings.where === "meet") && <option value="meet">Google Meet</option>}
+              <option value="address">An address</option>
+              <option value="phone">I call them</option>
+            </select>,
+          )}
+        </div>
+        {settings.where === "address" &&
+          field(
+            "address",
+            "Address",
+            <input
+              id={`${id}-address`}
+              className="path-input"
+              value={settings.address}
+              maxLength={500}
+              required
+              placeholder="A place, or a call’s link"
+              autoComplete="off"
+              onChange={(event) => set({ address: event.target.value })}
+            />,
+          )}
+        {field(
+          "calendar",
+          "Goes into",
+          <select
+            id={`${id}-calendar`}
+            className="path-input"
+            value={into.some((each) => each.calendar.id === settings.calendar) ? settings.calendar : ""}
+            required
+            onChange={(event) => {
+              const calendar = Number(event.target.value);
+              // A Meet is only Google's to make.
+              set({ calendar, ...(settings.where === "meet" && !google(calendar) ? { where: "address" as const } : {}) });
+            }}
+          >
+            {!into.some((each) => each.calendar.id === settings.calendar) && <option value="">Choose a calendar</option>}
+            {into.map(({ calendar, group }) => (
+              <option key={calendar.id} value={calendar.id}>
+                {calendar.name === accountTitle(group, group.calendars) ? calendar.name : `${calendar.name} · ${accountTitle(group, group.calendars)}`}
+              </option>
+            ))}
+          </select>,
+        )}
+        <fieldset className="booking-hours">
+          <legend>Hours</legend>
+          {order.map((day) => {
+            const spans = spansOf(day);
+            return (
+              <div key={day} className="booking-hours-day">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={spans.length > 0}
+                    onChange={(event) => {
+                      if (!event.target.checked) setWere((current) => ({ ...current, [day]: spans }));
+                      setSpans(day, event.target.checked ? (were[day] ?? [another([])]) : []);
+                    }}
+                  />
+                  {weekday(day)}
+                </label>
+                <div>
+                  {spans.length === 0 && <span className="muted booking-hours-none">Not booked</span>}
+                  {spans.map((span, index) => (
+                    <div key={index} className="booking-hours-span">
+                      <Span label={weekday(day)} span={span} onChange={(next) => setSpans(day, spans.map((each, place) => (place === index ? next : each)))} />
+                      {index === 0 ? (
+                        <button type="button" className="icon-button" aria-label={`More hours on ${weekday(day)}`} onClick={() => setSpans(day, [...spans, another(spans)])}>
+                          <Plus size={18} />
+                        </button>
+                      ) : (
+                        <Remove label={`Remove these hours on ${weekday(day)}`} onClick={() => setSpans(day, spans.filter((_, place) => place !== index))} />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          {settings.days.map((day, index) => (
+            <div key={index} className="booking-day">
+              <input type="date" className="path-input" required value={day.date} aria-label="Date" onChange={(event) => setDay(index, { date: event.target.value })} />
+              <select
+                className="path-input"
+                aria-label="Hours that day"
+                value={day.hours.length > 0 ? "some" : "off"}
+                onChange={(event) => setDay(index, { hours: event.target.value === "some" ? [another([])] : [] })}
+              >
+                <option value="off">Day off</option>
+                <option value="some">Other hours</option>
+              </select>
+              <Remove label="Remove this day" onClick={() => set({ days: settings.days.filter((_, place) => place !== index) })} />
+              {day.hours.map((span, place) => (
+                <Span key={place} label="That day" span={span} onChange={(next) => setDay(index, { hours: day.hours.map((each, which) => (which === place ? next : each)) })} />
+              ))}
+            </div>
+          ))}
+          <button type="button" className="link-button" onClick={() => set({ days: [...settings.days, { date: addDays(today(), 1), hours: [] }] })}>
+            <Plus size={16} aria-hidden="true" />
+            A different day
+          </button>
+        </fieldset>
+        <button type="button" className="booking-more" aria-expanded={more} onClick={() => setMore((open) => !open)}>
+          More options
+          <ChevronDown size={18} aria-hidden="true" />
+        </button>
+        {more && (
+          <>
+            {field(
+              "about",
+              "What it’s for",
+              <textarea id={`${id}-about`} className="path-input" rows={3} value={settings.about} maxLength={2000} onChange={(event) => set({ about: event.target.value })} />,
+            )}
+            {field(
+              "zone",
+              "Time zone",
+              <select id={`${id}-zone`} className="path-input" value={settings.zone} onChange={(event) => set({ zone: event.target.value })}>
+                {zones(settings.zone, zoneHere()).map((each) => (
+                  <option key={each} value={each}>
+                    {each.replace(/_/g, " ")}
+                  </option>
+                ))}
+              </select>,
+            )}
+            <div className="booking-pair">
+              <Choose label="Free before" value={settings.before} usual={[0, 5, 10, 15, 30, 45, 60]} words={none} onChange={(before) => set({ before })} />
+              <Choose label="Free after" value={settings.after} usual={[0, 5, 10, 15, 30, 45, 60]} words={none} onChange={(after) => set({ after })} />
+            </div>
+            <div className="booking-pair">
+              <Choose label="Notice" value={settings.notice} usual={[0, 60, 120, 240, 480, 1440, 2880, 10080]} words={within} onChange={(notice) => set({ notice })} />
+              <Choose label="How far ahead" value={settings.ahead} usual={[7, 14, 30, 60, 90, 180, 365]} words={(days) => `${days} days`} onChange={(ahead) => set({ ahead })} />
+            </div>
+            <div className="booking-pair">
+              <Choose<number | null>
+                label="At most a day"
+                value={settings.most}
+                usual={[null, 1, 2, 3, 4, 5, 6, 8, 10]}
+                words={(most) => (most === null ? "No limit" : String(most))}
+                onChange={(most) => set({ most })}
+              />
+              <Choose<number | null>
+                label="Starts every"
+                value={settings.every}
+                usual={[null, 15, 30, 60]}
+                words={(every) => (every === null ? "Its length" : lengthWords(every))}
+                onChange={(every) => set({ every })}
+              />
+            </div>
+            <fieldset className="booking-questions">
+              <legend>Questions</legend>
+              {settings.questions.map((question, index) => (
+                <div key={question.id || index} className="booking-question">
+                  <input
+                    className="path-input"
+                    value={question.label}
+                    maxLength={200}
+                    required
+                    aria-label={`Question ${index + 1}`}
+                    onChange={(event) => setQuestion(index, { label: event.target.value })}
+                  />
+                  <Remove label={`Remove question ${index + 1}`} onClick={() => set({ questions: settings.questions.filter((_, place) => place !== index) })} />
+                  <label>
+                    <input type="checkbox" checked={question.required} onChange={(event) => setQuestion(index, { required: event.target.checked })} />
+                    Needs an answer
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={question.long} onChange={(event) => setQuestion(index, { long: event.target.checked })} />
+                    Long answer
+                  </label>
+                </div>
+              ))}
+              {settings.questions.length < MOST_QUESTIONS && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() =>
+                    set({
+                      questions: [
+                        ...settings.questions,
+                        { id: `q${1 + Math.max(0, ...settings.questions.map((each) => Number(/^q(\d+)$/.exec(each.id)?.[1] ?? 0)))}`, label: "", long: false, required: false },
+                      ],
+                    })
+                  }
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Add a question
+                </button>
+              )}
+            </fieldset>
+            <fieldset className="booking-counted">
+              <legend>Busy when these are</legend>
+              {calendars.map((calendar) => {
+                const counts = settings.busy ? settings.busy.includes(calendar.id) : calendar.busy;
+                return (
+                  <label key={calendar.id}>
+                    <input
+                      type="checkbox"
+                      checked={counts}
+                      onChange={(event) => {
+                        const now = settings.busy ?? calendars.filter((each) => each.busy).map((each) => each.id);
+                        const next = event.target.checked ? [...now, calendar.id] : now.filter((each) => each !== calendar.id);
+                        // The same ones as are marked busy is those, whichever they come to be.
+                        const usual = calendars.every((each) => each.busy === next.includes(each.id));
+                        set({ busy: usual ? null : next });
+                      }}
+                    />
+                    <span>{calendar.name}</span>
+                  </label>
+                );
+              })}
+            </fieldset>
+            <div className="field">
+              <label htmlFor={`${id}-path`}>Link</label>
+              <input
+                id={`${id}-path`}
+                className="path-input"
+                value={path}
+                maxLength={60}
+                placeholder={type ? undefined : "From its name"}
+                required={type !== null}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                autoComplete="off"
+                aria-describedby={`${id}-path-whole`}
+                onChange={(event) => setPath(event.target.value)}
+              />
+              <p id={`${id}-path-whole`} className="field-help">
+                {at.replace(/^https?:\/\//, "")}
+                {path.trim().toLowerCase()}
+              </p>
+            </div>
+            <label className="booking-listed">
+              <input type="checkbox" checked={settings.listed} onChange={(event) => set({ listed: event.target.checked })} />
+              On my page
+            </label>
+            {type && (
+              <button type="button" className="link-button danger" disabled={busy} onClick={remove}>
+                Delete this link
+              </button>
+            )}
+          </>
+        )}
+        {error && (
+          <p className="error-message" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="side-sheet-actions">
+          <button className="button primary" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+          <button type="button" className="button secondary" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </CalendarSheet>
+  );
+}

@@ -49,7 +49,7 @@ public sealed class CalendarCopyStatus
 /// Copies one calendar account and keeps the copy current (docs/calendar.md, Keeping a copy). Each look finds the
 /// account's calendars, then what changed in each: from Google and CalDAV servers that say, only that; from the rest,
 /// what's different. Everything comes in before anything is written, a calendar at a time, so a look that stops partway
-/// leaves each calendar as it was or as it is. It never writes to a provider.
+/// leaves each calendar as it was or as it is. It never writes to a provider: <see cref="CalendarWriter"/> does that.
 /// </summary>
 internal sealed class CalendarCopy : IAsyncDisposable
 {
@@ -65,6 +65,13 @@ internal sealed class CalendarCopy : IAsyncDisposable
     private readonly Action _changed;
     private readonly CancellationTokenSource _stop = new();
     private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Lock _asking = new();
+    /// <summary>Who's waiting for a look that hasn't begun yet.</summary>
+    private List<TaskCompletionSource<bool>> _asked = [];
+    /// <summary>Finishes when somebody asks for a look, for one waiting to be tried again after going wrong.</summary>
+    private TaskCompletionSource _wanted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>Whether something has only just gone wrong, or the provider asked to be left a while.</summary>
+    private volatile bool _resting;
     private Task? _running;
     /// <summary>Google's token for now, and when to ask for another.</summary>
     private (GoogleTokens Tokens, DateTimeOffset Until)? _access;
@@ -92,6 +99,37 @@ internal sealed class CalendarCopy : IAsyncDisposable
         if (Status.State == CalendarCopyState.Current && Status.CheckedAt is { } at && Now - at >= fresh) Poke();
     }
 
+    /// <summary>
+    /// Has the account looked at from now, rather than by a look that's begun already, and says whether it went right
+    /// within this long. One that's going wrong is tried again sooner than it would be, with somebody waiting to know,
+    /// but not at once, nor before its provider said to.
+    /// </summary>
+    public async Task<bool> LookAsync(TimeSpan limit)
+    {
+        if (_resting || Status.State is CalendarCopyState.SignIn or CalendarCopyState.Stopped) return false;
+        var asked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_asking)
+        {
+            _asked.Add(asked);
+            _wanted.TrySetResult();
+        }
+        Poke();
+        try { return await asked.Task.WaitAsync(limit); }
+        catch (TimeoutException) { return false; }
+    }
+
+    /// <summary>Takes whoever is waiting for the look about to begin, or to hear there won't be one.</summary>
+    private List<TaskCompletionSource<bool>> Asked()
+    {
+        lock (_asking)
+        {
+            var asked = _asked;
+            _asked = [];
+            if (_wanted.Task.IsCompleted) _wanted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return asked;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (!_stop.IsCancellationRequested) await _stop.CancelAsync();
@@ -101,6 +139,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             catch (OperationCanceledException) { /* Stopped, as asked. */ }
         }
         Status.State = CalendarCopyState.Stopped;
+        foreach (var asked in Asked()) asked.TrySetResult(false);
         _stop.Dispose();
     }
 
@@ -111,6 +150,9 @@ internal sealed class CalendarCopy : IAsyncDisposable
         while (!stop.IsCancellationRequested)
         {
             TimeSpan wait;
+            var asked = Asked();
+            var looked = false;
+            var soon = true;
             try
             {
                 // What unlocks it now, read each time: nothing that does is kept longer than it's used.
@@ -121,7 +163,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
                     using var look = CancellationTokenSource.CreateLinkedTokenSource(stop);
                     look.CancelAfter(_options.LookLimit);
                     if (Status.Passes == 0) Status.State = CalendarCopyState.Copying;
-                    await LookAsync(secret, look.Token);
+                    await LookAsync(secret, forBooking: asked.Count > 0, look.Token);
                 }
                 catch (CalendarRefusedException refused)
                 {
@@ -134,6 +176,8 @@ internal sealed class CalendarCopy : IAsyncDisposable
                     return;
                 }
                 Status.Passed(Now);
+                looked = true;
+                foreach (var each in asked) each.TrySetResult(true);
                 (retry, refusals) = (_options.RetryAfter, 0);
                 await WaitAsync(_account.Kind == CalendarKind.Feed ? _options.FeedEvery : _options.AskEvery, stop);
                 continue;
@@ -150,10 +194,32 @@ internal sealed class CalendarCopy : IAsyncDisposable
                 // As long as it asked for, when it's asked for longer, but not for ever.
                 wait = error is CalendarBusyException { After: { } after } && after > retry ? Shorter(after, TimeSpan.FromHours(6)) : retry;
                 retry = Shorter(retry * 2, _options.RetryAtMost);
+                soon = error is not CalendarBusyException;
             }
-            try { await Task.Delay(wait, stop); }
+            finally
+            {
+                if (!looked)
+                    foreach (var each in asked) each.TrySetResult(false);
+            }
+            try { await RestAsync(wait, soon, stop); }
             catch (OperationCanceledException) { return; }
         }
+    }
+
+    /// <summary>Leaves an account that went wrong this long, or only a moment when somebody is waiting to know and it may be tried that soon.</summary>
+    private async Task RestAsync(TimeSpan wait, bool soon, CancellationToken stop)
+    {
+        var moment = soon ? Shorter(wait, _options.RetryAfter) : wait;
+        _resting = true;
+        try { await Task.Delay(moment, stop); }
+        finally { _resting = false; }
+        if (moment >= wait) return;
+        Task wanted;
+        lock (_asking) wanted = _wanted.Task;
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        await Task.WhenAny(wanted, Task.Delay(wait - moment, waiting.Token));
+        await waiting.CancelAsync();
+        stop.ThrowIfCancellationRequested();
     }
 
     private static TimeSpan Shorter(TimeSpan one, TimeSpan other) => one < other ? one : other;
@@ -181,7 +247,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         if (poked.IsCompleted) _poked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private async Task LookAsync(string secret, CancellationToken stop)
+    private async Task LookAsync(string secret, bool forBooking, CancellationToken stop)
     {
         var store = _store();
         if (Storage.Room(_space(Path.GetDirectoryName(store.Root)!)?.FreeBytes) is <= 0)
@@ -190,7 +256,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         switch (_account.Kind)
         {
             case CalendarKind.Google:
-                await GoogleAsync(index, secret, stop);
+                await GoogleAsync(index, secret, forBooking, stop);
                 break;
             case CalendarKind.CalDav:
                 await CalDavAsync(index, secret, stop);
@@ -242,7 +308,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
 
     // Google
 
-    private async Task GoogleAsync(CalendarIndex index, string secret, CancellationToken stop)
+    private async Task GoogleAsync(CalendarIndex index, string secret, bool forBooking, CancellationToken stop)
     {
         async Task<string> Access(bool another, CancellationToken cancellationToken)
         {
@@ -256,7 +322,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         await Access(false, stop);
         index.SetAccount(_account.Id, new StoredAccount([_account.Address], []));
         Found(index, await google.CalendarsAsync(_access!.Value.Tokens.Scopes.Contains(GoogleSignIn.Write), stop));
-        await EachAsync(index, calendar => GoogleCalendarAsync(index, google, calendar, stop));
+        await EachAsync(index, calendar => GoogleCalendarAsync(index, google, calendar, forBooking, stop));
     }
 
     /// <summary>
@@ -264,9 +330,9 @@ internal sealed class CalendarCopy : IAsyncDisposable
     /// whenever Google won't say what changed. Its own calendars, such as holidays, never do, so they're read whole
     /// less often.
     /// </summary>
-    private async Task GoogleCalendarAsync(CalendarIndex index, GoogleApi google, StoredCalendar calendar, CancellationToken stop)
+    private async Task GoogleCalendarAsync(CalendarIndex index, GoogleApi google, StoredCalendar calendar, bool forBooking, CancellationToken stop)
     {
-        if (calendar.Refusals >= 2 && calendar.Problem is null && Now - calendar.CheckedAt < _options.WholeEvery) return;
+        if (!forBooking && calendar.Refusals >= 2 && calendar.Problem is null && Now - calendar.CheckedAt < _options.WholeEvery) return;
         var token = calendar.Token;
         var refusals = calendar.Refusals;
         string[] own = [_account.Address];
@@ -404,7 +470,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             if (missed == 0) index.Looked(calendar.Id, Now, token, found.Tag);
             else
                 index.Failed(calendar.Id, $"{_account.Provider.Name} couldn’t give Uncloud {missed} of this calendar’s events. " +
-                                          "The rest are up to date, and it will ask for those again.");
+                                          "The rest are up to date, and it will ask for those again.", Now);
             if (changed) index.Touch(calendar.Id);
         }));
     }

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { KeyRound, Link2Off, LoaderCircle, LogOut, MessagesSquare, Moon, RefreshCw, Sun, X } from "lucide-react";
+import { KeyRound, Link2Off, LoaderCircle, LogOut, MessagesSquare, RefreshCw, X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import type { ChatJoinInfo, ChatMe } from "./chatApi";
 import Chat from "./Chat";
 import { CopyLink } from "./ChatInvite";
 import { StatusLine } from "./Settings";
-import { useTheme } from "./theme";
+import PublicFrame from "./PublicFrame";
 import type { GuestRoute } from "./chatGuestRoute";
 
 /** The conversation Chat opens with, which an account joining by invitation should land on. */
@@ -15,31 +15,11 @@ const LAST_OPEN = "uncloud.chat.open";
 /** Leaving for another page, in place of this one in the history. Kept here so tests can see where it goes. */
 export const navigation = { replace: (url: string) => window.location.replace(url) };
 
-
-/** The logo, the theme switch, and whatever the page offers. Nothing leads into the rest of Uncloud. */
 function Frame({ actions, wide = false, children }: { actions?: ReactNode; wide?: boolean; children: ReactNode }) {
-  const { theme, toggle } = useTheme();
-  const label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
   return (
-    <div className="app-shell shared-shell chat-guest-shell">
-      <header className="app-header">
-        <span className="brand">
-          <img className="brand-mark" src="/uncloud.png" width="36" height="36" alt="" />
-          <span className="brand-text">
-            <span className="brand-name">uncloud</span>
-          </span>
-        </span>
-        <div className="header-actions">
-          {actions}
-          <button className="round-button" onClick={toggle} aria-label={label} title={label}>
-            {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
-          </button>
-        </div>
-      </header>
-      <main>
-        <div className={wide ? "main-content mail-content chat-content" : "main-content"}>{children}</div>
-      </main>
-    </div>
+    <PublicFrame actions={actions} className="chat-guest-shell" content={wide ? "main-content mail-content chat-content" : undefined}>
+      {children}
+    </PublicFrame>
   );
 }
 

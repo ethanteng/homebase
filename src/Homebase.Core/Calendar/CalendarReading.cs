@@ -15,7 +15,7 @@ namespace Homebase.Core.Calendar;
 internal static partial class CalendarReading
 {
     /// <summary>Raised when events are read differently, so copies from before are read again from what was sent.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     public const string Ics = "ics";
     public const string Google = "google";
@@ -71,11 +71,11 @@ internal static partial class CalendarReading
         }
         else end = start.Day ? start with { At = start.At.AddDays(1) } : start;
 
-        var organizer = Address(each.Organizer?.Value);
+        var organizer = Address(each.Organizer?.Value, each.Organizer);
         bool IsOwn(string? address) => address is not null && own.Contains(address, StringComparer.OrdinalIgnoreCase);
         var guests = each.Attendees.Select(guest =>
         {
-            var email = Address(guest.Value);
+            var email = Address(guest.Value, guest);
             return new CalendarGuest(Blank(guest.CommonName) is { } name && !name.Equals(email, StringComparison.OrdinalIgnoreCase) ? name : null,
                 email, CalendarAnswers.Of(guest.ParticipationStatus),
                 organizer is not null && organizer.Equals(email, StringComparison.OrdinalIgnoreCase), IsOwn(email),
@@ -235,14 +235,17 @@ internal static partial class CalendarReading
     internal static string? Web(string? text) =>
         Uri.TryCreate(text?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? uri.AbsoluteUri : null;
 
-    /// <summary>The email address of a calendar user, from its mailto:.</summary>
-    private static string? Address(Uri? user)
+    /// <summary>
+    /// The email address of a calendar user, from its mailto:, or from beside it for a server that names its own people
+    /// by where they are on it, as iCloud does.
+    /// </summary>
+    private static string? Address(Uri? user, CalendarDataType? said)
     {
-        if (user is null) return null;
-        var text = user.OriginalString;
+        var text = user?.OriginalString ?? "";
         if (text.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) text = text[7..];
         text = Uri.UnescapeDataString(text.Split('?')[0]).Trim();
-        return text.Contains('@') ? text : null;
+        if (text.Contains('@')) return text;
+        return said?.Parameters.Get("EMAIL")?.Trim('"') is { } email && email.Contains('@') ? email : null;
     }
 
     /// <summary>The lines of a file that say how an event repeats, folded ones whole.</summary>

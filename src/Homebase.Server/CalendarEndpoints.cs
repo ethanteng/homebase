@@ -4,8 +4,9 @@ using Homebase.Core.Calendar;
 namespace Homebase.Server;
 
 /// <summary>
-/// /api/calendar (docs/calendar.md): each person's own calendars, to read. Everything here works from the session's
-/// account and nobody else's; somebody else's calendar account, calendar or event answers as one that doesn't exist.
+/// /api/calendar (docs/calendar.md): each person's own calendars, to read, and to answer what they've been asked to.
+/// Everything here works from the session's account and nobody else's; somebody else's calendar account, calendar or
+/// event answers as one that doesn't exist.
 /// </summary>
 internal static class CalendarEndpoints
 {
@@ -125,6 +126,11 @@ internal static class CalendarEndpoints
         app.MapGet("/api/calendar/events/{id}", (string id, string? zone, CurrentUser user, CalendarEngine engine) =>
             Results.Ok(engine.ReaderFor(user.Id).Event(id, zone)));
 
+        // Answers an event the person was asked to, in their own calendar, whose provider tells whoever asked them. For one
+        // that repeats, all says whether it's every time of it or only the one whose id this is.
+        app.MapPost("/api/calendar/events/{id}/answer", async (string id, AnswerEvent request, string? zone, CurrentUser user, CalendarInvitations invitations) =>
+            Results.Ok(await invitations.AnswerAsync(user.Id, id, request.Answer, request.All, request.Start, request.End, zone)));
+
         // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers that
         // nothing has, so the apps can stay current by asking again each time it's answered.
         app.MapGet("/api/calendar/changes", async (long? since, int? wait, CurrentUser user, CalendarEngine engine,
@@ -211,6 +217,11 @@ public sealed record StartGoogle(string? App = null);
 
 /// <summary>Finishing one: the address the browser came back to, and the state it was started with if that doesn't say.</summary>
 public sealed record FinishGoogle(string? Address, string? State = null);
+
+/// <summary>The person's answer to an event: accepted, tentative or declined.</summary>
+/// <param name="All">For one that repeats, every time of it rather than only this one.</param>
+/// <param name="Start">When it starts as the person saw it, and <paramref name="End"/> when it ends: one that has moved since isn't answered.</param>
+public sealed record AnswerEvent(string? Answer = null, bool All = false, string? Start = null, string? End = null);
 
 /// <summary>How somebody likes their calendar shown.</summary>
 /// <param name="WeekStart">sunday or monday.</param>

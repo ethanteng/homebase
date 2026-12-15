@@ -1,4 +1,5 @@
 import { api } from "./api";
+import type { Booking } from "./bookingApi";
 import { ACCOUNT_COLORS } from "./mailApi";
 import { addDays, daysBetween } from "./calendarTime";
 
@@ -96,6 +97,10 @@ export interface CalendarEventWhole extends CalendarEvent {
   notes: { html: string; text: string } | null;
   guests: CalendarGuest[];
   link: string | null;
+  /** Whether the person was asked to it and can answer from here. Missing from an older host. */
+  canAnswer?: boolean;
+  /** Who booked it, when it was booked through one of the person's links. */
+  booked?: Booking | null;
 }
 
 export interface CalendarSchedule {

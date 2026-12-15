@@ -89,10 +89,13 @@ mail_accounts(id, user_id → users.id, address, provider, username, imap_*, smt
   UNIQUE (user_id, address)                     -- docs/mail.md
 calendar_accounts(id, user_id → users.id, provider, address, name, server, username, sealed_secret,
   google_app, created_at, status)               -- docs/calendar.md
+booking_names(name, user_id → users.id, current, created_at)
+booking_manage(token_hash, user_id → users.id, booking_id)
 ```
 
-Both child tables cascade on user delete, so removing an account cannot strand a live session
-or an orphaned refresh token. Deleting an account deliberately does **not** delete that
+The child tables cascade on user delete, so removing an account cannot strand a live session
+or an orphaned refresh token. `booking_names` alone keeps its rows, with nobody's id: a name in a
+link somebody sent out is never given to anybody else. Deleting an account deliberately does **not** delete that
 user's files: the directory is left on disk and the admin is told where it is.
 
 ## Sign-in

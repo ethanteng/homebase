@@ -12,10 +12,12 @@ opened the way a shared link is, through **Access from anywhere**.
 
 This document is the design. Built so far are the engine (phase 2 below), in `src/Homebase.Core/Calendar`:
 connecting Google, CalDAV and calendars' links, each person's copy and keeping it current, and repeating
-events, with [`/api/calendar`](#the-api) to read it all; and the web app's screens (phase 3), in
+events, with [`/api/calendar`](#the-api) to read it all; the web app's screens (phase 3), in
 `src/homebase-web`: the schedule, its accounts, connecting each kind, and the switch under **People**, with
-the Uncloud app on a computer catching a sign-in to Google. Nothing is booked yet. It has been tested
-against stand-ins for Google and CalDAV, and with one person's real Google and iCloud accounts. Fastmail,
+the Uncloud app on a computer catching a sign-in to Google; and [booking links](#booking-links) (phase 4), with
+the pages people book from, and [answering invitations](#answering-invitations). Reading has been tested
+against stand-ins for Google and CalDAV, and with one person's real Google and iCloud accounts. Booking and
+answering, which write to calendars, have been tried only with the stand-ins so far. Fastmail,
 Zoho and Proton haven't been tried yet ([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
 isn't the host is done ([What the spike found](#what-the-spike-found)). Asking Google to review
 Uncloud's app comes last.
@@ -26,7 +28,7 @@ Uncloud's app comes last.
   and [Proton](#proton)
 - [Keeping a copy](#keeping-a-copy), [where it's kept](#where-its-kept) and
   [what's left to try](#whats-left-to-try)
-- [The schedule](#the-schedule)
+- [The schedule](#the-schedule) and [answering invitations](#answering-invitations)
 - [Booking links](#booking-links): [meeting types](#meeting-types), [free times](#free-times),
   [the booking page](#the-booking-page), [booking](#booking),
   [cancelling and rescheduling](#cancelling-and-rescheduling), [confirmations](#confirmations),
@@ -42,7 +44,7 @@ Uncloud's app comes last.
 | What it is | One schedule of the calendars people already have, with a copy kept at home, and booking links that book into them. Not a calendar server. |
 | Whose calendars | Each person's own. Every Uncloud account connects its own calendars, and nobody else can see them, as with Mail. |
 | Which calendars, first | Google, signed in to through Google. iCloud, Fastmail and Zoho over CalDAV, with app passwords. Proton through its share link, read only. Outlook and Microsoft 365 later. Decided December 2026. |
-| The schedule | View only, to start: day, week, month and a list, every calendar together, each marked with its color. Events are made and changed in each provider's own app. Decided December 2026. |
+| The schedule | Day, week, month and a list, every calendar together, each marked with its color. Events are made and changed in each provider's own app, but for two things: an invitation is answered from here, and a booking cancelled. Decided December 2026. |
 | Booking links | Meeting types, each with a length, weekly hours, buffers, minimum notice, how far ahead people can book, a limit per day and a few questions, and each with its own link. The booker gets a link to cancel or reschedule. |
 | Their addresses | Readable: `/book/<name>/<meeting type>`, such as `/book/ethan/30-minutes`, with a name each person chooses, not random tokens ([The booking page](#the-booking-page)). Decided December 2026. |
 | Proton | Part of the schedule and of busy times, and nothing more: nothing is ever written to it. Decided December 2026. |
@@ -327,7 +329,7 @@ Built. How often is in `CalendarOptions`.
   it was and says so, while the account's others go on being kept current. When iCloud moves an account to another of its servers,
   its calendars are the same ones, with what was chosen for them.
 - **What's deleted at the provider** is gone from the copy at the next look. A calendar's past is in
-  the backups, not in a Trash of its own; nothing here is ever deleted from a provider.
+  the backups, not in a Trash of its own. Nothing is ever deleted from a provider but a booking that's cancelled.
 - **Disconnecting an account** stops it and deletes its copy. Bookings already made stay in the
   calendar they went into.
 
@@ -363,14 +365,16 @@ calendar_accounts(id, user_id, provider, address, name, server, username, sealed
                                                      -- token was given to, which alone can refresh it
                                                      -- name: what a calendar kept by a link is called
                                                      -- status: ok, or sign_in once it has to be
-                                                     -- connected again. Built; the two below aren't
+                                                     -- connected again
 booking_names(name, user_id, current, created_at)   -- name: lowercase; current: the one links are
-                                                     -- made with, the others lead to it
+                                                     -- made with, the others lead to it. Kept, with
+                                                     -- nobody's id, once its owner has gone
 booking_manage(token_hash, user_id, booking_id)      -- the booker's link to cancel or reschedule
 ```
 
-A meeting type's part of the address is in `calendar.db`, beside the meeting type, with the ones it
-had before.
+In `calendar.db` are the person's `meeting_types`, each with its settings as JSON (`MeetingSettings`); their
+parts of the address, with the ones they had before, in `meeting_paths`; and `bookings`, each as it was when it was
+made. All of it built.
 
 ### What's left to try
 
@@ -392,13 +396,18 @@ Before Calendar is turned on for anybody who isn't helping to try it, each of th
   and repeating events with exceptions across a change of clocks.
 - **Pasting Google's address in each browser**: Safari and Chrome on a Mac, and Edge on Windows. It has worked
   once, in a browser that wasn't noted.
+- **Booking and answering, with a real Google account and a real CalDAV one**: that a booking is in the calendar
+  with its Meet and Google's email reaches the booker, that moving and cancelling it do too, and that an answer
+  given here shows at the provider and reaches whoever asked, for one event, one time of a repeating one, and all
+  of it. iCloud, Fastmail and Zoho emailing a booker from outside their own service can wait
+  ([Still open](#still-open)).
 - **The Uncloud app catching it**, from a Mac that syncs with the host: that it finishes with nothing to paste,
   and that the tab ends in Uncloud. Both the host and the app on that Mac have to be 0.1217 or later.
 - **Proton's share link**: what it holds, and how soon a change shows in it.
 
 ## The schedule
 
-Built in the web app, all but bookings, as the user chose from drawn options in December 2026.
+Built in the web app, as the user chose from drawn options in December 2026.
 
 - **Day, week, month and a list** of what's coming, every shown calendar together, at the page's whole
   width. The calendars are behind a button, listed by account, each with a tick to show or hide it. A
@@ -409,8 +418,9 @@ Built in the web app, all but bookings, as the user chose from drawn options in 
   different, where, with links that open, who's coming and what each has answered, and its notes.
   Google's notes can be HTML, which is cleaned as Mail's is, keeping links. A video call's address is
   a button.
-- **Bookings are marked** as bookings, with the booker's answers.
-- **View only.** A Google event links to itself in Google Calendar, for changing it there.
+- **A booking** has the meeting type's name and the booker's as its title, and opens to the booker's answers in its
+  notes, less the booker's own link, and a way to cancel it.
+- **Events are changed where they are**: a Google event links to itself in Google Calendar, for changing it there.
 - **In the person's time zone**, which is their browser's until profiles keep one.
 - **Weeks start on Sunday or Monday**, whichever the person chooses under **Accounts**. It's kept on the host,
   so it's the same wherever they open Uncloud. Until they choose, it's the day weeks start on where the
@@ -421,7 +431,31 @@ Built in the web app, all but bookings, as the user chose from drawn options in 
   changes.
 - **As little text as possible** on the screens, as everywhere in Uncloud.
 
+## Answering invitations
+
+Built: **Accept**, **Maybe** and **Decline** on an event the person was asked to, under when it is
+(`CalendarInvitations`). One that repeats asks whether that's for **This one** or **All of them**.
+
+- **Where**: in a calendar of the person's own that Uncloud can write to, so Google and CalDAV. Not one kept by a
+  link, not an event they organise, and not one in somebody else's calendar that's shared with them, where the
+  answer is that somebody's to give.
+- **Nothing but the answer changes.** With Google, the event's guests are sent back with the person's answer in
+  them, and Google tells the organiser. Over CalDAV, the event's own file is written back with one word of one
+  line different, and everything else in it as it came, for the server to tell the organiser (RFC 6638).
+- **Only over the version that was read** (`If-Match`). Somebody changing it at that moment has it read again.
+- **What has been stays as it was answered.** Answering all of a repeating event doesn't reach back to times of it that
+  were answered on their own and are over.
+- **What's answered is what the person saw.** An event that has moved since is shown to them again, with nothing
+  sent.
+- **One time of a repeating event** gets an answer of its own: Google has an id for each time, and over CalDAV that
+  time is written beside the event, as it is but for the answer. Answering all of it answers the times that were
+  changed and so are kept apart too, those still to come. If only some answers could be saved, the page
+  asks the person to try again to finish.
+- **The copy has it at once**, as the provider gives it back, without waiting for the next look.
+
 ## Booking links
+
+Built, all but the notification on the iPhone, as the user chose from drawn options in December 2026.
 
 ### Meeting types
 
@@ -435,16 +469,21 @@ Each person makes as many as they like, such as *30-minute call* or *Coffee*, un
 - **Hours**: for each day of the week, the times it can be booked, in a time zone of its own, which
   starts as the person's. And days that are different: a day off, or other hours on a given day.
 - **Which calendars count as busy**: those marked **Busy**, unless changed for this type.
-- **Which calendar bookings go into**: one the person can write to.
+- **Which calendar bookings go into**: one the person can write to. It starts as the main one, Google's if there is
+  one, for its Meet.
 - **Buffers** before and after, kept free of other things.
 - **Minimum notice**, such as 4 hours, and **how far ahead**, such as 60 days.
 - **At most** so many a day.
 - **Start times** every 15 or 30 minutes, or every length.
 - **Questions**: name and email always, and up to five more, each short or long, needed or not.
-- **Its part of the address**, made from its name (`30-minutes`), which can be changed.
+- **Its part of the address**, made from its name (`30-minutes`), which can be changed. One that leads to another
+  of the person's meeting types, now or before, isn't taken over.
 - **On the person's page or not.** Left off, it's booked only by its own address.
 - **On or off**, and its **link** to copy. Turning it off makes the link answer as one that never
   was.
+
+Only a name is needed to make one. The rest starts as 30 minutes, nine to five on weekdays where the person is, 4
+hours' notice and 60 days ahead, and what's seldom changed is folded away under **More options**.
 
 ### Free times
 
@@ -454,9 +493,16 @@ Worked out on the host, for the range the booking page asks for, from the copy:
    than the minimum notice or further than how far ahead.
 2. Mark every start time in those hours.
 3. Take out every start whose meeting, with its buffers, would touch something busy: an event in a
-   calendar that counts, unless it's marked free, cancelled, or declined by the person, or a booking
-   still being written.
+   calendar that counts, unless it's marked free, cancelled, or declined by the person; or any booking,
+   whichever calendar it went into, one still being written included. Another booking's own buffers are
+   kept clear of this meeting, though the two may share the time between them.
 4. Take out the rest of any day that already has as many as the type allows.
+
+There are none at all while any calendar that counts has never been copied, has to be connected again, or hasn't been
+readable for 2 hours, nor while the one bookings go into has to be: the host can't say when somebody is free without
+knowing, and nothing could be booked. **Booking links** says which it's waiting on. A calendar that only went wrong
+just now makes no difference to what's offered, since it's checked again as a time is booked. A time the clocks skip isn't
+offered, and one they repeat is offered once.
 
 An event the person has only been asked to and hasn't answered counts as busy, which is the safer
 mistake. All-day events count only when the provider marks them busy.
@@ -464,8 +510,11 @@ mistake. All-day events count only when the provider marks them busy.
 ### The booking page
 
 - **`/book/<name>/<meeting type>` is a page of its own** that needs no session, like `/s/<token>` and
-  `/c/<token>`. It says who it's with (the name the account shows, never its username), what it is,
-  how long it takes and where, and shows a month with the days that have times, then a day's times.
+  `/c/<token>`. It says who it's with (the name the account shows, never its username: an account that was never given
+  a name shows its username, so then it's the name in the link), what it is,
+  how long it takes and where, and shows a month with the days that have times, then a day's times. It
+  opens on the first day with any. Where is the place, or that it's a call: a call's own address, however
+  it's typed, is only for whoever books.
 - **`/book/<name>`** is the person's page: the meeting types they've put on it, to choose from.
 - **Times are shown in the booker's time zone**, taken from their browser, with a way to choose
   another.
@@ -477,6 +526,8 @@ mistake. All-day events count only when the provider marks them busy.
   Access from anywhere is on.
 - **What the page gives away** is the times this meeting type could be booked, and nothing about what
   fills the rest: no titles, no calendars, no other meeting types.
+- **At the foot of every one of these pages** is a quiet credit, *Booked with Uncloud · uncloud.life*, which opens
+  there in a tab of its own. The page is sent with `no-referrer`, so nothing says whose page it was opened from.
 - **A link turned off, one that never was, and one whose owner is turned off** all answer the same.
   Everything under `/book` is sent with `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`.
 
@@ -490,7 +541,7 @@ rather than random letters, unlike a shared link's.
   them, starting with a letter, and one nobody else on the host has.
 - **Never their username**, which is half of signing in: a name the same as their own username is
   refused, and says why.
-- **A few names are kept back**, such as `manage`, which the booker's own links use.
+- **A few names are kept back** (`BookingWords`), such as `manage`, which the booker's own links use.
 - **Changing a name**, theirs or a meeting type's, keeps the old address working, leading to the new
   one. An old name is never given to anybody else, even after its owner is deleted, so a link sent out
   long ago never books a time with the wrong person.
@@ -508,26 +559,53 @@ rather than random letters, unlike a shared link's.
    sent twice, by a double click or a retry, is kept once.
 2. **The host takes a lock** for the person, so two bookers can't take the same time at once, and
    checks the time is still free in the copy.
-3. **It asks the provider once more** about that time (Google's free/busy, or the changes since the
-   copy's last look over CalDAV), so a copy a minute old can't book over something just added.
+3. **It looks at the calendars that count once more**, each as the copy does, for what changed since its last
+   look, so a copy a minute old can't book over something just added. If any of them, or the one it goes
+   into, can't be checked within 12 seconds, nothing is booked and the booker is asked to try again: a calendar
+   nobody could look at may have something in it. One whose server can't give a single event was looked at all the
+   same. An account that was going wrong is tried again for this, rather than at its next turn.
 4. **It writes the event** into the chosen calendar: the meeting type's name and the booker's as the
    title, the answers and the booker's link to cancel or reschedule in its notes, the booker as a guest,
    the Meet or the address, and an id Uncloud chose, so it can find the event again.
-5. **It keeps the booking** only once the provider has the event, and only then answers the page. A
-   time somebody else took meanwhile, or a provider that refused, is said in words, and the page shows
-   the times still free. Nothing is half-kept.
+5. **It answers the page** only once the provider has the event. A time somebody else took meanwhile is
+   said in words, and the page shows the times still free. What goes wrong at the person's provider is
+   theirs to know: the booker is told only that it can't be booked just now.
+
+**When there's no knowing.** A provider can take the event and its answer never come. So the booking is kept, as being
+written, before it's sent, and its time held. The page sending it again looks for the same event in the calendar
+where it was originally written, even if the meeting type now uses another calendar. If the booker goes back and chooses
+another time, the page says which it sent before (`instead`), and what may have been booked then is cancelled first, so
+they never end up with two. If neither, the copy's next looks say whether it's there: if it is, it's a booking, whose
+booker has the invitation; if it isn't, 5 minutes on, the time is let go. A provider that says no the first time it's asked leaves
+nothing behind.
+
+**The event is the booking.** The copy of its calendar says when it is now and whether it's still on, so what the person
+does to it in their own calendar is what becomes of it (`BookingState`). For 5 minutes after Uncloud writes it, it's
+taken to be as it was written, since a look that began before that can finish after it. It's known by the id Uncloud
+gave it, so it's the same booking moved to another of the person's calendars, however long it's put off, or once an account has been disconnected
+and connected again.
 
 ### Cancelling and rescheduling
 
 - **The booker's link** (`/book/manage/<token>`, 32 random bytes in base64url, since it's the
-  booker's alone and nothing to be guessed; the host keeps only its hash) shows the booking and
+  booker's alone and nothing to be guessed; the host finds it by its hash, and keeps a copy sealed with
+  `host.key`, to answer a booking that's sent twice) shows the booking and
   offers to cancel it, with a reason if they like, or to choose another time from the same free times.
   Cancelling deletes the event at the provider, and moving it moves it, either way telling the guest,
   so the booker gets the provider's own email.
 - **The person cancels or moves it in their own calendar**, as they would any meeting. Uncloud sees it
-  at the next look and marks the booking cancelled or moved, and the booker's link shows it as it is.
+  at the next look, and the booker's link shows it as it is.
   **Calendar** can cancel one too, which does the same as the booker's link.
-- **A cancelled or past booking's link** shows what happened, and offers nothing more.
+- **A booking the person has made repeat** is their whole series, so neither the booker's link nor **Calendar** moves or
+  deletes it. The event itself is read before anything is done to it, whatever the copy says, and only that version
+  of it is ever changed or deleted. The booker's page says who
+  to ask instead, as it does while the calendar it's in isn't connected.
+- **A cancelled or past booking's link** shows what happened, and offers nothing more. One whose meeting type has
+  been turned off or deleted can still be cancelled, but not moved.
+- **Who cancelled it** is kept before the provider is asked, so when its answer is lost and the event is found gone, it's
+  still whoever did it.
+- **Booking links** lists what's coming up, cancelled ones too, with the booker's reason if they gave one: Google
+  doesn't email the organiser when a meeting of theirs is cancelled for them.
 
 ### Confirmations
 
@@ -538,12 +616,12 @@ The booker hears from the provider, not from Uncloud:
 - **CalDAV** servers that schedule for themselves send the same, when an event is written with the
   person as organiser and the booker as a guest. Whether iCloud, Fastmail and Zoho do for a guest
   outside their own service is the spike's first question.
-- **A calendar whose provider doesn't send** can still be booked into, and **Booking links** says
-  that the booker will see only the confirmation page. Sending a confirmation from the person's own
+- **A calendar whose provider doesn't send** can still be booked into: the booker has the confirmation page, at an
+  address of its own, and the meeting as a calendar file from it. Sending a confirmation from the person's own
   address, through Mail, is [still open](#still-open).
 - **The person** hears of a booking the way they hear of any new meeting in their calendar, and it's
-  marked in the schedule. On the iPhone, a notification through the relay Mail uses, which says
-  **New booking** and nothing more.
+  in the schedule and under **Booking links**. On the iPhone, a notification through the relay Mail uses, which
+  says **New booking** and nothing more. Not built ([Phases](#phases)).
 
 ### Video links
 
@@ -557,14 +635,17 @@ The booker hears from the provider, not from Uncloud:
 ### Keeping it from being abused
 
 A booking page is open to anybody with its link, and every booking makes the person's own calendar
-email whatever address was typed. So, as places to start, kept in one place to change:
+email whatever address was typed. So, as places to start, kept in one place to change (`CalendarOptions`):
 
 - **Looking for booking links**: a page that doesn't exist counts as a failed sign-in does
-  (`LoginThrottle`), per client address, as Chat's invitations do.
+  (`LoginThrottle`), per client address, as Chat's invitations do. An IPv6 address counts by its first half, here and
+  in the limits below, since whoever has one has all of the second.
 - **Free times**: at most 60 asks a minute from one client address.
-- **Booking**: at most 5 bookings an hour from one client address, and 20 an hour through one link.
+- **Booking**: at most 5 bookings an hour from one client address, and 20 an hour through one link. Moving one counts
+  as one, since it emails people as much, and so does one the provider wouldn't take.
 - **Each meeting type's own limit a day** applies to everybody together.
-- **Nothing fetched, nothing run**: answers are text, never HTML, everywhere they're shown.
+- **Nothing fetched, nothing run**: answers are text, never HTML, everywhere they're shown. A name can't be a web
+  address, since it's in the title of the email.
 - **The person can turn a link off**, which stops it at once and leaves bookings already made.
 
 ## Everybody's own
@@ -597,12 +678,13 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET /accounts/google/return` | Where Google sends a browser that's on the host's own computer. It ends at `/?calendar=connected`, or `denied`, `expired` or `failed`, for the web app to say. Built. |
 | `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account; `{ shown, busy, color }`. Each says whether it's the person's own (`owned`), can be written to (`writable`), and why it couldn't be read, if it couldn't (`problem`). Built. |
 | `GET`, `PUT /settings` | How the person likes it shown: `{ weekStart }`, `sunday` or `monday`, null until they've chosen. With the `X-Homebase-Calendar-User` header, answered only if that's who is signed in (409 if not), so a tab left open can't read or change the next person's. Built. |
-| `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking (never, until phase 4). `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. `truncated` is true when recurrence expansion reaches a limit and the range may be incomplete. Request shorter ranges for the rest. Built. |
-| `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. Built. |
+| `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking. `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. `truncated` is true when recurrence expansion reaches a limit and the range may be incomplete. Request shorter ranges for the rest. Built. |
+| `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. `canAnswer` is whether it can be answered here, and `booked` who booked it. Built. |
+| `POST /events/{id}/answer?zone=` | `{ answer, all, start, end }`: `accepted`, `tentative` or `declined`, for that one time or `all` of a repeating event. `start` and `end` are when it was as the person saw it: 412 when it has moved since. Answers with the event as it is now. Built. |
 | `GET /changes?since=&wait=` | The calendars changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. Starting or ceasing to have a `problem` is a change; still having it isn't. Held up to 30 seconds, as Mail's is. `reset` means the cursor is from before the copy was put back from a backup: read everything again. Built. |
-| `GET`, `PUT /name` | The person's name in booking addresses; `GET /name?try=` says whether one is free to choose. |
-| `GET`, `POST /meeting-types`, `PATCH`, `DELETE /meeting-types/{id}` | The person's meeting types, each with its link. |
-| `GET /bookings?from=&to=`, `POST /bookings/{id}/cancel` | Bookings made through the person's links, and cancelling one. |
+| `GET`, `PUT /name` | The person's name in booking addresses, with one to suggest until they've chosen, what every link starts with (`at`), and whether anybody outside can open one (`reachable`). `GET /name?try=` says why one can't be chosen (`problem`), or null. Built. |
+| `GET`, `POST /meeting-types`, `PATCH`, `DELETE /meeting-types/{id}` | The person's meeting types: their settings (`MeetingSettings`), `path`, `link`, and `problem`, what's to be put right before one can be booked as it's meant to be. What a change says is changed, null included, and the rest stays. Built. |
+| `GET /bookings?from=&to=`, `POST /bookings/{id}/cancel` | Bookings made through the person's links, from now on unless `from` says, cancelled ones too; and cancelling one, with `{ reason }`. Built. |
 | `PUT /device`, `DELETE /device` | The phone to tell of new bookings, as Mail's. |
 
 And for the Uncloud app on somebody's computer, needing no session but signed with the computer's own key, as
@@ -612,15 +694,16 @@ And for the Uncloud app on somebody's computer, needing no session but signed wi
 | --- | --- |
 | `POST /api/sync/computers/sign-ins` | `{ certificate, nonce, signature, listening, wait }`: where Google will send the browser of a sign-in this computer's person has under way (`redirect`), or null, held until that isn't `listening` any more. Built. |
 
-And for bookers, needing no session, under `/api/book`:
+And for bookers, needing no session, under `/api/book`, all built:
 
 | | |
 | --- | --- |
 | `GET /{name}` | The person's page: their name as shown, and the meeting types on it. |
-| `GET /{name}/{type}` | Who, what, how long, where, the questions, and the meeting type's time zone. An old name or type answers with where it is now. |
-| `GET /{name}/{type}/times?from=&to=` | The free start times in that range, at most 42 days at once, as instants. The page shows them in whatever zone the booker chose. |
-| `POST /{name}/{type}` | `{ start, name, email, answers, request }`: book. |
-| `GET /manage/{token}`, `POST /manage/{token}/cancel`, `POST /manage/{token}/move` | The booker's own booking: see it, cancel it, or move it to `{ start }`. |
+| `GET /{name}/{type}` | Who, what, how long, where, the questions, the meeting type's time zone, the first time there is (`next`) and the last day it can be booked (`until`). An old name or type answers with where it is now. |
+| `GET /{name}/{type}/times?from=&to=&zone=` | The free start times in that range, at most 42 days at once, as instants. `from` and `to` are days in `zone`, or moments. The page shows them in whatever zone the booker chose. |
+| `POST /{name}/{type}` | `{ start, name, email, phone, answers, request, instead }`: book. `answers` are by each question's id, and `request` is an id of the page's own, the same each time it's sent; `instead` has the ids of what it sent before this and wasn't told had been booked. 409 for a time that isn't free. |
+| `GET /manage/{token}`, `GET /manage/{token}/times`, `POST /manage/{token}/cancel`, `POST /manage/{token}/move` | The booker's own booking: see it, with whether it can be moved (`movable`) or cancelled (`cancellable`) from here, the times it could be moved to, cancel it with `{ reason }`, or move it to `{ start }`. |
+| `GET /manage/{token}/calendar` | It as a calendar file, by the id the invitation has, so the two are one event. |
 
 ## The web app
 
@@ -632,10 +715,10 @@ And for bookers, needing no session, under `/api/book`:
   with a way to connect it again. The day weeks start on is chosen here too. Built.
 - **Back from Google on the host's own computer**, at `/?calendar=…`, it opens on **Accounts** and says how it
   went, after signing in to Uncloud if that's needed. Built.
-- **Booking links**, beside **Accounts**: the meeting types, each with its link to copy and its switch, and
-  one to make a new one.
-- **The booking page and the booker's own page** are pages of their own, as `SharedPage` and
-  `ChatGuestPage` are, drawn without the rest of the app.
+- **Booking links**, beside **Accounts**: the person's address, the meeting types, each with its link to copy and its
+  switch, and what's coming up that's been booked. One is made and changed in a panel from the side, in one form. Built.
+- **The booking page and the booker's own page** (`BookPage`) are pages of their own, as `SharedPage` and
+  `ChatGuestPage` are, drawn without the rest of the app. Built.
 
 ## The iPhone app
 
@@ -660,7 +743,8 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    should be asked, with the iPhone app's own sign-in described as it works.
 2. **Invitations over CalDAV.** Whether iCloud, Fastmail and Zoho email a guest outside their own
    service when Uncloud writes an event with them in it, and send the change and the cancellation too.
-   Only trying will tell, and it can wait until booking is built.
+   Only trying will tell. Booking was built without waiting for it, as the user asked in December 2026: a booker
+   always has the confirmation page and the calendar file.
 3. **Confirmations through Mail**, for any calendar whose provider doesn't send them, when the person
    has Mail.
 4. **Hearing from Google at once**, rather than every 2 minutes, which needs an address Google can
@@ -682,19 +766,6 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    ended at least so long ago, never coming ones; only ones with no other guests; only once a backup
    that started afterwards has finished, and not offered while backups are off; how many it would take
    off said first; and what leaves the provider stays in Uncloud.
-7. **Answering invitations**, with **Accept**, **Maybe** and **Decline** on an event somebody was asked to.
-   Asked for in December 2026, and not decided: it's the first thing Uncloud would change at a provider, where
-   the schedule was to be view only. It's possible, and what each would take:
-   - **Google**: the event is changed with the person's own answer, and Google tells the organiser. The scope
-     already asked for, `calendar.events`, covers it, so nobody signs in again.
-   - **iCloud, Fastmail and Zoho**: the event is written back with the person's answer in it, and a server that
-     handles invitations tells the organiser, as CalDAV's scheduling (RFC 6638) has it. iCloud and Fastmail
-     say they do. Zoho has to be tried.
-   - **Proton, and any calendar kept by a link**: not possible, since nothing can be written to them.
-
-   Worth settling first: a repeating event is answered for one time or for all of them, so it has to ask
-   which; and an answer is written only over the version of the event that was read, so a change the organiser
-   made meanwhile isn't undone. Booking needs the same writing to providers, so this would be its first part.
 
 ## Phases
 
@@ -716,9 +787,10 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    it's running, and pasting elsewhere. Tried with real Google and iCloud accounts. Still to be tried with the
    others, and in Safari and Chrome on a Mac and Edge on Windows, which the spike didn't
    ([What's left to try](#whats-left-to-try)).
-4. **Booking**: names in addresses, meeting types, free times, the booking pages, booking into the
-   calendar, the booker's own page, and the limits. First, whether CalDAV providers email the booker
-   ([Still open](#still-open)). Until Google's review is through, booking into Google works behind its
+4. **Booking**: built, December 2026, with answering invitations, which needs the same writing to providers: names in
+   addresses, meeting types, free times, the booking pages, booking into the calendar, the booker's own page, and the
+   limits. Tried with stand-ins for Google and CalDAV, and still to be with real accounts
+   ([What's left to try](#whats-left-to-try)). Until Google's review is through, booking into Google works behind its
    warning, for the 100 people it allows.
 5. **Everybody's own**: storage counted, and what happens to a person's links when they're turned off
    or deleted.
@@ -727,5 +799,5 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 7. **Google's review**, before Calendar goes to anybody beyond those 100: a homepage and a privacy
    policy that covers calendars on uncloud.life, a video of it in use, why each scope is needed, and
    the iPhone app's sign-in described as it works ([Still open](#still-open)). It takes weeks.
-8. **Later**: making and changing events, Outlook and Microsoft 365, bookings with several people,
+8. **Later**: making events and changing the rest of them, Outlook and Microsoft 365, bookings with several people,
    reminders, paid bookings, and hearing from Google at once.

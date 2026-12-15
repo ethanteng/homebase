@@ -255,7 +255,22 @@ public sealed class ControlDatabase(string directory)
                 -- One of each account for a person. Not of calendars kept by a link: several can be at one site.
                 CREATE UNIQUE INDEX IF NOT EXISTS ix_calendar_accounts_address ON calendar_accounts(user_id, server, address)
                     WHERE provider NOT IN ('proton', 'feed');
-                PRAGMA user_version = 12;
+                -- What each person's booking pages are under (docs/calendar.md, Names in the address): /book/<name>, lower
+                -- case. current is the one links are made with; any they had before leads to it. One is never anybody
+                -- else's, even once its owner has gone, so a link sent out long ago never books with the wrong person.
+                CREATE TABLE IF NOT EXISTS booking_names (
+                    name TEXT PRIMARY KEY,
+                    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                    current INTEGER NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ix_booking_names_current ON booking_names(user_id) WHERE current = 1;
+                -- Each booker's link to their own booking, by its hash: whose calendar it's in, and which one it is there.
+                CREATE TABLE IF NOT EXISTS booking_manage (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    booking_id TEXT NOT NULL
+                );
+                PRAGMA user_version = 13;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
