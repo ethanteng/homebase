@@ -25,7 +25,7 @@ internal static class CalendarRepeats
     /// <summary>
     /// Every time this is at that touches the range, its changed times as they are now, its cancelled ones left out.
     /// </summary>
-    public static IEnumerable<Happening> Between(ReadSeries series, Instant from, Instant to, DateTimeZone viewer)
+    public static IEnumerable<Happening> Between(ReadSeries series, Instant from, Instant to, DateTimeZone viewer, Action? limitReached = null)
     {
         if (series.Main is { } main)
         {
@@ -37,7 +37,7 @@ internal static class CalendarRepeats
             if (!main.Cancelled)
             {
                 var changed = new Times(series.Changed.Select(change => change.Original).OfType<EventTime>(), viewer);
-                foreach (var happening in Unchanged(main, from, to, viewer))
+                foreach (var happening in Unchanged(main, from, to, viewer, limitReached))
                     if (!changed.Has(happening.Start)) yield return happening;
             }
         }
@@ -119,7 +119,7 @@ internal static class CalendarRepeats
     private static int Days(ReadEvent read) => Math.Max(1, (read.End.At.Date - read.Start.At.Date).Days);
 
     /// <summary>The times the event's own rules give, less those it isn't at. Its first is one, whether or not its rules say so.</summary>
-    private static IEnumerable<Happening> Unchanged(ReadEvent main, Instant from, Instant to, DateTimeZone viewer)
+    private static IEnumerable<Happening> Unchanged(ReadEvent main, Instant from, Instant to, DateTimeZone viewer, Action? limitReached = null)
     {
         var except = new Times(main.Except, viewer);
         // On the event's own clock, with a day either side for where that is and how long it lasts.
@@ -130,7 +130,11 @@ internal static class CalendarRepeats
 
         var starts = new SortedSet<DateTime> { main.Start.At };
         foreach (var rule in main.Rules)
-            foreach (var at in Given(rule, main.Start, early, late)) starts.Add(at);
+        {
+            var times = Given(rule, main.Start, early, late, out var truncated);
+            foreach (var at in times) starts.Add(at);
+            if (truncated) limitReached?.Invoke();
+        }
 
         // Two rules, or a rule and a time added by hand, can give the same one.
         var given = new HashSet<Instant>();
@@ -151,8 +155,9 @@ internal static class CalendarRepeats
     }
 
     /// <summary>The times on the clock a rule gives from <paramref name="early"/> to <paramref name="late"/>, in order.</summary>
-    private static IReadOnlyList<DateTime> Given(string text, EventTime start, DateTime early, DateTime late)
+    private static IReadOnlyList<DateTime> Given(string text, EventTime start, DateTime early, DateTime late, out bool truncated)
     {
+        truncated = false;
         var times = new List<DateTime>();
         if (Rule(text, start) is not { } rule) return times;
         try
@@ -161,7 +166,12 @@ internal static class CalendarRepeats
             foreach (var given in repeating.GetOccurrences(Plain(early, start.Day), Limit))
             {
                 var at = given.Period.StartTime.Value;
-                if (at > late || times.Count == Most) break;
+                if (at > late) break;
+                if (times.Count == Most)
+                {
+                    truncated = true;
+                    break;
+                }
                 times.Add(DateTime.SpecifyKind(at, DateTimeKind.Unspecified));
             }
         }

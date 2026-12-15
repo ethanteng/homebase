@@ -37,7 +37,11 @@ public sealed record CalendarEventWhole(string Id, long Calendar, string? Title,
     : CalendarEventView(Id, Calendar, Title, AllDay, Start, End, TimeZone, Location, Busy, Tentative, Answer, Repeating, Booking, Video);
 
 /// <summary>What's in a range, and where the changes had got to when it was read.</summary>
-public sealed record CalendarSchedule(long Cursor, IReadOnlyList<CalendarEventView> Events);
+public sealed record CalendarSchedule(long Cursor, IReadOnlyList<CalendarEventView> Events)
+{
+    /// <summary>Recurrence expansion reached a limit and the range may be incomplete.</summary>
+    public bool Truncated { get; init; }
+}
 
 /// <summary>What changed since a cursor: the calendars to read again, one that can't be found having gone.</summary>
 /// <param name="Reset">The cursor is from before the copy was put back from a backup: read everything again.</param>
@@ -76,6 +80,8 @@ public sealed partial class CalendarReader(CalendarStore store)
         var slack = (long)TimeSpan.FromDays(2).TotalMilliseconds;
         var found = new Dictionary<string, (Happening Happening, CalendarEventView View)>(StringComparer.Ordinal);
         var done = new HashSet<long>();
+        var truncated = false;
+        Action markTruncated = () => truncated = true;
         // Everywhere's days and floating times are within a day of UTC's, as these are kept.
         foreach (var stored in index.Touching(start.ToUnixTimeMilliseconds() - slack, end.ToUnixTimeMilliseconds() + slack))
         {
@@ -83,8 +89,14 @@ public sealed partial class CalendarReader(CalendarStore store)
             if (!done.Add(row.Id)) continue;
             try
             {
-                foreach (var happening in CalendarRepeats.Between(series, start, end, viewer).Take(CalendarRepeats.Most))
+                var count = 0;
+                foreach (var happening in CalendarRepeats.Between(series, start, end, viewer, markTruncated))
                 {
+                    if (count++ == CalendarRepeats.Most)
+                    {
+                        truncated = true;
+                        break;
+                    }
                     var view = View(row, series, happening);
                     found.TryAdd(view.Id, (happening, view));
                 }
@@ -94,7 +106,10 @@ public sealed partial class CalendarReader(CalendarStore store)
         }
         return new CalendarSchedule(cursor, [.. found.Values.OrderBy(each => each.Happening.From).ThenByDescending(each => each.View.AllDay)
             .ThenBy(each => each.Happening.To).ThenBy(each => each.View.Title, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(each => each.View.Id, StringComparer.Ordinal).Select(each => each.View)]);
+            .ThenBy(each => each.View.Id, StringComparer.Ordinal).Select(each => each.View)])
+        {
+            Truncated = truncated,
+        };
     }
 
     /// <summary>One event whole, by the id the schedule gave it.</summary>

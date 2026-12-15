@@ -115,6 +115,27 @@ public sealed class CalendarScheduleTests : IAsyncDisposable
     }
 
     [Theory]
+    [InlineData("RRULE:FREQ=HOURLY", null, true)]
+    [InlineData("RRULE:FREQ=HOURLY;COUNT=1200;BYMINUTE=0", "RRULE:FREQ=HOURLY;COUNT=1200;BYMINUTE=30", true)]
+    [InlineData("RRULE:FREQ=HOURLY;COUNT=2000", null, false)]
+    public async Task The_schedule_says_when_expansion_reaches_a_limit(string rule, string? otherRule, bool truncated)
+    {
+        _home.Dav.Calendars["home"].Put("dense.ics", TestCalDav.Event("dense", ":20261101T000000Z", "Dense",
+            otherRule is null ? [rule] : [rule, otherRule]));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await ConnectAsync(host, owner, _home.ICloud());
+
+        var wide = await GetAsync(owner, "events?from=2026-11-01&to=2027-01-30");
+        Assert.Equal(truncated, wide.GetProperty("truncated").GetBoolean());
+        Assert.Equal(2000, wide.GetProperty("events").EnumerateArray().Count(each => each.GetProperty("title").GetString() == "Dense"));
+
+        var narrow = await GetAsync(owner, "events?from=2026-11-01&to=2026-11-02");
+        Assert.False(narrow.GetProperty("truncated").GetBoolean());
+        Assert.Equal(otherRule is null ? 24 : 48, narrow.GetProperty("events").GetArrayLength());
+    }
+
+    [Theory]
     [InlineData("from=2026-12-14&to=2026-12-14")]
     [InlineData("from=2026-12-14&to=2026-12-13")]
     [InlineData("from=2020-01-01&to=2026-12-13")]
