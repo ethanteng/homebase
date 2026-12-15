@@ -97,6 +97,11 @@ static string? BuiltIn(string key) => typeof(Program).Assembly
     .Cast<System.Reflection.AssemblyMetadataAttribute>()
     .FirstOrDefault(metadata => metadata.Key == key)?.Value is { Length: > 0 } value ? value : null;
 
+// What tells people's phones of something new for this host (docs/mail.md, Notifications): Uncloud's relay, or
+// Homebase:Mail:PushRelay, for somebody running their own build of the app against their own.
+static Uri PushRelay(IServiceProvider provider) =>
+    provider.GetRequiredService<IConfiguration>()["Homebase:Mail:PushRelay"] is { Length: > 0 } relay ? new Uri(relay) : PhonePush.Relay;
+
 static string ConfigDirectory(IServiceProvider provider, string fallback) =>
     provider.GetRequiredService<IConfiguration>()["Homebase:ConfigDirectory"] ?? fallback;
 
@@ -124,13 +129,9 @@ builder.Services.AddSingleton<Homebase.Core.Mail.MailPeople>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailConnector>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailDevices>();
 // New-mail notifications on people's phones, through Uncloud's relay (docs/mail.md, Notifications).
-// Homebase:Mail:PushRelay is for somebody running their own build of the app against their own relay.
 builder.Services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
     provider.GetRequiredService<Homebase.Core.Mail.MailDevices>(), provider.GetRequiredService<HttpClient>(),
-    provider.GetRequiredService<IConfiguration>()["Homebase:Mail:PushRelay"] is { Length: > 0 } relay
-        ? new Uri(relay)
-        : Homebase.Core.Mail.MailPush.Relay,
-    provider.GetRequiredService<Homebase.Core.Mail.MailOptions>(),
+    PushRelay(provider), provider.GetRequiredService<Homebase.Core.Mail.MailOptions>(),
     provider.GetRequiredService<ILogger<Homebase.Core.Mail.MailPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Mail.MailEngine>();
 builder.Services.AddHostedService<MailHost>();
@@ -159,6 +160,12 @@ builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarWriter>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarInvitations>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingNames>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingLimits>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.BookingDevices>();
+// New-booking notifications on people's phones, through the relay Mail uses (docs/calendar.md, The iPhone app).
+builder.Services.AddSingleton(provider => new Homebase.Core.Calendar.BookingPush(
+    provider.GetRequiredService<Homebase.Core.Calendar.BookingDevices>(), provider.GetRequiredService<HttpClient>(),
+    PushRelay(provider), provider.GetRequiredService<Homebase.Core.Calendar.CalendarOptions>(),
+    provider.GetRequiredService<ILogger<Homebase.Core.Calendar.BookingPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingService>();
 builder.Services.AddHostedService<CalendarHost>();
 // The household's chat (docs/chat.md), kept under the host's folder and drawing on the same share of the drive.
@@ -183,10 +190,7 @@ builder.Services.AddSingleton<Homebase.Core.Chat.ChatDevices>();
 // Chat notifications on people's phones, through the relay Mail uses (docs/chat.md, Notifications).
 builder.Services.AddSingleton(provider => new Homebase.Core.Chat.ChatPush(
     provider.GetRequiredService<Homebase.Core.Chat.ChatDevices>(), provider.GetRequiredService<HttpClient>(),
-    provider.GetRequiredService<IConfiguration>()["Homebase:Mail:PushRelay"] is { Length: > 0 } chatRelay
-        ? new Uri(chatRelay)
-        : Homebase.Core.Mail.MailPush.Relay,
-    provider.GetRequiredService<Homebase.Core.Chat.ChatOptions>(),
+    PushRelay(provider), provider.GetRequiredService<Homebase.Core.Chat.ChatOptions>(),
     provider.GetRequiredService<ILogger<Homebase.Core.Chat.ChatPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatService>();
 builder.Services.AddSingleton<LoginThrottle>();

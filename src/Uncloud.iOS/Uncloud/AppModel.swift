@@ -37,6 +37,8 @@ final class AppModel {
     private(set) var mail: MailModel?
     /// The household's chat, for whoever has it here (docs/chat.md, The iPhone app).
     private(set) var chat: ChatModel?
+    /// The person's calendars, when they're turned on for them here (docs/calendar.md, The iPhone app).
+    private(set) var calendar: CalendarModel?
 
     var showingOpeningFailure: Bool {
         get { openingFailure != nil }
@@ -56,6 +58,7 @@ final class AppModel {
         static let user = "host.user"
         static let mail = "host.mail"
         static let chat = "host.chat"
+        static let calendar = "host.calendar"
     }
 
     init(tokens: any TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard) {
@@ -73,6 +76,7 @@ final class AppModel {
             // Shown at once as it was last time; the host says again when the app comes to the front.
             if defaults.bool(forKey: Key.mail) { mail = makeMail(for: account, client: client) }
             if defaults.bool(forKey: Key.chat) { chat = makeChat(for: account, client: client) }
+            if defaults.bool(forKey: Key.calendar) { calendar = makeCalendar(client: client) }
         } else if let address {
             phase = .signIn(address)
         } else {
@@ -144,6 +148,13 @@ final class AppModel {
             // The list, for the badge on the Chat tab, read again each time the app comes to the front: the tab may not
             // be staying current while another is showing.
             if let chat { await chat.load() }
+            let calendarOn = state.calendar ?? false
+            defaults.set(calendarOn, forKey: Key.calendar)
+            if calendarOn, calendar == nil {
+                calendar = makeCalendar(client: client)
+            } else if !calendarOn {
+                calendar = nil
+            }
             // New-mail notifications, for whoever has mail: registered again with each look, as Apple can change
             // the address it gives.
             if mailOn {
@@ -156,6 +167,12 @@ final class AppModel {
                 await PhoneNotifications.chat.begin(client)
             } else {
                 PhoneNotifications.chat.end()
+            }
+            // And bookings', for whoever has a calendar.
+            if calendarOn {
+                await PhoneNotifications.calendar.begin(client)
+            } else {
+                PhoneNotifications.calendar.end()
             }
         } catch {
             // Not reachable just now: what was shown stays, and the next time says.
@@ -180,6 +197,11 @@ final class AppModel {
         ChatModel(client: client, attachments: beside(account, named: "Chat")) { [weak self] message in
             self?.sessionEnded(message)
         }
+    }
+
+    /// Nothing of the person's calendars is kept on the phone: they're read from the host each time.
+    private func makeCalendar(client: UncloudClient) -> CalendarModel {
+        CalendarModel(client: client) { [weak self] message in self?.sessionEnded(message) }
     }
 
     /// A folder in Caches beside the account's files (Name/host/user for Files/host/user).
@@ -237,6 +259,8 @@ final class AppModel {
         // The host forgets this phone with the session; nothing more is registered here.
         PhoneNotifications.mail.end()
         PhoneNotifications.chat.end()
+        PhoneNotifications.calendar.end()
+        calendar = nil
         try? FileManager.default.removeItem(at: mailAttachments(for: account))
         chat?.forget()
         chat = nil
@@ -244,6 +268,7 @@ final class AppModel {
         defaults.removeObject(forKey: Key.user)
         defaults.removeObject(forKey: Key.mail)
         defaults.removeObject(forKey: Key.chat)
+        defaults.removeObject(forKey: Key.calendar)
         client = nil
         listings = [:]
         signInNotice = notice

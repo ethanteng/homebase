@@ -131,6 +131,16 @@ internal static class CalendarEndpoints
         app.MapPost("/api/calendar/events/{id}/answer", async (string id, AnswerEvent request, string? zone, CurrentUser user, CalendarInvitations invitations) =>
             Results.Ok(await invitations.AnswerAsync(user.Id, id, request.Answer, request.All, request.Start, request.End, zone)));
 
+        // The phone this session is signed in on, to tell when somebody books a time (docs/calendar.md, The iPhone app), as
+        // Mail's is: one for each session, gone with it, and removed by the app when they're turned off there.
+        app.MapPut("/api/calendar/device", (CalendarDeviceRequest request, CurrentUser user, BookingDevices devices, CalendarOptions options) =>
+        {
+            devices.Register(user.Id, user.Token, request.Token ?? "", request.Sandbox == true, options.Clock.GetUtcNow());
+            return Results.Ok(new { registered = true });
+        });
+        app.MapDelete("/api/calendar/device", (CurrentUser user, BookingDevices devices) =>
+            Results.Ok(new { removed = devices.Forget(user.Token) }));
+
         // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers that
         // nothing has, so the apps can stay current by asking again each time it's answered.
         app.MapGet("/api/calendar/changes", async (long? since, int? wait, CurrentUser user, CalendarEngine engine,
@@ -226,6 +236,9 @@ public sealed record AnswerEvent(string? Answer = null, bool All = false, string
 /// <summary>How somebody likes their calendar shown.</summary>
 /// <param name="WeekStart">sunday or monday.</param>
 public sealed record CalendarSettings(string? WeekStart = null);
+
+/// <summary>The push address Apple gave the app on a phone, and whether Apple's sandbox reaches it.</summary>
+public sealed record CalendarDeviceRequest(string? Token, bool? Sandbox = null);
 
 /// <summary>Changes to a calendar's settings. What's left out stays as it is.</summary>
 public sealed record UpdateCalendar(bool? Shown = null, bool? Busy = null, string? Color = null);

@@ -3,20 +3,22 @@ import UIKit
 import UncloudKit
 import UserNotifications
 
-/// Notifications on this iPhone, of new mail (docs/mail.md, Notifications) and of new messages in Chat (docs/chat.md,
-/// Notifications), each with its own switch in the Settings tab. iOS asks the person the first time Mail or Chat opens. The
-/// push address Apple then gives the app is registered with the host for this sign-in, once for each that's wanted, and
-/// the host has the relay at uncloud.life tell the phone. Every notification says "New mail" or "New message", and
-/// tapping one opens Mail's Inbox or Chat.
+/// Notifications on this iPhone, of new mail (docs/mail.md, Notifications), of new messages in Chat (docs/chat.md,
+/// Notifications) and of times booked with the person (docs/calendar.md, The iPhone app), each with its own switch in the
+/// Settings tab. iOS asks the person the first time Mail, Chat or Calendar opens. The push address Apple then gives the app
+/// is registered with the host for this sign-in, once for each that's wanted, and the host has the relay at uncloud.life
+/// tell the phone. Every notification says "New mail", "New message" or "New booking", and tapping one opens Mail's Inbox,
+/// Chat, or what's been booked.
 @MainActor
 @Observable
 final class PhoneNotifications {
-    enum Kind {
-        case mail, chat
+    enum Kind: String {
+        case mail, chat, calendar
     }
 
     static let mail = PhoneNotifications(.mail)
     static let chat = PhoneNotifications(.chat)
+    static let calendar = PhoneNotifications(.calendar)
 
     let kind: Kind
     /// What iOS lets the app do, as last asked.
@@ -42,7 +44,7 @@ final class PhoneNotifications {
     @ObservationIgnored private let defaults: UserDefaults
 
     /// What each is kept under, and the thread the relay puts its notifications in, which says which was tapped.
-    private var name: String { kind == .mail ? "mail" : "chat" }
+    private var name: String { kind.rawValue }
     private var wantedKey: String { "\(name).notifications" }
     private var forgettingKey: String { "\(name).notifications.forgetting" }
 
@@ -56,7 +58,7 @@ final class PhoneNotifications {
     init(_ kind: Kind, defaults: UserDefaults = .standard) {
         self.kind = kind
         self.defaults = defaults
-        wanted = defaults.object(forKey: "\(kind == .mail ? "mail" : "chat").notifications") as? Bool ?? true
+        wanted = defaults.object(forKey: "\(kind.rawValue).notifications") as? Bool ?? true
     }
 
     /// Whether iOS shows them.
@@ -169,6 +171,7 @@ final class PhoneNotifications {
                 switch kind {
                 case .mail: try await client.registerMailDevice(token: token, sandbox: Self.sandbox)
                 case .chat: try await client.registerChatDevice(token: token, sandbox: Self.sandbox)
+                case .calendar: try await client.registerCalendarDevice(token: token, sandbox: Self.sandbox)
                 }
                 // Turned off, signed out, or given a new address while this was being said, so it isn't remembered
                 // as told. The tell already queued for that change is what the switch says now.
@@ -193,6 +196,7 @@ final class PhoneNotifications {
                 switch kind {
                 case .mail: try await client.forgetMailDevice()
                 case .chat: try await client.forgetChatDevice()
+                case .calendar: try await client.forgetCalendarDevice()
                 }
                 // Turned back on, or allowed again, while the host was being told to stop: the next one registers.
                 guard !(wanted && allowed) else { return }
@@ -204,9 +208,13 @@ final class PhoneNotifications {
         }
     }
 
-    /// Which a notification is, by the thread the relay put it in: "chat", or else mail, as every one was before Chat.
+    /// Which a notification is, by the thread the relay put it in: "chat", "calendar", or else mail, as every one was once.
     static func of(thread: String) -> PhoneNotifications {
-        thread == "chat" ? chat : mail
+        switch thread {
+        case "chat": chat
+        case "calendar": calendar
+        default: mail
+        }
     }
 
     /// One was tapped.
@@ -239,8 +247,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        // Clearing one from the lock screen or Notification Center isn't asking to see it. Only a tap opens the Inbox or
-        // Chat, including a tap that launched the app.
+        // Clearing one from the lock screen or Notification Center isn't asking to see it. Only a tap opens the Inbox, Chat
+        // or what's been booked, including a tap that launched the app.
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         await PhoneNotifications.of(thread: response.notification.request.content.threadIdentifier).tapped()
     }
@@ -256,9 +264,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        // The same address for both: each registers it as its own switch says.
+        // The same address for all of them: each registers it as its own switch says.
         PhoneNotifications.mail.received(deviceToken)
         PhoneNotifications.chat.received(deviceToken)
+        PhoneNotifications.calendar.received(deviceToken)
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {

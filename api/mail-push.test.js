@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const http2 = require("node:http2");
-const { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, TOPIC, PRODUCTION, SANDBOX } = require("./mail-push.js");
+const { POST, handle, send, readConfig, readKey, providerToken, PAYLOAD, CHAT_PAYLOAD, BOOKING_PAYLOAD, TOPIC, PRODUCTION, SANDBOX } = require("./mail-push.js");
 
 // A push key as Apple gives one: a P-256 private key in a .p8 file.
 const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -94,6 +94,18 @@ test("for chat it says \"New message\", and still nothing from the request; any 
     await handle(push({ token: TOKEN, kind }), CONFIGURED, other, NOW);
     assert.equal(other.calls[0].body, PAYLOAD);
   }
+});
+
+test("for a booking it says \"New booking\", and not whose or when", async () => {
+  const sendImpl = apple();
+  const response = await handle(push({ token: TOKEN, kind: "booking", alert: "Lee Park, Tuesday at 2" }), CONFIGURED, sendImpl, NOW);
+  assert.equal(response.status, 200);
+  const [sent] = sendImpl.calls;
+  assert.equal(sent.body, BOOKING_PAYLOAD);
+  assert.deepEqual(JSON.parse(sent.body), {
+    aps: { alert: { body: "New booking" }, sound: "default", "thread-id": "calendar" }
+  });
+  assert.equal(sent.headers["apns-collapse-id"], "new-booking");
 });
 
 test("a phone running a build from Xcode is reached through Apple's sandbox", async () => {
