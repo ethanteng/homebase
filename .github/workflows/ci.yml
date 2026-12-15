@@ -229,11 +229,16 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # GIPHY's keys for Chat's GIFs (docs/chat.md, GIFs) go into the host the app carries. Without
-      # them, as for a pull request from a fork, it builds the same and offers no GIFs.
+      # them, as for a pull request from a fork, it builds the same and offers no GIFs. Uncloud's apps
+      # with Google (docs/calendar.md, Signing in through Google) go in the same way: without them,
+      # calendars at Google connect only by their links.
       - run: ./scripts/package-macos-app.sh ${{ matrix.runtime }}
         env:
           GIPHY_WEB_KEY: ${{ secrets.GIPHY_WEB_KEY }}
           GIPHY_IOS_KEY: ${{ secrets.GIPHY_IOS_KEY }}
+          GOOGLE_DESKTOP_ID: ${{ secrets.GOOGLE_DESKTOP_ID }}
+          GOOGLE_DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_SECRET }}
+          GOOGLE_IOS_ID: ${{ secrets.GOOGLE_IOS_ID }}
 
       # Opens the app it just built, as somebody would, and fails if it doesn't stay open or can't
       # start the server it carries. The Intel build runs under Rosetta.

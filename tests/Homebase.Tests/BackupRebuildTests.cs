@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Homebase.Core.Accounts;
 using Homebase.Core.Backup;
+using Homebase.Core.Calendar;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Homebase.Tests;
@@ -34,7 +36,7 @@ public sealed class BackupRebuildTests : IDisposable
     public async Task A_host_rebuilt_from_a_lost_ones_backup_is_that_host_in_its_own_folder()
     {
         // The host that's lost: two people, their files, and a computer one of them synced.
-        string snapshot, ownerId, memberId, lostOwnerRoot;
+        string snapshot, ownerId, memberId, lostOwnerRoot, calendarAccount;
         using (var lost = Host("lost"))
         {
             var owner = await lost.SignUpAsync("owner");
@@ -59,6 +61,14 @@ public sealed class BackupRebuildTests : IDisposable
                 .ReadFromJsonAsync<JsonElement>();
             (await member.PostAsJsonAsync($"/api/chat/conversations/{general}/messages",
                 new { body = "Look at him", attachments = new[] { upload.GetProperty("id").GetString() } })).EnsureSuccessStatusCode();
+            // One of their calendars, and what they chose for it, which is kept nowhere else (docs/calendar.md).
+            calendarAccount = lost.Services.GetRequiredService<CalendarAccountStore>()
+                .Add(memberId, CalendarProviders.Find(CalendarProviders.Feed)!, "example.com", "https://example.com/calendar.ics").Id;
+            using (var calendars = new CalendarStore(memberRoot).Open())
+            {
+                calendars.SetCalendars(calendarAccount, [new FoundCalendar("", "Family", null, Owned: true, Writable: false)]);
+                Assert.True(calendars.Choose(calendars.Calendars()[0].Id, null, false, "pink"));
+            }
             (await owner.PostAsync("/api/host/backup", null)).EnsureSuccessStatusCode();
             await Until(async () => !(await owner.GetFromJsonAsync<JsonElement>("/api/host/backup")).GetProperty("running").GetBoolean());
             snapshot = (await owner.GetFromJsonAsync<JsonElement>("/api/host/backup")).GetProperty("snapshot").GetString()!;
@@ -134,6 +144,14 @@ public sealed class BackupRebuildTests : IDisposable
         Assert.Equal("Look at him", dog.GetProperty("body").GetString());
         var picture = await back.GetAsync($"/api/chat/attachments/{dog.GetProperty("attachments")[0].GetProperty("id").GetString()}");
         Assert.Equal(new byte[] { 1, 2, 3 }, await picture.Content.ReadAsByteArrayAsync());
+        // Their calendars, back in their own folder, with the account they're from and the link that opens it.
+        using (var calendars = new CalendarStore(Path.Combine(root, "users", memberId)).Open())
+        {
+            var family = Assert.Single(calendars.Calendars());
+            Assert.Equal((calendarAccount, "Family", false, "pink"), (family.Account, family.Name, family.Busy, family.Color));
+        }
+        var accounts = rebuilt.Services.GetRequiredService<CalendarAccountStore>();
+        Assert.Equal("https://example.com/calendar.ics", accounts.Secret(accounts.Find(memberId, calendarAccount)!));
         Assert.True(File.Exists(Path.Combine(Assert.Single(Directory.GetDirectories(config, "before-rebuild-*")), "homebase.db")));
         // And nothing left over from getting there.
         Assert.False(File.Exists(Path.Combine(config, "rebuild.json")));

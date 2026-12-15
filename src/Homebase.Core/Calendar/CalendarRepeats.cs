@@ -1,0 +1,229 @@
+using Ical.Net;
+using Ical.Net.CalendarComponents;
+using Ical.Net.DataTypes;
+using Ical.Net.Evaluation;
+using NodaTime;
+
+namespace Homebase.Core.Calendar;
+
+/// <summary>
+/// Works out when a repeating event is (docs/calendar.md, Keeping a copy). Its rules are worked out on the clock where
+/// the event is and each time they give is then placed on the world's, so a weekly 9 o'clock stays at 9 o'clock either
+/// side of a change of clocks, whatever zone the host is in.
+/// </summary>
+internal static class CalendarRepeats
+{
+    /// <summary>The most times one event is shown at in one range, for a rule that gives far more than anybody's does.</summary>
+    public const int Most = 2000;
+
+    /// <summary>The years an event can be in: dates outside them are mistakes, or ways of saying never.</summary>
+    public const int FirstYear = 1600, LastYear = 9900;
+
+    /// <summary>How long a rule is looked through for its next time before it's taken to have none, such as 31 February.</summary>
+    private static readonly EvaluationOptions Limit = new() { MaxUnmatchedIncrementsLimit = 10_000 };
+
+    /// <summary>
+    /// Every time this is at that touches the range, its changed times as they are now, its cancelled ones left out.
+    /// </summary>
+    public static IEnumerable<Happening> Between(ReadSeries series, Instant from, Instant to, DateTimeZone viewer)
+    {
+        if (series.Main is { } main)
+        {
+            if (!main.Repeats && series.Changed.Count == 0)
+            {
+                if (!main.Cancelled && At(main, main.Start, viewer, null) is var only && Touches(only, from, to)) yield return only;
+                yield break;
+            }
+            if (!main.Cancelled)
+            {
+                var changed = new Times(series.Changed.Select(change => change.Original).OfType<EventTime>(), viewer);
+                foreach (var happening in Unchanged(main, from, to, viewer))
+                    if (!changed.Has(happening.Start)) yield return happening;
+            }
+        }
+        foreach (var change in series.Changed)
+        {
+            if (change.Cancelled) continue;
+            var happening = At(change, change.Start, viewer, change.Original);
+            if (Touches(happening, from, to)) yield return happening;
+        }
+    }
+
+    /// <summary>One time of it by when its rules put it, or null when it isn't at that time, or no longer is.</summary>
+    public static Happening? Find(ReadSeries series, EventTime original, DateTimeZone viewer)
+    {
+        var named = new Times([original], viewer);
+        foreach (var change in series.Changed)
+            if (change.Original is { } was && named.Has(was))
+                return change.Cancelled ? null : At(change, change.Start, viewer, change.Original);
+        if (series.Main is not { Cancelled: false } main) return null;
+        var at = original.ToInstant(viewer);
+        return Unchanged(main, at, at + NodaTime.Duration.FromMilliseconds(1), viewer).FirstOrDefault(happening => named.Has(happening.Start));
+    }
+
+    /// <summary>
+    /// The first moment any of it could be at and the last, in milliseconds since 1970 as if every clock were UTC's, for
+    /// finding what might touch a range; no last one for an event that goes on. Null when none of it is ever at all.
+    /// </summary>
+    public static (long First, long? Last)? Span(ReadSeries series)
+    {
+        long? first = null, last = null;
+        var goesOn = false;
+        foreach (var part in series.All.Where(part => !part.Cancelled))
+        {
+            var happening = At(part, part.Start, DateTimeZone.Utc, null);
+            Widen(happening.From, happening.To);
+            foreach (var also in part.Also)
+            {
+                var other = At(part, also, DateTimeZone.Utc, null);
+                Widen(other.From, other.To);
+            }
+            foreach (var rule in part.Rules)
+            {
+                // What ends by a date is known to. What ends by a count isn't worked out here; looking further costs little.
+                if (Rule(rule, part.Start) is not { Until: { } until }) goesOn |= Rule(rule, part.Start) is not null;
+                else
+                {
+                    var end = EventTime.Utc(until.Value) with { Zone = part.Start.Zone };
+                    var ends = At(part, end, DateTimeZone.Utc, null);
+                    Widen(ends.From, ends.To + NodaTime.Duration.FromDays(1));
+                }
+            }
+        }
+        return first is null ? null : (first.Value, goesOn ? null : last);
+
+        void Widen(Instant start, Instant end)
+        {
+            first = Math.Min(first ?? long.MaxValue, start.ToUnixTimeMilliseconds());
+            last = Math.Max(last ?? long.MinValue, end.ToUnixTimeMilliseconds());
+        }
+    }
+
+    private static bool Touches(Happening happening, Instant from, Instant to) =>
+        happening.From < to && (happening.To > from || (happening.To == happening.From && happening.From >= from));
+
+    /// <summary>The event as it would be starting at <paramref name="start"/>, as long as it is.</summary>
+    private static Happening At(ReadEvent read, EventTime start, DateTimeZone viewer, EventTime? original)
+    {
+        EventTime end;
+        if (start.Day) end = start with { At = start.At.AddDays(Days(read)) };
+        else
+        {
+            var long_ = read.End.ToInstant(viewer) - read.Start.ToInstant(viewer);
+            if (long_ < NodaTime.Duration.Zero) long_ = NodaTime.Duration.Zero;
+            end = EventTime.From(start.ToInstant(viewer) + long_, read.End.Zone ?? start.Zone, viewer);
+        }
+        return new Happening(read, start, end, start.ToInstant(viewer), end.ToInstant(viewer), original);
+    }
+
+    private static int Days(ReadEvent read) => Math.Max(1, (read.End.At.Date - read.Start.At.Date).Days);
+
+    /// <summary>The times the event's own rules give, less those it isn't at. Its first is one, whether or not its rules say so.</summary>
+    private static IEnumerable<Happening> Unchanged(ReadEvent main, Instant from, Instant to, DateTimeZone viewer)
+    {
+        var except = new Times(main.Except, viewer);
+        // On the event's own clock, with a day either side for where that is and how long it lasts.
+        var zone = main.Start.Day ? viewer : CalendarZones.Find(main.Start.Zone) ?? (main.Start.Zone is null ? viewer : DateTimeZone.Utc);
+        var lasts = At(main, main.Start, viewer, null) is var first ? first.To - first.From : NodaTime.Duration.Zero;
+        var early = Clock(from - lasts, zone, -1);
+        var late = Clock(to, zone, 1);
+
+        var starts = new SortedSet<DateTime> { main.Start.At };
+        foreach (var rule in main.Rules)
+            foreach (var at in Given(rule, main.Start, early, late)) starts.Add(at);
+
+        // Two rules, or a rule and a time added by hand, can give the same one.
+        var given = new HashSet<Instant>();
+        foreach (var start in starts.Select(at => main.Start with { At = at }).Concat(main.Also))
+        {
+            if (except.Has(start)) continue;
+            var happening = At(main, start, viewer, start);
+            if (Touches(happening, from, to) && given.Add(happening.From)) yield return happening;
+        }
+    }
+
+    private static DateTime Clock(Instant instant, DateTimeZone zone, int days)
+    {
+        // Kept well inside what a date can be, for a range or an event at the edge of it.
+        var floor = Instant.FromUtc(1, 1, 3, 0, 0);
+        var ceiling = Instant.FromUtc(9999, 12, 28, 0, 0);
+        return Instant.Min(Instant.Max(instant, floor), ceiling).InZone(zone).ToDateTimeUnspecified().AddDays(days);
+    }
+
+    /// <summary>The times on the clock a rule gives from <paramref name="early"/> to <paramref name="late"/>, in order.</summary>
+    private static IReadOnlyList<DateTime> Given(string text, EventTime start, DateTime early, DateTime late)
+    {
+        var times = new List<DateTime>();
+        if (Rule(text, start) is not { } rule) return times;
+        try
+        {
+            var repeating = new CalendarEvent { Start = Plain(start.At, start.Day), RecurrenceRule = rule };
+            foreach (var given in repeating.GetOccurrences(Plain(early, start.Day), Limit))
+            {
+                var at = given.Period.StartTime.Value;
+                if (at > late || times.Count == Most) break;
+                times.Add(DateTime.SpecifyKind(at, DateTimeKind.Unspecified));
+            }
+        }
+        // It has no more however long it's looked for, or only past the last date there is: those it gave are its times.
+        catch (Exception error) when (error is EvaluationException or ArgumentException or InvalidOperationException or OverflowException) { }
+        return times;
+    }
+
+    /// <summary>
+    /// A rule as it's worked out here: its last time on the event's own clock, as the rest of it is. Null for one that
+    /// can't be read, or that gives a time every minute or more, which no calendar's event is and which would keep the
+    /// host busy for minutes.
+    /// </summary>
+    private static RecurrenceRule? Rule(string text, EventTime start)
+    {
+        RecurrenceRule rule;
+        try { rule = new RecurrencePattern(text); }
+        catch (Exception error) when (error is ArgumentException or FormatException or InvalidOperationException or OverflowException) { return null; }
+        if (rule.Frequency is FrequencyType.Secondly or FrequencyType.Minutely) return null;
+        if (Math.Max(1, rule.ByHour.Count) * Math.Max(1, rule.ByMinute.Count) * Math.Max(1, rule.BySecond.Count) > 96) return null;
+        // Some calendars write "for ever" as the last day there is.
+        if (rule.Until is { Year: > LastYear }) rule.Until = null;
+        if (rule.Until is { } until)
+        {
+            DateTime last;
+            if (start.Day) last = until.Value.Date;
+            // A day, for an event at a time: that day's is the last, whatever time it's at.
+            else if (!until.HasTime) last = until.Value.Date.AddDays(1).AddSeconds(-1);
+            else if (until.IsUtc && start.Zone is not null)
+                last = EventTime.From(EventTime.Utc(until.Value).ToInstant(DateTimeZone.Utc), start.Zone, DateTimeZone.Utc).At;
+            else last = until.Value;
+            rule.Until = Plain(last, start.Day);
+        }
+        return rule;
+    }
+
+    /// <summary>
+    /// A time on the event's clock as Ical.Net is given it: as UTC, whose clocks never change, so nothing it works out
+    /// depends on a time zone, the host's included.
+    /// </summary>
+    private static CalDateTime Plain(DateTime at, bool day) => day
+        ? new CalDateTime(DateOnly.FromDateTime(at))
+        : new CalDateTime(DateTime.SpecifyKind(at, DateTimeKind.Utc), CalDateTime.UtcTzId, true);
+
+    /// <summary>Times to find another among: the same moment, or for a day among times, any that day.</summary>
+    private sealed class Times
+    {
+        private readonly HashSet<Instant> _moments = [];
+        private readonly HashSet<DateTime> _days = [];
+        private readonly DateTimeZone _viewer;
+
+        public Times(IEnumerable<EventTime> times, DateTimeZone viewer)
+        {
+            _viewer = viewer;
+            foreach (var time in times)
+            {
+                if (time.Day) _days.Add(time.At.Date);
+                else _moments.Add(time.ToInstant(viewer));
+            }
+        }
+
+        public bool Has(EventTime time) =>
+            _days.Contains(time.At.Date) || (!time.Day && _moments.Contains(time.ToInstant(_viewer)));
+    }
+}

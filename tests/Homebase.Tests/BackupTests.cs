@@ -6,6 +6,7 @@ using System.Text.Json;
 using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Backup;
+using Homebase.Core.Calendar;
 using Homebase.Core.Providers;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -82,6 +83,9 @@ public sealed class BackupTests : IDisposable
         File.WriteAllText(Path.Combine(mail, "g66.eml.part"), "Subject: half");
         File.WriteAllText(Path.Combine(alice, ".mail", "index.db"), "rebuilt from the messages");
         File.WriteAllText(Path.Combine(alice, ".mail", "index.db-wal"), "and its journal");
+        // Her calendars are a live database, so they're taken as a copy that's whole, not as the files they're in.
+        using var calendars = new CalendarStore(alice).Open();
+        calendars.SetCalendars("account", [new FoundCalendar("", "Home", null, Owned: true, Writable: true)]);
 
         var status = await backups.RunAsync(CancellationToken.None);
 
@@ -107,10 +111,41 @@ public sealed class BackupTests : IDisposable
         Assert.False(File.Exists(Back(Path.Combine(mail, "g66.eml.part"))));
         Assert.False(File.Exists(Back(Path.Combine(alice, ".mail", "index.db"))));
         Assert.False(File.Exists(Back(Path.Combine(alice, ".mail", "index.db-wal"))));
+        Assert.False(File.Exists(Back(Path.Combine(alice, ".calendar", "calendar.db"))));
+        Assert.False(File.Exists(Back(Path.Combine(alice, ".calendar", "calendar.db-wal"))));
+        using (var copy = new CalendarIndex(Back(Path.Combine(Config, "backup", "host", "calendars", Path.GetFileName(alice) + ".db"))))
+            Assert.Equal("Home", Assert.Single(copy.Calendars()).Name);
+        Assert.False(File.Exists(Back(Path.Combine(Config, "backup", "host", "calendars", Path.GetFileName(bob) + ".db"))));
         // What a new host needs to be this one again.
         var host = Back(Path.Combine(Config, "backup", "host"));
         Assert.Equal(File.ReadAllBytes(Path.Combine(Config, "host.key")), File.ReadAllBytes(Path.Combine(host, "host.key")));
         Assert.Equal("from before the backup", new ControlDatabase(host).Setting("probe"));
+    }
+
+    [Fact]
+    public async Task Somebodys_calendars_that_cant_be_read_dont_cost_everybody_their_backup()
+    {
+        var backups = Backups();
+        _ = new SecretProtector(Config);
+        var alice = Account("alice");
+        File.WriteAllText(Path.Combine(alice, "notes.txt"), "remember the milk");
+        Directory.CreateDirectory(Path.Combine(alice, ".calendar"));
+        File.WriteAllText(Path.Combine(alice, ".calendar", "calendar.db"), "this was never a database, though it's long enough to look like one");
+        var bob = Account("bob");
+        using (var calendars = new CalendarStore(bob).Open())
+            calendars.SetCalendars("account", [new FoundCalendar("", "Work", null, Owned: true, Writable: true)]);
+
+        var status = await backups.RunAsync(CancellationToken.None);
+
+        // Made, and said not to be all of it.
+        Assert.Equal(BackupOutcome.Partial, status.LastOutcome);
+        Assert.Contains("1 file couldn't be read", status.Message);
+        Assert.Null(status.LastComplete);
+        var snapshot = Assert.Single(await backups.SnapshotsAsync(CancellationToken.None));
+        await backups.RestoreAsync(snapshot.Id, Restored, null, CancellationToken.None);
+        Assert.True(File.Exists(Back(Path.Combine(alice, "notes.txt"))));
+        Assert.Equal([Path.GetFileName(bob) + ".db"],
+            Directory.GetFiles(Back(Path.Combine(Config, "backup", "host", "calendars"))).Select(Path.GetFileName));
     }
 
     [Fact]

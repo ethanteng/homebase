@@ -5,7 +5,7 @@ namespace Homebase.Core.Accounts;
 
 /// <summary>
 /// The host's own database: who has an account, which sessions are live, which provider
-/// connections, mail accounts and synced computers belong to whom, what each account has set for itself,
+/// connections, mail and calendar accounts and synced computers belong to whom, what each account has set for itself,
 /// where the host keeps everyone's files, and which folders on this computer files may be
 /// brought in from. It lives beside the host's preferences rather than under the storage root,
 /// so it is outside the reach of the per-user boundary it helps define, and nothing in it
@@ -238,7 +238,24 @@ public sealed class ControlDatabase(string directory)
                     token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_chat_devices_user ON chat_devices(user_id);
-                PRAGMA user_version = 11;
+                -- Each person's own calendar accounts (docs/calendar.md): whose each is at its provider, where its CalDAV
+                -- starts, and what unlocks it, sealed under host.key for that person and that account alone: an app
+                -- password, Google's refresh token, or the link to a calendar, which is as good as a password. name is
+                -- what the person called a calendar kept by a link. google_app is desktop or ios, the app of Uncloud's a
+                -- Google token was given to, which alone can refresh it. status is ok, or sign_in once the provider stops
+                -- taking what's here, until the account is connected again.
+                CREATE TABLE IF NOT EXISTS calendar_accounts (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    provider TEXT NOT NULL, address TEXT NOT NULL COLLATE NOCASE, name TEXT,
+                    server TEXT NOT NULL DEFAULT '', username TEXT,
+                    sealed_secret BLOB NOT NULL, google_app TEXT, created_at TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'ok'
+                );
+                -- One of each account for a person. Not of calendars kept by a link: several can be at one site.
+                CREATE UNIQUE INDEX IF NOT EXISTS ix_calendar_accounts_address ON calendar_accounts(user_id, server, address)
+                    WHERE provider NOT IN ('proton', 'feed');
+                PRAGMA user_version = 12;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);

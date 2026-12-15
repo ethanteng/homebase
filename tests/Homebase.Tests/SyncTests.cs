@@ -154,6 +154,7 @@ public sealed class SyncTests : IDisposable
         var ignored = _syncthing.IgnoresWhenAdded[folder.Id]!.Split('\n').Select(line => line.Trim()).ToList();
         Assert.Contains(".homebase", ignored);
         Assert.Contains(".mail", ignored);
+        Assert.Contains(".calendar", ignored);
         Assert.True(configured.Versioned);
     }
 
@@ -171,6 +172,7 @@ public sealed class SyncTests : IDisposable
         Assert.Equal("*.tmp", lines[0]);
         Assert.Single(lines, line => line == ".homebase");
         Assert.Single(lines, line => line == ".mail");
+        Assert.Single(lines, line => line == ".calendar");
     }
 
     [Fact]

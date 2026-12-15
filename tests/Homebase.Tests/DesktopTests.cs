@@ -289,6 +289,7 @@ public sealed class DesktopTests : IDisposable
         var ignored = File.ReadAllText(Path.Combine(kept.Path, SyncService.IgnoreFile));
         Assert.Contains(".homebase", ignored);
         Assert.Contains(".mail", ignored);
+        Assert.Contains(".calendar", ignored);
         // Placed, it isn't asked about again.
         await computer.KeepInStepAsync(FakeSyncthing.Self, host, CancellationToken.None);
         Assert.Equal(1, asked);

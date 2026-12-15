@@ -1,0 +1,97 @@
+namespace Homebase.Core.Calendar;
+
+/// <summary>
+/// How the host's calendar engine behaves. How often it looks is all here, so it can be changed in one place
+/// (docs/calendar.md, Keeping a copy); the tests make minutes into moments.
+/// </summary>
+public sealed class CalendarOptions
+{
+    /// <summary>Uncloud's apps with Google, as this host has them.</summary>
+    public GoogleApps Google { get; init; } = new(null, null, null);
+
+    /// <summary>How often Google's and CalDAV's calendars are asked what's changed.</summary>
+    public TimeSpan AskEvery { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>How often a calendar kept by a link is read again: the whole of it, unless it hasn't changed.</summary>
+    public TimeSpan FeedEvery { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// How often a calendar Google won't say what changed in is copied whole: its own, such as holidays and birthdays,
+    /// which hardly change.
+    /// </summary>
+    public TimeSpan WholeEvery { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>How recently an account must have been looked at for opening the schedule not to have it looked at again.</summary>
+    public TimeSpan FreshFor { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The same, for a calendar kept by a link, which is read whole each time.</summary>
+    public TimeSpan FeedFreshFor { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long after something goes wrong an account is tried again, at first; twice as long each time after.</summary>
+    public TimeSpan RetryAfter { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The longest an account that keeps going wrong waits to be tried again.</summary>
+    public TimeSpan RetryAtMost { get; init; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>How long a server may take over one request, from asking to the last of its answer.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>The longest one look through an account may take before it's given up on and tried again.</summary>
+    public TimeSpan LookLimit { get; init; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>How long a sign-in through Google may take, from starting it to coming back.</summary>
+    public TimeSpan SignInLimit { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>How many events a CalDAV server is asked for in one request.</summary>
+    public int Batch { get; init; } = 50;
+
+    /// <summary>
+    /// How many times in a row a CalDAV server may refuse the password before Uncloud stops trying it: not the first,
+    /// which iCloud now and then does to a good one, nor for ever, which can lock an account.
+    /// </summary>
+    public int Refusals { get; init; } = 3;
+
+    /// <summary>The most one answer may be, such as the whole of a calendar kept by a link.</summary>
+    public long LargestAnswer { get; init; } = 50L * 1024 * 1024;
+
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>Answers in place of Google and everybody else on the internet: for tests.</summary>
+    internal HttpMessageHandler? Internet { get; init; }
+}
+
+/// <summary>
+/// Uncloud's apps with Google (docs/calendar.md, Signing in through Google): the desktop one, which the browser comes
+/// back from to 127.0.0.1, and the iPhone app's, which comes back to the app. Null for one this copy of Uncloud was
+/// built without. A desktop app's secret isn't one to Google, which says so, but it asks for it all the same.
+/// </summary>
+public sealed record GoogleApps(string? DesktopId, string? DesktopSecret, string? IosId)
+{
+    public const string Desktop = "desktop";
+    public const string Ios = "ios";
+
+    private const string IdEnding = ".apps.googleusercontent.com";
+
+    /// <summary>The kinds of app a sign-in can be started as here.</summary>
+    public IReadOnlyList<string> Kinds =>
+    [
+        .. Find(Desktop) is null ? (string[])[] : [Desktop],
+        .. Find(Ios) is null ? (string[])[] : [Ios],
+    ];
+
+    internal GoogleApp? Find(string? kind) => kind switch
+    {
+        Desktop when DesktopId is { Length: > 0 } id && DesktopSecret is { Length: > 0 } secret => new GoogleApp(Desktop, id, secret),
+        Ios when IosId is { } id && id.EndsWith(IdEnding, StringComparison.Ordinal) && id.Length > IdEnding.Length =>
+            new GoogleApp(Ios, id, null),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Where Google sends the iPhone app's sign-ins: its client ID turned around, an address only that app opens.
+    /// </summary>
+    internal static string IosRedirect(string id) => $"com.googleusercontent.apps.{id[..^IdEnding.Length]}:/oauth2redirect";
+}
+
+/// <summary>One of Uncloud's apps with Google. An iPhone app has no secret.</summary>
+internal sealed record GoogleApp(string Kind, string Id, string? Secret);

@@ -129,7 +129,7 @@ internal static partial class MailHtml
     }
 
     /// <summary>Plain text as HTML: every character as it is, and addresses on the web as links.</summary>
-    private static string FromText(string text)
+    internal static string FromText(string text)
     {
         var html = new StringBuilder();
         var at = 0;

@@ -10,15 +10,21 @@ It is not a calendar server. Uncloud doesn't serve calendars for other apps to s
 doesn't send mail. Its connections to Google and the others all go outward, and the booking page is
 opened the way a shared link is, through **Access from anywhere**.
 
-This document is the design. Nothing is built yet. The spike of signing in to Google from a computer
-that isn't the host is done ([What the spike found](#what-the-spike-found)), and [Phases](#phases)
-goes on with the engine. Asking Google to review Uncloud's app comes last.
+This document is the design. The engine (phase 2 below) is built: connecting Google, CalDAV and
+calendars' links, each person's copy and keeping it current, repeating events, and the switch under
+**People**, in `src/Homebase.Core/Calendar`, with [`/api/calendar`](#the-api) to read it all. No
+screens use it yet, and nothing is booked yet. It has been tested against stand-ins for Google and
+CalDAV inside the tests, and not yet against anybody's real account
+([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
+isn't the host is done ([What the spike found](#what-the-spike-found)). Asking Google to review
+Uncloud's app comes last.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
 - [Connecting calendars](#connecting-calendars): [signing in through Google](#signing-in-through-google)
   and [Proton](#proton)
-- [Keeping a copy](#keeping-a-copy) and [where it's kept](#where-its-kept)
+- [Keeping a copy](#keeping-a-copy), [where it's kept](#where-its-kept) and
+  [what's left to try](#whats-left-to-try)
 - [The schedule](#the-schedule)
 - [Booking links](#booking-links): [meeting types](#meeting-types), [free times](#free-times),
   [the booking page](#the-booking-page), [booking](#booking),
@@ -84,14 +90,31 @@ address (with the same guesses Mail makes), finds the calendars from there (the 
 then its calendar home, then each calendar in it), and keeps the account only once that has all
 worked. A refusal is put into words: an app password wanted, a wrong password, a server that can't be
 found. Somebody whose mail account at the same provider is already connected is offered its address
-to start from, though not its password, since an app password may be limited to mail.
+to start from, though not its password, since an app password may be limited to mail (for the web app
+to do).
+
+- **Finding the calendars** starts at the address typed, if it says where on the server; then
+  `/.well-known/caldav`, where every CalDAV server is meant to answer; then the server's root.
+  Calendars of tasks, and iCloud's subscriptions to calendars elsewhere, which have nothing in them to
+  read, are left out.
+- **Only over `https`**, with a certificate that's good, and never this computer itself, checked where
+  a name leads as it's connected to, as Mail does. A server on the home network is fine when somebody
+  names it, but one on the internet can't send Uncloud there.
+- **A password goes only to the service it's for**: the server asked, or another of the same
+  service's, as iCloud's calendars are at `p52-caldav.icloud.com` once signed in to at
+  `caldav.icloud.com`. A server that points anywhere else is refused, saying where.
+- **A provider that stops taking what Uncloud has** isn't asked for ever, which can lock an account.
+  Google ending a sign-in stops it at once; a CalDAV password stops after three refusals in a row,
+  since iCloud now and then refuses a good one. The account says it has to be connected again, the
+  host remembers that when it restarts, and connecting it again, the same way, keeps its copy and what
+  was chosen for its calendars.
 
 The password, Google's refresh token and Proton's link are each kept sealed with `host.key`, with the
 person's id and the account's id as additional data, as Mail's passwords are.
 
 Each calendar has three settings of its own:
 
-- **Shown** in the schedule or not.
+- **Shown** in the schedule or not. A calendar unticked in Google Calendar starts out not shown.
 - **Busy**: whether its events stop people booking those times. On for calendars the person owns, off
   for ones they only subscribe to, such as holidays or a colleague's shared calendar, which is what
   somebody would usually want. Either can be changed.
@@ -115,6 +138,18 @@ sign-in through Google. So Uncloud has an app of its own with Google, as it has 
 - **The way back, on the host.** Uncloud's Google app is of the kind Google calls a desktop app,
   signed in to with PKCE, which Google lets return to `http://127.0.0.1` on any port. On the host's
   own computer, that's Uncloud itself, and the sign-in finishes on its own.
+- **Finishing it is only for whoever started it**, in their own session, wherever the address came
+  from. On the host, Google sends the browser to
+  `http://127.0.0.1:5210/api/calendar/accounts/google/return`, which may have no session, since the
+  person may have Uncloud open as `localhost` or by its name. So that address finishes nothing
+  itself: it takes the browser back to where the sign-in was started, and it's finished there. If a
+  state alone were enough, somebody could start a sign-in, send the link to somebody else, and have
+  their calendars once they'd approved it. A sign-in lasts 15 minutes and is kept in memory alone.
+- **Uncloud's client IDs** are built into the host from CI's secrets, as GIPHY's keys are
+  ([Uncloud's Google apps](technical.md#unclouds-google-apps)). Without them, Google isn't offered,
+  and its calendars can still be read by their secret addresses.
+- **Disconnecting tells Google**, which takes Uncloud's access away, unless somebody else on the host
+  has the same Google account connected: Google takes back every sign-in to an account at once.
 
 #### From another computer
 
@@ -217,6 +252,8 @@ Every event of every connected calendar is copied to the host and kept current. 
 times are read from that copy, so both are quick and still work while a provider is slow, and the copy
 is in the nightly backup with the rest of the person's things.
 
+Built. How often is in `CalendarOptions`.
+
 - **Google**: everything once, then only what changed, every 2 minutes. Google can call an address
   when something changes instead, but that needs Google to reach the host ([Still open](#still-open)).
   Everything once is quick: 422 events in about a second and a half, in one page per calendar.
@@ -224,15 +261,33 @@ is in the nightly backup with the rest of the person's things.
   such as holidays and birthdays, refused the sync token they'd just been given, every time the spike
   asked (410, *a full sync is required*), and Google's free/busy didn't answer for them either. They're
   small (317 events, one page), and don't count as busy unless somebody says so. Any calendar Google
-  answers 410 for is copied whole again, as Google says to.
+  answers 410 for is copied whole again, as Google says to. One it answers so twice running is looked
+  at every 15 minutes instead of every 2, its token tried first each time. Copied whole again, an event
+  that's the same keeps its id, and isn't a change.
+- **Calendars shared with the person as busy times only** have no events to read, so they're left out.
 - **CalDAV**: what changed, where the server offers it (`sync-collection`), every 2 minutes; otherwise
-  each calendar's tag, and the events whose tags changed.
-- **Share links**: the whole feed, every 15 minutes, unless it hasn't changed.
-- **Opening the schedule** asks for a fresh look straight away. These figures are where to start, and
-  kept in one place to change.
+  each calendar's tag, and the events whose tags changed. When nothing has, that's one request for the
+  whole account.
+- **Share links**: the whole feed, every 15 minutes, unless it hasn't changed. Google makes its feeds
+  afresh each time, with a new time stamp on every event, so those stamps don't count as a change. An
+  answer that isn't a calendar, such as a page saying the link has been turned off, is a problem to
+  say, never a calendar with nothing in it.
+- **Opening the schedule** asks for a fresh look straight away, unless there was one in the last 30
+  seconds (2 minutes for a share link). These figures are where to start, and kept in one place to
+  change.
+- **When something goes wrong** it's tried again after 30 seconds, then twice as long each time, up to
+  half an hour, or as long as the provider asks. One calendar that can't be read says why and leaves
+  the account's others to be.
 - **Repeating events** are kept as the provider has them, a rule and its exceptions, and expanded on
   the host for whatever range is asked for, each in its own time zone, so a weekly 9 o'clock stays at
-  9 o'clock either side of a change of clocks.
+  9 o'clock either side of a change of clocks. Ical.Net works out the rule on the event's own clock,
+  and NodaTime places each time on the world's. A time a change of clocks skips is an hour on, and one
+  it repeats is the first. A rule that gives a time every second or minute isn't followed, since
+  nobody's calendar has one and working it out can keep the host busy for minutes.
+- **Time zones are known by their many names**: IANA's, Windows's, which Outlook writes, and IANA's
+  with something in front. One nobody else knows is taken as a place whose clocks do what the
+  calendar says its do.
+- **An event that can't be read** is kept as it came and costs only itself.
 - **What's deleted at the provider** is gone from the copy at the next look. A calendar's past is in
   the backups, not in a Trash of its own; nothing here is ever deleted from a provider.
 - **Disconnecting an account** stops it and deletes its copy. Bookings already made stay in the
@@ -250,11 +305,14 @@ is in the nightly backup with the rest of the person's things.
 - **In the person's own folder**, as Mail is, so it counts towards their storage, and it's hidden the
   same way: listings leave out names starting with a dot, `PathPolicy` refuses any path through one,
   and synced folders keep it out.
-- **In the nightly backup**, copied with SQLite's online backup, as `chat.db` is. It's not an index
-  that can be made again: meeting types and bookings are kept nowhere else.
+- **In the nightly backup**, copied with SQLite's online backup, as `chat.db` is, and put back in its
+  owner's folder when a host is rebuilt. It's not an index that can be made again: what was chosen for
+  each calendar, and later meeting types and bookings, are kept nowhere else. One person's that can't
+  be read leaves the backup made, and said to be partial. Built.
 - **Events are kept as the provider sent them**, iCalendar text or Google's JSON, with what the
   schedule needs (when, which calendar, whether it's busy) beside them. A newer Uncloud that reads
-  events better can read them again without asking the provider.
+  events better reads them again as it opens the copy, without asking the provider
+  (`CalendarReading.Version`).
 - **Nothing that unlocks an account is here.** Passwords and tokens stay sealed in the control
   database, in `calendar_accounts`.
 
@@ -262,9 +320,12 @@ In the control database, so that a booking page can find whose it is without ope
 `calendar.db`, as `share_links` does for shared links:
 
 ```sql
-calendar_accounts(id, user_id, provider, address, server, sealed_secret, google_app, created_at, status)
-                                                     -- google_app: desktop or ios, the app a Google
+calendar_accounts(id, user_id, provider, address, name, server, username, sealed_secret, google_app,
+                  created_at, status)                -- google_app: desktop or ios, the app a Google
                                                      -- token was given to, which alone can refresh it
+                                                     -- name: what a calendar kept by a link is called
+                                                     -- status: ok, or sign_in once it has to be
+                                                     -- connected again. Built; the two below aren't
 booking_names(name, user_id, current, created_at)   -- name: lowercase; current: the one links are
                                                      -- made with, the others lead to it
 booking_manage(token_hash, user_id, booking_id)      -- the booker's link to cancel or reschedule
@@ -272,6 +333,20 @@ booking_manage(token_hash, user_id, booking_id)      -- the booker's link to can
 
 A meeting type's part of the address is in `calendar.db`, beside the meeting type, with the ones it
 had before.
+
+### What's left to try
+
+The engine's tests run against a small CalDAV server laid out as iCloud's is and a stand-in for
+Google's API. Both answer as their documents and the spike say, which isn't the same as the real
+ones. Before the web app's screens go to anybody, each of these should be tried with a real account:
+
+- **iCloud, Fastmail and Zoho over CalDAV**: that the calendars are found from an address and an app
+  password, whether each says what changed (`sync-collection`), and repeating events with exceptions
+  across a change of clocks. Zoho's CalDAV address, `calendar.zoho.com/caldav/`, is the least certain.
+- **Google, with Uncloud's own clients**: the spike's sign-ins came back to `http://127.0.0.1:53682`,
+  and the host's come back to a longer address on its own port. Google's documents allow any port,
+  and other programs use a path, but this one hasn't been tried.
+- **Proton's share link**: what it holds, and how soon a change shows in it.
 
 ## The schedule
 
@@ -448,7 +523,8 @@ email whatever address was typed. So, as places to start, kept in one place to c
   the administrator's own included, since it connects outside accounts and opens a page to the
   internet in that person's name. Turning it off works as Turning somebody off does above; while it's
   off, nothing under `/api/calendar` answers them, and says why in words. `calendar` in
-  `GET /api/session` tells the apps whether to show it.
+  `GET /api/session` tells the apps whether to show it. Built: `PUT /api/users/{id}/calendar` with
+  `{ on }`, and each person's `calendar` (`on`, and how many `accounts`) in `GET /api/users`.
 
 ## The API
 
@@ -457,13 +533,14 @@ in words in `detail`, and nothing that isn't the caller's own.
 
 | | |
 | --- | --- |
-| `GET /providers` | The services Uncloud knows how to reach. |
-| `GET`, `POST`, `DELETE /accounts` | The person's calendar accounts: connect (checked before keeping), list with how far each copy has got, disconnect. |
-| `POST /accounts/google`, `POST /accounts/google/finish` | Start signing in through Google, answering where to send the browser; finish it with the address the browser came back to, pasted or arrived at. |
-| `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account; `{ shown, busy, color }`. |
-| `GET /events?from=&to=` | What's in that range, repeats expanded, each with its calendar and whether it's a booking. |
-| `GET /events/{id}` | One event whole, its notes cleaned. |
-| `GET /changes?since=&wait=` | What changed since the cursor an earlier answer gave, held up to 30 seconds, as Mail's is. |
+| `GET /providers` | The services Uncloud knows how to reach: how (`kind`: `google`, `caldav` or `feed`), what each wants (`hint`), and for Google whether this copy of Uncloud can (`ready`) and as which `apps`. Built. |
+| `GET`, `POST /accounts`, `DELETE /accounts/{id}` | The person's calendar accounts: connect (checked before keeping) with `{ address, password, provider, server, username }`, or `{ link, name }` for a calendar's link; list, with how far each copy has got (`copy.state`: `starting`, `copying`, `current`, `failed`, `signin` when it has to be connected again, `stopped`; and `copy.problem` in words); disconnect, which deletes the copy and nothing at the provider. Built. |
+| `POST /accounts/google`, `POST /accounts/google/finish` | Start signing in through Google, as `{ app }`, `desktop` or `ios`, answering where to send the browser (`url`), the `state`, and where Google sends it afterwards (`redirect`), for an app to listen there; finish it with the address the browser came back to, `{ address }`, pasted or caught, or only the code with `{ state }`. Built. |
+| `GET /accounts/google/return` | Where Google sends a browser that's on the host's own computer. It ends at `/?calendar=connected`, or `denied`, `expired` or `failed`, for the web app to say. Built. |
+| `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account; `{ shown, busy, color }`. Each says whether it's the person's own (`owned`), can be written to (`writable`), and why it couldn't be read, if it couldn't (`problem`). Built. |
+| `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking (never, until phase 4). `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. Built. |
+| `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. Built. |
+| `GET /changes?since=&wait=` | The calendars changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. Held up to 30 seconds, as Mail's is. `reset` means the cursor is from before the copy was put back from a backup: read everything again. Built. |
 | `GET`, `PUT /name` | The person's name in booking addresses; `GET /name?try=` says whether one is free to choose. |
 | `GET`, `POST /meeting-types`, `PATCH`, `DELETE /meeting-types/{id}` | The person's meeting types, each with its link. |
 | `GET /bookings?from=&to=`, `POST /bookings/{id}/cancel` | Bookings made through the person's links, and cancelling one. |
@@ -502,7 +579,7 @@ And for bookers, needing no session, under `/api/book`:
 - **Google's API and CalDAV over `HttpClient`**: no Google client library, which would be large for
   the few calls needed.
 
-Both go in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
+Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 
 ## Still open
 
@@ -518,6 +595,21 @@ Both go in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    reach: the tunnel's, when Access from anywhere is on.
 5. **Holding a time** while somebody fills in the form. Calendly doesn't, and a time taken meanwhile is
    already answered with the times still free.
+6. **Removing events from the provider**, as Mail can take mail off it
+   ([mail.md](mail.md#removing-mail-from-the-provider)). Asked for in December 2026, and not decided.
+   It's possible wherever Uncloud can write (Google, with the scope already asked for, and CalDAV), and
+   not for Proton or any calendar kept by a link. It differs from mail in three ways:
+   - **Deleting an event can tell other people.** One the person organised is cancelled for its
+     guests, and one they were asked to can be declined to its organiser.
+   - **A repeating event is one thing at the provider.** Its past can't be taken off without changing
+     the event itself, so only one that's over altogether could go.
+   - **The copy follows the provider today**, so what's deleted there goes from here. Kept events would
+     need a mark that says so, as Mail's have.
+
+   If it's done, where to start: off unless somebody turns it on for an account; only events that
+   ended at least so long ago, never coming ones; only ones with no other guests; only once a backup
+   that started afterwards has finished, and not offered while backups are off; how many it would take
+   off said first; and what leaves the provider stays in Uncloud.
 
 ## Phases
 
@@ -526,8 +618,9 @@ Both go in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    ([What the spike found](#what-the-spike-found)). Sign-in for devices wasn't tried. What the spike
    left goes on below: CalDAV and Proton in the engine, the browsers not tried in the web app, and
    Google's review at the end.
-2. **The engine**: connecting, the copy, keeping it current, repeating events, and `/api/calendar` to
-   read it, with the switch under **People**. Uncloud's Google app is registered at the start, of both
+2. **The engine**: built, December 2026. Connecting, the copy, keeping it current, repeating events,
+   and `/api/calendar` to read it, with the switch under **People**. Trying it against real accounts is
+   still to do ([What's left to try](#whats-left-to-try)). Uncloud's Google app is registered at the start, of both
    kinds, desktop and iOS, since nothing signs in to Google without it, and published unreviewed
    rather than left in *testing*, so sign-ins don't stop after 7 days. Until it's reviewed, Google
    warns that it isn't verified and lets in 100 people in all. Tested against a small CalDAV server and a stand-in for

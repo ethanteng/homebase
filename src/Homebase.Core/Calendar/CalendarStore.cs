@@ -1,0 +1,483 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Homebase.Core.Mail;
+using Microsoft.Data.Sqlite;
+
+namespace Homebase.Core.Calendar;
+
+/// <summary>A calendar as a look at its account finds it.</summary>
+/// <param name="Remote">What the provider knows it by: Google's id, or where it is on a CalDAV server; empty for a link's.</param>
+/// <param name="Owned">Whether it's the person's own, rather than one shared with them or subscribed to.</param>
+/// <param name="Main">The calendar the account opens with.</param>
+/// <param name="Shown">Whether it starts out shown in the schedule.</param>
+/// <param name="Token">Where its changes have got to at the provider, for one that says as it's listed.</param>
+/// <param name="Tag">A mark that changes when anything in it does, for one that has one.</param>
+internal sealed record FoundCalendar(string Remote, string Name, string? Zone, bool Owned, bool Writable, bool Main = false,
+    bool Shown = true, string? Token = null, string? Tag = null);
+
+/// <summary>A calendar in the copy, with the person's settings for it and how far its copy has got.</summary>
+/// <param name="Token">Where to ask for changes from, next time.</param>
+/// <param name="Refusals">How many times in a row the provider hasn't said what changed since the token it gave.</param>
+internal sealed record StoredCalendar(long Id, string Account, string Remote, string Name, string? Zone, bool Owned, bool Writable,
+    bool Main, bool Shown, bool Busy, string Color, string? Token, string? Tag, string? Modified, int Refusals,
+    DateTimeOffset? CopiedAt, DateTimeOffset? CheckedAt, string? Problem);
+
+/// <summary>What a look found out about an account itself: the person's addresses there, and where its calendars are.</summary>
+internal sealed record StoredAccount(IReadOnlyList<string> Addresses, IReadOnlyList<Uri> Homes);
+
+/// <summary>An event in the copy, as it was read.</summary>
+/// <param name="Series">For one time of a repeating event that Google keeps apart from it, which event.</param>
+internal sealed record StoredEvent(long Id, long Calendar, string Remote, string? Series, ReadSeries Read);
+
+/// <summary>
+/// One person's copy of their calendars, beside their files: <c>.calendar/calendar.db</c> (docs/calendar.md, Where it's
+/// kept). Every event is in it as its provider sent it, with what the schedule needs beside it. It isn't an index that
+/// can be made again: what the person chose for each calendar is only here.
+/// </summary>
+public sealed class CalendarStore
+{
+    public const string DirectoryName = ".calendar";
+    public const string DatabaseName = "calendar.db";
+
+    private readonly string _root;
+
+    public CalendarStore(string userRoot)
+    {
+        PathPolicy.Resolve(userRoot, "");
+        _root = Path.Combine(userRoot, DirectoryName);
+    }
+
+    public string Root => _root;
+
+    /// <summary>Whether there's a copy here at all, without making one. Nothing on the way is a link.</summary>
+    public bool Exists
+    {
+        get
+        {
+            if (!Directory.Exists(_root)) return false;
+            PathPolicy.RejectLink(_root);
+            return File.Exists(Path.Combine(_root, DatabaseName));
+        }
+    }
+
+    internal CalendarIndex Open()
+    {
+        PathPolicy.RejectLink(_root);
+        Directory.CreateDirectory(_root);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(_root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+            PathPolicy.RejectLink(Path.Combine(_root, DatabaseName + suffix));
+        return new CalendarIndex(Path.Combine(_root, DatabaseName));
+    }
+
+    /// <summary>Copies the database somewhere else, whole however busy it is: for the host's backup.</summary>
+    internal void CopyTo(string path)
+    {
+        using var index = Open();
+        index.CopyTo(path);
+    }
+}
+
+/// <summary>One person's calendar database, open.</summary>
+internal sealed class CalendarIndex : IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
+
+    private readonly SqliteConnection _connection;
+    private SqliteTransaction? _transaction;
+
+    public CalendarIndex(string path)
+    {
+        _connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        try
+        {
+            _connection.Open();
+            Execute(Schema);
+            if (Number("SELECT value FROM meta WHERE key = 'reading'") is not { } read || read < CalendarReading.Version) ReadAgain();
+        }
+        catch
+        {
+            _connection.Dispose();
+            throw;
+        }
+    }
+
+    private const string Schema = """
+        PRAGMA journal_mode = WAL;
+        PRAGMA foreign_keys = ON;
+        -- What a look at each account found out about it: the person's addresses there, which say which guest is them,
+        -- and for CalDAV where its calendars are, so it isn't asked every time.
+        CREATE TABLE IF NOT EXISTS accounts (
+            account TEXT PRIMARY KEY, addresses TEXT NOT NULL, homes TEXT NOT NULL
+        );
+        -- Never an id again once it's gone, so what knew a calendar or an event by its id can't find another.
+        CREATE TABLE IF NOT EXISTS calendars (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account TEXT NOT NULL, remote TEXT NOT NULL,
+            name TEXT NOT NULL, zone TEXT, owned INTEGER NOT NULL, writable INTEGER NOT NULL, main INTEGER NOT NULL,
+            place INTEGER NOT NULL,
+            -- The person's own settings (docs/calendar.md, Connecting calendars).
+            shown INTEGER NOT NULL, busy INTEGER NOT NULL, color TEXT NOT NULL,
+            -- How far its copy has got: where to ask for changes from; the mark it had, or for a link its ETag and
+            -- Last-Modified; how many times running the provider wouldn't say what changed.
+            token TEXT, tag TEXT, modified TEXT, refusals INTEGER NOT NULL DEFAULT 0,
+            copied_at TEXT, checked_at TEXT, problem TEXT,
+            UNIQUE (account, remote)
+        );
+        CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            calendar INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+            -- Google's id for it, where it is on a CalDAV server, or its UID in a calendar kept by a link.
+            remote TEXT NOT NULL, tag TEXT,
+            -- As the provider sent it: iCalendar (ics), or Google's JSON (google). mark is a digest of it, less what only
+            -- says when it was sent.
+            format TEXT NOT NULL, body TEXT NOT NULL, mark TEXT NOT NULL,
+            -- For one time of a repeating event that Google keeps on its own, the event.
+            series TEXT,
+            -- What the schedule needs of it, read from body by CalendarReading, whose version is in meta. Null when it
+            -- can't be read. first and last are when any of it could be, in milliseconds since 1970 as if every clock were
+            -- UTC's: no first for an event that's never, no last for one that goes on.
+            read TEXT, first INTEGER, last INTEGER,
+            UNIQUE (calendar, remote)
+        );
+        CREATE INDEX IF NOT EXISTS ix_events_first ON events(first);
+        CREATE INDEX IF NOT EXISTS ix_events_series ON events(calendar, series) WHERE series IS NOT NULL;
+        -- The last change to each calendar, numbered, so the apps can ask what changed since they last looked. One that's
+        -- gone keeps its number, so they hear that too.
+        CREATE TABLE IF NOT EXISTS changes (calendar INTEGER PRIMARY KEY, seq INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS ix_changes_seq ON changes(seq);
+        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+        INSERT OR IGNORE INTO meta(key, value) VALUES ('changes', 0);
+        PRAGMA user_version = 1;
+        """;
+
+    public void Dispose() => _connection.Dispose();
+
+    /// <summary>Does this all at once or not at all, with nobody else writing meanwhile.</summary>
+    public T Together<T>(Func<T> work)
+    {
+        if (_transaction is not null) return work();
+        // Locked for writing from the start: two that read first and then both write can't both go on.
+        using var transaction = _connection.BeginTransaction(deferred: false);
+        _transaction = transaction;
+        try
+        {
+            var result = work();
+            transaction.Commit();
+            return result;
+        }
+        finally { _transaction = null; }
+    }
+
+    public void Together(Action work) => Together(() =>
+    {
+        work();
+        return true;
+    });
+
+    public void CopyTo(string path)
+    {
+        using var copy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        copy.Open();
+        _connection.BackupDatabase(copy);
+    }
+
+    public StoredAccount? Account(string account)
+    {
+        using var command = Command("SELECT addresses, homes FROM accounts WHERE account = $account", ("$account", account));
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new StoredAccount(JsonSerializer.Deserialize<string[]>(reader.GetString(0)) ?? [],
+                [.. (JsonSerializer.Deserialize<string[]>(reader.GetString(1)) ?? []).Select(home => new Uri(home))])
+            : null;
+    }
+
+    public void SetAccount(string account, StoredAccount found)
+    {
+        if (Account(account) is { } had && had.Addresses.SequenceEqual(found.Addresses) && had.Homes.SequenceEqual(found.Homes)) return;
+        Execute("INSERT OR REPLACE INTO accounts(account, addresses, homes) VALUES ($account, $addresses, $homes)",
+            ("$account", account), ("$addresses", JsonSerializer.Serialize(found.Addresses)),
+            ("$homes", JsonSerializer.Serialize(found.Homes.Select(home => home.AbsoluteUri))));
+    }
+
+    private const string CalendarColumns =
+        "id, account, remote, name, zone, owned, writable, main, shown, busy, color, token, tag, modified, refusals, copied_at, checked_at, problem";
+
+    /// <summary>Every calendar, or one account's, in the order their accounts list them.</summary>
+    public IReadOnlyList<StoredCalendar> Calendars(string? account = null) =>
+        ReadCalendars("WHERE $account IS NULL OR account = $account ORDER BY place, id", ("$account", account));
+
+    public StoredCalendar? Calendar(long id) => ReadCalendars("WHERE id = $id", ("$id", id)).FirstOrDefault();
+
+    private List<StoredCalendar> ReadCalendars(string where, params (string, object?)[] parameters)
+    {
+        using var command = Command($"SELECT {CalendarColumns} FROM calendars {where}", parameters);
+        using var reader = command.ExecuteReader();
+        var calendars = new List<StoredCalendar>();
+        while (reader.Read())
+        {
+            string? Text(int column) => reader.IsDBNull(column) ? null : reader.GetString(column);
+            DateTimeOffset? When(int column) => Text(column) is { } at ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null;
+            calendars.Add(new StoredCalendar(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), Text(4),
+                reader.GetBoolean(5), reader.GetBoolean(6), reader.GetBoolean(7), reader.GetBoolean(8), reader.GetBoolean(9),
+                reader.GetString(10), Text(11), Text(12), Text(13), reader.GetInt32(14), When(15), When(16), Text(17)));
+        }
+        return calendars;
+    }
+
+    /// <summary>
+    /// Keeps the account's calendars as they were just found: new ones with the settings they start with, the rest with
+    /// theirs, and none of those no longer there. What somebody chose for a calendar is never changed by its provider.
+    /// </summary>
+    public void SetCalendars(string account, IReadOnlyList<FoundCalendar> found) => Together(() =>
+    {
+        var known = Calendars(account).ToDictionary(calendar => calendar.Remote, StringComparer.Ordinal);
+        foreach (var gone in known.Values.Where(calendar => found.All(other => other.Remote != calendar.Remote))) Remove(gone.Id);
+        for (var place = 0; place < found.Count; place++)
+        {
+            var calendar = found[place];
+            if (known.TryGetValue(calendar.Remote, out var kept))
+            {
+                if (kept.Name == calendar.Name && kept.Zone == calendar.Zone && kept.Owned == calendar.Owned
+                    && kept.Writable == calendar.Writable && kept.Main == calendar.Main)
+                {
+                    Execute("UPDATE calendars SET place = $place WHERE id = $id", ("$place", place), ("$id", kept.Id));
+                    continue;
+                }
+                Execute("""
+                    UPDATE calendars SET name = $name, zone = $zone, owned = $owned, writable = $writable, main = $main, place = $place
+                    WHERE id = $id
+                    """, ("$name", calendar.Name), ("$zone", calendar.Zone), ("$owned", calendar.Owned), ("$writable", calendar.Writable),
+                    ("$main", calendar.Main), ("$place", place), ("$id", kept.Id));
+                Touch(kept.Id);
+                continue;
+            }
+            var color = MailColors.Next(Calendars().Select(other => (string?)other.Color).ToList());
+            Execute("""
+                INSERT INTO calendars(account, remote, name, zone, owned, writable, main, place, shown, busy, color)
+                VALUES ($account, $remote, $name, $zone, $owned, $writable, $main, $place, $shown, $busy, $color)
+                """, ("$account", account), ("$remote", calendar.Remote), ("$name", calendar.Name), ("$zone", calendar.Zone),
+                ("$owned", calendar.Owned), ("$writable", calendar.Writable), ("$main", calendar.Main), ("$place", place),
+                // The person's own calendars count as busy; a holiday or a colleague's meeting isn't theirs to be busy for.
+                ("$shown", calendar.Shown), ("$busy", calendar.Owned), ("$color", color));
+            Touch(Number("SELECT last_insert_rowid()")!.Value);
+        }
+    });
+
+    /// <summary>Changes what the person has chosen for a calendar. What's null stays as it is. False when it isn't here.</summary>
+    public bool Choose(long calendar, bool? shown, bool? busy, string? color) => Together(() =>
+    {
+        if (Calendar(calendar) is not { } now) return false;
+        var (newShown, newBusy, newColor) = (shown ?? now.Shown, busy ?? now.Busy, color ?? now.Color);
+        if ((newShown, newBusy, newColor) == (now.Shown, now.Busy, now.Color)) return true;
+        Execute("UPDATE calendars SET shown = $shown, busy = $busy, color = $color WHERE id = $id",
+            ("$shown", newShown), ("$busy", newBusy), ("$color", newColor), ("$id", calendar));
+        Touch(calendar);
+        return true;
+    });
+
+    /// <summary>Says how far a calendar's copy has got, now that it's been looked at.</summary>
+    public void Looked(long calendar, DateTimeOffset at, string? token, string? tag, string? modified = null, int refusals = 0) => Execute("""
+        UPDATE calendars SET token = $token, tag = $tag, modified = $modified, refusals = $refusals, problem = NULL,
+                             checked_at = $at, copied_at = COALESCE(copied_at, $at)
+        WHERE id = $id
+        """, ("$token", token), ("$tag", tag), ("$modified", modified), ("$refusals", refusals), ("$at", at.ToString("O")), ("$id", calendar));
+
+    /// <summary>Says why a calendar couldn't be looked at just now, while the rest of its account could.</summary>
+    public void Failed(long calendar, string problem) =>
+        Execute("UPDATE calendars SET problem = $problem WHERE id = $id", ("$problem", problem), ("$id", calendar));
+
+    /// <summary>Forgets where a calendar's changes have got to, so it's copied whole at the next look.</summary>
+    public void Restart(long calendar) => Execute("UPDATE calendars SET token = NULL, tag = NULL WHERE id = $id", ("$id", calendar));
+
+    /// <summary>The tag each of a calendar's events had when it was copied, by what the provider knows it by.</summary>
+    public Dictionary<string, string?> Tags(long calendar)
+    {
+        using var command = Command("SELECT remote, tag FROM events WHERE calendar = $calendar", ("$calendar", calendar));
+        using var reader = command.ExecuteReader();
+        var tags = new Dictionary<string, string?>(StringComparer.Ordinal);
+        while (reader.Read()) tags[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+        return tags;
+    }
+
+    /// <summary>
+    /// Keeps an event as its provider sent it. Says whether it's any different from the one here: a calendar copied
+    /// whole again, as Google's own are each time, hasn't changed for that.
+    /// </summary>
+    public bool Put(StoredCalendar calendar, IReadOnlyCollection<string> own, string remote, string? tag, string format, string body,
+        string? series = null)
+    {
+        var mark = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            format == CalendarReading.Ics ? CalendarText.WithoutStamps(body) : body)));
+        using (var find = Command("SELECT mark, tag FROM events WHERE calendar = $calendar AND remote = $remote",
+                   ("$calendar", calendar.Id), ("$remote", remote)))
+        using (var reader = find.ExecuteReader())
+            if (reader.Read() && reader.GetString(0) == mark)
+            {
+                var had = reader.IsDBNull(1) ? null : reader.GetString(1);
+                reader.Close();
+                if (had != tag)
+                    Execute("UPDATE events SET tag = $tag WHERE calendar = $calendar AND remote = $remote",
+                        ("$tag", tag), ("$calendar", calendar.Id), ("$remote", remote));
+                return false;
+            }
+        var (read, first, last) = Needed(format, body, own, calendar.Zone);
+        Execute("""
+            INSERT INTO events(calendar, remote, tag, format, body, mark, series, read, first, last)
+            VALUES ($calendar, $remote, $tag, $format, $body, $mark, $series, $read, $first, $last)
+            ON CONFLICT (calendar, remote) DO UPDATE SET tag = excluded.tag, format = excluded.format, body = excluded.body,
+                mark = excluded.mark, series = excluded.series, read = excluded.read, first = excluded.first, last = excluded.last
+            """, ("$calendar", calendar.Id), ("$remote", remote), ("$tag", tag), ("$format", format), ("$body", body), ("$mark", mark),
+            ("$series", series), ("$read", read), ("$first", first), ("$last", last));
+        return true;
+    }
+
+    /// <summary>Takes out an event that's gone from its provider. False when it wasn't here.</summary>
+    public bool Delete(long calendar, string remote) =>
+        Execute("DELETE FROM events WHERE calendar = $calendar AND remote = $remote", ("$calendar", calendar), ("$remote", remote)) > 0;
+
+    /// <summary>What the schedule needs of an event: what was read of it, and when any of it could be.</summary>
+    private static (string? Read, long? First, long? Last) Needed(string format, string body, IReadOnlyCollection<string> own, string? zone)
+    {
+        if (CalendarReading.Read(format, body, own, zone) is not { } series) return (null, null, null);
+        (long First, long? Last)? span;
+        try { span = CalendarRepeats.Span(series); }
+        // A date past the last there is, once its length is added.
+        catch (Exception error) when (error is ArgumentException or OverflowException) { return (null, null, null); }
+        return (JsonSerializer.Serialize(series, Json), span?.First, span?.Last);
+    }
+
+    /// <summary>Reads every event again from what its provider sent, for a copy made by an Uncloud that read them differently.</summary>
+    private void ReadAgain() => Together(() =>
+    {
+        if (Number("SELECT value FROM meta WHERE key = 'reading'") is { } read && read >= CalendarReading.Version) return;
+        var calendars = Calendars().ToDictionary(calendar => calendar.Id);
+        var own = calendars.Values.Select(calendar => calendar.Account).Distinct(StringComparer.Ordinal)
+            .ToDictionary(account => account, account => Account(account)?.Addresses ?? [], StringComparer.Ordinal);
+        var ids = new List<long>();
+        using (var every = Command("SELECT id FROM events"))
+        using (var reader = every.ExecuteReader())
+            while (reader.Read()) ids.Add(reader.GetInt64(0));
+        foreach (var id in ids)
+        {
+            long calendar;
+            string format, body;
+            using (var one = Command("SELECT calendar, format, body FROM events WHERE id = $id", ("$id", id)))
+            using (var reader = one.ExecuteReader())
+            {
+                if (!reader.Read()) continue;
+                (calendar, format, body) = (reader.GetInt64(0), reader.GetString(1), reader.GetString(2));
+            }
+            var (again, first, last) = Needed(format, body, own[calendars[calendar].Account], calendars[calendar].Zone);
+            Execute("UPDATE events SET read = $read, first = $first, last = $last WHERE id = $id",
+                ("$read", again), ("$first", first), ("$last", last), ("$id", id));
+        }
+        foreach (var calendar in calendars.Keys) Touch(calendar);
+        Execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('reading', $version)", ("$version", CalendarReading.Version));
+    });
+
+    private const string EventColumns = "e.id, e.calendar, e.remote, e.series, e.read";
+
+    /// <summary>Events of shown calendars that might be at some time between these, in milliseconds since 1970.</summary>
+    public IReadOnlyList<StoredEvent> Touching(long from, long to) => Events("""
+        JOIN calendars c ON c.id = e.calendar
+        WHERE c.shown = 1 AND e.first < $to AND (e.last IS NULL OR e.last >= $from) AND e.read IS NOT NULL
+        """, ("$from", from), ("$to", to));
+
+    public StoredEvent? Event(long id) => Events("WHERE e.id = $id AND e.read IS NOT NULL", ("$id", id)).FirstOrDefault();
+
+    /// <summary>The event of a calendar that its provider knows by this.</summary>
+    public StoredEvent? Event(long calendar, string remote) =>
+        Events("WHERE e.calendar = $calendar AND e.remote = $remote AND e.read IS NOT NULL", ("$calendar", calendar), ("$remote", remote))
+            .FirstOrDefault();
+
+    /// <summary>The times of a repeating event that Google keeps on their own.</summary>
+    public IReadOnlyList<StoredEvent> ChangedTimes(long calendar, string series) =>
+        Events("WHERE e.calendar = $calendar AND e.series = $series AND e.read IS NOT NULL", ("$calendar", calendar), ("$series", series));
+
+    private List<StoredEvent> Events(string where, params (string, object?)[] parameters)
+    {
+        using var command = Command($"SELECT {EventColumns} FROM events e {where}", parameters);
+        using var reader = command.ExecuteReader();
+        var events = new List<StoredEvent>();
+        while (reader.Read())
+            events.Add(new StoredEvent(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3), JsonSerializer.Deserialize<ReadSeries>(reader.GetString(4), Json)!));
+        return events;
+    }
+
+    /// <summary>How many events of an account's are here.</summary>
+    public long Count(string account) => Number(
+        "SELECT COUNT(*) FROM events WHERE calendar IN (SELECT id FROM calendars WHERE account = $account)", ("$account", account)) ?? 0;
+
+    /// <summary>Where the numbered changes have got to.</summary>
+    public long Cursor() => Number("SELECT value FROM meta WHERE key = 'changes'") ?? 0;
+
+    /// <summary>The calendars changed since a cursor, those since gone included.</summary>
+    public IReadOnlyList<long> ChangedSince(long cursor)
+    {
+        using var command = Command("SELECT calendar FROM changes WHERE seq > $since ORDER BY seq", ("$since", cursor));
+        using var reader = command.ExecuteReader();
+        var changed = new List<long>();
+        while (reader.Read()) changed.Add(reader.GetInt64(0));
+        return changed;
+    }
+
+    /// <summary>Numbers a change to a calendar: to it, or to anything in it.</summary>
+    public void Touch(long calendar) => Together(() =>
+    {
+        Execute("UPDATE meta SET value = value + 1 WHERE key = 'changes'");
+        Execute("INSERT OR REPLACE INTO changes(calendar, seq) VALUES ($calendar, (SELECT value FROM meta WHERE key = 'changes'))",
+            ("$calendar", calendar));
+    });
+
+    /// <summary>Throws away the copy of an account: its calendars, their events and what was chosen for them.</summary>
+    public bool Forget(string account) => Together(() =>
+    {
+        var calendars = Calendars(account);
+        foreach (var calendar in calendars) Remove(calendar.Id);
+        Execute("DELETE FROM accounts WHERE account = $account", ("$account", account));
+        return calendars.Count > 0;
+    });
+
+    /// <summary>The accounts this copy has anything of.</summary>
+    public IReadOnlyList<string> Accounts()
+    {
+        using var command = Command("SELECT account FROM accounts UNION SELECT account FROM calendars");
+        using var reader = command.ExecuteReader();
+        var accounts = new List<string>();
+        while (reader.Read()) accounts.Add(reader.GetString(0));
+        return accounts;
+    }
+
+    private void Remove(long calendar)
+    {
+        Execute("DELETE FROM calendars WHERE id = $id", ("$id", calendar));
+        Touch(calendar);
+    }
+
+    private SqliteCommand Command(string text, params (string Name, object? Value)[] parameters)
+    {
+        var command = _connection.CreateCommand();
+        command.Transaction = _transaction;
+        command.CommandText = text;
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return command;
+    }
+
+    private int Execute(string text, params (string, object?)[] parameters)
+    {
+        using var command = Command(text, parameters);
+        return command.ExecuteNonQuery();
+    }
+
+    private long? Number(string text, params (string, object?)[] parameters)
+    {
+        using var command = Command(text, parameters);
+        return command.ExecuteScalar() is long value ? value : null;
+    }
+}
