@@ -65,7 +65,8 @@ public sealed class SignInCatcherTests : IAsyncDisposable
             using var answer = await _google.GetAsync(Redirect);
             return true;
         }
-        catch (HttpRequestException) { return false; }
+        // Met as it's closing, a connection can be gone before it's looked at, which comes as the socket's own error.
+        catch (Exception error) when (error is HttpRequestException or SocketException or IOException) { return false; }
     }
 
     private async Task UntilAsync(bool answers)
