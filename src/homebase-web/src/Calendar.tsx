@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, Plus } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
+import BookingLinksPage from "./BookingLinks";
+import type { Booking } from "./bookingApi";
 import { CalendarAccountsPage, ConnectCalendar } from "./CalendarAccounts";
 import type { Connecting } from "./CalendarAccounts";
 import CalendarEventSheet from "./CalendarEvent";
@@ -68,9 +70,10 @@ const REMEMBERED = 12;
 
 /**
  * Calendar (docs/calendar.md, The web app): every shown calendar together, by day, week, month or as a
- * list, with the calendars behind a button; and an event opened to all it is. View only. Everything is
- * read from the copy on this Uncloud, which /changes keeps the page in step with. Its accounts are a page
- * of their own, under Calendar in the sidebar, drawn by the same Calendar so the schedule is as it was.
+ * list, with the calendars behind a button; and an event opened to all it is. Events are changed at their
+ * providers; what's done here is answering one the person was asked to, and cancelling a booking. Everything is
+ * read from the copy on this Uncloud, which /changes keeps the page in step with. Booking links and accounts
+ * are pages of their own, under Calendar in the sidebar, drawn by the same Calendar so the schedule is as it was.
  */
 export default function Calendar({
   page = "calendar",
@@ -81,7 +84,7 @@ export default function Calendar({
   weekStartError,
   onWeekStart,
 }: {
-  page?: "calendar" | "accounts";
+  page?: "calendar" | "accounts" | "booking";
   /** How a sign-in through Google went, for a browser that's just back from it. */
   outcome?: GoogleOutcome | null;
   /** It's been said. */
@@ -103,9 +106,12 @@ export default function Calendar({
   const ready = weekStart !== undefined || weekStartError !== "";
   const [reads, setReads] = useState<ReadonlyMap<string, Read>>(new Map());
   const [cursor, setCursor] = useState<number | null>(null);
+  // One opened from Booking links doesn't say which calendar it's in until it's been read: that's 0.
   const [opened, setOpened] = useState<CalendarEvent | null>(null);
   // Goes up when the open event's calendar changes, to read it again.
   const [revision, setRevision] = useState(0);
+  // And whenever anything does, for what's been booked.
+  const [changed, setChanged] = useState(0);
   const [connecting, setConnecting] = useState<Connecting | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -226,7 +232,8 @@ export default function Calendar({
   const onChanges = useRef<(changes: CalendarChanges) => Promise<void>>(async () => {});
   onChanges.current = (changes) => {
     void load().catch(() => {});
-    if (opened && (changes.reset || changes.calendars.includes(opened.calendar))) setRevision((value) => value + 1);
+    setChanged((value) => value + 1);
+    if (opened && (changes.reset || opened.calendar === 0 || changes.calendars.includes(opened.calendar))) setRevision((value) => value + 1);
     return refresh();
   };
 
@@ -363,6 +370,15 @@ export default function Calendar({
     [load, refresh, fail],
   );
 
+  /** Opens a booking's event from its list, with what the list knows of it until the rest comes. */
+  const openBooking = useCallback((booking: Booking) => {
+    if (!booking.event) return;
+    setOpened({
+      id: booking.event, calendar: 0, title: `${booking.type} – ${booking.name}`, allDay: false, start: booking.start, end: booking.end, timeZone: null,
+      location: null, busy: true, tentative: false, answer: null, repeating: false, booking: true, video: null,
+    });
+  }, []);
+
   const none = accounts !== null && accounts.length === 0;
   const signin = accounts?.filter((account) => account.copy.state === "signin") ?? [];
   const problem = (error || weekStartError) && (
@@ -385,9 +401,14 @@ export default function Calendar({
       {opened && (
         <CalendarEventSheet
           event={opened}
-          calendar={calendars.get(opened.calendar)}
-          account={accounts?.find((account) => account.id === calendars.get(opened.calendar)?.account)}
+          calendars={calendars}
+          accounts={accounts ?? []}
           revision={revision}
+          onChanged={(said) => {
+            if (said) setNotice(said);
+            setChanged((value) => value + 1);
+            void refresh();
+          }}
           onClose={() => setOpened(null)}
           onSignedOut={onSignedOut}
         />
@@ -412,6 +433,24 @@ export default function Calendar({
             void load().catch(fail);
             void refresh();
           }}
+          onError={fail}
+        />
+        {sheets}
+      </>
+    );
+
+  if (page === "booking")
+    return (
+      <>
+        <BookingLinksPage
+          accounts={ready ? accounts : null}
+          groups={shownGroups}
+          problem={problem}
+          first={first}
+          revision={changed}
+          onOpen={openBooking}
+          onConnect={() => setConnecting({})}
+          onNotice={setNotice}
           onError={fail}
         />
         {sheets}

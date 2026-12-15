@@ -4,6 +4,7 @@ import {
   AtSign,
   CalendarCog,
   CalendarDays,
+  CalendarPlus,
   Files,
   HardDrive,
   History,
@@ -71,18 +72,20 @@ type View =
   | "mail"
   | "mailAccounts"
   | "calendar"
+  | "calendarBooking"
   | "calendarAccounts"
   | "chat"
   | "users"
   | "settings"
   | "account";
 
-/** Pages that belong to another, under it in the sidebar: what's done to files, and Mail's and Calendar's accounts. */
+/** Pages that belong to another, under it in the sidebar: what's done to files, Mail's accounts, and Calendar's booking links and accounts. */
 const UNDER: Partial<Record<View, View>> = {
   shares: "files",
   sync: "files",
   backups: "files",
   mailAccounts: "mail",
+  calendarBooking: "calendar",
   calendarAccounts: "calendar",
 };
 type Dialog = "add" | null;
@@ -447,7 +450,7 @@ export default function App() {
     if (!keepAsking) setApproving(null);
   }, []);
 
-  const calendarOpen = (view === "calendar" || view === "calendarAccounts") && library?.rootPath != null;
+  const calendarOpen = (view === "calendar" || view === "calendarBooking" || view === "calendarAccounts") && library?.rootPath != null;
   const calendarSettings = useCalendarSettings(signedIn, calendarOpen, signedOut);
 
   // Unread in the inboxes, beside Mail in the sidebar. Mail says it itself while it's open.
@@ -811,9 +814,10 @@ export default function App() {
                 {navItem("mailAccounts", <AtSign size={18} />, "Accounts", { disabled: !hasFolder })}
               </>
             )}
-            {(calendarOn || view === "calendar" || view === "calendarAccounts") && (
+            {(calendarOn || view === "calendar" || view === "calendarBooking" || view === "calendarAccounts") && (
               <>
                 {navItem("calendar", <CalendarDays size={20} />, "Calendar", { disabled: !hasFolder })}
+                {navItem("calendarBooking", <CalendarPlus size={18} />, "Booking links", { disabled: !hasFolder })}
                 {navItem("calendarAccounts", <CalendarCog size={18} />, "Accounts", { disabled: !hasFolder })}
               </>
             )}
@@ -912,7 +916,7 @@ export default function App() {
                 />
               </Suspense>
             ) : calendarOpen ? (
-              // One Calendar for both its pages, so going to Accounts and back keeps the week it was on.
+              // One Calendar for all its pages, so going to Accounts and back keeps the week it was on.
               <Suspense
                 fallback={
                   <div className="file-loading" role="status">
@@ -922,7 +926,7 @@ export default function App() {
                 }
               >
                 <Calendar
-                  page={view === "calendarAccounts" ? "accounts" : "calendar"}
+                  page={view === "calendarAccounts" ? "accounts" : view === "calendarBooking" ? "booking" : "calendar"}
                   outcome={googled}
                   onOutcome={googleSaid}
                   onSignedOut={signedOut}

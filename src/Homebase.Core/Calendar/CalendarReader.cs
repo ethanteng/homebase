@@ -132,7 +132,9 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         var view = View(row, series, happening, booking is not null);
         return new CalendarEventWhole(view.Id, view.Calendar, view.Title, view.AllDay, view.Start, view.End, view.TimeZone, view.Location,
             view.Busy, view.Tentative, view.Answer, view.Repeating, view.Booking, view.Video,
-            happening.Event.Notes is { } notes ? Notes(notes) : null, happening.Event.Guests, happening.Event.Link,
+            // The booker's own link is in the invitation for them. The person it's with cancels it here as themself.
+            happening.Event.Notes is { } said && (booking is null ? said : BookersLink().Replace(said, "")) is { Length: > 0 } notes ? Notes(notes) : null,
+            happening.Event.Guests, happening.Event.Link,
             index.Calendar(row.Calendar) is { } calendar && CanAnswer(calendar, happening.Event),
             booking is null ? null : BookingView.Of(BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)));
     }
@@ -266,6 +268,9 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         };
         return new CalendarNotes(sanitizer.Sanitize(Scripts().Replace(html, "")), MailText.LinesFromHtml(html) ?? "");
     }
+
+    [GeneratedRegex(@"(?:\s|<br\s*/?>)*" + BookingService.ManageWords + @" (?:<a\b[^>]*>)?https?://[^\s<]+/book/manage/[A-Za-z0-9_-]{43}(?:</a>)?", RegexOptions.IgnoreCase)]
+    private static partial Regex BookersLink();
 
     [GeneratedRegex(@"</?(a|b|i|u|s|strong|em|br|p|div|span|ul|ol|li|blockquote|pre|code|h[1-6]|table|tr|td|tbody|font|html|html-blob|body|img|style|script)\b[^>]*>",
         RegexOptions.IgnoreCase)]

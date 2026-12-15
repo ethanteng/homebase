@@ -262,6 +262,8 @@ public sealed class BookingTests : IAsyncDisposable
         Assert.True(shown.GetProperty("booking").GetBoolean());
         var whole = await GetAsync(owner, $"events/{Text(shown, "id")}");
         Assert.False(whole.GetProperty("canAnswer").GetBoolean());
+        // The booker's link is the booker's: here the person sees what it's about, and cancels it as themself.
+        Assert.Equal("A chat.\n\nWhy?\nTo ‹b›talk‹/b› & more\nabout things", Text(whole.GetProperty("notes"), "text").Replace("\r\n", "\n", StringComparison.Ordinal).Trim());
         var by = whole.GetProperty("booked");
         Assert.Equal(("Lee Park", "lee@example.com", "To <b>talk</b> & more\nabout things"), (Text(by, "name"), Text(by, "email"), Text(Assert.Single(by.GetProperty("answers").EnumerateArray()), "answer")));
         Assert.Equal(Text(shown, "id"), Text(Assert.Single((await GetAsync(owner, "bookings")).EnumerateArray()), "event"));

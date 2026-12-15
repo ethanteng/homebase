@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, MapPin, Repeat, Video } from "lucide-react";
-import { api, SignedOutError } from "./api";
+import { api, ProblemError, SignedOutError } from "./api";
 import CalendarSheet from "./CalendarSheet";
 import { calendarMark, webAddress } from "./calendarApi";
-import type { CalendarAccount, CalendarEvent, CalendarEventWhole, CalendarGuest, CalendarView } from "./calendarApi";
+import type { CalendarAccount, CalendarAnswer, CalendarEvent, CalendarEventWhole, CalendarGuest, CalendarView } from "./calendarApi";
 import { elsewhereWords, whenWords, zoneHere } from "./calendarTime";
 
 const ANSWERS: Record<CalendarGuest["answer"], string> = {
@@ -49,30 +49,119 @@ function Place({ location, video }: { location: string; video: URL | null }) {
   );
 }
 
+const ANSWER_WITH = [
+  ["accepted", "Accept"],
+  ["tentative", "Maybe"],
+  ["declined", "Decline"],
+] as const;
+
+/**
+ * The person's answer to an event they were asked to, which its provider tells whoever asked them. One that repeats
+ * asks whether it's for this one or all of them.
+ */
+function Answer({
+  event,
+  onAnswered,
+  onChanged,
+  onError,
+}: {
+  event: CalendarEventWhole;
+  onAnswered: (event: CalendarEventWhole) => void;
+  /** It's not as it was when it was opened: read it again. */
+  onChanged: () => void;
+  onError: (failure: unknown) => void;
+}) {
+  const [sending, setSending] = useState<CalendarAnswer | null>(null);
+  const [asking, setAsking] = useState<CalendarAnswer | null>(null);
+
+  async function send(answer: CalendarAnswer, all: boolean) {
+    setSending(answer);
+    setAsking(null);
+    try {
+      onAnswered(
+        await api<CalendarEventWhole>(`/calendar/events/${encodeURIComponent(event.id)}/answer?zone=${encodeURIComponent(zoneHere())}`, {
+          method: "POST",
+          // What they're answering is what they see: one that has moved since is shown to them again instead.
+          body: JSON.stringify({ answer, all, start: event.start, end: event.end }),
+        }),
+      );
+    } catch (failure) {
+      if (failure instanceof ProblemError && failure.status === 412) onChanged();
+      onError(failure);
+    } finally {
+      setSending(null);
+    }
+  }
+
+  const shown = sending ?? asking ?? event.answer;
+  return (
+    <div className="calendar-answer">
+      <div role="group" aria-label="Your answer">
+        {ANSWER_WITH.map(([answer, words]) => (
+          <button
+            key={answer}
+            type="button"
+            className="button secondary"
+            aria-pressed={shown === answer}
+            disabled={sending !== null}
+            onClick={() => (event.repeating ? setAsking(answer) : event.answer !== answer && void send(answer, false))}
+          >
+            {words}
+          </button>
+        ))}
+      </div>
+      {asking && (
+        <div role="group" aria-label="Which ones" className="calendar-answer-which">
+          <button type="button" className="button secondary" autoFocus onClick={() => void send(asking, false)}>
+            This one
+          </button>
+          <button type="button" className="button secondary" onClick={() => void send(asking, true)}>
+            All of them
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * An event opened to all it is (docs/calendar.md, The schedule): when, here and in its own time zone,
  * where, its call, who's coming and what each answered, its notes, which the host has cleaned, and its
- * way to where it's changed. What the schedule knew is shown at once, and the rest as it comes.
+ * way to where it's changed. One they were asked to is answered here, and one booked through a link of
+ * theirs cancelled. What the schedule knew is shown at once, and the rest as it comes.
  */
 export default function CalendarEventSheet({
   event,
-  calendar,
-  account,
+  calendars,
+  accounts,
   revision,
+  onChanged,
   onClose,
   onSignedOut,
 }: {
   event: CalendarEvent;
-  calendar: CalendarView | undefined;
-  account: CalendarAccount | undefined;
+  calendars: ReadonlyMap<number, CalendarView>;
+  accounts: readonly CalendarAccount[];
   /** Goes up when its calendar changes, to read it again. */
   revision: number;
+  /** It's been answered, or cancelled: the schedule has it differently now. */
+  onChanged: (said: string) => void;
   onClose: () => void;
   onSignedOut: () => void;
 }) {
   const [whole, setWhole] = useState<CalendarEventWhole | null>(null);
   const [error, setError] = useState("");
   const [everybody, setEverybody] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Goes up to read it again when it's found to have changed.
+  const [again, setAgain] = useState(0);
+  const fail = useCallback(
+    (failure: unknown) => {
+      if (failure instanceof SignedOutError) onSignedOut();
+      else setError(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+    },
+    [onSignedOut],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,7 +170,7 @@ export default function CalendarEventSheet({
     })
       .then((answer) => {
         setWhole(answer);
-        setError("");
+        if (again === 0) setError("");
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
@@ -89,9 +178,26 @@ export default function CalendarEventSheet({
         else setError(failure instanceof Error ? failure.message : "Couldn’t open that event.");
       });
     return () => controller.abort();
-  }, [event.id, revision, onSignedOut]);
+  }, [event.id, revision, again, onSignedOut]);
+
+  async function cancel() {
+    const booked = whole?.booked;
+    if (!booked || !window.confirm(`Cancel this meeting with ${booked.name}?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/calendar/bookings/${booked.id}/cancel`, { method: "POST", body: "{}" });
+      onChanged(`Your meeting with ${booked.name} is cancelled.`);
+      onClose();
+    } catch (failure) {
+      fail(failure);
+      setBusy(false);
+    }
+  }
 
   const shown = whole ?? event;
+  const calendar = calendars.get(shown.calendar);
+  const account = accounts.find((each) => each.id === calendar?.account);
   const elsewhere = elsewhereWords(shown);
   const video = webAddress(shown.video);
   const link = webAddress(whole?.link);
@@ -122,8 +228,20 @@ export default function CalendarEventSheet({
           Repeats
         </p>
       )}
+      {whole?.canAnswer && (
+        <Answer
+          event={whole}
+          onAnswered={(answered) => {
+            setError("");
+            setWhole(answered);
+            onChanged("");
+          }}
+          onChanged={() => setAgain((value) => value + 1)}
+          onError={fail}
+        />
+      )}
       {video && (
-        <a className="button primary" href={video.href} target="_blank" rel="noopener noreferrer">
+        <a className={`button ${whole?.canAnswer ? "secondary" : "primary"}`} href={video.href} target="_blank" rel="noopener noreferrer">
           <Video size={18} aria-hidden="true" />
           {joinWords(video)}
         </a>
@@ -154,6 +272,11 @@ export default function CalendarEventSheet({
         <p className="error-message" role="alert">
           {error}
         </p>
+      )}
+      {whole?.booked?.state === "booked" && new Date(whole.end) > new Date() && (
+        <button type="button" className="button secondary" disabled={busy} onClick={() => void cancel()}>
+          {busy ? "Cancelling…" : "Cancel meeting"}
+        </button>
       )}
       {link && (
         <a className="calendar-event-open" href={link.href} target="_blank" rel="noopener noreferrer">

@@ -17,10 +17,10 @@ const problem = (failure: unknown) => (failure instanceof Error ? failure.messag
  */
 export default function BookPage({ route }: { route: BookingRoute }) {
   // What was just booked is shown at its own address, so a reload still has it.
-  const [at, setAt] = useState<{ route: BookingRoute; booked?: BookedMeeting }>({ route });
-  const booked = useCallback((meeting: BookedMeeting) => {
+  const [at, setAt] = useState<{ route: BookingRoute; booked?: BookedMeeting; zone?: string }>({ route });
+  const booked = useCallback((meeting: BookedMeeting, zone: string) => {
     if (meeting.manage) window.history.pushState(null, "", `/book/manage/${meeting.manage}`);
-    setAt({ route: { page: "manage", token: meeting.manage ?? "" }, booked: meeting });
+    setAt({ route: { page: "manage", token: meeting.manage ?? "" }, booked: meeting, zone });
     window.scrollTo?.({ top: 0 });
   }, []);
   useEffect(() => {
@@ -36,7 +36,7 @@ export default function BookPage({ route }: { route: BookingRoute }) {
       ) : at.route.page === "type" ? (
         <Offer name={at.route.name} type={at.route.type} onBooked={booked} />
       ) : (
-        <Manage token={at.route.token} just={at.booked ?? null} />
+        <Manage token={at.route.token} just={at.booked ?? null} zone={at.zone} />
       )}
     </PublicFrame>
   );
@@ -77,9 +77,13 @@ function useOpened<T>(path: string) {
   return { got, setGot, failure };
 }
 
-/** An address that was theirs before is put right in the address bar, so it's the one that's kept. */
-function keepAddress(path: string) {
-  if (window.location.pathname.replace(/\/$/, "") !== path) window.history.replaceState(null, "", path);
+/**
+ * An address that was theirs before, or was typed in capitals, is put right in the address bar, so it's the one that's
+ * kept. Only while it's still the one open: somebody can have gone on from it by the time it's known.
+ */
+function keepAddress(from: string, to: string) {
+  const here = window.location.pathname.replace(/\/$/, "");
+  if (here !== to && here.toLowerCase() === from) window.history.replaceState(null, "", to);
 }
 
 function Person({ name }: { name: string }) {
@@ -87,8 +91,8 @@ function Person({ name }: { name: string }) {
   useEffect(() => {
     if (!person) return;
     document.title = `Book ${person.with}`;
-    keepAddress(`/book/${person.path}`);
-  }, [person]);
+    keepAddress(`/book/${name}`, `/book/${person.path}`);
+  }, [person, name]);
   if (failure) return <NotThere said={failure} />;
   if (!person) return <Loading />;
   return (
@@ -298,7 +302,7 @@ function When({ start, end, zone }: { start: string; end: string; zone: string }
 
 const endOf = (start: string, minutes: number) => new Date(new Date(start).getTime() + minutes * 60000).toISOString();
 
-function Offer({ name, type, onBooked }: { name: string; type: string; onBooked: (meeting: BookedMeeting) => void }) {
+function Offer({ name, type, onBooked }: { name: string; type: string; onBooked: (meeting: BookedMeeting, zone: string) => void }) {
   const path = `${encodeURIComponent(name)}/${encodeURIComponent(type)}`;
   const { got: offer, failure } = useOpened<BookingOffer>(`/book/${path}`);
   const [zone, setZone] = useState(zoneHere);
@@ -310,8 +314,8 @@ function Offer({ name, type, onBooked }: { name: string; type: string; onBooked:
   useEffect(() => {
     if (!offer) return;
     document.title = `${offer.name} with ${offer.with}`;
-    keepAddress(`/book/${offer.person}/${offer.path}`);
-  }, [offer]);
+    keepAddress(`/book/${name}/${type}`, `/book/${offer.person}/${offer.path}`);
+  }, [offer, name, type]);
   if (failure) return <NotThere said={failure} />;
   if (!offer) return <Loading />;
   return (
@@ -335,7 +339,7 @@ function Offer({ name, type, onBooked }: { name: string; type: string; onBooked:
           filled={filled}
           onFill={setFilled}
           onBack={() => setStart(null)}
-          onBooked={onBooked}
+          onBooked={(meeting) => onBooked(meeting, zone)}
           onTaken={(said) => {
             setTaken(said);
             setStart(null);
@@ -467,8 +471,9 @@ function BookingForm({
 
 const HEADINGS: Record<BookedMeeting["state"], string> = { booked: "You’re booked", cancelled: "Cancelled", past: "This has been" };
 
-/** A booker's own booking: when and where it is, and moving or cancelling it. */
-function Manage({ token, just }: { token: string; just: BookedMeeting | null }) {
+/** A booker's own booking: when and where it is, and moving or cancelling it. Just booked, it's in the time zone they chose. */
+function Manage({ token, just, zone: chosen }: { token: string; just: BookedMeeting | null; zone?: string }) {
+  const [zone, setZone] = useState(() => chosen ?? zoneHere());
   const [meeting, setMeeting] = useState<BookedMeeting | null>(just);
   const [failure, setFailure] = useState("");
   const [doing, setDoing] = useState<"move" | "cancel" | null>(null);
@@ -523,14 +528,14 @@ function Manage({ token, just }: { token: string; just: BookedMeeting | null }) 
           {meeting.type} with {meeting.with}
         </p>
         <div className={meeting.state === "cancelled" ? "booking-off" : undefined}>
-          <When start={meeting.start} end={meeting.end} zone={zoneHere()} />
+          <When start={meeting.start} end={meeting.end} zone={zone} />
         </div>
         {meeting.state !== "cancelled" && <Where place={meeting.place} />}
         {meeting.state === "cancelled" && meeting.cancelledBy === "person" && <p className="muted">{meeting.with} cancelled this.</p>}
         {meeting.reason && <p className="booking-about">{meeting.reason}</p>}
         {actions}
       </div>
-      {doing === "move" && <Move path={path} meeting={meeting} onDone={done} onBack={() => setDoing(null)} />}
+      {doing === "move" && <Move path={path} meeting={meeting} zone={zone} onZone={setZone} onDone={done} onBack={() => setDoing(null)} />}
     </div>
   );
 }
@@ -576,8 +581,21 @@ function CancelForm({ path, onDone, onBack }: { path: string; onDone: (meeting: 
   );
 }
 
-function Move({ path, meeting, onDone, onBack }: { path: string; meeting: BookedMeeting; onDone: (meeting: BookedMeeting) => void; onBack: () => void }) {
-  const [zone, setZone] = useState(zoneHere);
+function Move({
+  path,
+  meeting,
+  zone,
+  onZone,
+  onDone,
+  onBack,
+}: {
+  path: string;
+  meeting: BookedMeeting;
+  zone: string;
+  onZone: (zone: string) => void;
+  onDone: (meeting: BookedMeeting) => void;
+  onBack: () => void;
+}) {
   const [start, setStart] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -605,7 +623,7 @@ function Move({ path, meeting, onDone, onBack }: { path: string; meeting: Booked
         zones={[meeting.zone, zoneHere()]}
         revision={revision}
         chosen={start}
-        onZone={setZone}
+        onZone={onZone}
         onChoose={setStart}
       />
       {error && (

@@ -49,6 +49,9 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     /// <summary>The most days of free times asked for at once: a month, and the weeks either side that its page shows.</summary>
     public const int MostDays = 42;
 
+    /// <summary>What the booker's own link is called in the invitation.</summary>
+    internal const string ManageWords = "Cancel or reschedule:";
+
     private readonly Lock _lock = new();
     /// <summary>One booking at a time for each person, so two people can't take the same time at once.</summary>
     private readonly Dictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
@@ -564,7 +567,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     private static string Notes(BookingDetails details, string link)
     {
         var said = details.Answers.Select(answer => answer.Answer.Contains('\n') ? $"{answer.Question}\n{answer.Answer}" : $"{answer.Question}: {answer.Answer}");
-        var parts = new[] { details.About, string.Join('\n', said), $"Cancel or reschedule: {link}" };
+        var parts = new[] { details.About, string.Join('\n', said), $"{ManageWords} {link}" };
         // Never taken for HTML by whatever shows them: words is all they are.
         return string.Join("\n\n", parts.Where(part => part.Length > 0)).Replace('<', '‹').Replace('>', '›');
     }
