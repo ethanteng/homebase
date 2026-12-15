@@ -14,5 +14,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
     include: ["src/**/*.test.tsx"],
+    // These draw the whole app, over lists of hundreds of files, and CI's Macs are now and then four times
+    // slower than usual. This is for telling a test that's stuck from one that's slow, not for timing them.
+    testTimeout: 30_000,
   },
 });
