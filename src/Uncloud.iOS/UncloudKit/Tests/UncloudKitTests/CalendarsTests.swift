@@ -1,5 +1,8 @@
 import Foundation
 import Testing
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import UncloudKit
 
 /// The person's calendars, asked of the host and acted on.
