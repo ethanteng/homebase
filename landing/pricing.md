@@ -14,6 +14,7 @@ Original offer approved September 24, 2026; marketing updated for the personal-c
 | Storage | As much as the host computer and connected drives can hold |
 | Passwords | A password vault for each person, used with Bitwarden’s free apps |
 | Email | Unified inbox and local copy for compatible accounts |
+| Calendar | One schedule of the calendars each person already has, and links people can book them from |
 | Chats | Household channels, direct messages and guest invitations |
 | Notes | Read, edit and share imported Evernote and Notion content |
 | Backup | Optional Uncloud Backup: encrypted offsite storage and recovery via IDrive e2 |

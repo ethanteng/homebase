@@ -8,7 +8,7 @@ test("subscription options use the documented prices and start with only Dropbox
   const rows = [...panel.matchAll(/<input type="checkbox" name="subscription" value="([^"]+)" data-annual-cents="(\d+)"(?:\s+checked)?\s*\/>/g)];
   assert.deepEqual(Object.fromEntries(rows.map(([, key, annual]) => [key, Number(annual)])), {
     dropbox: 23988, drive: 2388, icloud: 3588, onedrive: 2388,
-    evernote: 17988, notion: 12000, "1password": 7188, lastpass: 4800,
+    evernote: 17988, notion: 12000, "1password": 7188, lastpass: 4800, calendly: 12000,
   });
   const checked=[...panel.matchAll(/<input[^>]*\bchecked\b[^>]*>/g)].map(([tag])=>tag.match(/value="([^"]+)"/)?.[1]);
   assert.deepEqual(checked,["dropbox"]);
@@ -62,9 +62,9 @@ test("the homepage hero has a single prominent purchase action", () => {
   assert.equal((hero.match(/data-buy>/g)||[]).length,1);
 });
 
-test("approved first-visit homepage uses the supplied hardware and six real product views", () => {
+test("approved first-visit homepage uses the supplied hardware and seven real product views", () => {
   const main=home.slice(home.indexOf('<main id="main">'),home.indexOf("</main>"));
-  const anchors=['id="hero-heading"','id="problem-heading"','id="founder-heading"','id="tour"','id="how"','class="backup-reassurance"','id="pricing"','id="savings"'];
+  const anchors=['id="hero-heading"','id="problem-heading"','id="founder-heading"','id="tour"','id="booking"','id="how"','class="backup-reassurance"','id="pricing"','id="savings"'];
   for(let i=1;i<anchors.length;i++)assert.ok(main.indexOf(anchors[i-1])>=0&&main.indexOf(anchors[i-1])<main.indexOf(anchors[i]),anchors[i]);
   assert.match(main,/src="\.\/screens\/macmini-2014\.webp"/);
   assert.match(main,/Install in about 5 minutes\. Bring your data over at your own pace\./);
@@ -74,8 +74,8 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
   assert.doesNotMatch(main,/class="problem-close"|class="tour-caption"|One app\. No dedicated appliance required\.|Actual Uncloud desktop and mobile browser captures with sample data|Uncloud isn’t affiliated with Bitwarden\./);
   assert.doesNotMatch(main,/data:image|purchase-preview|Design preview only|class="home-compare"/);
   const tabs=[...main.matchAll(/<button[^>]*role="tab"[^>]*>/g)];
-  assert.equal(tabs.length,6);
-  for(const feature of ["files","photos","notes","email","chats"]){
+  assert.equal(tabs.length,7);
+  for(const feature of ["files","photos","notes","email","calendar","chats"]){
     for(const size of ["desktop","mobile"]){
       const file="screens/"+feature+"-"+size+".webp";
       assert.ok(main.includes('src="./'+file+'"'),file);
@@ -105,6 +105,22 @@ test("approved first-visit homepage uses the supplied hardware and six real prod
   assert.match(docs,/Osman Özavcı/);
   assert.match(docs,/github\.com\/bitwarden\/brand/);
   assert.match(main,/One Mac · macOS 12 or later/);
+});
+
+test("booking has its own section with the Calendar page's picture and one link to it", async () => {
+  const { bookingLink, bookingPicture } = await import("./booking-marketing.mjs");
+  const { renderFeature } = await import("./feature-pages.mjs");
+  const start=home.indexOf('<section class="band real-booking"');
+  const section=home.slice(start,home.indexOf("</section>",start));
+  assert.match(section,/<h2 id="booking-heading">Share a link\. Skip the back-and-forth\.<\/h2>/);
+  assert.ok(section.includes(bookingPicture())&&section.includes(bookingLink()),"the homepage's picture is stale");
+  assert.deepEqual([...section.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([,href])=>href),["/calendar"]);
+  assert.equal((home.match(/class="capability"/g)||[]).length,7);
+  const page=renderFeature("calendar");
+  assert.ok(page.includes(bookingPicture(bookingLink())));
+  // What people would otherwise take for granted from a calendar.
+  assert.match(page,/Outlook and Microsoft 365 calendars can’t be connected\./);
+  assert.match(page,/Booking links need Access from anywhere/);
 });
 
 test("the Peerlist badge sits in the footer's link row, not above the footer", () => {

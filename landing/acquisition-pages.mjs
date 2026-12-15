@@ -306,7 +306,7 @@ const personalComparisons = {
     "h1a": "Looking for a Nextcloud alternative?",
     "h1b": "Uncloud runs on your Mac.",
     "lede": "An alternative for individuals and households.",
-    "detail": "Nextcloud is a powerful private productivity platform. Uncloud brings household files, imported notes, password vaults, email and chats together in an app installed on your existing Mac.",
+    "detail": "Nextcloud is a powerful private productivity platform. Uncloud brings household files, imported notes, password vaults, email, calendars and chats together in an app installed on your existing Mac.",
     "why": [
       {
         "title": "Install one Mac app.",
@@ -547,7 +547,7 @@ const personalComparisons = {
         {
           "label": "Other tools",
           "a": "Files, photos and computer backup",
-          "b": "Files, notes, passwords, email and chats"
+          "b": "Files, notes, passwords, email, calendars and chats"
         },
         {
           "label": "Purchase",
@@ -622,7 +622,7 @@ const COMPARISON_HEROES = {
         "A broad workspace platform",
         "Nextcloud combines a core platform with optional apps and integrations for many different workflows.",
         "Household essentials already integrated",
-        "Files, imported notes, vaults, mail and chats share one household experience, with guided imports from the services you use."
+        "Files, imported notes, vaults, mail, calendars and chats share one household experience, with guided imports from the services you use."
       ]
     ],
     "sources": [
@@ -652,7 +652,7 @@ const COMPARISON_HEROES = {
         "Choose and install additional apps",
         "Umbrel has built-in file and photo tools plus an app store. The owner chooses, installs and shares additional apps.",
         "One integrated household experience",
-        "Files, imported notes, password vaults, email and chats are already part of Uncloud, with household accounts."
+        "Files, imported notes, password vaults, email, calendars and chats are already part of Uncloud, with household accounts."
       ],
       [
         "Access away from home",
@@ -700,7 +700,7 @@ const COMPARISON_HEROES = {
         "Primarily files and photos",
         "BeeStation’s central experience is built around personal storage, photo organization and backup.",
         "More of your digital life in one place",
-        "Uncloud brings files, imported notes, password vaults, email and chats into the same household cloud, with optional IDrive offsite recovery."
+        "Uncloud brings files, imported notes, password vaults, email, calendars and chats into the same household cloud, with optional IDrive offsite recovery."
       ]
     ],
     "sources": [
@@ -877,7 +877,7 @@ const COMPARISON_HEROES = {
         "A separate recurring notes subscription",
         "Evernote’s paid plans renew. If your main need is preserving an existing archive, those fees can add up.",
         "One purchase for more of your digital life",
-        "Uncloud Home costs $99 once and includes household files, imported notes, passwords, mail and chats."
+        "Uncloud Home costs $99 once and includes household files, imported notes, passwords, mail, calendars and chats."
       ]
     ],
     "sources": [
@@ -914,7 +914,7 @@ const COMPARISON_HEROES = {
         "A workspace for projects and teams",
         "Notion brings team workflows and page collaboration together in a workspace.",
         "A personal archive and household cloud",
-        "Read, edit and share imported pages from a browser, alongside your files, passwords, mail and chats."
+        "Read, edit and share imported pages from a browser, alongside your files, passwords, mail, calendars and chats."
       ]
     ],
     "sources": [
@@ -947,7 +947,7 @@ const COMPARISON_HEROES = {
         "A recurring password manager subscription",
         "1Password Families renews. Your other digital services may have their own subscriptions.",
         "One purchase for passwords and more",
-        "Uncloud Home is $99 once and also gives you files, imported notes, mail and chats."
+        "Uncloud Home is $99 once and also gives you files, imported notes, mail, calendars and chats."
       ]
     ],
     "sources": [
@@ -980,7 +980,7 @@ const COMPARISON_HEROES = {
         "A recurring Families subscription",
         "A paid LastPass Families plan renews separately from storage, notes and email services.",
         "Pay once for the household cloud",
-        "Uncloud Home costs $99 once and includes files, imported notes, email and chats alongside password vaults."
+        "Uncloud Home costs $99 once and includes files, imported notes, email, calendars and chats alongside password vaults."
       ]
     ],
     "sources": [
@@ -1089,7 +1089,7 @@ const SCAN_LEDES = {
   "notion-alternative": "Give your existing Notion pages and household files a home on your own Mac.",
   "1password-alternative": "Client-side encryption, with your household’s vaults hosted on your own Mac.",
   "lastpass-alternative": "Your household’s encrypted vaults on your Mac, with familiar autofill through compatible apps.",
-  "uncloud-vs-nextcloud": "Choose Uncloud for household file storage, separate accounts and remote access on a Mac you already own. Choose Nextcloud if you need collaborative document editing, calendars or a wider app ecosystem, with self-hosted and managed options.",
+  "uncloud-vs-nextcloud": "Choose Uncloud for household file storage, separate accounts and remote access on a Mac you already own. Choose Nextcloud if you need collaborative document editing, a calendar server other apps sync to or a wider app ecosystem, with self-hosted and managed options.",
   "uncloud-vs-umbrel": "Keep macOS. Get integrated household tools without installing a separate operating system.",
   "uncloud-vs-beestation": "Use the Mac and drives you already own for an integrated household cloud."
 };

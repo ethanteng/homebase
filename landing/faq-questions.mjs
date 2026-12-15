@@ -17,7 +17,7 @@ export const QUESTIONS = [
     q: "What happens if my Mac crashes or my drive fails?",
     a: [
       "Uncloud Backup is our optional encrypted offsite backup solution, using IDrive e2 cloud storage. It keeps a nightly copy of your household’s data away from home, encrypted on your Mac before it is uploaded.",
-      "With a successful backup and your recovery kit, you can rebuild Uncloud on a replacement Mac and recover backed-up files, household accounts, password vaults, email and chats. You can also restore individual files and folders from retained backup dates.",
+      "With a successful backup and your recovery kit, you can rebuild Uncloud on a replacement Mac and recover backed-up files, household accounts, password vaults, email, calendars and chats. You can also restore individual files and folders from retained backup dates.",
       "Uncloud manages the IDrive storage for you. Download your recovery kit and keep it somewhere safe, separate from your Mac. A separate local Time Machine backup adds another layer of protection.",
     ],
   },

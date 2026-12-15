@@ -1,6 +1,6 @@
 // Shared public-site navigation. Static pages use the same markup; generators import these helpers.
 export const FEATURES = [
-  ["files","Files"],["photos","Photos"],["notes","Notes"],["passwords","Passwords"],["email","Email"],["chat","Chats"],["backup","Backup & recovery"]
+  ["files","Files"],["photos","Photos"],["notes","Notes"],["passwords","Passwords"],["email","Email"],["calendar","Calendar"],["chat","Chats"],["backup","Backup & recovery"]
 ];
 export const COMPETITORS = [["uncloud-vs-nextcloud","Nextcloud"],["uncloud-vs-umbrel","Umbrel"],["uncloud-vs-beestation","BeeStation"]];
 export const SERVICES = [["dropbox-alternative","Dropbox"],["google-drive-alternative","Google Drive"],["icloud-alternative","iCloud"],["onedrive-alternative","OneDrive"],["evernote-alternative","Evernote"],["notion-alternative","Notion"],["1password-alternative","1Password"],["lastpass-alternative","LastPass"]];
