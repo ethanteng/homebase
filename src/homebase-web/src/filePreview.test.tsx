@@ -31,6 +31,10 @@ beforeEach(() => {
     if (path.startsWith("/files/size")) return Promise.resolve(json({ bytes: 0, files: 0 }));
     if (path.startsWith("/shares")) return Promise.resolve(json({ reachable: false, links: [] }));
     if (path.startsWith("/files/comments")) return Promise.resolve(json({ comments: [], commenting: false }));
+    // Only what was searched for: the answer comes after a pause, which the test may or may not be through by then.
+    const searched = /^\/files\/search\?.*\bq=([^&]*)/.exec(path)?.[1];
+    if (searched !== undefined)
+      return Promise.resolve(json({ path: "Photos", entries: PHOTOS.filter((each) => each.name.includes(searched)), complete: true }));
     return Promise.resolve(json({ path: "Photos", entries: PHOTOS, skippedCount: 0, indexedAt: "" }));
   });
 });

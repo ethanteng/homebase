@@ -538,7 +538,8 @@ describe("the day weeks start on", () => {
 
   it("is the browser's language's until somebody chooses, and then theirs", async () => {
     await openCalendar();
-    expect(week()).toContain("from=2026-12-13&to=2026-12-20");
+    // The week is asked for once its days are drawn.
+    await waitFor(() => expect(week()).toContain("from=2026-12-13&to=2026-12-20"));
     fireEvent.click(screen.getByRole("button", { name: "Accounts" }));
     const choice = within(await main().findByRole("group", { name: "Week starts on" }));
     expect(choice.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "true");
@@ -583,10 +584,10 @@ describe("the day weeks start on", () => {
     instead = (method, path) => (method === "GET" && path === settings ? json({}, 503) : null);
     await openCalendar();
     expect(await main().findByRole("alert")).toHaveTextContent("Couldn’t confirm when weeks start");
-    expect(week()).toContain("from=2026-12-13&to=2026-12-20");
+    await waitFor(() => expect(week()).toContain("from=2026-12-13&to=2026-12-20"));
 
     instead = () => null;
-    await waitFor(() => expect(week()).toContain("from=2026-12-14&to=2026-12-21"), { timeout: 4500 });
+    await waitFor(() => expect(week()).toContain("from=2026-12-14&to=2026-12-21"), { timeout: 10_000 });
     expect(main().queryByRole("alert")).toBeNull();
   });
 

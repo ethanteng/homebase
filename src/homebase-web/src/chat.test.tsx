@@ -395,7 +395,8 @@ describe("Keeping up", () => {
     await show();
     await screen.findByText("Note 160");
     for (const shown of ["Note 61", "Note 11"]) {
-      fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+      // By its words: by its role, every button of every message is looked at first.
+      fireEvent.click(screen.getByText("Show earlier messages", { selector: "button" }));
       await screen.findByText(shown);
     }
     pages[GENERAL] = pages[GENERAL].map((one) => (one.id === 20 ? { ...one, body: "Changed twenty", editedAt: one.createdAt } : one));

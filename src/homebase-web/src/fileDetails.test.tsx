@@ -61,9 +61,13 @@ async function open() {
   await screen.findByText("Page 001.md");
 }
 
+// By its label, not its role: that would have jsdom work out, from the whole stylesheet, whether every
+// button in the list can be seen, which takes longer than everything else here.
+const detailsButton = (name: string) => screen.getByLabelText(`Details for ${name}`, { selector: "button" });
+
 async function pick(name: string) {
   await act(async () => {
-    screen.getByRole("button", { name: `Details for ${name}` }).click();
+    detailsButton(name).click();
   });
   return screen.getByRole("complementary", { name: "File details" });
 }
@@ -159,7 +163,7 @@ describe("a file's details beside a long list", () => {
       const details = await pick("Page 010.md");
       scrollBy.mockClear();
       details.getBoundingClientRect = () => box(291, 544);
-      const row = screen.getByRole("button", { name: "Details for Page 011.md" }).closest("tr")!;
+      const row = detailsButton("Page 011.md").closest("tr")!;
       row.getBoundingClientRect = () => box(420, 58);
 
       await pick("Page 011.md");
