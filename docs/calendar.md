@@ -100,9 +100,9 @@ to do).
 - **Only over `https`**, with a certificate that's good, and never this computer itself, checked where
   a name leads as it's connected to, as Mail does. A server on the home network is fine when somebody
   names it, but one on the internet can't send Uncloud there.
-- **A password goes only to the service it's for**: the server asked, or another of the same
-  service's, as iCloud's calendars are at `p52-caldav.icloud.com` once signed in to at
-  `caldav.icloud.com`. A server that points anywhere else is refused, saying where.
+- **A password goes only to the HTTPS host and port configured for the account.** iCloud accounts
+  can also follow discovery to Apple's numbered CalDAV hosts, such as `p52-caldav.icloud.com`, on
+  the default HTTPS port. A server that points anywhere else is refused, saying where.
 - **A provider that stops taking what Uncloud has** isn't asked for ever, which can lock an account.
   Google ending a sign-in stops it at once; a CalDAV password stops after three refusals in a row,
   since iCloud now and then refuses a good one. The account says it has to be connected again, the

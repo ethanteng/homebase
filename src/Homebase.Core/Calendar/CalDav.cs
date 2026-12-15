@@ -192,12 +192,13 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
     {
         // A server's own answers lead from one address to the next, and a password goes only to the service it's for.
         if (url.Scheme != Uri.UriSchemeHttps) throw CalendarHttp.NotSecure(url);
-        if (!CalendarHttp.SameService(server, url))
-            throw new LibraryException($"{Name} says your calendars are at another site, {url.Host}, so Uncloud didn’t sign in there. " +
+        if (!AllowsSignIn(url))
+            throw new LibraryException($"{Name} says your calendars are at another site, {url.Authority}, so Uncloud didn’t sign in there. " +
                                        "If that’s right, enter it as the server.", "calendar_server");
         var answer = await http.SendAsync(new CalendarAsk(method, url)
         {
             SignIn = _signIn,
+            AllowsSignIn = AllowsSignIn,
             Body = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + body,
             Headers = [("Depth", depth.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("Prefer", "return=minimal")],
         }, Name, cancellationToken);
@@ -206,6 +207,20 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
         if (answer.Status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             throw new CalendarBusyException($"{Name} asked Uncloud to wait before trying again.", answer.RetryAfter);
         return answer;
+    }
+
+    private bool AllowsSignIn(Uri url) => CalendarHttp.SameOrigin(server, url)
+        || (provider.Id == CalendarProviders.ICloud && IsICloudOrigin(server) && IsICloudOrigin(url));
+
+    private static bool IsICloudOrigin(Uri url)
+    {
+        if (url.Scheme != Uri.UriSchemeHttps || !url.IsDefaultPort) return false;
+        var host = url.IdnHost;
+        if (host.Equals("caldav.icloud.com", StringComparison.OrdinalIgnoreCase)) return true;
+        const string suffix = "-caldav.icloud.com";
+        if (host.Length <= suffix.Length + 1 || host[0] != 'p' || !host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return host.AsSpan(1, host.Length - suffix.Length - 1).IndexOfAnyExceptInRange('0', '9') < 0;
     }
 
     private static string Properties(string names) =>

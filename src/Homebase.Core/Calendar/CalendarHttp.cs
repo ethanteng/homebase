@@ -11,6 +11,7 @@ namespace Homebase.Core.Calendar;
 internal sealed record CalendarAsk(HttpMethod Method, Uri Url)
 {
     public AuthenticationHeaderValue? SignIn { get; init; }
+    public Func<Uri, bool>? AllowsSignIn { get; init; }
     public string? Body { get; init; }
     public string ContentType { get; init; } = "application/xml; charset=utf-8";
     public IReadOnlyList<(string Name, string Value)> Headers { get; init; } = [];
@@ -134,8 +135,8 @@ internal sealed class CalendarHttp : IDisposable
                     if (redirects == MostRedirects)
                         throw new LibraryException($"{name} kept sending Uncloud from one address to another.", "calendar_unreachable");
                     if (next.Scheme != Uri.UriSchemeHttps) throw NotSecure(next);
-                    if (ask.SignIn is not null && !SameService(ask.Url, next))
-                        throw new LibraryException($"{name} sent Uncloud to another site, {next.Host}, so Uncloud didn’t sign in there. " +
+                    if (ask.SignIn is not null && !(ask.AllowsSignIn?.Invoke(next) ?? SameOrigin(ask.Url, next)))
+                        throw new LibraryException($"{name} sent Uncloud to another site, {next.Authority}, so Uncloud didn’t sign in there. " +
                                                    "If that’s where your calendars are, enter it as the server.", "calendar_server");
                     url = next;
                     continue;
@@ -152,24 +153,10 @@ internal sealed class CalendarHttp : IDisposable
         }
     }
 
-    /// <summary>
-    /// Whether a server is one that a sign-in to another was meant for: the same one, or another of the same service's,
-    /// as iCloud's calendars are at p52-caldav.icloud.com once signed in to at caldav.icloud.com.
-    /// </summary>
-    internal static bool SameService(Uri one, Uri other)
-    {
-        if (one.Host.Equals(other.Host, StringComparison.OrdinalIgnoreCase)) return true;
-        if (one.HostNameType != UriHostNameType.Dns || other.HostNameType != UriHostNameType.Dns) return false;
-        static string? Parent(string host)
-        {
-            var labels = host.Split('.');
-            // Below example.com at least, and not only a country's second level, such as co.uk.
-            return labels.Length >= 3 && !(labels.Length == 3 && labels[1].Length <= 3 && labels[2].Length == 2)
-                ? string.Join('.', labels[1..])
-                : null;
-        }
-        return Parent(one.Host) is { } parent && parent.Equals(Parent(other.Host), StringComparison.OrdinalIgnoreCase);
-    }
+    /// <summary>Whether both addresses use the same scheme, host and port.</summary>
+    internal static bool SameOrigin(Uri one, Uri other) =>
+        one.Scheme == other.Scheme && one.Port == other.Port
+        && one.IdnHost.Equals(other.IdnHost, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The client for a server somebody named: the home network's only for one that's there.</summary>
     private async Task<HttpClient> ClientForAsync(Uri url, CancellationToken cancellationToken)

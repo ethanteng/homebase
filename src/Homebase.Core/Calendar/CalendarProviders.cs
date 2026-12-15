@@ -20,6 +20,7 @@ public sealed record CalendarProvider(string Id, string Name, CalendarKind Kind,
 public static class CalendarProviders
 {
     public const string Google = "google";
+    internal const string ICloud = "icloud";
     public const string Proton = "proton";
     public const string Feed = "feed";
     public const string Custom = "custom";
@@ -27,7 +28,7 @@ public static class CalendarProviders
     public static readonly IReadOnlyList<CalendarProvider> All =
     [
         new(Google, "Google Calendar", CalendarKind.Google, null, "Sign in with Google."),
-        new("icloud", "iCloud Calendar", CalendarKind.CalDav, new Uri("https://caldav.icloud.com/"),
+        new(ICloud, "iCloud Calendar", CalendarKind.CalDav, new Uri("https://caldav.icloud.com/"),
             "iCloud needs an app-specific password. Make one at account.apple.com, under Sign-In and Security."),
         new("fastmail", "Fastmail", CalendarKind.CalDav, new Uri("https://caldav.fastmail.com/"),
             "Fastmail needs an app password that’s allowed to use calendars. Make one in Fastmail’s Settings, under Privacy & Security."),
@@ -50,7 +51,7 @@ public static class CalendarProviders
     {
         Mail.MailProviders.Gmail => Find(Google),
         Mail.MailProviders.Proton => Find(Proton),
-        "icloud" => Find("icloud"),
+        ICloud => Find(ICloud),
         "fastmail" => Find("fastmail"),
         "zoho" => Find("zoho"),
         _ => null,

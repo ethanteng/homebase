@@ -136,21 +136,44 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         Assert.Equal(["Work"], (await CalendarsAsync(owner)).Keys);
     }
 
-    [Fact]
-    public async Task A_password_goes_to_no_other_site_than_the_one_its_for()
+    [Theory]
+    [InlineData("https://caldav.icloud.com/", false)]
+    [InlineData("https://other.example.com/", false)]
+    [InlineData("https://dav.example.com:8443/", false)]
+    [InlineData("https://other.example.com/", true)]
+    public async Task A_custom_server_only_gets_a_password_on_its_configured_origin(string other, bool discovery)
     {
-        _home.Other.WellKnown = "https://caldav.icloud.com/";
+        if (discovery)
+            _home.Other.Instead = request => request.Path == "/" ? TestInternet.Text($"""
+                <d:multistatus xmlns:d="DAV:"><d:response><d:href>/</d:href><d:propstat><d:prop>
+                <d:current-user-principal><d:href>{other}</d:href></d:current-user-principal>
+                </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
+                """, "application/xml", HttpStatusCode.MultiStatus) : null;
+        else _home.Other.WellKnown = other;
         await using var host = _home.Host();
         var owner = await _home.OwnerAsync(host);
 
         var response = await owner.PostAsJsonAsync("/api/calendar/accounts", new { address = _home.Other.Address, password = _home.Other.Password, server = "https://dav.example.com" });
 
-        Assert.Contains("another site, caldav.icloud.com", await ProblemAsync(response));
-        Assert.All(_home.Internet.Requests, request => Assert.Equal("dav.example.com", request.Url.Host));
-        Assert.True(CalendarHttp.SameService(new Uri("https://caldav.icloud.com/"), new Uri("https://p52-caldav.icloud.com/")));
-        Assert.False(CalendarHttp.SameService(new Uri("https://example.co.uk/"), new Uri("https://other.co.uk/")));
-        Assert.False(CalendarHttp.SameService(new Uri("https://example.com/"), new Uri("https://other.com/")));
-        Assert.False(CalendarHttp.SameService(new Uri("https://10.0.0.1/"), new Uri("https://10.0.0.2/")));
+        Assert.Contains($"another site, {new Uri(other).Authority}", await ProblemAsync(response));
+        Assert.All(_home.Internet.Requests, request => Assert.Equal("dav.example.com", request.Url.Authority));
+    }
+
+    [Theory]
+    [InlineData("https://www.icloud.com/")]
+    [InlineData("https://p-caldav.icloud.com/")]
+    [InlineData("https://p52-caldav.icloud.com.example.com/")]
+    [InlineData("https://p52-caldav.icloud.com:8443/")]
+    public async Task An_iCloud_password_is_only_forwarded_to_known_caldav_origins(string other)
+    {
+        _home.Dav.WellKnown = other;
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+
+        var response = await owner.PostAsJsonAsync("/api/calendar/accounts", _home.ICloud());
+
+        Assert.Contains($"another site, {new Uri(other).Authority}", await ProblemAsync(response));
+        Assert.All(_home.Internet.Requests, request => Assert.Equal("caldav.icloud.com", request.Url.Authority));
     }
 
     [Theory]
