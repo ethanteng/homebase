@@ -247,6 +247,93 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         Assert.Single(_home.Google.Revoked);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_local_only_member_is_deleted_while_Google_revocation_waits_for_an_answer(bool retry)
+    {
+        await using var host = _home.Host(revokeEvery: TimeSpan.FromMilliseconds(50));
+        var (owner, _, id, _) = await MemberAsync(host);
+        var local = await host.AddUserAsync(owner, "local");
+        var localId = Path.GetFileName(await TestHost.UserRootAsync(local));
+        if (retry)
+        {
+            _home.Google.Instead = request => request.Path == "/revoke" ? throw new HttpRequestException("No route to host") : null;
+            await Ok(await owner.DeleteAsync($"/api/users/{id}"));
+            Assert.Single(Leaving(host));
+        }
+
+        var asking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _home.Internet.InsteadAsync = async (request, stop) =>
+        {
+            if (request.Path == "/revoke")
+            {
+                asking.TrySetResult();
+                await answer.Task.WaitAsync(stop);
+            }
+            return null;
+        };
+        var googleDeletion = retry ? null : owner.DeleteAsync($"/api/users/{id}");
+        Task<HttpResponseMessage> localDeletion;
+        bool deletedWhileWaiting;
+        try
+        {
+            await asking.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            _home.Google.Instead = null;
+            localDeletion = owner.DeleteAsync($"/api/users/{localId}");
+            deletedWhileWaiting = await Task.WhenAny(localDeletion, Task.Delay(TimeSpan.FromSeconds(3))) == localDeletion;
+        }
+        finally { answer.TrySetResult(); }
+
+        await Ok(await localDeletion);
+        if (googleDeletion is not null) await Ok(await googleDeletion);
+        await Until(() => Leaving(host).Count == 0, () => "Still to take back");
+        Assert.True(deletedWhileWaiting);
+        Assert.Single(_home.Google.Revoked);
+    }
+
+    [Fact]
+    public async Task A_member_is_deleted_during_their_first_Google_exchange()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        var id = Path.GetFileName(await TestHost.UserRootAsync(member));
+        var start = await Ok(await member.PostAsJsonAsync("/api/calendar/accounts/google", new { }));
+        var address = _home.Google.Approve(start.GetProperty("url").GetString()!);
+        var exchanging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _home.Internet.InsteadAsync = async (request, stop) =>
+        {
+            if (request.Path == "/token" && request.Body.Contains("authorization_code", StringComparison.Ordinal))
+            {
+                exchanging.TrySetResult();
+                await answer.Task.WaitAsync(stop);
+            }
+            return null;
+        };
+
+        var connecting = member.PostAsJsonAsync("/api/calendar/accounts/google/finish", new { address });
+        Task<HttpResponseMessage> deleting;
+        bool deletedWhileWaiting;
+        try
+        {
+            await exchanging.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            deleting = owner.DeleteAsync($"/api/users/{id}");
+            deletedWhileWaiting = await Task.WhenAny(deleting, Task.Delay(TimeSpan.FromSeconds(3))) == deleting;
+        }
+        finally { answer.TrySetResult(); }
+
+        await Ok(await deleting);
+        using var finished = await connecting;
+        Assert.True(deletedWhileWaiting);
+        Assert.False(finished.IsSuccessStatusCode);
+        Assert.Empty(host.Services.GetRequiredService<CalendarAccountStore>().For(id));
+        Assert.Empty(Leaving(host));
+        Assert.Single(_home.Google.Revoked);
+    }
+
     [Fact]
     public async Task Google_is_told_once_the_host_starts_again()
     {
@@ -326,7 +413,7 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         await using var host = _home.Host();
         var (_, _, id, account) = await MemberAsync(host);
         var connector = host.Services.GetRequiredService<CalendarConnector>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => connector.LeaveAsync(id, () => throw new InvalidOperationException("No")));
+        Assert.Throws<InvalidOperationException>(() => { connector.Leave(id, () => throw new InvalidOperationException("No")); });
         Assert.Single(Leaving(host));
         Assert.Equal(0, await connector.TakeBackLeftAsync(CancellationToken.None));
         Assert.Empty(Leaving(host));

@@ -2391,6 +2391,7 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     if (vault == "delete") await vaultPeople.EnsureVaultDeletableAsync(id, cancellationToken);
     // Read before the account goes, because its folders go with it.
     var theirs = places.List().Where(place => place.OwnerId == id).ToArray();
+    Func<Task>? tellGoogle = null;
     // Syncthing first, and the vault only once that has finished and the account is about to go.
     // A delete that stops short — Syncthing isn't reachable, or it stops answering halfway — must
     // not destroy a password vault, or turn one off, for an account that stays. The vault goes with
@@ -2405,7 +2406,7 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
         // Signed out first, so nothing new starts as them, and the account gone before the chat
         // follows it: a request already under way that would put them back in #general asks for
         // the account as it writes, and finds it gone (ChatService.AddPerson).
-        await calendar.LeaveAsync(id, () =>
+        tellGoogle = await calendar.LeaveAsync(id, () =>
         {
             sessions.DeleteAllFor(id);
             users.Delete(id);
@@ -2416,6 +2417,8 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     workspaces.Forget(id);
     StopReadingFoldersOf(theirs, workspaces);
     flow.Forget(id);
+    // Google can take a while to answer. The local deletion is committed and Syncthing's gate is free.
+    if (tellGoogle is not null) await tellGoogle();
     // Their files are not Uncloud's to throw away. Say where they are instead.
     var folder = host.RootPath is { } root
         ? Path.Combine(root, UserPaths.UsersDirectory, id)

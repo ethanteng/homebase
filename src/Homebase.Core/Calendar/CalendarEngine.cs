@@ -131,16 +131,16 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     }
 
     /// <summary>
-    /// Stops somebody's calendars before deleting them, then tells Google about grants nobody else uses.
+    /// Stops somebody's calendars before deleting them. Returns any work to tell Google after local cleanup.
     /// </summary>
-    public async Task LeaveAsync(string userId, Action deleteAccount)
+    public async Task<Func<Task>?> LeaveAsync(string userId, Action deleteAccount)
     {
         lock (_lock)
             if (!_leaving.Add(userId)) throw new LibraryException("This account is already being deleted.", "busy");
         try
         {
             await StopForAsync(userId);
-            await connector.LeaveAsync(userId, deleteAccount);
+            return connector.Leave(userId, deleteAccount);
         }
         finally
         {

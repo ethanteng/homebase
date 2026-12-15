@@ -30,6 +30,8 @@ public sealed class CalendarConnector : IDisposable
     private readonly GoogleSignIn _google;
     private readonly CalendarHttp _http;
     private readonly CalendarOptions _options;
+    // Keep local grant changes ordered with member deletion. GrantChanges also covers the requests to Google.
+    private readonly Lock _accountChanges = new();
 
     public CalendarConnector(CalendarAccountStore accounts, GoogleSignIn google, CalendarOptions options)
     {
@@ -121,12 +123,15 @@ public sealed class CalendarConnector : IDisposable
                 if (tokens.Refresh is not { } refresh)
                     throw new LibraryException("Google didn’t let Uncloud stay signed in. Connect Google again.", "calendar_sign_in");
                 whose = await new GoogleApi(_http, (_, _) => Task.FromResult(tokens.Access)).AddressAsync(stop);
-                // Connected already, it's connected again: with a new token, which may be from the other of Uncloud's apps.
-                var here = _accounts.For(userId).FirstOrDefault(account => account.Kind == CalendarKind.Google
-                    && account.Address.Equals(whose, StringComparison.OrdinalIgnoreCase));
-                return here is not null
-                    ? _accounts.Renew(here, refresh, null, app.Kind)
-                    : _accounts.Add(userId, CalendarProviders.Find(CalendarProviders.Google)!, whose, refresh, googleApp: app.Kind);
+                lock (_accountChanges)
+                {
+                    // Connected already, it's connected again: with a new token, which may be from the other of Uncloud's apps.
+                    var here = _accounts.For(userId).FirstOrDefault(account => account.Kind == CalendarKind.Google
+                        && account.Address.Equals(whose, StringComparison.OrdinalIgnoreCase));
+                    return here is not null
+                        ? _accounts.Renew(here, refresh, null, app.Kind)
+                        : _accounts.Add(userId, CalendarProviders.Find(CalendarProviders.Google)!, whose, refresh, googleApp: app.Kind);
+                }
             }
             catch (Exception error)
             {
@@ -160,25 +165,42 @@ public sealed class CalendarConnector : IDisposable
         await _google.GrantChanges.WaitAsync();
         try
         {
-            var leaving = Leaving([account]);
-            if (!_accounts.Remove(account.UserId, account.Id)) throw CalendarAccountStore.Missing();
+            List<GoogleLeaving> leaving;
+            lock (_accountChanges)
+            {
+                leaving = Leaving([account]);
+                if (!_accounts.Remove(account.UserId, account.Id)) throw CalendarAccountStore.Missing();
+            }
             await TakeBackAsync(leaving);
         }
         finally { _google.GrantChanges.Release(); }
     }
 
     /// <summary>
-    /// Deletes somebody after writing down the Google grants that go with them, then revokes grants nobody else uses.
+    /// Deletes somebody after writing down their Google grants. Returns any revocation work to do after local cleanup.
     /// </summary>
-    internal async Task LeaveAsync(string userId, Action deleteAccount)
+    internal Func<Task>? Leave(string userId, Action deleteAccount)
+    {
+        List<string> pending;
+        lock (_accountChanges)
+        {
+            pending = Leaving(_accounts.For(userId).Where(account => account.Kind == CalendarKind.Google))
+                .Select(leaving => leaving.Id).ToList();
+            deleteAccount();
+        }
+        return pending.Count == 0 ? null : () => TakeBackAfterLeavingAsync(pending);
+    }
+
+    private async Task TakeBackAfterLeavingAsync(IReadOnlyList<string> pending)
     {
         await _google.GrantChanges.WaitAsync();
         try
         {
-            var leaving = Leaving(_accounts.For(userId).Where(account => account.Kind == CalendarKind.Google));
-            deleteAccount();
+            // The background retry may already have dealt with some of these while this waited.
+            var leaving = pending.SelectMany(id => _accounts.Leaving(id)).ToList();
             await TakeBackAsync(leaving);
         }
+        catch (SqliteException) { /* Still queued for the background retry. */ }
         finally { _google.GrantChanges.Release(); }
     }
 
@@ -227,7 +249,16 @@ public sealed class CalendarConnector : IDisposable
         if (leaving.Token is null) return;
         try
         {
-            if (_accounts.HasGoogle(leaving.Address) || await _google.RevokeAsync(leaving.Token, cancellationToken)) _accounts.Left(leaving.Id);
+            lock (_accountChanges)
+            {
+                // A deletion may have written down this grant while its account was still here.
+                if (_accounts.HasGoogle(leaving.Address))
+                {
+                    _accounts.Left(leaving.Id);
+                    return;
+                }
+            }
+            if (await _google.RevokeAsync(leaving.Token, cancellationToken)) _accounts.Left(leaving.Id);
         }
         // The account has gone already, which this mustn't undo. Still written down, it's tried again.
         catch (SqliteException) { }

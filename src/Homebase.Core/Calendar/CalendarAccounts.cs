@@ -235,12 +235,14 @@ public sealed class CalendarAccountStore(ControlDatabase database, SecretProtect
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Every sign-in to Google still to be taken back.</summary>
-    internal IReadOnlyList<GoogleLeaving> Leaving()
+    /// <summary>The requested sign-in to take back, or all pending sign-ins when no ID is given.</summary>
+    internal IReadOnlyList<GoogleLeaving> Leaving(string? wanted = null)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, sealed, created_at FROM google_leaving ORDER BY created_at, id";
+        command.CommandText = "SELECT id, sealed, created_at FROM google_leaving"
+            + (wanted is null ? " ORDER BY created_at, id" : " WHERE id = $id");
+        if (wanted is not null) command.Parameters.AddWithValue("$id", wanted);
         using var reader = command.ExecuteReader();
         var leaving = new List<GoogleLeaving>();
         while (reader.Read())
