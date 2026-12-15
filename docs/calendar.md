@@ -15,8 +15,8 @@ connecting Google, CalDAV and calendars' links, each person's copy and keeping i
 events, with [`/api/calendar`](#the-api) to read it all; and the web app's screens (phase 3), in
 `src/homebase-web`: the schedule, its accounts, connecting each kind, and the switch under **People**, with
 the Uncloud app on a computer catching a sign-in to Google. Nothing is booked yet. It has been tested
-against stand-ins for Google and CalDAV, and not yet against anybody's real account
-([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
+against stand-ins for Google and CalDAV, and with one person's real Google and iCloud accounts. Fastmail,
+Zoho and Proton haven't been tried yet ([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
 isn't the host is done ([What the spike found](#what-the-spike-found)). Asking Google to review
 Uncloud's app comes last.
 
@@ -376,15 +376,20 @@ had before.
 
 The engine's tests run against a small CalDAV server laid out as iCloud's is and a stand-in for
 Google's API. Both answer as their documents and the spike say, which isn't the same as the real
-ones. Before Calendar is turned on for anybody who isn't helping to try it, each of these should be tried with
-a real account, from the web app's own screens:
+ones.
 
-- **iCloud, Fastmail and Zoho over CalDAV**: that the calendars are found from an address and an app
-  password, whether each says what changed (`sync-collection`), and repeating events with exceptions
-  across a change of clocks. Zoho's CalDAV address, `calendar.zoho.com/caldav/`, is the least certain.
-- **Google, with Uncloud's own clients**: the spike's sign-ins came back to `http://127.0.0.1:53682`,
-  and the host's come back to a longer address on its own port. Google's documents allow any port,
-  and other programs use a path, but this one hasn't been tried.
+Tried, December 2026, on a Mac mini host running a build of main, from the web app's own screens:
+
+- **Google, with Uncloud's own clients**: works. So Google takes the host's own address to come back to, on its
+  own port and with a path, which the spike's sign-ins didn't have.
+- **iCloud**: works, from an address and an app password.
+
+Before Calendar is turned on for anybody who isn't helping to try it, each of these should be tried too:
+
+- **Fastmail and Zoho over CalDAV**: that the calendars are found from an address and an app password.
+  Zoho's CalDAV address, `calendar.zoho.com/caldav/`, is the least certain.
+- **What's easy to miss**, with any of them: that a change made at the provider shows here within a few minutes,
+  and repeating events with exceptions across a change of clocks.
 - **Pasting Google's address** from Safari and Chrome on a Mac, and Edge on Windows, with Uncloud opened from a
   computer that isn't the host and doesn't have the Uncloud app running.
 - **The Uncloud app catching it**, from a Mac that syncs with the host: that it finishes with nothing to paste,
@@ -699,8 +704,8 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    left goes on below: CalDAV and Proton in the engine, the browsers not tried in the web app, and
    Google's review at the end.
 2. **The engine**: built, December 2026. Connecting, the copy, keeping it current, repeating events,
-   and `/api/calendar` to read it, with the switch under **People**. Trying it against real accounts is
-   still to do ([What's left to try](#whats-left-to-try)). Uncloud's Google app is registered at the start, of both
+   and `/api/calendar` to read it, with the switch under **People**. It works with real Google and iCloud
+   accounts; the rest are still to try ([What's left to try](#whats-left-to-try)). Uncloud's Google app is registered at the start, of both
    kinds, desktop and iOS, since nothing signs in to Google without it, and published unreviewed
    rather than left in *testing*, so sign-ins don't stop after 7 days. Until it's reviewed, Google
    warns that it isn't verified and lets in 100 people in all. Tested against a small CalDAV server and a stand-in for
@@ -708,8 +713,9 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    iCloud, Fastmail and Zoho over CalDAV (finding the calendars, what changed, repeating events with
    exceptions across a change of clocks), and Proton's share link (what it holds, how soon it changes).
 3. **The web app's schedule**, and connecting Google from it: built, December 2026, with the app's way where
-   it's running, and pasting elsewhere. Still to be tried with real accounts, and in Safari and Chrome on a
-   Mac and Edge on Windows, which the spike didn't ([What's left to try](#whats-left-to-try)).
+   it's running, and pasting elsewhere. Tried with real Google and iCloud accounts. Still to be tried with the
+   others, and in Safari and Chrome on a Mac and Edge on Windows, which the spike didn't
+   ([What's left to try](#whats-left-to-try)).
 4. **Booking**: names in addresses, meeting types, free times, the booking pages, booking into the
    calendar, the booker's own page, and the limits. First, whether CalDAV providers email the booker
    ([Still open](#still-open)). Until Google's review is through, booking into Google works behind its
