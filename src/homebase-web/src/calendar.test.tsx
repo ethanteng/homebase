@@ -383,8 +383,11 @@ describe("its accounts", () => {
   it("offer to connect one again that its provider stopped letting in, here and on the schedule", async () => {
     accounts[0].copy = { state: "signin", events: 3, problem: "iCloud Calendar didn’t accept that address and password.", checkedAt: null };
     await openCalendar();
-    expect(main().getByText("iCloud Calendar didn’t accept that address and password.")).toBeInTheDocument();
+    expect(main().getByText("ada@icloud.com has to be connected again.")).toBeInTheDocument();
+    expect(main().getByRole("button", { name: "Connect again" })).toBeInTheDocument();
+    // Why is said with the account.
     fireEvent.click(screen.getByRole("button", { name: "Accounts" }));
+    expect(await main().findByText("iCloud Calendar didn’t accept that address and password.")).toBeInTheDocument();
     fireEvent.click(await main().findByRole("button", { name: "Connect again" }));
     expect(await sheet().findByLabelText("Email address")).toHaveValue("ada@icloud.com");
     expect(sheet().queryByRole("button", { name: "Back" })).toBeNull();

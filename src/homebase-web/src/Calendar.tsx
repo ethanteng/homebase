@@ -436,7 +436,7 @@ export default function Calendar({
       {problem}
       {signin.map((account) => (
         <div key={account.id} className="calendar-again" role="status">
-          <span>{account.copy.problem ?? `${accountTitle(account)} has to be connected again.`}</span>
+          <span>{accountTitle(account, groups.find((group) => group.id === account.id)?.calendars)} has to be connected again.</span>
           <button type="button" className="button secondary" onClick={() => setConnecting({ again: account })}>
             Connect again
           </button>
