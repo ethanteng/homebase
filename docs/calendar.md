@@ -380,8 +380,8 @@ ones.
 
 Tried, December 2026, on a Mac mini host running a build of main, from the web app's own screens:
 
-- **Google, with Uncloud's own clients**: works. So Google takes the host's own address to come back to, on its
-  own port and with a path, which the spike's sign-ins didn't have.
+- **Google, with Uncloud's own clients**: works, finished by pasting the address. So Google takes the host's
+  own address to come back to, on its own port and with a path, which the spike's sign-ins didn't have.
 - **iCloud**: works, from an address and an app password.
 
 Before Calendar is turned on for anybody who isn't helping to try it, each of these should be tried too:
@@ -390,10 +390,10 @@ Before Calendar is turned on for anybody who isn't helping to try it, each of th
   Zoho's CalDAV address, `calendar.zoho.com/caldav/`, is the least certain.
 - **What's easy to miss**, with any of them: that a change made at the provider shows here within a few minutes,
   and repeating events with exceptions across a change of clocks.
-- **Pasting Google's address** from Safari and Chrome on a Mac, and Edge on Windows, with Uncloud opened from a
-  computer that isn't the host and doesn't have the Uncloud app running.
+- **Pasting Google's address in each browser**: Safari and Chrome on a Mac, and Edge on Windows. It has worked
+  once, in a browser that wasn't noted.
 - **The Uncloud app catching it**, from a Mac that syncs with the host: that it finishes with nothing to paste,
-  and that the tab ends in Uncloud. Both the host and the app on that Mac have to be a version with this in.
+  and that the tab ends in Uncloud. Both the host and the app on that Mac have to be 0.1217 or later.
 - **Proton's share link**: what it holds, and how soon a change shows in it.
 
 ## The schedule
