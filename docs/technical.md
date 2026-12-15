@@ -1384,7 +1384,7 @@ exists. Folders synced by the older administrator-only version are given to the 
 folder they are in the next time Uncloud starts.
 
 Uncloud's index is kept out: before Syncthing first sees a folder, Uncloud writes a `.stignore`
-there that excludes `.homebase`, `.mail` (the mail copy and its live index) and `.DS_Store`, adding
+there that excludes `.homebase`, `.mail` (the mail copy and its live index), `.calendar` (the calendars' copy) and `.DS_Store`, adding
 to any rules already in it. One synced
 folder can't sit inside or around another. Moving the host's folder moves where every synced folder
 points; if the new one doesn't hold the files, Syncthing stops that folder with an error rather than
@@ -1650,6 +1650,28 @@ enough to build and try GIFs with. Before GIFs ship, each has to be upgraded to 
 from the same dashboard, which GIPHY charges for. A build without them offers no GIFs.
 `Homebase:Chat:Giphy:WebKey` and `Homebase:Chat:Giphy:IosKey` set them for one host instead, such
 as to try a beta key while developing.
+
+### Uncloud's Google apps
+
+Calendars at Google ([calendar.md](calendar.md#signing-in-through-google)) are signed in to through
+Uncloud's own apps with Google, of two kinds, desktop and iOS. Their IDs are built into the host the
+same way as GIPHY's keys, from three repository secrets:
+
+| Secret | What it is |
+| --- | --- |
+| `GOOGLE_DESKTOP_ID` | The client ID of the **Desktop app** client, under **Clients** in the project's [Google Auth Platform](https://console.cloud.google.com/auth/clients). |
+| `GOOGLE_DESKTOP_SECRET` | That client's secret. Google asks for it and says it isn't one, since it's in every copy of the app. |
+| `GOOGLE_IOS_ID` | The client ID of the **iOS** client, made with the iPhone app's bundle ID. It has no secret. |
+
+The project needs the **Google Calendar API** enabled, the scopes `calendar.readonly` and
+`calendar.events` under **Data access**, and its **Audience** published rather than left in
+*Testing*, whose sign-ins stop after 7 days. A refresh token works only with the client it was given
+to, so changing a client's ID makes everybody signed in through it connect again.
+
+A build without them connects everything but Google, which is still read by a calendar's secret iCal
+address. `Homebase:Calendar:Google:DesktopId`, `Homebase:Calendar:Google:DesktopSecret` and
+`Homebase:Calendar:Google:IosId` set them for one host instead, such as to try a client of your own
+while developing.
 
 ### Desktop packaging
 

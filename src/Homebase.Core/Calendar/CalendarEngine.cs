@@ -1,0 +1,240 @@
+using Homebase.Core.Accounts;
+using Homebase.Core.Sync;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+
+namespace Homebase.Core.Calendar;
+
+/// <summary>How far one account's copy has got, as its owner sees it.</summary>
+public sealed record CalendarProgress(CalendarCopyState State, long Events, string? Problem, DateTimeOffset? CheckedAt);
+
+/// <summary>
+/// The host's calendar engine: a copy running for every connected account of everybody whose Uncloud account is turned
+/// on and who has a calendar here, each into its owner's own folder.
+/// </summary>
+public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnector connector, GoogleSignIn google, HostService host,
+    CalendarOptions options, ILoggerFactory loggers, StorageAllotment? allotment = null) : IAsyncDisposable
+{
+    private readonly CalendarHttp _http = new(options);
+    private readonly Dictionary<string, CalendarCopy> _copies = new(StringComparer.Ordinal);
+    /// <summary>For each person, what finishes the next time anything in their copy changes.</summary>
+    private readonly Dictionary<string, TaskCompletionSource> _changes = new(StringComparer.Ordinal);
+    private readonly Lock _lock = new();
+    private Task _tidying = Task.CompletedTask;
+    private volatile bool _disposed;
+
+    private ILogger Logger => loggers.CreateLogger<CalendarEngine>();
+
+    /// <summary>Starts every account that should be running and isn't.</summary>
+    public void StartAll()
+    {
+        // Before any copy is written: a folder already syncing would otherwise pick up .calendar, a live database, and a
+        // deletion of it on a computer would delete the copy here.
+        if (host.RootPath is { } root) SyncService.GuardAccounts(root, Logger);
+        foreach (var account in accounts.Active()) Start(account);
+        // Beside the rest: opening everybody's copy can take a while, when it's one to read again.
+        lock (_lock)
+            if (!_disposed && _tidying.IsCompleted) _tidying = Task.Run(ForgetDisconnected);
+    }
+
+    /// <summary>
+    /// Throws away what's left of accounts no longer connected, for a host that stopped between forgetting one and its
+    /// copy. Only for people who are still here: somebody deleted leaves their folder as it was.
+    /// </summary>
+    private void ForgetDisconnected()
+    {
+        if (!host.IsConfigured) return;
+        IReadOnlyList<string> people;
+        try { people = accounts.People(); }
+        catch (SqliteException error)
+        {
+            Logger.LogWarning(error, "Couldn't look for calendars to tidy up");
+            return;
+        }
+        foreach (var person in people)
+        {
+            if (_disposed) return;
+            try
+            {
+                var root = Path.Combine(host.RequireRoot(), UserPaths.UsersDirectory, person);
+                if (!Directory.Exists(root) || !new CalendarStore(root).Exists) continue;
+                using var index = StoreFor(person).Open();
+                // What's here first, then who's connected: one connected in between is known before anything of it is here.
+                var here = index.Accounts();
+                var connected = accounts.For(person).Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var gone in here.Where(account => !connected.Contains(account))) index.Forget(gone);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException or SqliteException)
+            {
+                Logger.LogWarning(error, "Couldn't tidy up somebody's calendars");
+            }
+        }
+    }
+
+    public void Start(CalendarAccount account)
+    {
+        // Not one waiting to be connected again: its provider has said no, and asking again can do harm.
+        if (account.NeedsSignIn) return;
+        lock (_lock)
+        {
+            if (_disposed || _copies.ContainsKey(account.Id)) return;
+            var copy = new CalendarCopy(account, accounts, () => StoreFor(account.UserId), options, _http, google,
+                allotment is null ? Storage.For : allotment.Space, loggers.CreateLogger<CalendarCopy>(), () => Changed(account.UserId));
+            _copies[account.Id] = copy;
+            copy.Start();
+        }
+    }
+
+    /// <summary>Starts this person's accounts, after they or their calendar are turned on again.</summary>
+    public void StartFor(string userId)
+    {
+        foreach (var account in accounts.Active().Where(account => account.UserId == userId)) Start(account);
+    }
+
+    /// <summary>Stops everything of this person's, after they're turned off or deleted. What's copied stays.</summary>
+    public async Task StopForAsync(string userId)
+    {
+        google.Forget(userId);
+        await StopAsync(accounts.For(userId).Select(account => account.Id).ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <summary>Starts every copy again, after the host's folder moves: each person's copy is wherever their folder is now.</summary>
+    public async Task RestartAllAsync()
+    {
+        await StopAsync(null);
+        StartAll();
+    }
+
+    /// <summary>Stops these accounts' copies, or everybody's, and waits for them to have stopped.</summary>
+    private async Task StopAsync(IReadOnlySet<string>? ids)
+    {
+        List<CalendarCopy> stopping;
+        lock (_lock)
+        {
+            var these = _copies.Where(entry => ids is null || ids.Contains(entry.Key)).ToList();
+            stopping = [.. these.Select(entry => entry.Value)];
+            foreach (var (id, _) in these) _copies.Remove(id);
+        }
+        foreach (var copy in stopping) await copy.DisposeAsync();
+    }
+
+    /// <summary>Connects an account, or connects one again, and starts its copy.</summary>
+    public async Task<CalendarAccount> ConnectAsync(string userId, CalendarConnection request, CancellationToken cancellationToken) =>
+        await ConnectedAsync(await connector.ConnectAsync(userId, request, cancellationToken));
+
+    /// <summary>Finishes signing in through Google, and starts the account's copy.</summary>
+    public async Task<CalendarAccount> FinishGoogleAsync(string userId, string? address, string? state, CancellationToken cancellationToken) =>
+        await ConnectedAsync(await connector.FinishGoogleAsync(userId, address, state, cancellationToken));
+
+    private async Task<CalendarAccount> ConnectedAsync(CalendarAccount account)
+    {
+        // One connected again was running on what it had before, or had stopped for want of better.
+        await StopAsync(new HashSet<string>([account.Id], StringComparer.Ordinal));
+        // As their accounts start when their calendar is turned on for them: one turned off meanwhile doesn't start.
+        StartFor(account.UserId);
+        return account;
+    }
+
+    /// <summary>
+    /// Disconnects an account: forgets it and what unlocks it, stops its copy, and deletes that. Forgotten first, so
+    /// nothing can start it again meanwhile; a host stopped before the copy goes deletes it when it next starts.
+    /// </summary>
+    public async Task DisconnectAsync(CalendarAccount account)
+    {
+        await connector.ForgetAsync(account);
+        await StopAsync(new HashSet<string>([account.Id], StringComparer.Ordinal));
+        if (!host.IsConfigured) return;
+        using (var index = StoreFor(account.UserId).Open()) index.Forget(account.Id);
+        Changed(account.UserId);
+    }
+
+    /// <summary>Asks an account's copy to look now.</summary>
+    internal void Poke(string accountId)
+    {
+        lock (_lock)
+            if (_copies.TryGetValue(accountId, out var copy)) copy.Poke();
+    }
+
+    public CalendarCopyStatus? Status(string accountId)
+    {
+        lock (_lock) return _copies.TryGetValue(accountId, out var copy) ? copy.Status : null;
+    }
+
+    public CalendarProgress Progress(CalendarAccount account)
+    {
+        var status = Status(account.Id);
+        long events = 0;
+        if (host.IsConfigured)
+        {
+            using var index = StoreFor(account.UserId).Open();
+            events = index.Count(account.Id);
+        }
+        if (status is null && account.NeedsSignIn)
+            return new CalendarProgress(CalendarCopyState.SignIn, events,
+                $"{account.Provider.Name} no longer accepts what Uncloud has for this account. Connect it again.", null);
+        return new CalendarProgress(status?.State ?? CalendarCopyState.Stopped, events, status?.Problem, status?.CheckedAt);
+    }
+
+    /// <summary>Has every account of this person's looked at now, but for any that only just was: their schedule is open.</summary>
+    public void Freshen(string userId)
+    {
+        var theirs = accounts.For(userId).Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
+        lock (_lock)
+            foreach (var (id, copy) in _copies)
+                if (theirs.Contains(id)) copy.Freshen();
+    }
+
+    /// <summary>
+    /// Finishes the next time anything in this person's copy changes. Asked for before looking at what has changed
+    /// already, so a change in between isn't missed.
+    /// </summary>
+    public Task NextChange(string userId)
+    {
+        lock (_lock)
+        {
+            if (!_changes.TryGetValue(userId, out var next))
+                _changes[userId] = next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return next.Task;
+        }
+    }
+
+    /// <summary>Tells whoever is waiting on this person's copy that it has changed.</summary>
+    public void Changed(string userId)
+    {
+        TaskCompletionSource? next;
+        lock (_lock) _changes.Remove(userId, out next);
+        next?.TrySetResult();
+    }
+
+    /// <summary>Changes what this person has chosen for one of their calendars.</summary>
+    public CalendarView Choose(string userId, long calendar, bool? shown, bool? busy, string? color)
+    {
+        if (color is not null && !Mail.MailColors.IsColor(color))
+            throw new LibraryException($"Choose one of these colors: {string.Join(", ", Mail.MailColors.All)}.", "invalid");
+        using var index = StoreFor(userId).Open();
+        if (!index.Choose(calendar, shown, busy, color)) throw new LibraryException("There’s no such calendar.", "not_found");
+        Changed(userId);
+        return CalendarReader.View(index.Calendar(calendar)!);
+    }
+
+    /// <summary>Reading this person's copy: their calendars, their schedule and what changed.</summary>
+    public CalendarReader ReaderFor(string userId) => new(StoreFor(userId));
+
+    /// <summary>
+    /// This person's copy of their calendars, in their own folder. The folder comes from the account's owner, never from
+    /// a request, as every other way into somebody's files does.
+    /// </summary>
+    public CalendarStore StoreFor(string userId) => new(UserPaths.RootFor(host.RequireRoot(), userId));
+
+    public async ValueTask DisposeAsync()
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+        await StopAsync(null);
+        await _tidying;
+        _http.Dispose();
+    }
+}

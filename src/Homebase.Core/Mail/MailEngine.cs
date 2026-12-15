@@ -64,7 +64,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     {
         // Before any copy is written: a folder already syncing would otherwise pick up .mail, including
         // the live index, and a deletion of it on a computer would delete the copy here.
-        KeepMailOutOfSync();
+        if (host.RootPath is { } root) SyncService.GuardAccounts(root, loggers.CreateLogger<MailEngine>());
         // Trusting Bridge on other ports and moving its accounts there are two writes; a host stopped between them
         // finishes the move here, before any Proton account starts.
         if (options.Bridge is { IsTrusted: true } bridge)
@@ -72,26 +72,6 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
         foreach (var account in accounts.Active()) Start(account);
         lock (_lock)
             if (!_disposed && _rebuilding.IsCompleted) _rebuilding = Task.Run(() => RebuildKeptAsync(_stop.Token));
-    }
-
-    /// <summary>
-    /// Adds <c>.mail</c> to the ignore file of every account folder that is already synced. A folder
-    /// synced from now on is guarded when it is added; this covers one that started syncing before mail did.
-    /// </summary>
-    private void KeepMailOutOfSync()
-    {
-        if (host.RootPath is not { } root) return;
-        var users = Path.Combine(root, UserPaths.UsersDirectory);
-        if (!Directory.Exists(users)) return;
-        foreach (var userRoot in Directory.EnumerateDirectories(users))
-        {
-            if (!File.Exists(Path.Combine(userRoot, SyncService.IgnoreFile))) continue;
-            try { SyncService.GuardMetadata(userRoot); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
-            {
-                loggers.CreateLogger<MailEngine>().LogWarning(error, "Couldn't keep mail out of a synced folder");
-            }
-        }
     }
 
     private async Task RebuildKeptAsync(CancellationToken stop)

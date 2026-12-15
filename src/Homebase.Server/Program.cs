@@ -134,6 +134,27 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
     provider.GetRequiredService<ILogger<Homebase.Core.Mail.MailPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Mail.MailEngine>();
 builder.Services.AddHostedService<MailHost>();
+// Calendars (docs/calendar.md): each person's own, copied from Google, CalDAV and calendars' links. Uncloud's Google apps
+// are built in from CI's secrets, as GIPHY's keys are, unless configuration sets others, such as to develop with. The
+// desktop app's ID and secret go together: one set here is never sent with the other built in.
+builder.Services.AddSingleton(provider =>
+{
+    var configuration = provider.GetRequiredService<IConfiguration>();
+    var desktop = configuration["Homebase:Calendar:Google:DesktopId"];
+    return new Homebase.Core.Calendar.CalendarOptions
+    {
+        Google = new Homebase.Core.Calendar.GoogleApps(
+            desktop ?? BuiltIn("GoogleDesktopId"),
+            desktop is null ? BuiltIn("GoogleDesktopSecret") : configuration["Homebase:Calendar:Google:DesktopSecret"],
+            configuration["Homebase:Calendar:Google:IosId"] ?? BuiltIn("GoogleIosId"))
+    };
+});
+builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarAccountStore>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarPeople>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.GoogleSignIn>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarConnector>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarEngine>();
+builder.Services.AddHostedService<CalendarHost>();
 // The household's chat (docs/chat.md), kept under the host's folder and drawing on the same share of the drive.
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatPeople>();
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatDeletions>();
@@ -455,7 +476,10 @@ string[] anonymous =
     // An invitation into a channel, and a guest's own link to come back by (docs/chat.md, Guests). Each
     // token is the authority, for that one channel, or that one guest.
     "/api/chat/join",
-    "/api/chat/back"
+    "/api/chat/back",
+    // A browser on this computer back from signing in to Google, which comes to 127.0.0.1 whatever address Uncloud is
+    // open at. It finishes nothing without the session of whoever started that sign-in.
+    CalendarEndpoints.ReturnPath
 ];
 // Reached only by an administrator: the host's own folder, and the accounts on it.
 string[] administrative =
@@ -546,7 +570,8 @@ app.Use(async (context, next) =>
     // Dropbox returns the browser here by redirect, so this one path is necessarily cross-site.
     // It carries no authority of its own: the state parameter names the account and is checked
     // before the code is used.
-    var providerCallback = request.Path.Equals("/api/providers/dropbox/callback");
+    // Google does too, to finish connecting a calendar, which takes the session of whoever started it.
+    var providerCallback = request.Path.Equals("/api/providers/dropbox/callback") || request.Path.Equals(CalendarEndpoints.ReturnPath);
     if (request.Path.StartsWithSegments("/api") && !providerCallback)
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -643,6 +668,16 @@ app.Use(async (context, next) =>
             statusCode: 403).ExecuteAsync(context);
         return;
     }
+    // Calendars are off for a person until an administrator turns them on, as Mail is (docs/calendar.md). A browser back
+    // from Google is sent on its way by the route itself, which a page of JSON would leave somebody looking at.
+    if (path.StartsWithSegments("/api/calendar") && !path.Equals(CalendarEndpoints.ReturnPath)
+        && context.Items[CurrentUser.Key] is CurrentUser planner
+        && !context.RequestServices.GetRequiredService<Homebase.Core.Calendar.CalendarPeople>().IsOn(planner.Id))
+    {
+        await Results.Problem("Calendar isn’t turned on for you. An admin can turn it on under People.",
+            statusCode: 403).ExecuteAsync(context);
+        return;
+    }
     // Chat is on for everybody unless an administrator turns it off for somebody under People (docs/chat.md).
     if (path.StartsWithSegments("/api/chat") && context.Items[CurrentUser.Key] is CurrentUser talker
         && !context.RequestServices.GetRequiredService<Homebase.Core.Chat.ChatPeople>().IsOn(talker.Id))
@@ -705,7 +740,7 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 // The one call the app makes before anything else: whether this host has been set up at all,
 // and who, if anybody, the browser is signed in as.
 app.MapGet("/api/session", (HttpContext context, UserStore users, HostService host, Homebase.Core.Mail.MailPeople mailPeople,
-    Homebase.Core.Chat.ChatPeople chatPeople) =>
+    Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Chat.ChatPeople chatPeople) =>
 {
     var account = (context.Items[CurrentUser.Key] as CurrentUser)?.Account;
     return Results.Ok(new
@@ -715,6 +750,8 @@ app.MapGet("/api/session", (HttpContext context, UserStore users, HostService ho
         user = account is null ? null : Describe(account),
         // Whether they have mail here, so the apps show it only to whoever does.
         mail = account is not null && mailPeople.IsOn(account.Id),
+        // And their calendars.
+        calendar = account is not null && calendarPeople.IsOn(account.Id),
         // And Chat, which is on unless an administrator turned it off for them.
         chat = account is not null && chatPeople.IsOn(account.Id)
     });
@@ -1847,7 +1884,7 @@ object Reachability(RemoteAccess access)
 app.MapGet("/api/host", (HostService host, IFolderPicker picker) =>
     Results.Ok(new { rootPath = host.RootPath, canPickFolder = picker.IsSupported }));
 
-app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService host, UsageService usage, ImportPlaces places, SyncService sync, Homebase.Core.Mail.MailEngine mail, CancellationToken cancellationToken) =>
+app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService host, UsageService usage, ImportPlaces places, SyncService sync, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, CancellationToken cancellationToken) =>
 {
     // Refused here rather than left to break later: a folder somebody on this host reads from
     // cannot also be where everybody's files live, or bringing files in would read across accounts.
@@ -1865,8 +1902,9 @@ app.MapPut("/api/host", async (SelectRoot request, CurrentUser user, HostService
     // if it refuses, the folder has still moved, and the next start tries again.
     try { await sync.ReconcileAsync(cancellationToken); }
     catch (LibraryException error) { app.Logger.LogWarning(error, "Couldn’t point synced folders at the new host folder"); }
-    // Everybody's mail is copied into their folder, wherever that is now.
+    // Everybody's mail and calendars are copied into their folder, wherever that is now.
     await mail.RestartAllAsync();
+    await calendar.RestartAllAsync();
     return Results.Ok(new { rootPath = root });
 });
 
@@ -2174,11 +2212,14 @@ app.MapDelete("/api/host/places/{id}", (string id, CurrentUser user, ImportPlace
 });
 
 app.MapGet("/api/users", async (UserStore users, HostService host, UsageService usage, VaultPeople people,
-    Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts, Homebase.Core.Chat.ChatPeople chatPeople,
-    CancellationToken cancellationToken) =>
+    Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts,
+    Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Calendar.CalendarAccountStore calendarAccounts,
+    Homebase.Core.Chat.ChatPeople chatPeople, CancellationToken cancellationToken) =>
 {
     // Whether each person has mail, and how many accounts they've connected: kept while it's off.
     var mailOn = mailPeople.On();
+    // And the same of calendars.
+    var calendarOn = calendarPeople.On();
     // Who Chat is turned off for, which is nobody until an administrator says.
     var chatOff = chatPeople.Off();
     // Each person's account in the password vault, if they have one: People turns it on and off.
@@ -2207,6 +2248,7 @@ app.MapGet("/api/users", async (UserStore users, HostService host, UsageService 
         usedBytes = Used(account.Id),
         vault = vaults.GetValueOrDefault(account.Id),
         mail = new { on = mailOn.Contains(account.Id), accounts = mailAccounts.For(account.Id).Count },
+        calendar = new { on = calendarOn.Contains(account.Id), accounts = calendarAccounts.For(account.Id).Count },
         chat = new { on = !chatOff.Contains(account.Id) }
     }));
 });
@@ -2233,6 +2275,19 @@ app.MapPut("/api/users/{id}/mail", async (string id, TurnPersonMail request, Use
     if (request.On) mail.StartFor(id);
     else await mail.StopForAsync(id);
     return Results.Ok(new { on = request.On, accounts = mailAccounts.For(id).Count });
+});
+
+// Calendars for one person (docs/calendar.md, Everybody's own), as Mail is: on, which starts copying whatever accounts
+// they've connected; or off, which stops them and keeps what's copied, and the accounts.
+app.MapPut("/api/users/{id}/calendar", async (string id, TurnPersonCalendar request, UserStore users,
+    Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Calendar.CalendarAccountStore calendarAccounts,
+    Homebase.Core.Calendar.CalendarEngine calendar) =>
+{
+    if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
+    calendarPeople.Turn(id, request.On);
+    if (request.On) calendar.StartFor(id);
+    else await calendar.StopForAsync(id);
+    return Results.Ok(new { on = request.On, accounts = calendarAccounts.For(id).Count });
 });
 
 // Passwords for one person (docs/vault.md, Invitations): on, with the address they'll sign in to
@@ -2269,7 +2324,7 @@ void StopReadingFoldersOf(IEnumerable<ImportPlace> theirs, UserWorkspaces worksp
     foreach (var place in theirs) workspaces.CancelImportsFrom(place.Id);
 }
 
-app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
+app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     if (request.DisplayName is not null) users.SetDisplayName(id, request.DisplayName);
@@ -2290,12 +2345,14 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
             sessions.DeleteAllFor(id);
             workspaces.Forget(id);
             flow.Forget(id);
-            // Their mail stops copying too, and starts again when they're turned on. What's copied stays.
+            // Their mail and calendars stop copying too, and start again when they're turned on. What's copied stays.
             await mail.StopForAsync(id);
+            await calendar.StopForAsync(id);
         }
         else
         {
             mail.StartFor(id);
+            calendar.StartFor(id);
         }
         // A disabled account's computers stop syncing too, and start again when it is enabled.
         // The account has changed either way; a Syncthing that refuses is caught up on next start.
@@ -2310,7 +2367,7 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
     return Results.Ok(Describe(users.Find(id)!));
 });
 
-app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
+app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is not { } leaving) throw new LibraryException("There’s no such account.", "not_found");
     // The last administrator can't be deleted. Said before anything else, so a no doesn't start
@@ -2329,8 +2386,10 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     await sync.ForgetAsync(id, async () =>
     {
         await vaultPeople.LeavingAsync(id, deleteVault: vault == "delete", CancellationToken.None);
-        // Their mail stops copying before their accounts and passwords go with them. Their copy stays in their folder.
+        // Their mail and calendars stop copying before their accounts and passwords go with them. Their copies stay in
+        // their folder.
         await mail.StopForAsync(id);
+        await calendar.StopForAsync(id);
         // Signed out first, so nothing new starts as them, and the account gone before the chat
         // follows it: a request already under way that would put them back in #general asks for
         // the account as it writes, and finds it gone (ChatService.AddPerson).
@@ -2420,6 +2479,9 @@ app.MapDelete("/api/sync/folders/{folderId}", async (string folderId, CurrentUse
 // Each person's own mail accounts (docs/mail.md).
 app.MapMail();
 
+// Each person's own calendars (docs/calendar.md).
+app.MapCalendar();
+
 // The household's chat (docs/chat.md).
 app.MapChat(LinkBase, () => Reachable() is not null);
 
@@ -2469,6 +2531,7 @@ public sealed record ReachFromAnywhere(bool Enabled);
 public sealed record TurnVault(bool Enabled);
 public sealed record TurnPersonVault(bool On, string? Email);
 public sealed record TurnPersonMail(bool On);
+public sealed record TurnPersonCalendar(bool On);
 public sealed record TurnPersonChat(bool On);
 /// <summary>A set amount or a share of the drive for Uncloud; neither leaves it the whole drive.</summary>
 public sealed record SetAllotment(long? Bytes, int? Percent);

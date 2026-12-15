@@ -261,11 +261,37 @@ public sealed partial class BackupService
                 if (File.Exists(sidecar)) File.Delete(sidecar);
             }
         }
+        restoredUsers = PutBackCalendars(Path.Combine(stagedHost, CalendarsFolder), restoredUsers, target);
         HostRebuild.MarkReady(_configDirectory, new PendingRebuild(
             root, restoredUsers is not null && Directory.Exists(restoredUsers) ? restoredUsers : null, staging,
             HostRebuild.AsideStamp(_configDirectory, root, _time.GetUtcNow()), "ready",
             restoredChat is not null && Directory.Exists(restoredChat) ? restoredChat : null));
         _logger.LogWarning("Rebuild from backup {Snapshot} of {Time} is ready", chosen.Id, chosen.Time);
+    }
+
+    /// <summary>
+    /// Puts everybody's calendars back among their files, from where they were staged with the host's own things.
+    /// Returns the folder of everybody's files, made here when the backup had none but did have calendars.
+    /// </summary>
+    private static string? PutBackCalendars(string staged, string? users, string target)
+    {
+        if (!Directory.Exists(staged)) return users;
+        // Each is named by whose it is, and none of those starts with a dot: "..db" would otherwise lead out of here.
+        foreach (var copy in Directory.EnumerateFiles(staged, "*.db").Where(copy => !Path.GetFileName(copy).StartsWith('.')).ToList())
+        {
+            if (users is null || !Directory.Exists(users)) users = Directory.CreateDirectory(Path.Combine(target, "users-from-backup")).FullName;
+            var folder = Path.Combine(users, Path.GetFileNameWithoutExtension(copy), Calendar.CalendarStore.DirectoryName);
+            // Nothing restored from somebody's folder says where this goes.
+            PathPolicy.RejectLink(Path.GetDirectoryName(folder)!);
+            PathPolicy.RejectLink(folder);
+            PrivateFolder(folder);
+            var database = Path.Combine(folder, Calendar.CalendarStore.DatabaseName);
+            foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+                if (File.Exists(database + suffix)) File.Delete(database + suffix);
+            File.Copy(copy, database);
+            Private(database);
+        }
+        return users;
     }
 
     /// <summary>How far restic has got restoring, as it says.</summary>

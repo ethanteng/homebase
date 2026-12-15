@@ -13,4 +13,13 @@
   <ItemGroup Condition="'$(GIPHY_IOS_KEY)' != ''">
     <AssemblyMetadata Include="GiphyIosKey" Value="$(GIPHY_IOS_KEY)" />
   </ItemGroup>
+  <!-- Uncloud's apps with Google, which calendars are signed in to through (docs/calendar.md, Signing in through Google),
+       the same way: the desktop one's ID and secret together, and the iPhone one's ID. -->
+  <ItemGroup Condition="'$(GOOGLE_DESKTOP_ID)' != '' And '$(GOOGLE_DESKTOP_SECRET)' != ''">
+    <AssemblyMetadata Include="GoogleDesktopId" Value="$(GOOGLE_DESKTOP_ID)" />
+    <AssemblyMetadata Include="GoogleDesktopSecret" Value="$(GOOGLE_DESKTOP_SECRET)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GOOGLE_IOS_ID)' != ''">
+    <AssemblyMetadata Include="GoogleIosId" Value="$(GOOGLE_IOS_ID)" />
+  </ItemGroup>
 </Project>

@@ -331,7 +331,10 @@ public sealed partial class BackupService
             // The mail index is rebuilt from the messages beside it (docs/mail.md); a message still arriving is
             // downloaded again.
             "--exclude", $"**/{MailStore.DirectoryName}/{MailStore.IndexName}", "--exclude", $"**/{MailStore.DirectoryName}/{MailStore.IndexName}-*",
-            "--exclude", $"**/{MailStore.DirectoryName}/*/messages/*.part"
+            "--exclude", $"**/{MailStore.DirectoryName}/*/messages/*.part",
+            // Everybody's calendars are staged as consistent copies below, as the chat's database is.
+            "--exclude", $"**/{Calendar.CalendarStore.DirectoryName}/{Calendar.CalendarStore.DatabaseName}",
+            "--exclude", $"**/{Calendar.CalendarStore.DirectoryName}/{Calendar.CalendarStore.DatabaseName}-*"
         ];
         // The chat's attachments as they are, and its database as a consistent copy staged with the host's own, since
         // somebody may be writing at any moment (docs/chat.md, Where it's kept). Attachments on their way are left out.
@@ -349,6 +352,7 @@ public sealed partial class BackupService
                 "--exclude", Path.Combine(chat, Chat.ChatStore.UploadsName)]);
         }
         var users = Path.Combine(root, UserPaths.UsersDirectory);
+        var calendarsMissed = StageCalendars(users, host);
         if (Directory.Exists(users)) arguments.Add(users);
         if (hasChat) arguments.Add(chat);
         arguments.Add(host);
@@ -358,13 +362,15 @@ public sealed partial class BackupService
 
         var summary = Summary(backup);
         var unread = backup.Output.Count(line => line.Contains("\"message_type\":\"error\"", StringComparison.Ordinal));
+        var missed = unread + calendarsMissed;
+        var partial = backup.ExitCode == 3 || calendarsMissed > 0;
         status = status with
         {
-            LastOutcome = backup.ExitCode == 3 ? BackupOutcome.Partial : BackupOutcome.Succeeded,
-            LastComplete = backup.ExitCode == 3 ? status.LastComplete : now,
-            CompleteIn = backup.ExitCode == 3 ? status.CompleteIn : Fingerprint(restic.Repository),
-            Message = backup.ExitCode == 3
-                ? $"Backed up, but {unread} {(unread == 1 ? "file" : "files")} couldn't be read and aren't in it. Uncloud's log says which."
+            LastOutcome = partial ? BackupOutcome.Partial : BackupOutcome.Succeeded,
+            LastComplete = partial ? status.LastComplete : now,
+            CompleteIn = partial ? status.CompleteIn : Fingerprint(restic.Repository),
+            Message = partial
+                ? $"Backed up, but {missed} {(missed == 1 ? "file" : "files")} couldn't be read and aren't in it. Uncloud's log says which."
                 : null,
             LastSucceeded = now,
             Snapshot = Text(summary, "snapshot_id"),
@@ -456,6 +462,48 @@ public sealed partial class BackupService
             source.BackupDatabase(destination);
         }
         Private(copy);
+    }
+
+    /// <summary>In what's staged of the host: everybody's calendars, each named by whose it is.</summary>
+    internal const string CalendarsFolder = "calendars";
+
+    /// <summary>
+    /// Everybody's calendars, copied by SQLite as the chat's database is, since any can be written to at any moment
+    /// (docs/calendar.md, Where it's kept). A rebuild puts each back in its owner's folder. One that can't be read is
+    /// one person's, so it doesn't cost everybody else their backup. Returns how many couldn't.
+    /// </summary>
+    private int StageCalendars(string users, string host)
+    {
+        if (!Directory.Exists(users) || new DirectoryInfo(users).LinkTarget is not null) return 0;
+        var staged = Path.Combine(host, CalendarsFolder);
+        var missed = 0;
+        foreach (var userRoot in Directory.EnumerateDirectories(users))
+        {
+            var copy = Path.Combine(staged, Path.GetFileName(userRoot) + ".db");
+            try
+            {
+                // Somebody's folder that's a link isn't theirs to have made, and isn't followed; restic doesn't either.
+                if (new DirectoryInfo(userRoot).LinkTarget is not null || Path.GetFileName(userRoot).StartsWith('.')) continue;
+                var store = new Calendar.CalendarStore(userRoot);
+                if (!store.Exists) continue;
+                PrivateFolder(staged);
+                store.CopyTo(copy);
+                Private(copy);
+            }
+            catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException or LibraryException)
+            {
+                // Their folder went while this was looking, and their calendars with it: there's nothing to have missed.
+                if (Directory.Exists(userRoot))
+                {
+                    _logger.LogWarning(error, "Somebody's calendars couldn't be copied for the backup ({User})", Path.GetFileName(userRoot));
+                    missed++;
+                }
+                // Half a database is worse than none: put back, it would be all that person had.
+                foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+                    if (File.Exists(copy + suffix)) File.Delete(copy + suffix);
+            }
+        }
+        return missed;
     }
 
     /// <summary>The password vault's folder in the preference directory (docs/vault.md).</summary>

@@ -87,6 +87,8 @@ connectors(user_id → users.id, provider, account_name, secret, connected_at)
 
 mail_accounts(id, user_id → users.id, address, provider, username, imap_*, smtp_*, secret, added_at)
   UNIQUE (user_id, address)                     -- docs/mail.md
+calendar_accounts(id, user_id → users.id, provider, address, name, server, username, sealed_secret,
+  google_app, created_at, status)               -- docs/calendar.md
 ```
 
 Both child tables cascade on user delete, so removing an account cannot strand a live session
@@ -313,11 +315,11 @@ then consults Syncthing for live state. So:
 - Anything naming a computer or folder another account owns gets the same `not_found` as one that
   doesn't exist.
 
-**Keeping `.homebase` and `.mail` out.** An account's whole folder can be synced, which means its
+**Keeping `.homebase`, `.mail` and `.calendar` out.** An account's whole folder can be synced, which means its
 live SQLite indexes are inside a synced folder: the files cache, and the mail copy's index. Uncloud
-writes `.stignore` excluding `.homebase` and `.mail` *before* adding the folder to Syncthing, so no
+writes `.stignore` excluding `.homebase`, `.mail` and `.calendar` *before* adding the folder to Syncthing, so no
 first scan ever sees them; the file is added to, never replaced. A folder that was already syncing
-gains `.mail` when the mail engine starts.
+gains `.mail` and `.calendar` when those engines start.
 
 **Deletions.** Every folder is `sendreceive` with staggered versioning (30 days) on the host, so a
 file a laptop deletes or replaces is kept under the folder's hidden `.stversions`. The browser

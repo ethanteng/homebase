@@ -273,7 +273,8 @@ pinned binary comes from `scripts/fetch-restic.sh`.
   the password and the storage key are kept in its settings, sealed with `host.key`.
 
 - **Nightly backups** of everyone's folders, plus a consistent copy of the control database
-  (SQLite's online backup, not a copy of the live file) and `host.key`, and the password vault
+  (SQLite's online backup, not a copy of the live file) and `host.key`, each person's calendars
+  copied the same way ([`calendar.md`](calendar.md#where-its-kept)), and the password vault
   for a host that has one ([`vault.md`](vault.md)): its database copied the same way, its key and
   its attachments, staged with the host. Not `.homebase/index.db` or `.homebase/previews/`, which
   are rebuilt, or `.homebase/uploads/`, or the vault's icon cache.

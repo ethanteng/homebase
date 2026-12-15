@@ -30,6 +30,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     private readonly IPAddress _caller;
     private readonly Homebase.Server.IVault? _vault;
     private readonly Homebase.Core.Mail.MailOptions? _mail;
+    private readonly Homebase.Core.Calendar.CalendarOptions? _calendar;
     private readonly HttpMessageHandler? _mailPush;
 
     static TestHost() =>
@@ -42,6 +43,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
     /// </param>
     /// <param name="backupService">Answers in place of Uncloud Backup's service, at https://backup.test/.</param>
     /// <param name="mail">The mail engine's options, in place of those read from configuration.</param>
+    /// <param name="calendar">The calendar engine's options, in place of those read from configuration.</param>
     /// <param name="mailPush">Answers in place of the new-mail notification relay, at https://push.test/api/mail-push.</param>
     /// <param name="images">
     /// What makes JPEGs of photos browsers can't draw. None unless a test brings one, so the suite
@@ -57,7 +59,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
         IImageConverter? images = null,
         Homebase.Server.IVault? vault = null,
         Homebase.Core.Mail.MailOptions? mail = null,
-        HttpMessageHandler? mailPush = null)
+        HttpMessageHandler? mailPush = null,
+        Homebase.Core.Calendar.CalendarOptions? calendar = null)
     {
         _images = images ?? new NoImageConverter();
         _caller = caller ?? IPAddress.Loopback;
@@ -78,6 +81,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
         _backupService = backupService;
         _vault = vault;
         _mail = mail;
+        _calendar = calendar;
         _mailPush = mailPush;
     }
 
@@ -103,6 +107,9 @@ public sealed class TestHost : WebApplicationFactory<Program>
         // How the mail engine behaves: which test server's certificate it trusts, and minutes made into moments.
         if (_mail is not null)
             builder.ConfigureTestServices(services => services.AddSingleton(_mail));
+        // How the calendar engine behaves: what stands in for Google and everybody else, and how long it waits.
+        if (_calendar is not null)
+            builder.ConfigureTestServices(services => services.AddSingleton(_calendar));
         // Never Uncloud's own relay: a test that registers a phone says where its notifications go.
         builder.ConfigureTestServices(services => services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
             provider.GetRequiredService<Homebase.Core.Mail.MailDevices>(),
@@ -151,14 +158,15 @@ public sealed class TestHost : WebApplicationFactory<Program>
     }
 
     /// <summary>Creates the first account, which is this host's administrator, and signs in. <paramref name="mail"/>
-    /// turns mail on for them, which is off for everybody until an administrator turns it on.</summary>
-    public async Task<HttpClient> SignUpAsync(string username = "owner", string password = Password, bool mail = false)
+    /// and <paramref name="calendar"/> turn those on for them, which are off for everybody until an administrator turns them on.</summary>
+    public async Task<HttpClient> SignUpAsync(string username = "owner", string password = Password, bool mail = false, bool calendar = false)
     {
         var client = Anonymous();
         var response = await client.PostAsJsonAsync("/api/setup",
             new { username, displayName = username, password });
         response.EnsureSuccessStatusCode();
         if (mail) await TurnMailAsync(client, username, on: true);
+        if (calendar) await TurnCalendarAsync(client, username, on: true);
         return client;
     }
 
@@ -171,22 +179,28 @@ public sealed class TestHost : WebApplicationFactory<Program>
     }
 
     /// <summary>Adds an account as the administrator, then signs in as it.</summary>
-    public async Task<HttpClient> AddUserAsync(HttpClient admin, string username, bool isAdmin = false, bool mail = false)
+    public async Task<HttpClient> AddUserAsync(HttpClient admin, string username, bool isAdmin = false, bool mail = false, bool calendar = false)
     {
         var response = await admin.PostAsJsonAsync("/api/users",
             new { username, displayName = username, password = Password, isAdmin });
         response.EnsureSuccessStatusCode();
         if (mail) await TurnMailAsync(admin, username, on: true);
+        if (calendar) await TurnCalendarAsync(admin, username, on: true);
         return await SignInAsync(username);
     }
 
     /// <summary>Turns mail on or off for somebody, as an administrator does under People.</summary>
-    public static async Task TurnMailAsync(HttpClient admin, string username, bool on)
+    public static Task TurnMailAsync(HttpClient admin, string username, bool on) => TurnAsync(admin, username, "mail", on);
+
+    /// <summary>The same, of their calendar.</summary>
+    public static Task TurnCalendarAsync(HttpClient admin, string username, bool on) => TurnAsync(admin, username, "calendar", on);
+
+    private static async Task TurnAsync(HttpClient admin, string username, string what, bool on)
     {
         var people = await admin.GetFromJsonAsync<JsonElement>("/api/users");
         var id = people.EnumerateArray().Single(person => person.GetProperty("username").GetString() == username)
             .GetProperty("id").GetString();
-        var response = await admin.PutAsJsonAsync($"/api/users/{id}/mail", new { on });
+        var response = await admin.PutAsJsonAsync($"/api/users/{id}/{what}", new { on });
         response.EnsureSuccessStatusCode();
     }
 

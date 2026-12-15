@@ -1,0 +1,184 @@
+using Homebase.Core;
+using Homebase.Core.Calendar;
+
+namespace Homebase.Server;
+
+/// <summary>
+/// /api/calendar (docs/calendar.md): each person's own calendars, to read. Everything here works from the session's
+/// account and nobody else's; somebody else's calendar account, calendar or event answers as one that doesn't exist.
+/// </summary>
+internal static class CalendarEndpoints
+{
+    /// <summary>
+    /// Where Google sends the browser after a sign-in as Uncloud's desktop app, on 127.0.0.1: the host itself, when the
+    /// browser is on it. It carries no authority of its own (<see cref="ReturnAsync"/>).
+    /// </summary>
+    public const string ReturnPath = "/api/calendar/accounts/google/return";
+
+    public static void MapCalendar(this WebApplication app)
+    {
+        // The services Uncloud knows how to reach, for a form to offer. Google isn't ready in a copy of Uncloud built
+        // without its Google app; apps says which kinds of sign-in it can start.
+        app.MapGet("/api/calendar/providers", (CalendarOptions options) => Results.Ok(CalendarProviders.All.Select(provider => new
+        {
+            provider.Id,
+            provider.Name,
+            kind = provider.Kind.ToString().ToLowerInvariant(),
+            server = provider.Server?.Host,
+            provider.Hint,
+            ready = provider.Kind != CalendarKind.Google || options.Google.Kinds.Count > 0,
+            apps = provider.Kind == CalendarKind.Google ? options.Google.Kinds : null,
+        })));
+
+        // The person's accounts, each with how far its copy has got.
+        app.MapGet("/api/calendar/accounts", (CurrentUser user, CalendarAccountStore accounts, CalendarEngine engine) =>
+            Results.Ok(accounts.For(user.Id).Select(account => Describe(account, engine))));
+
+        // An address and app password, for CalDAV, or a calendar's link. Its calendars are found before anything is kept,
+        // and what went wrong is said in words if they can't be. Copying starts at once. One whose provider stopped taking
+        // what Uncloud had is connected again this way, and keeps its copy.
+        app.MapPost("/api/calendar/accounts", async (CalendarConnection request, CurrentUser user, CalendarEngine engine,
+            CancellationToken cancellationToken) =>
+            Results.Ok(Describe(await engine.ConnectAsync(user.Id, request, cancellationToken), engine)));
+
+        // Starts signing in through Google: where to send the browser, the state that finishing it can name, and where
+        // Google sends the browser afterwards, for an app that catches it there. app is desktop, or ios from the iPhone app.
+        app.MapPost("/api/calendar/accounts/google", (StartGoogle? request, HttpContext context, CurrentUser user, GoogleSignIn google,
+            HostBinding binding) =>
+            Results.Ok(google.Start(user.Id, request?.App, $"http://127.0.0.1:{binding.Port}{ReturnPath}",
+                // Only ever an address this host answers to, as every request's is.
+                $"{context.Request.Scheme}://{context.Request.Host}")));
+
+        // Finishes it, with the whole address the browser came back to: pasted, or caught by an app.
+        app.MapPost("/api/calendar/accounts/google/finish", async (FinishGoogle request, CurrentUser user, CalendarEngine engine,
+            CancellationToken cancellationToken) =>
+            Results.Ok(Describe(await engine.FinishGoogleAsync(user.Id, request.Address, request.State, cancellationToken), engine)));
+
+        app.MapGet(ReturnPath, ReturnAsync);
+
+        // Disconnecting stops the account, forgets what unlocks it and deletes its copy. Nothing is deleted at its provider.
+        app.MapDelete("/api/calendar/accounts/{id}", async (string id, CurrentUser user, CalendarAccountStore accounts, CalendarEngine engine) =>
+        {
+            await engine.DisconnectAsync(accounts.Find(user.Id, id)
+                ?? throw new LibraryException("There’s no such calendar account.", "not_found"));
+            return Results.Ok(new { disconnected = true });
+        });
+
+        // Every calendar, by account, in the order each account lists them.
+        app.MapGet("/api/calendar/calendars", (CurrentUser user, CalendarAccountStore accounts, CalendarEngine engine) =>
+        {
+            var calendars = engine.ReaderFor(user.Id).Calendars().ToLookup(calendar => calendar.Account, StringComparer.Ordinal);
+            return Results.Ok(accounts.For(user.Id).Select(account => new
+            {
+                account.Id,
+                account.Address,
+                account.Name,
+                provider = account.ProviderId,
+                providerName = account.Provider.Name,
+                calendars = calendars[account.Id],
+            }));
+        });
+
+        // Whether it's shown in the schedule, whether its events stop people booking those times, and what it's marked with.
+        app.MapPatch("/api/calendar/calendars/{id:long}", (long id, UpdateCalendar request, CurrentUser user, CalendarEngine engine) =>
+            Results.Ok(engine.Choose(user.Id, id, request.Shown, request.Busy, request.Color)));
+
+        // What's in a range, repeats expanded, from every calendar that's shown. from and to are days or moments; zone is
+        // where the person is, which says when their days start. Asking has the accounts looked at now, so what's new
+        // since their last look comes a moment later, through /changes.
+        app.MapGet("/api/calendar/events", (string? from, string? to, string? zone, CurrentUser user, CalendarEngine engine) =>
+        {
+            var schedule = engine.ReaderFor(user.Id).Events(from, to, zone);
+            engine.Freshen(user.Id);
+            return Results.Ok(schedule);
+        });
+
+        app.MapGet("/api/calendar/events/{id}", (string id, string? zone, CurrentUser user, CalendarEngine engine) =>
+            Results.Ok(engine.ReaderFor(user.Id).Event(id, zone)));
+
+        // What changed since the cursor an earlier answer gave. With wait, up to 30 seconds go by before it answers that
+        // nothing has, so the apps can stay current by asking again each time it's answered.
+        app.MapGet("/api/calendar/changes", async (long? since, int? wait, CurrentUser user, CalendarEngine engine,
+            CancellationToken cancellationToken) =>
+        {
+            var reader = engine.ReaderFor(user.Id);
+            var until = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(wait ?? 0, 0, 30));
+            while (true)
+            {
+                var next = engine.NextChange(user.Id);
+                var changes = reader.Changes(since);
+                var left = until - DateTimeOffset.UtcNow;
+                if (since is null || changes.Calendars.Count > 0 || changes.Reset || left <= TimeSpan.Zero) return Results.Ok(changes);
+                // Asked again every few seconds whatever happens, for a change that came some other way.
+                try { await next.WaitAsync(left < TimeSpan.FromSeconds(5) ? left : TimeSpan.FromSeconds(5), cancellationToken); }
+                catch (TimeoutException) { }
+            }
+        });
+    }
+
+    /// <summary>
+    /// A browser on the host's own computer, back from Google. It comes to 127.0.0.1, where it may have no session: the
+    /// person may have Uncloud open as localhost, or by its name. So this finishes nothing for a state alone, which
+    /// anybody could have started and sent to somebody else to approve. It brings the browser back to where that sign-in
+    /// was started, and finishes it there for the session of the person who started it.
+    /// </summary>
+    private static async Task<IResult> ReturnAsync(HttpContext context, GoogleSignIn google, CalendarPeople people, CalendarEngine engine,
+        ILogger<CalendarEngine> logger)
+    {
+        // Nothing here is to be kept by the browser, or say where it came from.
+        context.Response.Headers.CacheControl = "no-store";
+        IResult Back(string? origin, string outcome) => Results.Redirect($"{origin}/?calendar={outcome}");
+
+        var here = $"{context.Request.Scheme}://{context.Request.Host}";
+        if (google.Whose(context.Request.Query["state"]) is not { } started) return Back(null, "expired");
+        if (context.Items[CurrentUser.Key] is CurrentUser user && user.Id == started.UserId)
+        {
+            if (!people.IsOn(user.Id)) return Back(null, "failed");
+            try
+            {
+                await engine.FinishGoogleAsync(user.Id, $"{here}{context.Request.Path}{context.Request.QueryString}", null, context.RequestAborted);
+                return Back(null, "connected");
+            }
+            catch (LibraryException error)
+            {
+                logger.LogWarning(error, "A Google sign-in couldn't be finished");
+                return Back(null, context.Request.Query["error"] == "access_denied" ? "denied" : "failed");
+            }
+        }
+        return started.ReturnTo is { } origin && !origin.Equals(here, StringComparison.OrdinalIgnoreCase)
+            ? Results.Redirect($"{origin}{ReturnPath}{context.Request.QueryString}")
+            : Back(null, "failed");
+    }
+
+    private static object Describe(CalendarAccount account, CalendarEngine engine)
+    {
+        var progress = engine.Progress(account);
+        return new
+        {
+            account.Id,
+            account.Address,
+            // What the person called a calendar kept by a link.
+            account.Name,
+            provider = account.ProviderId,
+            providerName = account.Provider.Name,
+            kind = account.Kind.ToString().ToLowerInvariant(),
+            account.AddedAt,
+            copy = new
+            {
+                state = progress.State.ToString().ToLowerInvariant(),
+                progress.Events,
+                progress.Problem,
+                progress.CheckedAt,
+            },
+        };
+    }
+}
+
+/// <summary>Starting a sign-in through Google, as Uncloud's desktop app or its iPhone one.</summary>
+public sealed record StartGoogle(string? App = null);
+
+/// <summary>Finishing one: the address the browser came back to, and the state it was started with if that doesn't say.</summary>
+public sealed record FinishGoogle(string? Address, string? State = null);
+
+/// <summary>Changes to a calendar's settings. What's left out stays as it is.</summary>
+public sealed record UpdateCalendar(bool? Shown = null, bool? Busy = null, string? Color = null);

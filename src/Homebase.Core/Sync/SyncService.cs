@@ -606,14 +606,45 @@ public sealed partial class SyncService(
         var file = Path.Combine(folderPath, IgnoreFile);
         PathPolicy.RejectLink(file);
         var lines = File.Exists(file) ? File.ReadAllLines(file).ToList() : [];
-        // .mail is the copy of somebody's mail, index included. Same reason as .homebase: it is a live
-        // database, and a deletion on a computer would delete the copy here.
-        string[] required = [".homebase", ".mail", "(?d).DS_Store"];
+        // .mail is the copy of somebody's mail, index included, and .calendar of their calendars. Same reason as
+        // .homebase: each is a live database, and a deletion on a computer would delete the copy here.
+        string[] required = [".homebase", ".mail", ".calendar", "(?d).DS_Store"];
         var missing = required.Where(pattern => !lines.Contains(pattern)).ToArray();
         if (missing.Length == 0) return;
-        if (lines.Count == 0) lines.Add("// Written by Uncloud. .homebase and .mail are its own, and must never be synced.");
+        if (lines.Count == 0) lines.Add("// Written by Uncloud. .homebase, .mail and .calendar are its own, and must never be synced.");
         lines.AddRange(missing);
         File.WriteAllLines(file, lines);
+    }
+
+    /// <summary>
+    /// The same for every account's whole folder that's already synced. A folder synced from now on is guarded as it's
+    /// added; this covers one that started syncing before there was mail, or calendars, to keep out of it. Run before
+    /// either is written. A folder that's a link, or under one, isn't followed: what's there isn't Uncloud's to change.
+    /// </summary>
+    public static void GuardAccounts(string hostRoot, ILogger logger)
+    {
+        try
+        {
+            var users = PathPolicy.Resolve(hostRoot, UserPaths.UsersDirectory);
+            if (!Directory.Exists(users)) return;
+            foreach (var userRoot in Directory.EnumerateDirectories(users))
+            {
+                try
+                {
+                    PathPolicy.RejectLink(userRoot);
+                    if (File.Exists(Path.Combine(userRoot, IgnoreFile))) GuardMetadata(userRoot);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+                {
+                    logger.LogWarning(error, "Couldn't keep mail and calendars out of a synced folder");
+                }
+            }
+        }
+        // The host's folder isn't there, or went while it was being read.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+        {
+            logger.LogWarning(error, "Couldn't look for synced folders to keep mail and calendars out of");
+        }
     }
 
     private SyncOwnership.Device OwnedDevice(string userId, string deviceId)

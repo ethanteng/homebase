@@ -26,6 +26,12 @@
     "notice_files": []
   },
   {
+    "package": "Ical.Net/5.2.4",
+    "license": "MIT",
+    "copyright": "Copyright 2007-2026 ical-org",
+    "notice_files": []
+  },
+  {
     "package": "MailKit/5.0.0",
     "license": "MIT",
     "copyright": ".NET Foundation and Contributors",
@@ -63,6 +69,12 @@
     "package": "MimeKit.Core/5.0.0",
     "license": "MIT",
     "copyright": ".NET Foundation and Contributors",
+    "notice_files": []
+  },
+  {
+    "package": "NodaTime/3.3.7",
+    "license": "Apache-2.0",
+    "copyright": "NodaTime, Jon Skeet (no copyright statement in the package)",
     "notice_files": []
   },
   {

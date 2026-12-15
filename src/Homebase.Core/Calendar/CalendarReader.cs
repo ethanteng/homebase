@@ -1,0 +1,254 @@
+using System.Globalization;
+using System.Net;
+using System.Text.RegularExpressions;
+using AngleSharp.Html.Dom;
+using Ganss.Xss;
+using Homebase.Core.Mail;
+using NodaTime;
+using NodaTime.Text;
+
+namespace Homebase.Core.Calendar;
+
+/// <summary>A calendar, as its owner sees it.</summary>
+/// <param name="Busy">Whether its events stop people booking those times.</param>
+/// <param name="Problem">Why it couldn't be read the last time, while the rest of its account could.</param>
+public sealed record CalendarView(long Id, string Account, string Name, bool Shown, bool Busy, string Color, bool Owned, bool Writable,
+    bool Main, DateTimeOffset? CheckedAt, string? Problem);
+
+/// <summary>One event at one time, as the schedule shows it.</summary>
+/// <param name="Id">What to ask for the whole of it by: a repeating event's says which time.</param>
+/// <param name="Start">The moment it starts, in UTC, or for a whole day, the day: 2026-12-14.</param>
+/// <param name="End">The moment it ends, or the day after its last.</param>
+/// <param name="TimeZone">The zone its provider gives it in, or null for a whole day or a time that's the same on every clock.</param>
+/// <param name="Busy">Whether it takes up the time: not marked free, nor declined.</param>
+/// <param name="Answer">What the person has answered, or null for an event nobody asked them to.</param>
+/// <param name="Booking">Whether it was booked through one of the person's links.</param>
+public record CalendarEventView(string Id, long Calendar, string? Title, bool AllDay, string Start, string End, string? TimeZone,
+    string? Location, bool Busy, bool Tentative, string? Answer, bool Repeating, bool Booking, string? Video);
+
+/// <summary>An event's notes: as HTML that's safe to show, and as words.</summary>
+public sealed record CalendarNotes(string Html, string Text);
+
+/// <summary>One event whole.</summary>
+/// <param name="Link">Where it is at its provider, or the address it names.</param>
+public sealed record CalendarEventWhole(string Id, long Calendar, string? Title, bool AllDay, string Start, string End, string? TimeZone,
+    string? Location, bool Busy, bool Tentative, string? Answer, bool Repeating, bool Booking, string? Video,
+    CalendarNotes? Notes, IReadOnlyList<CalendarGuest> Guests, string? Link)
+    : CalendarEventView(Id, Calendar, Title, AllDay, Start, End, TimeZone, Location, Busy, Tentative, Answer, Repeating, Booking, Video);
+
+/// <summary>What's in a range, and where the changes had got to when it was read.</summary>
+public sealed record CalendarSchedule(long Cursor, IReadOnlyList<CalendarEventView> Events)
+{
+    /// <summary>Recurrence expansion reached a limit and the range may be incomplete.</summary>
+    public bool Truncated { get; init; }
+}
+
+/// <summary>What changed since a cursor: the calendars to read again, one that can't be found having gone.</summary>
+/// <param name="Reset">The cursor is from before the copy was put back from a backup: read everything again.</param>
+public sealed record CalendarChanges(long Cursor, IReadOnlyList<long> Calendars, bool Reset);
+
+/// <summary>Reads one person's copy of their calendars. Everything it answers with comes from there, never from a provider.</summary>
+public sealed partial class CalendarReader(CalendarStore store)
+{
+    /// <summary>The longest range to read at once: a year, and the weeks either side that its first and last months show.</summary>
+    public const int MostDays = 400;
+
+    public IReadOnlyList<CalendarView> Calendars()
+    {
+        using var index = store.Open();
+        return [.. index.Calendars().Select(View)];
+    }
+
+    internal static CalendarView View(StoredCalendar calendar) => new(calendar.Id, calendar.Account, calendar.Name, calendar.Shown, calendar.Busy,
+        calendar.Color, calendar.Owned, calendar.Writable, calendar.Main, calendar.CheckedAt, calendar.Problem);
+
+    /// <summary>
+    /// What's in a range, in every calendar that's shown, repeats expanded, in order.
+    /// </summary>
+    /// <param name="from">A day, which starts at midnight in <paramref name="zone"/>, or a moment with its offset.</param>
+    /// <param name="zone">Where the person is, by its IANA name, which says when their days start and end; UTC when they don't say.</param>
+    public CalendarSchedule Events(string? from, string? to, string? zone)
+    {
+        var viewer = Viewer(zone);
+        var (start, end) = (When(from, viewer), When(to, viewer));
+        if (end <= start) throw new LibraryException("The range has to end after it starts.", "invalid");
+        if (end - start > NodaTime.Duration.FromDays(MostDays)) throw new LibraryException($"Ask for at most {MostDays} days at once.", "invalid");
+
+        using var index = store.Open();
+        // Read before the events are, so a change made meanwhile is told of after this rather than lost.
+        var cursor = index.Cursor();
+        var slack = (long)TimeSpan.FromDays(2).TotalMilliseconds;
+        var found = new Dictionary<string, (Happening Happening, CalendarEventView View)>(StringComparer.Ordinal);
+        var done = new HashSet<long>();
+        var truncated = false;
+        Action markTruncated = () => truncated = true;
+        // Everywhere's days and floating times are within a day of UTC's, as these are kept.
+        foreach (var stored in index.Touching(start.ToUnixTimeMilliseconds() - slack, end.ToUnixTimeMilliseconds() + slack))
+        {
+            var (row, series) = Whole(index, stored);
+            if (!done.Add(row.Id)) continue;
+            try
+            {
+                var count = 0;
+                foreach (var happening in CalendarRepeats.Between(series, start, end, viewer, markTruncated))
+                {
+                    if (count++ == CalendarRepeats.Most)
+                    {
+                        truncated = true;
+                        break;
+                    }
+                    var view = View(row, series, happening);
+                    found.TryAdd(view.Id, (happening, view));
+                }
+            }
+            // A date past the last there is, from something somebody else's software wrote: it costs that event, not the day.
+            catch (Exception error) when (error is ArgumentException or OverflowException) { }
+        }
+        return new CalendarSchedule(cursor, [.. found.Values.OrderBy(each => each.Happening.From).ThenByDescending(each => each.View.AllDay)
+            .ThenBy(each => each.Happening.To).ThenBy(each => each.View.Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(each => each.View.Id, StringComparer.Ordinal).Select(each => each.View)])
+        {
+            Truncated = truncated,
+        };
+    }
+
+    /// <summary>One event whole, by the id the schedule gave it.</summary>
+    public CalendarEventWhole Event(string id, string? zone)
+    {
+        var viewer = Viewer(zone);
+        var parts = id.Split('-', 2);
+        if (!long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var number)) throw Missing();
+        using var index = store.Open();
+        var stored = index.Event(number) ?? throw Missing();
+        var (row, series) = Whole(index, stored);
+        Happening? happening;
+        if (parts.Length == 2) happening = Named(parts[1]) is { } original ? CalendarRepeats.Find(series, original, viewer) : null;
+        else happening = series.Main is { Repeats: false, Cancelled: false } main
+            ? CalendarRepeats.Between(series with { Changed = [] }, main.Start.ToInstant(viewer),
+                main.Start.ToInstant(viewer) + NodaTime.Duration.FromMilliseconds(1), viewer).FirstOrDefault()
+            : null;
+        if (happening is null) throw Missing();
+        var view = View(row, series, happening);
+        return new CalendarEventWhole(view.Id, view.Calendar, view.Title, view.AllDay, view.Start, view.End, view.TimeZone, view.Location,
+            view.Busy, view.Tentative, view.Answer, view.Repeating, view.Booking, view.Video,
+            happening.Event.Notes is { } notes ? Notes(notes) : null, happening.Event.Guests, happening.Event.Link);
+    }
+
+    public CalendarChanges Changes(long? since)
+    {
+        using var index = store.Open();
+        var cursor = index.Cursor();
+        if (since is not { } after) return new CalendarChanges(cursor, [], false);
+        // Further on than the copy has got: it was put back from a backup.
+        return after > cursor ? new CalendarChanges(cursor, [], true) : new CalendarChanges(cursor, index.ChangedSince(after), false);
+    }
+
+    /// <summary>
+    /// A row as the event it's part of: one time of a repeating event that Google keeps apart belongs to that event,
+    /// if the person has it, and the event has every such time.
+    /// </summary>
+    private static (StoredEvent Row, ReadSeries Series) Whole(CalendarIndex index, StoredEvent stored)
+    {
+        var row = stored.Series is { } of && index.Event(stored.Calendar, of) is { Read.Main: not null } main ? main : stored;
+        if (row.Read.Main is not { Repeats: true }) return (row, row.Read);
+        var changed = index.ChangedTimes(row.Calendar, row.Remote).SelectMany(time => time.Read.Changed).ToList();
+        return (row, changed.Count == 0 ? row.Read : row.Read with { Changed = [.. row.Read.Changed, .. changed] });
+    }
+
+    private static CalendarEventView View(StoredEvent row, ReadSeries series, Happening happening)
+    {
+        var read = happening.Event;
+        return new CalendarEventView(
+            happening.Original is { } original ? $"{row.Id}-{Name(original)}" : row.Id.ToString(CultureInfo.InvariantCulture),
+            row.Calendar, read.Title, happening.Start.Day, Said(happening.Start, happening.From), Said(happening.End, happening.To),
+            happening.Start.Zone, read.Location, read.Busy && read.Answer != CalendarAnswers.Declined, read.Tentative, read.Answer,
+            happening.Original is not null || series.Main is { Repeats: true }, Booking: false, read.Video);
+    }
+
+    private static string Said(EventTime time, Instant moment) => time.Day
+        ? time.At.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        : InstantPattern.ExtendedIso.Format(moment);
+
+    /// <summary>When a repeating event's rules put one of its times, as its id has it: a day, a moment in UTC, or a time on any clock.</summary>
+    private static string Name(EventTime original)
+    {
+        if (original.Day) return original.At.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        return original.Zone is null
+            ? original.At.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture)
+            : original.ToInstant(DateTimeZone.Utc).ToDateTimeUtc().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+    }
+
+    private static EventTime? Named(string name)
+    {
+        static bool Is(string text, string format, out DateTime at) =>
+            DateTime.TryParseExact(text, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out at)
+            && at.Year is >= CalendarRepeats.FirstYear and <= CalendarRepeats.LastYear;
+        if (Is(name, "yyyyMMdd", out var day)) return new EventTime(day, true, null);
+        if (Is(name, "yyyyMMdd'T'HHmmss", out var floating)) return new EventTime(floating, false, null);
+        return name.EndsWith('Z') && Is(name[..^1], "yyyyMMdd'T'HHmmss", out var at) ? new EventTime(at, false, CalendarZones.Utc) : null;
+    }
+
+    private static DateTimeZone Viewer(string? zone) => string.IsNullOrWhiteSpace(zone)
+        ? DateTimeZone.Utc
+        : CalendarZones.Find(CalendarZones.Named(zone)) ?? throw new LibraryException($"Uncloud doesn’t know a time zone called {zone}.", "invalid");
+
+    private static Instant When(string? text, DateTimeZone viewer)
+    {
+        if (DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && Sane(day.Year))
+            return viewer.AtStartOfDay(LocalDate.FromDateOnly(day)).ToInstant();
+        // With its offset: a moment that doesn't say could be the host's, which is nobody's.
+        if (OffsetDateTimePattern.ExtendedIso.Parse(text ?? "") is { Success: true, Value: var moment } && Sane(moment.Year)) return moment.ToInstant();
+        throw new LibraryException("Give from and to as days, such as 2026-12-14, or as moments, such as 2026-12-14T09:00:00Z.", "invalid");
+
+        static bool Sane(int year) => year is > CalendarRepeats.FirstYear and < CalendarRepeats.LastYear;
+    }
+
+    private static LibraryException Missing() => new("That event isn’t here any more.", "not_found");
+
+    private static readonly string[] Kept =
+        ["a", "b", "i", "u", "s", "strong", "em", "br", "p", "div", "span", "ul", "ol", "li", "blockquote", "pre", "code", "h1", "h2", "h3", "h4", "h5", "h6"];
+
+    /// <summary>
+    /// An event's notes, which somebody else may have written: as words, and as HTML with nothing in it but words, how
+    /// they're set out, and links to the web. Google's can be HTML, or words with a little of it among them.
+    /// </summary>
+    internal static CalendarNotes Notes(string notes)
+    {
+        if (!Markup().IsMatch(notes)) return new CalendarNotes(MailHtml.FromText(notes).Replace("\r\n", "\n").Replace("\n", "<br>"), notes);
+        // Lines in it are lines, unless it says where they end itself.
+        var html = LineEnds().IsMatch(notes) ? notes : notes.Replace("\r\n", "\n").Replace("\n", "<br>");
+        var sanitizer = new HtmlSanitizer();
+        sanitizer.AllowedTags.Clear();
+        foreach (var tag in Kept) sanitizer.AllowedTags.Add(tag);
+        sanitizer.AllowedAttributes.Clear();
+        sanitizer.AllowedAttributes.Add("href");
+        sanitizer.AllowedCssProperties.Clear();
+        sanitizer.AllowedSchemes.Clear();
+        foreach (var scheme in new[] { "http", "https", "mailto", "tel" }) sanitizer.AllowedSchemes.Add(scheme);
+        // What's inside something not kept is words all the same, but for a script's or a style's.
+        sanitizer.KeepChildNodes = true;
+        // Nothing relative, which would lead into the host.
+        sanitizer.FilterUrl += (_, e) =>
+        {
+            if (!Uri.TryCreate(e.OriginalUrl.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https" or "mailto" or "tel"))
+                e.SanitizedUrl = null;
+        };
+        sanitizer.PostProcessNode += (_, e) =>
+        {
+            if (e.Node is not IHtmlAnchorElement anchor || !anchor.HasAttribute("href")) return;
+            anchor.SetAttribute("target", "_blank");
+            anchor.SetAttribute("rel", "noopener noreferrer");
+        };
+        return new CalendarNotes(sanitizer.Sanitize(Scripts().Replace(html, "")), MailText.LinesFromHtml(html) ?? "");
+    }
+
+    [GeneratedRegex(@"</?(a|b|i|u|s|strong|em|br|p|div|span|ul|ol|li|blockquote|pre|code|h[1-6]|table|tr|td|tbody|font|html|html-blob|body|img|style|script)\b[^>]*>",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex Markup();
+
+    [GeneratedRegex(@"<(br|p|div|li|tr)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex LineEnds();
+
+    [GeneratedRegex(@"<(script|style|head|title)\b[^>]*>.*?(</\1\s*>|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex Scripts();
+}
