@@ -257,19 +257,126 @@ public sealed class CalendarCopyTests : IAsyncDisposable
         Assert.Equal(cursor, await CursorAsync(owner));
     }
 
-    [Fact]
-    public async Task Calendars_that_moved_server_are_found_again()
+    [Theory]
+    // To another of iCloud's servers, and to another place there too.
+    [InlineData("p64-caldav.icloud.com", "/1234/calendars/")]
+    [InlineData("p64-caldav.icloud.com", "/5678/calendars/")]
+    public async Task Calendars_that_moved_server_are_the_same_calendars(string to, string home)
     {
-        _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"));
+        _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"))
+            .Put("2.ics", TestCalDav.Event("2", ":20261202T170000Z", "Two"));
+        _home.Dav.Calendars["work"] = new TestDavCalendar("Work");
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var id = await ConnectAsync(host, owner, _home.ICloud());
+        var calendar = (await CalendarsAsync(owner))["Home"].GetProperty("id").GetInt64();
+        await Ok(await owner.PatchAsJsonAsync($"/api/calendar/calendars/{calendar}", new { busy = false, color = "pink" }));
+        async Task<string?[]> Ids() => [.. (await GetAsync(owner, "events?from=2026-12-01&to=2027-01-01")).GetProperty("events").EnumerateArray()
+            .Select(each => each.GetProperty("id").GetString())];
+        var events = await Ids();
+
+        _home.Dav.Move(to);
+        _home.Dav.Home = home;
+        _home.Dav.Calendars["home"].Put("3.ics", TestCalDav.Event("3", ":20261203T170000Z", "Three"));
+        await LookAsync(host, id);
+
+        // The same ones, with what was chosen, and the events that haven't changed known as they were.
+        var now = (await CalendarsAsync(owner))["Home"];
+        Assert.Equal((calendar, false, "pink"), (now.GetProperty("id").GetInt64(), now.GetProperty("busy").GetBoolean(), now.GetProperty("color").GetString()));
+        Assert.Equal(events, (await Ids())[..2]);
+        Assert.Equal(3, (await DecemberAsync(owner)).Length);
+        Assert.Equal(0, host.Services.GetRequiredService<CalendarEngine>().Status(id)!.Failures);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_event_the_server_goes_wrong_on_isnt_taken_as_deleted(bool changes)
+    {
+        _home.Dav.OffersChanges = changes;
+        var home = _home.Dav.Calendars["home"] = new TestDavCalendar("Home");
+        for (var day = 1; day <= 4; day++) home.Put($"{day}.ics", TestCalDav.Event($"{day}", $":202612{day:00}T170000Z", $"Day {day}"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var id = await ConnectAsync(host, owner, _home.ICloud());
+        async Task<string?> Problem() => (await CalendarsAsync(owner))["Home"].GetProperty("problem").GetString();
+
+        home.Put("1.ics", TestCalDav.Event("1", ":20261201T180000Z", "Day 1, later"));
+        home.Put("2.ics", TestCalDav.Event("2", ":20261202T180000Z", "Day 2, later"));
+        home.Delete("3.ics");
+        _home.Dav.Broken.Add("1.ics");
+        await LookAsync(host, id);
+
+        // Everything else is up to date, what it had of that one is kept, and it says so.
+        Assert.Equal(["Day 1", "Day 2, later", "Day 4"], (await DecemberAsync(owner)).Select(each => each.Split(' ', 2)[1]));
+        Assert.Contains("couldn’t give Uncloud 1 of this calendar’s events", await Problem());
+        await LookAsync(host, id);
+        Assert.Contains("Day 1", (await DecemberAsync(owner))[0]);
+
+        // The change isn't lost: once the server can, it's there, though nothing has changed since.
+        _home.Dav.Broken.Clear();
+        await LookAsync(host, id);
+        Assert.Equal(["Day 1, later", "Day 2, later", "Day 4"], (await DecemberAsync(owner)).Select(each => each.Split(' ', 2)[1]));
+        Assert.Null(await Problem());
+    }
+
+    [Fact]
+    public async Task Every_event_gone_at_once_is_asked_about_twice()
+    {
+        _home.Dav.OffersChanges = false;
+        var home = _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"));
         await using var host = _home.Host();
         var owner = await _home.OwnerAsync(host);
         var id = await ConnectAsync(host, owner, _home.ICloud());
 
-        _home.Dav.Home = "/5678/calendars/";
+        home.Put("2.ics", TestCalDav.Event("2", ":20261202T170000Z", "Two"));
+        _home.Dav.Blank = 1;
         await LookAsync(host, id);
+        Assert.Equal(2, (await DecemberAsync(owner)).Length);
 
-        Assert.Single(await DecemberAsync(owner));
-        Assert.Equal(0, host.Services.GetRequiredService<CalendarEngine>().Status(id)!.Failures);
+        // Deleted, every one of them, it's believed the second time.
+        home.Delete("1.ics");
+        home.Delete("2.ics");
+        await LookAsync(host, id);
+        Assert.Empty(await DecemberAsync(owner));
+    }
+
+    [Fact]
+    public async Task A_calendar_whose_own_clock_changes_has_its_events_on_the_new_one()
+    {
+        static string Calendar(string zone) => string.Join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "X-WR-CALNAME:Family", $"X-WR-TIMEZONE:{zone}",
+            "BEGIN:VEVENT", "UID:a", "DTSTART;TZID=Nobody Knows:20261201T090000", "SUMMARY:One", "END:VEVENT", "END:VCALENDAR", "");
+        _home.Links.Set(Link, Calendar("Europe/Paris"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var id = await ConnectAsync(host, owner, new { link = Link });
+        Assert.Equal(["2026-12-01T08:00:00Z One"], await DecemberAsync(owner));
+
+        _home.Links.Set(Link, Calendar("America/New_York"));
+        await LookAsync(host, id);
+        Assert.Equal(["2026-12-01T14:00:00Z One"], await DecemberAsync(owner));
+    }
+
+    [Fact]
+    public void Reading_a_copy_doesnt_wait_for_whoever_is_writing_to_it()
+    {
+        var root = Directory.CreateTempSubdirectory("homebase-calendar-").FullName;
+        try
+        {
+            var store = new CalendarStore(root);
+            using var writing = store.Open();
+            writing.Together(() =>
+            {
+                writing.SetCalendars("account", [new FoundCalendar("", "Home", null, Owned: true, Writable: true)]);
+                // Opened and read while the other is in the middle of a long write: at once, and as it was before.
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                using var reading = store.Open();
+                Assert.Empty(reading.Calendars());
+                Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"It took {watch.Elapsed}.");
+            });
+            Assert.Single(store.Open().Calendars());
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     [Fact]

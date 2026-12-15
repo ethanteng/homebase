@@ -134,8 +134,10 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
                     gone.Add(key);
                     changed.Remove(key);
                 }
-                else if (each.Status is null or (>= 200 and < 300))
+                else
                 {
+                    // One it went wrong finding out about changed all the same, and is asked for with the rest. Passed
+                    // over, it would never be heard of again: the next token is from after it.
                     changed[key] = new DavEntry(key, each.Href, Text(each, Dav + "getetag"));
                     gone.Remove(key);
                 }
@@ -148,7 +150,10 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
         return null;
     }
 
-    /// <summary>Every event in a calendar, with its tag and not what it says.</summary>
+    /// <summary>
+    /// Every event in a calendar, with its tag and not what it says. One the server went wrong finding out about is
+    /// there, without a tag: only one it doesn't list, or says is gone, isn't.
+    /// </summary>
     public async Task<IReadOnlyList<DavEntry>> EntriesAsync(string calendar, CancellationToken cancellationToken)
     {
         var url = new Uri(calendar);
@@ -156,24 +161,31 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
             "<c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><d:getetag/></d:prop>" +
             "<c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"/></c:comp-filter></c:filter></c:calendar-query>",
             cancellationToken);
-        return [.. Read(answer).Where(each => each.Status is null or (>= 200 and < 300))
+        return [.. Read(answer).Where(each => each.Status is not (404 or 410))
             .Select(each => new DavEntry(Key(new Uri(answer.Url, each.Href).AbsolutePath), each.Href, Text(each, Dav + "getetag")))
             .Where(entry => entry.Key != Key(url.AbsolutePath))
             .DistinctBy(entry => entry.Key, StringComparer.Ordinal)];
     }
 
-    /// <summary>What these events say. One that's gone meanwhile isn't among them.</summary>
-    public async Task<IReadOnlyList<(string Key, string? Tag, string Body)>> EventsAsync(string calendar, IReadOnlyCollection<DavEntry> entries,
+    /// <summary>
+    /// What these events say, and which have gone meanwhile. One in neither is one the server couldn't give just now,
+    /// which says nothing about whether it's there.
+    /// </summary>
+    public async Task<(IReadOnlyList<(string Key, string? Tag, string Body)> Events, IReadOnlyList<string> Gone)> EventsAsync(string calendar, IReadOnlyCollection<DavEntry> entries,
         CancellationToken cancellationToken)
     {
         var answer = await AskAsync(Report, new Uri(calendar), 1,
             "<c:calendar-multiget xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><d:getetag/><c:calendar-data/></d:prop>" +
             string.Concat(entries.Select(entry => $"<d:href>{Escape(entry.Href)}</d:href>")) + "</c:calendar-multiget>", cancellationToken);
         var events = new List<(string, string?, string)>();
+        var gone = new List<string>();
         foreach (var each in Read(answer))
-            if (Text(each, Cal + "calendar-data") is { } body)
-                events.Add((Key(new Uri(answer.Url, each.Href).AbsolutePath), Text(each, Dav + "getetag"), body));
-        return events;
+        {
+            var key = Key(new Uri(answer.Url, each.Href).AbsolutePath);
+            if (Text(each, Cal + "calendar-data") is { } body) events.Add((key, Text(each, Dav + "getetag"), body));
+            else if (each.Status is 404 or 410) gone.Add(key);
+        }
+        return (events, gone);
     }
 
     private async Task<CalendarAnswer> AskAsync(HttpMethod method, Uri url, int depth, string body, CancellationToken cancellationToken)

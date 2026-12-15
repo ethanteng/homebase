@@ -207,19 +207,20 @@ internal sealed class CalendarCopy : IAsyncDisposable
     /// </summary>
     private async Task EachAsync(CalendarIndex index, Func<StoredCalendar, Task> look)
     {
-        foreach (var calendar in index.Calendars(_account.Id))
+        var calendars = index.Calendars(_account.Id);
+        var failed = new List<LibraryException>();
+        foreach (var calendar in calendars)
         {
             try { await look(calendar); }
             catch (LibraryException error)
             {
                 _logger.LogWarning(error, "Couldn't copy calendar {Calendar} of account {Account}", calendar.Id, _account.Id);
                 index.Failed(calendar.Id, error.Message);
+                failed.Add(error);
             }
         }
         // All of them failing alike is the account's trouble, not each calendar's.
-        var now = index.Calendars(_account.Id);
-        if (now.Count > 0 && now.All(calendar => calendar.Problem is not null))
-            throw new LibraryException(now[0].Problem!, "calendar_unreachable");
+        if (failed.Count > 0 && failed.Count == calendars.Count) throw new LibraryException(failed[0].Message, "calendar_unreachable");
     }
 
     /// <summary>Keeps what a look found the account's calendars to be, telling whoever's waiting when they're any different.</summary>
@@ -339,7 +340,8 @@ internal sealed class CalendarCopy : IAsyncDisposable
     /// <summary>
     /// Brings a CalDAV calendar's copy up to date: nothing when its mark is the one it had; what changed since the last
     /// look, where the server says; otherwise the events whose tags aren't the ones they had. The token and mark kept
-    /// are from before the events were read, so a change made meanwhile is found next time.
+    /// are from before the events were read, so a change made meanwhile is found next time, and only kept once every event
+    /// they cover is: one the server couldn't give is asked for again at the next look.
     /// </summary>
     private async Task CalDavCalendarAsync(CalendarIndex index, CalDav dav, StoredCalendar calendar, FoundCalendar found,
         IReadOnlyCollection<string> own, CancellationToken stop)
@@ -366,15 +368,19 @@ internal sealed class CalendarCopy : IAsyncDisposable
             // Whole again, or the first time, or a server that only has tags: the events that aren't as they were.
             var there = await dav.EntriesAsync(calendar.Remote, stop);
             var had = index.Tags(calendar.Id);
+            // Every event gone at once is asked about again before it's believed.
+            if (there.Count == 0 && had.Count > 0) there = await dav.EntriesAsync(calendar.Remote, stop);
             fetch = [.. there.Where(entry => entry.Tag is null || !had.TryGetValue(entry.Key, out var tag) || tag != entry.Tag)];
             var keys = there.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
             gone = [.. had.Keys.Where(key => !keys.Contains(key))];
         }
 
+        var missed = 0;
         foreach (var batch in fetch.Chunk(Math.Max(1, _options.Batch)))
         {
-            var events = await dav.EventsAsync(calendar.Remote, batch, stop);
-            var said = events.Select(each => each.Key).ToHashSet(StringComparer.Ordinal);
+            var (events, left) = await dav.EventsAsync(calendar.Remote, batch, stop);
+            var said = events.Select(each => each.Key).Concat(left).ToHashSet(StringComparer.Ordinal);
+            missed += batch.Count(entry => !said.Contains(entry.Key));
             Tell(index, () => index.Together(() =>
             {
                 var changed = false;
@@ -384,7 +390,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
                         ? index.Put(calendar, own, key, tag, CalendarReading.Ics, body)
                         : index.Delete(calendar.Id, key);
                 // Gone between being listed and being asked for.
-                foreach (var missing in batch.Where(entry => !said.Contains(entry.Key))) changed |= index.Delete(calendar.Id, missing.Key);
+                foreach (var key in left) changed |= index.Delete(calendar.Id, key);
                 if (changed) index.Touch(calendar.Id);
             }));
         }
@@ -392,7 +398,10 @@ internal sealed class CalendarCopy : IAsyncDisposable
         {
             var changed = false;
             foreach (var key in gone) changed |= index.Delete(calendar.Id, key);
-            index.Looked(calendar.Id, Now, token, found.Tag);
+            if (missed == 0) index.Looked(calendar.Id, Now, token, found.Tag);
+            else
+                index.Failed(calendar.Id, $"{_account.Provider.Name} couldn’t give Uncloud {missed} of this calendar’s events. " +
+                                          "The rest are up to date, and it will ask for those again.");
             if (changed || calendar.CopiedAt is null) index.Touch(calendar.Id);
         }));
     }

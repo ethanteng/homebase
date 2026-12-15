@@ -43,6 +43,9 @@ internal sealed class TestDavCalendar(string name)
 /// </summary>
 internal sealed class TestCalDav(string host = "caldav.icloud.com", string? homeHost = "p52-caldav.icloud.com") : ITestSite
 {
+    /// <summary>Moves the account's calendars to another of the service's servers.</summary>
+    public void Move(string to) => homeHost = to;
+
     private static readonly XNamespace Dav = "DAV:";
     private static readonly XNamespace Cal = "urn:ietf:params:xml:ns:caldav";
     private static readonly XNamespace Cs = "http://calendarserver.org/ns/";
@@ -61,6 +64,10 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
     public int? ChangesAtOnce { get; set; }
     /// <summary>How many of the next requests it refuses the password of, right as it is.</summary>
     public int Refusing { get; set; }
+    /// <summary>Events it goes wrong on, whatever it's asked of them, by their files' names.</summary>
+    public HashSet<string> Broken { get; } = new(StringComparer.Ordinal);
+    /// <summary>How many of the next listings of a calendar it answers with nothing, for no reason.</summary>
+    public int Blank { get; set; }
     /// <summary>Where the account's calendars are, which iCloud can change.</summary>
     public string Home { get; set; } = "/1234/calendars/";
     /// <summary>Somewhere else a sign-in is sent.</summary>
@@ -68,7 +75,7 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
     /// <summary>When set, how it answers a request the test picks, in place of itself.</summary>
     public Func<TestRequest, HttpResponseMessage?>? Instead { get; set; }
 
-    public bool Serves(string asked) => asked == host || asked == homeHost;
+    public bool Serves(string asked) => asked == host || (homeHost is not null && asked.EndsWith("-caldav.icloud.com", StringComparison.Ordinal));
 
     public HttpResponseMessage Answer(TestRequest request)
     {
@@ -107,11 +114,13 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
         return body!.Name.LocalName switch
         {
             "sync-collection" => Changes(request, calendar, body),
+            "calendar-query" when Blank-- > 0 => Many(),
             "calendar-query" => Many([.. calendar.Events.Where(entry => entry.Value.Body.Contains("BEGIN:VEVENT", StringComparison.Ordinal))
-                .Select(entry => Entry(request.Path + entry.Key, entry.Value.Tag, null))]),
+                .Select(entry => Broken.Contains(entry.Key) ? Wrong(request.Path + entry.Key) : Entry(request.Path + entry.Key, entry.Value.Tag, null))]),
             "calendar-multiget" => Many([.. body.Elements(Dav + "href").Select(href =>
             {
                 var file = Uri.UnescapeDataString(href.Value[request.Path.Length..]);
+                if (Broken.Contains(file)) return Wrong(href.Value);
                 return calendar.Events.TryGetValue(file, out var found)
                     ? Entry(href.Value, found.Tag, found.Body)
                     : new XElement(Dav + "response", new XElement(Dav + "href", href.Value), new XElement(Dav + "status", "HTTP/1.1 404 Not Found"));
@@ -127,7 +136,7 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
         if (!OffersChanges || token < Forgotten) return new HttpResponseMessage(HttpStatusCode.Forbidden);
         var changes = calendar.Since(token);
         var part = ChangesAtOnce is { } most && changes.Count > most ? changes.Take(most).ToList() : changes;
-        var parts = part.Select(change => calendar.Events.TryGetValue(change.File, out var found)
+        var parts = part.Select(change => Broken.Contains(change.File) ? Wrong(request.Path + change.File) : calendar.Events.TryGetValue(change.File, out var found)
             ? Entry(request.Path + change.File, found.Tag, null)
             : new XElement(Dav + "response", new XElement(Dav + "href", request.Path + change.File),
                 new XElement(Dav + "status", "HTTP/1.1 404 Not Found"))).ToList();
@@ -136,6 +145,9 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
                 new XElement(Dav + "status", "HTTP/1.1 507 Insufficient Storage")));
         return Many([.. parts, new XElement(Dav + "sync-token", Token(part.Count < changes.Count ? part[^1].At : calendar.Version))]);
     }
+
+    private static XElement Wrong(string href) => new(Dav + "response", new XElement(Dav + "href", href),
+        new XElement(Dav + "status", "HTTP/1.1 500 Internal Server Error"));
 
     private static string Token(int version) => $"http://test/sync/{version}";
 

@@ -288,6 +288,10 @@ Built. How often is in `CalendarOptions`.
   with something in front. One nobody else knows is taken as a place whose clocks do what the
   calendar says its do.
 - **An event that can't be read** is kept as it came and costs only itself.
+- **Only what the provider says is gone is gone.** An event a CalDAV server can't give just now is kept
+  as it was and asked for again, a calendar that's suddenly empty is asked about twice, and an account
+  that says it has no calendars isn't believed. When iCloud moves an account to another of its servers,
+  its calendars are the same ones, with what was chosen for them.
 - **What's deleted at the provider** is gone from the copy at the next look. A calendar's past is in
   the backups, not in a Trash of its own; nothing here is ever deleted from a provider.
 - **Disconnecting an account** stops it and deletes its copy. Bookings already made stay in the

@@ -96,7 +96,10 @@ internal sealed class CalendarIndex : IDisposable
         try
         {
             _connection.Open();
-            Execute(Schema);
+            // Only when it isn't there yet: making it, even when there's nothing to make, waits for whoever is writing, and
+            // a calendar's first copy can be writing for a while.
+            if (Number("PRAGMA user_version") is < Layout) Execute(Schema);
+            Execute("PRAGMA foreign_keys = ON");
             if (Number("SELECT value FROM meta WHERE key = 'reading'") is not { } read || read < CalendarReading.Version) ReadAgain();
         }
         catch
@@ -106,9 +109,11 @@ internal sealed class CalendarIndex : IDisposable
         }
     }
 
+    /// <summary>The database's layout, which the last line of <see cref="Schema"/> says it has once it has all of it.</summary>
+    private const int Layout = 1;
+
     private const string Schema = """
         PRAGMA journal_mode = WAL;
-        PRAGMA foreign_keys = ON;
         -- What a look at each account found out about it: the person's addresses there, which say which guest is them,
         -- and for CalDAV where its calendars are, so it isn't asked every time.
         CREATE TABLE IF NOT EXISTS accounts (
@@ -198,7 +203,8 @@ internal sealed class CalendarIndex : IDisposable
 
     public void SetAccount(string account, StoredAccount found)
     {
-        if (Account(account) is { } had && had.Addresses.SequenceEqual(found.Addresses) && had.Homes.SequenceEqual(found.Homes)) return;
+        var had = Account(account);
+        if (had is not null && had.Addresses.SequenceEqual(found.Addresses) && had.Homes.SequenceEqual(found.Homes)) return;
         Execute("INSERT OR REPLACE INTO accounts(account, addresses, homes) VALUES ($account, $addresses, $homes)",
             ("$account", account), ("$addresses", JsonSerializer.Serialize(found.Addresses)),
             ("$homes", JsonSerializer.Serialize(found.Homes.Select(home => home.AbsoluteUri))));
@@ -235,6 +241,7 @@ internal sealed class CalendarIndex : IDisposable
     /// </summary>
     public void SetCalendars(string account, IReadOnlyList<FoundCalendar> found) => Together(() =>
     {
+        FollowMoved(account, found);
         var known = Calendars(account).ToDictionary(calendar => calendar.Remote, StringComparer.Ordinal);
         foreach (var gone in known.Values.Where(calendar => found.All(other => other.Remote != calendar.Remote))) Remove(gone.Id);
         for (var place = 0; place < found.Count; place++)
@@ -253,6 +260,8 @@ internal sealed class CalendarIndex : IDisposable
                     WHERE id = $id
                     """, ("$name", calendar.Name), ("$zone", calendar.Zone), ("$owned", calendar.Owned), ("$writable", calendar.Writable),
                     ("$main", calendar.Main), ("$place", place), ("$id", kept.Id));
+                // A time whose zone nobody knows is on the calendar's own clock.
+                if (kept.Zone != calendar.Zone) ReadAgain(Calendar(kept.Id)!);
                 Touch(kept.Id);
                 continue;
             }
@@ -267,6 +276,29 @@ internal sealed class CalendarIndex : IDisposable
             Touch(Number("SELECT last_insert_rowid()")!.Value);
         }
     });
+
+    /// <summary>
+    /// Knows calendars by where they are now, when their account has moved to another server, as iCloud's do now and then:
+    /// the same calendars, with what was chosen for them, and the same events. Each is the one of those no longer where
+    /// they were that ends the same way, under the account's new home.
+    /// </summary>
+    private void FollowMoved(string account, IReadOnlyList<FoundCalendar> found)
+    {
+        static string? End(string remote) => remote.Contains('/', StringComparison.Ordinal) ? remote.TrimEnd('/').Split('/')[^1] : null;
+        var known = Calendars(account);
+        var missing = known.Where(calendar => found.All(other => other.Remote != calendar.Remote)).ToList();
+        foreach (var calendar in found.Where(other => known.All(calendar => calendar.Remote != other.Remote)))
+        {
+            if (End(calendar.Remote) is not { } end || missing.Where(other => End(other.Remote) == end).ToList() is not [var was]
+                || found.Count(other => End(other.Remote) == end) != 1) continue;
+            var (from, to) = (new Uri(was.Remote).AbsolutePath, new Uri(calendar.Remote).AbsolutePath);
+            // What the old server said of its changes means nothing to the new one; its events' tags say what's the same.
+            Execute("UPDATE calendars SET remote = $remote, token = NULL, tag = NULL WHERE id = $id", ("$remote", calendar.Remote), ("$id", was.Id));
+            if (from != to)
+                Execute("UPDATE events SET remote = $to || substr(remote, length($from) + 1) WHERE calendar = $id AND substr(remote, 1, length($from)) = $from",
+                    ("$to", to), ("$from", from), ("$id", was.Id));
+        }
+    }
 
     /// <summary>Changes what the person has chosen for a calendar. What's null stays as it is. False when it isn't here.</summary>
     public bool Choose(long calendar, bool? shown, bool? busy, string? color) => Together(() =>
@@ -355,30 +387,32 @@ internal sealed class CalendarIndex : IDisposable
     private void ReadAgain() => Together(() =>
     {
         if (Number("SELECT value FROM meta WHERE key = 'reading'") is { } read && read >= CalendarReading.Version) return;
-        var calendars = Calendars().ToDictionary(calendar => calendar.Id);
-        var own = calendars.Values.Select(calendar => calendar.Account).Distinct(StringComparer.Ordinal)
-            .ToDictionary(account => account, account => Account(account)?.Addresses ?? [], StringComparer.Ordinal);
-        var ids = new List<long>();
-        using (var every = Command("SELECT id FROM events"))
-        using (var reader = every.ExecuteReader())
-            while (reader.Read()) ids.Add(reader.GetInt64(0));
-        foreach (var id in ids)
+        foreach (var calendar in Calendars())
         {
-            long calendar;
+            ReadAgain(calendar);
+            Touch(calendar.Id);
+        }
+        Execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('reading', $version)", ("$version", CalendarReading.Version));
+    });
+
+    private void ReadAgain(StoredCalendar calendar)
+    {
+        var own = Account(calendar.Account)?.Addresses ?? [];
+        // One at a time: a calendar whole can be more than there's any need to hold at once.
+        foreach (var id in Numbers("SELECT id FROM events WHERE calendar = $calendar", ("$calendar", calendar.Id)))
+        {
             string format, body;
-            using (var one = Command("SELECT calendar, format, body FROM events WHERE id = $id", ("$id", id)))
+            using (var one = Command("SELECT format, body FROM events WHERE id = $id", ("$id", id)))
             using (var reader = one.ExecuteReader())
             {
                 if (!reader.Read()) continue;
-                (calendar, format, body) = (reader.GetInt64(0), reader.GetString(1), reader.GetString(2));
+                (format, body) = (reader.GetString(0), reader.GetString(1));
             }
-            var (again, first, last) = Needed(format, body, own[calendars[calendar].Account], calendars[calendar].Zone);
+            var (again, first, last) = Needed(format, body, own, calendar.Zone);
             Execute("UPDATE events SET read = $read, first = $first, last = $last WHERE id = $id",
                 ("$read", again), ("$first", first), ("$last", last), ("$id", id));
         }
-        foreach (var calendar in calendars.Keys) Touch(calendar);
-        Execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('reading', $version)", ("$version", CalendarReading.Version));
-    });
+    }
 
     private const string EventColumns = "e.id, e.calendar, e.remote, e.series, e.read";
 
@@ -418,14 +452,8 @@ internal sealed class CalendarIndex : IDisposable
     public long Cursor() => Number("SELECT value FROM meta WHERE key = 'changes'") ?? 0;
 
     /// <summary>The calendars changed since a cursor, those since gone included.</summary>
-    public IReadOnlyList<long> ChangedSince(long cursor)
-    {
-        using var command = Command("SELECT calendar FROM changes WHERE seq > $since ORDER BY seq", ("$since", cursor));
-        using var reader = command.ExecuteReader();
-        var changed = new List<long>();
-        while (reader.Read()) changed.Add(reader.GetInt64(0));
-        return changed;
-    }
+    public IReadOnlyList<long> ChangedSince(long cursor) =>
+        Numbers("SELECT calendar FROM changes WHERE seq > $since ORDER BY seq", ("$since", cursor));
 
     /// <summary>Numbers a change to a calendar: to it, or to anything in it.</summary>
     public void Touch(long calendar) => Together(() =>
@@ -473,6 +501,15 @@ internal sealed class CalendarIndex : IDisposable
     {
         using var command = Command(text, parameters);
         return command.ExecuteNonQuery();
+    }
+
+    private List<long> Numbers(string text, params (string, object?)[] parameters)
+    {
+        using var command = Command(text, parameters);
+        using var reader = command.ExecuteReader();
+        var numbers = new List<long>();
+        while (reader.Read()) numbers.Add(reader.GetInt64(0));
+        return numbers;
     }
 
     private long? Number(string text, params (string, object?)[] parameters)
