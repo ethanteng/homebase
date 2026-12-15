@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Homebase.Core.Mail;
 using Microsoft.Data.Sqlite;
 
 namespace Homebase.Core.Calendar;
@@ -270,7 +269,7 @@ internal sealed class CalendarIndex : IDisposable
                 Touch(kept.Id);
                 continue;
             }
-            var color = MailColors.Next(Calendars().Select(other => (string?)other.Color).ToList());
+            var color = CalendarColors.Next(Calendars().Select(other => other.Color).ToList());
             Execute("""
                 INSERT INTO calendars(account, remote, name, zone, owned, writable, main, place, shown, busy, color)
                 VALUES ($account, $remote, $name, $zone, $owned, $writable, $main, $place, $shown, $busy, $color)

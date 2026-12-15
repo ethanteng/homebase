@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
-import { accountTitle, copyWords, scheduleBetween } from "./calendarApi";
+import { accountTitle, CALENDAR_COLORS, calendarMark, copyWords, scheduleBetween } from "./calendarApi";
 import type { CalendarAccount, CalendarEvent, CalendarEventWhole, CalendarGroup, CalendarProvider, CalendarView } from "./calendarApi";
 import { addDays, daySlots, daysFrom, elsewhereWords, firstWeekday, monthPage, place, rowBars, weekOf, whenWords } from "./calendarTime";
 
@@ -65,6 +65,7 @@ let groups: CalendarGroup[];
 let events: CalendarEvent[];
 let whole: CalendarEventWhole | null;
 let providers: CalendarProvider[];
+let weekStart: string | null;
 let sent: Sent[];
 /** Answers for particular requests, before the usual ones. */
 let instead: (method: string, path: string, body: unknown) => Response | Promise<Response> | null;
@@ -90,6 +91,10 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (path === "/calendar/providers") return json(providers);
   if (path === "/calendar/accounts" && method === "GET") return json(accounts);
   if (path === "/calendar/calendars") return json(groups);
+  if (path === "/calendar/settings") {
+    if (method === "PUT") weekStart = (body as { weekStart: string }).weekStart;
+    return json({ weekStart });
+  }
   if (path.startsWith("/calendar/events?"))
     return json({ cursor: 7, events: events.filter((each) => groups.some((group) => group.calendars.some((one) => one.id === each.calendar && one.shown))), truncated: false });
   if (path.startsWith("/calendar/events/")) return whole ? json(whole) : json({ detail: "That event isn’t here any more." }, 404);
@@ -162,6 +167,7 @@ beforeEach(() => {
     link: "https://www.google.com/calendar/event?eid=abc",
   };
   providers = PROVIDERS;
+  weekStart = null;
   sent = [];
   instead = () => null;
   changed = null;
@@ -392,6 +398,21 @@ describe("its accounts", () => {
     );
   });
 
+  it("offer every color there is, each named", async () => {
+    await openAccounts();
+    fireEvent.click(await main().findByRole("button", { name: /^Color of Work/ }));
+    const choices = within(main().getByRole("radiogroup", { name: "Color of Work" })).getAllByRole("radio");
+    expect(new Set(choices.map((choice) => choice.getAttribute("aria-label")))).toEqual(
+      new Set(CALENDAR_COLORS.map((color) => color[0].toUpperCase() + color.slice(1))),
+    );
+    expect(choices).toHaveLength(16);
+    fireEvent.click(main().getByRole("radio", { name: "Magenta" }));
+    await waitFor(() => expect(asked("PATCH", "/calendar/calendars/3")[0]?.body).toEqual({ color: "magenta" }));
+    expect(main().getByRole("button", { name: "Color of Work: Magenta" })).toBeInTheDocument();
+    // A color only a newer host knows is still one to see it by.
+    expect(calendarMark("chartreuse")).toBe(CALENDAR_COLORS.indexOf("slate"));
+  });
+
   it("send only the newest of several choices made while one is being kept", async () => {
     let answer: () => void = () => {};
     let held = true;
@@ -484,6 +505,44 @@ describe("its accounts", () => {
     fireEvent.click(sheet().getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(asked("POST", "/calendar/accounts")[0].body).toEqual({ provider: "icloud", address: "ada@icloud.com", password: "new" });
+  });
+});
+
+describe("the day weeks start on", () => {
+  const week = () => asked("GET", "/calendar/events?").at(-1)!.path;
+
+  it("is the browser's language's until somebody chooses, and then theirs", async () => {
+    await openCalendar();
+    expect(week()).toContain("from=2026-12-13&to=2026-12-20");
+    fireEvent.click(screen.getByRole("button", { name: "Accounts" }));
+    const choice = within(await main().findByRole("group", { name: "Week starts on" }));
+    expect(choice.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(choice.getByRole("button", { name: "Monday" }));
+    expect(choice.getByRole("button", { name: "Monday" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(asked("PUT", "/calendar/settings").map((each) => each.body)).toEqual([{ weekStart: "monday" }]));
+
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    await waitFor(() => expect(week()).toContain("from=2026-12-14&to=2026-12-21"));
+    const days = (await main().findAllByRole("button", { name: /^\w+day, December \d+$/ })).map((day) => day.getAttribute("aria-label"));
+    expect([days[0], days[6]]).toEqual(["Monday, December 14", "Sunday, December 20"]);
+    fireEvent.click(main().getByRole("button", { name: "Month" }));
+    await waitFor(() => expect(week()).toContain("from=2026-11-30&to=2027-01-04"));
+  });
+
+  it("comes from the host on another browser, which then starts from it", async () => {
+    weekStart = "monday";
+    await openCalendar();
+    await waitFor(() => expect(week()).toContain("from=2026-12-14&to=2026-12-21"));
+    expect(window.localStorage.getItem("uncloud.calendar.week")).toBe("monday");
+  });
+
+  it("goes back to what it was when the host won't keep it, and says why", async () => {
+    instead = (method, path) => (method === "PUT" && path === "/calendar/settings" ? json({ detail: "Couldn’t save that." }, 503) : null);
+    await openAccounts();
+    const choice = within(await main().findByRole("group", { name: "Week starts on" }));
+    fireEvent.click(choice.getByRole("button", { name: "Monday" }));
+    expect(await main().findByRole("alert")).toHaveTextContent("Couldn’t save that.");
+    expect(choice.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 

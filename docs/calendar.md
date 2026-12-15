@@ -120,8 +120,8 @@ Each calendar has three settings of its own:
 - **Busy**: whether its events stop people booking those times. On for calendars the person owns, off
   for ones they only subscribe to, such as holidays or a colleague's shared calendar, which is what
   somebody would usually want. Either can be changed.
-- **Color**, one of the eight Mail uses, a new calendar taking the first that none of the person's
-  others has.
+- **Color**, one of sixteen: the eight Mail uses, then eight more (`CalendarColors`). White words read on
+  every one, in light and dark alike. A new calendar takes the first that none of the person's others has.
 
 ### Signing in through Google
 
@@ -406,8 +406,10 @@ Built in the web app, all but bookings, as the user chose from drawn options in 
   a button.
 - **Bookings are marked** as bookings, with the booker's answers.
 - **View only.** A Google event links to itself in Google Calendar, for changing it there.
-- **In the person's time zone**, which is their browser's until profiles keep one. Weeks start on the day
-  they do where the browser's language is from.
+- **In the person's time zone**, which is their browser's until profiles keep one.
+- **Weeks start on Sunday or Monday**, whichever the person chooses under **Accounts**. It's kept on the host,
+  so it's the same wherever they open Uncloud. Until they choose, it's the day weeks start on where the
+  browser's language is from.
 - **A range the host had to cut short**, with something in it that repeats very often, is asked for again in
   halves, down to single days. If that isn't enough, the schedule says some of them aren't shown.
 - **Staying current** the way Mail and Chat do: one request kept waiting, answered when the copy
@@ -589,6 +591,7 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET /accounts/google/{state}` | Whether a sign-in the person started has been finished, here or somewhere else: `{ account }`, null until it has. 404 for one that has run out or isn't theirs. Built. |
 | `GET /accounts/google/return` | Where Google sends a browser that's on the host's own computer. It ends at `/?calendar=connected`, or `denied`, `expired` or `failed`, for the web app to say. Built. |
 | `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account; `{ shown, busy, color }`. Each says whether it's the person's own (`owned`), can be written to (`writable`), and why it couldn't be read, if it couldn't (`problem`). Built. |
+| `GET`, `PUT /settings` | How the person likes it shown: `{ weekStart }`, `sunday` or `monday`, null until they've chosen. Built. |
 | `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking (never, until phase 4). `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. `truncated` is true when recurrence expansion reaches a limit and the range may be incomplete. Request shorter ranges for the rest. Built. |
 | `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. Built. |
 | `GET /changes?since=&wait=` | The calendars changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. Starting or ceasing to have a `problem` is a change; still having it isn't. Held up to 30 seconds, as Mail's is. `reset` means the cursor is from before the copy was put back from a backup: read everything again. Built. |
@@ -621,7 +624,7 @@ And for bookers, needing no session, under `/api/book`:
   its calendars, their colors, whether each is shown and whether it counts as busy. **Connect** starts with
   the service, then asks for what that one needs; an address starts from Mail's account at the same service,
   where there is one. One its provider stopped taking what Uncloud had for says so, here and on the schedule,
-  with a way to connect it again. Built.
+  with a way to connect it again. The day weeks start on is chosen here too. Built.
 - **Back from Google on the host's own computer**, at `/?calendar=…`, it opens on **Accounts** and says how it
   went, after signing in to Uncloud if that's needed. Built.
 - **Booking links**, beside **Accounts**: the meeting types, each with its link to copy and its switch, and
@@ -674,6 +677,19 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    ended at least so long ago, never coming ones; only ones with no other guests; only once a backup
    that started afterwards has finished, and not offered while backups are off; how many it would take
    off said first; and what leaves the provider stays in Uncloud.
+7. **Answering invitations**, with **Accept**, **Maybe** and **Decline** on an event somebody was asked to.
+   Asked for in December 2026, and not decided: it's the first thing Uncloud would change at a provider, where
+   the schedule was to be view only. It's possible, and what each would take:
+   - **Google**: the event is changed with the person's own answer, and Google tells the organiser. The scope
+     already asked for, `calendar.events`, covers it, so nobody signs in again.
+   - **iCloud, Fastmail and Zoho**: the event is written back with the person's answer in it, and a server that
+     handles invitations tells the organiser, as CalDAV's scheduling (RFC 6638) has it. iCloud and Fastmail
+     say they do. Zoho has to be tried.
+   - **Proton, and any calendar kept by a link**: not possible, since nothing can be written to them.
+
+   Worth settling first: a repeating event is answered for one time or for all of them, so it has to ask
+   which; and an answer is written only over the version of the event that was read, so a change the organiser
+   made meanwhile isn't undone. Booking needs the same writing to providers, so this would be its first part.
 
 ## Phases
 

@@ -6,8 +6,8 @@ import type { Connecting } from "./CalendarAccounts";
 import CalendarEventSheet from "./CalendarEvent";
 import { MonthGrid, ScheduleList, TimeGrid } from "./CalendarGrid";
 import { accountTitle, calendarMark, scheduleBetween } from "./calendarApi";
-import type { CalendarAccount, CalendarChanges, CalendarEvent, CalendarGroup, CalendarView } from "./calendarApi";
-import { addDays, addMonths, dayWords, daysFrom, monthPage, monthWords, place, today, weekOf, zoneHere } from "./calendarTime";
+import type { CalendarAccount, CalendarChanges, CalendarEvent, CalendarGroup, CalendarView, WeekStart } from "./calendarApi";
+import { addDays, addMonths, dayWords, daysFrom, firstWeekday, monthPage, monthWords, place, today, weekOf, zoneHere } from "./calendarTime";
 import Notice from "./Notice";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -31,17 +31,38 @@ function savedView(): ViewName {
   return window.matchMedia?.("(max-width: 820px)").matches ? "list" : "week";
 }
 
+const WEEK = "uncloud.calendar.week";
+
+/** The day weeks started on when this browser last heard, to draw by until the host says. */
+function savedWeekStart(): WeekStart {
+  try {
+    const saved = window.localStorage.getItem(WEEK);
+    return saved === "sunday" || saved === "monday" ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberWeekStart(day: WeekStart) {
+  try {
+    if (day) window.localStorage.setItem(WEEK, day);
+    else window.localStorage.removeItem(WEEK);
+  } catch {
+    // Not remembered, so the next visit waits for the host to say.
+  }
+}
+
 /** How many days the list shows, and how many more each time it's asked. */
 const LIST_DAYS = 30;
 /** The furthest ahead it goes: the most the host reads at once. */
 const LIST_MOST = 390;
 
 /** The days a view shows, from the first to the day after the last. */
-function rangeOf(view: ViewName, day: string, listed: number) {
+function rangeOf(view: ViewName, day: string, listed: number, first: number) {
   if (view === "day") return { from: day, days: 1 };
-  if (view === "week") return { from: weekOf(day), days: 7 };
+  if (view === "week") return { from: weekOf(day, first), days: 7 };
   if (view === "list") return { from: day, days: listed };
-  const { from, weeks } = monthPage(day);
+  const { from, weeks } = monthPage(day, first);
   return { from, days: weeks * 7 };
 }
 
@@ -91,6 +112,8 @@ export default function Calendar({
   const [view, setView] = useState<ViewName>(savedView);
   const [day, setDay] = useState(today);
   const [listed, setListed] = useState(LIST_DAYS);
+  const [weekStart, setWeekStart] = useState<WeekStart>(savedWeekStart);
+  const first = weekStart === null ? firstWeekday() : weekStart === "sunday" ? 0 : 1;
   const [reads, setReads] = useState<ReadonlyMap<string, Read>>(new Map());
   const [cursor, setCursor] = useState<number | null>(null);
   const [opened, setOpened] = useState<CalendarEvent | null>(null);
@@ -129,6 +152,41 @@ export default function Calendar({
     setGroups(calendars);
   }, []);
 
+  // The host's answer is only taken before anything's been chosen here, which is newer. Choices go one at a time.
+  const weekChosen = useRef(false);
+  const weekKept = useRef<Promise<WeekStart>>(Promise.resolve(null));
+  useEffect(() => {
+    const reading = api<{ weekStart?: WeekStart }>("/calendar/settings").then((answer) => answer.weekStart ?? null);
+    weekKept.current = reading.catch(() => savedWeekStart());
+    reading
+      .then((day) => {
+        if (weekChosen.current) return;
+        setWeekStart(day);
+        rememberWeekStart(day);
+      })
+      .catch(() => {
+        // As this browser last knew it, or as its language has it.
+      });
+  }, []);
+  function startWeeksOn(day: Exclude<WeekStart, null>) {
+    weekChosen.current = true;
+    setError("");
+    setWeekStart(day);
+    const kept = weekKept.current.then(async (before) => {
+      try {
+        await api("/calendar/settings", { method: "PUT", body: JSON.stringify({ weekStart: day }) });
+        rememberWeekStart(day);
+        return day;
+      } catch (failure) {
+        // As the host has it, unless another has been chosen since, which is on its way.
+        if (weekKept.current === kept) setWeekStart(before);
+        fail(failure);
+        return before;
+      }
+    });
+    weekKept.current = kept;
+  }
+
   // How a copy is getting on changes without anything in it changing, and quickly while it's first made.
   const filling = accounts?.some((account) => account.copy.state === "starting" || account.copy.state === "copying") ?? false;
   useEffect(() => {
@@ -140,7 +198,7 @@ export default function Calendar({
   }, [load, filling]);
 
   const zone = zoneHere();
-  const range = useMemo(() => rangeOf(view, day, listed), [view, day, listed]);
+  const range = useMemo(() => rangeOf(view, day, listed, first), [view, day, listed, first]);
   const to = addDays(range.from, range.days);
   const key = `${range.from}/${to}/${zone}`;
   const days = useMemo(() => daysFrom(range.from, range.days), [range]);
@@ -394,6 +452,8 @@ export default function Calendar({
           problem={problem}
           onChoose={(calendar, choice) => void choose(calendar, choice)}
           onConnect={setConnecting}
+          first={first}
+          onWeekStart={startWeeksOn}
           onDisconnected={(said) => {
             setNotice(said);
             void load().catch(fail);
@@ -433,7 +493,7 @@ export default function Calendar({
 
   const last = addDays(to, -1);
   const heading = view === "day" ? dayWords(day) : view === "month" ? monthWords(day) : monthWords(range.from, view === "week" ? last : range.from);
-  const isToday = view === "month" ? addMonths(day, 0) === addMonths(today(), 0) : view === "week" ? weekOf(today()) === range.from : day === today();
+  const isToday = view === "month" ? addMonths(day, 0) === addMonths(today(), 0) : view === "week" ? weekOf(today(), first) === range.from : day === today();
   const steps = view === "day" ? "day" : view === "week" ? "week" : "month";
   const drawn = { placed, colors, onOpen: setOpened, onDay: (at: string) => look("day", at) };
   return (

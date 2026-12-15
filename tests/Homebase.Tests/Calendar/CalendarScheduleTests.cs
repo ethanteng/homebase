@@ -65,6 +65,40 @@ public sealed class CalendarScheduleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Weeks_start_on_the_day_each_person_chooses_wherever_they_open_it()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        // Nothing until they've said, which leaves it to the browser.
+        Assert.Equal(JsonValueKind.Null, (await GetAsync(owner, "settings")).GetProperty("weekStart").ValueKind);
+
+        foreach (var day in new[] { "monday", "sunday", "monday" })
+            Assert.Equal(day, (await Ok(await owner.PutAsJsonAsync("/api/calendar/settings", new { weekStart = day }))).GetProperty("weekStart").GetString());
+        foreach (var other in new[] { "saturday", "Monday", "", null })
+            Assert.Contains("sunday or monday", await ProblemAsync(await owner.PutAsJsonAsync("/api/calendar/settings", new { weekStart = other }), HttpStatusCode.BadRequest));
+        Assert.Equal("monday", (await GetAsync(await host.SignInAsync("owner"), "settings")).GetProperty("weekStart").GetString());
+        Assert.Equal(JsonValueKind.Null, (await GetAsync(member, "settings")).GetProperty("weekStart").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_calendar_can_have_any_of_the_colors_and_a_new_one_takes_one_that_isnt_taken()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await ConnectAsync(host, owner, _home.ICloud());
+        var home = (await CalendarsAsync(owner))["Home"].GetProperty("id").GetInt64();
+        foreach (var color in CalendarColors.All)
+            Assert.Equal(color, (await Ok(await owner.PatchAsJsonAsync($"/api/calendar/calendars/{home}", new { color }))).GetProperty("color").GetString());
+
+        Assert.Equal(16, CalendarColors.All.Distinct().Count());
+        // Mail's eight first, then the rest, then round again.
+        Assert.Equal("blue", CalendarColors.Next([]));
+        Assert.Equal("red", CalendarColors.Next([.. CalendarColors.All.Take(8)]));
+        Assert.Equal("blue", CalendarColors.Next(CalendarColors.All));
+    }
+
+    [Fact]
     public async Task An_event_opens_to_all_it_is()
     {
         await using var host = _home.Host();

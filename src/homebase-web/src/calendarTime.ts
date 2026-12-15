@@ -48,7 +48,7 @@ export const daysFrom = (day: string, count: number) => Array.from({ length: cou
 /** Where weeks start on a Sunday, for a browser that can't say: the Americas' larger countries, Japan and a few more. */
 const SUNDAY = new Set(["US", "CA", "MX", "BR", "CO", "PE", "VE", "JP", "KR", "TW", "HK", "IN", "IL", "ZA", "PH", "TH", "ID"]);
 
-/** The day weeks start on where the browser's language is from: 0 for Sunday. */
+/** The day weeks start on where the browser's language is from: 0 for Sunday. For somebody who hasn't chosen. */
 export function firstWeekday(language = navigator.language) {
   try {
     const locale = new Intl.Locale(language) as Intl.Locale & {
@@ -64,12 +64,12 @@ export function firstWeekday(language = navigator.language) {
 }
 
 /** The first day of the week a day is in. */
-export function weekOf(day: string, first = firstWeekday()) {
+export function weekOf(day: string, first: number) {
   return addDays(day, -((dateOf(day).getDay() - first + 7) % 7));
 }
 
 /** The days a month's page shows: whole weeks, from the one its first is in to the one its last is in. */
-export function monthPage(day: string, first = firstWeekday()) {
+export function monthPage(day: string, first: number) {
   const from = weekOf(addMonths(day, 0), first);
   const last = addDays(addMonths(day, 1), -1);
   return { from, weeks: daysBetween(from, weekOf(last, first)) / 7 + 1 };

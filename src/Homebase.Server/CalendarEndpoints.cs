@@ -88,6 +88,15 @@ internal static class CalendarEndpoints
         app.MapPatch("/api/calendar/calendars/{id:long}", (long id, UpdateCalendar request, CurrentUser user, CalendarEngine engine) =>
             Results.Ok(engine.Choose(user.Id, id, request.Shown, request.Busy, request.Color)));
 
+        // How the person likes it shown, on whatever they open it: the day their weeks start on, null until they've said.
+        app.MapGet("/api/calendar/settings", (CurrentUser user, CalendarPreferences preferences) =>
+            Results.Ok(new { weekStart = preferences.WeekStart(user.Id) }));
+        app.MapPut("/api/calendar/settings", (CalendarSettings request, CurrentUser user, CalendarPreferences preferences) =>
+        {
+            preferences.StartWeeksOn(user.Id, request.WeekStart);
+            return Results.Ok(new { weekStart = preferences.WeekStart(user.Id) });
+        });
+
         // What's in a range, repeats expanded, from every calendar that's shown. from and to are days or moments; zone is
         // where the person is, which says when their days start. Asking has the accounts looked at now, so what's new
         // since their last look comes a moment later, through /changes.
@@ -187,6 +196,10 @@ public sealed record StartGoogle(string? App = null);
 
 /// <summary>Finishing one: the address the browser came back to, and the state it was started with if that doesn't say.</summary>
 public sealed record FinishGoogle(string? Address, string? State = null);
+
+/// <summary>How somebody likes their calendar shown.</summary>
+/// <param name="WeekStart">sunday or monday.</param>
+public sealed record CalendarSettings(string? WeekStart = null);
 
 /// <summary>Changes to a calendar's settings. What's left out stays as it is.</summary>
 public sealed record UpdateCalendar(bool? Shown = null, bool? Busy = null, string? Color = null);
