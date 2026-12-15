@@ -146,7 +146,9 @@ public sealed class MailSendingTests : IAsyncDisposable
         (await client.PostAsJsonAsync("/api/mail/send", new { account = id, to = new[] { "ada@elsewhere.test" }, subject = "Again", text = "Hi" }))
             .EnsureSuccessStatusCode();
         await Until(() => _server.Uids("Sent").Count == 2, "The second wasn't filed in Sent.");
-        Assert.Empty(Directory.GetFiles(Path.Combine(new MailStore(root).Root, id, "outgoing")));
+        // What waited to be filed goes only once the provider has said it has it, which is a moment after it does.
+        var outgoing = Path.Combine(new MailStore(root).Root, id, "outgoing");
+        await Until(() => Directory.GetFiles(outgoing).Length == 0, "What was filed is still waiting to be.");
     }
 
     [Fact]
