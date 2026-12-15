@@ -152,7 +152,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
                     using var look = CancellationTokenSource.CreateLinkedTokenSource(stop);
                     look.CancelAfter(_options.LookLimit);
                     if (Status.Passes == 0) Status.State = CalendarCopyState.Copying;
-                    await LookAsync(secret, look.Token);
+                    await LookAsync(secret, forBooking: asked.Count > 0, look.Token);
                 }
                 catch (CalendarRefusedException refused)
                 {
@@ -219,7 +219,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         if (poked.IsCompleted) _poked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private async Task LookAsync(string secret, CancellationToken stop)
+    private async Task LookAsync(string secret, bool forBooking, CancellationToken stop)
     {
         var store = _store();
         if (Storage.Room(_space(Path.GetDirectoryName(store.Root)!)?.FreeBytes) is <= 0)
@@ -228,7 +228,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         switch (_account.Kind)
         {
             case CalendarKind.Google:
-                await GoogleAsync(index, secret, stop);
+                await GoogleAsync(index, secret, forBooking, stop);
                 break;
             case CalendarKind.CalDav:
                 await CalDavAsync(index, secret, stop);
@@ -280,7 +280,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
 
     // Google
 
-    private async Task GoogleAsync(CalendarIndex index, string secret, CancellationToken stop)
+    private async Task GoogleAsync(CalendarIndex index, string secret, bool forBooking, CancellationToken stop)
     {
         async Task<string> Access(bool another, CancellationToken cancellationToken)
         {
@@ -294,7 +294,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         await Access(false, stop);
         index.SetAccount(_account.Id, new StoredAccount([_account.Address], []));
         Found(index, await google.CalendarsAsync(_access!.Value.Tokens.Scopes.Contains(GoogleSignIn.Write), stop));
-        await EachAsync(index, calendar => GoogleCalendarAsync(index, google, calendar, stop));
+        await EachAsync(index, calendar => GoogleCalendarAsync(index, google, calendar, forBooking, stop));
     }
 
     /// <summary>
@@ -302,9 +302,9 @@ internal sealed class CalendarCopy : IAsyncDisposable
     /// whenever Google won't say what changed. Its own calendars, such as holidays, never do, so they're read whole
     /// less often.
     /// </summary>
-    private async Task GoogleCalendarAsync(CalendarIndex index, GoogleApi google, StoredCalendar calendar, CancellationToken stop)
+    private async Task GoogleCalendarAsync(CalendarIndex index, GoogleApi google, StoredCalendar calendar, bool forBooking, CancellationToken stop)
     {
-        if (calendar.Refusals >= 2 && calendar.Problem is null && Now - calendar.CheckedAt < _options.WholeEvery) return;
+        if (!forBooking && calendar.Refusals >= 2 && calendar.Problem is null && Now - calendar.CheckedAt < _options.WholeEvery) return;
         var token = calendar.Token;
         var refusals = calendar.Refusals;
         string[] own = [_account.Address];

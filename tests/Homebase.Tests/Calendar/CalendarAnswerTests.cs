@@ -116,6 +116,42 @@ public sealed class CalendarAnswerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task All_occurrences_are_answered_and_a_partial_failure_can_be_retried_without_repeating_answers()
+    {
+        _home.Clock.Advance(new DateTimeOffset(2027, 1, 1, 12, 0, 0, TimeSpan.Zero) - DateTimeOffset.UtcNow);
+        var calendar = _home.Google.Add(_home.Google.Address, "Me", primary: true)
+            .Put("weekly", TestGoogle.At("2027-01-04T09:00:00-08:00"), TestGoogle.At("2027-01-04T10:00:00-08:00"), "Weekly",
+                new { attendees = Guests(), recurrence = new[] { "RRULE:FREQ=WEEKLY" } });
+        var ids = new List<string>();
+        var first = new DateTimeOffset(2027, 1, 4, 9, 0, 0, TimeSpan.FromHours(-8));
+        for (var week = 1; week <= 27; week++)
+        {
+            var when = first.AddDays(7 * week);
+            var id = $"weekly_{when.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}";
+            ids.Add(id);
+            calendar.Put(id, TestGoogle.At($"{when.AddHours(2):yyyy-MM-dd'T'HH:mm:sszzz}"),
+                TestGoogle.At($"{when.AddHours(3):yyyy-MM-dd'T'HH:mm:sszzz}"), "Weekly, later",
+                new { attendees = Guests(), recurringEventId = "weekly", originalStartTime = TestGoogle.At($"{when:yyyy-MM-dd'T'HH:mm:sszzz}") });
+        }
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await _home.ConnectGoogleAsync(host, owner);
+        var plan = await EventAsync(owner, "Weekly", "2027-01-04", "2027-01-05");
+
+        _home.Google.Instead = request => request.Method == "PATCH" && request.Path.EndsWith($"/{ids[0]}", StringComparison.Ordinal)
+            ? TestGoogle.Error(HttpStatusCode.Forbidden, "forbidden", "Try again.")
+            : null;
+        var problem = await ProblemAsync(await AnswerAsync(owner, plan, "accepted", all: true), HttpStatusCode.BadRequest);
+        Assert.Contains("some occurrences couldn’t be updated", problem);
+        Assert.Contains($"PATCH {ids[^1]}", _home.Google.Told);
+        Assert.DoesNotContain($"PATCH {ids[0]}", _home.Google.Told);
+
+        _home.Google.Instead = null;
+        Assert.Equal("accepted", Answer(await Ok(await AnswerAsync(owner, plan, "accepted", all: true))));
+        Assert.Equal(ids.Append("weekly").Select(id => $"PATCH {id}").Order(), _home.Google.Told.Order());
+    }
+
+    [Fact]
     public async Task An_event_that_moved_meanwhile_is_shown_again_rather_than_answered()
     {
         var calendar = _home.Google.Add(_home.Google.Address, "Me", primary: true)

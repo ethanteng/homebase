@@ -43,8 +43,7 @@ public sealed class CalendarOptions
     public TimeSpan WriteLimit { get; init; } = TimeSpan.FromSeconds(45);
 
     /// <summary>
-    /// How long a booking waits for the calendars it has to be free in to be looked at once more. One whose provider
-    /// takes longer is gone by as it was copied.
+    /// How long a booking waits for the calendars it has to be free in to be looked at once more.
     /// </summary>
     public TimeSpan LastLook { get; init; } = TimeSpan.FromSeconds(12);
 

@@ -21,7 +21,7 @@ interface Sent {
 }
 
 let sent: Sent[];
-let answer: (method: string, path: string, body: Record<string, unknown> | undefined) => Response | null;
+let answer: (method: string, path: string, body: Record<string, unknown> | undefined) => Response | Promise<Response> | null;
 
 const asked = (method: string, start: string) => sent.filter((each) => each.method === method && each.path.startsWith(start));
 
@@ -388,6 +388,29 @@ describe("the person's own", () => {
     fireEvent.click(await sheet().findByRole("button", { name: "Cancel meeting" }));
     await waitFor(() => expect(asked("POST", "/calendar/bookings/b1/cancel")).toHaveLength(1));
     expect(await screen.findByText("Your meeting with Lee Park is cancelled.")).toBeInTheDocument();
+  });
+
+  it("waits for a booking link switch to save before accepting another toggle", async () => {
+    const usual = answer;
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { release = resolve; });
+    answer = (method, path, body) => {
+      const response = usual(method, path, body);
+      return method === "PATCH" && path === "/calendar/meeting-types/t1" && body?.on === false ? pending : response;
+    };
+
+    await arrive("Booking links");
+    const toggle = await screen.findByRole("switch", { name: "Coffee" });
+    fireEvent.click(toggle);
+    expect(toggle).toBeDisabled();
+    fireEvent.click(toggle);
+    expect(asked("PATCH", "/calendar/meeting-types/t1").map((request) => request.body)).toEqual([{ on: false }]);
+
+    release(json(type({ on: false })));
+    await waitFor(() => expect(toggle).toBeEnabled());
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    expect(asked("PATCH", "/calendar/meeting-types/t1").map((request) => request.body)).toEqual([{ on: false }, { on: true }]);
   });
 
   it("changes one with everything it had, and keeps midnight midnight", async () => {

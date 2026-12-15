@@ -297,8 +297,17 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
 
         var before = index.BookingAsked(type.Id, request.Request);
         if (before is not null && Of(index, before) is { State: StoredBooking.Booked or StoredBooking.Cancelled } kept) return Booked(index, owner, kept);
-        var wanted = Wanted(settings, request);
-        if (before is not null && before.Start != wanted.Start.ToDateTimeOffset()) throw new LibraryException("Reload the page and try again.", "invalid");
+        var wanted = before is null
+            ? Wanted(settings, request)
+            : new Wants(Instant.FromDateTimeOffset(before.Start), before.Name, before.Email, before.Details.Phone, before.Details.Answers);
+        if (before is not null && Moments.Read(request.Start) != wanted.Start) throw new LibraryException("Reload the page and try again.", "invalid");
+        if (before is not null)
+        {
+            // A retry can only write the event that was originally attempted, wherever the link now sends new bookings.
+            settings = settings with { Calendar = before.Calendar, Minutes = (int)(before.End - before.Start).TotalMinutes,
+                Zone = before.Details.Zone, Before = before.Details.Before, After = before.Details.After };
+            type = type with { Settings = settings };
+        }
 
         // Something went wrong, and they've chosen another time since: what may have been booked then is let go of first.
         foreach (var earlier in (request.Instead ?? []).Take(10).Where(earlier => earlier != request.Request).Distinct())
@@ -311,52 +320,70 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                     if (error.Code != "invalid") throw NotNow();
                 }
 
-        var held = before is null ? null : Of(index, before);
-        if (!IsFree(index, owner.Id, type, wanted.Start, held) || Target(index, owner.Id, settings) is not { } target) throw NotFree();
+        if (Target(index, owner.Id, settings) is not { } target || (before is not null && target.Calendar.Remote != before.CalendarRemote))
+            throw before is null ? NotFree() : NotNow();
+        if (before is null && !IsFree(index, owner.Id, type, wanted.Start, null)) throw NotFree();
         var uncount = limits.Book(address, type.Id);
-        // Whatever was added a moment ago has to be known of before this is.
-        await engine.LookAsync([.. Counted(index, settings).Append(target.Calendar).Select(calendar => calendar.Account).Distinct()], options.LastLook);
-        // Sent again, what the look has found there can be this itself, from when the answer was lost. Then it's booked.
-        if (before is not null) held = Of(index, before);
-        if (held?.Event is null && !IsFree(index, owner.Id, type, wanted.Start, held))
-        {
-            uncount();
-            throw NotFree();
-        }
+        var looked = await engine.LookAsync(LookAt(index, settings, target.Calendar), options.LastLook);
+        var held = before is null ? null : Of(index, before);
+        if (held is { State: StoredBooking.Booked or StoredBooking.Cancelled }) return Booked(index, owner, held);
 
-        var token = before is null ? BookingNames.NewToken() : protector.Open(before.Token, Context(owner.Id, before.Id)) ?? BookingNames.NewToken();
         var id = before?.Id ?? Guid.NewGuid().ToString("N");
-        var details = new BookingDetails(settings.Name, settings.About, settings.Where, settings.Where == MeetingPlaces.Address ? settings.Address : null, null,
+        var token = before is null ? BookingNames.NewToken() : protector.Open(before.Token, Context(owner.Id, id)) ?? throw NotNow();
+        var details = before?.Details ?? new BookingDetails(settings.Name, settings.About, settings.Where, settings.Where == MeetingPlaces.Address ? settings.Address : null, null,
             wanted.Phone, settings.Zone, settings.Before, settings.After, wanted.Answers);
-        var booking = new StoredBooking(id, type.Id, request.Request, StoredBooking.Writing, wanted.Start.ToDateTimeOffset(),
+        var booking = before ?? new StoredBooking(id, type.Id, request.Request, StoredBooking.Writing, wanted.Start.ToDateTimeOffset(),
             (wanted.Start + Duration.FromMinutes(settings.Minutes)).ToDateTimeOffset(), target.Calendar.Id, target.Calendar.Remote, "", wanted.Name, wanted.Email,
             details, protector.Seal(token, Context(owner.Id, id)), Now, Now);
-        // The link is in the invitation, so it has to work by the time that arrives.
-        names.AddLink(token, owner.Id, id);
-        var meeting = new NewMeeting(id, $"{settings.Name} – {wanted.Name}", wanted.Start, Instant.FromDateTimeOffset(booking.End), settings.Zone,
-            Notes(details, $"{at}/book/manage/{token}"), settings.Where switch
+        var meeting = new NewMeeting(id, $"{details.Type} – {wanted.Name}", wanted.Start, Instant.FromDateTimeOffset(booking.End), details.Zone,
+            Notes(details, $"{at}/book/manage/{token}"), details.Where switch
             {
-                MeetingPlaces.Address => settings.Address,
-                MeetingPlaces.Phone => wanted.Phone,
+                MeetingPlaces.Address => details.Address,
+                MeetingPlaces.Phone => details.Phone,
                 _ => null,
-            }, settings.Where == MeetingPlaces.Meet, Shown(owner, current), wanted.Name, wanted.Email);
+            }, details.Where == MeetingPlaces.Meet, Shown(owner, current), wanted.Name, wanted.Email);
+        // A copy may already know that the provider moved the first write to another calendar.
+        var reading = held is { Event: not null, Calendar: { } foundCalendar }
+            ? (Calendar: foundCalendar, Account: accounts.Find(owner.Id, foundCalendar.Account) ?? throw NotNow())
+            : target;
         RemoteEvent written;
         var making = false;
         try
         {
-            written = await writer.DoAsync(target.Account, async (writing, limit) =>
+            written = await writer.DoAsync(reading.Account, async (writing, limit) =>
             {
-                // Kept before it's written, with where it will be: a host that stops here finds out at its next look.
-                booking = booking with { Remote = writing.PlaceFor(target.Calendar.Remote, id) };
+                if (before is not null)
+                {
+                    var remote = held?.Event?.Remote ?? before.Remote;
+                    if (await writing.ReadAsync(reading.Calendar.Remote, remote, limit) is { } found)
+                    {
+                        making = writing.IsMaking(found);
+                        return found;
+                    }
+                }
+                // Only a new write needs fresh availability. A lost acknowledgement can be recovered even while a busy calendar is down.
+                if (reading.Calendar.Id != target.Calendar.Id || !Fresh(index, settings, target.Calendar.Id, looked))
+                {
+                    uncount();
+                    throw NotNow();
+                }
+                if (!IsFree(index, owner.Id, type, wanted.Start, held))
+                {
+                    uncount();
+                    throw NotFree();
+                }
+                // The invitation contains the manage link, so keep it and the booking before sending.
+                names.AddLink(token, owner.Id, id);
+                booking = booking with { Remote = writing.PlaceFor(target.Calendar.Remote, id), WrittenAt = Now };
                 index.SetBooking(booking);
                 var added = await writing.AddAsync(target.Calendar.Remote, meeting, limit);
                 making = writing.IsMaking(added);
                 return added;
             });
         }
-        catch (LibraryException error)
+        catch (LibraryException error) when (error.Code != "conflict")
         {
-            logger.LogWarning(error, "A booking couldn't be written to calendar account {Account}", target.Account.Id);
+            logger.LogWarning(error, "A booking couldn't be written to calendar account {Account}", reading.Account.Id);
             // Refused the first time it's asked, it isn't there. Anything else leaves that to be seen, and the time held
             // until it is: an earlier try can have got there, whatever is said of this one.
             if (error.Code == "calendar_refused" && before is null)
@@ -364,18 +391,22 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                 index.RemoveBooking(id);
                 names.RemoveLink(token);
             }
-            engine.Poke(target.Account.Id);
+            engine.Poke(reading.Account.Id);
             throw NotNow();
         }
-        var read = CalendarReading.Read(written.Format, written.Body, [], target.Calendar.Zone)?.Main;
-        var video = settings.Where == MeetingPlaces.Meet ? read?.Video : null;
-        booking = booking with { State = StoredBooking.Booked, Remote = written.Remote, WrittenAt = Now, Details = details with { Video = video } };
+        var read = CalendarReading.Read(written.Format, written.Body, [], reading.Calendar.Zone)?.Main;
+        var video = details.Where == MeetingPlaces.Meet ? read?.Video : null;
+        var zone = CalendarZones.Find(details.Zone) ?? DateTimeZone.Utc;
+        booking = booking with { State = StoredBooking.Booked, Calendar = reading.Calendar.Id, CalendarRemote = reading.Calendar.Remote,
+            Remote = written.Remote, WrittenAt = Now, Details = details with { Video = video },
+            Start = read?.Start.ToInstant(zone).ToDateTimeOffset() ?? booking.Start, End = read?.End.ToInstant(zone).ToDateTimeOffset() ?? booking.End };
         index.Together(() =>
         {
             index.SetBooking(booking);
-            index.Keep(target.Calendar.Id, written);
+            index.Keep(reading.Calendar.Id, written);
             // Still being made, it isn't refused: the copy has it once it's there.
-            if (settings.Where == MeetingPlaces.Meet && !making) index.SetMeetRefused(type.Id, video is null);
+            if (details.Where == MeetingPlaces.Meet && type.Settings.Where == MeetingPlaces.Meet && !making)
+                index.SetMeetRefused(type.Id, video is null);
         });
         engine.Changed(owner.Id);
         return Booked(index, owner, Of(index, booking));
@@ -426,10 +457,21 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         if (state.Start == start) return Booked(index, owner, state);
         if (!IsFree(index, owner.Id, type, start, state)) throw NotFree();
         var uncount = limits.Book(address, type.Id);
-        await engine.LookAsync([.. Counted(index, type.Settings).Append(state.Calendar!).Select(calendar => calendar.Account).Distinct()], options.LastLook);
+        var looked = await engine.LookAsync(LookAt(index, type.Settings, state.Calendar!), options.LastLook);
         // The person may have cancelled it, or moved it, since.
         state = Known(index, id);
-        if (Movable(index, owner.Id, state) is null || !IsFree(index, owner.Id, type, start, state))
+        if (Movable(index, owner.Id, state) is not { } current)
+        {
+            uncount();
+            throw NotFree();
+        }
+        type = current;
+        if (!Fresh(index, type.Settings, state.Calendar!.Id, looked))
+        {
+            uncount();
+            throw new LibraryException("This couldn’t be moved just now. Try again in a moment.", "calendar_unreachable");
+        }
+        if (!IsFree(index, owner.Id, type, start, state))
         {
             uncount();
             throw NotFree();
@@ -532,6 +574,14 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
 
     private static List<StoredCalendar> Counted(CalendarIndex index, MeetingSettings settings) =>
         [.. index.Calendars().Where(calendar => settings.Busy?.Contains(calendar.Id) ?? calendar.Busy)];
+
+    private static HashSet<string> LookAt(CalendarIndex index, MeetingSettings settings, StoredCalendar destination) =>
+        Counted(index, settings).Append(destination).Select(calendar => calendar.Account).ToHashSet(StringComparer.Ordinal);
+
+    // An account can finish its look even if one of its calendars failed. Check the calendars needed now, including a new one found during the look.
+    private static bool Fresh(CalendarIndex index, MeetingSettings settings, long destination, IReadOnlySet<string> looked) =>
+        index.Calendar(destination) is { } target && Counted(index, settings).Append(target)
+            .All(calendar => looked.Contains(calendar.Account) && calendar.CopiedAt is not null && calendar.Problem is null);
 
     private bool IsFree(CalendarIndex index, string userId, StoredMeetingType type, Instant start, BookingState? except) =>
         Free(index, userId, type, start, start + Duration.FromMilliseconds(1), except).Contains(start);

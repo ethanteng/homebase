@@ -224,11 +224,11 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
     }
 
     /// <summary>Deletes an event, if it's still the one with this tag. One that's gone already is as good; false when it's changed.</summary>
-    public async Task<bool> DeleteAsync(string calendar, string key, string? tag, CancellationToken cancellationToken)
+    public async Task<bool> DeleteAsync(string calendar, string key, string tag, CancellationToken cancellationToken)
     {
         var answer = await SendAsync(new CalendarAsk(HttpMethod.Delete, new Uri(new Uri(calendar), key))
         {
-            Headers = tag is null ? [] : [("If-Match", tag)],
+            Headers = [("If-Match", tag)],
         }, cancellationToken);
         if (answer.Status == HttpStatusCode.PreconditionFailed) return false;
         return answer.Ok || answer.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone ? true : throw NotWritten(answer);

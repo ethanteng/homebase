@@ -81,6 +81,7 @@ export default function BookingLinksPage({
   const [name, setName] = useState<BookingName | null>(null);
   const [types, setTypes] = useState<MeetingType[] | null>(null);
   const [bookings, setBookings] = useState<Booking[] | null>(null);
+  const [turning, setTurning] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<MeetingType | "new" | null>(null);
   const [naming, setNaming] = useState<"first" | "change" | null>(null);
 
@@ -105,15 +106,20 @@ export default function BookingLinksPage({
   }, [load, revision]);
 
   async function turn(type: MeetingType) {
-    const on = !type.on;
-    epoch.current += 1;
-    const put = (next: MeetingType) => setTypes((current) => current && current.map((each) => (each.id === type.id ? next : each)));
-    put({ ...type, on });
+    if (turning.has(type.id)) return;
+    setTurning((current) => new Set(current).add(type.id));
     try {
-      put(await api<MeetingType>(`/calendar/meeting-types/${type.id}`, { method: "PATCH", body: JSON.stringify({ on }) }));
+      const saved = await api<MeetingType>(`/calendar/meeting-types/${type.id}`, { method: "PATCH", body: JSON.stringify({ on: !type.on }) });
+      epoch.current += 1;
+      setTypes((current) => current && current.map((each) => (each.id === saved.id ? saved : each)));
     } catch (failure) {
-      put(type);
       onError(failure);
+    } finally {
+      setTurning((current) => {
+        const rest = new Set(current);
+        rest.delete(type.id);
+        return rest;
+      });
     }
   }
 
@@ -174,7 +180,7 @@ export default function BookingLinksPage({
                 <ul className="booking-types">
                   {types.map((type) => (
                     <li key={type.id}>
-                      <button type="button" className={`booking-type${type.on ? "" : " off"}`} onClick={() => setEditing(type)}>
+                      <button type="button" className={`booking-type${type.on ? "" : " off"}`} disabled={turning.has(type.id)} onClick={() => setEditing(type)}>
                         <strong>{type.name}</strong>
                         <span>
                           {lengthWords(type.minutes)} · {whereWords(type)}
@@ -182,7 +188,7 @@ export default function BookingLinksPage({
                         {type.problem && <span className="calendar-problem">{type.problem}</span>}
                       </button>
                       {type.on && type.link && <CopyButton text={type.link} label={`the link to ${type.name}`} className="button secondary" />}
-                      <button type="button" role="switch" className="switch" aria-checked={type.on} aria-label={type.name} onClick={() => void turn(type)} />
+                      <button type="button" role="switch" className="switch" aria-checked={type.on} aria-label={type.name} disabled={turning.has(type.id)} onClick={() => void turn(type)} />
                     </li>
                   ))}
                 </ul>

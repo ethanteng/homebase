@@ -157,13 +157,14 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
 
     /// <summary>
     /// Has these accounts looked at once more, all at the same time, and waits for that no longer than this: for a
-    /// booking, which has to know what was added a moment ago. One that can't be looked at is left as it was copied.
+    /// booking, which has to know what was added a moment ago. Returns the accounts whose look completed.
     /// </summary>
-    internal async Task LookAsync(IReadOnlyCollection<string> accountIds, TimeSpan limit)
+    internal async Task<HashSet<string>> LookAsync(IReadOnlySet<string> accountIds, TimeSpan limit)
     {
-        List<CalendarCopy> copies;
-        lock (_lock) copies = [.. _copies.Where(entry => accountIds.Contains(entry.Key)).Select(entry => entry.Value)];
-        await Task.WhenAll(copies.Select(copy => copy.LookAsync(limit)));
+        List<KeyValuePair<string, CalendarCopy>> copies;
+        lock (_lock) copies = [.. _copies.Where(entry => accountIds.Contains(entry.Key))];
+        var results = await Task.WhenAll(copies.Select(async entry => (entry.Key, Passed: await entry.Value.LookAsync(limit))));
+        return results.Where(result => result.Passed).Select(result => result.Key).ToHashSet(StringComparer.Ordinal);
     }
 
     public CalendarCopyStatus? Status(string accountId)

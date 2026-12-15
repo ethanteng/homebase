@@ -109,7 +109,7 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
     }
 
     /// <summary>Deletes an event, if it's still the one with this tag, its guests told by Google. One that's gone already is as good; false when it's changed.</summary>
-    public async Task<bool> DeleteAsync(string calendar, string id, string? tag, CancellationToken cancellationToken)
+    public async Task<bool> DeleteAsync(string calendar, string id, string tag, CancellationToken cancellationToken)
     {
         var answer = await SendAsync(HttpMethod.Delete, $"{Place(calendar, id)}?sendUpdates=all", null, tag, cancellationToken);
         if (answer.Status == HttpStatusCode.PreconditionFailed) return false;

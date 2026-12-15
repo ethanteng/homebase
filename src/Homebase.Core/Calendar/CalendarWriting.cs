@@ -51,6 +51,12 @@ internal abstract class CalendarWriting
     public abstract Task<RemoteEvent?> AnswerAsync(string calendar, RemoteEvent now, IReadOnlyCollection<string> own, string answer, Happening? only,
         bool changed, CancellationToken cancellationToken);
 
+    /// <summary>A server that gives an event no tag can't be told which version is being written over, so nothing is.</summary>
+    protected static string Tag(RemoteEvent now) =>
+        string.IsNullOrWhiteSpace(now.Tag) || now.Tag.Trim() == "*"
+            ? throw new LibraryException("Your calendar’s server doesn’t say when an event changes, so Uncloud can’t safely change it.", "calendar_refused")
+            : now.Tag;
+
     protected static LibraryException NotAsked() => new("You aren’t among this event’s guests, so there’s nobody to answer.", "calendar_refused");
 }
 
@@ -125,7 +131,7 @@ internal sealed class GoogleWriting(GoogleApi google) : CalendarWriting
             is { Gone: false } moved ? Kept(moved) : null;
 
     public override Task<bool> RemoveAsync(string calendar, RemoteEvent now, CancellationToken cancellationToken) =>
-        google.DeleteAsync(calendar, now.Remote, now.Tag, cancellationToken);
+        google.DeleteAsync(calendar, now.Remote, Tag(now), cancellationToken);
 
     public override async Task<RemoteEvent?> AnswerAsync(string calendar, RemoteEvent now, IReadOnlyCollection<string> own, string answer, Happening? only,
         bool changed, CancellationToken cancellationToken)
@@ -193,7 +199,7 @@ internal sealed class CalDavWriting(CalDav dav, string organizer, TimeProvider c
     }
 
     public override Task<bool> RemoveAsync(string calendar, RemoteEvent now, CancellationToken cancellationToken) =>
-        dav.DeleteAsync(calendar, now.Remote, now.Tag, cancellationToken);
+        dav.DeleteAsync(calendar, now.Remote, Tag(now), cancellationToken);
 
     public override async Task<RemoteEvent?> AnswerAsync(string calendar, RemoteEvent now, IReadOnlyCollection<string> own, string answer, Happening? only,
         bool changed, CancellationToken cancellationToken)
@@ -201,10 +207,6 @@ internal sealed class CalDavWriting(CalDav dav, string organizer, TimeProvider c
         var body = CalendarIcs.Answered(now.Body, own, answer, only, changed, clock.GetUtcNow()) ?? throw NotAsked();
         return await dav.WriteAsync(calendar, now.Remote, Tag(now), body, cancellationToken) ? await AsKeptAsync(calendar, now.Remote, body, cancellationToken) : null;
     }
-
-    /// <summary>A server that gives an event no tag can't be told which version is being written over, so nothing is.</summary>
-    private static string Tag(RemoteEvent now) =>
-        now.Tag ?? throw new LibraryException("Your calendar’s server doesn’t say when an event changes, so Uncloud can’t safely change it.", "calendar_refused");
 
     /// <summary>
     /// What the server made of something written, which can be more than was sent. It's written whatever becomes of

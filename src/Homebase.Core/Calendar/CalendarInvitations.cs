@@ -11,9 +11,6 @@ namespace Homebase.Core.Calendar;
 public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer, CalendarOptions options,
     ILogger<CalendarInvitations> logger)
 {
-    /// <summary>How many times of a repeating event that were changed, and so are answered apart, are answered along with it.</summary>
-    private const int MostChanged = 25;
-
     /// <param name="id">The event as the schedule has it, which for a repeating one says which time.</param>
     /// <param name="answer"><c>accepted</c>, <c>tentative</c> or <c>declined</c>.</param>
     /// <param name="all">For a repeating event, whether it's every time of it that's answered, or only this one.</param>
@@ -40,22 +37,46 @@ public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarE
         // Asked to one time of an event and not the rest of it, there's only the one to answer.
         var one = seen.Original is not null && (!all || series.Main is null);
 
-        await writer.DoAsync(account, async (writing, limit) =>
+        var seriesAnswered = false;
+        try
         {
-            index.Keep(calendar.Id, await Answered(writing, one ? apart?.Remote ?? row.Remote : row.Remote, one ? seen : null, limit));
-            if (one) return true;
-            // The ones changed have answers of their own, so all of it is each of them too: those still to come.
-            foreach (var time in changed.Where(time => time.Read.Changed.Any(each => !each.Cancelled && each.Guests.Any(guest => guest.Self && guest.Answer != answer)
-                                                                                     && each.End.ToInstant(viewer) > Instant.FromDateTimeOffset(options.Clock.GetUtcNow()))).Take(MostChanged))
-                try { index.Keep(calendar.Id, await Answered(writing, time.Remote, null, limit)); }
-                catch (Exception error) when (error is LibraryException or CalendarBusyException)
+            await writer.DoAsync(account, async (writing, limit) =>
+            {
+                index.Keep(calendar.Id, await Answered(writing, one ? apart?.Remote ?? row.Remote : row.Remote, one ? seen : null, limit));
+                if (one || series.Main is null) return true;
+                seriesAnswered = true;
+                // The edited occurrences have answers of their own. Past occurrences keep their answers.
+                var now = Instant.FromDateTimeOffset(options.Clock.GetUtcNow());
+                var incomplete = false;
+                foreach (var time in changed.Where(time => time.Read.Changed.Any(each => !each.Cancelled
+                    && each.Guests.Any(guest => guest.Self && guest.Answer != answer) && each.End.ToInstant(viewer) > now)))
                 {
-                    logger.LogWarning(error, "One time of a repeating event couldn't be answered with the rest of it");
+                    limit.ThrowIfCancellationRequested();
+                    try { index.Keep(calendar.Id, await Answered(writing, time.Remote, null, limit)); }
+                    catch (LibraryException error) when (error.Code == "not_found")
+                    {
+                        // A removed occurrence has no separate answer to update.
+                    }
+                    catch (LibraryException error)
+                    {
+                        incomplete = true;
+                        logger.LogWarning(error, "One time of a repeating event couldn't be answered with the rest of it");
+                    }
                 }
-            return true;
-        });
-        engine.Changed(userId);
-        engine.Poke(account.Id);
+                if (incomplete) throw new LibraryException("Some occurrences couldn’t be updated.", "calendar_unreachable");
+                return true;
+            });
+        }
+        catch (LibraryException error) when (seriesAnswered)
+        {
+            logger.LogWarning(error, "An invitation answer was only partially applied");
+            throw new LibraryException("Your answer was saved for the series, but some occurrences couldn’t be updated. Try again to finish.", "calendar_unreachable");
+        }
+        finally
+        {
+            engine.Changed(userId);
+            engine.Poke(account.Id);
+        }
         return engine.ReaderFor(userId).Event(id, zone);
 
         async Task<RemoteEvent> Answered(CalendarWriting writing, string remote, Happening? only, CancellationToken limit)
@@ -76,6 +97,8 @@ public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarE
                     index.Keep(calendar.Id, now);
                     throw Changed();
                 }
+                // Retrying after a partial update must not notify the organizer again for answers already saved.
+                if (only is null && read.All.First().Guests.Any(guest => guest.Self && guest.Answer == answer)) return now;
                 if (await writing.AnswerAsync(calendar.Remote, now, own, answer, there, there is not null && !ReferenceEquals(there.Event, read.Main), limit) is { } kept)
                     return kept;
             }

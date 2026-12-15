@@ -322,9 +322,32 @@ public sealed class BookingTests : IAsyncDisposable
         await ProblemAsync(await BookAsync(booker, Booking(Nine)), HttpStatusCode.Conflict);
         Assert.Equal([Eleven], await TimesAsync(booker));
         Assert.Empty(_home.Google.Told);
-        // Another service being out of reach doesn't stop what can be booked: it's gone by as it was copied.
+        // A counted service being out of reach leaves its availability unknown, even for a slot free in the copy.
         _home.Dav.Instead = _ => new HttpResponseMessage(HttpStatusCode.BadGateway);
-        await Ok(await BookAsync(booker, Booking(Eleven)));
+        Assert.Contains("couldn’t be booked just now", await ProblemAsync(await BookAsync(booker, Booking(Eleven)), HttpStatusCode.BadRequest));
+        Assert.Empty(_home.Google.Told);
+    }
+
+    [Fact]
+    public async Task A_single_unreadable_calendar_blocks_booking_and_moving_even_if_its_account_is_current()
+    {
+        _home.Google.Add("side@group", "Side");
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var mine = $"/api/book/manage/{Text(await Ok(await BookAsync(booker, Booking())), "manage")}";
+        _home.Google.Instead = request => request.Method == "GET" && Uri.UnescapeDataString(request.Path).EndsWith("/side@group/events", StringComparison.Ordinal)
+            ? TestGoogle.Error(HttpStatusCode.BadRequest, "invalid", "Calendar temporarily unavailable.")
+            : null;
+
+        Assert.Contains("couldn’t be booked just now", await ProblemAsync(await BookAsync(booker, Booking(Eleven)), HttpStatusCode.BadRequest));
+        Assert.Contains("couldn’t be moved just now", await ProblemAsync(await booker.PostAsJsonAsync($"{mine}/move", new { start = Eleven }), HttpStatusCode.BadRequest));
+        Assert.Equal(Ten, Text(await Ok(await booker.GetAsync(mine)), "start"));
+        Assert.Single(_home.Google.Told);
+
+        _home.Google.Instead = null;
+        Assert.Equal(Eleven, Text(await Ok(await booker.PostAsJsonAsync($"{mine}/move", new { start = Eleven })), "start"));
     }
 
     [Fact]
@@ -359,6 +382,37 @@ public sealed class BookingTests : IAsyncDisposable
         _home.Google.Instead = null;
         Assert.Equal([Nine, Eleven], await TimesAsync(booker));
         Assert.Single((await GetAsync(owner, "bookings")).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_retry_recovers_the_first_event_even_after_the_meeting_type_changes_calendar()
+    {
+        var side = _home.Google.Add("side@group", "Side");
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        var type = await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var lost = false;
+        _home.Internet.InsteadAsync = (request, _) =>
+        {
+            if (!IsBooking(request) || lost) return Task.FromResult<HttpResponseMessage?>(null);
+            lost = true;
+            lock (_home.Google) _home.Google.Answer(request);
+            throw new HttpRequestException("Cut off");
+        };
+
+        var booking = Booking(request: "0123456789abcdef0123");
+        await ProblemAsync(await BookAsync(booker, booking), HttpStatusCode.BadRequest);
+        var calendar = (await CalendarsAsync(owner))["Side"].GetProperty("id").GetInt64();
+        await Ok(await owner.PatchAsJsonAsync($"/api/calendar/meeting-types/{Text(type, "id")}", new { calendar, minutes = 30 }));
+        var recovered = await Ok(await BookAsync(booker, booking));
+        Assert.Equal(Eleven, Text(recovered, "end"));
+        Assert.Single(_me.Events);
+        Assert.Empty(side.Events);
+        Assert.Single(_home.Internet.Requests, IsBooking);
+
+        await Ok(await booker.PostAsJsonAsync($"/api/book/manage/{Text(recovered, "manage")}/cancel", new { }));
+        Assert.Equal("cancelled", Assert.Single(_me.Events.Values).Event["status"]!.GetValue<string>());
     }
 
     [Fact]
@@ -722,7 +776,13 @@ public sealed class BookingTests : IAsyncDisposable
             throw new HttpRequestException("Cut off");
         };
         var booking = Booking(request: "0123456789abcdef0123");
-        for (var sent = 0; sent < 2; sent++) await ProblemAsync(await BookAsync(booker, booking), HttpStatusCode.BadRequest);
+        await ProblemAsync(await BookAsync(booker, booking), HttpStatusCode.BadRequest);
+        var remote = Assert.Single(_me.Events.Keys);
+        _home.Google.Instead = request => request.Method == "GET" && request.Path.EndsWith($"/events/{remote}", StringComparison.Ordinal)
+            ? TestGoogle.Error(HttpStatusCode.Forbidden, "forbidden", "The event cannot be read.")
+            : null;
+        await ProblemAsync(await BookAsync(booker, booking), HttpStatusCode.BadRequest);
+        _home.Google.Instead = null;
         _home.Clock.Advance(TimeSpan.FromMinutes(6));
         await LookAsync(host, account);
         Assert.Equal((Ten, "booked"), (Text((await GetAsync(owner, "bookings"))[0], "start"), Text((await GetAsync(owner, "bookings"))[0], "state")));
@@ -855,6 +915,33 @@ public sealed class BookingTests : IAsyncDisposable
         Assert.NotEqual(From("2001:db8:1:2::1"), From("2001:db8:1:3::1"));
         Assert.Equal("192.0.2.7", From("::ffff:192.0.2.7"));
         Assert.NotEqual(From("192.0.2.7"), From("192.0.2.8"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_provider_that_omits_the_event_tag_cannot_cancel_the_booking(bool google)
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host, google: google, dav: !google);
+        await TypeAsync(owner, new { where = "address", address = "Mint Plaza" });
+        var booker = host.Anonymous();
+        var mine = $"/api/book/manage/{Text(await Ok(await BookAsync(booker, Booking())), "manage")}";
+        if (google)
+        {
+            var json = Assert.Single(_me.Events.Values).Event.DeepClone().AsObject();
+            json.Remove("etag");
+            _me.Put(json);
+        }
+        else
+        {
+            var entry = Assert.Single(_family.Events);
+            _family.Events[entry.Key] = ("", entry.Value.Body);
+        }
+
+        await ProblemAsync(await booker.PostAsJsonAsync($"{mine}/cancel", new { }), HttpStatusCode.BadRequest);
+        Assert.DoesNotContain(_home.Internet.Requests, request => request.Method == "DELETE");
+        Assert.Equal("booked", Text(await Ok(await booker.GetAsync(mine)), "state"));
     }
 
     [Fact]

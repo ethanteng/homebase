@@ -449,7 +449,8 @@ Built: **Accept**, **Maybe** and **Decline** on an event the person was asked to
   sent.
 - **One time of a repeating event** gets an answer of its own: Google has an id for each time, and over CalDAV that
   time is written beside the event, as it is but for the answer. Answering all of it answers the times that were
-  changed and so are kept apart too, those still to come.
+  changed and so are kept apart too, those still to come. If only some answers could be saved, the page
+  asks the person to try again to finish.
 - **The copy has it at once**, as the provider gives it back, without waiting for the next look.
 
 ## Booking links
@@ -558,8 +559,8 @@ rather than random letters, unlike a shared link's.
 2. **The host takes a lock** for the person, so two bookers can't take the same time at once, and
    checks the time is still free in the copy.
 3. **It looks at the calendars that count once more**, each as the copy does, for what changed since its last
-   look, so a copy a minute old can't book over something just added. One whose provider takes longer than
-   12 seconds, or can't be reached, is gone by as it was copied.
+   look, so a copy a minute old can't book over something just added. If the calendars it needs can't
+   be checked within 12 seconds, the booker is asked to try again.
 4. **It writes the event** into the chosen calendar: the meeting type's name and the booker's as the
    title, the answers and the booker's link to cancel or reschedule in its notes, the booker as a guest,
    the Meet or the address, and an id Uncloud chose, so it can find the event again.
@@ -568,9 +569,9 @@ rather than random letters, unlike a shared link's.
    theirs to know: the booker is told only that it can't be booked just now.
 
 **When there's no knowing.** A provider can take the event and its answer never come. So the booking is kept, as being
-written, before it's sent, and its time held. The page sending it again finds the event by its id rather than making
-another. If the booker goes back and chooses another time instead, the page says which it sent before (`instead`), and
-what may have been booked then is cancelled first, so they never end up with two. If neither, the copy's next looks say whether it's there: if it is, it's a booking, whose booker has the
+written, before it's sent, and its time held. The page sending it again looks for the same event in the calendar
+where it was originally written, even if the meeting type now uses another calendar. If the booker goes back and chooses
+another time, the page says which it sent before (`instead`), and what may have been booked then is cancelled first. If neither, the copy's next looks say whether it's there: if it is, it's a booking, whose booker has the
 invitation; if it isn't, 5 minutes on, the time is let go. A provider that says no the first time it's asked leaves
 nothing behind.
 
