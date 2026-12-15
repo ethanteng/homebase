@@ -132,6 +132,21 @@ public sealed class GoogleSignIn : IDisposable
             return state is not null && _pending.TryGetValue(state, out var pending) && Alive(pending) ? (pending.UserId, pending.ReturnTo) : null;
     }
 
+    /// <summary>
+    /// The account one of this person's sign-ins ended with, or null while it's still under way. It may be finished
+    /// somewhere else than where it was started: in the tab Google sent back to the host, or by an app that caught it.
+    /// </summary>
+    /// <exception cref="LibraryException">It isn't theirs, was never started, or took too long.</exception>
+    public CalendarAccount? Finished(string userId, string? state)
+    {
+        lock (_lock)
+        {
+            if (state is null || !_pending.TryGetValue(state, out var pending) || pending.UserId != userId) throw Expired();
+            if (pending.Finishing is { Finishing: { IsCompletedSuccessfully: true } finished }) return finished.Result;
+            return Alive(pending) ? null : throw Expired();
+        }
+    }
+
     /// <summary>Lets go of this person's sign-ins, once they're turned off or deleted.</summary>
     public void Forget(string userId)
     {
@@ -167,7 +182,7 @@ public sealed class GoogleSignIn : IDisposable
                 ? _pending.GetValueOrDefault(wanted)
                 : _pending.Values.Where(other => other.UserId == userId).MaxBy(other => other.At);
             if (found is null || found.UserId != userId || !Alive(found))
-                throw new LibraryException("That sign-in has expired, or it’s from a different one. Connect Google again.", "calendar_sign_in");
+                throw Expired("calendar_sign_in");
             pending = found;
             finishing = new TaskCompletionSource<CalendarAccount>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (pending.Finishing is { } going && going.Code == code) joined = going.Finishing;
@@ -195,6 +210,9 @@ public sealed class GoogleSignIn : IDisposable
             throw said;
         }
     }
+
+    private static LibraryException Expired(string code = "not_found") =>
+        new("That sign-in has expired, or it’s from a different one. Connect Google again.", code);
 
     private bool Alive(Pending pending) => _options.Clock.GetUtcNow() - pending.At <= _options.SignInLimit;
 

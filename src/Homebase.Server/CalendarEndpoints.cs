@@ -54,6 +54,11 @@ internal static class CalendarEndpoints
             CancellationToken cancellationToken) =>
             Results.Ok(Describe(await engine.FinishGoogleAsync(user.Id, request.Address, request.State, cancellationToken), engine)));
 
+        // How one that was started stands, for the page waiting on it: it may be finished in another tab, the one Google
+        // sent back to this computer. account is null until it is.
+        app.MapGet("/api/calendar/accounts/google/{state}", (string state, CurrentUser user, GoogleSignIn google, CalendarEngine engine) =>
+            Results.Ok(new { account = google.Finished(user.Id, state) is { } account ? Describe(account, engine) : null }));
+
         app.MapGet(ReturnPath, ReturnAsync);
 
         // Disconnecting stops the account, forgets what unlocks it and deletes its copy. Nothing is deleted at its provider.
@@ -162,6 +167,9 @@ internal static class CalendarEndpoints
             provider = account.ProviderId,
             providerName = account.Provider.Name,
             kind = account.Kind.ToString().ToLowerInvariant(),
+            // What it was connected with, but for its password, for connecting it again.
+            server = account.Server?.AbsoluteUri,
+            account.Username,
             account.AddedAt,
             copy = new
             {
