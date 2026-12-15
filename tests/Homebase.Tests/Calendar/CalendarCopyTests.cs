@@ -407,13 +407,16 @@ public sealed class CalendarCopyTests : IAsyncDisposable
         Assert.Equal("current", Assert.Single((await GetAsync(owner, "accounts")).EnumerateArray()).GetProperty("copy").GetProperty("state").GetString());
     }
 
-    [Fact]
-    public async Task Incomplete_CalDAV_discovery_preserves_the_calendar_and_its_settings()
+    [Theory]
+    [InlineData(false)]
+    // While the account moves to another of iCloud's servers, too.
+    [InlineData(true)]
+    public async Task Incomplete_CalDAV_discovery_preserves_the_calendar_and_its_settings(bool moving)
     {
         var dav = _home.Dav;
         var family = dav.Calendars["family"] = new TestDavCalendar("Family")
             .Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"));
-        dav.Calendars["work"] = new TestDavCalendar("Work");
+        var work = dav.Calendars["work"] = new TestDavCalendar("Work");
         await using var host = _home.Host();
         var owner = await _home.OwnerAsync(host);
         var account = await ConnectAsync(host, owner, _home.ICloud());
@@ -422,19 +425,118 @@ public sealed class CalendarCopyTests : IAsyncDisposable
         var engine = host.Services.GetRequiredService<CalendarEngine>();
 
         family.ResourceTypeForbidden = true;
-        engine.Poke(account);
-        await Until(() => engine.Status(account)!.Failures > 0, () => "Incomplete discovery didn't fail.");
+        work.Put("2.ics", TestCalDav.Event("2", ":20261202T170000Z", "At work"));
+        if (moving) dav.Move("p64-caldav.icloud.com");
+        var cursor = await CursorAsync(owner);
+        await LookAsync(host, account);
 
+        // The other calendar is no worse for it, and this one says what's wrong with it.
+        Assert.Equal(["2026-12-01T17:00:00Z One", "2026-12-02T17:00:00Z At work"], await DecemberAsync(owner));
+        Assert.Equal(0, engine.Status(account)!.Failures);
+        Assert.Contains(calendar, (await GetAsync(owner, $"changes?since={cursor}")).GetProperty("calendars").EnumerateArray().Select(each => each.GetInt64()));
         var kept = (await CalendarsAsync(owner))["Family"];
+        Assert.Contains("couldn’t say anything about this calendar", kept.GetProperty("problem").GetString());
         Assert.Equal(calendar, kept.GetProperty("id").GetInt64());
         Assert.Equal("pink", kept.GetProperty("color").GetString());
         Assert.False(kept.GetProperty("busy").GetBoolean());
-        Assert.Equal(["2026-12-01T17:00:00Z One"], await DecemberAsync(owner));
+
+        // Said again, it's the one it was, caught up.
+        family.ResourceTypeForbidden = false;
+        family.Put("3.ics", TestCalDav.Event("3", ":20261203T170000Z", "Three"));
+        await LookAsync(host, account);
+        var back = (await CalendarsAsync(owner))["Family"];
+        Assert.Equal((calendar, "pink"), (back.GetProperty("id").GetInt64(), back.GetProperty("color").GetString()));
+        Assert.Null(back.GetProperty("problem").GetString());
+        Assert.Equal(3, (await DecemberAsync(owner)).Length);
 
         lock (dav) dav.Calendars.Remove("family");
         await LookAsync(host, account);
         Assert.Equal(["Work"], (await CalendarsAsync(owner)).Keys);
-        Assert.Empty(await DecemberAsync(owner));
+        Assert.Equal(["2026-12-02T17:00:00Z At work"], await DecemberAsync(owner));
+    }
+
+    [Fact]
+    public async Task An_event_that_never_comes_is_a_change_once_and_again_when_it_does()
+    {
+        _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"))
+            .Put("2.ics", TestCalDav.Event("2", ":20261202T170000Z", "Two"));
+        _home.Dav.Broken.Add("2.ics");
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        // From its very first copy, which isn't whole until the event comes.
+        var id = await ConnectAsync(host, owner, _home.ICloud());
+        async Task<string?> Problem() => (await CalendarsAsync(owner))["Home"].GetProperty("problem").GetString();
+        Assert.NotNull(await Problem());
+
+        // Told every look, an open page would read it all again, which asks for another look, for as long as it's open.
+        var cursor = await CursorAsync(owner);
+        for (var look = 0; look < 3; look++) await LookAsync(host, id);
+        Assert.Equal(cursor, await CursorAsync(owner));
+
+        _home.Dav.Broken.Clear();
+        await LookAsync(host, id);
+        Assert.Null(await Problem());
+        Assert.Equal(2, (await DecemberAsync(owner)).Length);
+        var whole = await CursorAsync(owner);
+        Assert.NotEqual(cursor, whole);
+        await LookAsync(host, id);
+        Assert.Equal(whole, await CursorAsync(owner));
+    }
+
+    [Fact]
+    public async Task Somebody_looking_hears_when_a_calendar_goes_wrong_and_when_its_right_again()
+    {
+        _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"));
+        _home.Dav.Calendars["work"] = new TestDavCalendar("Work");
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var id = await ConnectAsync(host, owner, _home.ICloud());
+        var home = (await CalendarsAsync(owner))["Home"].GetProperty("id").GetInt64();
+        var cursor = await CursorAsync(owner);
+        async Task HeardAsync(Task<JsonElement> waiting)
+        {
+            var heard = await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal([home], heard.GetProperty("calendars").EnumerateArray().Select(each => each.GetInt64()));
+            cursor = heard.GetProperty("cursor").GetInt64();
+        }
+
+        // Nothing in it changed that could be read: only that it couldn't be.
+        _home.Dav.Instead = request => request.Method == "REPORT" ? new HttpResponseMessage(HttpStatusCode.InternalServerError) : null;
+        _home.Dav.Calendars["home"].Put("2.ics", TestCalDav.Event("2", ":20261202T170000Z", "Two"));
+        var waiting = GetAsync(owner, $"changes?since={cursor}&wait=20");
+        await LookAsync(host, id);
+        await HeardAsync(waiting);
+        Assert.Contains("error 500", (await CalendarsAsync(owner))["Home"].GetProperty("problem").GetString());
+
+        _home.Dav.Instead = null;
+        _home.Dav.Calendars["home"].Delete("2.ics");
+        waiting = GetAsync(owner, $"changes?since={cursor}&wait=20");
+        await LookAsync(host, id);
+        await HeardAsync(waiting);
+        Assert.Null((await CalendarsAsync(owner))["Home"].GetProperty("problem").GetString());
+    }
+
+    [Theory]
+    // An error for one thing it was asked of the event, and no answer about the event at all.
+    [InlineData("<d:response><d:href>{0}1.ics</d:href><d:propstat><d:prop><c:calendar-data/></d:prop><d:status>HTTP/1.1 500 Oops</d:status></d:propstat></d:response>")]
+    [InlineData("")]
+    public async Task An_event_a_server_goes_wrong_on_quietly_isnt_taken_as_deleted_either(string answer)
+    {
+        var home = _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var id = await ConnectAsync(host, owner, _home.ICloud());
+
+        home.Put("1.ics", TestCalDav.Event("1", ":20261201T180000Z", "One, later"));
+        _home.Dav.Instead = request => !request.Body.Contains("calendar-multiget") ? null : TestInternet.Text(
+            $"<d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\">{string.Format(System.Globalization.CultureInfo.InvariantCulture, answer, request.Path)}</d:multistatus>",
+            "application/xml", HttpStatusCode.MultiStatus);
+        await LookAsync(host, id);
+        Assert.Equal(["2026-12-01T17:00:00Z One"], await DecemberAsync(owner));
+
+        _home.Dav.Instead = null;
+        await LookAsync(host, id);
+        Assert.Equal(["2026-12-01T18:00:00Z One, later"], await DecemberAsync(owner));
     }
 
     [Fact]

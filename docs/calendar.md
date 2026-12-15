@@ -102,7 +102,8 @@ to do).
   names it, but one on the internet can't send Uncloud there.
 - **A password goes only to the HTTPS host and port configured for the account.** iCloud accounts
   can also follow discovery to Apple's numbered CalDAV hosts, such as `p52-caldav.icloud.com`, on
-  the default HTTPS port. A server that points anywhere else is refused, saying where.
+  the default HTTPS port. A server that points anywhere else is refused, saying where. A server typed
+  in that belongs to a service Uncloud knows is connected as that service.
 - **A provider that stops taking what Uncloud has** isn't asked for ever, which can lock an account.
   Google ending a sign-in stops it at once; a CalDAV password stops after three refusals in a row,
   since iCloud now and then refuses a good one. The account says it has to be connected again, the
@@ -290,7 +291,8 @@ Built. How often is in `CalendarOptions`.
 - **An event that can't be read** is kept as it came and costs only itself.
 - **Only what the provider says is gone is gone.** An event a CalDAV server can't give just now is kept
   as it was and asked for again, a calendar that's suddenly empty is asked about twice, and an account
-  that says it has no calendars isn't believed. When iCloud moves an account to another of its servers,
+  that says it has no calendars isn't believed. A calendar the server can't describe just now stays as
+  it was and says so, while the account's others go on being kept current. When iCloud moves an account to another of its servers,
   its calendars are the same ones, with what was chosen for them.
 - **What's deleted at the provider** is gone from the copy at the next look. A calendar's past is in
   the backups, not in a Trash of its own; nothing here is ever deleted from a provider.
@@ -544,7 +546,7 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account; `{ shown, busy, color }`. Each says whether it's the person's own (`owned`), can be written to (`writable`), and why it couldn't be read, if it couldn't (`problem`). Built. |
 | `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking (never, until phase 4). `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. `truncated` is true when recurrence expansion reaches a limit and the range may be incomplete. Request shorter ranges for the rest. Built. |
 | `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. Built. |
-| `GET /changes?since=&wait=` | The calendars changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. Held up to 30 seconds, as Mail's is. `reset` means the cursor is from before the copy was put back from a backup: read everything again. Built. |
+| `GET /changes?since=&wait=` | The calendars changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. Starting or ceasing to have a `problem` is a change; still having it isn't. Held up to 30 seconds, as Mail's is. `reset` means the cursor is from before the copy was put back from a backup: read everything again. Built. |
 | `GET`, `PUT /name` | The person's name in booking addresses; `GET /name?try=` says whether one is free to choose. |
 | `GET`, `POST /meeting-types`, `PATCH`, `DELETE /meeting-types/{id}` | The person's meeting types, each with its link. |
 | `GET /bookings?from=&to=`, `POST /bookings/{id}/cancel` | Bookings made through the person's links, and cancelling one. |

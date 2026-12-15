@@ -46,6 +46,14 @@ public static class CalendarProviders
     public static CalendarProvider? Find(string? id) =>
         All.FirstOrDefault(provider => provider.Id.Equals(id?.Trim(), StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// The service whose own CalDAV server this is, or null for one Uncloud doesn't know: typed in, it's still that
+    /// service, with what's known about how it works.
+    /// </summary>
+    internal static CalendarProvider? At(Uri server) => CalDav.IsICloudOrigin(server)
+        ? Find(ICloud)
+        : All.FirstOrDefault(provider => provider.Server is { } known && CalendarHttp.SameOrigin(known, server));
+
     /// <summary>The service an address is plainly at, with the guesses Mail makes, or null when its domain doesn't say.</summary>
     public static CalendarProvider? ForAddress(string address) => Mail.MailProviders.ForAddress(address)?.Id switch
     {

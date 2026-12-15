@@ -60,6 +60,13 @@ public sealed class CalendarConnector : IDisposable
             throw new LibraryException("Google calendars are connected by signing in with Google.", "calendar_google");
         if (provider.Kind == CalendarKind.Feed)
             throw new LibraryException($"{provider.Name} is connected with a link. {provider.Hint}", "calendar_link");
+        if (typed is not null && CalendarProviders.At(typed) is { } known && (provider.Id == known.Id || provider.Id == CalendarProviders.Custom))
+        {
+            provider = known;
+            // From where that service starts, unless it was said where on it to look. iCloud finds its own way to the
+            // server an account is on, which can change, so one of those typed in isn't kept.
+            if (typed.AbsolutePath == "/" || known.Id == CalendarProviders.ICloud) typed = known.Server;
+        }
         var server = typed ?? provider.Server ?? throw new LibraryException("Enter the CalDAV server your calendar service says to use.", "calendar_server");
 
         var here = _accounts.For(userId).FirstOrDefault(account => account.Kind == CalendarKind.CalDav && account.Server == server
@@ -74,7 +81,7 @@ public sealed class CalendarConnector : IDisposable
         {
             var dav = new CalDav(_http, provider, server, username, password);
             var found = await dav.FindAsync(address, cancellationToken);
-            if (await dav.CalendarsAsync(found.Homes, cancellationToken) is not { Count: > 0 })
+            if (await dav.CalendarsAsync(found.Homes, cancellationToken) is not { Found.Count: > 0 })
                 throw new LibraryException($"There aren’t any calendars in {address}.", "calendar_server");
         }
         catch (CalendarRefusedException refused) { throw new LibraryException(refused.Message, "calendar_sign_in"); }

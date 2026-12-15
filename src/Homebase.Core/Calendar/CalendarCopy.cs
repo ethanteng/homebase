@@ -215,7 +215,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             catch (LibraryException error)
             {
                 _logger.LogWarning(error, "Couldn't copy calendar {Calendar} of account {Account}", calendar.Id, _account.Id);
-                index.Failed(calendar.Id, error.Message);
+                Tell(index, () => index.Failed(calendar.Id, error.Message));
                 failed.Add(error);
             }
         }
@@ -224,12 +224,12 @@ internal sealed class CalendarCopy : IAsyncDisposable
     }
 
     /// <summary>Keeps what a look found the account's calendars to be, telling whoever's waiting when they're any different.</summary>
-    private void Found(CalendarIndex index, IReadOnlyList<FoundCalendar> calendars)
+    private void Found(CalendarIndex index, IReadOnlyList<FoundCalendar> calendars, IReadOnlyCollection<string>? unsure = null)
     {
         if (calendars.Count == 0)
             // Not taken as every calendar having been deleted, which would throw away what was chosen for each.
             throw new LibraryException($"{_account.Provider.Name} says there aren’t any calendars in this account.", "calendar_server");
-        Tell(index, () => index.SetCalendars(_account.Id, calendars));
+        Tell(index, () => index.SetCalendars(_account.Id, calendars, unsure));
     }
 
     /// <summary>Does some writing, and tells whoever's waiting when it changed anything.</summary>
@@ -310,7 +310,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
                 // Once a token has worked, the calendar is one Google says changes for after all. One it gives no token for
                 // is as one whose token it refuses.
                 index.Looked(calendar.Id, Now, next, null, refusals: token is not null ? 0 : next is null ? refusals + 1 : refusals);
-                if (changed || calendar.CopiedAt is null) index.Touch(calendar.Id);
+                if (changed) index.Touch(calendar.Id);
             }));
             return;
         }
@@ -322,7 +322,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
     {
         var dav = new CalDav(_http, _account.Provider, _account.Server!, _account.Username ?? _account.Address, secret);
         var account = index.Account(_account.Id);
-        IReadOnlyList<FoundCalendar>? calendars = null;
+        DavCalendars? calendars = null;
         // Where they were last time, and looked for again when they aren't there: iCloud moves accounts now and then.
         if (account is { Homes.Count: > 0 }) calendars = await dav.CalendarsAsync(account.Homes, stop);
         if (calendars is null)
@@ -332,9 +332,12 @@ internal sealed class CalendarCopy : IAsyncDisposable
                 ?? throw new LibraryException($"{_account.Provider.Name} didn’t say where your calendars are.", "calendar_server");
             index.SetAccount(_account.Id, account);
         }
-        Found(index, calendars);
-        var found = calendars.ToDictionary(calendar => calendar.Remote, StringComparer.Ordinal);
-        await EachAsync(index, calendar => CalDavCalendarAsync(index, dav, calendar, found[calendar.Remote], account!.Addresses, stop));
+        Found(index, calendars.Found, calendars.Unsure);
+        var found = calendars.Found.ToDictionary(calendar => calendar.Remote, StringComparer.Ordinal);
+        await EachAsync(index, calendar => found.TryGetValue(calendar.Remote, out var now)
+            ? CalDavCalendarAsync(index, dav, calendar, now, account!.Addresses, stop)
+            : throw new LibraryException($"{_account.Provider.Name} couldn’t say anything about this calendar just now. What was copied " +
+                                         "is still here, and it will ask again.", "calendar_unreachable"));
     }
 
     /// <summary>
@@ -350,7 +353,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             && ((found.Tag is not null && found.Tag == calendar.Tag) || (found.Token is not null && found.Token == calendar.Token));
         if (unchanged)
         {
-            index.Looked(calendar.Id, Now, calendar.Token, calendar.Tag);
+            Tell(index, () => index.Looked(calendar.Id, Now, calendar.Token, calendar.Tag));
             return;
         }
 
@@ -402,7 +405,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             else
                 index.Failed(calendar.Id, $"{_account.Provider.Name} couldn’t give Uncloud {missed} of this calendar’s events. " +
                                           "The rest are up to date, and it will ask for those again.");
-            if (changed || calendar.CopiedAt is null) index.Touch(calendar.Id);
+            if (changed) index.Touch(calendar.Id);
         }));
     }
 
@@ -414,7 +417,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         var read = await CalendarLink.ReadAsync(_http, CalendarLink.Parse(secret), known?.Tag, known?.Modified, stop);
         if (read is not { } got)
         {
-            index.Looked(known!.Id, Now, null, known.Tag, known.Modified);
+            Tell(index, () => index.Looked(known!.Id, Now, null, known.Tag, known.Modified));
             return;
         }
         var feed = got.Feed;
@@ -430,7 +433,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             var there = feed.Events.Select(each => each.Key).ToHashSet(StringComparer.Ordinal);
             foreach (var key in index.Tags(calendar.Id).Keys.Where(key => !there.Contains(key))) changed |= index.Delete(calendar.Id, key);
             index.Looked(calendar.Id, Now, null, got.Tag, got.Modified);
-            if (changed || calendar.CopiedAt is null) index.Touch(calendar.Id);
+            if (changed) index.Touch(calendar.Id);
         }));
     }
 }

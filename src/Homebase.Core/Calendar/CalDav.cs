@@ -10,6 +10,13 @@ namespace Homebase.Core.Calendar;
 /// <param name="Key">Where it is, written the one way, since a server can write it one way here and another there.</param>
 internal sealed record DavEntry(string Key, string Href, string? Tag);
 
+/// <summary>The calendars of an account, as its server lists them.</summary>
+/// <param name="Unsure">
+/// Where there's something the server couldn't say enough about just now to know whether it's a calendar, or which: not
+/// one to read, nor, when it's one already copied, one that's gone.
+/// </param>
+internal sealed record DavCalendars(IReadOnlyList<FoundCalendar> Found, IReadOnlyList<string> Unsure);
+
 /// <summary>What changed in a calendar since a token.</summary>
 internal sealed record DavChanges(IReadOnlyList<DavEntry> Changed, IReadOnlyList<string> Gone, string? Token);
 
@@ -72,28 +79,32 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
     }
 
     /// <summary>Every calendar of events in the account, or null when its home isn't where it was.</summary>
-    public async Task<IReadOnlyList<FoundCalendar>?> CalendarsAsync(IReadOnlyList<Uri> homes, CancellationToken cancellationToken)
+    public async Task<DavCalendars?> CalendarsAsync(IReadOnlyList<Uri> homes, CancellationToken cancellationToken)
     {
         var calendars = new List<FoundCalendar>();
+        var unsure = new HashSet<string>(StringComparer.Ordinal);
         foreach (var home in homes)
         {
             var answer = await AskAsync(PropFind, home, 1, Properties(
                 "<d:resourcetype/><d:displayname/><d:owner/><d:current-user-principal/><d:current-user-privilege-set/><d:sync-token/>" +
                 "<s:getctag/><c:supported-calendar-component-set/><c:calendar-timezone/>"), cancellationToken);
             if (answer.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Forbidden or HttpStatusCode.MethodNotAllowed) return null;
-            var listed = Read(answer);
-            foreach (var each in listed)
+            foreach (var each in Read(answer))
             {
                 if (each.Status is 404 or 410) continue;
-                // The resource type is needed to distinguish a calendar from other resources in its home.
-                if (each.Broken || each.Status is >= 300 || each.Property(Dav + "resourcetype") is null)
-                    throw new LibraryException($"{Name} couldn’t list all of your calendars just now.", "calendar_unreachable");
+                var place = new Uri(answer.Url, each.Href);
+                var typed = each.Property(Dav + "resourcetype") is not null;
                 // A subscription to a calendar elsewhere has nothing in it here, only where it is.
-                if (!each.Is(Cal + "calendar") || each.Is(Cs + "subscribed")) continue;
+                if (typed && (!each.Is(Cal + "calendar") || each.Is(Cs + "subscribed"))) continue;
+                // What it is, or what it's called and whose it is, went wrong. The others in the account are no worse for it.
+                if (!typed || each.Broken || each.Status is >= 300)
+                {
+                    unsure.Add(Same(place));
+                    continue;
+                }
                 if (each.Property(Cal + "supported-calendar-component-set") is { } kinds && kinds.Elements(Cal + "comp").Any()
                     && kinds.Elements(Cal + "comp").All(kind => !"VEVENT".Equals((string?)kind.Attribute("name"), StringComparison.OrdinalIgnoreCase)))
                     continue;
-                var place = new Uri(answer.Url, each.Href);
                 var owner = Hrefs(each, Dav + "owner", answer.Url).FirstOrDefault();
                 var me = Hrefs(each, Dav + "current-user-principal", answer.Url).FirstOrDefault();
                 var mine = !each.Is(Cs + "shared") && (owner is null || me is null || Key(owner.AbsolutePath) == Key(me.AbsolutePath));
@@ -102,7 +113,9 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
                     Token: Text(each, Dav + "sync-token"), Tag: Text(each, Cs + "getctag")));
             }
         }
-        return [.. calendars.DistinctBy(calendar => calendar.Remote, StringComparer.Ordinal)];
+        if (calendars.Count == 0 && unsure.Count > 0)
+            throw new LibraryException($"{Name} couldn’t list your calendars just now. Try again in a moment.", "calendar_unreachable");
+        return new DavCalendars([.. calendars.DistinctBy(calendar => calendar.Remote, StringComparer.Ordinal)], [.. unsure]);
     }
 
     /// <summary>What changed in a calendar since a token, or null when the server won't say from there.</summary>
@@ -213,7 +226,8 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
     private bool AllowsSignIn(Uri url) => CalendarHttp.SameOrigin(server, url)
         || (provider.Id == CalendarProviders.ICloud && IsICloudOrigin(server) && IsICloudOrigin(url));
 
-    private static bool IsICloudOrigin(Uri url)
+    /// <summary>Whether an address is one of iCloud's calendar servers: the one to start from, or a numbered one it sends accounts to.</summary>
+    internal static bool IsICloudOrigin(Uri url)
     {
         if (url.Scheme != Uri.UriSchemeHttps || !url.IsDefaultPort) return false;
         var host = url.IdnHost;

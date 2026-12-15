@@ -121,6 +121,44 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         Assert.Empty(await AccountsAsync(owner));
     }
 
+    [Theory]
+    [InlineData("caldav.icloud.com", null)]
+    [InlineData("https://caldav.icloud.com/", "custom")]
+    [InlineData("caldav.icloud.com", "icloud")]
+    // The server its account is on today, which iCloud can change: it's found from the start each time.
+    [InlineData("p52-caldav.icloud.com", null)]
+    public async Task A_service_Uncloud_knows_is_that_service_when_its_server_is_typed_in(string server, string? provider)
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+
+        await ConnectAsync(host, owner, new { address = _home.Dav.Address, password = _home.Dav.Password, server, provider });
+
+        Assert.Equal("icloud", Assert.Single(await AccountsAsync(owner)).GetProperty("provider").GetString());
+        Assert.Equal(["Home"], (await CalendarsAsync(owner)).Keys);
+        // And the same one, however it's connected.
+        Assert.Contains("already connected", await ProblemAsync(await owner.PostAsJsonAsync("/api/calendar/accounts", _home.ICloud())));
+        Assert.Equal("zoho", CalendarProviders.At(new Uri("https://calendar.zoho.com/"))!.Id);
+        Assert.Null(CalendarProviders.At(new Uri("https://calendar.zoho.eu/")));
+        Assert.Null(CalendarProviders.At(new Uri("https://p52-caldav.icloud.com.example.com/")));
+    }
+
+    [Fact]
+    public async Task Something_the_server_cant_describe_doesnt_stop_an_account_connecting()
+    {
+        _home.Dav.Calendars["odd"] = new TestDavCalendar("Odd") { ResourceTypeForbidden = true };
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+
+        await ConnectAsync(host, owner, _home.ICloud());
+        Assert.Equal(["Home"], (await CalendarsAsync(owner)).Keys);
+
+        // But with nothing else there, it isn't said that there are no calendars.
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        lock (_home.Dav) _home.Dav.Calendars.Remove("home");
+        Assert.Contains("couldn’t list your calendars just now", await ProblemAsync(await member.PostAsJsonAsync("/api/calendar/accounts", _home.ICloud())));
+    }
+
     [Fact]
     public async Task A_server_typed_in_is_looked_through_for_calendars()
     {

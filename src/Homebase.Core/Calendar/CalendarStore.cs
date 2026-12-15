@@ -239,11 +239,16 @@ internal sealed class CalendarIndex : IDisposable
     /// Keeps the account's calendars as they were just found: new ones with the settings they start with, the rest with
     /// theirs, and none of those no longer there. What somebody chose for a calendar is never changed by its provider.
     /// </summary>
-    public void SetCalendars(string account, IReadOnlyList<FoundCalendar> found) => Together(() =>
+    /// <param name="unsure">Where there may be calendars the provider couldn't say enough about just now: any here stay as they are.</param>
+    public void SetCalendars(string account, IReadOnlyList<FoundCalendar> found, IReadOnlyCollection<string>? unsure = null) => Together(() =>
     {
         FollowMoved(account, found);
+        // By how each ends, as one that moved server while it couldn't be read is known only by that.
+        var staying = (unsure ?? []).Select(End).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var known = Calendars(account).ToDictionary(calendar => calendar.Remote, StringComparer.Ordinal);
-        foreach (var gone in known.Values.Where(calendar => found.All(other => other.Remote != calendar.Remote))) Remove(gone.Id);
+        foreach (var gone in known.Values.Where(calendar => found.All(other => other.Remote != calendar.Remote)
+                     && !(End(calendar.Remote) is { } end && staying.Contains(end))))
+            Remove(gone.Id);
         for (var place = 0; place < found.Count; place++)
         {
             var calendar = found[place];
@@ -284,7 +289,6 @@ internal sealed class CalendarIndex : IDisposable
     /// </summary>
     private void FollowMoved(string account, IReadOnlyList<FoundCalendar> found)
     {
-        static string? End(string remote) => remote.Contains('/', StringComparison.Ordinal) ? remote.TrimEnd('/').Split('/')[^1] : null;
         var known = Calendars(account);
         var missing = known.Where(calendar => found.All(other => other.Remote != calendar.Remote)).ToList();
         foreach (var calendar in found.Where(other => known.All(calendar => calendar.Remote != other.Remote)))
@@ -300,6 +304,9 @@ internal sealed class CalendarIndex : IDisposable
         }
     }
 
+    /// <summary>The last part of where a calendar is on a CalDAV server, which it keeps wherever it moves; null for any other.</summary>
+    private static string? End(string remote) => remote.Contains('/', StringComparison.Ordinal) ? remote.TrimEnd('/').Split('/')[^1] : null;
+
     /// <summary>Changes what the person has chosen for a calendar. What's null stays as it is. False when it isn't here.</summary>
     public bool Choose(long calendar, bool? shown, bool? busy, string? color) => Together(() =>
     {
@@ -312,16 +319,30 @@ internal sealed class CalendarIndex : IDisposable
         return true;
     });
 
-    /// <summary>Says how far a calendar's copy has got, now that it's been looked at.</summary>
-    public void Looked(long calendar, DateTimeOffset at, string? token, string? tag, string? modified = null, int refusals = 0) => Execute("""
-        UPDATE calendars SET token = $token, tag = $tag, modified = $modified, refusals = $refusals, problem = NULL,
-                             checked_at = $at, copied_at = COALESCE(copied_at, $at)
-        WHERE id = $id
-        """, ("$token", token), ("$tag", tag), ("$modified", modified), ("$refusals", refusals), ("$at", at.ToString("O")), ("$id", calendar));
+    /// <summary>
+    /// Says how far a calendar's copy has got, now that it's been looked at whole. That's a change when it's the first
+    /// time, or when something was wrong with it before: whoever is looking at it sees that too.
+    /// </summary>
+    public void Looked(long calendar, DateTimeOffset at, string? token, string? tag, string? modified = null, int refusals = 0) => Together(() =>
+    {
+        var before = Calendar(calendar);
+        Execute("""
+            UPDATE calendars SET token = $token, tag = $tag, modified = $modified, refusals = $refusals, problem = NULL,
+                                 checked_at = $at, copied_at = COALESCE(copied_at, $at)
+            WHERE id = $id
+            """, ("$token", token), ("$tag", tag), ("$modified", modified), ("$refusals", refusals), ("$at", at.ToString("O")), ("$id", calendar));
+        if (before is { CopiedAt: null } or { Problem: not null }) Touch(calendar);
+    });
 
-    /// <summary>Says why a calendar couldn't be looked at just now, while the rest of its account could.</summary>
-    public void Failed(long calendar, string problem) =>
-        Execute("UPDATE calendars SET problem = $problem WHERE id = $id", ("$problem", problem), ("$id", calendar));
+    /// <summary>
+    /// Says why a calendar, or some of it, couldn't be read just now, while the rest of its account could. A change when
+    /// it's a new reason, and not each time it's still the same one, which would have an open page read it all again.
+    /// </summary>
+    public void Failed(long calendar, string problem) => Together(() =>
+    {
+        if (Execute("UPDATE calendars SET problem = $problem WHERE id = $id AND problem IS NOT $problem", ("$problem", problem), ("$id", calendar)) > 0)
+            Touch(calendar);
+    });
 
     /// <summary>Forgets where a calendar's changes have got to, so it's copied whole at the next look.</summary>
     public void Restart(long calendar) => Execute("UPDATE calendars SET token = NULL, tag = NULL WHERE id = $id", ("$id", calendar));
