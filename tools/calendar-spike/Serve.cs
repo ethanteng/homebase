@@ -18,8 +18,10 @@ static class Serve
 
         // On the host's own computer a desktop app's sign-in comes back to 127.0.0.1, so the host
         // catches it itself, as Uncloud would. Not if something else has the port: on one computer,
-        // that's catch, playing the app on another.
-        var catchHere = app.Kind == "desktop" && Network.PortFree(options.Port);
+        // that's catch, playing the app on another. And not with --no-catch, so that this computer's
+        // own browsers end on a page that won't open, as any other computer's would, to paste from.
+        var portFree = Network.PortFree(options.Port);
+        var catchHere = app.Kind == "desktop" && portFree && !options.NoCatch;
 
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -69,11 +71,11 @@ static class Serve
         Console.WriteLine("Open this on the other computer or phone:");
         foreach (var address in Addresses(options.Listen)) Console.WriteLine($"  {address}");
         Console.WriteLine();
-        Console.WriteLine(catchHere
-            ? $"Sign-ins that end on this computer are caught here, on 127.0.0.1:{options.Port}."
-            : app.Kind == "desktop"
-                ? $"Port {options.Port} is taken, so sign-ins that end on this computer go to whatever has it (catch, if it's running)."
-                : $"Google returns this app's sign-ins to {app.RedirectUri}, which only an app opens.");
+        Console.WriteLine(
+            app.Kind != "desktop" ? $"Google returns this app's sign-ins to {app.RedirectUri}, which only an app opens."
+            : catchHere ? $"Sign-ins that end on this computer are caught here, on 127.0.0.1:{options.Port}."
+            : !portFree ? $"Port {options.Port} is taken, so sign-ins that end on this computer go to whatever has it (catch, if it's running)."
+            : $"Not catching sign-ins (--no-catch): a browser on this computer ends on a page that won't open, as on any other, so pasting can be tried here.");
         Console.WriteLine($"Stops after {options.Minutes} minutes, or Ctrl+C.");
         Console.WriteLine();
 
@@ -238,7 +240,7 @@ sealed class SignIns(GoogleApp app, bool show, bool keep) : IDisposable
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             tokens = await GoogleOAuth.Exchange(http, entry.SignIn, returned.Code!, timeout.Token);
             Add(entry, $"Exchanged the code for tokens, as Google's {app.Kind} app.");
-            foreach (var line in await Reading.Run(http, app, tokens, show, timeout.Token)) Add(entry, line);
+            await Reading.Run(http, app, tokens, show, line => Add(entry, line), timeout.Token);
             stage = "connected";
         }
         catch (GoogleException e)

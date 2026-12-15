@@ -59,7 +59,7 @@ static class Device
                 try
                 {
                     using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-                    foreach (var line in await Reading.Run(http, app, tokens, options.Show, timeout.Token)) Console.WriteLine($"  {line}");
+                    await Reading.Run(http, app, tokens, options.Show, line => Console.WriteLine($"  {line}"), timeout.Token);
                     return 0;
                 }
                 catch (Exception e) when (e is GoogleException or HttpRequestException or OperationCanceledException)

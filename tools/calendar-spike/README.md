@@ -15,9 +15,9 @@ Google's old copy-the-code page) can't be used.
 | Way | Run | What happens |
 | --- | --- | --- |
 | On the host itself | `serve`, and open its page on the same computer | Google returns to `127.0.0.1`, which is the host, and it finishes on its own. The control: this is how it would always work if people sat at the host. |
-| Paste the address | `serve`, and open its page on another computer or a phone | Google returns to `127.0.0.1` on that computer, where nothing answers. The person copies the address of the page that didn't open and pastes it into Uncloud's page. |
+| Paste the address | `serve`, and open its page on another computer or a phone; or `serve --no-catch` and open it on the same computer | Google returns to `127.0.0.1` on that computer, where nothing answers. The person copies the address of the page that didn't open and pastes it into Uncloud's page. |
 | The Uncloud app catches it | `catch` on the other computer, then open `serve`'s page there | The app, listening on `127.0.0.1`, takes the sign-in and hands it to the host. Nothing to copy. Only for computers with the app. |
-| The iPhone app's kind | `serve --client ios` | Google returns to an address only the iPhone app opens. A browser can't, so this pastes the address from Firefox, which shows it. What it tests is whether the host can finish a sign-in begun as the iPhone app. |
+| The iPhone app's kind | `serve --client ios` | Google returns to an address only the iPhone app opens. A browser can't, so this pastes the address from Chrome's console, where Chrome says it couldn't open it. What it tests is whether the host can finish a sign-in begun as the iPhone app. |
 | Sign-in for devices | `device` | Whether Google allows calendars there at all. Expected not. |
 
 Every sign-in that finishes is then used as Uncloud would use it: which scopes Google granted (its
@@ -63,6 +63,9 @@ may accept incoming connections: allow it, so the other computer or the phone ca
   and when Google ends on a page that won't open, copy that page's address, go back to the first tab
   and paste it.
 - **Pasting, from another computer**: the same, from its browsers.
+- **Pasting, from this computer's own browsers**: `serve --no-catch`, then open
+  `http://localhost:8790` in Safari, Chrome and Firefox here. With nothing catching the sign-in, each
+  ends on the same page that won't open as on any other computer.
 - **The app catching it**, on the other computer, which needs this repository and .NET there:
 
   ```sh
@@ -73,8 +76,13 @@ may accept incoming connections: allow it, so the other computer or the phone ca
   first and `serve` second: `serve` finds the port taken and leaves catching to `catch`. The browser's
   side of it is the same.
 - **The iPhone app's kind**: `GOOGLE_IOS_CLIENT_ID=… … -- serve --client ios`, then open the page in
-  Firefox and paste the address it says it can't open. On an iPhone, Safari shows what a person would
-  see without the app.
+  Chrome on the Mac and click **Connect Google**. On Google's tab, before going through its pages,
+  open the console (**View → Developer → JavaScript Console**). At the end Google sends the browser to
+  the iPhone app's own address, which nothing on the Mac opens, and Chrome says so in the console:
+  *Failed to launch 'com.googleusercontent.apps…' because the scheme does not have a registered
+  handler.* Copy the address between the quotes and paste it into the spike's page. A person would
+  never do this; the iPhone app would take the address itself. What matters is whether the host can
+  finish the sign-in with it, and stay signed in.
 - **Devices**: `GOOGLE_DEVICE_CLIENT_ID=… GOOGLE_DEVICE_CLIENT_SECRET=… … -- device`.
 
 | Option | |
@@ -84,6 +92,7 @@ may accept incoming connections: allow it, so the other computer or the phone ca
 | `--minutes <n>` | How long `serve` or `catch` keeps going: 30. |
 | `--show` | Also print calendar names. |
 | `--keep` | Don't revoke each sign-in at the end. Revoke it yourself at myaccount.google.com/connections. |
+| `--no-catch` | `serve` doesn't catch sign-ins that end on its own computer, so that computer's browsers can try pasting. |
 
 While `serve` runs, anybody on the network can open its page. That gets them nothing without signing
 in to Google themselves: a sign-in is found only by its random state, its verifier never leaves the
