@@ -28,12 +28,13 @@ struct RootView: View {
     }
 }
 
-/// Files, Mail and Chat for whoever has each turned on, and Settings (docs/ios.md, Settings). On iPad the tabs can
+/// Files, Mail, Calendar and Chat for whoever has each turned on, and Settings (docs/ios.md, Settings). On iPad the tabs can
 /// become a sidebar.
 struct SignedInView: View {
     enum Shown: Hashable {
         case files
         case mail
+        case calendar
         case chat
         case settings
     }
@@ -53,6 +54,11 @@ struct SignedInView: View {
                     MailView(account: account, mail: mail)
                 }
             }
+            if let calendar = model.calendar {
+                Tab("Calendar", systemImage: "calendar", value: Shown.calendar) {
+                    CalendarScreen(calendar: calendar)
+                }
+            }
             if let chat = model.chat {
                 Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: Shown.chat) {
                     ChatView(chat: chat)
@@ -65,8 +71,9 @@ struct SignedInView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        // Mail or Chat turned off under People while its tab was showing: Files, rather than nothing.
-        .onChange(of: model.mail == nil && shown == .mail || model.chat == nil && shown == .chat) { _, gone in
+        // Mail, Calendar or Chat turned off under People while its tab was showing: Files, rather than nothing.
+        .onChange(of: model.mail == nil && shown == .mail || model.calendar == nil && shown == .calendar
+            || model.chat == nil && shown == .chat) { _, gone in
             if gone { shown = .files }
         }
         .task(id: scenePhase == .active) {
@@ -83,6 +90,13 @@ struct SignedInView: View {
         }
         .onChange(of: model.chat != nil) { _, _ in
             openChatFromNotification()
+        }
+        // A new-booking one: Calendar, which shows what's been booked. Kept until Calendar is here, as Chat's is.
+        .onChange(of: PhoneNotifications.calendar.opened && model.calendar != nil, initial: true) { _, show in
+            if show { shown = .calendar }
+        }
+        .onChange(of: shown == .calendar && model.calendar?.showingLinks == true, initial: true) { _, links in
+            PhoneNotifications.calendar.shown = links
         }
         .onChange(of: shown == .mail && model.mail != nil, initial: true) { _, mail in
             PhoneNotifications.mail.shown = mail

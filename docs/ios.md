@@ -13,13 +13,14 @@ milestones say so.
 
 **Mail** is a tab beside **Files** for whoever has mail turned on: reading, acting, writing, mail
 kept on the phone and new-mail notifications are built. What it does, and why, is in
-[`mail.md`](mail.md#the-iphone-app).
+[`mail.md`](mail.md#the-iphone-app). **Calendar** and **Chat** are tabs too, described in
+[`calendar.md`](calendar.md#the-iphone-app) and [`chat.md`](chat.md).
 
 - [Why an app](#why-an-app)
 - [What the first version does](#what-the-first-version-does)
 - [How the phone reaches the host](#how-the-phone-reaches-the-host)
 - [Connecting](#connecting) and [signing in](#signing-in)
-- [Settings](#settings): who's signed in, mail accounts, notifications
+- [Settings](#settings): who's signed in, mail and calendar accounts, notifications
 - [Browsing](#browsing) and [opening a file](#opening-a-file)
 - [The code](#the-code)
 - [Testing and shipping](#testing-and-shipping), and [building it](#building-it)
@@ -162,8 +163,8 @@ in Safari** link for it (and, until uploads ship, for **Add files**).
 
 ## Settings
 
-Files, Mail and Chat are tabs, Mail and Chat only for whoever has each, and **Settings** is always
-the last. On iPad the tabs can become a sidebar, and Settings keeps its rows to a readable width in
+Files, Mail, Calendar and Chat are tabs, the last three only for whoever has each, and **Settings** is
+always the last. On iPad the tabs can become a sidebar, and Settings keeps its rows to a readable width in
 the middle of the screen, with its title in the tab bar above rather than out at the left edge.
 
 - **Who's signed in** is a card at the top, which opens **Profile**: name, username, the Uncloud
@@ -176,7 +177,9 @@ the middle of the screen, with its title in the tab bar above rather than out at
 - **Mail Accounts**, for whoever has mail: each account by its address alone, opening to how far
   its copy has got, its signatures and when its mail leaves the provider
   ([mail.md](mail.md#the-iphone-app)).
-- **Notifications:** a switch for Mail and one for Chat. If they're off for Uncloud in iOS Settings,
+- **Calendar Accounts**, for whoever has a calendar: each by its address alone, opening to how its copy is
+  getting on and its calendars, and **Add Account** ([calendar.md](calendar.md#the-iphone-app)).
+- **Notifications:** a switch for Mail, one for Chat and one for bookings. If they're off for Uncloud in iOS Settings,
   a button that opens it takes their place.
 - **Open Uncloud in Safari**, for what the app doesn't do, and the app's version.
 
@@ -256,7 +259,13 @@ src/Uncloud.iOS/
     MessagePage.swift        a message's page, in a web view locked to the app's own scheme
     Compose.swift            a message being written: who it goes to and from, drafts, sending
     ComposeView.swift        the sheet it's written in
-    PhoneNotifications.swift notifications of new mail and new messages: asking, the push address, a tap opening Mail or Chat
+    PhoneNotifications.swift notifications of new mail, messages and bookings: asking, the push address, what a tap opens
+    CalendarModel.swift      the Calendar tab's state: what's on, calendars and accounts, booking links, staying current
+    CalendarScreen.swift     the tab, and the schedule by day, week, list and month
+    CalendarEventSheet.swift an event opened: answering it, and cancelling a booking
+    BookingLinksScreen.swift booking links to share and turn on and off, and what's been booked
+    CalendarAccountViews.swift  which calendars are shown, an account from Settings, and adding one
+    CalendarWords.swift      days and times in words
     ChatModel.swift          the Chat tab's state: the list, conversations opened, writing, staying current
     ChatView.swift           the tab, its list of conversations, and starting or finding them
     ChatConversationScreen.swift  a conversation, writing in it, and its details
@@ -267,6 +276,9 @@ src/Uncloud.iOS/
       MailWriting.swift      drafts, sending, people to offer, and the web's rules for replies
       MailCache.swift        mail kept on the phone, to read without the host
       MailDevice.swift       this iPhone registered with the host to be told of new mail
+      Calendars.swift        the calendar endpoints and their types (docs/calendar.md)
+      CalendarTime.swift     days, and where events fall in them, by the web app's rules
+      CalendarMonths.swift   the schedule as it's been read, and which month to believe when two differ
       Chat.swift             the chat endpoints and their types (docs/chat.md)
       ChatMarkup.swift       a message's formatting and mentions, by the web app's rules
       UncloudError.swift     every refusal, worded for the person holding the device

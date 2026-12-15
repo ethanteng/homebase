@@ -26,13 +26,14 @@ internal sealed class CalendarHousehold : IAsyncDisposable
 
     /// <summary>A host that looks only when it's asked to, so each test says when.</summary>
     public TestHost Host(GoogleApps? apps = null, IDictionary<string, string?>? settings = null, Homebase.Core.Sync.ISyncthingApi? syncthing = null,
-        TimeSpan? retryAtMost = null, TimeSpan? revokeEvery = null) => new(Config,
-        settings: settings, syncthing: syncthing,
+        TimeSpan? retryAtMost = null, HttpMessageHandler? push = null, TimeSpan? revokeEvery = null) => new(Config,
+        settings: settings, syncthing: syncthing, mailPush: push,
         calendar: new CalendarOptions
         {
             Google = apps ?? new GoogleApps(TestGoogle.DesktopId, TestGoogle.DesktopSecret, TestGoogle.IosId),
             AskEvery = TimeSpan.FromMinutes(10),
             FeedEvery = TimeSpan.FromMinutes(10),
+            PushGap = TimeSpan.Zero,
             RetryAfter = TimeSpan.FromMilliseconds(50),
             RetryAtMost = retryAtMost ?? TimeSpan.FromMilliseconds(200),
             RevokeEvery = revokeEvery ?? TimeSpan.FromMinutes(10),
