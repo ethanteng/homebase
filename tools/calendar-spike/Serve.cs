@@ -240,7 +240,7 @@ sealed class SignIns(GoogleApp app, bool show, bool keep) : IDisposable
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             tokens = await GoogleOAuth.Exchange(http, entry.SignIn, returned.Code!, timeout.Token);
             Add(entry, $"Exchanged the code for tokens, as Google's {app.Kind} app.");
-            foreach (var line in await Reading.Run(http, app, tokens, show, timeout.Token)) Add(entry, line);
+            await Reading.Run(http, app, tokens, show, line => Add(entry, line), timeout.Token);
             stage = "connected";
         }
         catch (GoogleException e)

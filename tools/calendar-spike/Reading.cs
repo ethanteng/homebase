@@ -8,16 +8,16 @@ namespace CalendarSpike;
 
 // Once signed in, what Uncloud would do first: see what was granted, stay signed in, list the
 // calendars, copy every event, ask what changed since, and ask Google when the person is busy.
-// Lines leave out calendar names unless --show, so they're safe to paste.
+// Each line is said as it's found, so a failure partway keeps what came before it, and a calendar
+// that fails is said and passed over rather than ending the run. Lines leave out calendar names
+// unless --show, so they're safe to paste; each calendar is named by its kind instead.
 static class Reading
 {
-    public static async Task<List<string>> Run(HttpClient http, GoogleApp app, Tokens tokens, bool show, CancellationToken cancellationToken)
+    public static async Task Run(HttpClient http, GoogleApp app, Tokens tokens, bool show, Action<string> say, CancellationToken cancellationToken)
     {
-        var lines = new List<string>();
-
         var granted = tokens.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
         var missing = Scopes.All.Split(' ').Where(scope => !granted.Contains(scope)).Select(Scopes.Short).ToList();
-        lines.Add(missing.Count == 0
+        say(missing.Count == 0
             ? "Google granted both scopes asked for."
             : $"Google left out {string.Join(" and ", missing)}: its box was unticked on Google's page.");
 
@@ -26,65 +26,102 @@ static class Reading
             try
             {
                 await GoogleOAuth.Refresh(http, app, refresh, cancellationToken);
-                lines.Add("A refresh token came back, and refreshing with it works, so Uncloud would stay connected.");
+                say("A refresh token came back, and refreshing with it works, so Uncloud would stay connected.");
             }
             catch (GoogleException e)
             {
-                lines.Add($"A refresh token came back, but refreshing with it failed: {e.Message}");
+                say($"A refresh token came back, but refreshing with it failed: {e.Message}");
             }
         }
         else
         {
-            lines.Add("No refresh token came back, so Uncloud couldn't stay connected.");
+            say("No refresh token came back, so Uncloud couldn't stay connected.");
         }
 
         if (!granted.Contains(Scopes.Read))
         {
-            lines.Add("Without calendar.readonly there's nothing more to read.");
-            return lines;
+            say("Without calendar.readonly there's nothing more to read.");
+            return;
         }
 
         var api = new CalendarApi(http, tokens.AccessToken);
         var calendars = await api.Calendars(cancellationToken);
         var roles = calendars.GroupBy(calendar => calendar.Role).Select(group => $"{group.Count()} {group.Key}");
-        lines.Add($"{calendars.Count} calendars: {string.Join(", ", roles)}.");
+        say($"{calendars.Count} calendars: {string.Join(", ", roles)}.");
+
+        string Name(int i) => $"Calendar {i + 1} ({Kind(calendars[i])}{(show ? $", {calendars[i].Name}" : "")})";
 
         var copied = Stopwatch.StartNew();
-        var synced = new List<(CalendarEntry Calendar, string Token)>();
+        var synced = new List<(int Index, string Token)>();
         var total = 0;
         for (var i = 0; i < calendars.Count; i++)
         {
             var calendar = calendars[i];
-            var name = show ? calendar.Name : $"Calendar {i + 1}";
             if (calendar.Role == "freeBusyReader")
             {
-                lines.Add($"{name} ({calendar.Role}): busy times only, so no events to copy.");
+                say($"{Name(i)}, {calendar.Role}: busy times only, so no events to copy.");
                 continue;
             }
 
-            var copy = await api.EveryEvent(calendar.Id, cancellationToken);
-            total += copy.Events;
-            lines.Add($"{name} ({calendar.Role}{(calendar.Primary ? ", primary" : "")}): {copy.Events} events, "
-                + $"{copy.Repeating} of them repeating, in {copy.Pages} {(copy.Pages == 1 ? "page" : "pages")}"
-                + (copy.Stopped ? ", stopped at the spike's limit" : "")
-                + (copy.SyncToken is null ? ", and no sync token" : "")
-                + ".");
-            if (copy.SyncToken is { } token) synced.Add((calendar, token));
+            try
+            {
+                var copy = await api.EveryEvent(calendar.Id, cancellationToken);
+                total += copy.Events;
+                say($"{Name(i)}, {calendar.Role}: {copy.Events} events, "
+                    + $"{copy.Repeating} of them repeating, in {copy.Pages} {(copy.Pages == 1 ? "page" : "pages")}"
+                    + (copy.Stopped ? ", stopped at the spike's limit" : "")
+                    + (copy.SyncToken is null ? ", and no sync token" : "")
+                    + ".");
+                if (copy.SyncToken is { } token) synced.Add((i, token));
+            }
+            catch (GoogleException e)
+            {
+                say($"{Name(i)}, {calendar.Role}: copying its events failed. {e.Message}");
+            }
         }
-        lines.Add($"Copying all {total} events took {Seconds(copied.Elapsed)}.");
+        say($"Copying all {total} events took {Seconds(copied.Elapsed)}.");
 
+        // Asked straight after the copy, so a token Google won't take (410) says something about
+        // that kind of calendar, not about the token being old.
         var asked = Stopwatch.StartNew();
         var changes = 0;
-        foreach (var (calendar, token) in synced) changes += await api.ChangesSince(calendar.Id, token, cancellationToken);
-        lines.Add($"Asking what changed since, with each calendar's sync token: {changes} changes, in {Seconds(asked.Elapsed)}.");
+        var refused = 0;
+        foreach (var (index, token) in synced)
+        {
+            try
+            {
+                changes += await api.ChangesSince(calendars[index].Id, token, cancellationToken);
+            }
+            catch (GoogleException e)
+            {
+                refused++;
+                say($"{Name(index)}: asking what changed since its copy failed. {e.Message}");
+            }
+        }
+        say($"Asking what changed since, with each calendar's sync token: {changes} changes, in {Seconds(asked.Elapsed)}"
+            + (refused > 0 ? $", and {refused} of {synced.Count} calendars' tokens refused" : "") + ".");
 
-        var now = DateTimeOffset.UtcNow;
-        var (busy, errors) = await api.FreeBusy(calendars.Take(50).Select(calendar => calendar.Id).ToList(), now, now.AddDays(7), cancellationToken);
-        lines.Add($"Google's free/busy for the next 7 days: {busy} busy stretches"
-            + (errors > 0 ? $", and {errors} calendars it wouldn't answer for" : "") + ".");
-
-        return lines;
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var (busy, errors) = await api.FreeBusy(calendars.Take(50).Select(calendar => calendar.Id).ToList(), now, now.AddDays(7), cancellationToken);
+            say($"Google's free/busy for the next 7 days: {busy} busy stretches"
+                + (errors > 0 ? $", and {errors} calendars it wouldn't answer for" : "") + ".");
+        }
+        catch (GoogleException e)
+        {
+            say($"Asking Google's free/busy failed. {e.Message}");
+        }
     }
+
+    // What sort of calendar it is, from the shape of its ID, which says nothing about whose it is.
+    static string Kind(CalendarEntry calendar) =>
+        calendar.Primary ? "primary"
+        : calendar.Id.EndsWith("@group.v.calendar.google.com", StringComparison.OrdinalIgnoreCase) ? "Google's own, such as holidays or birthdays"
+        : calendar.Id.EndsWith("@import.calendar.google.com", StringComparison.OrdinalIgnoreCase) ? "subscribed to by address"
+        : calendar.Id.EndsWith("@group.calendar.google.com", StringComparison.OrdinalIgnoreCase) ? "made in Google Calendar"
+        : calendar.Id.Contains('@', StringComparison.Ordinal) ? "somebody's own"
+        : "other";
 
     static string Seconds(TimeSpan elapsed) => $"{elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)} s";
 }
