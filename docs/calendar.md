@@ -541,6 +541,10 @@ mistake. All-day events count only when the provider marks them busy.
 - **It needs Access from anywhere**, since bookers are outside the house. The link uses the host's
   public address, as shared links do, and **Booking links** says nobody outside can open it until
   Access from anywhere is on.
+- **A link in a message says what it's for** before it's opened: *Coffee with Sam Rivera*, or *Book a time with Sam
+  Rivera* for the person's page. What shows those previews reads the page without running it, so the host writes the title
+  in as it sends the page (`BookingPreview`). A link that leads nowhere, and a booker's own link to their booking, are
+  called what the rest of Uncloud is.
 - **What the page gives away** is the times this meeting type could be booked, and nothing about what
   fills the rest: no titles, no calendars, no other meeting types.
 - **At the foot of every one of these pages** is a quiet credit, *Booked with Uncloud · uncloud.life*, which opens
@@ -660,7 +664,8 @@ A booking page is open to anybody with its link, and every booking makes the per
 email whatever address was typed. So, as places to start, kept in one place to change (`CalendarOptions`):
 
 - **Looking for booking links**: a page that doesn't exist counts as a failed sign-in does
-  (`LoginThrottle`), per client address, as Chat's invitations do. An IPv6 address counts by its first half, here and
+  (`LoginThrottle`), per client address, as Chat's invitations do. The same one counts once a minute, since it's
+  looked up as the page is sent and again as it opens. An IPv6 address counts by its first half, here and
   in the limits below, since whoever has one has all of the second.
 - **Free times**: at most 60 asks a minute from one client address.
 - **Booking**: at most 5 bookings an hour from one client address, and 20 an hour through one link. Moving one counts
