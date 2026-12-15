@@ -12,7 +12,7 @@ opened the way a shared link is, through **Access from anywhere**.
 
 This document is the design. Nothing is built yet. The spike of signing in to Google from a computer
 that isn't the host is done ([What the spike found](#what-the-spike-found)), and [Phases](#phases)
-goes on with asking Google to review Uncloud's app, which takes weeks, then the engine.
+goes on with the engine. Asking Google to review Uncloud's app comes last.
 
 - [Decisions](#decisions)
 - [The shape of it](#the-shape-of-it)
@@ -524,25 +524,28 @@ Both go in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 1. **Spike** (in [`tools/calendar-spike`](../tools/calendar-spike)): done, December 2026. Signing in
    to Google from a computer that isn't the host works three ways, and what Google gives was read
    ([What the spike found](#what-the-spike-found)). Sign-in for devices wasn't tried. What the spike
-   left goes on below: Google's review, CalDAV and Proton in the engine, and the browsers not tried in
-   the web app.
-2. **Google's review**, started first because it takes weeks: register Uncloud's Google app, of both
-   kinds, desktop and iOS, and send it for review, with a privacy policy that covers calendars on
-   uncloud.life and the iPhone app's sign-in described as it works ([Still open](#still-open)).
-3. **The engine**: connecting, the copy, keeping it current, repeating events, and `/api/calendar` to
-   read it, with the switch under **People**. Tested against a small CalDAV server and a stand-in for
+   left goes on below: CalDAV and Proton in the engine, the browsers not tried in the web app, and
+   Google's review at the end.
+2. **The engine**: connecting, the copy, keeping it current, repeating events, and `/api/calendar` to
+   read it, with the switch under **People**. Uncloud's Google app is registered at the start, of both
+   kinds, desktop and iOS, since nothing signs in to Google without it, and published unreviewed
+   rather than left in *testing*, so sign-ins don't stop after 7 days. Until it's reviewed, Google
+   warns that it isn't verified and lets in 100 people in all. Tested against a small CalDAV server and a stand-in for
    Google's API inside the tests, and tried against real accounts as it's built, as Mail's was:
    iCloud, Fastmail and Zoho over CalDAV (finding the calendars, what changed, repeating events with
    exceptions across a change of clocks), and Proton's share link (what it holds, how soon it changes).
-4. **The web app's schedule**, and connecting Google from it: the app's way where it's running, and
+3. **The web app's schedule**, and connecting Google from it: the app's way where it's running, and
    pasting elsewhere, tried in Safari and Chrome on a Mac and Edge on Windows, which the spike didn't.
-5. **Booking**: names in addresses, meeting types, free times, the booking pages, booking into the
+4. **Booking**: names in addresses, meeting types, free times, the booking pages, booking into the
    calendar, the booker's own page, and the limits. First, whether CalDAV providers email the booker
    ([Still open](#still-open)). Until Google's review is through, booking into Google works behind its
    warning, for the 100 people it allows.
-6. **Everybody's own**: storage counted, and what happens to a person's links when they're turned off
+5. **Everybody's own**: storage counted, and what happens to a person's links when they're turned off
    or deleted.
-7. **The iPhone app**: the schedule, its own sign-in to Google, booking links to share, and
+6. **The iPhone app**: the schedule, its own sign-in to Google, booking links to share, and
    notifications.
+7. **Google's review**, before Calendar goes to anybody beyond those 100: a homepage and a privacy
+   policy that covers calendars on uncloud.life, a video of it in use, why each scope is needed, and
+   the iPhone app's sign-in described as it works ([Still open](#still-open)). It takes weeks.
 8. **Later**: making and changing events, Outlook and Microsoft 365, bookings with several people,
    reminders, paid bookings, and hearing from Google at once.
