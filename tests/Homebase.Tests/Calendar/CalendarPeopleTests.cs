@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Homebase.Core.Calendar;
+using Microsoft.Extensions.DependencyInjection;
 using static Homebase.Tests.Calendar.CalendarHousehold;
 
 namespace Homebase.Tests.Calendar;
@@ -155,6 +157,49 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         _home.Google.Instead = request => request.Path == "/revoke" ? throw new HttpRequestException("No route to host") : null;
         await Ok(await owner.DeleteAsync($"/api/users/{id}"));
         Assert.DoesNotContain((await owner.GetFromJsonAsync<JsonElement>("/api/users")).EnumerateArray(), user => user.GetProperty("id").GetString() == id);
+    }
+
+    [Fact]
+    public async Task Another_members_Google_exchange_waits_for_a_revocation_in_flight()
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, _) = await MemberAsync(host);
+        var other = await host.AddUserAsync(owner, "other", calendar: true);
+        var otherId = Path.GetFileName(await TestHost.UserRootAsync(other));
+        var start = await Ok(await other.PostAsJsonAsync("/api/calendar/accounts/google", new { }));
+        var address = _home.Google.Approve(start.GetProperty("url").GetString()!);
+
+        var revoking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exchanging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _home.Internet.InsteadAsync = async (request, stop) =>
+        {
+            if (request.Path == "/revoke")
+            {
+                revoking.TrySetResult();
+                await finishRevocation.Task.WaitAsync(stop);
+            }
+            if (request.Path == "/token" && request.Body.Contains("authorization_code", StringComparison.Ordinal))
+                exchanging.TrySetResult();
+            return null;
+        };
+
+        var deleting = owner.DeleteAsync($"/api/users/{id}");
+        Task<CalendarAccount> connecting;
+        bool overlapped;
+        try
+        {
+            await revoking.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var connector = host.Services.GetRequiredService<CalendarConnector>();
+            connecting = connector.FinishGoogleAsync(otherId, address, null, CancellationToken.None);
+            overlapped = await Task.WhenAny(exchanging.Task, Task.Delay(300)) == exchanging.Task;
+        }
+        finally { finishRevocation.TrySetResult(); }
+
+        await Ok(await deleting);
+        Assert.Equal(_home.Google.Address, (await connecting).Address);
+        Assert.Single(_home.Google.Revoked);
+        Assert.False(overlapped);
     }
 
     [Fact]
