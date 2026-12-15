@@ -30,39 +30,11 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     {
         // Before any copy is written: a folder already syncing would otherwise pick up .calendar, a live database, and a
         // deletion of it on a computer would delete the copy here.
-        KeepOutOfSync();
+        if (host.RootPath is { } root) SyncService.GuardAccounts(root, Logger);
         foreach (var account in accounts.Active()) Start(account);
         // Beside the rest: opening everybody's copy can take a while, when it's one to read again.
         lock (_lock)
             if (!_disposed && _tidying.IsCompleted) _tidying = Task.Run(ForgetDisconnected);
-    }
-
-    /// <summary>
-    /// Adds <c>.calendar</c> to the ignore file of every account folder that is already synced. A folder synced from now
-    /// on is guarded when it is added; this covers one that started syncing before calendars did.
-    /// </summary>
-    private void KeepOutOfSync()
-    {
-        if (host.RootPath is not { } root) return;
-        var users = Path.Combine(root, UserPaths.UsersDirectory);
-        try
-        {
-            if (!Directory.Exists(users)) return;
-            foreach (var userRoot in Directory.EnumerateDirectories(users))
-            {
-                if (!File.Exists(Path.Combine(userRoot, SyncService.IgnoreFile))) continue;
-                try { SyncService.GuardMetadata(userRoot); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
-                {
-                    Logger.LogWarning(error, "Couldn't keep calendars out of a synced folder");
-                }
-            }
-        }
-        // The drive went while it was being read.
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            Logger.LogWarning(error, "Couldn't look for synced folders to keep calendars out of");
-        }
     }
 
     /// <summary>

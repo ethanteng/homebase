@@ -159,6 +159,40 @@ public sealed class SyncTests : IDisposable
     }
 
     [Fact]
+    public void Folders_already_syncing_keep_mail_and_calendars_out_and_links_arent_followed()
+    {
+        var host = Directory.CreateTempSubdirectory("homebase-guard-").FullName;
+        try
+        {
+            string Folder(params string[] parts)
+            {
+                var folder = Directory.CreateDirectory(Path.Combine([host, .. parts])).FullName;
+                File.WriteAllText(Path.Combine(folder, SyncService.IgnoreFile), "*.tmp\n");
+                return folder;
+            }
+            string Ignored(string folder) => File.ReadAllText(Path.Combine(folder, SyncService.IgnoreFile));
+            var theirs = Folder("root", "users", "ada");
+            var elsewhere = Folder("elsewhere");
+            Directory.CreateSymbolicLink(Path.Combine(host, "root", "users", "linked"), elsewhere);
+
+            SyncService.GuardAccounts(Path.Combine(host, "root"), NullLogger.Instance);
+            Assert.Contains(".mail", Ignored(theirs));
+            Assert.Contains(".calendar", Ignored(theirs));
+            Assert.Equal("*.tmp\n", Ignored(elsewhere));
+
+            // Nor is the folder of everybody's, when that's the link.
+            var outside = Folder("outside", "bo");
+            Directory.CreateDirectory(Path.Combine(host, "other"));
+            Directory.CreateSymbolicLink(Path.Combine(host, "other", "users"), Path.Combine(host, "outside"));
+            SyncService.GuardAccounts(Path.Combine(host, "other"), NullLogger.Instance);
+            Assert.Equal("*.tmp\n", Ignored(outside));
+            // And a host whose folder isn't there starts all the same.
+            SyncService.GuardAccounts(Path.Combine(host, "gone"), NullLogger.Instance);
+        }
+        finally { Directory.Delete(host, recursive: true); }
+    }
+
+    [Fact]
     public async Task An_existing_ignore_file_is_added_to_rather_than_replaced()
     {
         await _sync.PairAsync(_ada.Id, Laptop, null, CancellationToken.None);

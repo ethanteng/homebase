@@ -616,6 +616,37 @@ public sealed partial class SyncService(
         File.WriteAllLines(file, lines);
     }
 
+    /// <summary>
+    /// The same for every account's whole folder that's already synced. A folder synced from now on is guarded as it's
+    /// added; this covers one that started syncing before there was mail, or calendars, to keep out of it. Run before
+    /// either is written. A folder that's a link, or under one, isn't followed: what's there isn't Uncloud's to change.
+    /// </summary>
+    public static void GuardAccounts(string hostRoot, ILogger logger)
+    {
+        try
+        {
+            var users = PathPolicy.Resolve(hostRoot, UserPaths.UsersDirectory);
+            if (!Directory.Exists(users)) return;
+            foreach (var userRoot in Directory.EnumerateDirectories(users))
+            {
+                try
+                {
+                    PathPolicy.RejectLink(userRoot);
+                    if (File.Exists(Path.Combine(userRoot, IgnoreFile))) GuardMetadata(userRoot);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+                {
+                    logger.LogWarning(error, "Couldn't keep mail and calendars out of a synced folder");
+                }
+            }
+        }
+        // The host's folder isn't there, or went while it was being read.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException)
+        {
+            logger.LogWarning(error, "Couldn't look for synced folders to keep mail and calendars out of");
+        }
+    }
+
     private SyncOwnership.Device OwnedDevice(string userId, string deviceId)
     {
         string id;
