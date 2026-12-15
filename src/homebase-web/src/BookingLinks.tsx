@@ -265,7 +265,8 @@ export default function BookingLinksPage({
 /** What bookers see the person called, and their part of their links: asked for once, before the first, and changed whenever they like. */
 function NameForm({ name, onClose, onNamed }: { name: BookingName; onClose: () => void; onNamed: (name: BookingName) => void }) {
   const id = useId();
-  const [shown, setShown] = useState(name.shown ?? "");
+  const initialShown = useRef(name.shown ?? "").current;
+  const [shown, setShown] = useState(initialShown);
   const [value, setValue] = useState(name.name ?? name.suggestion ?? "");
   const input = useRef<HTMLInputElement>(null);
   // Once the panel is open: a panel that opens gives its focus to the first thing in it, which closes it.
@@ -277,7 +278,13 @@ function NameForm({ name, onClose, onNamed }: { name: BookingName; onClose: () =
     setBusy(true);
     setError("");
     try {
-      onNamed(await api<BookingName>("/calendar/name", { method: "PUT", body: JSON.stringify({ name: value.trim().toLowerCase(), shown: shown.trim() }) }));
+      const displayName = shown.trim();
+      const body = JSON.stringify({
+        name: value.trim().toLowerCase(),
+        // An omitted name preserves the current setting. An empty name restores the automatic one.
+        shown: displayName === initialShown.trim() ? undefined : displayName,
+      });
+      onNamed(await api<BookingName>("/calendar/name", { method: "PUT", body }));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
       setBusy(false);
@@ -295,9 +302,12 @@ function NameForm({ name, onClose, onNamed }: { name: BookingName; onClose: () =
             value={shown}
             maxLength={100}
             autoComplete="name"
-            required
+            aria-describedby={`${id}-shown-help`}
             onChange={(event) => setShown(event.target.value)}
           />
+          <p id={`${id}-shown-help`} className="field-help">
+            Leave blank to use your account name or the name from your link.
+          </p>
         </div>
         <div className="field">
           <label htmlFor={id}>Link</label>

@@ -310,7 +310,7 @@ describe("the person's own", () => {
       if (path.startsWith("/calendar/events/")) return json(whole);
       if (path.startsWith("/calendar/changes")) return json({ cursor: 1, calendars: [], reset: false });
       if (path === "/calendar/name") {
-        if (method === "PUT") name = { ...name, name: String(body!.name), shown: String(body!.shown), suggestion: null };
+        if (method === "PUT") name = { ...name, name: String(body!.name), shown: typeof body!.shown === "string" ? body!.shown : name.shown, suggestion: null };
         return json(name);
       }
       if (path === "/calendar/meeting-types") {
@@ -371,6 +371,40 @@ describe("the person's own", () => {
     fireEvent.click(sheet().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam", shown: "Samantha Rivera" });
+  });
+
+  it.each([
+    { source: "the link", shown: "Sam" },
+    { source: "a long account name", shown: "S".repeat(101) },
+  ])("leaves the name from $source alone when only the link changes", async ({ shown }) => {
+    name = { ...name, shown };
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "Change your name and link" }));
+    expect(sheet().getByLabelText("Your name")).toHaveValue(shown);
+    fireEvent.change(sheet().getByLabelText("Link"), { target: { value: "sam-rivera" } });
+    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(asked("PUT", "/calendar/name")).toHaveLength(1));
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam-rivera" });
+  });
+
+  it("can clear a custom booking name", async () => {
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "Change your name and link" }));
+    fireEvent.change(sheet().getByLabelText("Your name"), { target: { value: "" } });
+    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(asked("PUT", "/calendar/name")).toHaveLength(1));
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam", shown: "" });
+  });
+
+  it("can use the first link as the booking name when no name is entered", async () => {
+    name = { ...name, name: null, shown: null, suggestion: "sam" };
+    types = [];
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    expect(sheet().getByLabelText("Your name")).toHaveValue("");
+    fireEvent.click(sheet().getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("heading", { name: "New booking link" })).toBeInTheDocument();
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam" });
   });
 
   it("lists links to copy and switch off, and what's coming up", async () => {
