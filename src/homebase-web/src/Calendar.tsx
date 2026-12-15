@@ -153,9 +153,9 @@ export default function Calendar({
     const asked = where.current;
     const mine = ++readEpoch.current;
     const schedule = await scheduleBetween(asked.from, asked.to, asked.zone, signal);
-    // Changes are asked for from the first answer on; each answer to /changes moves it on.
+    if (signal?.aborted || mine !== readEpoch.current || asked.key !== where.current.key) return;
+    // Start polling from the first schedule that is still in view.
     setCursor((current) => current ?? schedule.cursor);
-    if (mine !== readEpoch.current) return;
     setReads((current) => {
       const next = new Map(current);
       next.delete(asked.key);
@@ -266,11 +266,12 @@ export default function Calendar({
       }
       const queue: Choice = { ...choice };
       saving.current.set(calendar, queue);
-      let failed: unknown = null;
+      const failed = new Map<keyof Choice, unknown>();
       let shown = false;
       while (Object.keys(queue).length > 0) {
         const sent = { ...queue };
-        for (const name of Object.keys(sent) as (keyof Choice)[]) delete queue[name];
+        const fields = Object.keys(sent) as (keyof Choice)[];
+        for (const field of fields) delete queue[field];
         try {
           const kept = await api<CalendarView>(`/calendar/calendars/${calendar}`, { method: "PATCH", body: JSON.stringify(sent) });
           if (sent.shown !== undefined) shown = true;
@@ -284,9 +285,9 @@ export default function Calendar({
                 calendars: group.calendars.map((each) => (each.id === calendar ? kept : each)),
               })),
           );
-          failed = null;
+          for (const field of fields) failed.delete(field);
         } catch (failure) {
-          failed = failure;
+          for (const field of fields) failed.set(field, failure);
         }
       }
       saving.current.delete(calendar);
@@ -298,7 +299,7 @@ export default function Calendar({
           next.delete(calendar);
           return next;
         });
-      if (failed) fail(failed);
+      if (failed.size > 0) fail(failed.values().next().value);
     },
     [fail, refresh],
   );
@@ -341,8 +342,8 @@ export default function Calendar({
   }
 
   const connected = useCallback(
-    (account: CalendarAccount) => {
-      setConnecting(null);
+    (form: Connecting, account: CalendarAccount) => {
+      setConnecting((current) => (current === form ? null : current));
       setError("");
       setNotice(`${account.kind === "feed" ? (account.name ?? account.providerName) : account.address} is connected.`);
       void load().catch(fail);
@@ -365,7 +366,7 @@ export default function Calendar({
           key={connecting.again?.id ?? "new"}
           connecting={connecting}
           accounts={accounts ?? []}
-          onConnected={connected}
+          onConnected={(account) => connected(connecting, account)}
           onClose={() => setConnecting(null)}
           onSignedOut={onSignedOut}
         />

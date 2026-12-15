@@ -449,7 +449,12 @@ function GoogleStep({
     );
   return (
     <form className="calendar-form" onSubmit={(event) => void finish(event)}>
-      <p>Sign in on the tab that opened. If it ends on a page that won’t load, copy that page’s address and paste it here.</p>
+      <p>
+        <a href={start.url} target="_blank" rel="noopener noreferrer">
+          Open Google sign-in
+        </a>{" "}
+        if a tab didn’t open. If the tab ends on a page that won’t load, copy that page’s address and paste it here.
+      </p>
       <div className="field">
         <label htmlFor={id}>Address</label>
         <input
@@ -472,7 +477,7 @@ function GoogleStep({
           {busy ? "Signing in…" : "Connect"}
         </button>
         <button type="button" className="button secondary" onClick={onOpen}>
-          Open Google again
+          Start a new sign-in
         </button>
       </div>
     </form>

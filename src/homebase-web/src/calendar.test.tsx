@@ -293,6 +293,27 @@ describe("the schedule", () => {
     expect(await main().findByRole("button", { name: /^Dentist/ })).toBeInTheDocument();
   });
 
+  it("starts polling from the first schedule response still in view", async () => {
+    const reads: Array<(answer: Response) => void> = [];
+    let since: string | null = null;
+    instead = (_, path) => {
+      if (path.startsWith("/calendar/events?") && reads.length < 2) return new Promise((resolve) => reads.push(resolve));
+      if (path.startsWith("/calendar/changes?")) since = new URLSearchParams(path.split("?")[1]).get("since");
+      return null;
+    };
+    await openCalendar();
+    fireEvent.click(main().getByRole("button", { name: "List" }));
+    await waitFor(() => expect(reads).toHaveLength(2));
+
+    await act(async () => reads[0](json({ cursor: 11, events: [], truncated: false })));
+    await act(async () => reads[1](json({ cursor: 10, events: [], truncated: false })));
+    expect(since).toBe("10");
+
+    events.push(event("16", "Dentist", "2026-12-16T18:00:00Z", "2026-12-16T19:00:00Z"));
+    await act(async () => changed!(json({ cursor: 11, calendars: [1], reset: false })));
+    expect(await main().findByRole("button", { name: /Dentist$/ })).toBeInTheDocument();
+  });
+
   it("reads what changed again until it gets through, as a change is only told of once", async () => {
     await openCalendar();
     await waitFor(() => expect(changed).not.toBeNull());
@@ -387,6 +408,47 @@ describe("its accounts", () => {
     await act(async () => answer());
     await waitFor(() => expect(asked("PATCH", "/calendar").map((each) => each.body)).toEqual([{ color: "orange" }, { color: "teal" }]));
     expect(await main().findByRole("button", { name: "Color of Work: Teal" })).toBeInTheDocument();
+  });
+
+  it("reports a refused visibility change even when the queued Busy change succeeds", async () => {
+    let refuse: (answer: Response) => void = () => {};
+    instead = (method, _, body) =>
+      method === "PATCH" && (body as Partial<CalendarView>).shown === false
+        ? new Promise((resolve) => {
+            refuse = resolve;
+          })
+        : null;
+    await openAccounts();
+    const shown = await main().findByRole("switch", { name: "Show Family" });
+    const busy = main().getByRole("switch", { name: "Family counts as busy" });
+    fireEvent.click(shown);
+    fireEvent.click(busy);
+    expect(asked("PATCH", "/calendar/calendars/1").map(({ body }) => body)).toEqual([{ shown: false }]);
+
+    await act(async () => refuse(json({ detail: "Couldn’t save visibility." }, 503)));
+    expect(await main().findByRole("alert")).toHaveTextContent("Couldn’t save visibility.");
+    expect(asked("PATCH", "/calendar/calendars/1").map(({ body }) => body)).toEqual([{ shown: false }, { busy: false }]);
+    expect(shown).toBeChecked();
+    expect(busy).not.toBeChecked();
+  });
+
+  it("clears a refused choice when a newer choice for the same setting succeeds", async () => {
+    let refuse: (answer: Response) => void = () => {};
+    instead = (method, _, body) =>
+      method === "PATCH" && (body as Partial<CalendarView>).busy === false
+        ? new Promise((resolve) => {
+            refuse = resolve;
+          })
+        : null;
+    await openAccounts();
+    const busy = await main().findByRole("switch", { name: "Family counts as busy" });
+    fireEvent.click(busy);
+    fireEvent.click(busy);
+
+    await act(async () => refuse(json({ detail: "Couldn’t save Busy." }, 503)));
+    expect(asked("PATCH", "/calendar/calendars/1").map(({ body }) => body)).toEqual([{ busy: false }, { busy: true }]);
+    expect(busy).toBeChecked();
+    expect(main().queryByRole("alert")).toBeNull();
   });
 
   it("disconnect one, once somebody's sure", async () => {
@@ -509,6 +571,33 @@ describe("connecting", () => {
     expect(asked("POST", "/calendar/accounts")[0].body).toEqual({ provider: "proton", link: "https://calendar.proton.me/x" });
   });
 
+  it("keeps a new connection form open when a dismissed connection finishes", async () => {
+    let finish: (answer: Response) => void = () => {};
+    instead = (method, path) =>
+      method === "POST" && path === "/calendar/accounts"
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : null;
+    await choose("iCloud");
+    type("Email address", "new@icloud.com");
+    type("App password", "first password");
+    fireEvent.click(sheet().getByRole("button", { name: "Connect" }));
+    fireEvent.click(sheet().getByRole("button", { name: "Close" }));
+
+    fireEvent.click(main().getByRole("button", { name: "Connect" }));
+    fireEvent.click(await sheet().findByRole("button", { name: "iCloud" }));
+    type("Email address", "another@icloud.com");
+    type("App password", "second password");
+
+    const connected = account("a9", "new@icloud.com");
+    accounts.push(connected);
+    await act(async () => finish(json(connected)));
+    expect(await main().findByRole("region", { name: "new@icloud.com" })).toBeInTheDocument();
+    expect(sheet().getByLabelText("Email address")).toHaveValue("another@icloud.com");
+    expect(sheet().getByLabelText("App password")).toHaveValue("second password");
+  });
+
   it("doesn't offer Google where this copy of Uncloud can't sign in to it", async () => {
     providers = PROVIDERS.map((each) => (each.id === "google" ? { ...each, ready: false, apps: [] } : each));
     await openAccounts();
@@ -565,9 +654,23 @@ describe("connecting", () => {
       expect(asked("POST", "/calendar/accounts/google/finish")).toEqual([]);
     });
 
+    it("offers a direct link to the same Google sign-in when the browser blocks the popup", async () => {
+      vi.stubGlobal("open", vi.fn(() => null));
+      await choose("Google");
+      const link = await sheet().findByRole("link", { name: "Open Google sign-in" });
+      expect(link).toHaveAttribute("href", "https://accounts.google.com/?state=s0");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(asked("POST", "/calendar/accounts/google")).toHaveLength(1);
+
+      finished = google();
+      expect(await screen.findByText("ada@studio.com is connected.", {}, { timeout: 4000 })).toBeInTheDocument();
+      expect(asked("GET", "/calendar/accounts/google/").at(-1)?.path).toBe("/calendar/accounts/google/s0");
+    });
+
     it("can be opened again, and the sign-in waited on is the new one", async () => {
       await choose("Google");
-      fireEvent.click(await sheet().findByRole("button", { name: "Open Google again" }));
+      fireEvent.click(await sheet().findByRole("button", { name: "Start a new sign-in" }));
       await waitFor(() => expect(tabs[1]?.location.replace).toHaveBeenCalledWith("https://accounts.google.com/?state=s2"));
       await waitFor(() => expect(asked("GET", "/calendar/accounts/google/").at(-1)?.path).toBe("/calendar/accounts/google/s2"), { timeout: 4000 });
     });
