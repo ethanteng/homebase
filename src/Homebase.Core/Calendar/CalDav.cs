@@ -82,11 +82,12 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
                 "<s:getctag/><c:supported-calendar-component-set/><c:calendar-timezone/>"), cancellationToken);
             if (answer.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Forbidden or HttpStatusCode.MethodNotAllowed) return null;
             var listed = Read(answer);
-            // One it couldn't say anything about just now isn't one that's gone.
-            if (listed.Any(each => each.Broken))
-                throw new LibraryException($"{Name} couldn’t list all of your calendars just now.", "calendar_unreachable");
             foreach (var each in listed)
             {
+                if (each.Status is 404 or 410) continue;
+                // The resource type is needed to distinguish a calendar from other resources in its home.
+                if (each.Broken || each.Status is >= 300 || each.Property(Dav + "resourcetype") is null)
+                    throw new LibraryException($"{Name} couldn’t list all of your calendars just now.", "calendar_unreachable");
                 // A subscription to a calendar elsewhere has nothing in it here, only where it is.
                 if (!each.Is(Cal + "calendar") || each.Is(Cs + "subscribed")) continue;
                 if (each.Property(Cal + "supported-calendar-component-set") is { } kinds && kinds.Elements(Cal + "comp").Any()

@@ -15,6 +15,7 @@ internal sealed class TestDavCalendar(string name)
     public string? Owner { get; init; }
     public bool ReadOnly { get; init; }
     public bool Subscribed { get; init; }
+    public bool ResourceTypeForbidden { get; set; }
     public string? Zone { get; init; }
     public int Version { get; private set; } = 1;
 
@@ -159,18 +160,20 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
         var privileges = calendar.ReadOnly ? new[] { "read" } : ["read", "write"];
         var properties = new List<XElement>
         {
-            type,
             new(Dav + "displayname", calendar.Name),
             new(Dav + "owner", new XElement(Dav + "href", calendar.Owner ?? "/1234/principal/")),
             new(Dav + "current-user-principal", new XElement(Dav + "href", "/1234/principal/")),
             new(Dav + "current-user-privilege-set", privileges.Select(name => new XElement(Dav + "privilege", new XElement(Dav + name)))),
             new(Cal + "supported-calendar-component-set", new XElement(Cal + "comp", new XAttribute("name", calendar.Components))),
         };
+        if (!calendar.ResourceTypeForbidden) properties.Add(type);
         if (calendar.Zone is not null)
             properties.Add(new XElement(Cal + "calendar-timezone", $"BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:{calendar.Zone}\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"));
         if (OffersMarks) properties.Add(new XElement(Cs + "getctag", $"mark-{calendar.Version}"));
         if (OffersChanges) properties.Add(new XElement(Dav + "sync-token", Token(calendar.Version)));
         return new XElement(Dav + "response", new XElement(Dav + "href", href), Properties([.. properties]),
+            calendar.ResourceTypeForbidden ? new XElement(Dav + "propstat", new XElement(Dav + "prop", new XElement(Dav + "resourcetype")),
+                new XElement(Dav + "status", "HTTP/1.1 403 Forbidden")) : null,
             new XElement(Dav + "propstat", new XElement(Dav + "prop", new XElement(Cal + "calendar-description")), new XElement(Dav + "status", "HTTP/1.1 404 Not Found")));
     }
 

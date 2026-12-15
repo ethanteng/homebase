@@ -408,6 +408,36 @@ public sealed class CalendarCopyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Incomplete_CalDAV_discovery_preserves_the_calendar_and_its_settings()
+    {
+        var dav = _home.Dav;
+        var family = dav.Calendars["family"] = new TestDavCalendar("Family")
+            .Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"));
+        dav.Calendars["work"] = new TestDavCalendar("Work");
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var account = await ConnectAsync(host, owner, _home.ICloud());
+        var calendar = (await CalendarsAsync(owner))["Family"].GetProperty("id").GetInt64();
+        await Ok(await owner.PatchAsJsonAsync($"/api/calendar/calendars/{calendar}", new { busy = false, color = "pink" }));
+        var engine = host.Services.GetRequiredService<CalendarEngine>();
+
+        family.ResourceTypeForbidden = true;
+        engine.Poke(account);
+        await Until(() => engine.Status(account)!.Failures > 0, () => "Incomplete discovery didn't fail.");
+
+        var kept = (await CalendarsAsync(owner))["Family"];
+        Assert.Equal(calendar, kept.GetProperty("id").GetInt64());
+        Assert.Equal("pink", kept.GetProperty("color").GetString());
+        Assert.False(kept.GetProperty("busy").GetBoolean());
+        Assert.Equal(["2026-12-01T17:00:00Z One"], await DecemberAsync(owner));
+
+        lock (dav) dav.Calendars.Remove("family");
+        await LookAsync(host, account);
+        Assert.Equal(["Work"], (await CalendarsAsync(owner)).Keys);
+        Assert.Empty(await DecemberAsync(owner));
+    }
+
+    [Fact]
     public async Task One_calendar_going_wrong_leaves_the_others_to_be()
     {
         _home.Dav.Calendars["bad"] = new TestDavCalendar("Bad").Put("1.ics", TestCalDav.Event("1", ":20261201T170000Z", "One"));
