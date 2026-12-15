@@ -38,6 +38,8 @@ struct CalendarScreen: View {
         NavigationStack {
             content
                 .navigationTitle(calendar.empty ? "Calendar" : title)
+                // With room for it, the tabs are where a title would be, so the schedule says what it shows itself.
+                .navigationBarTitleDisplayMode(wide && !calendar.empty ? .inline : .large)
                 .toolbar { if !calendar.empty { tools } }
                 .navigationDestination(isPresented: $calendar.showingLinks) { BookingLinksScreen() }
         }
@@ -106,8 +108,38 @@ struct CalendarScreen: View {
 
     private var title: String {
         guard look == .week else { return CalendarWords.month(calendar.day, today: calendar.today) }
-        // A week in two months is named for the month most of it is in.
-        return CalendarWords.month(calendar.day.week(startingOn: calendar.firstWeekday) + 3, today: calendar.today)
+        let first = calendar.day.week(startingOn: calendar.firstWeekday)
+        return CalendarWords.days(first, first + 6, today: calendar.today)
+    }
+
+    /// What's shown, and the way to what's before and after it, where the tabs take the place of a title.
+    private var heading: some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.largeTitle.bold())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button("Earlier", systemImage: "chevron.backward") { step(-1) }.frame(width: 44, height: 44)
+            Button("Later", systemImage: "chevron.forward") { step(1) }.frame(width: 44, height: 44)
+        }
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .padding(.horizontal)
+        .padding(.top, 4)
+    }
+
+    private func step(_ by: Int) {
+        withAnimation {
+            switch look {
+            case .day: calendar.show(calendar.day + by)
+            case .week, .list: calendar.show(calendar.day + 7 * by)
+            case .month:
+                let month = calendar.day.month(adding: by)
+                calendar.show(month == calendar.today.month() ? calendar.today : month)
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -133,6 +165,7 @@ struct CalendarScreen: View {
         } else {
             VStack(spacing: 0) {
                 if let account = calendar.accounts?.first(where: \.needsSignIn) { again(account) }
+                if wide { heading }
                 switch look {
                 case .day:
                     if !wide { WeekStrip() }
@@ -244,7 +277,7 @@ struct DayButton: View {
                 }
                 Text(String(day.civil.day))
                     .font(.title3.weight(chosen || today ? .semibold : .regular))
-                    .foregroundStyle(chosen ? AnyShapeStyle(.white) : today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .foregroundStyle(chosen ? AnyShapeStyle(.background) : today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     .minimumScaleFactor(0.6)
                     .frame(width: min(size, 44), height: min(size, 44))
                     .background { if chosen { Circle().fill(.tint) } }
@@ -276,6 +309,8 @@ struct CalendarTimeGrid: View {
     @Environment(CalendarModel.self) private var calendar
     @ScaledMetric(relativeTo: .footnote) private var hour = 56.0
     @ScaledMetric(relativeTo: .caption) private var gutter = 58.0
+    /// How tall an event that's all day is, above the hours.
+    @ScaledMetric(relativeTo: .footnote) private var line = 28.0
     @State private var page: CalendarDay?
     /// How far down the hours it is, kept from one day to the next.
     @State private var position = ScrollPosition()
@@ -368,7 +403,7 @@ struct CalendarTimeGrid: View {
                 Text(CalendarWords.day(first, today: calendar.today))
                     .font(.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                ForEach(whole) { EventBlock(placed: $0).frame(minHeight: 28) }
+                ForEach(whole) { EventBlock(placed: $0).frame(height: line) }
             }
             .padding(.horizontal)
             .padding(.vertical, 9)
@@ -381,7 +416,7 @@ struct CalendarTimeGrid: View {
                     let day = first + count
                     VStack(spacing: 4) {
                         WeekdayButton(day: day)
-                        ForEach(calendar.events(on: day).filter(\.whole)) { EventBlock(placed: $0).frame(height: 26) }
+                        ForEach(calendar.events(on: day).filter(\.whole)) { EventBlock(placed: $0).frame(height: line) }
                     }
                     .padding(.horizontal, 2)
                     .frame(maxWidth: .infinity)
@@ -415,7 +450,7 @@ private struct WeekdayButton: View {
                 Text(CalendarWords.short(day)).foregroundStyle(.secondary)
                 Text(String(day.civil.day))
                     .fontWeight(.semibold)
-                    .foregroundStyle(today ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .foregroundStyle(today ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
                     .frame(minWidth: 32, minHeight: 32)
                     .background { if today { Circle().fill(.tint) } }
             }
@@ -446,7 +481,7 @@ private struct DayColumn: View {
             GeometryReader { space in
                 ForEach(slots) { slot in
                     let width = (space.size.width - (ruled ? 6 : 14)) / Double(slot.columns)
-                    EventBlock(placed: slot.placed, times: true, height: hour * Double(slot.to - slot.from) / 60 - 2)
+                    EventBlock(placed: slot.placed, times: true, narrow: ruled, height: hour * Double(slot.to - slot.from) / 60 - 2)
                         .frame(width: max(0, width - 2), height: max(0, hour * Double(slot.to - slot.from) / 60 - 2))
                         .offset(x: (ruled ? 3 : 0) + width * Double(slot.column), y: hour * Double(slot.from) / 60 + 1)
                 }
@@ -467,8 +502,6 @@ private struct DayColumn: View {
         .frame(maxWidth: .infinity)
         .frame(height: hour * 24, alignment: .top)
         .overlay(alignment: .leading) { if ruled { Rectangle().fill(.separator).frame(width: 0.5) } }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(CalendarWords.day(day, today: calendar.today))
     }
 }
 
@@ -476,6 +509,8 @@ private struct DayColumn: View {
 struct EventBlock: View {
     let placed: PlacedEvent
     var times = false
+    /// In a column of a week, where there's only room for when it starts.
+    var narrow = false
     var height = 28.0
     @Environment(CalendarModel.self) private var calendar
     @Environment(\.colorScheme) private var scheme
@@ -490,8 +525,8 @@ struct EventBlock: View {
                 let title = Text(event.title ?? "No title").fontWeight(.semibold).strikethrough(event.declined)
                 if times, height >= 44, case .moments(let start, let end) = event.when {
                     VStack(alignment: .leading, spacing: 0) {
-                        title.lineLimit(height >= 80 ? 3 : 1)
-                        Text(CalendarWords.times(start, end, in: calendar.zone)).lineLimit(1)
+                        title.lineLimit(height >= 80 ? 3 : narrow ? 2 : 1)
+                        Text(narrow ? CalendarWords.time(start, in: calendar.zone) : CalendarWords.times(start, end, in: calendar.zone)).lineLimit(1)
                         if height >= 80, let location = event.location { Text(location).lineLimit(1) }
                     }
                 } else {
@@ -501,7 +536,7 @@ struct EventBlock: View {
             .font(.footnote)
             .minimumScaleFactor(0.85)
             .foregroundStyle(event.declined ? AnyShapeStyle(.secondary) : outline ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
-            .padding(.horizontal, 9)
+            .padding(.horizontal, narrow ? 6 : 9)
             .padding(.vertical, height >= 44 ? 5 : 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: height >= 44 ? .topLeading : .leading)
             .background(outline ? AnyShapeStyle(.background) : AnyShapeStyle(color), in: .rect(cornerRadius: 8))
@@ -513,7 +548,13 @@ struct EventBlock: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(CalendarWords.spoken(placed, in: calendar.zone, calendar: calendar.calendar(event.calendar)?.name))
+        .accessibilityLabel(spoken(event))
+    }
+
+    /// Read out, one of a week's says its day, which the column it's in says to the eye.
+    private func spoken(_ event: CalendarEvent) -> String {
+        let words = CalendarWords.spoken(placed, in: calendar.zone, calendar: calendar.calendar(event.calendar)?.name)
+        return narrow ? "\(CalendarWords.day(placed.first, today: calendar.today)), \(words)" : words
     }
 }
 

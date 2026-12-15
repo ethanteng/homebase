@@ -101,6 +101,10 @@ final class CalendarModel {
     /// Goes up with each change, so what was asked for before one isn't taken for what's there after it.
     @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var listEpoch = 0
+    /// How the schedule was last looked at, for what's done here to read again what's on screen.
+    @ObservationIgnored private var lastLook = Look.day
+    /// Whether a calendar has been shown or hidden since the schedule was read.
+    @ObservationIgnored private var choseShown = false
     private var choices: [Int64: Choice] = [:]
     @ObservationIgnored private var saving: [Int64: Choice] = [:]
 
@@ -181,6 +185,7 @@ final class CalendarModel {
     /// Reads what's looked at that hasn't been, or has changed since. False when some of it couldn't be read.
     @discardableResult
     func look(_ look: Look) async -> Bool {
+        lastLook = look
         let wanted = months(for: look).filter { !fresh.contains($0) }
         guard !wanted.isEmpty else { return true }
         var complete = true
@@ -354,12 +359,11 @@ final class CalendarModel {
     }
 
     private func save(_ id: Int64) async {
-        var showing = false
         while let next = saving[id], !next.isEmpty {
             saving[id] = Choice()
             do {
                 let kept = try await ask { try await $0.chooseCalendar(id, shown: next.shown, busy: next.busy, color: next.color) }
-                if next.shown != nil { showing = true }
+                if next.shown != nil { choseShown = true }
                 // A list read before this was kept would put it back as it was.
                 listEpoch += 1
                 groupsRead = groupsRead?.map { group in
@@ -371,19 +375,21 @@ final class CalendarModel {
                 failure = Self.words(error)
             }
         }
-        // One just shown has events this hasn't read. What's on screen is read again where it's shown.
-        if showing {
-            epoch += 1
-            fresh = []
-            for month in months.keys.sorted(by: { abs($0 - day.month()) < abs($1 - day.month()) }) { _ = await read(month) }
+        // As the host has it now.
+        saving[id] = nil
+        choices[id] = nil
+        // One just shown has events this hasn't read: once for all of them, when several are chosen together.
+        if choseShown, saving.isEmpty {
+            choseShown = false
+            await again()
         }
-        // As the host has it now, unless something else has been chosen since.
-        if saving[id]?.isEmpty != false {
-            saving[id] = nil
-            choices[id] = nil
-        } else {
-            await save(id)
-        }
+    }
+
+    /// Reads again what's on screen, after something was done here that changes it.
+    private func again() async {
+        epoch += 1
+        fresh = []
+        await look(lastLook)
     }
 
     // MARK: Events
@@ -408,10 +414,8 @@ final class CalendarModel {
 
     /// Something was done here: what's on screen is read again without waiting to be told.
     private func changed() {
-        epoch += 1
-        fresh = []
         Task {
-            for month in months.keys.sorted(by: { abs($0 - day.month()) < abs($1 - day.month()) }) { _ = await read(month) }
+            await again()
             if types != nil { await loadLinks() }
         }
     }

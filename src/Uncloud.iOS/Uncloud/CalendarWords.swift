@@ -43,6 +43,14 @@ enum CalendarWords {
         return day.civil.year == today.civil.year ? date.formatted(style(zone).month(.wide)) : date.formatted(style(zone).month(.wide).year())
     }
 
+    /// "December 13 – 19".
+    static func days(_ first: CalendarDay, _ last: CalendarDay, today: CalendarDay) -> String {
+        let zone = TimeZone.current
+        let range = first.start(in: zone)..<last.start(in: zone)
+        let format = Date.IntervalFormatStyle(timeZone: zone).month(.wide).day()
+        return range.formatted(first.civil.year == today.civil.year && last.civil.year == today.civil.year ? format : format.year())
+    }
+
     /// "T", over a day's number.
     static func letter(_ day: CalendarDay) -> String { day.start(in: .current).formatted(style(.current).weekday(.narrow)) }
     static func short(_ day: CalendarDay) -> String { day.start(in: .current).formatted(style(.current).weekday(.abbreviated)) }

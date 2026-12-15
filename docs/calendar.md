@@ -16,7 +16,8 @@ events, with [`/api/calendar`](#the-api) to read it all; the web app's screens (
 `src/homebase-web`: the schedule, its accounts, connecting each kind, and the switch under **People**, with
 the Uncloud app on a computer catching a sign-in to Google; and [booking links](#booking-links) (phase 4), with
 the pages people book from, and [answering invitations](#answering-invitations); and what becomes of it all when
-somebody is turned off or deleted ([Everybody's own](#everybodys-own), phase 5). Reading has been tested
+somebody is turned off or deleted ([Everybody's own](#everybodys-own), phase 5); and [the iPhone app](#the-iphone-app)
+(phase 6). Reading has been tested
 against stand-ins for Google and CalDAV, and with one person's real Google and iCloud accounts. Booking and
 answering, which write to calendars, have been tried only with the stand-ins so far. Fastmail,
 Zoho and Proton haven't been tried yet ([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
@@ -403,6 +404,9 @@ Before Calendar is turned on for anybody who isn't helping to try it, each of th
   given here shows at the provider and reaches whoever asked, for one event, one time of a repeating one, and all
   of it. iCloud, Fastmail and Zoho emailing a booker from outside their own service can wait
   ([Still open](#still-open)).
+- **The iPhone app**, on a phone: signing in to Google from it, with Uncloud's own client, and a **New booking** that
+  comes through Apple and opens what's been booked. The relay at uncloud.life has to be the one that knows
+  `kind: "booking"`, from the same version or later: an older one says *New mail*.
 - **The Uncloud app catching it**, from a Mac that syncs with the host: that it finishes with nothing to paste,
   and that the tab ends in Uncloud. Both the host and the app on that Mac have to be 0.1217 or later.
 - **Proton's share link**: what it holds, and how soon a change shows in it.
@@ -457,7 +461,7 @@ Built: **Accept**, **Maybe** and **Decline** on an event the person was asked to
 
 ## Booking links
 
-Built, all but the notification on the iPhone, as the user chose from drawn options in December 2026.
+Built, as the user chose from drawn options in December 2026.
 
 ### Meeting types
 
@@ -623,7 +627,7 @@ The booker hears from the provider, not from Uncloud:
   address, through Mail, is [still open](#still-open).
 - **The person** hears of a booking the way they hear of any new meeting in their calendar, and it's
   in the schedule and under **Booking links**. On the iPhone, a notification through the relay Mail uses, which
-  says **New booking** and nothing more. Not built ([Phases](#phases)).
+  says **New booking** and nothing more ([The iPhone app](#the-iphone-app)). Built.
 
 ### Video links
 
@@ -694,7 +698,7 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET`, `PUT /name` | The person's name in booking addresses, with one to suggest until they've chosen, what every link starts with (`at`), and whether anybody outside can open one (`reachable`). `GET /name?try=` says why one can't be chosen (`problem`), or null. Built. |
 | `GET`, `POST /meeting-types`, `PATCH`, `DELETE /meeting-types/{id}` | The person's meeting types: their settings (`MeetingSettings`), `path`, `link`, and `problem`, what's to be put right before one can be booked as it's meant to be. What a change says is changed, null included, and the rest stays. Built. |
 | `GET /bookings?from=&to=`, `POST /bookings/{id}/cancel` | Bookings made through the person's links, from now on unless `from` says, cancelled ones too; and cancelling one, with `{ reason }`. Built. |
-| `PUT /device`, `DELETE /device` | The phone to tell of new bookings, as Mail's. |
+| `PUT /device`, `DELETE /device` | `{ token, sandbox }`: the phone this session is signed in on, to tell of new bookings, and no longer, as Mail's. Built. |
 
 And for the Uncloud app on somebody's computer, needing no session but signed with the computer's own key, as
 [letting go of one](technical.md) is:
@@ -731,10 +735,32 @@ And for bookers, needing no session, under `/api/book`, all built:
 
 ## The iPhone app
 
-- **The schedule**, as on the web: day, week and the list, every calendar together.
-- **Booking links**: each meeting type with its link to share and its switch. Making and changing them
-  is on the web first.
-- **New booking** notifications through the relay.
+Built, as the user chose from drawn options in December 2026. **Calendar** is a tab between Mail and Chat for whoever
+has it on.
+
+- **The schedule** opens on the day, hour by hour, with the week across the top, each day marked for what's on it.
+  The list and the month are a tap away, and the phone remembers which was last used. A week side by side has no
+  room on an iPhone; on an iPad it's what opens. Days, weeks and months are swiped through, and going from day to
+  day keeps to the same time of day.
+- **An event** opens over it: when, the person's answer where they were asked, its call, its place, on a map where
+  it's an address, its guests and its notes as text, and the way to it at its provider. Somebody's booking shows who
+  booked it and what they answered, and can be cancelled.
+- **Booking links** are behind a button on the schedule: each thing to be booked for, with its link to share and its
+  switch, the page they're all on, and what's coming up. Making and changing them is on the web first.
+- **Which calendars are shown** is behind another, a tick each. Their accounts are in **Settings**, as Mail's are: each
+  opens to how its copy is getting on and its calendars' colors, whether each is shown and whether it counts as busy,
+  and disconnects. **Add Account** takes every service the web app does. With no account yet, the tab offers it itself.
+- **Google signs in through the system's own window for it** (`ASWebAuthenticationSession`), as Uncloud's iPhone app
+  with Google ([Signing in through Google](#signing-in-through-google)). It ends with an address only this app is
+  given, which goes to the host to finish with: nothing is pasted, and the app never sees the person's password. A host
+  built without that app doesn't offer Google here.
+- **It's read a month at a time** as it's looked at, and kept in memory only: nothing of anybody's calendars is kept on
+  the phone. While the tab is open it stays current by `/changes`. While the host can't be reached it says so, over
+  what was already shown; opened then, it has nothing to show until the host is back.
+- **New booking** is told of once for each booking, through the relay Mail and Chat use, which is sent the phone's push
+  address and `kind: "booking"` and nothing else: not who, what or when. Tapped, it opens what's been booked. It has a
+  switch of its own under **Notifications**, and goes with the sign-in (`calendar_devices`). One whose provider's answer
+  was lost is told of when its page sends it again and it's found. A booking moved or cancelled isn't told of.
 
 ## Licences
 
@@ -804,8 +830,10 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 5. **Everybody's own**: built, December 2026. Storage counted, and given back by a disconnected account, and what
    happens to a person's links, and to Uncloud's access to their Google accounts, when they're turned off or
    deleted.
-6. **The iPhone app**: the schedule, its own sign-in to Google, booking links to share, and
-   notifications.
+6. **The iPhone app**: built, December 2026: the schedule, its own sign-in to Google, accounts, booking links to share,
+   and notifications. Tried in the simulator against stand-ins for Google and iCloud. Still to be tried: signing in to
+   Google for real from a phone, and a notification that comes through Apple
+   ([What's left to try](#whats-left-to-try)).
 7. **Google's review**, before Calendar goes to anybody beyond those 100: a homepage and a privacy
    policy that covers calendars on uncloud.life, a video of it in use, why each scope is needed, and
    the iPhone app's sign-in described as it works ([Still open](#still-open)). It takes weeks.

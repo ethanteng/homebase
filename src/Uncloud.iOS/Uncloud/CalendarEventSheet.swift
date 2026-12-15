@@ -135,10 +135,11 @@ struct CalendarEventSheet: View {
                 } label: {
                     ZStack {
                         Text(words).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).opacity(sending == answer ? 0 : 1)
-                        if sending == answer { ProgressView().tint(.white) }
+                        if sending == answer { ProgressView() }
                     }
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .foregroundStyle(shown == answer ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    // Dark, the app's blue is a light one, which white can't be read on.
+                    .foregroundStyle(shown == answer ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
                     .background(shown == answer ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: .capsule)
                     .contentShape(.capsule)
                 }

@@ -382,8 +382,6 @@ private struct ConnectForm: View {
                     field("Address", $address, .address, type: .emailAddress, prompt: "you@example.com")
                     line("Password") {
                         SecureField("Password", text: $password, prompt: Text(custom ? "Required" : "App password"))
-                            // An app password is for this once: iOS isn't to offer to keep it, nor the one it has for Uncloud.
-                            .textContentType(.oneTimeCode)
                             .focused($focus, equals: .password)
                             .submitLabel(asksServer ? .next : .go)
                             .onSubmit { if asksServer { focus = .server } else { connect() } }
