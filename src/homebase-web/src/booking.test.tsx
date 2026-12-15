@@ -490,7 +490,10 @@ describe("the person's own", () => {
     expect(body).not.toHaveProperty("problem");
   });
 
-  it("says whose each calendar is, and who can book one that isn't on the page", async () => {
+  it.each([
+    { secondAddress: "sam@icloud.com", googleGroup: "sam@gmail.com", iCloudGroup: "sam@icloud.com" },
+    { secondAddress: "sam@gmail.com", googleGroup: "sam@gmail.com · Google Calendar", iCloudGroup: "sam@gmail.com · iCloud Calendar" },
+  ])("identifies conflict calendars when the second account is $secondAddress", async ({ secondAddress, googleGroup, iCloudGroup }) => {
     const usual = answer;
     const work = (id: number, account: string, busy: boolean) =>
       ({ id, account, name: "Work", shown: true, busy, color: "blue", owned: true, writable: true, main: true, checkedAt: null, problem: null });
@@ -498,16 +501,20 @@ describe("the person's own", () => {
       path === "/calendar/calendars"
         ? json([
             { id: "a1", address: "sam@gmail.com", name: null, provider: "google", providerName: "Google Calendar", calendars: [work(1, "a1", true)] },
-            { id: "a2", address: "sam@icloud.com", name: null, provider: "icloud", providerName: "iCloud Calendar", calendars: [work(2, "a2", false)] },
+            { id: "a2", address: secondAddress, name: null, provider: "icloud", providerName: "iCloud Calendar", calendars: [work(2, "a2", false)] },
           ])
         : usual(method, path, body);
     await arrive("Booking links");
     fireEvent.click(await screen.findByRole("button", { name: /^Coffee ?1 hr/ }));
     fireEvent.click(sheet().getByRole("button", { name: "More options" }));
-    const counted = (account: string) => within(sheet().getByRole("group", { name: account })).getByRole("checkbox", { name: "Work" });
-    expect(counted("sam@gmail.com")).toBeChecked();
-    expect(counted("sam@icloud.com")).not.toBeChecked();
-    fireEvent.click(counted("sam@icloud.com"));
+    const counted = (account: string) => {
+      const group = within(sheet().getByRole("group", { name: account }));
+      expect(group.getByText(account)).toBeVisible();
+      return group.getByRole("checkbox", { name: "Work" });
+    };
+    expect(counted(googleGroup)).toBeChecked();
+    expect(counted(iCloudGroup)).not.toBeChecked();
+    fireEvent.click(counted(iCloudGroup));
 
     const listed = sheet().getByRole("checkbox", { name: "Show on my booking page" });
     expect(listed).toHaveAccessibleDescription("Listed at home.example/book/sam.");

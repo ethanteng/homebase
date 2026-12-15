@@ -211,6 +211,16 @@ export default function MeetingTypeForm({
     </div>
   );
   const calendars = groups.flatMap((group) => group.calendars);
+  const accountTitleCounts = new Map<string, number>();
+  const titledGroups = groups.map((group) => {
+    const title = accountTitle(group, group.calendars);
+    accountTitleCounts.set(title, (accountTitleCounts.get(title) ?? 0) + 1);
+    return { group, title };
+  });
+  const conflictGroups = titledGroups.map(({ group, title }) => ({
+    ...group,
+    title: accountTitleCounts.get(title) === 1 ? title : `${title} · ${group.providerName}`,
+  }));
   const order = [...WEEK.slice(first), ...WEEK.slice(0, first)];
   const none = (value: number) => within(value);
   return (
@@ -417,10 +427,10 @@ export default function MeetingTypeForm({
             </fieldset>
             <fieldset className="booking-counted">
               <legend>Calendars to check for conflicts</legend>
-              {groups.map((group) => (
+              {conflictGroups.map((group) => (
                 // Every account can have a Work of its own, so each is under whose it is.
-                <div key={group.id} role="group" aria-label={accountTitle(group, group.calendars)}>
-                  {groups.length > 1 && <p className="field-help">{accountTitle(group, group.calendars)}</p>}
+                <div key={group.id} role="group" aria-label={group.title}>
+                  {conflictGroups.length > 1 && <p className="field-help">{group.title}</p>}
                   {group.calendars.map((calendar) => (
                     <label key={calendar.id}>
                       <input
