@@ -7,22 +7,27 @@ namespace Homebase.Core.Calendar;
 /// <param name="At">The day, at midnight, or the time on the clock there.</param>
 /// <param name="Day">Whether it's a whole day, wherever somebody is.</param>
 /// <param name="Zone">The IANA name of the time zone whose clock it is; null for a day, or a time that's the same on every clock.</param>
-internal sealed record EventTime(DateTime At, bool Day, string? Zone)
+/// <param name="OffsetSeconds">The offset of an exact instant when the clock alone doesn't identify it.</param>
+internal sealed record EventTime(DateTime At, bool Day, string? Zone, int? OffsetSeconds = null)
 {
     /// <summary>The moment it is, for somebody in <paramref name="viewer"/>, whose days and floating times are their own.</summary>
     public Instant ToInstant(DateTimeZone viewer)
     {
         if (Day) return viewer.AtStartOfDay(LocalDate.FromDateTime(At)).ToInstant();
+        var local = LocalDateTime.FromDateTime(At);
+        if (OffsetSeconds is { } offset) return local.WithOffset(Offset.FromSeconds(offset)).ToInstant();
         var zone = Zone is null ? viewer : CalendarZones.Find(Zone) ?? DateTimeZone.Utc;
         // A time a change of clocks skips is taken as it would have been before it; one it repeats, as the first.
-        return zone.AtLeniently(LocalDateTime.FromDateTime(At)).ToInstant();
+        return zone.AtLeniently(local).ToInstant();
     }
 
     /// <summary>The same moment's time on the clock in a zone, or for somebody in <paramref name="viewer"/> without one.</summary>
     public static EventTime From(Instant instant, string? zone, DateTimeZone viewer)
     {
         var where = zone is null ? viewer : CalendarZones.Find(zone) ?? DateTimeZone.Utc;
-        return new EventTime(instant.InZone(where).ToDateTimeUnspecified(), false, zone);
+        var there = instant.InZone(where);
+        int? offset = where.AtLeniently(there.LocalDateTime).ToInstant() == instant ? null : there.Offset.Seconds;
+        return new EventTime(there.ToDateTimeUnspecified(), false, zone, offset);
     }
 
     public static EventTime Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Unspecified), false, CalendarZones.Utc);

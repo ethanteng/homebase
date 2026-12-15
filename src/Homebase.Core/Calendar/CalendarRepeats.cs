@@ -134,7 +134,7 @@ internal static class CalendarRepeats
 
         // Two rules, or a rule and a time added by hand, can give the same one.
         var given = new HashSet<Instant>();
-        foreach (var start in starts.Select(at => main.Start with { At = at }).Concat(main.Also))
+        foreach (var start in starts.Select(at => at == main.Start.At ? main.Start : main.Start with { At = at, OffsetSeconds = null }).Concat(main.Also))
         {
             if (except.Has(start)) continue;
             var happening = At(main, start, viewer, start);

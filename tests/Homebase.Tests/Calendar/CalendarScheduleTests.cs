@@ -95,6 +95,25 @@ public sealed class CalendarScheduleTests : IAsyncDisposable
             await ProblemAsync(await owner.GetAsync($"/api/calendar/events/{nothing}"), HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task Google_events_keep_both_offsets_when_clocks_go_back()
+    {
+        var mine = _home.Google.Calendars[_home.Google.Address];
+        mine.Put("early", TestGoogle.At("2026-11-01T01:30:00-07:00"), TestGoogle.At("2026-11-01T01:15:00-08:00"), "Early");
+        mine.Put("late", TestGoogle.At("2026-11-01T01:30:00-08:00"), TestGoogle.At("2026-11-01T02:00:00-08:00"), "Late",
+            new { recurrence = new[] { "RRULE:FREQ=MONTHLY;COUNT=6" } });
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await _home.ConnectGoogleAsync(host, owner);
+
+        var events = (await GetAsync(owner, "events?from=2026-11-01&to=2026-11-02")).GetProperty("events").EnumerateArray().ToArray();
+        Assert.Equal(["2026-11-01T08:30:00Z", "2026-11-01T09:30:00Z"], events.Select(each => each.GetProperty("start").GetString()));
+        Assert.Equal(["2026-11-01T09:15:00Z", "2026-11-01T10:00:00Z"], events.Select(each => each.GetProperty("end").GetString()));
+        var late = await GetAsync(owner, $"events/{events[1].GetProperty("id").GetString()}");
+        Assert.Equal("2026-11-01T09:30:00Z", late.GetProperty("start").GetString());
+        Assert.Equal(["2027-04-01T08:30:00Z Late"], await ScheduleAsync(owner, "2027-04-01", "2027-04-02"));
+    }
+
     [Theory]
     [InlineData("from=2026-12-14&to=2026-12-14")]
     [InlineData("from=2026-12-14&to=2026-12-13")]

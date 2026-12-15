@@ -15,7 +15,7 @@ namespace Homebase.Core.Calendar;
 internal static partial class CalendarReading
 {
     /// <summary>Raised when events are read differently, so copies from before are read again from what was sent.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     public const string Ics = "ics";
     public const string Google = "google";
@@ -218,7 +218,7 @@ internal static partial class CalendarReading
     /// </summary>
     private static EventTime? Sane(EventTime time) =>
         time.At.Year < CalendarRepeats.FirstYear ? null
-        : time.At.Year > CalendarRepeats.LastYear ? time with { At = new DateTime(CalendarRepeats.LastYear, 1, 1) }
+        : time.At.Year > CalendarRepeats.LastYear ? time with { At = new DateTime(CalendarRepeats.LastYear, 1, 1), OffsetSeconds = null }
         : time;
 
     internal static string? Text(JsonElement json, string name) =>
