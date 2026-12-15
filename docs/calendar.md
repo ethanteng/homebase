@@ -498,7 +498,8 @@ Worked out on the host, for the range the booking page asks for, from the copy:
 4. Take out the rest of any day that already has as many as the type allows.
 
 There are none at all until every calendar that counts has been copied once, or while the account bookings go into
-has to be connected again: the host can't say when somebody is free without knowing. A time the clocks skip isn't
+has to be connected again: the host can't say when somebody is free without knowing. **Booking links** says which it's
+waiting on. A time the clocks skip isn't
 offered, and one they repeat is offered once.
 
 An event the person has only been asked to and hasn't answered counts as busy, which is the safer
@@ -576,7 +577,7 @@ nothing behind.
 **The event is the booking.** The copy of its calendar says when it is now and whether it's still on, so what the person
 does to it in their own calendar is what becomes of it (`BookingState`). For 5 minutes after Uncloud writes it, it's
 taken to be as it was written, since a look that began before that can finish after it. It's known by the id Uncloud
-gave it, so it's the same booking moved to another of the person's calendars, or once an account has been disconnected
+gave it, so it's the same booking moved to another of the person's calendars, however long it's put off, or once an account has been disconnected
 and connected again.
 
 ### Cancelling and rescheduling
@@ -591,7 +592,8 @@ and connected again.
   at the next look, and the booker's link shows it as it is.
   **Calendar** can cancel one too, which does the same as the booker's link.
 - **A booking the person has made repeat** is their whole series, so neither the booker's link nor **Calendar** moves or
-  deletes it. The event itself is read before anything is done to it, whatever the copy says. The booker's page says who
+  deletes it. The event itself is read before anything is done to it, whatever the copy says, and only that version
+  of it is ever changed or deleted. The booker's page says who
   to ask instead, as it does while the calendar it's in isn't connected.
 - **A cancelled or past booking's link** shows what happened, and offers nothing more. One whose meeting type has
   been turned off or deleted can still be cancelled, but not moved.

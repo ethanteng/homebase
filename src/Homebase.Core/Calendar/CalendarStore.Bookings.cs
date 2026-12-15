@@ -31,6 +31,14 @@ internal sealed record StoredBooking(string Id, string Type, string Request, str
     public const string Booked = "booked";
     public const string Cancelled = "cancelled";
 
+    /// <summary>What its provider knows a booking's event by in one of its calendars: what goes before the booking's id, and after.</summary>
+    public static (string Before, string After) PlaceIn(StoredCalendar calendar)
+    {
+        if (!calendar.Remote.Contains('/', StringComparison.Ordinal)) return ("", "");
+        const string end = ".ics";
+        return (CalDav.PlaceFor(calendar.Remote, "")[..^end.Length], end);
+    }
+
     /// <summary>The id a booking's event was given, from what its provider knows the event by: Google by that, and a CalDAV server by a file of that name.</summary>
     public static string? IdOf(string remote)
     {
@@ -87,14 +95,26 @@ internal sealed partial class CalendarIndex
         "id, type, request, state, starts, ends, calendar, calendar_remote, remote, name, email, details, token, booked_at, written_at, cancelled_by, reason, cancelled_at";
 
     /// <summary>
-    /// Bookings that could end after this, with a day to spare: as they were made, or where the person has moved their
-    /// event to since.
+    /// Bookings that could end after this, with a day to spare: as they were made, or when the person has moved their
+    /// event to since, in whichever of their calendars it is now (<see cref="BookingState.Of"/>).
     /// </summary>
-    public IReadOnlyList<StoredBooking> BookingsAfter(DateTimeOffset from) => Bookings("""
-        WHERE ends > $from OR EXISTS (SELECT 1 FROM events e WHERE e.calendar = bookings.calendar AND e.remote = bookings.remote
-                                      AND (e.last IS NULL OR e.last > $from))
-        ORDER BY starts, id
-        """, ("$from", from.AddDays(-1).ToUnixTimeMilliseconds()));
+    public IReadOnlyList<StoredBooking> BookingsAfter(DateTimeOffset from)
+    {
+        var places = new List<string> { "(e.calendar = bookings.calendar AND e.remote = bookings.remote)" };
+        var parameters = new List<(string, object?)> { ("$from", from.AddDays(-1).ToUnixTimeMilliseconds()) };
+        foreach (var calendar in Calendars())
+        {
+            // Each by the name its event would have there, so every one is looked up rather than looked for.
+            var (before, after) = StoredBooking.PlaceIn(calendar);
+            var at = calendar.Id.ToString(CultureInfo.InvariantCulture);
+            places.Add($"(e.calendar = {at} AND e.remote = $before{at} || bookings.id || $after{at})");
+            parameters.AddRange([($"$before{at}", before), ($"$after{at}", after)]);
+        }
+        return Bookings($"""
+            WHERE ends > $from OR EXISTS (SELECT 1 FROM events e WHERE (e.last IS NULL OR e.last > $from) AND ({string.Join(" OR ", places)}))
+            ORDER BY starts, id
+            """, [.. parameters]);
+    }
 
     /// <summary>One booking, by its id.</summary>
     public StoredBooking? Booking(string id) => Bookings("WHERE id = $id", ("$id", id)).FirstOrDefault();

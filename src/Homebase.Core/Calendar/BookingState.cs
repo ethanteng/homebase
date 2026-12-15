@@ -39,14 +39,16 @@ internal sealed record BookingState(StoredBooking Booking, string State, Instant
         // An account disconnected and connected again has its calendars anew, known by what their provider calls them.
         var calendar = all.FirstOrDefault(other => other.Id == booking.Calendar) ?? all.FirstOrDefault(other => other.Remote == booking.CalendarRemote && other.Writable);
         var found = calendar is null ? null : index.Event(calendar.Id, booking.Remote);
-        // Not where it was put: the person can have moved it to another of the same account's, where it keeps its id.
-        if (found is null && calendar is not null && !index.Holds(calendar.Id, booking.Remote))
-            foreach (var other in all.Where(other => other.Account == calendar.Account && other.Id != calendar.Id))
-                if (index.Event(other.Id, other.Remote.Contains('/', StringComparison.Ordinal) ? CalDav.PlaceFor(other.Remote, booking.Id) : booking.Id) is { } moved)
-                {
-                    (calendar, found) = (other, moved);
-                    break;
-                }
+        // Not where it was put: the person can have moved it to another of the same account's, where it keeps its id, and
+        // can have deleted the one it was in since.
+        if (found is null && (calendar is null || !index.Holds(calendar.Id, booking.Remote)))
+            foreach (var other in all.Where(other => other.Writable && other.Id != calendar?.Id && (calendar is null || other.Account == calendar.Account)))
+            {
+                var (before, after) = StoredBooking.PlaceIn(other);
+                if (index.Event(other.Id, before + booking.Id + after) is not { } moved) continue;
+                (calendar, found) = (other, moved);
+                break;
+            }
         BookingState As(string state, string? by = null) =>
             new(booking, state, Instant.FromDateTimeOffset(booking.Start), Instant.FromDateTimeOffset(booking.End), by, calendar, found);
 

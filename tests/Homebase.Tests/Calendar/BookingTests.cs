@@ -526,6 +526,21 @@ public sealed class BookingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_calendar_that_counts_and_hasnt_been_copied_is_why_there_are_no_times_and_the_person_is_told()
+    {
+        _home.Google.Add("slow@group", "Slow");
+        _home.Google.Instead = request => request.Path.Contains("slow", StringComparison.Ordinal) ? new HttpResponseMessage(HttpStatusCode.NotFound) : null;
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        var type = await TypeAsync(owner);
+        Assert.Contains("Slow hasn’t been copied", Text(type, "problem"));
+        Assert.Empty(await TimesAsync(host.Anonymous()));
+        await Ok(await owner.PatchAsJsonAsync($"/api/calendar/calendars/{(await CalendarsAsync(owner))["Slow"].GetProperty("id").GetInt64()}", new { busy = false }));
+        Assert.Equal(JsonValueKind.Null, (await GetAsync(owner, "meeting-types"))[0].GetProperty("problem").ValueKind);
+        Assert.Equal([Nine, Ten, Eleven], await TimesAsync(host.Anonymous()));
+    }
+
+    [Fact]
     public async Task What_a_booker_sends_is_checked()
     {
         await using var host = _home.Host();
@@ -840,5 +855,81 @@ public sealed class BookingTests : IAsyncDisposable
         Assert.NotEqual(From("2001:db8:1:2::1"), From("2001:db8:1:3::1"));
         Assert.Equal("192.0.2.7", From("::ffff:192.0.2.7"));
         Assert.NotEqual(From("192.0.2.7"), From("192.0.2.8"));
+    }
+
+    [Fact]
+    public async Task Made_to_repeat_at_the_very_moment_its_cancelled_the_series_is_left_alone()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host, dav: true);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var mine = $"/api/book/manage/{Text(await Ok(await BookAsync(booker, Booking())), "manage")}";
+        var once = true;
+        _home.Google.Instead = request =>
+        {
+            // Between its being read and its being deleted.
+            if (request.Method == "DELETE" && once)
+            {
+                once = false;
+                Change(json => json["recurrence"] = new JsonArray("RRULE:FREQ=WEEKLY"));
+            }
+            return null;
+        };
+        await ProblemAsync(await booker.PostAsJsonAsync($"{mine}/cancel", new { }), HttpStatusCode.BadRequest);
+        Assert.False(once);
+        Assert.Equal("confirmed", Assert.Single(_me.Events.Values).Event["status"]!.GetValue<string>());
+        Assert.DoesNotContain(_home.Google.Told, told => told.StartsWith("DELETE", StringComparison.Ordinal));
+
+        // Changed only in some other way, it's read again, and cancelled as it is now.
+        Change(json => json.Remove("recurrence"));
+        once = true;
+        _home.Google.Instead = request =>
+        {
+            if (request.Method == "DELETE" && once)
+            {
+                once = false;
+                Change(json => json["summary"] = "Coffee, outside");
+            }
+            return null;
+        };
+        Assert.Equal("cancelled", Text(await Ok(await booker.PostAsJsonAsync($"{mine}/cancel", new { })), "state"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Put_off_for_weeks_in_another_calendar_its_still_coming_up_and_still_takes_its_place(bool google)
+    {
+        var side = _home.Google.Add("side@group", "Side");
+        var home = _home.Dav.Calendars["home"] = new TestDavCalendar("Home");
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host, google: google, dav: !google);
+        await TypeAsync(owner, google ? new { most = 1 } : new { most = 1, where = "address", address = "Mint Plaza" });
+        var account = (await GetAsync(owner, "accounts"))[0].GetProperty("id").GetString()!;
+        var booker = host.Anonymous();
+        await Ok(await BookAsync(booker, Booking()));
+        if (google)
+        {
+            var json = Assert.Single(_me.Events.Values).Event.DeepClone().AsObject();
+            _me.Delete(json["id"]!.GetValue<string>());
+            json["start"] = JsonSerializer.SerializeToNode(TestGoogle.At("2027-03-22T10:00:00-07:00"));
+            json["end"] = JsonSerializer.SerializeToNode(TestGoogle.At("2027-03-22T11:00:00-07:00"));
+            side.Put(json);
+        }
+        else
+        {
+            var (file, (_, body)) = Assert.Single(_family.Events);
+            _family.Delete(file);
+            home.Put(file, body.Replace("20270301T180000Z", "20270322T170000Z", StringComparison.Ordinal).Replace("20270301T190000Z", "20270322T180000Z", StringComparison.Ordinal));
+        }
+        // Long after it was first to be.
+        _home.Clock.Advance(TimeSpan.FromDays(9));
+        await LookAsync(host, account);
+        var coming = Assert.Single((await GetAsync(owner, "bookings")).EnumerateArray());
+        Assert.Equal(("2027-03-22T17:00:00Z", "booked"), (Text(coming, "start"), Text(coming, "state")));
+        // The one a day there is.
+        Assert.Empty(await TimesAsync(booker, from: "2027-03-22", to: "2027-03-23"));
+        Assert.Equal(3, (await TimesAsync(booker, from: "2027-03-15", to: "2027-03-16")).Length);
     }
 }

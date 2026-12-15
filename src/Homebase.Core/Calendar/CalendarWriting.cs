@@ -124,11 +124,8 @@ internal sealed class GoogleWriting(GoogleApi google) : CalendarWriting
         await google.ChangeAsync(calendar, now.Remote, now.Tag, new JsonObject { ["start"] = Time(start, zone), ["end"] = Time(end, zone) }, cancellationToken)
             is { Gone: false } moved ? Kept(moved) : null;
 
-    public override async Task<bool> RemoveAsync(string calendar, RemoteEvent now, CancellationToken cancellationToken)
-    {
-        await google.DeleteAsync(calendar, now.Remote, cancellationToken);
-        return true;
-    }
+    public override Task<bool> RemoveAsync(string calendar, RemoteEvent now, CancellationToken cancellationToken) =>
+        google.DeleteAsync(calendar, now.Remote, now.Tag, cancellationToken);
 
     public override async Task<RemoteEvent?> AnswerAsync(string calendar, RemoteEvent now, IReadOnlyCollection<string> own, string answer, Happening? only,
         bool changed, CancellationToken cancellationToken)

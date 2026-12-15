@@ -87,6 +87,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         if (index.Calendar(type.Settings.Calendar) is not { Writable: true } calendar || accounts.Find(userId, calendar.Account) is not { } account)
             return "Choose a calendar for bookings to go into.";
         if (account.NeedsSignIn) return $"{account.Address} has to be connected again before this can be booked.";
+        if (Counted(index, type.Settings).FirstOrDefault(counted => counted.CopiedAt is null) is { } missing)
+            return $"{missing.Name} hasn’t been copied yet, and until it is there are no times to book.";
         return type.MeetRefused ? "Google didn’t make a Meet for the last booking." : null;
     }
 

@@ -108,11 +108,13 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
         return answer.Status is HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound or HttpStatusCode.Gone ? null : Event(Written(answer));
     }
 
-    /// <summary>Deletes an event, its guests told by Google. One that's gone already is as good.</summary>
-    public async Task DeleteAsync(string calendar, string id, CancellationToken cancellationToken)
+    /// <summary>Deletes an event, if it's still the one with this tag, its guests told by Google. One that's gone already is as good; false when it's changed.</summary>
+    public async Task<bool> DeleteAsync(string calendar, string id, string? tag, CancellationToken cancellationToken)
     {
-        var answer = await SendAsync(HttpMethod.Delete, $"{Place(calendar, id)}?sendUpdates=all", null, null, cancellationToken);
+        var answer = await SendAsync(HttpMethod.Delete, $"{Place(calendar, id)}?sendUpdates=all", null, tag, cancellationToken);
+        if (answer.Status == HttpStatusCode.PreconditionFailed) return false;
         if (!answer.Ok && answer.Status is not (HttpStatusCode.NotFound or HttpStatusCode.Gone)) Written(answer);
+        return true;
     }
 
     private static string Place(string calendar, string id) =>
