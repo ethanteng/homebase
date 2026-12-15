@@ -76,6 +76,22 @@ struct CalendarsTests {
         #expect(request.timeoutInterval > 45)
     }
 
+    @Test(arguments: [
+        ("https://google.com/calendar/event", true),
+        ("https://www.google.com/calendar/event", true),
+        ("https://Calendar.Google.Com/event", true),
+        ("https://notgoogle.com/calendar/event", false),
+        ("https://calendar.google.com.example.org/event", false),
+        ("https://google.com@calendar.example.org/event", false),
+        ("https://calendar.icloud.com/event", false),
+    ])
+    func eventLinksRecognizeGoogleByHostname(_ sample: (String, Bool)) throws {
+        let (link, expected) = sample
+        let whole = Self.event("7.x_y", more: #","link":"\#(link)""#)
+        let event = try JSONDecoder().decode(CalendarEventWhole.self, from: Data(whole.utf8))
+        #expect(event.linksToGoogleCalendar == expected)
+    }
+
     @Test func calendarsAreChosenAndAccountsConnected() async throws {
         let account = #"{"id":"acc","address":"sam@icloud.com","name":null,"provider":"icloud","providerName":"iCloud","kind":"caldav","server":"https://caldav.icloud.com/","username":"sam@icloud.com","addedAt":"2026-12-15T10:00:00Z","copy":{"state":"signin","events":3,"problem":"iCloud wants a new password.","checkedAt":null}}"#
         let host = StubHost { request in
