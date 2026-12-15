@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A throwaway spike, not part of Uncloud: it is not in Homebase.slnx and nothing ships it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>calendar-spike</AssemblyName>
+    <RootNamespace>CalendarSpike</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Kestrel, for the page another computer opens and for catching Google's return on 127.0.0.1. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>
