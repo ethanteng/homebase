@@ -12,6 +12,7 @@ import "prosemirror-gapcursor/style/gapcursor.css";
 import App from "./App";
 import SharedPage from "./SharedPage";
 import { guestRoute } from "./chatGuestRoute";
+import { bookingRoute } from "./bookingApi";
 import { applyTheme, savedTheme } from "./theme";
 import "./styles.css";
 
@@ -24,6 +25,9 @@ const shared = /^\/s\/([A-Za-z0-9_-]+)\/?$/.exec(window.location.pathname);
 // by, and their channels (docs/chat.md, Guests). Loaded only for somebody who opens one.
 const guest = guestRoute(window.location.pathname);
 const ChatGuestPage = lazy(() => import("./ChatGuestPage"));
+// And somebody's booking pages, with a booker's own link to what they booked (docs/calendar.md, Booking links).
+const booking = bookingRoute(window.location.pathname);
+const BookPage = lazy(() => import("./BookPage"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -32,6 +36,10 @@ createRoot(document.getElementById("root")!).render(
     ) : guest ? (
       <Suspense>
         <ChatGuestPage route={guest} />
+      </Suspense>
+    ) : booking ? (
+      <Suspense>
+        <BookPage route={booking} />
       </Suspense>
     ) : (
       <App />
