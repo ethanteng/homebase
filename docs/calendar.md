@@ -10,11 +10,12 @@ It is not a calendar server. Uncloud doesn't serve calendars for other apps to s
 doesn't send mail. Its connections to Google and the others all go outward, and the booking page is
 opened the way a shared link is, through **Access from anywhere**.
 
-This document is the design. The engine (phase 2 below) is built: connecting Google, CalDAV and
-calendars' links, each person's copy and keeping it current, repeating events, and the switch under
-**People**, in `src/Homebase.Core/Calendar`, with [`/api/calendar`](#the-api) to read it all. No
-screens use it yet, and nothing is booked yet. It has been tested against stand-ins for Google and
-CalDAV inside the tests, and not yet against anybody's real account
+This document is the design. Built so far are the engine (phase 2 below), in `src/Homebase.Core/Calendar`:
+connecting Google, CalDAV and calendars' links, each person's copy and keeping it current, and repeating
+events, with [`/api/calendar`](#the-api) to read it all; and the web app's screens (phase 3), in
+`src/homebase-web`: the schedule, its accounts, connecting each kind, and the switch under **People**, with
+the Uncloud app on a computer catching a sign-in to Google. Nothing is booked yet. It has been tested
+against stand-ins for Google and CalDAV, and not yet against anybody's real account
 ([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
 isn't the host is done ([What the spike found](#what-the-spike-found)). Asking Google to review
 Uncloud's app comes last.
@@ -193,6 +194,11 @@ What might, each tried by the spike ([below](#what-the-spike-found)):
 Whichever work, the web app offers the best one there is: the app's if it's running on that
 computer, otherwise pasting, and on the iPhone its own.
 
+In the web app, Google opens in a tab of its own, and the page that opened it stays where it was, with a
+field to paste the address in and a link to the same sign-in for a browser that blocked the tab. It asks
+the host every couple of seconds whether that sign-in has been finished, so one that's caught closes the
+field by itself. Built.
+
 #### What the spike found
 
 December 2026, from one Google account with 3 calendars (its primary one, one made in Google
@@ -229,6 +235,32 @@ Calendar, and one of Google's own, such as holidays or birthdays) and 422 events
 
 So: on a computer, the app's way where the Uncloud app is running, and pasting elsewhere; on an
 iPhone, the iPhone app's own sign-in; and in Safari on a phone without the app, pasting.
+
+#### The Uncloud app catching it
+
+Built: `SignInCatcher` in `src/Uncloud.Desktop.Core`, and `POST /api/sync/computers/sign-ins` on the host.
+
+The page and the app don't look for each other, which a browser makes hard and a web page shouldn't be able to
+do. Both already know the host, and it tells the app.
+
+- **The app asks the host** whether somebody is signing in to Google, with one request kept waiting, 20
+  seconds at a time. It signs the request with the computer's own Syncthing key, as it does to ask where its
+  folders go, so the host knows which computer it is and whose. It's told only of sign-ins started by the
+  account that computer was added to, and only where Google will send the browser: `http://127.0.0.1` and the
+  host's port. Not the state, the code or who's asking.
+- **The app listens there only while one is under way**, on `127.0.0.1` alone, and stops as soon as it's
+  finished or has run out, 15 minutes at most. An address that isn't `127.0.0.1` and Uncloud's own return path
+  is refused. If something else on the computer has the port, the app leaves it, and the address is pasted as
+  anywhere else.
+- **It finishes nothing itself.** It sends the browser on, with what Google gave it, to the return path at the
+  one address this computer was added at. That address was chosen when it was added, and comes from neither the
+  browser nor the host's answer, so a page that finds the app listening can't have it send anybody anywhere
+  else. From there it's as on the host itself: the sign-in is finished only in the session of whoever started
+  it, if need be by going on to the address they started it at.
+- **Somebody else's browser on that computer**, or a link to Google somebody was sent, gets no further than it
+  would without the app: the host finds the session isn't the one that started it, and connects nothing.
+- **The page needs to know none of this.** It asks the host whether its sign-in has been finished, wherever
+  that was, and has a field to paste the address in all the while.
 
 ### Proton
 
@@ -344,7 +376,8 @@ had before.
 
 The engine's tests run against a small CalDAV server laid out as iCloud's is and a stand-in for
 Google's API. Both answer as their documents and the spike say, which isn't the same as the real
-ones. Before the web app's screens go to anybody, each of these should be tried with a real account:
+ones. Before Calendar is turned on for anybody who isn't helping to try it, each of these should be tried with
+a real account, from the web app's own screens:
 
 - **iCloud, Fastmail and Zoho over CalDAV**: that the calendars are found from an address and an app
   password, whether each says what changed (`sync-collection`), and repeating events with exceptions
@@ -352,20 +385,31 @@ ones. Before the web app's screens go to anybody, each of these should be tried 
 - **Google, with Uncloud's own clients**: the spike's sign-ins came back to `http://127.0.0.1:53682`,
   and the host's come back to a longer address on its own port. Google's documents allow any port,
   and other programs use a path, but this one hasn't been tried.
+- **Pasting Google's address** from Safari and Chrome on a Mac, and Edge on Windows, with Uncloud opened from a
+  computer that isn't the host and doesn't have the Uncloud app running.
+- **The Uncloud app catching it**, from a Mac that syncs with the host: that it finishes with nothing to paste,
+  and that the tab ends in Uncloud. Both the host and the app on that Mac have to be a version with this in.
 - **Proton's share link**: what it holds, and how soon a change shows in it.
 
 ## The schedule
 
-- **Day, week, month and a list** of what's coming, every shown calendar together, each event marked
-  with its calendar's color. Calendars are listed by account beside it, each with a tick to show or
-  hide it.
-- **An event opens to what it is**: its title, when, in the person's time zone and its own if that's
+Built in the web app, all but bookings, as the user chose from drawn options in December 2026.
+
+- **Day, week, month and a list** of what's coming, every shown calendar together, at the page's whole
+  width. The calendars are behind a button, listed by account, each with a tick to show or hide it. A
+  browser comes back to the view it was left on; on a phone, the list comes first.
+- **An event is a block of its calendar's color.** One the person hasn't answered, or only said maybe to, is
+  in a dashed outline until it's settled, and one they declined is struck through.
+- **An event opens, in a panel from the side, to what it is**: its title, when, in the person's time zone and its own if that's
   different, where, with links that open, who's coming and what each has answered, and its notes.
   Google's notes can be HTML, which is cleaned as Mail's is, keeping links. A video call's address is
   a button.
 - **Bookings are marked** as bookings, with the booker's answers.
 - **View only.** A Google event links to itself in Google Calendar, for changing it there.
-- **In the person's time zone**, which is their browser's until profiles keep one.
+- **In the person's time zone**, which is their browser's until profiles keep one. Weeks start on the day
+  they do where the browser's language is from.
+- **A range the host had to cut short**, with something in it that repeats very often, is asked for again in
+  halves, down to single days. If that isn't enough, the schedule says some of them aren't shown.
 - **Staying current** the way Mail and Chat do: one request kept waiting, answered when the copy
   changes.
 - **As little text as possible** on the screens, as everywhere in Uncloud.
@@ -540,8 +584,9 @@ in words in `detail`, and nothing that isn't the caller's own.
 | | |
 | --- | --- |
 | `GET /providers` | The services Uncloud knows how to reach: how (`kind`: `google`, `caldav` or `feed`), what each wants (`hint`), and for Google whether this copy of Uncloud can (`ready`) and as which `apps`. Built. |
-| `GET`, `POST /accounts`, `DELETE /accounts/{id}` | The person's calendar accounts: connect (checked before keeping) with `{ address, password, provider, server, username }`, or `{ link, name }` for a calendar's link; list, with how far each copy has got (`copy.state`: `starting`, `copying`, `current`, `failed`, `signin` when it has to be connected again, `stopped`; and `copy.problem` in words); disconnect, which deletes the copy and nothing at the provider. Built. |
+| `GET`, `POST /accounts`, `DELETE /accounts/{id}` | The person's calendar accounts: connect (checked before keeping) with `{ address, password, provider, server, username }`, or `{ link, name }` for a calendar's link; list, with what it was connected with but for its password (`server`, `username`) and how far each copy has got (`copy.state`: `starting`, `copying`, `current`, `failed`, `signin` when it has to be connected again, `stopped`; and `copy.problem` in words); disconnect, which deletes the copy and nothing at the provider. Built. |
 | `POST /accounts/google`, `POST /accounts/google/finish` | Start signing in through Google, as `{ app }`, `desktop` or `ios`, answering where to send the browser (`url`), the `state`, and where Google sends it afterwards (`redirect`), for an app to listen there; finish it with the address the browser came back to, `{ address }`, pasted or caught, or only the code with `{ state }`. Built. |
+| `GET /accounts/google/{state}` | Whether a sign-in the person started has been finished, here or somewhere else: `{ account }`, null until it has. 404 for one that has run out or isn't theirs. Built. |
 | `GET /accounts/google/return` | Where Google sends a browser that's on the host's own computer. It ends at `/?calendar=connected`, or `denied`, `expired` or `failed`, for the web app to say. Built. |
 | `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account; `{ shown, busy, color }`. Each says whether it's the person's own (`owned`), can be written to (`writable`), and why it couldn't be read, if it couldn't (`problem`). Built. |
 | `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking (never, until phase 4). `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. `truncated` is true when recurrence expansion reaches a limit and the range may be incomplete. Request shorter ranges for the rest. Built. |
@@ -551,6 +596,13 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET`, `POST /meeting-types`, `PATCH`, `DELETE /meeting-types/{id}` | The person's meeting types, each with its link. |
 | `GET /bookings?from=&to=`, `POST /bookings/{id}/cancel` | Bookings made through the person's links, and cancelling one. |
 | `PUT /device`, `DELETE /device` | The phone to tell of new bookings, as Mail's. |
+
+And for the Uncloud app on somebody's computer, needing no session but signed with the computer's own key, as
+[letting go of one](technical.md) is:
+
+| | |
+| --- | --- |
+| `POST /api/sync/computers/sign-ins` | `{ certificate, nonce, signature, listening, wait }`: where Google will send the browser of a sign-in this computer's person has under way (`redirect`), or null, held until that isn't `listening` any more. Built. |
 
 And for bookers, needing no session, under `/api/book`:
 
@@ -564,10 +616,16 @@ And for bookers, needing no session, under `/api/book`:
 
 ## The web app
 
-- **Calendar** in the sidebar, beside Mail and Chat: the schedule, with the calendars beside it.
-- **Calendar settings**: **Accounts**, to connect and disconnect, and each calendar's color, whether
-  it's shown and whether it counts as busy. **Booking links**: the meeting types, each with its link to
-  copy and its switch, and one to make a new one.
+- **Calendar** in the sidebar, after Mail, for whoever has it on: the schedule. Built.
+- **Accounts**, under it as Mail's is: every account on one page, each with how its copy is getting on and
+  its calendars, their colors, whether each is shown and whether it counts as busy. **Connect** starts with
+  the service, then asks for what that one needs; an address starts from Mail's account at the same service,
+  where there is one. One its provider stopped taking what Uncloud had for says so, here and on the schedule,
+  with a way to connect it again. Built.
+- **Back from Google on the host's own computer**, at `/?calendar=…`, it opens on **Accounts** and says how it
+  went, after signing in to Uncloud if that's needed. Built.
+- **Booking links**, beside **Accounts**: the meeting types, each with its link to copy and its switch, and
+  one to make a new one.
 - **The booking page and the booker's own page** are pages of their own, as `SharedPage` and
   `ChatGuestPage` are, drawn without the rest of the app.
 
@@ -633,8 +691,9 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    Google's API inside the tests, and tried against real accounts as it's built, as Mail's was:
    iCloud, Fastmail and Zoho over CalDAV (finding the calendars, what changed, repeating events with
    exceptions across a change of clocks), and Proton's share link (what it holds, how soon it changes).
-3. **The web app's schedule**, and connecting Google from it: the app's way where it's running, and
-   pasting elsewhere, tried in Safari and Chrome on a Mac and Edge on Windows, which the spike didn't.
+3. **The web app's schedule**, and connecting Google from it: built, December 2026, with the app's way where
+   it's running, and pasting elsewhere. Still to be tried with real accounts, and in Safari and Chrome on a
+   Mac and Edge on Windows, which the spike didn't ([What's left to try](#whats-left-to-try)).
 4. **Booking**: names in addresses, meeting types, free times, the booking pages, booking into the
    calendar, the booker's own page, and the limits. First, whether CalDAV providers email the booker
    ([Still open](#still-open)). Until Google's review is through, booking into Google works behind its

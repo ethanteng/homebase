@@ -71,6 +71,8 @@ public sealed class GoogleSignIn : IDisposable
     private readonly CalendarHttp _http;
     private readonly Dictionary<string, Pending> _pending = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    /// <summary>Done, and another put in its place, whenever a sign-in starts, finishes or is let go of.</summary>
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private sealed record Pending(string UserId, string State, string Verifier, string Redirect, GoogleApp App, string? ReturnTo, DateTimeOffset At)
     {
@@ -103,6 +105,7 @@ public sealed class GoogleSignIn : IDisposable
             foreach (var old in _pending.Values.Where(other => other.UserId == userId).OrderByDescending(other => other.At).Skip(MostAtOnce - 1).ToList())
                 _pending.Remove(old.State);
             _pending[pending.State] = pending;
+            Changed();
         }
         var query = new Dictionary<string, string>
         {
@@ -132,11 +135,65 @@ public sealed class GoogleSignIn : IDisposable
             return state is not null && _pending.TryGetValue(state, out var pending) && Alive(pending) ? (pending.UserId, pending.ReturnTo) : null;
     }
 
+    /// <summary>
+    /// The account one of this person's sign-ins ended with, or null while it's still under way. It may be finished
+    /// somewhere else than where it was started: in the tab Google sent back to the host, or by an app that caught it.
+    /// </summary>
+    /// <exception cref="LibraryException">It isn't theirs, was never started, or took too long.</exception>
+    public CalendarAccount? Finished(string userId, string? state)
+    {
+        lock (_lock)
+        {
+            if (state is null || !_pending.TryGetValue(state, out var pending) || pending.UserId != userId) throw Expired();
+            if (pending.Finishing is { Finishing: { IsCompletedSuccessfully: true } finished }) return finished.Result;
+            return Alive(pending) ? null : throw Expired();
+        }
+    }
+
+    /// <summary>
+    /// Where on 127.0.0.1 Google will send the browser of this person's newest sign-in that isn't finished, or null with
+    /// none under way: for the Uncloud app on one of their computers to listen there. Answered as soon as that isn't
+    /// what the app has already, or once <paramref name="wait"/> is up.
+    /// </summary>
+    /// <param name="known">Where the app is listening now.</param>
+    public async Task<string?> ReturningAsync(string userId, string? known, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        var until = DateTimeOffset.UtcNow + wait;
+        while (true)
+        {
+            string? redirect;
+            Task changed;
+            lock (_lock)
+            {
+                redirect = _pending.Values
+                    .Where(pending => pending.UserId == userId && pending.App.Kind == GoogleApps.Desktop && Alive(pending)
+                        && pending.Finishing is not { Finishing.IsCompletedSuccessfully: true })
+                    .MaxBy(pending => pending.At)?.Redirect;
+                changed = _changed.Task;
+            }
+            var left = until - DateTimeOffset.UtcNow;
+            if (redirect != known || left <= TimeSpan.Zero) return redirect;
+            // Looked at again every few seconds all the same: one that runs out says nothing.
+            try { await changed.WaitAsync(left < TimeSpan.FromSeconds(5) ? left : TimeSpan.FromSeconds(5), cancellationToken); }
+            catch (TimeoutException) { }
+        }
+    }
+
+    private void Changed()
+    {
+        var before = _changed;
+        _changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        before.TrySetResult();
+    }
+
     /// <summary>Lets go of this person's sign-ins, once they're turned off or deleted.</summary>
     public void Forget(string userId)
     {
         lock (_lock)
+        {
             foreach (var pending in _pending.Values.Where(other => other.UserId == userId).ToList()) _pending.Remove(pending.State);
+            Changed();
+        }
     }
 
     /// <summary>
@@ -167,7 +224,7 @@ public sealed class GoogleSignIn : IDisposable
                 ? _pending.GetValueOrDefault(wanted)
                 : _pending.Values.Where(other => other.UserId == userId).MaxBy(other => other.At);
             if (found is null || found.UserId != userId || !Alive(found))
-                throw new LibraryException("That sign-in has expired, or it’s from a different one. Connect Google again.", "calendar_sign_in");
+                throw Expired("calendar_sign_in");
             pending = found;
             finishing = new TaskCompletionSource<CalendarAccount>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (pending.Finishing is { } going && going.Code == code) joined = going.Finishing;
@@ -182,6 +239,7 @@ public sealed class GoogleSignIn : IDisposable
             using var limit = new CancellationTokenSource(_options.Timeout * 2);
             var account = await keep(await ExchangeAsync(pending, code, limit.Token), pending.App, limit.Token);
             finishing.SetResult(account);
+            lock (_lock) Changed();
             return account;
         }
         catch (Exception error)
@@ -195,6 +253,9 @@ public sealed class GoogleSignIn : IDisposable
             throw said;
         }
     }
+
+    private static LibraryException Expired(string code = "not_found") =>
+        new("That sign-in has expired, or it’s from a different one. Connect Google again.", code);
 
     private bool Alive(Pending pending) => _options.Clock.GetUtcNow() - pending.At <= _options.SignInLimit;
 

@@ -54,6 +54,8 @@ beforeEach(() => {
     if (method === "DELETE" && path === "/users/bo/vault") bo.vault = null;
     if (method === "PUT" && path === "/users/bo/mail")
       bo.mail = { ...bo.mail, on: (JSON.parse(String(init!.body)) as { on: boolean }).on };
+    if (method === "PUT" && path === "/users/bo/calendar")
+      bo.calendar = { ...bo.calendar!, on: (JSON.parse(String(init!.body)) as { on: boolean }).on };
     if (method === "PUT" && path === "/users/bo/chat")
       bo.chat = { on: (JSON.parse(String(init!.body)) as { on: boolean }).on };
     if (method === "DELETE" && (path === "/users/bo" || path.startsWith("/users/bo?"))) {
@@ -256,6 +258,44 @@ describe("Mail under People", () => {
     expect(sent).toEqual([{ method: "PUT", path: "/users/bo/mail", body: { on: true } }]);
     expect(screen.getByRole("status")).toHaveTextContent("Copying starts when they can sign in.");
     expect(sheet.getByText("Can’t sign in · 2 accounts")).toBeInTheDocument();
+  });
+});
+
+describe("Calendar under People", () => {
+  it("is off until it's turned on, and kept for somebody it's turned off for", async () => {
+    users[0].calendar = { on: false, accounts: 0 };
+    users[1].calendar = { on: false, accounts: 0 };
+    await show();
+    expect(screen.getByRole("columnheader", { name: "Calendar" })).toBeInTheDocument();
+    const sheet = await details("Bo");
+    const calendar = () => sheet.getByRole("switch", { name: "Calendar for Bo" });
+    expect(calendar()).toHaveAttribute("aria-checked", "false");
+    await click(calendar());
+    expect(sent).toEqual([{ method: "PUT", path: "/users/bo/calendar", body: { on: true } }]);
+    expect(calendar()).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Calendar is on for Bo.");
+
+    users[1].calendar = { on: true, accounts: 1 };
+    const asked = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    // Read again, as People does after any change.
+    await click(sheet.getByRole("switch", { name: "Mail for Bo" }));
+    expect(sheet.getByText("On · 1 account")).toBeInTheDocument();
+    sent = [];
+    await click(calendar());
+    expect(asked).toHaveBeenCalledWith(expect.stringContaining("Their accounts are kept"));
+    expect(sent).toEqual([]);
+
+    asked.mockReturnValue(true);
+    await click(calendar());
+    expect(sent).toEqual([{ method: "PUT", path: "/users/bo/calendar", body: { on: false } }]);
+    expect(sheet.getByText("Off · 1 account kept")).toBeInTheDocument();
+  });
+
+  it("isn't there with a host from before it", async () => {
+    await show();
+    expect(screen.queryByRole("columnheader", { name: "Calendar" })).toBeNull();
+    const sheet = await details("Bo");
+    expect(sheet.queryByRole("switch", { name: "Calendar for Bo" })).toBeNull();
   });
 });
 

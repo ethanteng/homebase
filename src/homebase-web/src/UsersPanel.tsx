@@ -279,6 +279,26 @@ export default function UsersPanel({ me }: Props) {
     });
   }
 
+  async function turnCalendar(user: ManagedUser, on: boolean) {
+    const kept = (user.calendar?.accounts ?? 0) > 0;
+    if (
+      !on &&
+      kept &&
+      !window.confirm(
+        `Turn Calendar off for ${user.displayName}? Their calendars will stop updating. Their accounts are kept in case you turn it back on.`,
+      )
+    )
+      return;
+    await change(user.id, async () => {
+      await api(`/users/${user.id}/calendar`, { method: "PUT", body: JSON.stringify({ on }) });
+      setNotice(
+        on
+          ? `Calendar is on for ${user.displayName}.`
+          : `Calendar is off for ${user.displayName}.${kept ? " Their accounts are kept." : ""}`,
+      );
+    });
+  }
+
   // Chat is on for everybody until it's turned off (docs/chat.md). Off, they can't open it; their
   // conversations and messages are kept for when it's on again.
   async function turnChat(user: ManagedUser, on: boolean) {
@@ -347,6 +367,7 @@ export default function UsersPanel({ me }: Props) {
                   <th className="role-cell">Role</th>
                   {vaultOn && <th>Passwords</th>}
                   <th>Mail</th>
+                  {users.some((user) => user.calendar) && <th>Calendar</th>}
                   <th>
                     <span className="sr-only">Details</span>
                   </th>
@@ -386,8 +407,13 @@ export default function UsersPanel({ me }: Props) {
                       </td>
                     )}
                     <td>
-                      <State {...mailState(user)} />
+                      <State {...accountsState(user.mail)} />
                     </td>
+                    {user.calendar && (
+                      <td>
+                        <State {...accountsState(user.calendar)} />
+                      </td>
+                    )}
                     <td className="person-chevron">
                       <ChevronRight size={18} aria-hidden="true" />
                     </td>
@@ -467,12 +493,24 @@ export default function UsersPanel({ me }: Props) {
                 onDelete={() => void deleteVault(open)}
               />
             )}
-            <PersonMail
+            <PersonAccounts
+              name="Mail"
               user={open}
+              setting={open.mail}
               busy={busy === open.id}
               onTurnOn={() => void turnOnMail(open)}
               onTurnOff={() => void turnOffMail(open)}
             />
+            {open.calendar && (
+              <PersonAccounts
+                name="Calendar"
+                user={open}
+                setting={open.calendar}
+                busy={busy === open.id}
+                onTurnOn={() => void turnCalendar(open, true)}
+                onTurnOff={() => void turnCalendar(open, false)}
+              />
+            )}
             {open.chat && (
               <div className="person-setting">
                 <span className="person-setting-text">
@@ -700,9 +738,10 @@ function passwordsState(user: ManagedUser) {
   return { on: true, words: vault.registered === false ? "Invited" : "On" };
 }
 
-function mailState(user: ManagedUser) {
-  if (user.mail.on) return { on: true, words: "On" };
-  return { on: false, words: user.mail.accounts > 0 ? "Off" : null };
+/** Mail's or Calendar's: "Off" is only worth saying of somebody who had it. */
+function accountsState(setting: { on: boolean; accounts: number }) {
+  if (setting.on) return { on: true, words: "On" };
+  return { on: false, words: setting.accounts > 0 ? "Off" : null };
 }
 
 /** An on and off switch for one thing somebody has, named for it. */
@@ -721,21 +760,25 @@ function Switch({ on, label, busy, onChange }: { on: boolean; label: string; bus
 }
 
 /**
- * One person's Mail: whether it's on, how many accounts they've connected, and the switch. Turning it
- * off stops their accounts copying and sending, and keeps them and what's copied.
+ * One person's Mail or Calendar: whether it's on, how many accounts they've connected, and the switch.
+ * Turning it off stops their accounts copying, and keeps them and what's copied.
  */
-function PersonMail({
+function PersonAccounts({
+  name,
   user,
+  setting,
   busy,
   onTurnOn,
   onTurnOff,
 }: {
+  name: string;
   user: ManagedUser;
+  setting: { on: boolean; accounts: number };
   busy: boolean;
   onTurnOn: () => void;
   onTurnOff: () => void;
 }) {
-  const { on, accounts: count } = user.mail;
+  const { on, accounts: count } = setting;
   const stands = on
     ? user.disabledAt
       ? count > 0
@@ -750,10 +793,10 @@ function PersonMail({
   return (
     <div className="person-setting">
       <span className="person-setting-text">
-        <strong>Mail</strong>
+        <strong>{name}</strong>
         <span className="muted">{stands}</span>
       </span>
-      <Switch on={on} label={`Mail for ${user.displayName}`} busy={busy} onChange={on ? onTurnOff : onTurnOn} />
+      <Switch on={on} label={`${name} for ${user.displayName}`} busy={busy} onChange={on ? onTurnOff : onTurnOn} />
     </div>
   );
 }

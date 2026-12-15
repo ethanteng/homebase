@@ -1363,6 +1363,11 @@ any one address, and refusals are throttled per address like pairing codes. A sp
 challenge, a certificate that isn't that computer's, the wrong key and a computer the host doesn't
 have all get the same `404`.
 
+The app signs the same way, with a challenge of its own each time, to ask where its folders go
+(`/api/sync/computers/folders`, signing `uncloud-folders-v1`) and whether its person is signing in to
+Google for a calendar (`/api/sync/computers/sign-ins`, signing `uncloud-sign-ins-v1`), which has it
+listen on `127.0.0.1` for the browser coming back ([calendar.md](calendar.md#the-uncloud-app-catching-it)).
+
 On a Mac, the host announces itself on the local network over Bonjour, as `_uncloud._tcp` under the
 computer's own name, with a TXT record carrying `url=` and the address other computers reach it at:
 `Homebase__PublicUrl` if that was set, or the tunnel's. It is asked again every ten seconds, since a

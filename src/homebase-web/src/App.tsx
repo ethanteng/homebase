@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react";
 import {
   AtSign,
+  CalendarCog,
+  CalendarDays,
   Files,
   HardDrive,
   History,
@@ -47,6 +49,7 @@ import { forgetOutgoing } from "./mailOutbox";
 import { useMailUnread } from "./mailUnread";
 import { useChatAttention } from "./chatAttention";
 import { useUnseenComments } from "./comments";
+import type { GoogleOutcome } from "./Calendar";
 import { useTheme } from "./theme";
 import { versionLabel } from "./version";
 
@@ -54,6 +57,8 @@ import { versionLabel } from "./version";
 const Mail = lazy(() => import("./Mail"));
 // So is Chat (docs/chat.md), which everybody has but not everybody opens on every visit.
 const Chat = lazy(() => import("./Chat"));
+// And Calendar (docs/calendar.md), for whoever has it turned on.
+const Calendar = lazy(() => import("./Calendar"));
 
 type View =
   | "files"
@@ -64,13 +69,21 @@ type View =
   | "passwords"
   | "mail"
   | "mailAccounts"
+  | "calendar"
+  | "calendarAccounts"
   | "chat"
   | "users"
   | "settings"
   | "account";
 
-/** Pages that belong to another, under it in the sidebar: what's done to files, and Mail's accounts. */
-const UNDER: Partial<Record<View, View>> = { shares: "files", sync: "files", backups: "files", mailAccounts: "mail" };
+/** Pages that belong to another, under it in the sidebar: what's done to files, and Mail's and Calendar's accounts. */
+const UNDER: Partial<Record<View, View>> = {
+  shares: "files",
+  sync: "files",
+  backups: "files",
+  mailAccounts: "mail",
+  calendarAccounts: "calendar",
+};
 type Dialog = "add" | null;
 
 function readPath() {
@@ -275,8 +288,24 @@ export default function App() {
     );
     return true;
   });
+  // Back from signing in to Google for a calendar, on the host's own computer: how it went, said on
+  // Calendar's accounts. Taken off the address like the others, so a reload doesn't say it again.
+  const [googled, setGoogled] = useState<GoogleOutcome | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const said = params.get("calendar");
+    if (said === null) return null;
+    params.delete("calendar");
+    const rest = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash,
+    );
+    return said === "connected" || said === "denied" || said === "expired" ? said : "failed";
+  });
+  const googleSaid = useCallback(() => setGoogled(null), []);
   const [view, setView] = useState<View>(() =>
-    approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : "files",
+    googled ? "calendarAccounts" : approving ? "sync" : askedForSettings ? "settings" : askedForChat ? "chat" : "files",
   );
   // Held in state rather than a ref alone: the dialog is only rendered once there is a session to
   // show, so an "open" decided before that — arriving back from Dropbox, say — would otherwise be
@@ -306,6 +335,8 @@ export default function App() {
   // Mail is in the sidebar for whoever has it turned on, which an administrator does under People
   // (docs/mail.md). Read again on each page, so it appears once somebody's given it.
   const [mailOn, setMailOn] = useState(false);
+  // Calendar is the same (docs/calendar.md).
+  const [calendarOn, setCalendarOn] = useState(false);
   // Chat is in it for everybody, unless an administrator has turned it off for them (docs/chat.md).
   const [chatOn, setChatOn] = useState(false);
   useEffect(() => {
@@ -314,6 +345,7 @@ export default function App() {
     api<Session>("/session", { signal: controller.signal })
       .then((answer) => {
         setMailOn(answer.mail === true);
+        setCalendarOn(answer.calendar === true);
         setChatOn(answer.chat === true);
       })
       .catch(() => {
@@ -562,7 +594,7 @@ export default function App() {
     setError("");
     // The Mac menu opens /?settings before this browser is signed in. Keep that request, the way a
     // computer asking to be added is kept, instead of leaving an admin on My files.
-    setView(approving ? "sync" : askedForSettings && user.isAdmin ? "settings" : "files");
+    setView(googled ? "calendarAccounts" : approving ? "sync" : askedForSettings && user.isAdmin ? "settings" : "files");
     navigate("");
   }
 
@@ -774,6 +806,12 @@ export default function App() {
                 {navItem("mailAccounts", <AtSign size={18} />, "Accounts", { disabled: !hasFolder })}
               </>
             )}
+            {(calendarOn || view === "calendar" || view === "calendarAccounts") && (
+              <>
+                {navItem("calendar", <CalendarDays size={20} />, "Calendar", { disabled: !hasFolder })}
+                {navItem("calendarAccounts", <CalendarCog size={18} />, "Accounts", { disabled: !hasFolder })}
+              </>
+            )}
             {(chatOn || view === "chat") &&
               navItem("chat", <MessagesSquare size={20} />, "Chat", { disabled: !hasFolder, unread: chatAttention })}
             {(passwords || view === "passwords") && navItem("passwords", <KeyRound size={20} />, "Passwords")}
@@ -816,7 +854,7 @@ export default function App() {
           </div>
         </aside>
         <main>
-          <div className={`main-content${view === "mail" ? " mail-content" : view === "chat" ? " mail-content chat-content" : ""}`}>
+          <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" ? " mail-content chat-content" : ""}`}>
             {view === "account" ? (
               <>
                 <div className="page-heading">
@@ -866,6 +904,23 @@ export default function App() {
                         }
                       : undefined
                   }
+                />
+              </Suspense>
+            ) : hasFolder && (view === "calendar" || view === "calendarAccounts") ? (
+              // One Calendar for both its pages, so going to Accounts and back keeps the week it was on.
+              <Suspense
+                fallback={
+                  <div className="file-loading" role="status">
+                    <LoaderCircle className="spin" size={24} />
+                    Opening Calendar…
+                  </div>
+                }
+              >
+                <Calendar
+                  page={view === "calendarAccounts" ? "accounts" : "calendar"}
+                  outcome={googled}
+                  onOutcome={googleSaid}
+                  onSignedOut={signedOut}
                 />
               </Suspense>
             ) : hasFolder && view === "chat" ? (

@@ -132,7 +132,7 @@ public sealed class HostFoldersBridge : IAsyncDisposable
     }
 
     /// <summary>Starts and stops with the app, and leaves its signals alone.</summary>
-    private sealed class AppLifetime : IHostLifetime
+    internal sealed class AppLifetime : IHostLifetime
     {
         public Task WaitForStartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
