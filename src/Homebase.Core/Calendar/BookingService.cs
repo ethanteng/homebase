@@ -46,7 +46,7 @@ public sealed record BookedMeeting(string With, string Type, string About, strin
 /// from, and the bookings, each an event in the person's own calendar whose provider sends the invitation.
 /// </summary>
 public sealed partial class BookingService(UserStore users, CalendarPeople people, CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer,
-    BookingNames names, BookingLimits limits, SecretProtector protector, CalendarOptions options, ILogger<BookingService> logger)
+    BookingNames names, BookingLimits limits, SecretProtector protector, CalendarOptions options, ILogger<BookingService> logger, BookingPush? push = null)
 {
     /// <summary>The most days of free times asked for at once: a month, and the weeks either side that its page shows.</summary>
     public const int MostDays = 42;
@@ -295,7 +295,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         if (request.Request is null || !Asked().IsMatch(request.Request)) throw new LibraryException("Reload the page and try again.", "invalid");
 
         var before = index.BookingAsked(type.Id, request.Request);
-        if (before is not null && Of(index, before) is { State: StoredBooking.Booked or StoredBooking.Cancelled } kept) return Booked(index, owner, kept);
+        if (before is not null && Of(index, before) is { State: StoredBooking.Booked or StoredBooking.Cancelled } kept)
+            return Booked(index, owner, Found(index, owner.Id, kept));
         var wanted = before is null
             ? Wanted(settings, request)
             : new Wants(Instant.FromDateTimeOffset(before.Start), before.Name, before.Email, before.Details.Phone, before.Details.Answers);
@@ -326,7 +327,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var since = Now;
         var looked = await engine.LookAsync(LookAt(index, settings, target.Calendar), options.LastLook);
         var held = before is null ? null : Of(index, before);
-        if (held is { State: StoredBooking.Booked or StoredBooking.Cancelled }) return Booked(index, owner, held);
+        if (held is { State: StoredBooking.Booked or StoredBooking.Cancelled }) return Booked(index, owner, Found(index, owner.Id, held));
 
         var id = before?.Id ?? Guid.NewGuid().ToString("N");
         var token = before is null ? BookingNames.NewToken() : protector.Open(before.Token, Context(owner.Id, id)) ?? throw NotNow();
@@ -409,7 +410,20 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                 index.SetMeetRefused(type.Id, video is null);
         });
         engine.Changed(owner.Id);
+        push?.Arrived(owner.Id);
         return Booked(index, owner, Of(index, booking));
+    }
+
+    /// <summary>
+    /// A booking whose provider's answer was lost, found since in the copy as its page sends it again. The person hasn't
+    /// been told of it, which they are once: it's kept as booked from then.
+    /// </summary>
+    private BookingState Found(CalendarIndex index, string userId, BookingState state)
+    {
+        if (state is not { State: StoredBooking.Booked, Booking.State: StoredBooking.Writing }) return state;
+        index.SetBooking(state.Booking with { State = StoredBooking.Booked });
+        push?.Arrived(userId);
+        return state;
     }
 
     /// <summary>A booking by its booker's own link.</summary>

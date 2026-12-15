@@ -66,6 +66,9 @@ public sealed class CalendarOptions
     public int BookingsAnHour { get; init; } = 5;
     public int BookingsAnHourByLink { get; init; } = 20;
 
+    /// <summary>How long after telling somebody's phones of a booking until they're told of another: those meanwhile are told of together.</summary>
+    public TimeSpan PushGap { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How long a sign-in through Google may take, from starting it to coming back.</summary>
     public TimeSpan SignInLimit { get; init; } = TimeSpan.FromMinutes(15);
 

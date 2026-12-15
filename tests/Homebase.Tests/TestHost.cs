@@ -122,6 +122,12 @@ public sealed class TestHost : WebApplicationFactory<Program>
             new HttpClient(_mailPush ?? new NoRelay(), disposeHandler: false),
             new Uri("https://push.test/api/mail-push"), provider.GetRequiredService<Homebase.Core.Chat.ChatOptions>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Homebase.Core.Chat.ChatPush>>())));
+        // And bookings'.
+        builder.ConfigureTestServices(services => services.AddSingleton(provider => new Homebase.Core.Calendar.BookingPush(
+            provider.GetRequiredService<Homebase.Core.Calendar.BookingDevices>(),
+            new HttpClient(_mailPush ?? new NoRelay(), disposeHandler: false),
+            new Uri("https://push.test/api/mail-push"), provider.GetRequiredService<Homebase.Core.Calendar.CalendarOptions>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Homebase.Core.Calendar.BookingPush>>())));
     }
 
     /// <summary>A relay that's never there.</summary>

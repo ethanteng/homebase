@@ -270,7 +270,15 @@ public sealed class ControlDatabase(string directory)
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     booking_id TEXT NOT NULL
                 );
-                PRAGMA user_version = 13;
+                -- The phones each person is told on of what's booked with them (docs/calendar.md, The iPhone app): as Mail's
+                -- and Chat's are, kept apart so each can be turned off on its own. One for each sign-in, and gone with it.
+                CREATE TABLE IF NOT EXISTS calendar_devices (
+                    session TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_calendar_devices_user ON calendar_devices(user_id);
+                PRAGMA user_version = 14;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
