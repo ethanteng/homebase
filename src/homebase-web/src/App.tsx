@@ -49,6 +49,7 @@ import { forgetOutgoing } from "./mailOutbox";
 import { useMailUnread } from "./mailUnread";
 import { useChatAttention } from "./chatAttention";
 import { useUnseenComments } from "./comments";
+import { useCalendarSettings } from "./calendarSettings";
 import type { GoogleOutcome } from "./Calendar";
 import { useTheme } from "./theme";
 import { versionLabel } from "./version";
@@ -446,6 +447,9 @@ export default function App() {
     if (!keepAsking) setApproving(null);
   }, []);
 
+  const calendarOpen = (view === "calendar" || view === "calendarAccounts") && library?.rootPath != null;
+  const calendarSettings = useCalendarSettings(signedIn, calendarOpen, signedOut);
+
   // Unread in the inboxes, beside Mail in the sidebar. Mail says it itself while it's open.
   const mailOpen = (view === "mail" || view === "mailAccounts") && library?.rootPath != null;
   const [mailUnread, setMailUnread] = useMailUnread(signedIn ?? null, mailOn && !mailOpen, signedOut);
@@ -599,6 +603,7 @@ export default function App() {
   }
 
   async function signOut(keepAsking = false) {
+    calendarSettings.cancel();
     try {
       await api("/session", { method: "DELETE" });
     } catch {
@@ -906,7 +911,7 @@ export default function App() {
                   }
                 />
               </Suspense>
-            ) : hasFolder && (view === "calendar" || view === "calendarAccounts") ? (
+            ) : calendarOpen ? (
               // One Calendar for both its pages, so going to Accounts and back keeps the week it was on.
               <Suspense
                 fallback={
@@ -921,6 +926,9 @@ export default function App() {
                   outcome={googled}
                   onOutcome={googleSaid}
                   onSignedOut={signedOut}
+                  weekStart={calendarSettings.weekStart}
+                  weekStartError={calendarSettings.error}
+                  onWeekStart={calendarSettings.choose}
                 />
               </Suspense>
             ) : hasFolder && view === "chat" ? (

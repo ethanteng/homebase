@@ -82,6 +82,30 @@ public sealed class CalendarScheduleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Calendar_settings_refuse_requests_from_a_tab_left_on_a_different_account()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        var ownerId = (await Ok(await owner.GetAsync("/api/session"))).GetProperty("user").GetProperty("id").GetString()!;
+        const string header = "X-Homebase-Calendar-User";
+        const string path = "/api/calendar/settings";
+
+        using var save = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(new { weekStart = "monday" }) };
+        save.Headers.Add(header, ownerId);
+        Assert.Equal("monday", (await Ok(await owner.SendAsync(save))).GetProperty("weekStart").GetString());
+
+        using var staleSave = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(new { weekStart = "sunday" }) };
+        staleSave.Headers.Add(header, ownerId);
+        await ProblemAsync(await member.SendAsync(staleSave), HttpStatusCode.Conflict);
+
+        using var staleRead = new HttpRequestMessage(HttpMethod.Get, path);
+        staleRead.Headers.Add(header, ownerId);
+        await ProblemAsync(await member.SendAsync(staleRead), HttpStatusCode.Conflict);
+        Assert.Equal(JsonValueKind.Null, (await GetAsync(member, "settings")).GetProperty("weekStart").ValueKind);
+    }
+
+    [Fact]
     public async Task A_calendar_can_have_any_of_the_colors_and_a_new_one_takes_one_that_isnt_taken()
     {
         await using var host = _home.Host();

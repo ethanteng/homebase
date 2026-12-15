@@ -9,6 +9,17 @@ namespace Homebase.Server;
 /// </summary>
 internal static class CalendarEndpoints
 {
+    private const string SettingsUserHeader = "X-Homebase-Calendar-User";
+
+    // A different tab can switch the browser's cookie while this tab still has a choice waiting to save.
+    // An omitted header keeps the settings API available to older clients.
+    private static void CheckSettingsUser(HttpContext context, CurrentUser user)
+    {
+        if (context.Request.Headers.TryGetValue(SettingsUserHeader, out var expected)
+            && (expected.Count != 1 || !string.Equals(expected[0], user.Id, StringComparison.Ordinal)))
+            throw new LibraryException("The signed-in account changed. Reload Calendar to continue.", "conflict");
+    }
+
     /// <summary>
     /// Where Google sends the browser after a sign-in as Uncloud's desktop app, on 127.0.0.1: the host itself, when the
     /// browser is on it. It carries no authority of its own (<see cref="ReturnAsync"/>).
@@ -89,10 +100,14 @@ internal static class CalendarEndpoints
             Results.Ok(engine.Choose(user.Id, id, request.Shown, request.Busy, request.Color)));
 
         // How the person likes it shown, on whatever they open it: the day their weeks start on, null until they've said.
-        app.MapGet("/api/calendar/settings", (CurrentUser user, CalendarPreferences preferences) =>
-            Results.Ok(new { weekStart = preferences.WeekStart(user.Id) }));
-        app.MapPut("/api/calendar/settings", (CalendarSettings request, CurrentUser user, CalendarPreferences preferences) =>
+        app.MapGet("/api/calendar/settings", (HttpContext context, CurrentUser user, CalendarPreferences preferences) =>
         {
+            CheckSettingsUser(context, user);
+            return Results.Ok(new { weekStart = preferences.WeekStart(user.Id) });
+        });
+        app.MapPut("/api/calendar/settings", (CalendarSettings request, HttpContext context, CurrentUser user, CalendarPreferences preferences) =>
+        {
+            CheckSettingsUser(context, user);
             preferences.StartWeeksOn(user.Id, request.WeekStart);
             return Results.Ok(new { weekStart = preferences.WeekStart(user.Id) });
         });

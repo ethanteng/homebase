@@ -66,6 +66,7 @@ let events: CalendarEvent[];
 let whole: CalendarEventWhole | null;
 let providers: CalendarProvider[];
 let weekStart: string | null;
+let signedIn: string | null;
 let sent: Sent[];
 /** Answers for particular requests, before the usual ones. */
 let instead: (method: string, path: string, body: unknown) => Response | Promise<Response> | null;
@@ -78,11 +79,19 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (path.startsWith("/calendar") && !path.startsWith("/calendar/changes")) sent.push({ method, path, body });
   const other = instead(method, path, body);
   if (other) return other;
-  if (path.startsWith("/session"))
+  if (path === "/session") {
+    if (method === "DELETE") {
+      signedIn = null;
+      return json({ signedOut: true });
+    }
+    if (method === "POST") signedIn = (body as { username: string }).username;
     return json({
       setupNeeded: false, hostConfigured: true, calendar: on, chat: false, mail: false,
-      user: { id: "u1", username: "ada", displayName: "Ada", isAdmin: false, createdAt: "2026-01-01T00:00:00Z", disabledAt: null },
+      user: signedIn && {
+        id: signedIn, username: signedIn, displayName: signedIn, isAdmin: false, createdAt: "2026-01-01T00:00:00Z", disabledAt: null,
+      },
     });
+  }
   if (path.startsWith("/library")) return json({ rootPath: "/Users/ada/Uncloud", name: "Uncloud", hostRoot: null, canPickFolder: false });
   if (path.startsWith("/storage")) return json({ totalBytes: 1000, freeBytes: 900, usedBytes: 100, usersBytes: 0 });
   if (path.startsWith("/imports/job")) return json({ job: null });
@@ -168,6 +177,7 @@ beforeEach(() => {
   };
   providers = PROVIDERS;
   weekStart = null;
+  signedIn = "ada";
   sent = [];
   instead = () => null;
   changed = null;
@@ -510,6 +520,20 @@ describe("its accounts", () => {
 
 describe("the day weeks start on", () => {
   const week = () => asked("GET", "/calendar/events?").at(-1)!.path;
+  const settings = "/calendar/settings";
+  const writes = () => asked("PUT", settings).map(({ body }) => body);
+  const button = async (day: string) =>
+    within(await main().findByRole("group", { name: "Week starts on" })).getByRole("button", { name: day });
+
+  async function holdFirstSave() {
+    let finish!: (answer: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    instead = (method, path) => method === "PUT" && path === settings && writes().length === 1 ? pending : null;
+    await openAccounts();
+    fireEvent.click(await button("Monday"));
+    await waitFor(() => expect(writes()).toEqual([{ weekStart: "monday" }]));
+    return finish;
+  }
 
   it("is the browser's language's until somebody chooses, and then theirs", async () => {
     await openCalendar();
@@ -533,7 +557,7 @@ describe("the day weeks start on", () => {
     weekStart = "monday";
     await openCalendar();
     await waitFor(() => expect(week()).toContain("from=2026-12-14&to=2026-12-21"));
-    expect(window.localStorage.getItem("uncloud.calendar.week")).toBe("monday");
+    expect(window.localStorage.getItem("uncloud.calendar.week")).toBeNull();
   });
 
   it("goes back to what it was when the host won't keep it, and says why", async () => {
@@ -543,6 +567,80 @@ describe("the day weeks start on", () => {
     fireEvent.click(choice.getByRole("button", { name: "Monday" }));
     expect(await main().findByRole("alert")).toHaveTextContent("Couldn’t save that.");
     expect(choice.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps newer choices in order when Calendar is reopened during a save", async () => {
+    const finish = await holdFirstSave();
+    fireEvent.click(screen.getByRole("button", { name: "My files" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accounts" }));
+    fireEvent.click(await button("Sunday"));
+    await act(async () => {});
+    expect(writes()).toEqual([{ weekStart: "monday" }]);
+
+    weekStart = "monday";
+    await act(async () => finish(json({ weekStart })));
+    expect(writes()).toEqual([{ weekStart: "monday" }, { weekStart: "sunday" }]);
+    expect(weekStart).toBe("sunday");
+    expect(await button("Sunday")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("discards unsent choices and ignores the old shared cache when another user signs in", async () => {
+    window.localStorage.setItem("uncloud.calendar.week", "monday");
+    const finish = await holdFirstSave();
+    fireEvent.click(await button("Sunday"));
+    fireEvent.click(screen.getByRole("button", { name: /^Account:/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "bea" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse battery" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    instead = (method, path) => method === "GET" && path === settings ? json({}, 503) : null;
+    fireEvent.click(await screen.findByRole("button", { name: "Accounts" }));
+    expect(await main().findByRole("alert")).toHaveTextContent("Couldn’t confirm when weeks start");
+
+    await act(async () => finish(json({ weekStart: "monday" })));
+    expect(writes()).toEqual([{ weekStart: "monday" }]);
+    expect(await button("Sunday")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps a choice that the host saved before its response was lost", async () => {
+    await openAccounts();
+    instead = (method, path) => {
+      if (method !== "PUT" || path !== settings) return null;
+      weekStart = "monday";
+      return Promise.reject(new TypeError("Connection lost"));
+    };
+    fireEvent.click(await button("Monday"));
+    await waitFor(() => expect(asked("GET", settings)).toHaveLength(2));
+    expect(await button("Monday")).toHaveAttribute("aria-pressed", "true");
+    expect(main().queryByRole("alert")).toBeNull();
+  });
+
+  it("labels the browser default when the host can't confirm a failed save", async () => {
+    weekStart = "monday";
+    await openAccounts();
+    expect(await button("Monday")).toHaveAttribute("aria-pressed", "true");
+    instead = (_method, path) => path === settings ? json({}, 503) : null;
+    fireEvent.click(await button("Sunday"));
+    expect(await main().findByRole("alert")).toHaveTextContent("Calendar is using your browser’s default");
+    expect(await button("Sunday")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps a newer choice on screen while a failed save is being checked", async () => {
+    await openAccounts();
+    let finish!: (answer: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    instead = (method, path) => {
+      if (path !== settings) return null;
+      if (method === "GET") return pending;
+      return writes().length === 1 ? json({}, 503) : null;
+    };
+    fireEvent.click(await button("Monday"));
+    await waitFor(() => expect(asked("GET", settings)).toHaveLength(2));
+    fireEvent.click(await button("Sunday"));
+    await act(async () => finish(json({ weekStart: "monday" })));
+    expect(await button("Sunday")).toHaveAttribute("aria-pressed", "true");
+    expect(writes()).toEqual([{ weekStart: "monday" }, { weekStart: "sunday" }]);
+    expect(main().queryByRole("alert")).toBeNull();
   });
 });
 

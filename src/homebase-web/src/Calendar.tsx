@@ -31,27 +31,6 @@ function savedView(): ViewName {
   return window.matchMedia?.("(max-width: 820px)").matches ? "list" : "week";
 }
 
-const WEEK = "uncloud.calendar.week";
-
-/** The day weeks started on when this browser last heard, to draw by until the host says. */
-function savedWeekStart(): WeekStart {
-  try {
-    const saved = window.localStorage.getItem(WEEK);
-    return saved === "sunday" || saved === "monday" ? saved : null;
-  } catch {
-    return null;
-  }
-}
-
-function rememberWeekStart(day: WeekStart) {
-  try {
-    if (day) window.localStorage.setItem(WEEK, day);
-    else window.localStorage.removeItem(WEEK);
-  } catch {
-    // Not remembered, so the next visit waits for the host to say.
-  }
-}
-
 /** How many days the list shows, and how many more each time it's asked. */
 const LIST_DAYS = 30;
 /** The furthest ahead it goes: the most the host reads at once. */
@@ -98,6 +77,9 @@ export default function Calendar({
   outcome = null,
   onOutcome,
   onSignedOut,
+  weekStart,
+  weekStartError,
+  onWeekStart,
 }: {
   page?: "calendar" | "accounts";
   /** How a sign-in through Google went, for a browser that's just back from it. */
@@ -105,6 +87,9 @@ export default function Calendar({
   /** It's been said. */
   onOutcome?: () => void;
   onSignedOut: () => void;
+  weekStart: WeekStart | undefined;
+  weekStartError: string;
+  onWeekStart: (day: Exclude<WeekStart, null>) => void;
 }) {
   const [accounts, setAccounts] = useState<CalendarAccount[] | null>(null);
   const [groups, setGroups] = useState<CalendarGroup[] | null>(null);
@@ -112,8 +97,7 @@ export default function Calendar({
   const [view, setView] = useState<ViewName>(savedView);
   const [day, setDay] = useState(today);
   const [listed, setListed] = useState(LIST_DAYS);
-  const [weekStart, setWeekStart] = useState<WeekStart>(savedWeekStart);
-  const first = weekStart === null ? firstWeekday() : weekStart === "sunday" ? 0 : 1;
+  const first = weekStart === "sunday" ? 0 : weekStart === "monday" ? 1 : firstWeekday();
   const [reads, setReads] = useState<ReadonlyMap<string, Read>>(new Map());
   const [cursor, setCursor] = useState<number | null>(null);
   const [opened, setOpened] = useState<CalendarEvent | null>(null);
@@ -151,41 +135,6 @@ export default function Calendar({
     setAccounts(list);
     setGroups(calendars);
   }, []);
-
-  // The host's answer is only taken before anything's been chosen here, which is newer. Choices go one at a time.
-  const weekChosen = useRef(false);
-  const weekKept = useRef<Promise<WeekStart>>(Promise.resolve(null));
-  useEffect(() => {
-    const reading = api<{ weekStart?: WeekStart }>("/calendar/settings").then((answer) => answer.weekStart ?? null);
-    weekKept.current = reading.catch(() => savedWeekStart());
-    reading
-      .then((day) => {
-        if (weekChosen.current) return;
-        setWeekStart(day);
-        rememberWeekStart(day);
-      })
-      .catch(() => {
-        // As this browser last knew it, or as its language has it.
-      });
-  }, []);
-  function startWeeksOn(day: Exclude<WeekStart, null>) {
-    weekChosen.current = true;
-    setError("");
-    setWeekStart(day);
-    const kept = weekKept.current.then(async (before) => {
-      try {
-        await api("/calendar/settings", { method: "PUT", body: JSON.stringify({ weekStart: day }) });
-        rememberWeekStart(day);
-        return day;
-      } catch (failure) {
-        // As the host has it, unless another has been chosen since, which is on its way.
-        if (weekKept.current === kept) setWeekStart(before);
-        fail(failure);
-        return before;
-      }
-    });
-    weekKept.current = kept;
-  }
 
   // How a copy is getting on changes without anything in it changing, and quickly while it's first made.
   const filling = accounts?.some((account) => account.copy.state === "starting" || account.copy.state === "copying") ?? false;
@@ -412,9 +361,9 @@ export default function Calendar({
 
   const none = accounts !== null && accounts.length === 0;
   const signin = accounts?.filter((account) => account.copy.state === "signin") ?? [];
-  const problem = error && (
+  const problem = (error || weekStartError) && (
     <p className="error-message" role="alert">
-      {error}
+      {error || weekStartError}
     </p>
   );
   const sheets = (
@@ -453,7 +402,7 @@ export default function Calendar({
           onChoose={(calendar, choice) => void choose(calendar, choice)}
           onConnect={setConnecting}
           first={first}
-          onWeekStart={startWeeksOn}
+          onWeekStart={onWeekStart}
           onDisconnected={(said) => {
             setNotice(said);
             void load().catch(fail);
