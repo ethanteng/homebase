@@ -2,7 +2,8 @@ import SwiftUI
 import UncloudKit
 
 /// The Settings tab (docs/ios.md, Settings): who is signed in, as a card that opens their profile; their mail accounts,
-/// each opening to its signatures and when its mail leaves the provider; notifications; and the host in Safari.
+/// each opening to its signatures and when its mail leaves the provider; their calendar accounts, each opening to its
+/// calendars, and adding one; notifications; and the host in Safari.
 struct SettingsView: View {
     let account: AppModel.Account
     @Environment(AppModel.self) private var model
@@ -57,7 +58,8 @@ struct SettingsView: View {
                         }
                     }
                 }
-                if model.mail != nil || model.chat != nil {
+                if let calendar = model.calendar { CalendarAccountsSection(calendar: calendar, asked: accountsAsked) }
+                if model.mail != nil || model.chat != nil || model.calendar != nil {
                     Section {
                         // Only a feature that's on counts. Mail alone must not stay hidden because Chat, which
                         // isn't here, still remembers that iOS had notifications off.
@@ -70,6 +72,7 @@ struct SettingsView: View {
                         } else {
                             if model.mail != nil { NotificationSwitch(title: "Mail", notifications: .mail) }
                             if model.chat != nil { NotificationSwitch(title: "Chat", notifications: .chat) }
+                            if model.calendar != nil { NotificationSwitch(title: "Bookings", notifications: .calendar) }
                         }
                     } header: {
                         Text("Notifications")
@@ -95,27 +98,31 @@ struct SettingsView: View {
                 guard scenePhase == .active else { return }
                 await PhoneNotifications.mail.readPermission()
                 await PhoneNotifications.chat.readPermission()
-                await model.mail?.refreshAccounts()
+                await PhoneNotifications.calendar.readPermission()
+                async let mail: Void? = model.mail?.refreshAccounts()
+                async let calendars: Bool? = model.calendar?.load()
+                _ = await (mail, calendars)
                 accountsAsked = true
             }
         }
         // For an account's signatures and when its mail leaves the provider.
         .environment(model.mail)
+        // And for a calendar account's calendars.
+        .environment(\.calendars, model.calendar)
     }
 
     /// Notifications are off for Uncloud in iOS Settings, for a feature this person actually has.
     private var notificationsDenied: Bool {
         (model.mail != nil && PhoneNotifications.mail.permission == .denied)
             || (model.chat != nil && PhoneNotifications.chat.permission == .denied)
+            || (model.calendar != nil && PhoneNotifications.calendar.permission == .denied)
     }
 
     /// What a notification says, and so all it says: never who it's from or what it's about.
     private var notificationWords: String {
-        switch (model.mail != nil, model.chat != nil) {
-        case (true, true): "They only say “New mail” or “New message”."
-        case (true, false): "They only say “New mail”."
-        default: "They only say “New message”."
-        }
+        let words = [model.mail != nil ? "“New mail”" : nil, model.chat != nil ? "“New message”" : nil,
+                     model.calendar != nil ? "“New booking”" : nil].compactMap(\.self)
+        return "They only say \(words.formatted(.list(type: .or)))."
     }
 
     private static var version: String {
@@ -126,7 +133,7 @@ struct SettingsView: View {
     }
 }
 
-/// Whether Mail's or Chat's notifications are wanted on this iPhone.
+/// Whether Mail's, Chat's or bookings' notifications are wanted on this iPhone.
 private struct NotificationSwitch: View {
     let title: String
     let notifications: PhoneNotifications

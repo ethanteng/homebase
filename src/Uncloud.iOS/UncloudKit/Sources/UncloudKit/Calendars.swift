@@ -163,6 +163,16 @@ public struct CalendarView: Decodable, Sendable, Hashable, Identifiable {
     public let color: String
     /// Why it couldn't be read, if it couldn't.
     public let problem: String?
+
+    public init(id: Int64, account: String, name: String, shown: Bool, busy: Bool, color: String, problem: String? = nil) {
+        self.id = id
+        self.account = account
+        self.name = name
+        self.shown = shown
+        self.busy = busy
+        self.color = color
+        self.problem = problem
+    }
 }
 
 /// An account's calendars, in the order its provider lists them.
@@ -174,6 +184,15 @@ public struct CalendarGroup: Decodable, Sendable, Hashable, Identifiable {
     public let provider: String
     public let providerName: String
     public let calendars: [CalendarView]
+
+    public init(id: String, address: String, name: String?, provider: String, providerName: String, calendars: [CalendarView]) {
+        self.id = id
+        self.address = address
+        self.name = name
+        self.provider = provider
+        self.providerName = providerName
+        self.calendars = calendars
+    }
 }
 
 /// A calendar account, and how its copy is getting on.
