@@ -36,6 +36,13 @@ internal abstract class CalendarWriting
     /// <summary>Deletes a meeting, its provider telling its guest. False when it isn't as it was read.</summary>
     public abstract Task<bool> RemoveAsync(string calendar, RemoteEvent now, CancellationToken cancellationToken);
 
+    /// <summary>One time of a repeating event, for a provider that keeps each as an event of its own; null for one that keeps them in the event.</summary>
+    public virtual Task<RemoteEvent?> TimeAsync(string calendar, RemoteEvent series, EventTime original, CancellationToken cancellationToken) =>
+        Task.FromResult<RemoteEvent?>(null);
+
+    /// <summary>Whether the provider is still making the video call that was asked for.</summary>
+    public virtual bool IsMaking(RemoteEvent written) => false;
+
     /// <summary>Gives the person's answer to an event they were asked to, its provider telling the organiser.</summary>
     /// <param name="own">The person's addresses there, which say which guest is them.</param>
     /// <param name="only">One time of a repeating event, as it was read from <paramref name="now"/>; null for the whole of it.</param>
@@ -96,13 +103,18 @@ internal sealed class GoogleWriting(GoogleApi google) : CalendarWriting
         // Google can still be making the Meet as it answers. A moment or two is all it takes.
         for (var tries = 0; meeting.Meet && tries < 3 && Pending(added.Body); tries++)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(700), cancellationToken);
-            try { added = await google.EventAsync(calendar, meeting.Id, cancellationToken) ?? added; }
-            // It's booked either way; the copy has the Meet once it's next looked at.
-            catch (Exception error) when (error is LibraryException or CalendarBusyException) { break; }
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(700), cancellationToken);
+                added = await google.EventAsync(calendar, meeting.Id, cancellationToken) ?? added;
+            }
+            // It's booked whatever becomes of asking; the copy has the Meet once it's next looked at.
+            catch (Exception error) when (error is LibraryException or CalendarBusyException or CalendarRefusedException or OperationCanceledException) { break; }
         }
         return Kept(added);
     }
+
+    public override bool IsMaking(RemoteEvent written) => Pending(written.Body);
 
     private static bool Pending(string body) => GoogleApi.Json(body) is { ValueKind: JsonValueKind.Object } json
         && json.TryGetProperty("conferenceData", out var conference) && conference.TryGetProperty("createRequest", out var request)
@@ -121,17 +133,7 @@ internal sealed class GoogleWriting(GoogleApi google) : CalendarWriting
     public override async Task<RemoteEvent?> AnswerAsync(string calendar, RemoteEvent now, IReadOnlyCollection<string> own, string answer, Happening? only,
         bool changed, CancellationToken cancellationToken)
     {
-        var answering = now;
-        if (only?.Original is { } original && now.Series is null)
-        {
-            // Google gives each time of a repeating event an id of its own, found by when its rules put it.
-            var when = original.Day
-                ? original.At.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-                : InstantPattern.ExtendedIso.Format(original.ToInstant(DateTimeZone.Utc));
-            if (await google.TimeAsync(calendar, now.Remote, when, cancellationToken) is not { } time) return null;
-            answering = Kept(time);
-        }
-        var json = JsonNode.Parse(answering.Body)!.AsObject();
+        var json = JsonNode.Parse(now.Body)!.AsObject();
         if (json["attendees"] is not JsonArray attendees
             || attendees.OfType<JsonObject>().FirstOrDefault(guest => guest["self"]?.GetValueKind() == JsonValueKind.True) is not { } me) throw NotAsked();
         me["responseStatus"] = answer;
@@ -143,7 +145,16 @@ internal sealed class GoogleWriting(GoogleApi google) : CalendarWriting
             body["attendees"] = new JsonArray(me.DeepClone());
         }
         else body["attendees"] = attendees.DeepClone();
-        return await google.ChangeAsync(calendar, answering.Remote, answering.Tag, body, cancellationToken) is { } kept ? Kept(kept) : null;
+        return await google.ChangeAsync(calendar, now.Remote, now.Tag, body, cancellationToken) is { } kept ? Kept(kept) : null;
+    }
+
+    /// <summary>Google gives each time of a repeating event an id of its own, found by when its rules put it.</summary>
+    public override async Task<RemoteEvent?> TimeAsync(string calendar, RemoteEvent series, EventTime original, CancellationToken cancellationToken)
+    {
+        var when = original.Day
+            ? original.At.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : InstantPattern.ExtendedIso.Format(original.ToInstant(DateTimeZone.Utc));
+        return await google.TimeAsync(calendar, series.Remote, when, cancellationToken) is { } time ? Kept(time) : throw CalendarReader.Missing();
     }
 
     private static RemoteEvent Kept(GoogleEvent found) => new(found.Id, found.Tag, CalendarReading.Google, found.Body, found.Series);

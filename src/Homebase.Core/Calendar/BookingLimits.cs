@@ -24,8 +24,8 @@ public sealed class BookingLimits(CalendarOptions options)
     }
 
     /// <summary>
-    /// Counts a booking about to be made by an address through a link, or a move, which emails people as much. Undone
-    /// when nothing came of it.
+    /// Counts a booking about to be made by an address through a link, or a move, which emails people as much. Undone only
+    /// when it turns out there was nothing to make: one the provider wouldn't take has been asked of it all the same.
     /// </summary>
     internal Action Book(IPAddress? address, string link)
     {
@@ -72,7 +72,7 @@ public sealed class BookingLimits(CalendarOptions options)
     private List<DateTimeOffset> List(string key) => _counted.TryGetValue(key, out var times) ? times : _counted[key] = [];
 
     /// <summary>An address as it's counted. Somebody with an IPv6 one has 2^64 of them, all alike but for the second half.</summary>
-    private static string From(IPAddress? address)
+    public static string From(IPAddress? address)
     {
         if (address is null) return "";
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();

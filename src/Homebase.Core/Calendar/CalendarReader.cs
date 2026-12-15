@@ -76,7 +76,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         using var index = store.Open();
         // Read before the events are, so a change made meanwhile is told of after this rather than lost.
         var cursor = index.Cursor();
-        var booked = index.BookedEvents();
+        var booked = index.BookingIds();
         var slack = (long)TimeSpan.FromDays(2).TotalMilliseconds;
         var found = new Dictionary<string, (Happening Happening, CalendarEventView View)>(StringComparer.Ordinal);
         var done = new HashSet<long>();
@@ -97,7 +97,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
                         truncated = true;
                         break;
                     }
-                    var view = View(row, series, happening, booked.Contains((row.Calendar, row.Remote)));
+                    var view = View(row, series, happening, StoredBooking.IdOf(row.Remote) is { } booking && booked.Contains(booking));
                     found.TryAdd(view.Id, (happening, view));
                 }
             }
@@ -128,7 +128,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
     {
         using var index = store.Open();
         var (row, series, happening) = Find(index, id, Viewer(zone));
-        var booking = index.BookingOf(row.Calendar, row.Remote);
+        var booking = index.BookingOf(row.Remote);
         var view = View(row, series, happening, booking is not null);
         return new CalendarEventWhole(view.Id, view.Calendar, view.Title, view.AllDay, view.Start, view.End, view.TimeZone, view.Location,
             view.Busy, view.Tentative, view.Answer, view.Repeating, view.Booking, view.Video,

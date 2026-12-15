@@ -67,8 +67,11 @@ internal static class BookingEndpoints
 
         // ───────────── For bookers ─────────────
 
-        app.MapGet(Open + "/{name}", (string name, HttpContext context, BookingService bookings, LoginThrottle throttle) =>
-            Results.Ok(Known(context, throttle, () => bookings.Page(name))));
+        app.MapGet(Open + "/{name}", (string name, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
+        {
+            limits.Ask(context.Connection.RemoteIpAddress);
+            return Results.Ok(Known(context, throttle, () => bookings.Page(name)));
+        });
 
         app.MapGet(Open + "/{name}/{type}", (string name, string type, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
         {
@@ -92,8 +95,11 @@ internal static class BookingEndpoints
             return Results.Ok(await KnownAsync(context, throttle, () => bookings.BookAsync(name, type, request, address, linkBase(context.Request), cancellationToken)));
         });
 
-        app.MapGet(Open + "/manage/{token}", (string token, HttpContext context, BookingService bookings, LoginThrottle throttle) =>
-            Results.Ok(Known(context, throttle, () => bookings.Managed(token))));
+        app.MapGet(Open + "/manage/{token}", (string token, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
+        {
+            limits.Ask(context.Connection.RemoteIpAddress);
+            return Results.Ok(Known(context, throttle, () => bookings.Managed(token)));
+        });
 
         app.MapGet(Open + "/manage/{token}/times", (string token, string? from, string? to, string? zone, HttpContext context,
             BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
@@ -103,12 +109,18 @@ internal static class BookingEndpoints
         });
 
         // The meeting as a calendar file, to open in whatever calendar the booker uses.
-        app.MapGet(Open + "/manage/{token}/calendar", (string token, HttpContext context, BookingService bookings, LoginThrottle throttle) =>
-            Results.File(Encoding.UTF8.GetBytes(Known(context, throttle, () => bookings.File(token))), "text/calendar; charset=utf-8", "meeting.ics"));
+        app.MapGet(Open + "/manage/{token}/calendar", (string token, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
+        {
+            limits.Ask(context.Connection.RemoteIpAddress);
+            return Results.File(Encoding.UTF8.GetBytes(Known(context, throttle, () => bookings.File(token))), "text/calendar; charset=utf-8", "meeting.ics");
+        });
 
         app.MapPost(Open + "/manage/{token}/cancel", async (string token, CancelBooking? request, HttpContext context, BookingService bookings,
-            LoginThrottle throttle, CancellationToken cancellationToken) =>
-            Results.Ok(await KnownAsync(context, throttle, () => bookings.CancelManagedAsync(token, request?.Reason, cancellationToken))));
+            BookingLimits limits, LoginThrottle throttle, CancellationToken cancellationToken) =>
+        {
+            limits.Ask(context.Connection.RemoteIpAddress);
+            return Results.Ok(await KnownAsync(context, throttle, () => bookings.CancelManagedAsync(token, request?.Reason, cancellationToken)));
+        });
 
         app.MapPost(Open + "/manage/{token}/move", async (string token, MoveBooking request, HttpContext context, BookingService bookings,
             BookingLimits limits, LoginThrottle throttle, CancellationToken cancellationToken) =>
@@ -125,7 +137,8 @@ internal static class BookingEndpoints
     /// </summary>
     private static async Task<T> KnownAsync<T>(HttpContext context, LoginThrottle throttle, Func<Task<T>> work)
     {
-        var address = context.Connection.RemoteIpAddress?.ToString();
+        // As these pages' other limits count it: somebody with an IPv6 address has more of them than could ever be slowed.
+        var address = BookingLimits.From(context.Connection.RemoteIpAddress);
         try { throttle.RequireAllowed(null, address); }
         catch (LibraryException) { throw new LibraryException("Too many links that don’t lead anywhere. Wait a few minutes and try again.", "too_many_attempts"); }
         try { return await work(); }

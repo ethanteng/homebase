@@ -190,7 +190,6 @@ internal sealed partial class CalendarIndex : IDisposable
             UNIQUE (type, request)
         );
         CREATE INDEX IF NOT EXISTS ix_bookings_ends ON bookings(ends);
-        CREATE INDEX IF NOT EXISTS ix_bookings_event ON bookings(calendar, remote);
         PRAGMA user_version = 2;
         """;
 

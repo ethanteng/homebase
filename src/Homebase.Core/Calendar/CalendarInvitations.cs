@@ -67,6 +67,8 @@ public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarE
                     index.Drop(calendar.Id, remote);
                     throw CalendarReader.Missing();
                 }
+                // The one time itself, where it's kept as an event of its own: it can be at another time than the rest say.
+                if (only?.Original is { } which && now.Series is null && await writing.TimeAsync(calendar.Remote, now, which, limit) is { } time) now = time;
                 var read = CalendarReading.Read(now.Format, now.Body, own, calendar.Zone);
                 var there = only?.Original is { } at && now.Series is null && read is not null ? CalendarRepeats.Find(read, at, viewer) : null;
                 if (read is null || !Same(read, there))
@@ -91,7 +93,7 @@ public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarE
 
             (Instant From, Instant To)? At(ReadSeries read, Happening? there) => there is not null
                 ? (there.From, there.To)
-                : read.Changed.FirstOrDefault(each => !each.Cancelled) is { } time ? (time.Start.ToInstant(viewer), time.End.ToInstant(viewer)) : null;
+                : read.Changed.FirstOrDefault(each => !each.Cancelled) is { } alone ? (alone.Start.ToInstant(viewer), alone.End.ToInstant(viewer)) : null;
         }
     }
 

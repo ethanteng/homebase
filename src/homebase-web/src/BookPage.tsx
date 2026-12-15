@@ -328,6 +328,9 @@ function Offer({ name, type, onBooked }: { name: string; type: string; onBooked:
   const [taken, setTaken] = useState("");
   // Kept while another time is chosen, so it needn't be typed again.
   const [filled, setFilled] = useState<Record<string, string>>({});
+  // What's been sent from here, each with its id, for as long as the page is open: one that went wrong can have been booked
+  // all the same, so what's sent in its place says so.
+  const sent = useRef<{ what: string; id: string }[]>([]);
   useEffect(() => {
     if (!offer) return;
     document.title = `${offer.name} with ${offer.with}`;
@@ -353,6 +356,7 @@ function Offer({ name, type, onBooked }: { name: string; type: string; onBooked:
           offer={offer}
           path={path}
           start={start}
+          sent={sent.current}
           filled={filled}
           onFill={setFilled}
           onBack={() => setStart(null)}
@@ -399,6 +403,7 @@ function BookingForm({
   offer,
   path,
   start,
+  sent,
   filled,
   onFill,
   onBack,
@@ -408,6 +413,8 @@ function BookingForm({
   offer: BookingOffer;
   path: string;
   start: string;
+  /** What's been sent already, the last of it last. Added to here. */
+  sent: { what: string; id: string }[];
   filled: Record<string, string>;
   onFill: (filled: Record<string, string>) => void;
   onBack: () => void;
@@ -417,8 +424,6 @@ function BookingForm({
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // The same each time this is sent, until it's something else that's being sent.
-  const request = useRef<{ what: string; id: string } | null>(null);
 
   async function book(event: FormEvent) {
     event.preventDefault();
@@ -428,9 +433,12 @@ function BookingForm({
     const answers = Object.fromEntries(offer.questions.map((question) => [question.id, filled[`q:${question.id}`] ?? ""]));
     const booking = { start, name: filled.name ?? "", email: (filled.email ?? "").trim(), phone: offer.place.kind === "phone" ? (filled.phone ?? "") : null, answers };
     const what = JSON.stringify(booking);
-    if (request.current?.what !== what) request.current = { what, id: newRequest() };
+    // The same id each time the same thing is sent, so it's booked once; and anything else is in place of what went before.
+    if (sent.at(-1)?.what !== what) sent.push({ what, id: newRequest() });
+    const request = sent.at(-1)!.id;
+    const instead = sent.map((each) => each.id).filter((id) => id !== request).slice(-10);
     try {
-      onBooked(await api<BookedMeeting>(`/book/${path}`, { method: "POST", body: JSON.stringify({ ...booking, request: request.current.id }) }));
+      onBooked(await api<BookedMeeting>(`/book/${path}`, { method: "POST", body: JSON.stringify({ ...booking, request, instead }) }));
     } catch (failure) {
       if (failure instanceof ProblemError && failure.status === 409) onTaken(failure.message);
       else {
@@ -525,9 +533,11 @@ function Manage({ token, just, zone: chosen }: { token: string; just: BookedMeet
             Reschedule
           </button>
         )}
-        <button type="button" className="button secondary" onClick={() => setDoing("cancel")}>
-          Cancel
-        </button>
+        {meeting.cancellable && (
+          <button type="button" className="button secondary" onClick={() => setDoing("cancel")}>
+            Cancel
+          </button>
+        )}
         <a className="button secondary" href={`/api${path}/calendar`} download="meeting.ics">
           <CalendarPlus size={18} aria-hidden="true" />
           Add to calendar
@@ -550,6 +560,7 @@ function Manage({ token, just, zone: chosen }: { token: string; just: BookedMeet
         {meeting.state !== "cancelled" && <Where place={meeting.place} />}
         {meeting.state === "cancelled" && meeting.cancelledBy === "person" && <p className="muted">{meeting.with} cancelled this.</p>}
         {meeting.reason && <p className="booking-about">{meeting.reason}</p>}
+        {on && !meeting.cancellable && <p className="muted">To change this, ask {meeting.with}.</p>}
         {actions}
       </div>
       {doing === "move" && <Move path={path} meeting={meeting} zone={zone} onZone={setZone} onDone={done} onBack={() => setDoing(null)} />}

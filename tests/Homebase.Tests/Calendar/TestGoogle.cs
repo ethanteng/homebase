@@ -71,6 +71,8 @@ internal sealed class TestGoogle : ITestSite
     public List<string> Told { get; } = [];
     /// <summary>Whether it makes a Meet when it's asked to; null for an account it refuses the whole event for.</summary>
     public bool? MakesMeets { get; set; } = true;
+    /// <summary>Whether it goes on making a Meet after it has answered.</summary>
+    public bool MeetsLate { get; set; }
     public int Refreshes { get; private set; }
     /// <summary>When set, how it answers a request the test picks, in place of itself.</summary>
     public Func<TestRequest, HttpResponseMessage?>? Instead { get; set; }
@@ -152,8 +154,8 @@ internal sealed class TestGoogle : ITestSite
         {
             Assert.Equal("1", query["conferenceDataVersion"]);
             if (MakesMeets is null) return Error(HttpStatusCode.BadRequest, "invalid", "Invalid conference type value.");
-            conference["createRequest"]!["status"] = new JsonObject { ["statusCode"] = MakesMeets == true ? "success" : "failure" };
-            if (MakesMeets == true)
+            conference["createRequest"]!["status"] = new JsonObject { ["statusCode"] = MeetsLate ? "pending" : MakesMeets == true ? "success" : "failure" };
+            if (MakesMeets == true && !MeetsLate)
             {
                 json["hangoutLink"] = "https://meet.google.com/abc-defg-hij";
                 conference["entryPoints"] = new JsonArray(new JsonObject { ["entryPointType"] = "video", ["uri"] = "https://meet.google.com/abc-defg-hij" });

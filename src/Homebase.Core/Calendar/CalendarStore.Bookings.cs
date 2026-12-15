@@ -15,7 +15,7 @@ public sealed record BookingAnswer(string Question, string Answer);
 /// <param name="Type">What the meeting type was called.</param>
 /// <param name="Where">One of <see cref="MeetingPlaces"/>.</param>
 /// <param name="Address">Where it is, for one with an address.</param>
-/// <param name="Video">The Meet made for it.</param>
+/// <param name="Video">The Meet made for it, if Google had made it by then.</param>
 /// <param name="Phone">The booker's phone number, for a call to them.</param>
 /// <param name="Before">Minutes kept free before it, and after.</param>
 internal sealed record BookingDetails(string Type, string About, string Where, string? Address, string? Video, string? Phone, string Zone,
@@ -30,6 +30,13 @@ internal sealed record StoredBooking(string Id, string Type, string Request, str
     public const string Writing = "writing";
     public const string Booked = "booked";
     public const string Cancelled = "cancelled";
+
+    /// <summary>The id a booking's event was given, from what its provider knows the event by: Google by that, and a CalDAV server by a file of that name.</summary>
+    public static string? IdOf(string remote)
+    {
+        var name = remote.EndsWith(".ics", StringComparison.Ordinal) ? remote[(remote.LastIndexOf('/') + 1)..^4] : remote;
+        return CalendarAccount.IsId(name) ? name : null;
+    }
 }
 
 internal sealed partial class CalendarIndex
@@ -95,9 +102,11 @@ internal sealed partial class CalendarIndex
     public StoredBooking? BookingAsked(string type, string request) =>
         Bookings("WHERE type = $type AND request = $request", ("$type", type), ("$request", request)).FirstOrDefault();
 
-    /// <summary>The booking an event in the copy is of.</summary>
-    public StoredBooking? BookingOf(long calendar, string remote) =>
-        Bookings("WHERE calendar = $calendar AND remote = $remote", ("$calendar", calendar), ("$remote", remote)).FirstOrDefault();
+    /// <summary>
+    /// The booking an event in the copy is of, by the id Uncloud gave it, which it keeps when the person moves it to
+    /// another of their calendars, or connects its account again.
+    /// </summary>
+    public StoredBooking? BookingOf(string remote) => StoredBooking.IdOf(remote) is { } id ? Booking(id) : null;
 
     /// <summary>Whether there's an event in the copy by what its provider knows it by, even one that can't be read.</summary>
     public bool Holds(long calendar, string remote) =>
@@ -119,14 +128,14 @@ internal sealed partial class CalendarIndex
         if (Delete(calendar, remote)) Touch(calendar);
     });
 
-    /// <summary>Which events in the copy are bookings.</summary>
-    public IReadOnlySet<(long Calendar, string Remote)> BookedEvents()
+    /// <summary>Every booking's id, to know their events by (<see cref="StoredBooking.IdOf"/>).</summary>
+    public IReadOnlySet<string> BookingIds()
     {
-        using var command = Command("SELECT calendar, remote FROM bookings");
+        using var command = Command("SELECT id FROM bookings");
         using var reader = command.ExecuteReader();
-        var events = new HashSet<(long, string)>();
-        while (reader.Read()) events.Add((reader.GetInt64(0), reader.GetString(1)));
-        return events;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read()) ids.Add(reader.GetString(0));
+        return ids;
     }
 
     public void SetBooking(StoredBooking booking) => Execute($"""

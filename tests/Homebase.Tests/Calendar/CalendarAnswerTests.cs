@@ -235,4 +235,62 @@ public sealed class CalendarAnswerTests : IAsyncDisposable
         _home.Dav.Instead = null;
         Assert.Equal("none", Answer(await EventAsync(owner, "Party")));
     }
+
+    [Fact]
+    public async Task One_time_the_organizer_has_moved_isnt_answered_for_when_it_was()
+    {
+        var calendar = _home.Google.Add(_home.Google.Address, "Me", primary: true)
+            .Put("weekly", TestGoogle.At("2027-01-04T09:00:00-08:00"), TestGoogle.At("2027-01-04T10:00:00-08:00"), "Weekly", new { attendees = Guests(), recurrence = new[] { "RRULE:FREQ=WEEKLY" } });
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await _home.ConnectGoogleAsync(host, owner);
+        var second = await EventAsync(owner, "Weekly", "2027-01-11", "2027-01-12");
+        // Not known of here yet: only the time itself says, and the event it's one of doesn't.
+        calendar.Put("weekly_20270111T170000Z", TestGoogle.At("2027-01-11T19:00:00-08:00"), TestGoogle.At("2027-01-11T20:00:00-08:00"), "Weekly",
+            new { attendees = Guests(), recurringEventId = "weekly", originalStartTime = TestGoogle.At("2027-01-11T09:00:00-08:00") });
+        Assert.Contains("has changed", await ProblemAsync(await AnswerAsync(owner, second, "accepted"), HttpStatusCode.PreconditionFailed));
+        Assert.Empty(_home.Google.Told);
+        var now = await EventAsync(owner, "Weekly", "2027-01-11", "2027-01-12");
+        Assert.Equal(("2027-01-12T03:00:00Z", "none"), (now.GetProperty("start").GetString(), Answer(now)));
+        Assert.Equal("accepted", Answer(await Ok(await AnswerAsync(owner, now, "accepted"))));
+    }
+
+    [Fact]
+    public async Task A_time_given_on_another_clock_is_answered_on_the_events_own()
+    {
+        var calendar = _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("odd.ics", TestCalDav.Event("odd", ";TZID=America/New_York:20270301T090000", "Odd",
+            "DTEND;TZID=America/New_York:20270301T100000", "RDATE:20270303T150000Z", "ORGANIZER:mailto:pat@example.com", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:someone@icloud.com"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await ConnectAsync(host, owner, _home.ICloud());
+        var extra = await EventAsync(owner, "Odd", "2027-03-03", "2027-03-04");
+        Assert.Equal("declined", Answer(await Ok(await AnswerAsync(owner, extra, "declined"))));
+        var body = calendar.Events["odd.ics"].Body;
+        Assert.Contains("RECURRENCE-ID;TZID=America/New_York:20270303T100000\r\nDTSTART;TZID=America/New_York:20270303T100000\r\n", body);
+        Assert.Contains("DTEND;TZID=America/New_York:20270303T110000\r\n", body);
+        var events = (await GetAsync(owner, "events?from=2027-03-01&to=2027-03-08")).GetProperty("events").EnumerateArray().ToArray();
+        Assert.Equal([("2027-03-01T14:00:00Z", "none"), ("2027-03-03T15:00:00Z", "declined")], events.Select(each => (each.GetProperty("start").GetString()!, Answer(each)!)));
+    }
+
+    [Fact]
+    public async Task Answering_all_of_it_leaves_what_has_been_as_it_was_answered()
+    {
+        string[] people = ["ORGANIZER:mailto:pat@example.com", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:someone@icloud.com"];
+        string Apart(string day, string answer) => string.Join("\r\n", "END:VEVENT", "BEGIN:VEVENT", "UID:class", "DTSTAMP:20261201T000000Z", $"RECURRENCE-ID:{day}T170000Z", $"DTSTART:{day}T180000Z",
+            $"DTEND:{day}T190000Z", "SUMMARY:Class, moved", people[0], $"ATTENDEE;PARTSTAT={answer}:mailto:someone@icloud.com");
+        var past = DateTime.UtcNow.AddDays(-14).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+        var coming = DateTime.UtcNow.AddDays(14).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+        var calendar = _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("class.ics", TestCalDav.Event("class", $":{past}T170000Z", "Class",
+            [$"DTEND:{past}T180000Z", "RRULE:FREQ=WEEKLY", .. people, Apart(past, "DECLINED"), Apart(coming, "NEEDS-ACTION")]));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await ConnectAsync(host, owner, _home.ICloud());
+        var next = DateTime.UtcNow.AddDays(7);
+        var one = await EventAsync(owner, "Class", next.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), next.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        await Ok(await AnswerAsync(owner, one, "accepted", all: true));
+        var parts = calendar.Events["class.ics"].Body.Split("BEGIN:VEVENT");
+        Assert.Contains("PARTSTAT=ACCEPTED", parts[1]);
+        Assert.Contains("PARTSTAT=DECLINED", parts[2]);
+        Assert.Contains("PARTSTAT=ACCEPTED", parts[3]);
+    }
 }

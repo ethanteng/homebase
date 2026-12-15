@@ -52,6 +52,8 @@ export interface BookedMeeting {
   cancelledBy: "booker" | "person" | null;
   reason: string | null;
   movable: boolean;
+  /** Whether it can be cancelled from here: not once the person has made it repeat, or its calendar has gone. */
+  cancellable: boolean;
   manage: string | null;
 }
 

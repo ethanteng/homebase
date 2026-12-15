@@ -28,16 +28,18 @@ public sealed record BookingOffer(string With, string Person, string Path, strin
 
 /// <summary>What a booker sends.</summary>
 /// <param name="Request">The page's own id for it, the same each time it's sent, so it's booked once.</param>
+/// <param name="Instead">The ids of what the same page sent before and couldn't be told had been booked, which this is in place of.</param>
 public sealed record BookingRequest(string? Start = null, string? Name = null, string? Email = null, string? Phone = null,
-    IReadOnlyDictionary<string, string?>? Answers = null, string? Request = null);
+    IReadOnlyDictionary<string, string?>? Answers = null, string? Request = null, IReadOnlyList<string?>? Instead = null);
 
 /// <summary>A booking as its booker sees it.</summary>
 /// <param name="State"><c>booked</c>, <c>cancelled</c>, or <c>past</c>.</param>
 /// <param name="CancelledBy"><c>booker</c> or <c>person</c>.</param>
 /// <param name="Movable">Whether another time can be chosen for it.</param>
+/// <param name="Cancellable">Whether it can be cancelled from here: not one the person has made more of since, or whose calendar is no longer here.</param>
 /// <param name="Manage">What their link to it ends in.</param>
 public sealed record BookedMeeting(string With, string Type, string About, string Start, string End, BookingPlace Place, string Zone, string Name,
-    string Email, string State, string? CancelledBy, string? Reason, bool Movable, string? Manage);
+    string Email, string State, string? CancelledBy, string? Reason, bool Movable, bool Cancellable, string? Manage);
 
 /// <summary>
 /// Booking (docs/calendar.md, Booking links): each person's meeting types, the pages people outside the house book them
@@ -179,28 +181,51 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var now = Of(index, booking);
         // Asked twice, or cancelled meanwhile: it's done either way.
         if (!now.On) return now;
+        if (now.Repeats) throw Repeating();
         if (now.End.ToDateTimeOffset() <= Now) throw new LibraryException("That meeting has already been.", "invalid");
         var (calendar, account) = Held(now, userId);
-        await writer.DoAsync(account, async (writing, limit) =>
+        // Whose doing it is, and why, kept before it's done: when the provider's answer is lost, the copy finds it gone.
+        booking = booking with { CancelledBy = by, Reason = Lines(reason, 500) is { Length: > 0 } why ? why : null };
+        index.SetBooking(booking);
+        bool there;
+        try
         {
-            // Read first, and again if somebody is changing it at that moment, so it's the meeting that's there that goes.
-            for (var tries = 0; ; tries++)
-                if (await writing.ReadAsync(calendar.Remote, booking.Remote, limit) is not { } there || await writing.RemoveAsync(calendar.Remote, there, limit)) return true;
-                else if (tries == 2) throw new LibraryException("That meeting is being changed. Try again in a moment.", "calendar_unreachable");
-        });
-        var cancelled = booking with
+            there = await writer.DoAsync(account, async (writing, limit) =>
+            {
+                // Read first, and again if somebody is changing it at that moment, so it's the meeting that's there that goes.
+                for (var tries = 0; tries < 3; tries++)
+                    if (await writing.ReadAsync(calendar.Remote, now.Remote, limit) is not { } found) return false;
+                    else if (!IsOne(found, calendar)) throw Repeating();
+                    else if (await writing.RemoveAsync(calendar.Remote, found, limit)) return true;
+                throw new LibraryException("That meeting is being changed. Try again in a moment.", "calendar_unreachable");
+            });
+        }
+        catch (LibraryException error) when (error.Code != "calendar_unreachable")
         {
-            State = StoredBooking.Cancelled, Start = now.Start.ToDateTimeOffset(), End = now.End.ToDateTimeOffset(),
-            CancelledBy = by, Reason = Lines(reason, 500) is { Length: > 0 } why ? why : null, CancelledAt = Now,
-        };
+            // It's still there, and nobody's cancelling was it.
+            index.SetBooking(booking with { CancelledBy = null, Reason = null });
+            throw;
+        }
+        var cancelled = booking with { State = StoredBooking.Cancelled, Start = now.Start.ToDateTimeOffset(), End = now.End.ToDateTimeOffset(), CancelledAt = Now };
         index.Together(() =>
         {
-            index.SetBooking(cancelled);
-            index.Drop(calendar.Id, booking.Remote);
+            // One whose provider turns out never to have had it was never a booking to have cancelled.
+            if (!there && booking.State == StoredBooking.Writing) index.RemoveBooking(booking.Id);
+            else index.SetBooking(cancelled);
+            index.Drop(calendar.Id, now.Remote);
         });
         engine.Changed(userId);
         return Of(index, cancelled);
     }
+
+    /// <summary>
+    /// Whether an event at its provider is the one meeting that was booked. Made to repeat, it's the person's whole series,
+    /// and one that can't be read could be: neither is a button's, or a booker's link's, to delete or move.
+    /// </summary>
+    private static bool IsOne(RemoteEvent there, StoredCalendar calendar) =>
+        BookingState.IsOne(CalendarReading.Read(there.Format, there.Body, [], calendar.Zone));
+
+    private static LibraryException Repeating() => new("This meeting repeats now, so it can only be changed in the calendar it’s in.", "invalid");
 
     private (StoredCalendar Calendar, CalendarAccount Account) Held(BookingState state, string userId) =>
         state.Calendar is { } calendar && accounts.Find(userId, calendar.Account) is { } account
@@ -218,7 +243,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         using var index = engine.StoreFor(owner.Id).Open();
         var types = index.MeetingTypes().Where(type => type.Settings is { On: true, Listed: true }).ToList();
         if (types.Count == 0) throw NotThere();
-        return new BookingPage(owner.DisplayName, current,
+        return new BookingPage(Shown(owner, current), current,
             [.. types.Select(type => new BookingPageType(type.Path, type.Settings.Name, type.Settings.About, type.Settings.Minutes, Offered(type.Settings)))]);
     }
 
@@ -235,7 +260,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         Instant? next = null;
         for (var from = now; next is null && from < zone.AtStartOfDay(until.PlusDays(1)).ToInstant(); from += Duration.FromDays(MostDays))
             next = Free(index, owner.Id, type, from, from + Duration.FromDays(MostDays), null).Select(start => (Instant?)start).FirstOrDefault();
-        return new BookingOffer(owner.DisplayName, current, type.Path, settings.Name, settings.About, settings.Minutes, Offered(settings), settings.Zone,
+        return new BookingOffer(Shown(owner, current), current, type.Path, settings.Name, settings.About, settings.Minutes, Offered(settings), settings.Zone,
             settings.Questions, next is { } first ? Moments.Said(first) : null, until.ToString("uuuu-MM-dd", CultureInfo.InvariantCulture));
     }
 
@@ -261,7 +286,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     /// <param name="at">Where links are opened, for the booker's own.</param>
     public async Task<BookedMeeting> BookAsync(string name, string path, BookingRequest request, IPAddress? address, string at, CancellationToken cancellationToken)
     {
-        var (owner, _) = Owner(name);
+        var (owner, current) = Owner(name);
         using var turn = await TurnAsync(owner.Id, cancellationToken);
         using var index = engine.StoreFor(owner.Id).Open();
         var type = Open(index, path);
@@ -273,12 +298,25 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var wanted = Wanted(settings, request);
         if (before is not null && before.Start != wanted.Start.ToDateTimeOffset()) throw new LibraryException("Reload the page and try again.", "invalid");
 
+        // Something went wrong, and they've chosen another time since: what may have been booked then is let go of first.
+        foreach (var earlier in (request.Instead ?? []).Take(10).Where(earlier => earlier != request.Request).Distinct())
+            if (earlier is not null && index.BookingAsked(type.Id, earlier) is { } other)
+                try { await CancelAsync(index, owner.Id, other, BookingState.Booker, null); }
+                catch (LibraryException error)
+                {
+                    logger.LogWarning(error, "What a booker sent before couldn't be let go of");
+                    // One the person has made something else of since is theirs now, and nothing to this.
+                    if (error.Code != "invalid") throw NotNow();
+                }
+
         var held = before is null ? null : Of(index, before);
         if (!IsFree(index, owner.Id, type, wanted.Start, held) || Target(index, owner.Id, settings) is not { } target) throw NotFree();
         var uncount = limits.Book(address, type.Id);
         // Whatever was added a moment ago has to be known of before this is.
         await engine.LookAsync([.. Counted(index, settings).Append(target.Calendar).Select(calendar => calendar.Account).Distinct()], options.LastLook);
-        if (!IsFree(index, owner.Id, type, wanted.Start, held))
+        // Sent again, what the look has found there can be this itself, from when the answer was lost. Then it's booked.
+        if (before is not null) held = Of(index, before);
+        if (held?.Event is null && !IsFree(index, owner.Id, type, wanted.Start, held))
         {
             uncount();
             throw NotFree();
@@ -299,30 +337,33 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                 MeetingPlaces.Address => settings.Address,
                 MeetingPlaces.Phone => wanted.Phone,
                 _ => null,
-            }, settings.Where == MeetingPlaces.Meet, owner.DisplayName, wanted.Name, wanted.Email);
+            }, settings.Where == MeetingPlaces.Meet, Shown(owner, current), wanted.Name, wanted.Email);
         RemoteEvent written;
+        var making = false;
         try
         {
-            written = await writer.DoAsync(target.Account, (writing, limit) =>
+            written = await writer.DoAsync(target.Account, async (writing, limit) =>
             {
                 // Kept before it's written, with where it will be: a host that stops here finds out at its next look.
                 booking = booking with { Remote = writing.PlaceFor(target.Calendar.Remote, id) };
                 index.SetBooking(booking);
-                return writing.AddAsync(target.Calendar.Remote, meeting, limit);
+                var added = await writing.AddAsync(target.Calendar.Remote, meeting, limit);
+                making = writing.IsMaking(added);
+                return added;
             });
         }
         catch (LibraryException error)
         {
             logger.LogWarning(error, "A booking couldn't be written to calendar account {Account}", target.Account.Id);
-            // Refused, it isn't there. Anything else leaves that to be seen, and the time held until it is.
-            if (error.Code == "calendar_refused")
+            // Refused the first time it's asked, it isn't there. Anything else leaves that to be seen, and the time held
+            // until it is: an earlier try can have got there, whatever is said of this one.
+            if (error.Code == "calendar_refused" && before is null)
             {
                 index.RemoveBooking(id);
                 names.RemoveLink(token);
-                uncount();
             }
             engine.Poke(target.Account.Id);
-            throw new LibraryException("This couldn’t be booked just now. Try again in a moment.", "calendar_unreachable");
+            throw NotNow();
         }
         var read = CalendarReading.Read(written.Format, written.Body, [], target.Calendar.Zone)?.Main;
         var video = settings.Where == MeetingPlaces.Meet ? read?.Video : null;
@@ -331,7 +372,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         {
             index.SetBooking(booking);
             index.Keep(target.Calendar.Id, written);
-            if (settings.Where == MeetingPlaces.Meet) index.SetMeetRefused(type.Id, video is null);
+            // Still being made, it isn't refused: the copy has it once it's there.
+            if (settings.Where == MeetingPlaces.Meet && !making) index.SetMeetRefused(type.Id, video is null);
         });
         engine.Changed(owner.Id);
         return Booked(index, owner, Of(index, booking));
@@ -360,6 +402,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         using var turn = await TurnAsync(owner.Id, cancellationToken);
         using var index = engine.StoreFor(owner.Id).Open();
         var state = Known(index, id);
+        // Theirs to ask for, rather than to do, once the person has made something else of it.
+        if (state.On && !Cancellable(owner.Id, state)) throw new LibraryException($"This can’t be cancelled from here any more. Ask {Shown(owner)} to.", "invalid");
         try { return Booked(index, owner, await CancelAsync(index, owner.Id, state.Booking, BookingState.Booker, reason)); }
         catch (LibraryException error) when (error.Code is "calendar_refused" or "calendar_unreachable")
         {
@@ -396,8 +440,9 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             moved = await writer.DoAsync(account, async (writing, limit) =>
             {
                 for (var tries = 0; tries < 3; tries++)
-                    if (await writing.ReadAsync(calendar.Remote, state.Booking.Remote, limit) is not { } there)
+                    if (await writing.ReadAsync(calendar.Remote, state.Remote, limit) is not { } there)
                         throw new LibraryException("That meeting isn’t in the calendar any more.", "calendar_refused");
+                    else if (!IsOne(there, calendar)) throw Repeating();
                     else if (await writing.MoveAsync(calendar.Remote, there, start, end, type.Settings.Zone, limit) is { } kept) return kept;
                 throw new LibraryException("That meeting is being changed. Try again in a moment.", "calendar_unreachable");
             });
@@ -405,11 +450,12 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         catch (LibraryException error)
         {
             logger.LogWarning(error, "A booking couldn't be moved in calendar account {Account}", account.Id);
-            if (error.Code == "calendar_refused") uncount();
             engine.Poke(account.Id);
             throw new LibraryException("This couldn’t be moved just now. Try again in a moment.", "calendar_unreachable");
         }
-        var booking = state.Booking with { State = StoredBooking.Booked, Start = start.ToDateTimeOffset(), End = end.ToDateTimeOffset(), WrittenAt = Now };
+        var booking = state.Booking with { State = StoredBooking.Booked, Start = start.ToDateTimeOffset(), End = end.ToDateTimeOffset(), WrittenAt = Now,
+            // Where it is now, when the person has moved it to another of their calendars; and nobody is cancelling it.
+            Calendar = calendar.Id, CalendarRemote = calendar.Remote, Remote = moved.Remote, CancelledBy = null, Reason = null };
         index.Together(() =>
         {
             index.SetBooking(booking);
@@ -426,10 +472,10 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         using var index = engine.StoreFor(owner.Id).Open();
         var state = Known(index, id);
         var details = state.Booking.Details;
-        var place = Agreed(details);
+        var place = Agreed(details, state.Event);
         // The id Google gives what's added with one, so the invitation and this are one event in the booker's calendar.
         var uid = state.Booking.Remote == id ? $"{id}@google.com" : id;
-        return CalendarIcs.ToKeep(uid, $"{details.Type} – {owner.DisplayName}", state.Start, state.End, place.Text, details.About,
+        return CalendarIcs.ToKeep(uid, $"{details.Type} – {Shown(owner)}", state.Start, state.End, place.Text, details.About,
             state.State == StoredBooking.Cancelled, Now);
     }
 
@@ -438,16 +484,28 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     private BookedMeeting Booked(CalendarIndex index, UserAccount owner, BookingState state)
     {
         var booking = state.Booking;
-        return new BookedMeeting(owner.DisplayName, booking.Details.Type, booking.Details.About, Moments.Said(state.Start), Moments.Said(state.End),
-            Agreed(booking.Details), booking.Details.Zone, booking.Name, booking.Email,
+        return new BookedMeeting(Shown(owner), booking.Details.Type, booking.Details.About, Moments.Said(state.Start), Moments.Said(state.End),
+            Agreed(booking.Details, state.Event), booking.Details.Zone, booking.Name, booking.Email,
             !state.On ? StoredBooking.Cancelled : state.End.ToDateTimeOffset() <= Now ? "past" : StoredBooking.Booked,
             state.CancelledBy, state.CancelledBy == BookingState.Booker ? booking.Reason : null, Movable(index, owner.Id, state) is not null,
-            protector.Open(booking.Token, Context(owner.Id, booking.Id)));
+            Cancellable(owner.Id, state), protector.Open(booking.Token, Context(owner.Id, booking.Id)));
     }
+
+    /// <summary>
+    /// What to call the person to whoever is booking them: what their account shows. One that was never given a name shows
+    /// its username, which is half of signing in, so theirs is made from the name they chose for their links instead.
+    /// </summary>
+    private string Shown(UserAccount owner, string? name = null) => owner.DisplayName.Equals(owner.Username, StringComparison.OrdinalIgnoreCase)
+        ? string.Join(' ', (name ?? names.NameOf(owner.Id) ?? "").Split('-').Where(word => word.Length > 0).Select(word => char.ToUpperInvariant(word[0]) + word[1..]))
+        : owner.DisplayName;
+
+    /// <summary>Whether it's still one meeting, in a calendar that can be written to.</summary>
+    private bool Cancellable(string userId, BookingState state) =>
+        state is { On: true, Repeats: false, Calendar: { } calendar } && state.End.ToDateTimeOffset() > Now && accounts.Find(userId, calendar.Account) is { NeedsSignIn: false };
 
     /// <summary>What a booking can be moved among the times of: its meeting type, while that's still to be booked and it hasn't begun.</summary>
     private StoredMeetingType? Movable(CalendarIndex index, string userId, BookingState state) =>
-        state.On && state.Start.ToDateTimeOffset() > Now && state.Calendar is { } calendar && accounts.Find(userId, calendar.Account) is { NeedsSignIn: false }
+        Cancellable(userId, state) && state.Start.ToDateTimeOffset() > Now
             ? index.MeetingTypes().FirstOrDefault(type => type.Id == state.Booking.Type && type.Settings.On)
             : null;
 
@@ -520,12 +578,13 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     {
         MeetingPlaces.Meet => new BookingPlace("meet", null),
         MeetingPlaces.Phone => new BookingPlace("phone", null),
-        _ => CalendarReading.Web(settings.Address) is null ? new BookingPlace("place", settings.Address) : new BookingPlace("video", null),
+        _ => BookingWords.HasLink(settings.Address) ? new BookingPlace("video", null) : new BookingPlace("place", settings.Address),
     };
 
-    private static BookingPlace Agreed(BookingDetails details) => details.Where switch
+    /// <param name="now">Its event, whose Meet can have been made since it was booked.</param>
+    private static BookingPlace Agreed(BookingDetails details, StoredEvent? now) => details.Where switch
     {
-        MeetingPlaces.Meet => new BookingPlace("meet", details.Video),
+        MeetingPlaces.Meet => new BookingPlace("meet", now?.Read.Main?.Video ?? details.Video),
         MeetingPlaces.Phone => new BookingPlace("phone", details.Phone),
         _ => CalendarReading.Web(details.Address) is { } call ? new BookingPlace("video", call) : new BookingPlace("place", details.Address),
     };
@@ -598,6 +657,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     private static string Context(string userId, string booking) => $"{userId}:booking:{booking}";
 
     private static LibraryException NotThere() => new("There’s nothing to book here. Check the link, or ask whoever sent it for another.", "not_found");
+    private static LibraryException NotNow() => new("This couldn’t be booked just now. Try again in a moment.", "calendar_unreachable");
     private static LibraryException NotFree() => new("That time isn’t free any more. Choose another.", "conflict");
     private static LibraryException NotAMoment() => new("Give a moment with its offset, such as 2026-12-14T09:00:00Z.", "invalid");
 

@@ -443,6 +443,8 @@ Built: **Accept**, **Maybe** and **Decline** on an event the person was asked to
   them, and Google tells the organiser. Over CalDAV, the event's own file is written back with one word of one
   line different, and everything else in it as it came, for the server to tell the organiser (RFC 6638).
 - **Only over the version that was read** (`If-Match`). Somebody changing it at that moment has it read again.
+- **What has been stays as it was answered.** Answering all of a repeating event doesn't reach back to times of it that
+  were answered on their own and are over.
 - **What's answered is what the person saw.** An event that has moved since is shown to them again, with nothing
   sent.
 - **One time of a repeating event** gets an answer of its own: Google has an id for each time, and over CalDAV that
@@ -505,10 +507,11 @@ mistake. All-day events count only when the provider marks them busy.
 ### The booking page
 
 - **`/book/<name>/<meeting type>` is a page of its own** that needs no session, like `/s/<token>` and
-  `/c/<token>`. It says who it's with (the name the account shows, never its username), what it is,
+  `/c/<token>`. It says who it's with (the name the account shows, never its username: an account that was never given
+  a name shows its username, so then it's the name in the link), what it is,
   how long it takes and where, and shows a month with the days that have times, then a day's times. It
-  opens on the first day with any. Where is the place, or that it's a call: a call's own address is only
-  for whoever books.
+  opens on the first day with any. Where is the place, or that it's a call: a call's own address, however
+  it's typed, is only for whoever books.
 - **`/book/<name>`** is the person's page: the meeting types they've put on it, to choose from.
 - **Times are shown in the booker's time zone**, taken from their browser, with a way to choose
   another.
@@ -565,12 +568,16 @@ rather than random letters, unlike a shared link's.
 
 **When there's no knowing.** A provider can take the event and its answer never come. So the booking is kept, as being
 written, before it's sent, and its time held. The page sending it again finds the event by its id rather than making
-another. If nobody does, the copy's next looks say whether it's there: if it is, it's a booking, whose booker has the
-invitation; if it isn't, 5 minutes on, the time is let go. A provider that says no leaves nothing behind.
+another. If the booker goes back and chooses another time instead, the page says which it sent before (`instead`), and
+what may have been booked then is cancelled first, so they never end up with two. If neither, the copy's next looks say whether it's there: if it is, it's a booking, whose booker has the
+invitation; if it isn't, 5 minutes on, the time is let go. A provider that says no the first time it's asked leaves
+nothing behind.
 
 **The event is the booking.** The copy of its calendar says when it is now and whether it's still on, so what the person
 does to it in their own calendar is what becomes of it (`BookingState`). For 5 minutes after Uncloud writes it, it's
-taken to be as it was written, since a look that began before that can finish after it.
+taken to be as it was written, since a look that began before that can finish after it. It's known by the id Uncloud
+gave it, so it's the same booking moved to another of the person's calendars, or once an account has been disconnected
+and connected again.
 
 ### Cancelling and rescheduling
 
@@ -583,8 +590,13 @@ taken to be as it was written, since a look that began before that can finish af
 - **The person cancels or moves it in their own calendar**, as they would any meeting. Uncloud sees it
   at the next look, and the booker's link shows it as it is.
   **Calendar** can cancel one too, which does the same as the booker's link.
+- **A booking the person has made repeat** is their whole series, so neither the booker's link nor **Calendar** moves or
+  deletes it. The event itself is read before anything is done to it, whatever the copy says. The booker's page says who
+  to ask instead, as it does while the calendar it's in isn't connected.
 - **A cancelled or past booking's link** shows what happened, and offers nothing more. One whose meeting type has
   been turned off or deleted can still be cancelled, but not moved.
+- **Who cancelled it** is kept before the provider is asked, so when its answer is lost and the event is found gone, it's
+  still whoever did it.
 - **Booking links** lists what's coming up, cancelled ones too, with the booker's reason if they gave one: Google
   doesn't email the organiser when a meeting of theirs is cancelled for them.
 
@@ -619,10 +631,11 @@ A booking page is open to anybody with its link, and every booking makes the per
 email whatever address was typed. So, as places to start, kept in one place to change (`CalendarOptions`):
 
 - **Looking for booking links**: a page that doesn't exist counts as a failed sign-in does
-  (`LoginThrottle`), per client address, as Chat's invitations do.
+  (`LoginThrottle`), per client address, as Chat's invitations do. An IPv6 address counts by its first half, here and
+  in the limits below, since whoever has one has all of the second.
 - **Free times**: at most 60 asks a minute from one client address.
 - **Booking**: at most 5 bookings an hour from one client address, and 20 an hour through one link. Moving one counts
-  as one, since it emails people as much.
+  as one, since it emails people as much, and so does one the provider wouldn't take.
 - **Each meeting type's own limit a day** applies to everybody together.
 - **Nothing fetched, nothing run**: answers are text, never HTML, everywhere they're shown. A name can't be a web
   address, since it's in the title of the email.
@@ -681,8 +694,8 @@ And for bookers, needing no session, under `/api/book`, all built:
 | `GET /{name}` | The person's page: their name as shown, and the meeting types on it. |
 | `GET /{name}/{type}` | Who, what, how long, where, the questions, the meeting type's time zone, the first time there is (`next`) and the last day it can be booked (`until`). An old name or type answers with where it is now. |
 | `GET /{name}/{type}/times?from=&to=&zone=` | The free start times in that range, at most 42 days at once, as instants. `from` and `to` are days in `zone`, or moments. The page shows them in whatever zone the booker chose. |
-| `POST /{name}/{type}` | `{ start, name, email, phone, answers, request }`: book. `answers` are by each question's id, and `request` is an id of the page's own, the same each time it's sent. 409 for a time that isn't free. |
-| `GET /manage/{token}`, `GET /manage/{token}/times`, `POST /manage/{token}/cancel`, `POST /manage/{token}/move` | The booker's own booking: see it, the times it could be moved to, cancel it with `{ reason }`, or move it to `{ start }`. |
+| `POST /{name}/{type}` | `{ start, name, email, phone, answers, request, instead }`: book. `answers` are by each question's id, and `request` is an id of the page's own, the same each time it's sent; `instead` has the ids of what it sent before this and wasn't told had been booked. 409 for a time that isn't free. |
+| `GET /manage/{token}`, `GET /manage/{token}/times`, `POST /manage/{token}/cancel`, `POST /manage/{token}/move` | The booker's own booking: see it, with whether it can be moved (`movable`) or cancelled (`cancellable`) from here, the times it could be moved to, cancel it with `{ reason }`, or move it to `{ start }`. |
 | `GET /manage/{token}/calendar` | It as a calendar file, by the id the invitation has, so the two are one event. |
 
 ## The web app

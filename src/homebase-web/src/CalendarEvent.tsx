@@ -273,7 +273,8 @@ export default function CalendarEventSheet({
           {error}
         </p>
       )}
-      {whole?.booked?.state === "booked" && new Date(whole.end) > new Date() && (
+      {/* Made to repeat, it's more than was booked, and is changed where it is. */}
+      {whole?.booked?.state === "booked" && !whole.repeating && new Date(whole.end) > new Date() && (
         <button type="button" className="button secondary" disabled={busy} onClick={() => void cancel()}>
           {busy ? "Cancelling…" : "Cancel meeting"}
         </button>

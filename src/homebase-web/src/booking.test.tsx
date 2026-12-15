@@ -43,7 +43,7 @@ function meeting(fields: Partial<BookedMeeting> = {}): BookedMeeting {
   return {
     with: "Sam Rivera", type: "Coffee", about: "", start: "2026-12-16T18:00:00Z", end: "2026-12-16T19:00:00Z", zone: "America/Los_Angeles",
     place: { kind: "meet", text: "https://meet.google.com/abc-defg-hij" }, name: "Lee", email: "lee@example.com", state: "booked",
-    cancelledBy: null, reason: null, movable: true, manage: "token", ...fields,
+    cancelledBy: null, reason: null, movable: true, cancellable: true, manage: "token", ...fields,
   };
 }
 
@@ -146,7 +146,7 @@ describe("booking somebody", () => {
     fireEvent.click(screen.getByRole("button", { name: "Book" }));
     expect(await screen.findByRole("heading", { name: "You’re booked" })).toBeInTheDocument();
     expect(asked("POST", "/book/")[0].body).toEqual({
-      start: "2026-12-16T19:00:00Z", name: "Lee", email: "lee@example.com", phone: null, answers: { q1: "To talk" }, request: expect.stringMatching(/^[0-9a-f]{32}$/),
+      start: "2026-12-16T19:00:00Z", name: "Lee", email: "lee@example.com", phone: null, answers: { q1: "To talk" }, request: expect.stringMatching(/^[0-9a-f]{32}$/), instead: [],
     });
     expect(window.location.pathname).toBe("/book/manage/token");
     expect(screen.getByRole("link", { name: "Google Meet" })).toHaveAttribute("href", "https://meet.google.com/abc-defg-hij");
@@ -174,9 +174,17 @@ describe("booking somebody", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lee Park" } });
     await book();
     failing = false;
-    const [first, second, third] = asked("POST", "/book/").map((each) => each.body!.request);
-    expect(second).toBe(first);
-    expect(third).not.toBe(first);
+    const [first, second, third] = asked("POST", "/book/").map((each) => each.body!);
+    expect(second.request).toBe(first.request);
+    expect(second.instead).toEqual([]);
+    expect(third.request).not.toBe(first.request);
+    expect(third.instead).toEqual([first.request]);
+    // Going back for another time is in place of both: either can have been booked, whatever the page was told.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^11:00/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Book" }));
+    await screen.findByRole("heading", { name: "You’re booked" });
+    expect(asked("POST", "/book/").at(-1)!.body).toMatchObject({ start: "2026-12-16T19:00:00Z", instead: [first.request, third.request] });
   });
 
   it("goes back to the times still free when somebody has taken that one, with what was typed kept", async () => {
@@ -245,6 +253,16 @@ describe("booking somebody", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel this meeting" }));
     expect(await screen.findByRole("heading", { name: "Cancelled" })).toBeInTheDocument();
     expect(screen.getByText("Unwell")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reschedule" })).toBeNull();
+  });
+});
+
+describe("a booking that's no longer the booker's to change", () => {
+  it("says who to ask, and offers nothing that wouldn't work", async () => {
+    answer = () => json(meeting({ movable: false, cancellable: false }));
+    render(<BookPage route={{ page: "manage", token: "token" }} />);
+    expect(await screen.findByText("To change this, ask Sam Rivera.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reschedule" })).toBeNull();
   });
 });

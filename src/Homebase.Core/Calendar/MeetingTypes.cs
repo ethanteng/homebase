@@ -104,6 +104,8 @@ public sealed record MeetingSettings
         if (Where is not (MeetingPlaces.Meet or MeetingPlaces.Address or MeetingPlaces.Phone)) throw Invalid("Choose where it is.");
         var address = One(Address);
         if (address.Length > 500) throw Invalid("Use at most 500 characters for where it is.");
+        // Typed without its https://, a call's address is one all the same, and is kept from everybody but whoever books.
+        if (BookingWords.IsBareLink(address)) address = "https://" + address;
         if (Where == MeetingPlaces.Address && address.Length == 0) throw Invalid("Say where it is: a place, or a call’s address.");
         if (CalendarZones.Find(CalendarZones.Named(Zone)) is not { } zone) throw Invalid($"Uncloud doesn’t know a time zone called {Zone}.");
         if (Before is < 0 or > 720 || After is < 0 or > 720) throw Invalid("Keep at most 12 hours free before and after.");
@@ -183,6 +185,18 @@ internal static partial class BookingWords
         var path = plain.ToString();
         return (path.Length > most ? path[..most] : path).Trim('-');
     }
+
+    /// <summary>Whether this is nothing but a link, without what it starts with: zoom.us/j/123.</summary>
+    public static bool IsBareLink(string address) => BareLink().IsMatch(address);
+
+    /// <summary>Whether there's a link anywhere in this, which could be one only whoever books is to have.</summary>
+    public static bool HasLink(string address) => Link().IsMatch(address);
+
+    [GeneratedRegex(@"^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?/\S+$", RegexOptions.IgnoreCase)]
+    private static partial Regex BareLink();
+
+    [GeneratedRegex(@"://|\b([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?/\S", RegexOptions.IgnoreCase)]
+    private static partial Regex Link();
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
     private static partial Regex Word();

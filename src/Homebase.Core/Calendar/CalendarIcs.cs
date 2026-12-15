@@ -86,7 +86,11 @@ internal static class CalendarIcs
         if (only is null)
         {
             var any = false;
-            foreach (var each in events) any |= Answer(lines, each, own, said, now);
+            foreach (var each in events)
+                // A time of it that's kept apart and has been was answered as it was: that isn't to be rewritten.
+                if (Find(lines, each, "RECURRENCE-ID") is null || Find(lines, each, "DTSTART") is not { } at || Time(lines[at].Text) is not { } time
+                    || time.ToInstant(DateTimeZone.Utc) > Instant.FromDateTimeOffset(now))
+                    any |= Answer(lines, each, own, said, now);
             return any ? Text(lines) : null;
         }
         if (only.Original is not { } original) return null;
@@ -106,11 +110,15 @@ internal static class CalendarIcs
             if (!main.Own.Contains(at)) apart.Add(line);
             else if (at == begins)
             {
-                var start = At(line.Text, only.Start);
+                if (At(line.Text, only.Start, only.Event.Start.Zone) is not { } start) return null;
                 apart.Add(Made("RECURRENCE-ID" + start["DTSTART".Length..]));
                 apart.Add(Made(start));
             }
-            else if (Is(line.Text, "DTEND")) apart.Add(Made(At(line.Text, only.End)));
+            else if (Is(line.Text, "DTEND"))
+            {
+                if (At(line.Text, only.End, only.Event.End.Zone) is not { } end) return null;
+                apart.Add(Made(end));
+            }
             else if (!Is(line.Text, "RRULE") && !Is(line.Text, "RDATE") && !Is(line.Text, "EXDATE") && !Is(line.Text, "EXRULE")) apart.Add(line);
         }
         if (Events(apart) is not [var made] || !Answer(apart, made, own, said, now)) return null;
@@ -126,13 +134,14 @@ internal static class CalendarIcs
             || Find(lines, only, "RDATE") is not null) return null;
         var organizer = Find(lines, only, "ORGANIZER") is { } by ? Who(lines[by].Text) : null;
         var kept = new List<Line>();
-        var sequence = 0;
+        var (sequence, place) = (0, 0);
         for (var at = 0; at < lines.Count; at++)
         {
             var line = lines[at];
             if (!only.Own.Contains(at)) kept.Add(line);
             else if (at == begins)
             {
+                place = kept.Count;
                 kept.Add(Made($"DTSTART:{Utc(start)}"));
                 kept.Add(Made($"DTEND:{Utc(end)}"));
             }
@@ -143,7 +152,7 @@ internal static class CalendarIcs
             else kept.Add(Stamp(line, now) ?? line);
         }
         // Higher each time it's moved, which is how the booker's calendar knows this one from the last.
-        kept.Insert(kept.FindIndex(line => Is(line.Text, "DTSTART")), Made(FormattableString.Invariant($"SEQUENCE:{sequence + 1}")));
+        kept.Insert(place, Made(FormattableString.Invariant($"SEQUENCE:{sequence + 1}")));
         return Text(kept);
     }
 
@@ -198,10 +207,19 @@ internal static class CalendarIcs
 
     private static bool Is(string line, string name) => CalendarText.Value(line, name) is not null;
 
-    /// <summary>The same line for a time as far on as another, written the way it was: a day, a moment in UTC, or a time on a clock.</summary>
-    private static string At(string line, EventTime time)
+    /// <summary>
+    /// The same line for another time, written the way it was: a day, a moment in UTC, or a time on a clock, which is the
+    /// clock the line names whichever one the time was given on. Null when there's no saying what that clock says.
+    /// </summary>
+    /// <param name="zone">The zone the line's own time was read as being in.</param>
+    private static string? At(string line, EventTime time, string? zone)
     {
         var colon = CalendarText.Colon(line);
+        if (!time.Day && !line.TrimEnd().EndsWith('Z') && time.Zone != zone)
+        {
+            if (zone is null || time.Zone is null) return null;
+            time = EventTime.From(time.ToInstant(DateTimeZone.Utc), zone, DateTimeZone.Utc);
+        }
         var value = time.Day
             ? time.At.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
             : line.TrimEnd().EndsWith('Z')
