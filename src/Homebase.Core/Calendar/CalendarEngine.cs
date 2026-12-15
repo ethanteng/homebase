@@ -17,6 +17,7 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
 {
     private readonly CalendarHttp _http = new(options);
     private readonly Dictionary<string, CalendarCopy> _copies = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _leaving = new(StringComparer.Ordinal);
     /// <summary>For each person, what finishes the next time anything in their copy changes.</summary>
     private readonly Dictionary<string, TaskCompletionSource> _changes = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
@@ -34,11 +35,11 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
         // Before any copy is written: a folder already syncing would otherwise pick up .calendar, a live database, and a
         // deletion of it on a computer would delete the copy here.
         if (host.RootPath is { } root) SyncService.GuardAccounts(root, Logger);
-        foreach (var account in accounts.Active()) Start(account);
         // Beside the rest: opening everybody's copy can take a while, when it's one to read again.
         lock (_lock)
         {
             if (_disposed) return;
+            foreach (var account in accounts.Active()) Start(account);
             if (_tidying.IsCompleted) _tidying = Task.Run(ForgetDisconnected);
             if (_takingBack.IsCompleted) _takingBack = Task.Run(TakeBackLeftAsync);
         }
@@ -101,31 +102,32 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
         }
     }
 
-    public void Start(CalendarAccount account)
+    // Called under _lock, from the same active-account read that selected this account.
+    private void Start(CalendarAccount account)
     {
         // Not one waiting to be connected again: its provider has said no, and asking again can do harm.
-        if (account.NeedsSignIn) return;
-        lock (_lock)
-        {
-            if (_disposed || _copies.ContainsKey(account.Id)) return;
-            var copy = new CalendarCopy(account, accounts, () => StoreFor(account.UserId), options, _http, google,
-                allotment is null ? Storage.For : allotment.Space, loggers.CreateLogger<CalendarCopy>(), () => Changed(account.UserId));
-            _copies[account.Id] = copy;
-            copy.Start();
-        }
+        if (account.NeedsSignIn || _leaving.Contains(account.UserId) || _copies.ContainsKey(account.Id)) return;
+        var copy = new CalendarCopy(account, accounts, () => StoreFor(account.UserId), options, _http, google,
+            allotment is null ? Storage.For : allotment.Space, loggers.CreateLogger<CalendarCopy>(), () => Changed(account.UserId));
+        _copies[account.Id] = copy;
+        copy.Start();
     }
 
     /// <summary>Starts this person's accounts, after they or their calendar are turned on again.</summary>
     public void StartFor(string userId)
     {
-        foreach (var account in accounts.Active().Where(account => account.UserId == userId)) Start(account);
+        lock (_lock)
+        {
+            if (_disposed || _leaving.Contains(userId)) return;
+            foreach (var account in accounts.Active().Where(account => account.UserId == userId)) Start(account);
+        }
     }
 
     /// <summary>Stops everything of this person's, after they're turned off or deleted. What's copied stays.</summary>
     public async Task StopForAsync(string userId)
     {
         google.Forget(userId);
-        await StopAsync(accounts.For(userId).Select(account => account.Id).ToHashSet(StringComparer.Ordinal));
+        await StopAsync(account => account.UserId == userId);
     }
 
     /// <summary>
@@ -133,28 +135,39 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     /// </summary>
     public async Task LeaveAsync(string userId, Action deleteAccount)
     {
-        await StopForAsync(userId);
-        await connector.LeaveAsync(userId, deleteAccount);
+        lock (_lock)
+            if (!_leaving.Add(userId)) throw new LibraryException("This account is already being deleted.", "busy");
+        try
+        {
+            await StopForAsync(userId);
+            await connector.LeaveAsync(userId, deleteAccount);
+        }
+        finally
+        {
+            lock (_lock) _leaving.Remove(userId);
+        }
     }
 
     /// <summary>Starts every copy again, after the host's folder moves: each person's copy is wherever their folder is now.</summary>
     public async Task RestartAllAsync()
     {
-        await StopAsync(null);
+        await StopAsync(_ => true);
         StartAll();
     }
 
     /// <summary>Stops these accounts' copies, or everybody's, and waits for them to have stopped.</summary>
-    private async Task StopAsync(IReadOnlySet<string>? ids)
+    private async Task StopAsync(Func<CalendarAccount, bool> matches)
     {
         List<CalendarCopy> stopping;
         lock (_lock)
+            stopping = [.. _copies.Values.Where(copy => matches(copy.Account))];
+        foreach (var copy in stopping)
         {
-            var these = _copies.Where(entry => ids is null || ids.Contains(entry.Key)).ToList();
-            stopping = [.. these.Select(entry => entry.Value)];
-            foreach (var (id, _) in these) _copies.Remove(id);
+            // Keep the copy visible until it actually stops, so deletion also waits for any stop already in progress.
+            await copy.DisposeAsync();
+            lock (_lock)
+                if (_copies.GetValueOrDefault(copy.Account.Id) == copy) _copies.Remove(copy.Account.Id);
         }
-        foreach (var copy in stopping) await copy.DisposeAsync();
     }
 
     /// <summary>Connects an account, or connects one again, and starts its copy.</summary>
@@ -168,7 +181,7 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     private async Task<CalendarAccount> ConnectedAsync(CalendarAccount account)
     {
         // One connected again was running on what it had before, or had stopped for want of better.
-        await StopAsync(new HashSet<string>([account.Id], StringComparer.Ordinal));
+        await StopAsync(copy => copy.Id == account.Id);
         // As their accounts start when their calendar is turned on for them: one turned off meanwhile doesn't start.
         StartFor(account.UserId);
         return account;
@@ -181,7 +194,7 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     public async Task DisconnectAsync(CalendarAccount account)
     {
         await connector.ForgetAsync(account);
-        await StopAsync(new HashSet<string>([account.Id], StringComparer.Ordinal));
+        await StopAsync(copy => copy.Id == account.Id);
         if (!host.IsConfigured) return;
         using (var index = StoreFor(account.UserId).Open())
         {
@@ -298,7 +311,7 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     private async Task StopEverythingAsync()
     {
         await _stopping.CancelAsync();
-        await StopAsync(null);
+        await StopAsync(_ => true);
         await _tidying;
         await _takingBack;
         _stopping.Dispose();

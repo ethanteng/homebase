@@ -73,6 +73,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
     /// <summary>Whether something has only just gone wrong, or the provider asked to be left a while.</summary>
     private volatile bool _resting;
     private Task? _running;
+    private Task? _stopping;
     /// <summary>Google's token for now, and when to ask for another.</summary>
     private (GoogleTokens Tokens, DateTimeOffset Until)? _access;
 
@@ -84,6 +85,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
     }
 
     public CalendarCopyStatus Status { get; } = new();
+    internal CalendarAccount Account => _account;
 
     private DateTimeOffset Now => _options.Clock.GetUtcNow();
 
@@ -130,7 +132,12 @@ internal sealed class CalendarCopy : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
+    {
+        lock (_asking) return new ValueTask(_stopping ??= StopAsync());
+    }
+
+    private async Task StopAsync()
     {
         if (!_stop.IsCancellationRequested) await _stop.CancelAsync();
         if (_running is not null)

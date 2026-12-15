@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Homebase.Core.Accounts;
 using Homebase.Core.Calendar;
 using Microsoft.Extensions.DependencyInjection;
 using static Homebase.Tests.Calendar.CalendarHousehold;
@@ -147,6 +148,64 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         Assert.Empty(_home.Google.Revoked);
         await Ok(await owner.DeleteAsync($"/api/users/{otherId}"));
         Assert.Single(_home.Google.Revoked);
+    }
+
+    [Fact]
+    public async Task A_calendar_copy_cannot_start_again_between_stopping_it_and_deleting_its_owner()
+    {
+        await using var host = _home.Host();
+        var (_, _, id, account) = await MemberAsync(host);
+        var engine = host.Services.GetRequiredService<CalendarEngine>();
+        var users = host.Services.GetRequiredService<UserStore>();
+        await engine.LeaveAsync(id, () =>
+        {
+            // The account still exists, as when a connect finishes or the host starts its copies again.
+            Assert.NotNull(users.Find(id));
+            engine.StartFor(id);
+            engine.StartAll();
+            users.Delete(id);
+        });
+
+        Assert.Null(users.Find(id));
+        Assert.Null(engine.Status(account));
+    }
+
+    [Fact]
+    public async Task Deleting_a_member_waits_for_a_calendar_copy_already_stopping()
+    {
+        await using var host = _home.Host();
+        var (_, _, id, account) = await MemberAsync(host);
+        var engine = host.Services.GetRequiredService<CalendarEngine>();
+        var users = host.Services.GetRequiredService<UserStore>();
+        var copying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _home.Internet.InsteadAsync = async (request, _) =>
+        {
+            if (request.Method == "GET" && request.Path.EndsWith("/events", StringComparison.Ordinal))
+            {
+                copying.TrySetResult();
+                await finishCopy.Task;
+            }
+            return null;
+        };
+
+        engine.Poke(account);
+        Task stopping;
+        Task deleting;
+        bool deletedEarly;
+        try
+        {
+            await copying.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            stopping = engine.StopForAsync(id);
+            deleting = engine.LeaveAsync(id, () => users.Delete(id));
+            deletedEarly = users.Find(id) is null;
+        }
+        finally { finishCopy.TrySetResult(); }
+
+        await Task.WhenAll(stopping, deleting);
+        Assert.False(deletedEarly);
+        Assert.Null(users.Find(id));
+        Assert.Null(engine.Status(account));
     }
 
     [Fact]
