@@ -89,7 +89,11 @@ public sealed class CalendarAccountStore(ControlDatabase database, SecretProtect
         var account = new CalendarAccount(Guid.NewGuid().ToString("N"), userId, provider.Id, address, name, server, username,
             googleApp, DateTimeOffset.UtcNow);
         using var connection = database.Open();
+        // Compare the sealed links under the same write lock as the insert. The provider fetch is already complete.
+        using var transaction = provider.Kind == CalendarKind.Feed ? connection.BeginTransaction(deferred: false) : null;
+        if (transaction is not null) CheckLink(connection, transaction, userId, address, secret);
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"""
             INSERT INTO calendar_accounts({Columns}, sealed_secret)
             VALUES ($id, $user, $provider, $address, $name, $server, $username, $app, $created, $status, $secret)
@@ -113,7 +117,39 @@ public sealed class CalendarAccountStore(ControlDatabase database, SecretProtect
         {
             throw new LibraryException($"{address} is already connected.", "conflict");
         }
+        transaction?.Commit();
         return account;
+    }
+
+    /// <summary>Checks for a link that's already connected before fetching from its provider.</summary>
+    internal void CheckLink(string userId, Uri link)
+    {
+        using var connection = database.Open();
+        CheckLink(connection, null, userId, link.Host, link.AbsoluteUri);
+    }
+
+    private void CheckLink(SqliteConnection connection, SqliteTransaction? transaction, string userId, string host, string link)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT id, sealed_secret FROM calendar_accounts
+            WHERE user_id = $user AND address = $host AND provider IN ($feed, $proton)
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$host", host);
+        command.Parameters.AddWithValue("$feed", CalendarProviders.Feed);
+        command.Parameters.AddWithValue("$proton", CalendarProviders.Proton);
+        using var reader = command.ExecuteReader();
+        var unreadable = false;
+        while (reader.Read())
+        {
+            var existing = protector.Open((byte[])reader.GetValue(1), Context(userId, reader.GetString(0)));
+            if (existing == link) throw new LibraryException("That calendar is already connected.", "conflict");
+            unreadable |= existing is null;
+        }
+        if (unreadable)
+            throw new LibraryException("An existing calendar link at this site couldn’t be read. Restore the host key or disconnect that link and try again.", "host_key");
     }
 
     /// <summary>

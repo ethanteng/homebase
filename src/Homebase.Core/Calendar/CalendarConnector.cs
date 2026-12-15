@@ -91,8 +91,7 @@ public sealed class CalendarConnector : IDisposable
         var provider = CalendarProviders.Find(CalendarLink.IsProton(link) ? CalendarProviders.Proton : CalendarProviders.Feed)!;
         if (asked?.Id == CalendarProviders.Proton && provider.Id != CalendarProviders.Proton)
             throw new LibraryException($"That isn’t a link from Proton Calendar. {asked.Hint}", "calendar_link");
-        if (_accounts.For(userId).Any(account => account.Kind == CalendarKind.Feed && _accounts.Secret(account) == link.AbsoluteUri))
-            throw new LibraryException("That calendar is already connected.", "conflict");
+        _accounts.CheckLink(userId, link);
         var name = request.Name?.Trim();
         if (name?.Length > LongestName) throw new LibraryException($"Use a name of at most {LongestName} characters.", "invalid");
         try { await CalendarLink.ReadAsync(_http, link, null, null, cancellationToken); }

@@ -29,6 +29,7 @@ internal sealed class TestInternet(params ITestSite[] sites) : HttpMessageHandle
 
     /// <summary>When set, nothing can be reached.</summary>
     public bool Down { get; set; }
+    public Func<TestRequest, CancellationToken, Task<HttpResponseMessage?>>? InsteadAsync { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage message, CancellationToken cancellationToken)
     {
@@ -37,6 +38,7 @@ internal sealed class TestInternet(params ITestSite[] sites) : HttpMessageHandle
             message.Headers.TryGetValues("Depth", out var depth) ? depth.Single() : null,
             message.Headers.TryGetValues("If-None-Match", out var tag) ? tag.Single() : null);
         Requests.Enqueue(request);
+        if (InsteadAsync is { } instead && await instead(request, cancellationToken) is { } response) return response;
         var site = sites.FirstOrDefault(site => site.Serves(request.Url.Host));
         if (Down || site is null) throw new HttpRequestException("Not there", new SocketException((int)SocketError.HostNotFound));
         lock (site) return site.Answer(request);

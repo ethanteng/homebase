@@ -218,6 +218,33 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         Assert.Contains("already connected", await Refused(new { link }));
     }
 
+    [Theory]
+    [InlineData("https://calendar.example.com/private.ics")]
+    [InlineData("https://calendar.proton.me/private.ics")]
+    public async Task Concurrent_connections_to_one_link_keep_one_account(string link)
+    {
+        var bothFetching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fetching = 0;
+        _home.Internet.InsteadAsync = async (request, stop) =>
+        {
+            if (request.Url.AbsoluteUri != link) return null;
+            if (Interlocked.Increment(ref fetching) == 2) bothFetching.SetResult();
+            await bothFetching.Task.WaitAsync(TimeSpan.FromSeconds(10), stop);
+            return TestInternet.Text(TestCalDav.Event("g", ":20261214T170000Z", "Lunch"), "text/calendar");
+        };
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+
+        var responses = await Task.WhenAll(owner.PostAsJsonAsync("/api/calendar/accounts", new { link }),
+            owner.PostAsJsonAsync("/api/calendar/accounts", new { link = link.Replace("https:", "webcal:") }));
+
+        Assert.Single(responses, response => response.IsSuccessStatusCode);
+        Assert.Contains("already connected", await ProblemAsync(Assert.Single(responses, response => !response.IsSuccessStatusCode), HttpStatusCode.Conflict));
+        var account = Assert.Single(await AccountsAsync(owner));
+        await PassAsync(host, account.GetProperty("id").GetString()!, 1);
+        Assert.Equal(["2026-12-14T17:00:00Z Lunch"], await ScheduleAsync(owner, "2026-12-14", "2026-12-15"));
+    }
+
     [Fact]
     public async Task Calendars_are_off_until_an_administrator_turns_them_on()
     {
