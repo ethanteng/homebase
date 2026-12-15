@@ -62,9 +62,9 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
                 // What's here first, then who's connected: one connected in between is known before anything of it is here.
                 var here = index.Accounts();
                 var connected = accounts.For(person).Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
-                var gone = here.Where(account => !connected.Contains(account)).ToList();
-                foreach (var account in gone) index.Forget(account);
-                if (gone.Count > 0) index.GiveBack();
+                foreach (var account in here.Where(account => !connected.Contains(account))) index.Forget(account);
+                // A previous shutdown or failed compaction can leave space to reclaim even after all rows were removed.
+                index.GiveBack();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException or SqliteException)
             {

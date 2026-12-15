@@ -229,6 +229,36 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Startup_compacts_a_disconnected_copy_whose_rows_were_already_removed()
+    {
+        var notes = new string('n', 4000);
+        for (var each = 0; each < 100; each++)
+            _me.Put($"event{each}", new { dateTime = Ten }, new { dateTime = Eleven }, $"Event {each}", new { description = notes + each });
+        string database;
+        await using (var host = _home.Host())
+        {
+            var owner = await _home.OwnerAsync(host);
+            var account = await _home.ConnectGoogleAsync(host, owner);
+            var root = await TestHost.UserRootAsync(owner);
+            var id = Path.GetFileName(root);
+            var store = new CalendarStore(root);
+            database = Path.Combine(store.Root, CalendarStore.DatabaseName);
+            await host.Services.GetRequiredService<CalendarEngine>().StopForAsync(id);
+            Assert.True(host.Services.GetRequiredService<CalendarAccountStore>().Remove(id, account));
+            // The host stops after committing the deletion and before it can give the space back.
+            using var index = store.Open();
+            Assert.True(index.Forget(account));
+            Assert.Empty(index.Accounts());
+        }
+        var before = new FileInfo(database).Length;
+        Assert.True(before >= 100 * notes.Length);
+
+        await using var restarted = _home.Host();
+        using var client = restarted.Anonymous();
+        await Until(() => new FileInfo(database).Length < before, () => "Startup did not compact the calendar database");
+    }
+
+    [Fact]
     public async Task People_says_who_has_booking_links()
     {
         await using var host = _home.Host();
