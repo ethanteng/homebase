@@ -2,10 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, LoaderCircle, Plus } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { accountTitle, calendarMark, copyWords } from "./calendarApi";
-import type { CalendarAccount, CalendarGroup, CalendarProvider, CalendarView, GoogleStart } from "./calendarApi";
+import { accountTitle, CALENDAR_COLORS, calendarMark, COLORS_IN_ORDER, copyWords } from "./calendarApi";
+import type { CalendarAccount, CalendarColor, CalendarGroup, CalendarProvider, CalendarView, GoogleStart, WeekStart } from "./calendarApi";
 import CalendarSheet from "./CalendarSheet";
-import { ACCOUNT_COLORS, colorName } from "./mailApi";
 import type { MailAccount } from "./mailApi";
 
 type Choice = Partial<Pick<CalendarView, "shown" | "busy" | "color">>;
@@ -15,11 +14,13 @@ export interface Connecting {
   again?: CalendarAccount;
 }
 
+const colorName = (color: CalendarColor) => color.charAt(0).toUpperCase() + color.slice(1);
+
 function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: () => void }) {
   return <button type="button" role="switch" className="switch" aria-checked={on} aria-label={label} onClick={onChange} />;
 }
 
-/** A calendar's color, which opens the eight there are to choose another. */
+/** A calendar's color, which opens the rest there are to choose another. */
 function ColorChoice({ calendar, onChoose }: { calendar: CalendarView; onChoose: (choice: Choice) => void }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -50,7 +51,7 @@ function ColorChoice({ calendar, onChoose }: { calendar: CalendarView; onChoose:
         type="button"
         className="calendar-color-button"
         aria-expanded={open}
-        aria-label={`Color of ${calendar.name}: ${colorName(ACCOUNT_COLORS[shown])}`}
+        aria-label={`Color of ${calendar.name}: ${colorName(CALENDAR_COLORS[shown])}`}
         onClick={() => setOpen((was) => !was)}
       >
         <span className={`account-mark m${shown}`} aria-hidden="true" />
@@ -58,19 +59,19 @@ function ColorChoice({ calendar, onChoose }: { calendar: CalendarView; onChoose:
       </button>
       {open && (
         <span className="calendar-colors" role="radiogroup" aria-label={`Color of ${calendar.name}`}>
-          {ACCOUNT_COLORS.map((color, index) => (
+          {COLORS_IN_ORDER.map((color) => (
             <label key={color} className="mail-color-swatch" title={colorName(color)}>
               <input
                 type="radio"
                 name={`calendar-color-${calendar.id}`}
-                checked={index === shown}
+                checked={color === CALENDAR_COLORS[shown]}
                 onChange={() => onChoose({ color })}
                 // Chosen with a click, it's done with; with the arrows, they may be on their way to another.
                 onClick={(event) => event.detail > 0 && setOpen(false)}
                 aria-label={colorName(color)}
               />
-              <span className={`account-mark m${index}`} aria-hidden="true">
-                {index === shown && <Check size={14} strokeWidth={3} />}
+              <span className={`account-mark m${calendarMark(color)}`} aria-hidden="true">
+                {color === CALENDAR_COLORS[shown] && <Check size={14} strokeWidth={3} />}
               </span>
             </label>
           ))}
@@ -82,7 +83,8 @@ function ColorChoice({ calendar, onChoose }: { calendar: CalendarView; onChoose:
 
 /**
  * Calendar › Accounts (docs/calendar.md, The web app): every account on one page, each with how its copy is
- * getting on and its calendars: their colors, whether they're shown, and whether they count as busy.
+ * getting on and its calendars: their colors, whether they're shown, and whether they count as busy. Under them, the
+ * day the person's weeks start on.
  */
 export function CalendarAccountsPage({
   accounts,
@@ -90,6 +92,8 @@ export function CalendarAccountsPage({
   problem,
   onChoose,
   onConnect,
+  first,
+  onWeekStart,
   onDisconnected,
   onError,
 }: {
@@ -98,6 +102,9 @@ export function CalendarAccountsPage({
   problem: ReactNode;
   onChoose: (calendar: number, choice: Choice) => void;
   onConnect: (connecting: Connecting) => void;
+  /** The day weeks start on now, 0 for Sunday, whether chosen or as the browser's language has it. */
+  first: number;
+  onWeekStart: (day: Exclude<WeekStart, null>) => void;
   onDisconnected: (said: string) => void;
   onError: (failure: unknown) => void;
 }) {
@@ -198,6 +205,19 @@ export function CalendarAccountsPage({
           </section>
         );
       })}
+      {accounts !== null && (
+        <section className="calendar-account calendar-preference">
+          <h2 id="calendar-week-start">Week starts on</h2>
+          <div className="calendar-views" role="group" aria-labelledby="calendar-week-start">
+            <button type="button" aria-pressed={first === 0} onClick={() => onWeekStart("sunday")}>
+              Sunday
+            </button>
+            <button type="button" aria-pressed={first === 1} onClick={() => onWeekStart("monday")}>
+              Monday
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

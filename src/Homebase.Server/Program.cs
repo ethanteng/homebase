@@ -151,6 +151,7 @@ builder.Services.AddSingleton(provider =>
 });
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarAccountStore>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarPeople>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarPreferences>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.GoogleSignIn>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarConnector>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarEngine>();

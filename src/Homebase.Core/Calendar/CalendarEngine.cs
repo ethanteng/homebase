@@ -209,8 +209,8 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     /// <summary>Changes what this person has chosen for one of their calendars.</summary>
     public CalendarView Choose(string userId, long calendar, bool? shown, bool? busy, string? color)
     {
-        if (color is not null && !Mail.MailColors.IsColor(color))
-            throw new LibraryException($"Choose one of these colors: {string.Join(", ", Mail.MailColors.All)}.", "invalid");
+        if (color is not null && !CalendarColors.IsColor(color))
+            throw new LibraryException($"Choose one of these colors: {string.Join(", ", CalendarColors.All)}.", "invalid");
         using var index = StoreFor(userId).Open();
         if (!index.Choose(calendar, shown, busy, color)) throw new LibraryException("There’s no such calendar.", "not_found");
         Changed(userId);

@@ -6,8 +6,8 @@ import type { Connecting } from "./CalendarAccounts";
 import CalendarEventSheet from "./CalendarEvent";
 import { MonthGrid, ScheduleList, TimeGrid } from "./CalendarGrid";
 import { accountTitle, calendarMark, scheduleBetween } from "./calendarApi";
-import type { CalendarAccount, CalendarChanges, CalendarEvent, CalendarGroup, CalendarView } from "./calendarApi";
-import { addDays, addMonths, dayWords, daysFrom, monthPage, monthWords, place, today, weekOf, zoneHere } from "./calendarTime";
+import type { CalendarAccount, CalendarChanges, CalendarEvent, CalendarGroup, CalendarView, WeekStart } from "./calendarApi";
+import { addDays, addMonths, dayWords, daysFrom, firstWeekday, monthPage, monthWords, place, today, weekOf, zoneHere } from "./calendarTime";
 import Notice from "./Notice";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -37,11 +37,11 @@ const LIST_DAYS = 30;
 const LIST_MOST = 390;
 
 /** The days a view shows, from the first to the day after the last. */
-function rangeOf(view: ViewName, day: string, listed: number) {
+function rangeOf(view: ViewName, day: string, listed: number, first: number) {
   if (view === "day") return { from: day, days: 1 };
-  if (view === "week") return { from: weekOf(day), days: 7 };
+  if (view === "week") return { from: weekOf(day, first), days: 7 };
   if (view === "list") return { from: day, days: listed };
-  const { from, weeks } = monthPage(day);
+  const { from, weeks } = monthPage(day, first);
   return { from, days: weeks * 7 };
 }
 
@@ -77,6 +77,9 @@ export default function Calendar({
   outcome = null,
   onOutcome,
   onSignedOut,
+  weekStart,
+  weekStartError,
+  onWeekStart,
 }: {
   page?: "calendar" | "accounts";
   /** How a sign-in through Google went, for a browser that's just back from it. */
@@ -84,6 +87,10 @@ export default function Calendar({
   /** It's been said. */
   onOutcome?: () => void;
   onSignedOut: () => void;
+  /** Undefined until the host has said, or while it can't. */
+  weekStart: WeekStart | undefined;
+  weekStartError: string;
+  onWeekStart: (day: Exclude<WeekStart, null>) => void;
 }) {
   const [accounts, setAccounts] = useState<CalendarAccount[] | null>(null);
   const [groups, setGroups] = useState<CalendarGroup[] | null>(null);
@@ -91,6 +98,9 @@ export default function Calendar({
   const [view, setView] = useState<ViewName>(savedView);
   const [day, setDay] = useState(today);
   const [listed, setListed] = useState(LIST_DAYS);
+  const first = weekStart === "sunday" ? 0 : weekStart === "monday" ? 1 : firstWeekday();
+  // A week isn't drawn one way and then the other: nothing is until the host has said, or couldn't.
+  const ready = weekStart !== undefined || weekStartError !== "";
   const [reads, setReads] = useState<ReadonlyMap<string, Read>>(new Map());
   const [cursor, setCursor] = useState<number | null>(null);
   const [opened, setOpened] = useState<CalendarEvent | null>(null);
@@ -140,7 +150,7 @@ export default function Calendar({
   }, [load, filling]);
 
   const zone = zoneHere();
-  const range = useMemo(() => rangeOf(view, day, listed), [view, day, listed]);
+  const range = useMemo(() => rangeOf(view, day, listed, first), [view, day, listed, first]);
   const to = addDays(range.from, range.days);
   const key = `${range.from}/${to}/${zone}`;
   const days = useMemo(() => daysFrom(range.from, range.days), [range]);
@@ -207,10 +217,11 @@ export default function Calendar({
   );
 
   useEffect(() => {
+    if (!ready) return;
     const controller = new AbortController();
     void refresh(controller.signal);
     return () => controller.abort();
-  }, [key, refresh]);
+  }, [key, ready, refresh]);
 
   const onChanges = useRef<(changes: CalendarChanges) => Promise<void>>(async () => {});
   onChanges.current = (changes) => {
@@ -354,9 +365,9 @@ export default function Calendar({
 
   const none = accounts !== null && accounts.length === 0;
   const signin = accounts?.filter((account) => account.copy.state === "signin") ?? [];
-  const problem = error && (
+  const problem = (error || weekStartError) && (
     <p className="error-message" role="alert">
-      {error}
+      {error || weekStartError}
     </p>
   );
   const sheets = (
@@ -389,11 +400,13 @@ export default function Calendar({
     return (
       <>
         <CalendarAccountsPage
-          accounts={accounts}
+          accounts={ready ? accounts : null}
           groups={shownGroups}
           problem={problem}
           onChoose={(calendar, choice) => void choose(calendar, choice)}
           onConnect={setConnecting}
+          first={first}
+          onWeekStart={onWeekStart}
           onDisconnected={(said) => {
             setNotice(said);
             void load().catch(fail);
@@ -405,7 +418,7 @@ export default function Calendar({
       </>
     );
 
-  if (accounts === null || groups === null)
+  if (accounts === null || groups === null || !ready)
     return problem || (
       <div className="file-loading" role="status">
         <LoaderCircle className="spin" size={24} />
@@ -433,7 +446,7 @@ export default function Calendar({
 
   const last = addDays(to, -1);
   const heading = view === "day" ? dayWords(day) : view === "month" ? monthWords(day) : monthWords(range.from, view === "week" ? last : range.from);
-  const isToday = view === "month" ? addMonths(day, 0) === addMonths(today(), 0) : view === "week" ? weekOf(today()) === range.from : day === today();
+  const isToday = view === "month" ? addMonths(day, 0) === addMonths(today(), 0) : view === "week" ? weekOf(today(), first) === range.from : day === today();
   const steps = view === "day" ? "day" : view === "week" ? "week" : "month";
   const drawn = { placed, colors, onOpen: setOpened, onDay: (at: string) => look("day", at) };
   return (

@@ -9,6 +9,17 @@ namespace Homebase.Server;
 /// </summary>
 internal static class CalendarEndpoints
 {
+    private const string SettingsUserHeader = "X-Homebase-Calendar-User";
+
+    // A different tab can switch the browser's cookie while this tab still has a choice waiting to save.
+    // An omitted header keeps the settings API available to older clients.
+    private static void CheckSettingsUser(HttpContext context, CurrentUser user)
+    {
+        if (context.Request.Headers.TryGetValue(SettingsUserHeader, out var expected)
+            && (expected.Count != 1 || !string.Equals(expected[0], user.Id, StringComparison.Ordinal)))
+            throw new LibraryException("The signed-in account changed. Reload Calendar to continue.", "conflict");
+    }
+
     /// <summary>
     /// Where Google sends the browser after a sign-in as Uncloud's desktop app, on 127.0.0.1: the host itself, when the
     /// browser is on it. It carries no authority of its own (<see cref="ReturnAsync"/>).
@@ -87,6 +98,19 @@ internal static class CalendarEndpoints
         // Whether it's shown in the schedule, whether its events stop people booking those times, and what it's marked with.
         app.MapPatch("/api/calendar/calendars/{id:long}", (long id, UpdateCalendar request, CurrentUser user, CalendarEngine engine) =>
             Results.Ok(engine.Choose(user.Id, id, request.Shown, request.Busy, request.Color)));
+
+        // How the person likes it shown, on whatever they open it: the day their weeks start on, null until they've said.
+        app.MapGet("/api/calendar/settings", (HttpContext context, CurrentUser user, CalendarPreferences preferences) =>
+        {
+            CheckSettingsUser(context, user);
+            return Results.Ok(new { weekStart = preferences.WeekStart(user.Id) });
+        });
+        app.MapPut("/api/calendar/settings", (CalendarSettings request, HttpContext context, CurrentUser user, CalendarPreferences preferences) =>
+        {
+            CheckSettingsUser(context, user);
+            preferences.StartWeeksOn(user.Id, request.WeekStart);
+            return Results.Ok(new { weekStart = preferences.WeekStart(user.Id) });
+        });
 
         // What's in a range, repeats expanded, from every calendar that's shown. from and to are days or moments; zone is
         // where the person is, which says when their days start. Asking has the accounts looked at now, so what's new
@@ -187,6 +211,10 @@ public sealed record StartGoogle(string? App = null);
 
 /// <summary>Finishing one: the address the browser came back to, and the state it was started with if that doesn't say.</summary>
 public sealed record FinishGoogle(string? Address, string? State = null);
+
+/// <summary>How somebody likes their calendar shown.</summary>
+/// <param name="WeekStart">sunday or monday.</param>
+public sealed record CalendarSettings(string? WeekStart = null);
 
 /// <summary>Changes to a calendar's settings. What's left out stays as it is.</summary>
 public sealed record UpdateCalendar(bool? Shown = null, bool? Busy = null, string? Color = null);

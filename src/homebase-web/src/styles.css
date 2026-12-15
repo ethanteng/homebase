@@ -7778,8 +7778,8 @@ dialog.side-sheet.mail-compose {
 }
 
 /* Calendar (docs/calendar.md, The web app): the schedule at the page's whole width, its calendars behind a
-   button, and an event in a panel of its own. Each calendar has one of the eight marks accounts have, here as
-   a block of color that white words read on in either theme. */
+   button, and an event in a panel of its own. Each calendar has one of the eight marks accounts have, or one of
+   eight more, here as a block of color that white words read on in either theme. */
 .c0 {
   --calendar: #1d5fcc;
 }
@@ -7803,6 +7803,54 @@ dialog.side-sheet.mail-compose {
 }
 .c7 {
   --calendar: #596371;
+}
+.c8 {
+  --calendar: #d01f26;
+}
+.c9 {
+  --calendar: #0277bd;
+}
+.c10 {
+  --calendar: #66700a;
+}
+.c11 {
+  --calendar: #4a3fc4;
+}
+.c12 {
+  --calendar: #c2188f;
+}
+.c13 {
+  --calendar: #6d4534;
+}
+.c14 {
+  --calendar: #7a63c7;
+}
+.c15 {
+  --calendar: #6e2a56;
+}
+.account-mark.m8 {
+  background: #d01f26;
+}
+.account-mark.m9 {
+  background: #0277bd;
+}
+.account-mark.m10 {
+  background: #66700a;
+}
+.account-mark.m11 {
+  background: #4a3fc4;
+}
+.account-mark.m12 {
+  background: #c2188f;
+}
+.account-mark.m13 {
+  background: #6d4534;
+}
+.account-mark.m14 {
+  background: #7a63c7;
+}
+.account-mark.m15 {
+  background: #6e2a56;
 }
 .calendar-heading {
   margin-bottom: 18px;
@@ -8482,6 +8530,14 @@ dialog.side-sheet.mail-compose {
 }
 .calendar-account .switch {
   display: block;
+}
+.calendar-preference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 14px;
 }
 .calendar-copy {
   display: flex;

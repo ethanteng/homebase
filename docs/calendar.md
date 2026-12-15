@@ -15,8 +15,8 @@ connecting Google, CalDAV and calendars' links, each person's copy and keeping i
 events, with [`/api/calendar`](#the-api) to read it all; and the web app's screens (phase 3), in
 `src/homebase-web`: the schedule, its accounts, connecting each kind, and the switch under **People**, with
 the Uncloud app on a computer catching a sign-in to Google. Nothing is booked yet. It has been tested
-against stand-ins for Google and CalDAV, and not yet against anybody's real account
-([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
+against stand-ins for Google and CalDAV, and with one person's real Google and iCloud accounts. Fastmail,
+Zoho and Proton haven't been tried yet ([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
 isn't the host is done ([What the spike found](#what-the-spike-found)). Asking Google to review
 Uncloud's app comes last.
 
@@ -120,8 +120,8 @@ Each calendar has three settings of its own:
 - **Busy**: whether its events stop people booking those times. On for calendars the person owns, off
   for ones they only subscribe to, such as holidays or a colleague's shared calendar, which is what
   somebody would usually want. Either can be changed.
-- **Color**, one of the eight Mail uses, a new calendar taking the first that none of the person's
-  others has.
+- **Color**, one of sixteen: the eight Mail uses, then eight more (`CalendarColors`). White words read on
+  every one, in light and dark alike. A new calendar takes the first that none of the person's others has.
 
 ### Signing in through Google
 
@@ -376,19 +376,24 @@ had before.
 
 The engine's tests run against a small CalDAV server laid out as iCloud's is and a stand-in for
 Google's API. Both answer as their documents and the spike say, which isn't the same as the real
-ones. Before Calendar is turned on for anybody who isn't helping to try it, each of these should be tried with
-a real account, from the web app's own screens:
+ones.
 
-- **iCloud, Fastmail and Zoho over CalDAV**: that the calendars are found from an address and an app
-  password, whether each says what changed (`sync-collection`), and repeating events with exceptions
-  across a change of clocks. Zoho's CalDAV address, `calendar.zoho.com/caldav/`, is the least certain.
-- **Google, with Uncloud's own clients**: the spike's sign-ins came back to `http://127.0.0.1:53682`,
-  and the host's come back to a longer address on its own port. Google's documents allow any port,
-  and other programs use a path, but this one hasn't been tried.
-- **Pasting Google's address** from Safari and Chrome on a Mac, and Edge on Windows, with Uncloud opened from a
-  computer that isn't the host and doesn't have the Uncloud app running.
+Tried, December 2026, on a Mac mini host running a build of main, from the web app's own screens:
+
+- **Google, with Uncloud's own clients**: works, finished by pasting the address. So Google takes the host's
+  own address to come back to, on its own port and with a path, which the spike's sign-ins didn't have.
+- **iCloud**: works, from an address and an app password.
+
+Before Calendar is turned on for anybody who isn't helping to try it, each of these should be tried too:
+
+- **Fastmail and Zoho over CalDAV**: that the calendars are found from an address and an app password.
+  Zoho's CalDAV address, `calendar.zoho.com/caldav/`, is the least certain.
+- **What's easy to miss**, with any of them: that a change made at the provider shows here within a few minutes,
+  and repeating events with exceptions across a change of clocks.
+- **Pasting Google's address in each browser**: Safari and Chrome on a Mac, and Edge on Windows. It has worked
+  once, in a browser that wasn't noted.
 - **The Uncloud app catching it**, from a Mac that syncs with the host: that it finishes with nothing to paste,
-  and that the tab ends in Uncloud. Both the host and the app on that Mac have to be a version with this in.
+  and that the tab ends in Uncloud. Both the host and the app on that Mac have to be 0.1217 or later.
 - **Proton's share link**: what it holds, and how soon a change shows in it.
 
 ## The schedule
@@ -406,8 +411,10 @@ Built in the web app, all but bookings, as the user chose from drawn options in 
   a button.
 - **Bookings are marked** as bookings, with the booker's answers.
 - **View only.** A Google event links to itself in Google Calendar, for changing it there.
-- **In the person's time zone**, which is their browser's until profiles keep one. Weeks start on the day
-  they do where the browser's language is from.
+- **In the person's time zone**, which is their browser's until profiles keep one.
+- **Weeks start on Sunday or Monday**, whichever the person chooses under **Accounts**. It's kept on the host,
+  so it's the same wherever they open Uncloud. Until they choose, it's the day weeks start on where the
+  browser's language is from.
 - **A range the host had to cut short**, with something in it that repeats very often, is asked for again in
   halves, down to single days. If that isn't enough, the schedule says some of them aren't shown.
 - **Staying current** the way Mail and Chat do: one request kept waiting, answered when the copy
@@ -589,6 +596,7 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET /accounts/google/{state}` | Whether a sign-in the person started has been finished, here or somewhere else: `{ account }`, null until it has. 404 for one that has run out or isn't theirs. Built. |
 | `GET /accounts/google/return` | Where Google sends a browser that's on the host's own computer. It ends at `/?calendar=connected`, or `denied`, `expired` or `failed`, for the web app to say. Built. |
 | `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account; `{ shown, busy, color }`. Each says whether it's the person's own (`owned`), can be written to (`writable`), and why it couldn't be read, if it couldn't (`problem`). Built. |
+| `GET`, `PUT /settings` | How the person likes it shown: `{ weekStart }`, `sunday` or `monday`, null until they've chosen. With the `X-Homebase-Calendar-User` header, answered only if that's who is signed in (409 if not), so a tab left open can't read or change the next person's. Built. |
 | `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking (never, until phase 4). `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. `truncated` is true when recurrence expansion reaches a limit and the range may be incomplete. Request shorter ranges for the rest. Built. |
 | `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. Built. |
 | `GET /changes?since=&wait=` | The calendars changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. Starting or ceasing to have a `problem` is a change; still having it isn't. Held up to 30 seconds, as Mail's is. `reset` means the cursor is from before the copy was put back from a backup: read everything again. Built. |
@@ -621,7 +629,7 @@ And for bookers, needing no session, under `/api/book`:
   its calendars, their colors, whether each is shown and whether it counts as busy. **Connect** starts with
   the service, then asks for what that one needs; an address starts from Mail's account at the same service,
   where there is one. One its provider stopped taking what Uncloud had for says so, here and on the schedule,
-  with a way to connect it again. Built.
+  with a way to connect it again. The day weeks start on is chosen here too. Built.
 - **Back from Google on the host's own computer**, at `/?calendar=…`, it opens on **Accounts** and says how it
   went, after signing in to Uncloud if that's needed. Built.
 - **Booking links**, beside **Accounts**: the meeting types, each with its link to copy and its switch, and
@@ -674,6 +682,19 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    ended at least so long ago, never coming ones; only ones with no other guests; only once a backup
    that started afterwards has finished, and not offered while backups are off; how many it would take
    off said first; and what leaves the provider stays in Uncloud.
+7. **Answering invitations**, with **Accept**, **Maybe** and **Decline** on an event somebody was asked to.
+   Asked for in December 2026, and not decided: it's the first thing Uncloud would change at a provider, where
+   the schedule was to be view only. It's possible, and what each would take:
+   - **Google**: the event is changed with the person's own answer, and Google tells the organiser. The scope
+     already asked for, `calendar.events`, covers it, so nobody signs in again.
+   - **iCloud, Fastmail and Zoho**: the event is written back with the person's answer in it, and a server that
+     handles invitations tells the organiser, as CalDAV's scheduling (RFC 6638) has it. iCloud and Fastmail
+     say they do. Zoho has to be tried.
+   - **Proton, and any calendar kept by a link**: not possible, since nothing can be written to them.
+
+   Worth settling first: a repeating event is answered for one time or for all of them, so it has to ask
+   which; and an answer is written only over the version of the event that was read, so a change the organiser
+   made meanwhile isn't undone. Booking needs the same writing to providers, so this would be its first part.
 
 ## Phases
 
@@ -683,8 +704,8 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    left goes on below: CalDAV and Proton in the engine, the browsers not tried in the web app, and
    Google's review at the end.
 2. **The engine**: built, December 2026. Connecting, the copy, keeping it current, repeating events,
-   and `/api/calendar` to read it, with the switch under **People**. Trying it against real accounts is
-   still to do ([What's left to try](#whats-left-to-try)). Uncloud's Google app is registered at the start, of both
+   and `/api/calendar` to read it, with the switch under **People**. It works with real Google and iCloud
+   accounts; the rest are still to try ([What's left to try](#whats-left-to-try)). Uncloud's Google app is registered at the start, of both
    kinds, desktop and iOS, since nothing signs in to Google without it, and published unreviewed
    rather than left in *testing*, so sign-ins don't stop after 7 days. Until it's reviewed, Google
    warns that it isn't verified and lets in 100 people in all. Tested against a small CalDAV server and a stand-in for
@@ -692,8 +713,9 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    iCloud, Fastmail and Zoho over CalDAV (finding the calendars, what changed, repeating events with
    exceptions across a change of clocks), and Proton's share link (what it holds, how soon it changes).
 3. **The web app's schedule**, and connecting Google from it: built, December 2026, with the app's way where
-   it's running, and pasting elsewhere. Still to be tried with real accounts, and in Safari and Chrome on a
-   Mac and Edge on Windows, which the spike didn't ([What's left to try](#whats-left-to-try)).
+   it's running, and pasting elsewhere. Tried with real Google and iCloud accounts. Still to be tried with the
+   others, and in Safari and Chrome on a Mac and Edge on Windows, which the spike didn't
+   ([What's left to try](#whats-left-to-try)).
 4. **Booking**: names in addresses, meeting types, free times, the booking pages, booking into the
    calendar, the booker's own page, and the limits. First, whether CalDAV providers email the booker
    ([Still open](#still-open)). Until Google's review is through, booking into Google works behind its

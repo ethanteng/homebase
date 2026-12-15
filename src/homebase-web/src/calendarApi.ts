@@ -1,6 +1,5 @@
 import { api } from "./api";
 import { ACCOUNT_COLORS } from "./mailApi";
-import type { AccountColor } from "./mailApi";
 import { addDays, daysBetween } from "./calendarTime";
 
 /** What /api/calendar answers with (docs/calendar.md, The API). */
@@ -117,11 +116,29 @@ export interface GoogleStart {
   redirect: string;
 }
 
-/** Which of the eight marks a calendar has. One from a newer host that isn't among them gets the last. */
+/**
+ * The colors a calendar can have: Mail's eight, then eight more. Each one's mark is drawn as `account-mark m<its place
+ * here>`, and its events as `c<its place here>`.
+ */
+export const CALENDAR_COLORS = [...ACCOUNT_COLORS, "red", "sky", "olive", "indigo", "magenta", "brown", "lavender", "plum"] as const;
+export type CalendarColor = (typeof CALENDAR_COLORS)[number];
+
+/** The same, as they're set out to choose from: round the colors, so ones alike are side by side to tell apart. */
+export const COLORS_IN_ORDER: readonly CalendarColor[] = [
+  "red", "orange", "amber", "brown",
+  "olive", "green", "teal", "slate",
+  "sky", "blue", "indigo", "lavender",
+  "purple", "magenta", "pink", "plum",
+];
+
+/** Which mark a calendar has. A color from a newer host that isn't among them is drawn as slate. */
 export function calendarMark(color: string) {
-  const index = ACCOUNT_COLORS.indexOf(color as AccountColor);
-  return index >= 0 ? index : ACCOUNT_COLORS.length - 1;
+  const index = CALENDAR_COLORS.indexOf(color as CalendarColor);
+  return index >= 0 ? index : CALENDAR_COLORS.indexOf("slate");
 }
+
+/** The day the person's weeks start on, or null until they've said. */
+export type WeekStart = "sunday" | "monday" | null;
 
 /** An account as the screens name it: its address, or for a calendar kept by a link, what it's called. */
 export function accountTitle(account: Pick<CalendarAccount, "name" | "address">, calendars: readonly CalendarView[] = []) {
