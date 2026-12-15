@@ -72,6 +72,16 @@ public sealed class CalendarOptions
     /// <summary>How long a sign-in through Google may take, from starting it to coming back.</summary>
     public TimeSpan SignInLimit { get; init; } = TimeSpan.FromMinutes(15);
 
+    /// <summary>How often Google is told again that Uncloud is done with an account, when it couldn't be told at the time.</summary>
+    public TimeSpan RevokeEvery { get; init; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// How long that goes on, and so the longest a token is kept once its account has gone. Taking one back ends every
+    /// sign-in through Uncloud's app to that Google account, one made since to somebody's own Uncloud among them, so it
+    /// isn't left to happen weeks later, nor by a host put back from an old backup.
+    /// </summary>
+    public TimeSpan RevokeFor { get; init; } = TimeSpan.FromDays(7);
+
     /// <summary>How many events a CalDAV server is asked for in one request.</summary>
     public int Batch { get; init; } = 50;
 

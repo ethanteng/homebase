@@ -21,7 +21,10 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     private readonly Dictionary<string, TaskCompletionSource> _changes = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private Task _tidying = Task.CompletedTask;
+    private Task _takingBack = Task.CompletedTask;
+    private readonly CancellationTokenSource _stopping = new();
     private volatile bool _disposed;
+    private Task? _disposing;
 
     private ILogger Logger => loggers.CreateLogger<CalendarEngine>();
 
@@ -34,7 +37,32 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
         foreach (var account in accounts.Active()) Start(account);
         // Beside the rest: opening everybody's copy can take a while, when it's one to read again.
         lock (_lock)
-            if (!_disposed && _tidying.IsCompleted) _tidying = Task.Run(ForgetDisconnected);
+        {
+            if (_disposed) return;
+            if (_tidying.IsCompleted) _tidying = Task.Run(ForgetDisconnected);
+            if (_takingBack.IsCompleted) _takingBack = Task.Run(TakeBackLeftAsync);
+        }
+    }
+
+    /// <summary>Goes on telling Google about the sign-ins it couldn't be told of at the time, for as long as the host runs.</summary>
+    private async Task TakeBackLeftAsync()
+    {
+        while (!_stopping.IsCancellationRequested)
+        {
+            try
+            {
+                if (await connector.TakeBackLeftAsync(_stopping.Token) is > 0 and var late)
+                    Logger.LogWarning("Google couldn't be told that Uncloud is done with {Count} of its accounts, and won't be asked again. " +
+                        "Whoever each belongs to can take Uncloud's access away in their Google account.", late);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception error) when (error is SqliteException or LibraryException or IOException or UnauthorizedAccessException)
+            {
+                Logger.LogWarning(error, "Couldn't look for Google accounts to let go of");
+            }
+            try { await Task.Delay(options.RevokeEvery, _stopping.Token); }
+            catch (OperationCanceledException) { return; }
+        }
     }
 
     /// <summary>
@@ -254,15 +282,26 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     /// </summary>
     public CalendarStore StoreFor(string userId) => new(UserPaths.RootFor(host.RequireRoot(), userId));
 
-    public async ValueTask DisposeAsync()
+    /// <summary>
+    /// Stops everything, and waits for it to have stopped, however many ask: a host on its way down can ask more than
+    /// once, and gets rid of what this uses as soon as any of them is answered.
+    /// </summary>
+    public ValueTask DisposeAsync()
     {
         lock (_lock)
         {
-            if (_disposed) return;
             _disposed = true;
+            return new ValueTask(_disposing ??= Task.Run(StopEverythingAsync));
         }
+    }
+
+    private async Task StopEverythingAsync()
+    {
+        await _stopping.CancelAsync();
         await StopAsync(null);
         await _tidying;
+        await _takingBack;
+        _stopping.Dispose();
         _http.Dispose();
     }
 }

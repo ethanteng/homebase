@@ -156,6 +156,12 @@ sign-in through Google. So Uncloud has an app of its own with Google, as it has 
   and its calendars can still be read by their secret addresses.
 - **Disconnecting tells Google**, which takes Uncloud's access away, unless somebody else on the host
   has the same Google account connected: Google takes back every sign-in to an account at once.
+- **When Google can't be told**, such as with the internet down, it's told again every half hour and when
+  Uncloud starts, for a week. The token is kept for that in `google_leaving`, sealed with the Google
+  address it's for, and forgotten once Google has been told, once somebody here connects that account
+  again, or at the end of the week, when the log says so. No longer, because it would also end a sign-in
+  the person has made since to an Uncloud of their own. It's in the nightly backup with the rest of the
+  control database: a host put back within the week finishes it, and one put back later forgets it.
 
 #### From another computer
 
@@ -373,6 +379,9 @@ booking_names(name, user_id, current, created_at)   -- name: lowercase; current:
                                                      -- made with, the others lead to it. Kept, with
                                                      -- nobody's id, once its owner has gone
 booking_manage(token_hash, user_id, booking_id)      -- the booker's link to cancel or reschedule
+google_leaving(id, sealed, created_at)               -- a Google sign-in still to be taken back, its
+                                                     -- account having gone: sealed is whose it is at
+                                                     -- Google, and the token. Forgotten within a week
 ```
 
 In `calendar.db` are the person's `meeting_types`, each with its settings as JSON (`MeetingSettings`); their
@@ -666,7 +675,8 @@ email whatever address was typed. So, as places to start, kept in one place to c
   its turn to be written isn't. What's already booked stays in the calendar it's in. Built.
 - **Deleting somebody** turns their links off for good, their bookers' among them, and leaves their folder,
   as it does for files and mail. Google is told that Uncloud is done with their accounts, as
-  [disconnecting them](#signing-in-through-google) does, unless somebody else here uses the same one. Built.
+  [disconnecting them](#signing-in-through-google) does, unless somebody else here uses the same one, and
+  told later when it can't be told then. Built.
 - **People says so before it happens**: turning Calendar off for somebody with booking links, or deleting
   them, says that the links stop working.
 - **Calendar is off until an administrator turns it on for a person**, under **People**, as Mail is,

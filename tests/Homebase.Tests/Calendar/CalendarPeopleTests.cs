@@ -159,6 +159,122 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         Assert.DoesNotContain((await owner.GetFromJsonAsync<JsonElement>("/api/users")).EnumerateArray(), user => user.GetProperty("id").GetString() == id);
     }
 
+    private static IReadOnlyList<GoogleLeaving> Leaving(TestHost host) => host.Services.GetRequiredService<CalendarAccountStore>().Leaving();
+
+    /// <summary>Deletes a member while Google can't be reached, so what they signed in with is left to take back.</summary>
+    private async Task<HttpClient> DeletedUnheardAsync(TestHost host)
+    {
+        var (owner, _, id, _) = await MemberAsync(host);
+        _home.Google.Instead = request => request.Path == "/revoke" ? throw new HttpRequestException("No route to host") : null;
+        await Ok(await owner.DeleteAsync($"/api/users/{id}"));
+        Assert.Equal(_home.Google.Address, Assert.Single(Leaving(host)).Address);
+        Assert.Empty(_home.Google.Revoked);
+        return owner;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Google_is_told_as_soon_as_it_can_be_that_somebody_has_gone(bool deleted)
+    {
+        await using var host = _home.Host(revokeEvery: TimeSpan.FromMilliseconds(50));
+        var (owner, member, id, account) = await MemberAsync(host);
+        var asked = 0;
+        _home.Google.Instead = request => request.Path == "/revoke" && ++asked < 4
+            ? asked == 1 ? throw new HttpRequestException("No route to host") : TestGoogle.Error(HttpStatusCode.ServiceUnavailable, "backendError", "Try later")
+            : null;
+        await Ok(await (deleted ? owner.DeleteAsync($"/api/users/{id}") : member.DeleteAsync($"/api/calendar/accounts/{account}")));
+        await Until(() => Leaving(host).Count == 0, () => $"Still to take back, asked {asked} times");
+        Assert.Single(_home.Google.Revoked);
+    }
+
+    [Fact]
+    public async Task Google_is_told_once_the_host_starts_again()
+    {
+        await using (var host = _home.Host()) await DeletedUnheardAsync(host);
+        _home.Google.Instead = null;
+        await using var restarted = _home.Host();
+        using var client = restarted.Anonymous();
+        await Until(() => Leaving(restarted).Count == 0, () => "Still to take back");
+        Assert.Single(_home.Google.Revoked);
+    }
+
+    [Fact]
+    public async Task A_Google_account_connected_again_meanwhile_isnt_taken_back()
+    {
+        await using (var host = _home.Host())
+        {
+            var owner = await DeletedUnheardAsync(host);
+            await _home.ConnectGoogleAsync(host, owner);
+        }
+        _home.Google.Instead = null;
+        await using var restarted = _home.Host();
+        using var client = restarted.Anonymous();
+        await Until(() => Leaving(restarted).Count == 0, () => "Still to take back");
+        Assert.Empty(_home.Google.Revoked);
+    }
+
+    [Fact]
+    public async Task After_a_week_of_not_being_able_to_tell_Google_the_token_is_forgotten()
+    {
+        await using (var host = _home.Host()) await DeletedUnheardAsync(host);
+        _home.Google.Instead = null;
+        _home.Clock.Advance(TimeSpan.FromDays(7) + TimeSpan.FromMinutes(1));
+        await using var restarted = _home.Host();
+        using var client = restarted.Anonymous();
+        await Until(() => Leaving(restarted).Count == 0, () => "Still to take back");
+        Assert.Empty(_home.Google.Revoked);
+    }
+
+    [Fact]
+    public async Task Whoever_stops_the_engine_waits_for_what_its_telling_Google()
+    {
+        await using var host = _home.Host(revokeEvery: TimeSpan.FromMilliseconds(50));
+        await DeletedUnheardAsync(host);
+        var asking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _home.Internet.InsteadAsync = async (request, _) =>
+        {
+            if (request.Path != "/revoke") return null;
+            asking.TrySetResult();
+            await answer.Task;
+            return null;
+        };
+        await asking.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // A host that's stopping asks more than once, and gets rid of what the engine uses after any of them.
+        var engine = host.Services.GetRequiredService<CalendarEngine>();
+        Task[] stopping = [engine.DisposeAsync().AsTask(), engine.DisposeAsync().AsTask()];
+        var early = await Task.WhenAny([.. stopping, Task.Delay(300)]);
+        answer.SetResult();
+        await Task.WhenAll(stopping).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.DoesNotContain(early, stopping);
+    }
+
+    [Fact]
+    public async Task A_sign_in_Google_had_ended_already_isnt_asked_about_again()
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, _) = await MemberAsync(host);
+        _home.Google.Instead = request => request.Path == "/revoke"
+            ? TestInternet.Text("{\"error\":\"invalid_token\",\"error_description\":\"Token expired or revoked\"}", "application/json", HttpStatusCode.BadRequest) : null;
+        await Ok(await owner.DeleteAsync($"/api/users/{id}"));
+        Assert.Empty(Leaving(host));
+    }
+
+    [Fact]
+    public async Task Nothing_is_taken_back_from_somebody_who_wasnt_deleted_after_all()
+    {
+        await using var host = _home.Host();
+        var (_, _, id, account) = await MemberAsync(host);
+        var connector = host.Services.GetRequiredService<CalendarConnector>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connector.LeaveAsync(id, () => throw new InvalidOperationException("No")));
+        Assert.Single(Leaving(host));
+        Assert.Equal(0, await connector.TakeBackLeftAsync(CancellationToken.None));
+        Assert.Empty(Leaving(host));
+        Assert.Empty(_home.Google.Revoked);
+        await LookAsync(host, account);
+    }
+
     [Fact]
     public async Task Another_members_Google_exchange_waits_for_a_revocation_in_flight()
     {

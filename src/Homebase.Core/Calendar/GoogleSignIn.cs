@@ -316,15 +316,20 @@ public sealed class GoogleSignIn : IDisposable
 
     internal const string Again = "Google has ended Uncloud’s access to this account. Connect it again.";
 
-    /// <summary>Tells Google that Uncloud is done with an account. Quietly: it's a courtesy, and the account has gone from here.</summary>
-    internal async Task RevokeAsync(string token)
+    /// <summary>
+    /// Tells Google that Uncloud is done with an account. False when it couldn't be told, or didn't do it, which is
+    /// worth trying again; a sign-in that had ended already is as good as one ended now.
+    /// </summary>
+    internal async Task<bool> RevokeAsync(string token, CancellationToken cancellationToken)
     {
         try
         {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            await _http.SendAsync(Form(RevokeUrl, new Dictionary<string, string> { ["token"] = token }), "Google", limit.Token);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(15));
+            var answer = await _http.SendAsync(Form(RevokeUrl, new Dictionary<string, string> { ["token"] = token }), "Google", limit.Token);
+            return answer.Ok || CalendarReading.Text(GoogleApi.Json(answer.Body), "error") == "invalid_token";
         }
-        catch (Exception error) when (error is LibraryException or OperationCanceledException) { }
+        catch (Exception error) when (error is LibraryException or OperationCanceledException) { return false; }
     }
 
     private async Task<(CalendarAnswer Answer, JsonElement Json)> PostAsync(GoogleApp app, Dictionary<string, string> form, CancellationToken cancellationToken)

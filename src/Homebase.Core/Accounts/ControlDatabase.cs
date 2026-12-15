@@ -270,6 +270,12 @@ public sealed class ControlDatabase(string directory)
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     booking_id TEXT NOT NULL
                 );
+                -- Sign-ins to Google still to be taken back (docs/calendar.md, Signing in through Google), each written down
+                -- before the account it was for goes, and gone once Google has been told. Nobody's here, since whoever it was
+                -- may have been deleted: which Google account it is, is sealed along with the token.
+                CREATE TABLE IF NOT EXISTS google_leaving (
+                    id TEXT PRIMARY KEY, sealed BLOB NOT NULL, created_at TEXT NOT NULL
+                );
                 -- The phones each person is told on of what's booked with them (docs/calendar.md, The iPhone app): as Mail's
                 -- and Chat's are, kept apart so each can be turned off on its own. One for each sign-in, and gone with it.
                 CREATE TABLE IF NOT EXISTS calendar_devices (
@@ -278,7 +284,7 @@ public sealed class ControlDatabase(string directory)
                     token TEXT NOT NULL, sandbox INTEGER NOT NULL, added_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ix_calendar_devices_user ON calendar_devices(user_id);
-                PRAGMA user_version = 14;
+                PRAGMA user_version = 15;
                 """;
             command.ExecuteNonQuery();
             OwnPlaces(connection);
