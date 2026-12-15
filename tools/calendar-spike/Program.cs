@@ -23,6 +23,8 @@ const string usage = """
       --minutes <n>         How long serve or catch keeps going (30).
       --show                Also print calendar names. Left out by default, so the output is safe to paste.
       --keep                Don't revoke the sign-in at the end.
+      --no-catch            serve doesn't catch sign-ins on this computer, so its own browsers can try
+                            pasting, as another computer's would.
 
     Google's apps come from the environment, never the command line:
       GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET                the desktop app's
@@ -67,6 +69,7 @@ sealed class Options
     public double Minutes { get; private set; } = 30;
     public bool Show { get; private set; }
     public bool Keep { get; private set; }
+    public bool NoCatch { get; private set; }
 
     public static Options Parse(string[] args)
     {
@@ -91,6 +94,7 @@ sealed class Options
                 case "--minutes": options.Minutes = Positive(name, Value(), 24 * 60); break;
                 case "--show": options.Show = true; break;
                 case "--keep": options.Keep = true; break;
+                case "--no-catch": options.NoCatch = true; break;
                 case "--help" or "-h": options.Command = "help"; break;
                 default: throw new UsageException($"{name} isn't an option this knows.");
             }
