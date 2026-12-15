@@ -22,7 +22,8 @@ internal static class BookingEndpoints
     {
         // ───────────── The person's own ─────────────
 
-        // Their name in the address, or one to offer until they've chosen. With try, whether they could have that one.
+        // Their name in the address, or one to offer until they've chosen, and what bookers see them called. With try,
+        // whether they could have that one in the address.
         app.MapGet("/api/calendar/name", (HttpContext context, string? @try, CurrentUser user, BookingNames names) =>
         {
             if (@try is not null) return Results.Ok(new { name = @try, problem = names.WhyNot(user.Id, @try) });
@@ -31,13 +32,14 @@ internal static class BookingEndpoints
         });
         app.MapPut("/api/calendar/name", (ChooseName request, HttpContext context, CurrentUser user, BookingNames names) =>
         {
-            names.Choose(user.Id, request.Name);
+            names.Choose(user.Account, request.Name, request.Shown);
             return Results.Ok(Named(context, user, names, names.NameOf(user.Id)));
         });
 
         object Named(HttpContext context, CurrentUser user, BookingNames names, string? name) => new
         {
             name,
+            shown = names.Shown(user.Account),
             suggestion = name is null ? names.Suggest(user.Id, user.Account.DisplayName) : null,
             // What a link starts with, whoever's it is.
             at = $"{linkBase(context.Request)}/book/",
@@ -153,6 +155,6 @@ internal static class BookingEndpoints
         KnownAsync(context, throttle, () => Task.FromResult(work())).GetAwaiter().GetResult();
 }
 
-public sealed record ChooseName(string? Name = null);
+public sealed record ChooseName(string? Name = null, string? Shown = null);
 public sealed record CancelBooking(string? Reason = null);
 public sealed record MoveBooking(string? Start = null);

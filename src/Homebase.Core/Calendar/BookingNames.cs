@@ -7,11 +7,16 @@ namespace Homebase.Core.Calendar;
 
 /// <summary>
 /// Whose booking page is whose, in the host's own database, so one is found without opening everybody's calendar
-/// (docs/calendar.md, Names in the address): the name each person chose, any they had before, and each booker's link to
-/// their own booking.
+/// (docs/calendar.md, Names in the address): the name each person chose, any they had before, what bookers see them
+/// called, and each booker's link to their own booking.
 /// </summary>
 public sealed class BookingNames(ControlDatabase database)
 {
+    /// <summary>What somebody said to call them, kept only while it isn't what they'd be called anyway.</summary>
+    private const string ShownKey = "booking_shown";
+
+    private const int MostShown = 100;
+
     /// <summary>The name this person's links are made with, or null until they've chosen one.</summary>
     public string? NameOf(string userId)
     {
@@ -64,10 +69,30 @@ public sealed class BookingNames(ControlDatabase database)
         return Convert.ToInt64(taken.ExecuteScalar()) > 0 ? "Somebody else here has that name. Choose another." : null;
     }
 
-    /// <summary>Gives this person a name. The one they had goes on leading to them.</summary>
-    public void Choose(string userId, string? name)
+    /// <summary>
+    /// What to call somebody to whoever books them: what they said to, or else what their account shows. One that was never
+    /// given a name shows its username, which is half of signing in, so theirs is made from the name in their links
+    /// instead, and is null until they have one.
+    /// </summary>
+    public string? Shown(UserAccount owner)
     {
+        using var connection = database.Open();
+        using var command = Command(connection, "SELECT value FROM user_settings WHERE user_id = $user AND key = $key", ("$user", owner.Id), ("$key", ShownKey));
+        return command.ExecuteScalar() as string ?? Unsaid(owner, NameOf(owner.Id));
+    }
+
+    private static string? Unsaid(UserAccount owner, string? name) => owner.DisplayName.Equals(owner.Username, StringComparison.OrdinalIgnoreCase)
+        ? name is null ? null : string.Join(' ', name.Split('-').Select(word => char.ToUpperInvariant(word[0]) + word[1..]))
+        : owner.DisplayName;
+
+    /// <summary>Gives this person a name. The one they had goes on leading to them.</summary>
+    /// <param name="shown">What bookers see them called: null leaves it as it is, and nothing but spaces goes back to what it would be.</param>
+    public void Choose(UserAccount owner, string? name, string? shown = null)
+    {
+        var userId = owner.Id;
         name = name?.Trim();
+        if (shown is not null) shown = BookingService.Line(shown);
+        if (shown?.Length > MostShown) throw new LibraryException($"Use a name of at most {MostShown} characters.", "invalid");
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         if (WhyNot(connection, transaction, userId, name) is { } why) throw new LibraryException(why, "invalid");
@@ -76,6 +101,14 @@ public sealed class BookingNames(ControlDatabase database)
             INSERT INTO booking_names(name, user_id, current, created_at) VALUES ($name, $user, 1, $now)
             ON CONFLICT(name) DO UPDATE SET current = 1
             """, ("$name", name), ("$user", userId), ("$now", DateTimeOffset.UtcNow.ToString("O")));
+        // The same as it would be anyway isn't kept, so an account given another name is still called by it.
+        if (shown is "" || shown == Unsaid(owner, name))
+            Execute("DELETE FROM user_settings WHERE user_id = $user AND key = $key", ("$user", userId), ("$key", ShownKey));
+        else if (shown is not null)
+            Execute("""
+                INSERT INTO user_settings(user_id, key, value) VALUES ($user, $key, $value)
+                ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value
+                """, ("$user", userId), ("$key", ShownKey), ("$value", shown));
         transaction.Commit();
 
         void Execute(string text, params (string, object?)[] parameters)

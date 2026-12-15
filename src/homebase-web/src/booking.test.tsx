@@ -279,7 +279,7 @@ describe("the person's own", () => {
   });
 
   beforeEach(() => {
-    name = { name: "sam", suggestion: null, at: "https://home.example/book/", reachable: true };
+    name = { name: "sam", shown: "Sam Rivera", suggestion: null, at: "https://home.example/book/", reachable: true };
     types = [type()];
     bookings = [];
     whole = {
@@ -310,7 +310,7 @@ describe("the person's own", () => {
       if (path.startsWith("/calendar/events/")) return json(whole);
       if (path.startsWith("/calendar/changes")) return json({ cursor: 1, calendars: [], reset: false });
       if (path === "/calendar/name") {
-        if (method === "PUT") name = { ...name, name: String(body!.name), suggestion: null };
+        if (method === "PUT") name = { ...name, name: String(body!.name), shown: String(body!.shown), suggestion: null };
         return json(name);
       }
       if (path === "/calendar/meeting-types") {
@@ -336,15 +336,17 @@ describe("the person's own", () => {
   const sheet = () => within(screen.getByRole("dialog"));
 
   it("asks for a name before the first link, then makes it with what most people want", async () => {
-    name = { ...name, name: null, suggestion: "sam", reachable: false };
+    name = { ...name, name: null, shown: null, suggestion: "sam", reachable: false };
     types = [];
     await arrive("Booking links");
     fireEvent.click(await screen.findByRole("button", { name: "New link" }));
-    expect(sheet().getByLabelText("Name")).toHaveValue("sam");
+    expect(sheet().getByLabelText("Link")).toHaveValue("sam");
+    expect(sheet().getByLabelText("Your name")).toHaveValue("");
+    fireEvent.change(sheet().getByLabelText("Your name"), { target: { value: "Sam Rivera" } });
     expect(sheet().getByText("home.example/book/sam")).toBeInTheDocument();
     fireEvent.click(sheet().getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("heading", { name: "New booking link" })).toBeInTheDocument();
-    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam" });
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam", shown: "Sam Rivera" });
 
     fireEvent.change(sheet().getByLabelText("Name"), { target: { value: "30-minute call" } });
     // Friday off, and Monday until midnight.
@@ -358,6 +360,17 @@ describe("the person's own", () => {
     expect(made.hours).toHaveLength(4);
     expect(made.hours).toContainEqual({ day: "monday", from: "09:00", to: "24:00" });
     expect(await screen.findByText(/Access from anywhere/)).toBeInTheDocument();
+  });
+
+  it("changes what bookers see them called, apart from their link", async () => {
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "Change your name and link" }));
+    expect(sheet().getByLabelText("Link")).toHaveValue("sam");
+    expect(sheet().getByLabelText("Your name")).toHaveValue("Sam Rivera");
+    fireEvent.change(sheet().getByLabelText("Your name"), { target: { value: "Samantha Rivera " } });
+    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam", shown: "Samantha Rivera" });
   });
 
   it("lists links to copy and switch off, and what's coming up", async () => {

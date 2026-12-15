@@ -111,7 +111,10 @@ export interface MeetingType extends MeetingSettings {
 }
 
 export interface BookingName {
+  /** Their part of every link. */
   name: string | null;
+  /** What bookers see them called, or null when there's nothing to call them yet. */
+  shown: string | null;
   suggestion: string | null;
   /** What every link here starts with. */
   at: string;
