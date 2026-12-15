@@ -47,6 +47,11 @@ static class Serve
         });
         web.MapPost("/finish", async (FinishRequest request) =>
             Results.Json(await signIns.Finish(request.Address ?? "", request.State, request.Via ?? "pasted")));
+        web.MapPost("/clicked", (string state) =>
+        {
+            signIns.Clicked(state);
+            return Results.NoContent();
+        });
         web.MapGet("/status", (string state) => Results.Json(signIns.Status(state)));
 
         try
@@ -123,7 +128,8 @@ static class Serve
 
 sealed record FinishRequest(string? Address, string? State, string? Via);
 
-sealed record FinishStatus(string Stage, string? Way, double? Seconds, IReadOnlyList<string> Lines, string? Problem);
+// Seconds counts from `Since`: Connect, once the page has said it was clicked, otherwise the page opening.
+sealed record FinishStatus(string Stage, string? Way, double? Seconds, string? Since, IReadOnlyList<string> Lines, string? Problem);
 
 // Every sign-in begun, by its state, until it finishes or 30 minutes pass.
 sealed class SignIns(GoogleApp app, bool show, bool keep) : IDisposable
@@ -138,10 +144,12 @@ sealed class SignIns(GoogleApp app, bool show, bool keep) : IDisposable
         public string Stage { get; set; } = "waiting";
         public string? Way { get; set; }
         public double? Seconds { get; set; }
+        public string? Since { get; set; }
+        public DateTimeOffset? Clicked { get; set; }
         public List<string> Lines { get; } = [];
         public string? Problem { get; set; }
 
-        public FinishStatus Status() => new(Stage, Way, Seconds, [.. Lines], Problem);
+        public FinishStatus Status() => new(Stage, Way, Seconds, Since, [.. Lines], Problem);
     }
 
     public PendingSignIn Start()
@@ -157,13 +165,24 @@ sealed class SignIns(GoogleApp app, bool show, bool keep) : IDisposable
         return signIn;
     }
 
+    // The page begins a sign-in as it opens, so that Connect can be a plain link, and says when
+    // Connect is clicked, so that how long it took doesn't count however long the page sat there.
+    // A second click counts from then.
+    public void Clicked(string state)
+    {
+        lock (gate)
+        {
+            if (entries.TryGetValue(state, out var entry) && entry.Stage == "waiting") entry.Clicked = DateTimeOffset.UtcNow;
+        }
+    }
+
     public FinishStatus Status(string state)
     {
         lock (gate)
         {
             return entries.TryGetValue(state, out var entry)
                 ? entry.Status()
-                : new FinishStatus("unknown", null, null, [], "That sign-in isn't one this began, or it's more than 30 minutes old.");
+                : new FinishStatus("unknown", null, null, null, [], "That sign-in isn't one this began, or it's more than 30 minutes old.");
         }
     }
 
@@ -177,7 +196,7 @@ sealed class SignIns(GoogleApp app, bool show, bool keep) : IDisposable
         lock (gate)
         {
             if (state is null || !entries.TryGetValue(state, out entry))
-                return new FinishStatus("unknown", null, null, [],
+                return new FinishStatus("unknown", null, null, null, [],
                     "That address isn't from a sign-in this began. Paste the whole address Google left the page on.");
 
             if (entry.Stage != "waiting") return entry.Status();
@@ -197,10 +216,11 @@ sealed class SignIns(GoogleApp app, bool show, bool keep) : IDisposable
                 "app" => "the app on the other computer catching it",
                 _ => "the address being pasted",
             };
-            entry.Seconds = Math.Round((DateTimeOffset.UtcNow - entry.SignIn.Started).TotalSeconds);
+            entry.Seconds = Math.Round((DateTimeOffset.UtcNow - (entry.Clicked ?? entry.SignIn.Started)).TotalSeconds);
+            entry.Since = entry.Clicked is null ? "the page opened" : "Connect";
         }
 
-        Console.WriteLine($"{Now()} Finished by {entry.Way}, {entry.Seconds} s after it began.");
+        Console.WriteLine($"{Now()} Finished by {entry.Way}, {entry.Seconds} s after {entry.Since}.");
         if (returned.State is null) Add(entry, "Only the code came back, without the state, so the page's own sign-in was assumed.");
 
         if (returned.Error is { } error)
@@ -210,29 +230,32 @@ sealed class SignIns(GoogleApp app, bool show, bool keep) : IDisposable
                 : $"Google ended the sign-in with {error}.");
         }
 
+        Tokens? tokens = null;
+        var stage = "failed";
+        string? problem = null;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            var tokens = await GoogleOAuth.Exchange(http, entry.SignIn, returned.Code!, timeout.Token);
+            tokens = await GoogleOAuth.Exchange(http, entry.SignIn, returned.Code!, timeout.Token);
             Add(entry, $"Exchanged the code for tokens, as Google's {app.Kind} app.");
             foreach (var line in await Reading.Run(http, app, tokens, show, timeout.Token)) Add(entry, line);
-
-            if (!keep && tokens.RefreshToken is { } refresh)
-            {
-                Add(entry, await GoogleOAuth.Revoke(http, refresh, timeout.Token)
-                    ? "Revoked the sign-in at the end."
-                    : "Revoking the sign-in failed: remove it at myaccount.google.com/connections.");
-            }
-            return End(entry, "connected", null);
+            stage = "connected";
         }
         catch (GoogleException e)
         {
-            return End(entry, "failed", e.Message);
+            problem = e.Message;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
         {
-            return End(entry, "failed", $"Couldn't finish talking to Google: {e.Message}");
+            problem = $"Couldn't finish talking to Google: {e.Message}";
         }
+        finally
+        {
+            // Whether or not reading worked: a sign-in that was granted is taken back.
+            if (tokens is not null && !keep)
+                Add(entry, await GoogleOAuth.RevokeQuietly(http, tokens) ? "Revoked the sign-in at the end." : GoogleOAuth.RevokeFailed);
+        }
+        return End(entry, stage, problem);
     }
 
     void Add(Entry entry, string line)

@@ -56,10 +56,23 @@ static class Device
                     poll.GetProperty("access_token").GetString()!,
                     poll.TryGetProperty("refresh_token", out var refresh) ? refresh.GetString() : null,
                     poll.TryGetProperty("scope", out var scope) ? scope.GetString() ?? "" : "");
-                foreach (var line in await Reading.Run(http, app, tokens, options.Show, CancellationToken.None)) Console.WriteLine($"  {line}");
-                if (!options.Keep && tokens.RefreshToken is { } token)
-                    Console.WriteLine(await GoogleOAuth.Revoke(http, token, CancellationToken.None) ? "  Revoked at the end." : "  Revoking failed.");
-                return 0;
+                try
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+                    foreach (var line in await Reading.Run(http, app, tokens, options.Show, timeout.Token)) Console.WriteLine($"  {line}");
+                    return 0;
+                }
+                catch (Exception e) when (e is GoogleException or HttpRequestException or OperationCanceledException)
+                {
+                    Console.WriteLine($"  Couldn't finish reading: {e.Message}");
+                    return 1;
+                }
+                finally
+                {
+                    // Whether or not reading worked: a sign-in that was granted is taken back.
+                    if (!options.Keep)
+                        Console.WriteLine($"  {(await GoogleOAuth.RevokeQuietly(http, tokens) ? "Revoked the sign-in at the end." : GoogleOAuth.RevokeFailed)}");
+                }
             }
 
             var error = poll.ValueKind == JsonValueKind.Object && poll.TryGetProperty("error", out var text) ? text.GetString() : null;

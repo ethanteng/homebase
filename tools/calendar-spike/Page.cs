@@ -98,6 +98,8 @@ static class Page
         }
 
         $("connect").addEventListener("click", () => {
+          // Kept alive, since the click is also opening Google in another tab.
+          fetch(`/clicked?state=${encodeURIComponent(state)}`, { method: "POST", keepalive: true });
           $("paste").hidden = false;
           poll();
         });
@@ -142,7 +144,7 @@ static class Page
           $("paste").hidden = true;
           $("done").hidden = false;
           $("summary").textContent = status.stage === "connected"
-            ? `Connected, by ${status.way}, ${status.seconds} s after Connect.`
+            ? `Connected, by ${status.way}, ${status.seconds} s after ${status.since}.`
             : status.problem;
           $("lines").replaceChildren(...status.lines.map((line) => {
             const item = document.createElement("li");

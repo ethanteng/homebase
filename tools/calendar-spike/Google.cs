@@ -167,6 +167,24 @@ static class GoogleOAuth
         return response.IsSuccessStatusCode;
     }
 
+    // Called after any code that was exchanged, whatever happened next, so a sign-in whose reading
+    // failed isn't left authorised. It has its own deadline: reading may have used up the other one.
+    // Revoking the access token takes its refresh token with it, so either will do.
+    public static async Task<bool> RevokeQuietly(HttpClient http, Tokens tokens)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            return await Revoke(http, tokens.RefreshToken ?? tokens.AccessToken, timeout.Token);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    public const string RevokeFailed = "Revoking the sign-in failed: remove it at myaccount.google.com/connections.";
+
     public static async Task<(HttpStatusCode Status, JsonElement Body)> PostForm(
         HttpClient http, string url, Dictionary<string, string> form, CancellationToken cancellationToken)
     {

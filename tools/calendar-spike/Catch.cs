@@ -48,7 +48,7 @@ static class Catch
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
             {
-                status = new FinishStatus("failed", null, null, [], $"Couldn't reach the host at {host}: {e.Message}");
+                status = new FinishStatus("failed", null, null, null, [], $"Couldn't reach the host at {host}: {e.Message}");
             }
 
             Console.WriteLine($"  {(status?.Stage == "connected" ? "Connected." : status?.Problem ?? "No answer.")}");
