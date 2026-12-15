@@ -147,8 +147,8 @@ What might, each tried by the spike ([below](#what-the-spike-found)):
    for computers with the app. **Works**, as quickly as on the host itself.
 3. **The iPhone app signs in.** Google's iPhone kind of app returns to the app itself, which would
    hand the code to the host, to exchange with the verifier it made. Nothing to copy. Whether Google
-   allows a code from that kind of app to be exchanged by a server is for the spike to find out. **Not
-   tried yet.**
+   allows a code from that kind of app to be exchanged by a server is for the spike to find out.
+   **Works**: the host finished it, and can stay signed in.
 4. **Google's sign-in for devices**, where the host shows a short code and a person types it in at
    google.com/device. Nothing to copy, from any computer or phone, but Google lists the scopes it
    allows there and calendars aren't among them. The spike asks once, to be sure. **Not tried yet.**
@@ -168,21 +168,30 @@ Calendar, and one of Google's own, such as holidays or birthdays) and 422 events
 | The Uncloud app catches it | A browser on the MacBook, with the spike's `catch` playing the app | Yes, with nothing to copy | 6 |
 | Paste the address | Firefox on the MacBook, with nothing catching the sign-in | Yes | 11 |
 | Paste the address | Safari on an iPhone | Yes | 40 |
-| The iPhone app signs in | | Not tried yet | |
+| The iPhone app signs in | Chrome on the MacBook, the address taken from its developer tools, as the iPhone app would take it itself | Yes | Not comparable |
 | Sign-in for devices | | Not tried yet | |
 
 - **Pasting works, and isn't hard.** The page that wouldn't open showed only `127.0.0.1`. Tapping the
   address bar showed the whole address, and copying it and pasting it back was easy, on the iPhone as
   on the Mac. One line on Uncloud's page was enough to say what to do.
 - **But on a phone it's slow**: 40 seconds against 6 or 7 when the sign-in is caught. That's what the
-  iPhone app signing in itself would save, if Google allows it.
+  iPhone app signing in itself saves.
+- **The iPhone app can sign in for the host.** A sign-in begun as Google's iOS kind of app, with the
+  host's challenge, came back to that app's own address. The host exchanged it with its verifier and
+  no client secret (an iOS app has none), and refreshed it afterwards with the same client ID. So the
+  iPhone app opens Google's page, takes the address Google sends back to it, and hands it to the host:
+  nothing to paste. Whether Google's rules are content with a host using a sign-in made as the iPhone
+  app is for its review to confirm ([Still open](#still-open)).
 - **The app catching it is as quick as the host's own**, and the person never sees a broken page.
 - **Google's side was the same every time**: calendar access ticked already on its page, both scopes
   granted, and a refresh token that worked.
-- **Not tried**: Safari and Chrome on a Mac, Edge on Windows, and Chrome on an iPhone.
+- **A refresh token works only with the app it was given to**, so each Google account keeps which of
+  Uncloud's Google apps it was signed in through: the desktop one, or the iPhone one.
+- **Not tried**: pasting in Safari and Chrome on a Mac, Edge on Windows, and Chrome on an iPhone, and
+  Google's sign-in for devices.
 
-So far, then: on a computer, the app's way where the Uncloud app is running, and pasting elsewhere; on
-an iPhone, pasting until the iPhone app's own sign-in is known to work.
+So: on a computer, the app's way where the Uncloud app is running, and pasting elsewhere; on an
+iPhone, the iPhone app's own sign-in; and in Safari on a phone without the app, pasting.
 
 ### Proton
 
@@ -252,7 +261,9 @@ In the control database, so that a booking page can find whose it is without ope
 `calendar.db`, as `share_links` does for shared links:
 
 ```sql
-calendar_accounts(id, user_id, provider, address, server, sealed_secret, created_at, status)
+calendar_accounts(id, user_id, provider, address, server, sealed_secret, google_app, created_at, status)
+                                                     -- google_app: desktop or ios, the app a Google
+                                                     -- token was given to, which alone can refresh it
 booking_names(name, user_id, current, created_at)   -- name: lowercase; current: the one links are
                                                      -- made with, the others lead to it
 booking_manage(token_hash, user_id, booking_id)      -- the booker's link to cancel or reschedule
@@ -494,17 +505,20 @@ Both go in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 
 ## Still open
 
-1. **Signing in to Google from another computer**: pasting and the app catching it work
-   ([What the spike found](#what-the-spike-found)). Still to try: the iPhone app signing in, sign-in
-   for devices, and pasting in Safari and Chrome on a Mac.
-2. **Invitations over CalDAV.** Whether iCloud, Fastmail and Zoho email a guest outside their own
+1. **Signing in to Google from another computer**: pasting, the app catching it and the iPhone app's
+   own sign-in all work ([What the spike found](#what-the-spike-found)). Still to try: sign-in for
+   devices, and pasting in Safari and Chrome on a Mac.
+2. **Google's review and the iPhone app's sign-in.** The host using a sign-in made as Uncloud's iPhone
+   app works, but Google may expect each kind of app's sign-ins to be used by that app. Its review
+   should be asked, with the iPhone app's own sign-in described as it works.
+3. **Invitations over CalDAV.** Whether iCloud, Fastmail and Zoho email a guest outside their own
    service when Uncloud writes an event with them in it, and send the change and the cancellation too.
    Only trying will tell, and it can wait until booking is built.
-3. **Confirmations through Mail**, for any calendar whose provider doesn't send them, when the person
+4. **Confirmations through Mail**, for any calendar whose provider doesn't send them, when the person
    has Mail.
-4. **Hearing from Google at once**, rather than every 2 minutes, which needs an address Google can
+5. **Hearing from Google at once**, rather than every 2 minutes, which needs an address Google can
    reach: the tunnel's, when Access from anywhere is on.
-5. **Holding a time** while somebody fills in the form. Calendly doesn't, and a time taken meanwhile is
+6. **Holding a time** while somebody fills in the form. Calendly doesn't, and a time taken meanwhile is
    already answered with the times still free.
 
 ## Phases
@@ -512,8 +526,8 @@ Both go in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 1. **Spike, Google first** (in [`tools/calendar-spike`](../tools/calendar-spike)): signing in to
    Google from a computer that isn't the host, each of the ways in [From another
    computer](#from-another-computer), from Safari, Chrome and Firefox and from a phone; then the
-   calendars and events it reads, and what changed since a sync token. Under way: pasting and the
-   app's way work, and reading does ([What the spike found](#what-the-spike-found)). Register
+   calendars and events it reads, and what changed since a sync token. Under way: pasting, the app's
+   way and the iPhone app's sign-in work, and reading does ([What the spike found](#what-the-spike-found)). Register
    Uncloud's Google app and send it for review, with a privacy policy that covers calendars on
    uncloud.life. Then, less pressing: iCloud, Fastmail and Zoho over CalDAV (finding the calendars,
    what changed, repeating events with exceptions across a change of clocks), and Proton's share
