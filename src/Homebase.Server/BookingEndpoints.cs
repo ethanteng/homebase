@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Homebase.Core;
 using Homebase.Core.Accounts;
 using Homebase.Core.Calendar;
+using Microsoft.Data.Sqlite;
 
 namespace Homebase.Server;
 
@@ -15,6 +16,9 @@ internal static class BookingEndpoints
 {
     /// <summary>What's answered without a session.</summary>
     public const string Open = "/api/book";
+
+    /// <summary>What a booker's own link has where a name would be.</summary>
+    private const string Manage = "manage";
 
     /// <param name="linkBase">Where the links made here are opened: the host's address from outside, or this page's.</param>
     /// <param name="reachable">Whether anybody outside the house can open them, which needs Access from anywhere.</param>
@@ -69,16 +73,39 @@ internal static class BookingEndpoints
 
         // ───────────── For bookers ─────────────
 
+        // The page itself, sent with what it's for in its title, so a link in a message says so before it's opened. Whatever
+        // stops that being known, such as a link that leads nowhere or somebody guessing at them, the page is sent as the rest
+        // of the web app is, and says what's wrong once it's open. A booker's own link is theirs, and names nobody.
+        app.MapMethods("/book/{name}/{type?}", [HttpMethods.Get, HttpMethods.Head], async (string name, string? type, HttpContext context,
+            IWebHostEnvironment web, BookingService bookings, BookingLimits limits, LoginThrottle throttle, CancellationToken cancellationToken) =>
+        {
+            var file = web.WebRootFileProvider.GetFileInfo("index.html");
+            if (!file.Exists) return Results.NotFound();
+            using var reader = new StreamReader(file.CreateReadStream());
+            var page = await reader.ReadToEndAsync(cancellationToken);
+            (name, type) = (name.ToLowerInvariant(), type?.ToLowerInvariant());
+            if (name != Manage)
+                try
+                {
+                    limits.Ask(context.Connection.RemoteIpAddress);
+                    page = BookingPreview.Named(page, Known(context, throttle, limits, Link(name, type), () => bookings.Title(name, type)));
+                }
+                catch (Exception error) when (error is LibraryException or IOException or UnauthorizedAccessException or SqliteException) { }
+            // Its scripts are named by version, so one kept from before would ask for ones that have gone.
+            context.Response.Headers.CacheControl = "no-cache";
+            return Results.Content(page, "text/html; charset=utf-8");
+        });
+
         app.MapGet(Open + "/{name}", (string name, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
         {
             limits.Ask(context.Connection.RemoteIpAddress);
-            return Results.Ok(Known(context, throttle, () => bookings.Page(name)));
+            return Results.Ok(Known(context, throttle, limits, Link(name), () => bookings.Page(name)));
         });
 
         app.MapGet(Open + "/{name}/{type}", (string name, string type, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
         {
             limits.Ask(context.Connection.RemoteIpAddress);
-            return Results.Ok(Known(context, throttle, () => bookings.Offer(name, type)));
+            return Results.Ok(Known(context, throttle, limits, Link(name, type), () => bookings.Offer(name, type)));
         });
 
         // The free start times in a range of at most 42 days, as moments: the page shows them in whatever zone the booker is in.
@@ -86,7 +113,7 @@ internal static class BookingEndpoints
             BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
         {
             limits.Ask(context.Connection.RemoteIpAddress);
-            return Results.Ok(new { times = Known(context, throttle, () => bookings.Times(name, type, from, to, zone)) });
+            return Results.Ok(new { times = Known(context, throttle, limits, Link(name, type), () => bookings.Times(name, type, from, to, zone)) });
         });
 
         app.MapPost(Open + "/{name}/{type}", async (string name, string type, BookingRequest request, HttpContext context, BookingService bookings,
@@ -94,34 +121,34 @@ internal static class BookingEndpoints
         {
             var address = context.Connection.RemoteIpAddress;
             limits.Ask(address);
-            return Results.Ok(await KnownAsync(context, throttle, () => bookings.BookAsync(name, type, request, address, linkBase(context.Request), cancellationToken)));
+            return Results.Ok(await KnownAsync(context, throttle, limits, Link(name, type), () => bookings.BookAsync(name, type, request, address, linkBase(context.Request), cancellationToken)));
         });
 
         app.MapGet(Open + "/manage/{token}", (string token, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
         {
             limits.Ask(context.Connection.RemoteIpAddress);
-            return Results.Ok(Known(context, throttle, () => bookings.Managed(token)));
+            return Results.Ok(Known(context, throttle, limits, Link(Manage, token), () => bookings.Managed(token)));
         });
 
         app.MapGet(Open + "/manage/{token}/times", (string token, string? from, string? to, string? zone, HttpContext context,
             BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
         {
             limits.Ask(context.Connection.RemoteIpAddress);
-            return Results.Ok(new { times = Known(context, throttle, () => bookings.ManagedTimes(token, from, to, zone)) });
+            return Results.Ok(new { times = Known(context, throttle, limits, Link(Manage, token), () => bookings.ManagedTimes(token, from, to, zone)) });
         });
 
         // The meeting as a calendar file, to open in whatever calendar the booker uses.
         app.MapGet(Open + "/manage/{token}/calendar", (string token, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
         {
             limits.Ask(context.Connection.RemoteIpAddress);
-            return Results.File(Encoding.UTF8.GetBytes(Known(context, throttle, () => bookings.File(token))), "text/calendar; charset=utf-8", "meeting.ics");
+            return Results.File(Encoding.UTF8.GetBytes(Known(context, throttle, limits, Link(Manage, token), () => bookings.File(token))), "text/calendar; charset=utf-8", "meeting.ics");
         });
 
         app.MapPost(Open + "/manage/{token}/cancel", async (string token, CancelBooking? request, HttpContext context, BookingService bookings,
             BookingLimits limits, LoginThrottle throttle, CancellationToken cancellationToken) =>
         {
             limits.Ask(context.Connection.RemoteIpAddress);
-            return Results.Ok(await KnownAsync(context, throttle, () => bookings.CancelManagedAsync(token, request?.Reason, cancellationToken)));
+            return Results.Ok(await KnownAsync(context, throttle, limits, Link(Manage, token), () => bookings.CancelManagedAsync(token, request?.Reason, cancellationToken)));
         });
 
         app.MapPost(Open + "/manage/{token}/move", async (string token, MoveBooking request, HttpContext context, BookingService bookings,
@@ -129,7 +156,7 @@ internal static class BookingEndpoints
         {
             var address = context.Connection.RemoteIpAddress;
             limits.Ask(address);
-            return Results.Ok(await KnownAsync(context, throttle, () => bookings.MoveManagedAsync(token, request.Start, address, cancellationToken)));
+            return Results.Ok(await KnownAsync(context, throttle, limits, Link(Manage, token), () => bookings.MoveManagedAsync(token, request.Start, address, cancellationToken)));
         });
     }
 
@@ -137,7 +164,7 @@ internal static class BookingEndpoints
     /// An address that leads nowhere counts against whoever asked as a wrong password does, so nobody can go looking for
     /// people who take bookings, or for somebody's booking.
     /// </summary>
-    private static async Task<T> KnownAsync<T>(HttpContext context, LoginThrottle throttle, Func<Task<T>> work)
+    private static async Task<T> KnownAsync<T>(HttpContext context, LoginThrottle throttle, BookingLimits limits, string link, Func<Task<T>> work)
     {
         // As these pages' other limits count it: somebody with an IPv6 address has more of them than could ever be slowed.
         var address = BookingLimits.From(context.Connection.RemoteIpAddress);
@@ -146,13 +173,16 @@ internal static class BookingEndpoints
         try { return await work(); }
         catch (LibraryException error) when (error.Code == "not_found")
         {
-            throttle.RecordFailure(null, address);
+            if (limits.Missed(context.Connection.RemoteIpAddress, link)) throttle.RecordFailure(null, address);
             throw;
         }
     }
 
-    private static T Known<T>(HttpContext context, LoginThrottle throttle, Func<T> work) =>
-        KnownAsync(context, throttle, () => Task.FromResult(work())).GetAwaiter().GetResult();
+    private static T Known<T>(HttpContext context, LoginThrottle throttle, BookingLimits limits, string link, Func<T> work) =>
+        KnownAsync(context, throttle, limits, link, () => Task.FromResult(work())).GetAwaiter().GetResult();
+
+    /// <summary>A link as its misses are counted, the same for the page and for what the page asks.</summary>
+    private static string Link(string name, string? rest = null) => $"{name}/{rest}".ToLowerInvariant();
 }
 
 public sealed record ChooseName(string? Name = null, string? Shown = null);

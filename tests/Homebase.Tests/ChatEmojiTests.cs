@@ -10,7 +10,7 @@ namespace Homebase.Tests;
 /// </summary>
 public sealed class ChatEmojiTests
 {
-    private static string Repository()
+    internal static string Repository()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Homebase.slnx"))) directory = directory.Parent;

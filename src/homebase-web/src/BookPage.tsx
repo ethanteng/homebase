@@ -107,7 +107,7 @@ function Person({ name }: { name: string }) {
   const { got: person, failure } = useOpened<BookingPerson>(`/book/${encodeURIComponent(name)}`);
   useEffect(() => {
     if (!person) return;
-    document.title = `Book ${person.with}`;
+    document.title = `Book a time with ${person.with}`;
     keepAddress(`/book/${name}`, `/book/${person.path}`);
   }, [person, name]);
   if (failure) return <NotThere said={failure} />;

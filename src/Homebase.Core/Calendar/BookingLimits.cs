@@ -24,6 +24,15 @@ public sealed class BookingLimits(CalendarOptions options)
     }
 
     /// <summary>
+    /// Whether a link that leads nowhere is to be counted against whoever asked for it: once a minute for the same one. A
+    /// page is looked up as it's sent and again as it opens, and asking the same thing twice tells nobody anything new.
+    /// </summary>
+    public bool Missed(IPAddress? address, string link)
+    {
+        lock (_lock) return Take($"missed:{From(address)}:{link}", 1, Minute);
+    }
+
+    /// <summary>
     /// Counts a booking about to be made by an address through a link, or a move, which emails people as much. Undone only
     /// when it turns out there was nothing to make: one the provider wouldn't take has been asked of it all the same.
     /// </summary>

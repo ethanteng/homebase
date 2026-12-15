@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Homebase.Core.Calendar;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using static Homebase.Tests.Calendar.CalendarHousehold;
 
 namespace Homebase.Tests.Calendar;
@@ -212,6 +215,92 @@ public sealed class BookingTests : IAsyncDisposable
         await TypeAsync(owner);
         var booker = host.Anonymous();
         for (var guess = 0; guess < 10; guess++) await ProblemAsync(await booker.GetAsync($"/api/book/guess{(char)('a' + guess)}"), HttpStatusCode.NotFound);
+        Assert.Contains("Wait a few minutes", await ProblemAsync(await booker.GetAsync("/api/book/sam"), HttpStatusCode.TooManyRequests));
+    }
+
+    /// <summary>The web app's own page, which a host in the tests otherwise goes without.</summary>
+    private static void WithPage(TestHost host) =>
+        host.Services.GetRequiredService<IWebHostEnvironment>().WebRootFileProvider = new PhysicalFileProvider(Path.Combine(ChatEmojiTests.Repository(), "src", "homebase-web"));
+
+    private static async Task<string> PageAsync(HttpClient booker, string path)
+    {
+        var answer = await booker.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal("text/html", answer.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("noindex, nofollow", Assert.Single(answer.Headers.GetValues("X-Robots-Tag")));
+        return await answer.Content.ReadAsStringAsync();
+    }
+
+    private const string Plain = "<title>Uncloud · Your digital life, at home</title>";
+
+    [Fact]
+    public async Task A_link_in_a_message_says_what_its_for_before_its_opened()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        WithPage(host);
+        await Ok(await owner.PutAsJsonAsync("/api/calendar/name", new { name = "sam", shown = "Sam Rivera" }));
+        var type = await TypeAsync(owner);
+        var booker = host.Anonymous();
+
+        // However it was typed, and whether or not it's the person's own page.
+        foreach (var path in new[] { "/book/sam/coffee", "/book/Sam/COFFEE", "/book/sam/coffee/" })
+        {
+            var page = await PageAsync(booker, path);
+            Assert.Contains("<title>Coffee with Sam Rivera</title>", page);
+            Assert.Contains("<meta property=\"og:title\" content=\"Coffee with Sam Rivera\" />", page);
+            Assert.Contains("<meta name=\"description\" content=\"Choose a time that works for you.\" />", page);
+            Assert.DoesNotContain("Files, photos", page);
+            Assert.Contains("<div id=\"root\">", page);
+        }
+        Assert.Contains("<title>Book a time with Sam Rivera</title>", await PageAsync(booker, "/book/sam"));
+        Assert.Equal(HttpStatusCode.OK, (await booker.SendAsync(new HttpRequestMessage(HttpMethod.Head, "/book/sam/coffee"))).StatusCode);
+
+        // What the person called it is never anything but words.
+        var url = $"/api/calendar/meeting-types/{Text(type, "id")}";
+        await Ok(await owner.PatchAsJsonAsync(url, new { name = "\"><script>$1</script> & co" }));
+        var odd = await PageAsync(booker, "/book/sam/coffee");
+        Assert.DoesNotContain("<script>$1", odd);
+        Assert.Contains("<title>&quot;&gt;&lt;script&gt;$1&lt;/script&gt; &amp; co with Sam Rivera</title>", odd);
+
+        // Turned off, it's as one that never was, and so is the person's page with nothing on it.
+        await Ok(await owner.PatchAsJsonAsync(url, new { on = false }));
+        foreach (var path in new[] { "/book/sam/coffee", "/book/sam", "/book/nobody/coffee" }) Assert.Contains(Plain, await PageAsync(booker, path));
+    }
+
+    [Fact]
+    public async Task A_bookers_own_link_names_nobody_before_its_opened()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        WithPage(host);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var manage = Text(await Ok(await BookAsync(booker, Booking())), "manage");
+        var page = await PageAsync(booker, $"/book/manage/{manage}");
+        Assert.Contains(Plain, page);
+        Assert.DoesNotContain("og:title", page);
+    }
+
+    [Fact]
+    public async Task Looking_for_names_in_previews_is_slowed_as_looking_for_pages_is()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        WithPage(host);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        // The page and what it asks for as it opens are one look at one link, however often it's opened in a minute.
+        for (var opened = 0; opened < 12; opened++)
+        {
+            Assert.Contains(Plain, await PageAsync(booker, "/book/gone"));
+            await ProblemAsync(await booker.GetAsync("/api/book/gone"), HttpStatusCode.NotFound);
+        }
+        for (var guess = 0; guess < 8; guess++) Assert.Contains(Plain, await PageAsync(booker, $"/book/guess{(char)('a' + guess)}"));
+        Assert.Contains("<title>Coffee with ", await PageAsync(booker, "/book/sam/coffee"));
+        await PageAsync(booker, "/book/guessz");
+        // Nothing more is said to whoever goes on, not even that the page is there.
+        Assert.Contains(Plain, await PageAsync(booker, "/book/sam/coffee"));
         Assert.Contains("Wait a few minutes", await ProblemAsync(await booker.GetAsync("/api/book/sam"), HttpStatusCode.TooManyRequests));
     }
 

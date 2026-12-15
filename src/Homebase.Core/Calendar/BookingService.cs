@@ -248,6 +248,19 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             [.. types.Select(type => new BookingPageType(type.Path, type.Settings.Name, type.Settings.About, type.Settings.Minutes, Offered(type.Settings)))]);
     }
 
+    /// <summary>
+    /// What a page is called, for a link to it that's shown before it's opened: the web app calls it the same once it is.
+    /// Without a path, the person's own page.
+    /// </summary>
+    public string Title(string name, string? path)
+    {
+        var (owner, _) = Owner(name);
+        using var index = engine.StoreFor(owner.Id).Open();
+        var what = path is not null ? Open(index, path).Settings.Name
+            : index.MeetingTypes().Any(type => type.Settings is { On: true, Listed: true }) ? "Book a time" : throw NotThere();
+        return Shown(owner) is { Length: > 0 } who ? $"{what} with {who}" : what;
+    }
+
     public BookingOffer Offer(string name, string path)
     {
         var (owner, current) = Owner(name);
