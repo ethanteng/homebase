@@ -144,20 +144,37 @@ public sealed class CalendarConnector : IDisposable
     /// </summary>
     internal async Task ForgetAsync(CalendarAccount account)
     {
-        var secret = account.Kind == CalendarKind.Google ? _accounts.Secret(account) : null;
-        if (!_accounts.Remove(account.UserId, account.Id)) throw CalendarAccountStore.Missing();
-        if (secret is not null && !_accounts.HasGoogle(account.Address)) await _google.RevokeAsync(secret);
+        if (account.Kind != CalendarKind.Google)
+        {
+            if (!_accounts.Remove(account.UserId, account.Id)) throw CalendarAccountStore.Missing();
+            return;
+        }
+
+        await _google.GrantChanges.WaitAsync();
+        try
+        {
+            var secret = _accounts.Secret(account);
+            if (!_accounts.Remove(account.UserId, account.Id)) throw CalendarAccountStore.Missing();
+            if (secret is not null && !_accounts.HasGoogle(account.Address)) await _google.RevokeAsync(secret);
+        }
+        finally { _google.GrantChanges.Release(); }
     }
 
     /// <summary>
-    /// What tells Google it's done with the accounts of somebody who's being deleted, to be called once they have been:
-    /// what it needs goes with them.
+    /// Deletes somebody after collecting the Google grants that go with them, then revokes grants nobody else uses.
     /// </summary>
-    internal Func<Task> Leaving(string userId)
+    internal async Task LeaveAsync(string userId, Action deleteAccount)
     {
-        var leaving = _accounts.For(userId).Where(account => account.Kind == CalendarKind.Google)
-            .Select(account => (account.Address, Secret: _accounts.Secret(account))).Where(account => account.Secret is not null).ToList();
-        return () => Task.WhenAll(leaving.Where(account => !_accounts.HasGoogle(account.Address)).Select(account => _google.RevokeAsync(account.Secret!)));
+        await _google.GrantChanges.WaitAsync();
+        try
+        {
+            var leaving = _accounts.For(userId).Where(account => account.Kind == CalendarKind.Google)
+                .Select(account => (account.Address, Secret: _accounts.Secret(account))).Where(account => account.Secret is not null).ToList();
+            deleteAccount();
+            await Task.WhenAll(leaving.Where(account => !_accounts.HasGoogle(account.Address))
+                .Select(account => _google.RevokeAsync(account.Secret!)));
+        }
+        finally { _google.GrantChanges.Release(); }
     }
 
     /// <summary>The server somebody typed: a whole address, or only its name.</summary>

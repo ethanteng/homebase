@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Homebase.Core.Calendar;
+using Microsoft.Extensions.DependencyInjection;
 using static Homebase.Tests.Calendar.CalendarHousehold;
 
 namespace Homebase.Tests.Calendar;
@@ -158,6 +160,49 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Another_members_Google_exchange_waits_for_a_revocation_in_flight()
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, _) = await MemberAsync(host);
+        var other = await host.AddUserAsync(owner, "other", calendar: true);
+        var otherId = Path.GetFileName(await TestHost.UserRootAsync(other));
+        var start = await Ok(await other.PostAsJsonAsync("/api/calendar/accounts/google", new { }));
+        var address = _home.Google.Approve(start.GetProperty("url").GetString()!);
+
+        var revoking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exchanging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _home.Internet.InsteadAsync = async (request, stop) =>
+        {
+            if (request.Path == "/revoke")
+            {
+                revoking.TrySetResult();
+                await finishRevocation.Task.WaitAsync(stop);
+            }
+            if (request.Path == "/token" && request.Body.Contains("authorization_code", StringComparison.Ordinal))
+                exchanging.TrySetResult();
+            return null;
+        };
+
+        var deleting = owner.DeleteAsync($"/api/users/{id}");
+        Task<CalendarAccount> connecting;
+        bool overlapped;
+        try
+        {
+            await revoking.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var connector = host.Services.GetRequiredService<CalendarConnector>();
+            connecting = connector.FinishGoogleAsync(otherId, address, null, CancellationToken.None);
+            overlapped = await Task.WhenAny(exchanging.Task, Task.Delay(300)) == exchanging.Task;
+        }
+        finally { finishRevocation.TrySetResult(); }
+
+        await Ok(await deleting);
+        Assert.Equal(_home.Google.Address, (await connecting).Address);
+        Assert.Single(_home.Google.Revoked);
+        Assert.False(overlapped);
+    }
+
+    [Fact]
     public async Task Calendars_count_towards_their_owners_storage_and_give_the_room_back_once_disconnected()
     {
         var notes = new string('n', 4000);
@@ -181,6 +226,36 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         await Ok(await member.DeleteAsync($"/api/calendar/accounts/{account}"));
         Assert.InRange(Homebase.Core.Accounts.UsageService.Walk(Path.Combine(root, ".calendar")), 0, 300_000);
         Assert.DoesNotContain("nnnnnnnn", string.Concat(Directory.GetFiles(Path.Combine(root, ".calendar")).Select(file => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file)))));
+    }
+
+    [Fact]
+    public async Task Startup_compacts_a_disconnected_copy_whose_rows_were_already_removed()
+    {
+        var notes = new string('n', 4000);
+        for (var each = 0; each < 100; each++)
+            _me.Put($"event{each}", new { dateTime = Ten }, new { dateTime = Eleven }, $"Event {each}", new { description = notes + each });
+        string database;
+        await using (var host = _home.Host())
+        {
+            var owner = await _home.OwnerAsync(host);
+            var account = await _home.ConnectGoogleAsync(host, owner);
+            var root = await TestHost.UserRootAsync(owner);
+            var id = Path.GetFileName(root);
+            var store = new CalendarStore(root);
+            database = Path.Combine(store.Root, CalendarStore.DatabaseName);
+            await host.Services.GetRequiredService<CalendarEngine>().StopForAsync(id);
+            Assert.True(host.Services.GetRequiredService<CalendarAccountStore>().Remove(id, account));
+            // The host stops after committing the deletion and before it can give the space back.
+            using var index = store.Open();
+            Assert.True(index.Forget(account));
+            Assert.Empty(index.Accounts());
+        }
+        var before = new FileInfo(database).Length;
+        Assert.True(before >= 100 * notes.Length);
+
+        await using var restarted = _home.Host();
+        using var client = restarted.Anonymous();
+        await Until(() => new FileInfo(database).Length < before, () => "Startup did not compact the calendar database");
     }
 
     [Fact]

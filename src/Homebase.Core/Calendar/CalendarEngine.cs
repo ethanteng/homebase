@@ -62,9 +62,9 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
                 // What's here first, then who's connected: one connected in between is known before anything of it is here.
                 var here = index.Accounts();
                 var connected = accounts.For(person).Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
-                var gone = here.Where(account => !connected.Contains(account)).ToList();
-                foreach (var account in gone) index.Forget(account);
-                if (gone.Count > 0) index.GiveBack();
+                foreach (var account in here.Where(account => !connected.Contains(account))) index.Forget(account);
+                // A previous shutdown or failed compaction can leave space to reclaim even after all rows were removed.
+                index.GiveBack();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException or SqliteException)
             {
@@ -101,13 +101,12 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     }
 
     /// <summary>
-    /// Stops everything of somebody's who's about to be deleted, and gives what's left to do once they have been: telling
-    /// Google that Uncloud is done with their accounts, as disconnecting them does.
+    /// Stops somebody's calendars before deleting them, then tells Google about grants nobody else uses.
     /// </summary>
-    public async Task<Func<Task>> LeaveAsync(string userId)
+    public async Task LeaveAsync(string userId, Action deleteAccount)
     {
         await StopForAsync(userId);
-        return connector.Leaving(userId);
+        await connector.LeaveAsync(userId, deleteAccount);
     }
 
     /// <summary>Starts every copy again, after the host's folder moves: each person's copy is wherever their folder is now.</summary>

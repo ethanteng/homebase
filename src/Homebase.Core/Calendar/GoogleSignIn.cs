@@ -71,6 +71,9 @@ public sealed class GoogleSignIn : IDisposable
     private readonly CalendarHttp _http;
     private readonly Dictionary<string, Pending> _pending = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    // Until the authorization code is exchanged, we don't know which Google account it will sign in to.
+    // Keep the exchange and local write together with any check that could revoke that account's grant.
+    internal SemaphoreSlim GrantChanges { get; } = new(1);
     /// <summary>Done, and another put in its place, whenever a sign-in starts, finishes or is let go of.</summary>
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -86,7 +89,11 @@ public sealed class GoogleSignIn : IDisposable
         _http = new CalendarHttp(options);
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        GrantChanges.Dispose();
+    }
 
     /// <summary>Starts a sign-in for this person, as one of Uncloud's apps with Google.</summary>
     /// <param name="kind">desktop, or ios from the iPhone app.</param>
@@ -235,9 +242,17 @@ public sealed class GoogleSignIn : IDisposable
         if (joined is not null) return await joined.WaitAsync(cancellationToken);
         try
         {
-            // Goes on though whoever asked stops waiting: the code is spent once Google has it.
-            using var limit = new CancellationTokenSource(_options.Timeout * 2);
-            var account = await keep(await ExchangeAsync(pending, code, limit.Token), pending.App, limit.Token);
+            await GrantChanges.WaitAsync(cancellationToken);
+            CalendarAccount account;
+            try
+            {
+                lock (_lock)
+                    if (!_pending.ContainsKey(pending.State) || !Alive(pending)) throw Expired("calendar_sign_in");
+                // Goes on though whoever asked stops waiting: the code is spent once Google has it.
+                using var limit = new CancellationTokenSource(_options.Timeout * 2);
+                account = await keep(await ExchangeAsync(pending, code, limit.Token), pending.App, limit.Token);
+            }
+            finally { GrantChanges.Release(); }
             finishing.SetResult(account);
             lock (_lock) Changed();
             return account;
