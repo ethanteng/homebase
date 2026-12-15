@@ -34,6 +34,11 @@ public sealed record CalendarAccount(
         id is { Length: 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 }
 
+/// <summary>A sign-in to Google to take back, its account here having gone.</summary>
+/// <param name="Address">Whose it is at Google, or null when that was never found out.</param>
+/// <param name="Token">Null once it no longer opens, as with another host.key.</param>
+internal sealed record GoogleLeaving(string Id, string? Address, string? Token, DateTimeOffset Since);
+
 /// <summary>
 /// Everybody's calendar accounts, in the control database. What unlocks each — an app password, Google's refresh
 /// token, or the link to a calendar, which is a secret too — is sealed with host.key and bound to the person and the
@@ -218,6 +223,48 @@ public sealed class CalendarAccountStore(ControlDatabase database, SecretProtect
             command.Parameters.AddWithValue("$address", (object?)address ?? DBNull.Value);
         }).Count > 0;
 
+    /// <summary>Writes down a sign-in to Google to take back, so that it's done however long Google can't be reached.</summary>
+    internal void Leave(GoogleLeaving leaving)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO google_leaving(id, sealed, created_at) VALUES ($id, $sealed, $created)";
+        command.Parameters.AddWithValue("$id", leaving.Id);
+        command.Parameters.AddWithValue("$sealed", protector.Seal($"{leaving.Address}\n{leaving.Token}", LeavingContext(leaving.Id)));
+        command.Parameters.AddWithValue("$created", leaving.Since.ToString("O"));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>The requested sign-in to take back, or all pending sign-ins when no ID is given.</summary>
+    internal IReadOnlyList<GoogleLeaving> Leaving(string? wanted = null)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, sealed, created_at FROM google_leaving"
+            + (wanted is null ? " ORDER BY created_at, id" : " WHERE id = $id");
+        if (wanted is not null) command.Parameters.AddWithValue("$id", wanted);
+        using var reader = command.ExecuteReader();
+        var leaving = new List<GoogleLeaving>();
+        while (reader.Read())
+        {
+            var id = reader.GetString(0);
+            var parts = protector.Open((byte[])reader.GetValue(1), LeavingContext(id))?.Split('\n');
+            leaving.Add(new GoogleLeaving(id, parts is [{ Length: > 0 } address, _] ? address : null, parts is [_, var token] ? token : null,
+                DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture)));
+        }
+        return leaving;
+    }
+
+    /// <summary>Forgets a sign-in to Google that's been taken back, or no longer should be.</summary>
+    internal void Left(string id)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM google_leaving WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>Forgets one of this person's accounts and what unlocks it. False when there was no such account of theirs.</summary>
     public bool Remove(string userId, string id)
     {
@@ -255,4 +302,6 @@ public sealed class CalendarAccountStore(ControlDatabase database, SecretProtect
     /// another person, or another account's id, breaks the seal instead of lending them the calendar.
     /// </summary>
     private static string Context(string userId, string accountId) => $"{userId}:calendar:{accountId}";
+
+    private static string LeavingContext(string id) => $"google_leaving:{id}";
 }

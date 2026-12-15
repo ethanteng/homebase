@@ -171,7 +171,7 @@ export default function UsersPanel({ me }: Props) {
   async function remove(user: ManagedUser) {
     if (
       !window.confirm(
-        `Delete ${user.displayName}’s account? Their files stay on the drive.`,
+        `Delete ${user.displayName}’s account? Their files stay on the drive.${user.calendar?.links ? " Their booking links stop working for good." : ""}`,
       )
     )
       return;
@@ -281,14 +281,13 @@ export default function UsersPanel({ me }: Props) {
 
   async function turnCalendar(user: ManagedUser, on: boolean) {
     const kept = (user.calendar?.accounts ?? 0) > 0;
-    if (
-      !on &&
-      kept &&
-      !window.confirm(
-        `Turn Calendar off for ${user.displayName}? Their calendars will stop updating. Their accounts are kept in case you turn it back on.`,
-      )
-    )
-      return;
+    const links = user.calendar?.links;
+    if (!on && (kept || links)) {
+      const warning = kept
+        ? `Their calendars will stop updating${links ? ", and their booking links will stop working" : ""}. Their accounts are kept in case you turn it back on.`
+        : "Their booking links will stop working.";
+      if (!window.confirm(`Turn Calendar off for ${user.displayName}? ${warning}`)) return;
+    }
     await change(user.id, async () => {
       await api(`/users/${user.id}/calendar`, { method: "PUT", body: JSON.stringify({ on }) });
       setNotice(

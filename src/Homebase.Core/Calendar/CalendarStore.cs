@@ -534,8 +534,31 @@ internal sealed partial class CalendarIndex : IDisposable
         var calendars = Calendars(account);
         foreach (var calendar in calendars) Remove(calendar.Id);
         Execute("DELETE FROM accounts WHERE account = $account", ("$account", account));
+        if (calendars.Count > 0)
+            Execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('compact', $change)", ("$change", Cursor()));
         return calendars.Count > 0;
     });
+
+    /// <summary>
+    /// Gives back the room of what's been thrown away. SQLite keeps it for what comes next, with what was there still in
+    /// the file to be read.
+    /// </summary>
+    public void GiveBack()
+    {
+        if (Number("SELECT value FROM meta WHERE key = 'compact'") is not { } change) return;
+        using var command = Command("VACUUM");
+        // Somebody may be writing, and this isn't worth keeping anybody waiting for.
+        command.CommandTimeout = 5;
+        command.ExecuteNonQuery();
+        using (var checkpoint = Command("PRAGMA wal_checkpoint(TRUNCATE)"))
+        {
+            checkpoint.CommandTimeout = 5;
+            using var result = checkpoint.ExecuteReader();
+            if (!result.Read() || result.GetInt64(0) != 0) return; // A reader can still hold the WAL open.
+        }
+        // Another disconnect may have committed while the database was being compacted.
+        Execute("DELETE FROM meta WHERE key = 'compact' AND value = $change", ("$change", change));
+    }
 
     /// <summary>The accounts this copy has anything of.</summary>
     public IReadOnlyList<string> Accounts()

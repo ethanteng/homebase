@@ -15,7 +15,8 @@ connecting Google, CalDAV and calendars' links, each person's copy and keeping i
 events, with [`/api/calendar`](#the-api) to read it all; the web app's screens (phase 3), in
 `src/homebase-web`: the schedule, its accounts, connecting each kind, and the switch under **People**, with
 the Uncloud app on a computer catching a sign-in to Google; and [booking links](#booking-links) (phase 4), with
-the pages people book from, and [answering invitations](#answering-invitations). Reading has been tested
+the pages people book from, and [answering invitations](#answering-invitations); and what becomes of it all when
+somebody is turned off or deleted ([Everybody's own](#everybodys-own), phase 5). Reading has been tested
 against stand-ins for Google and CalDAV, and with one person's real Google and iCloud accounts. Booking and
 answering, which write to calendars, have been tried only with the stand-ins so far. Fastmail,
 Zoho and Proton haven't been tried yet ([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
@@ -154,6 +155,12 @@ sign-in through Google. So Uncloud has an app of its own with Google, as it has 
   and its calendars can still be read by their secret addresses.
 - **Disconnecting tells Google**, which takes Uncloud's access away, unless somebody else on the host
   has the same Google account connected: Google takes back every sign-in to an account at once.
+- **When Google can't be told**, such as with the internet down, it's told again every half hour and when
+  Uncloud starts, for a week. The token is kept for that in `google_leaving`, sealed with the Google
+  address it's for, and forgotten once Google has been told, once somebody here connects that account
+  again, or at the end of the week, when the log says so. No longer, because it would also end a sign-in
+  the person has made since to an Uncloud of their own. It's in the nightly backup with the rest of the
+  control database: a host put back within the week finishes it, and one put back later forgets it.
 
 #### From another computer
 
@@ -330,7 +337,8 @@ Built. How often is in `CalendarOptions`.
   its calendars are the same ones, with what was chosen for them.
 - **What's deleted at the provider** is gone from the copy at the next look. A calendar's past is in
   the backups, not in a Trash of its own. Nothing is ever deleted from a provider but a booking that's cancelled.
-- **Disconnecting an account** stops it and deletes its copy. Bookings already made stay in the
+- **Disconnecting an account** stops it and deletes its copy, and gives back the room that took: SQLite would
+  otherwise keep it, with the events still in the file. Bookings already made stay in the
   calendar they went into.
 
 ## Where it's kept
@@ -370,6 +378,9 @@ booking_names(name, user_id, current, created_at)   -- name: lowercase; current:
                                                      -- made with, the others lead to it. Kept, with
                                                      -- nobody's id, once its owner has gone
 booking_manage(token_hash, user_id, booking_id)      -- the booker's link to cancel or reschedule
+google_leaving(id, sealed, created_at)               -- a Google sign-in still to be taken back, its
+                                                     -- account having gone: sealed is whose it is at
+                                                     -- Google, and the token. Forgotten within a week
 ```
 
 In `calendar.db` are the person's `meeting_types`, each with its settings as JSON (`MeetingSettings`); their
@@ -655,14 +666,22 @@ email whatever address was typed. So, as places to start, kept in one place to c
   found*, not *forbidden*, so its existence isn't confirmed.
 - **Administrators don't see anybody's calendars.** They see how much room they take, as for files.
 - **Turning somebody off** stops their copies and makes their booking links answer as links that
-  never were, keeping everything; turning them on again starts it where it stopped. **Deleting
-  somebody** turns their links off for good and leaves their folder, as it does for files and mail.
+  never were, keeping everything; turning them on again starts it where it stopped. A booker's own link
+  stops with the rest, so a meeting can't be cancelled or moved from it meanwhile, and one that was waiting
+  its turn to be written isn't. What's already booked stays in the calendar it's in. Built.
+- **Deleting somebody** turns their links off for good, their bookers' among them, and leaves their folder,
+  as it does for files and mail. Google is told that Uncloud is done with their accounts, as
+  [disconnecting them](#signing-in-through-google) does, unless somebody else here uses the same one, and
+  told later when it can't be told then. Built.
+- **People says so before it happens**: turning Calendar off for somebody with booking links, or deleting
+  them, says that the links stop working.
 - **Calendar is off until an administrator turns it on for a person**, under **People**, as Mail is,
   the administrator's own included, since it connects outside accounts and opens a page to the
   internet in that person's name. Turning it off works as Turning somebody off does above; while it's
   off, nothing under `/api/calendar` answers them, and says why in words. `calendar` in
   `GET /api/session` tells the apps whether to show it. Built: `PUT /api/users/{id}/calendar` with
-  `{ on }`, and each person's `calendar` (`on`, and how many `accounts`) in `GET /api/users`.
+  `{ on }`, and each person's `calendar` (`on`, how many `accounts`, and whether they have `links`) in
+  `GET /api/users`.
 
 ## The API
 
@@ -792,8 +811,9 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    limits. Tried with stand-ins for Google and CalDAV, and still to be with real accounts
    ([What's left to try](#whats-left-to-try)). Until Google's review is through, booking into Google works behind its
    warning, for the 100 people it allows.
-5. **Everybody's own**: storage counted, and what happens to a person's links when they're turned off
-   or deleted.
+5. **Everybody's own**: built, December 2026. Storage counted, and given back by a disconnected account, and what
+   happens to a person's links, and to Uncloud's access to their Google accounts, when they're turned off or
+   deleted.
 6. **The iPhone app**: the schedule, its own sign-in to Google, booking links to share, and
    notifications.
 7. **Google's review**, before Calendar goes to anybody beyond those 100: a homepage and a privacy

@@ -718,6 +718,13 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         SemaphoreSlim turns;
         lock (_lock) turns = _turns.TryGetValue(userId, out var known) ? known : _turns[userId] = new SemaphoreSlim(1, 1);
         if (!await turns.WaitAsync(TimeSpan.FromMinutes(1), cancellationToken)) throw new LibraryException("Uncloud is busy with other bookings. Try again in a moment.", "calendar_unreachable");
+        // Turned off or deleted while this waited, nothing more is written for them.
+        try { Active(userId); }
+        catch
+        {
+            turns.Release();
+            throw;
+        }
         return new Turn(turns);
     }
 
