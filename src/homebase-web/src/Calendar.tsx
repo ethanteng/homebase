@@ -87,6 +87,7 @@ export default function Calendar({
   /** It's been said. */
   onOutcome?: () => void;
   onSignedOut: () => void;
+  /** Undefined until the host has said, or while it can't. */
   weekStart: WeekStart | undefined;
   weekStartError: string;
   onWeekStart: (day: Exclude<WeekStart, null>) => void;
@@ -98,6 +99,8 @@ export default function Calendar({
   const [day, setDay] = useState(today);
   const [listed, setListed] = useState(LIST_DAYS);
   const first = weekStart === "sunday" ? 0 : weekStart === "monday" ? 1 : firstWeekday();
+  // A week isn't drawn one way and then the other: nothing is until the host has said, or couldn't.
+  const ready = weekStart !== undefined || weekStartError !== "";
   const [reads, setReads] = useState<ReadonlyMap<string, Read>>(new Map());
   const [cursor, setCursor] = useState<number | null>(null);
   const [opened, setOpened] = useState<CalendarEvent | null>(null);
@@ -214,10 +217,11 @@ export default function Calendar({
   );
 
   useEffect(() => {
+    if (!ready) return;
     const controller = new AbortController();
     void refresh(controller.signal);
     return () => controller.abort();
-  }, [key, refresh]);
+  }, [key, ready, refresh]);
 
   const onChanges = useRef<(changes: CalendarChanges) => Promise<void>>(async () => {});
   onChanges.current = (changes) => {
@@ -396,7 +400,7 @@ export default function Calendar({
     return (
       <>
         <CalendarAccountsPage
-          accounts={accounts}
+          accounts={ready ? accounts : null}
           groups={shownGroups}
           problem={problem}
           onChoose={(calendar, choice) => void choose(calendar, choice)}
@@ -414,7 +418,7 @@ export default function Calendar({
       </>
     );
 
-  if (accounts === null || groups === null)
+  if (accounts === null || groups === null || !ready)
     return problem || (
       <div className="file-loading" role="status">
         <LoaderCircle className="spin" size={24} />

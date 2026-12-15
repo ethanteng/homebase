@@ -216,7 +216,7 @@ describe("the schedule", () => {
     await openCalendar();
     expect(main().getByRole("heading", { name: "December 2026" })).toBeInTheDocument();
     const monday = main().getByRole("group", { name: "Monday, December 14" });
-    expect(within(monday).getByRole("button", { name: /^Swimming, Monday, December 14 5:30/ })).toHaveClass("c2");
+    expect(await within(monday).findByRole("button", { name: /^Swimming, Monday, December 14 5:30/ })).toHaveClass("c2");
     expect(within(monday).getByRole("button", { name: /^Roof quote/ })).toHaveClass("c1");
     // Whole days run along the top, on past the end of the week.
     expect(main().getByRole("button", { name: /^Nana here/ })).toHaveClass("after");
@@ -251,7 +251,7 @@ describe("the schedule", () => {
 
   it("opens an event to all it is", async () => {
     await openCalendar();
-    fireEvent.click(main().getByRole("button", { name: /^Planning/ }));
+    fireEvent.click(await main().findByRole("button", { name: /^Planning/ }));
     const open = sheet();
     expect(open.getByRole("heading", { name: "Planning" })).toBeInTheDocument();
     expect(open.getByText("Work")).toBeInTheDocument();
@@ -271,7 +271,7 @@ describe("the schedule", () => {
     events[2] = { ...events[2], video: "javascript:alert(1)", location: "Kitchen" };
     whole = { ...whole!, video: "javascript:alert(1)", location: "Kitchen", link: "file:///etc/passwd", notes: null };
     await openCalendar();
-    fireEvent.click(main().getByRole("button", { name: /^Planning/ }));
+    fireEvent.click(await main().findByRole("button", { name: /^Planning/ }));
     await sheet().findByRole("list", { name: "Guests" });
     expect(sheet().queryByRole("link")).toBeNull();
     expect(sheet().getByText("Kitchen")).toBeInTheDocument();
@@ -282,6 +282,7 @@ describe("the schedule", () => {
     fireEvent.click(main().getByRole("button", { name: "Calendars" }));
     const list = within(main().getByRole("group", { name: "Calendars" }));
     expect(list.getByRole("group", { name: "ada@gmail.com" })).toBeInTheDocument();
+    await main().findByRole("button", { name: /^Roof quote/ });
     fireEvent.click(list.getByRole("checkbox", { name: "Home" }));
     expect(main().queryByRole("button", { name: /^Roof quote/ })).toBeNull();
     await waitFor(() => expect(asked("PATCH", "/calendar/calendars/2")).toEqual([{ method: "PATCH", path: "/calendar/calendars/2", body: { shown: false } }]));
@@ -558,6 +559,35 @@ describe("the day weeks start on", () => {
     await openCalendar();
     await waitFor(() => expect(week()).toContain("from=2026-12-14&to=2026-12-21"));
     expect(window.localStorage.getItem("uncloud.calendar.week")).toBeNull();
+  });
+
+  it("isn't drawn one way and then the other while the host is still to say", async () => {
+    weekStart = "monday";
+    let say!: () => void;
+    const said = new Promise<void>((resolve) => { say = resolve; });
+    instead = (method, path) => method === "GET" && path === settings ? said.then(() => json({ weekStart })) : null;
+    await arrive();
+    fireEvent.click(await screen.findByRole("button", { name: "Calendar" }));
+    await waitFor(() => expect(asked("GET", "/calendar/calendars")).toHaveLength(1));
+    await act(async () => {});
+    expect(main().queryByRole("group", { name: "View" })).toBeNull();
+    expect(asked("GET", "/calendar/events?")).toEqual([]);
+
+    await act(async () => say());
+    await main().findByRole("group", { name: "View" });
+    expect(asked("GET", "/calendar/events?").map(({ path }) => path)).toEqual([expect.stringContaining("from=2026-12-14&to=2026-12-21")]);
+  });
+
+  it("is asked for again when the host couldn't be reached, and put right by itself", async () => {
+    weekStart = "monday";
+    instead = (method, path) => (method === "GET" && path === settings ? json({}, 503) : null);
+    await openCalendar();
+    expect(await main().findByRole("alert")).toHaveTextContent("Couldn’t confirm when weeks start");
+    expect(week()).toContain("from=2026-12-13&to=2026-12-20");
+
+    instead = () => null;
+    await waitFor(() => expect(week()).toContain("from=2026-12-14&to=2026-12-21"), { timeout: 4500 });
+    expect(main().queryByRole("alert")).toBeNull();
   });
 
   it("goes back to what it was when the host won't keep it, and says why", async () => {

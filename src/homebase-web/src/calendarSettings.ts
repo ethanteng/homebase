@@ -5,6 +5,12 @@ import type { WeekStart } from "./calendarApi";
 const SETTINGS = "/calendar/settings";
 type Settings = { weekStart?: WeekStart };
 
+/** How long after the host couldn't say it's asked again. */
+const TRY_AGAIN = 3000;
+
+/** Refused, asking again would be too: only the host being out of reach passes by itself. */
+const refused = (failure: unknown) => failure instanceof ProblemError && failure.status < 500;
+
 function unconfirmed(failure: unknown) {
   const reason = failure instanceof ProblemError && failure.status === 409
     ? failure.message
@@ -18,6 +24,8 @@ interface SettingsSession {
   writes: Promise<void>;
   latest: number;
   saving: boolean;
+  /** Whether what's shown is what the host said, or somebody chose, since they signed in. */
+  known: boolean;
 }
 
 /** Shares writes across Calendar visits, for as long as the same sign-in lasts. */
@@ -25,6 +33,12 @@ export function useCalendarSettings(userId: string | undefined, open: boolean, o
   const session = useRef<SettingsSession | null>(null);
   const [weekStart, setWeekStart] = useState<WeekStart>();
   const [error, setError] = useState("");
+  // Goes up to ask the host again.
+  const [asking, setAsking] = useState(0);
+  const askAgain = (current: SettingsSession) =>
+    window.setTimeout(() => {
+      if (!current.controller.signal.aborted) setAsking((count) => count + 1);
+    }, TRY_AGAIN);
 
   useLayoutEffect(() => {
     setWeekStart(undefined);
@@ -37,6 +51,7 @@ export function useCalendarSettings(userId: string | undefined, open: boolean, o
       writes: Promise.resolve(),
       latest: 0,
       saving: false,
+      known: false,
     };
     return () => {
       controller.abort();
@@ -53,6 +68,7 @@ export function useCalendarSettings(userId: string | undefined, open: boolean, o
     void api<Settings>(SETTINGS, current.request)
       .then((answer) => {
         if (overtaken()) return;
+        current.known = true;
         setWeekStart(answer.weekStart ?? null);
         setError("");
       })
@@ -61,15 +77,20 @@ export function useCalendarSettings(userId: string | undefined, open: boolean, o
         if (failure instanceof SignedOutError) {
           current.controller.abort();
           onSignedOut();
-        } else {
+          return;
+        }
+        // What the host said earlier in this sign-in still stands while it's out of reach.
+        if (refused(failure) || !current.known) {
+          current.known = false;
           setWeekStart(undefined);
           setError(unconfirmed(failure));
         }
+        if (!refused(failure)) askAgain(current);
       });
     return () => {
       closed = true;
     };
-  }, [open, userId, onSignedOut]);
+  }, [open, userId, asking, onSignedOut]);
 
   function choose(day: Exclude<WeekStart, null>) {
     const current = session.current;
@@ -78,6 +99,7 @@ export function useCalendarSettings(userId: string | undefined, open: boolean, o
     const latest = ++current.latest;
     const isLatest = () => !stopped() && latest === current.latest;
     current.saving = true;
+    current.known = true;
     setWeekStart(day);
     setError("");
 
@@ -107,8 +129,10 @@ export function useCalendarSettings(userId: string | undefined, open: boolean, o
             current.controller.abort();
             onSignedOut();
           } else if (isLatest()) {
+            current.known = false;
             setWeekStart(undefined);
             setError(unconfirmed(readFailure));
+            if (!refused(readFailure)) askAgain(current);
           }
         }
       } finally {
