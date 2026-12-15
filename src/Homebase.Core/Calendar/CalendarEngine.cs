@@ -17,6 +17,9 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
 {
     private readonly CalendarHttp _http = new(options);
     private readonly Dictionary<string, CalendarCopy> _copies = new(StringComparer.Ordinal);
+    /// <summary>Copies told to stop that haven't yet, so whoever needs them gone waits for one somebody else is stopping.</summary>
+    private readonly HashSet<CalendarCopy> _ending = [];
+    /// <summary>People being deleted, whose copies mustn't start again before they've gone.</summary>
     private readonly HashSet<string> _leaving = new(StringComparer.Ordinal);
     /// <summary>For each person, what finishes the next time anything in their copy changes.</summary>
     private readonly Dictionary<string, TaskCompletionSource> _changes = new(StringComparer.Ordinal);
@@ -137,14 +140,19 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     {
         lock (_lock)
             if (!_leaving.Add(userId)) throw new LibraryException("This account is already being deleted.", "busy");
+        var gone = false;
         try
         {
             await StopForAsync(userId);
-            return connector.Leave(userId, deleteAccount);
+            var tellGoogle = connector.Leave(userId, deleteAccount);
+            gone = true;
+            return tellGoogle;
         }
         finally
         {
             lock (_lock) _leaving.Remove(userId);
+            // Staying after all, their calendars go on being copied, with any connected meanwhile.
+            if (!gone) StartFor(userId);
         }
     }
 
@@ -160,13 +168,20 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     {
         List<CalendarCopy> stopping;
         lock (_lock)
-            stopping = [.. _copies.Values.Where(copy => matches(copy.Account))];
+        {
+            foreach (var copy in _copies.Values.Where(copy => matches(copy.Account)).ToList())
+            {
+                // Out of the way at once: turned on again before this one has stopped, an account has another started.
+                _copies.Remove(copy.Account.Id);
+                _ending.Add(copy);
+            }
+            // Those somebody else is stopping among them.
+            stopping = [.. _ending.Where(copy => matches(copy.Account))];
+        }
         foreach (var copy in stopping)
         {
-            // Keep the copy visible until it actually stops, so deletion also waits for any stop already in progress.
             await copy.DisposeAsync();
-            lock (_lock)
-                if (_copies.GetValueOrDefault(copy.Account.Id) == copy) _copies.Remove(copy.Account.Id);
+            lock (_lock) _ending.Remove(copy);
         }
     }
 

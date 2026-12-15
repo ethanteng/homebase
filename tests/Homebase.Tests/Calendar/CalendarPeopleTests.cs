@@ -209,6 +209,55 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Calendars_turned_on_again_before_theyve_stopped_go_on_being_copied()
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, account) = await MemberAsync(host);
+        var engine = host.Services.GetRequiredService<CalendarEngine>();
+        var copying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _home.Internet.InsteadAsync = async (request, _) =>
+        {
+            if (request.Method == "GET" && request.Path.EndsWith("/events", StringComparison.Ordinal))
+            {
+                copying.TrySetResult();
+                await finishCopy.Task;
+            }
+            return null;
+        };
+
+        engine.Poke(account);
+        Task<HttpResponseMessage> off;
+        try
+        {
+            await copying.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            off = owner.PutAsJsonAsync($"/api/users/{id}/calendar", new { on = false });
+            var people = host.Services.GetRequiredService<CalendarPeople>();
+            await Until(() => !people.IsOn(id), () => "Still on");
+            // Off is said before the copy is told to stop, so a moment for that.
+            await Task.Delay(300);
+            Assert.False(off.IsCompleted);
+            await Ok(await owner.PutAsJsonAsync($"/api/users/{id}/calendar", new { on = true }));
+        }
+        finally { finishCopy.TrySetResult(); }
+
+        await Ok(await off);
+        await PassAsync(host, account, 1);
+        await LookAsync(host, account);
+    }
+
+    [Fact]
+    public async Task Calendars_of_somebody_who_wasnt_deleted_after_all_go_on_being_copied()
+    {
+        await using var host = _home.Host();
+        var (_, _, id, account) = await MemberAsync(host);
+        var engine = host.Services.GetRequiredService<CalendarEngine>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => engine.LeaveAsync(id, () => throw new InvalidOperationException("No")));
+        await PassAsync(host, account, 1);
+        await LookAsync(host, account);
+    }
+
+    [Fact]
     public async Task Somebody_is_deleted_though_Google_cant_be_told()
     {
         await using var host = _home.Host();
