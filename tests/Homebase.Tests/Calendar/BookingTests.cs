@@ -1019,4 +1019,63 @@ public sealed class BookingTests : IAsyncDisposable
         Assert.Empty(await TimesAsync(booker, from: "2027-03-22", to: "2027-03-23"));
         Assert.Equal(3, (await TimesAsync(booker, from: "2027-03-15", to: "2027-03-16")).Length);
     }
+
+    [Fact]
+    public async Task One_event_its_server_cant_give_doesnt_stop_every_booking()
+    {
+        _family.Put("odd.ics", TestCalDav.Event("odd", ":20270305T170000Z", "Odd", "DTEND:20270305T180000Z"));
+        _home.Dav.Broken.Add("odd.ics");
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host, dav: true);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        // The rest of that calendar was read, and what's in it still counts.
+        _family.Put("new.ics", TestCalDav.Event("new", ":20270301T170000Z", "Just now", "DTEND:20270301T173000Z"));
+        await ProblemAsync(await BookAsync(booker, Booking(Nine)), HttpStatusCode.Conflict);
+        await Ok(await BookAsync(booker, Booking(Ten)));
+    }
+
+    [Fact]
+    public async Task While_a_calendar_that_counts_cant_be_known_nothing_is_offered_that_couldnt_be_booked_and_the_person_is_told()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host, dav: true);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var account = (await GetAsync(owner, "accounts")).EnumerateArray().First(each => Text(each, "provider") == "icloud").GetProperty("id").GetString()!;
+        Assert.Equal([Nine, Ten, Eleven], await TimesAsync(booker));
+        _home.Dav.Password = "changed";
+        var engine = (CalendarEngine)host.Services.GetService(typeof(CalendarEngine))!;
+        engine.Poke(account);
+        await Until(() => engine.Status(account)?.State == CalendarCopyState.SignIn, () => $"{engine.Status(account)?.State}");
+        Assert.Empty(await TimesAsync(booker));
+        Assert.Contains("has to be connected again", (await GetAsync(owner, "meeting-types"))[0].GetProperty("problem").GetString());
+    }
+
+    [Fact]
+    public async Task A_calendar_long_unread_offers_nothing_and_one_that_has_recovered_isnt_waited_out()
+    {
+        await using var host = _home.Host(retryAtMost: TimeSpan.FromMinutes(10));
+        var owner = await OwnerAsync(host, dav: true);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var accounts = (await GetAsync(owner, "accounts")).EnumerateArray().ToDictionary(each => Text(each, "provider"), each => Text(each, "id"));
+        var engine = (CalendarEngine)host.Services.GetService(typeof(CalendarEngine))!;
+        _home.Dav.Instead = _ => new HttpResponseMessage(HttpStatusCode.BadGateway);
+        engine.Poke(accounts["icloud"]);
+        // Long enough for it to be left for seconds at a time.
+        await Until(() => engine.Status(accounts["icloud"])!.Failures >= 7, () => "Still trying");
+        // A blip is nothing to the page: what's offered is checked as it's booked.
+        Assert.Equal([Nine, Ten, Eleven], await TimesAsync(booker));
+        _home.Dav.Instead = null;
+        // Not the very moment it went wrong, which it's always left for.
+        await Task.Delay(300);
+        await Ok(await BookAsync(booker, Booking(Ten)));
+
+        _home.Dav.Instead = _ => new HttpResponseMessage(HttpStatusCode.BadGateway);
+        _home.Clock.Advance(TimeSpan.FromHours(3));
+        await LookAsync(host, accounts["google"]);
+        Assert.Empty(await TimesAsync(booker));
+        Assert.Contains("Family hasn’t been readable for a while", (await GetAsync(owner, "meeting-types"))[0].GetProperty("problem").GetString());
+    }
 }

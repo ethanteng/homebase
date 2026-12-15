@@ -68,6 +68,10 @@ internal sealed class CalendarCopy : IAsyncDisposable
     private readonly Lock _asking = new();
     /// <summary>Who's waiting for a look that hasn't begun yet.</summary>
     private List<TaskCompletionSource<bool>> _asked = [];
+    /// <summary>Finishes when somebody asks for a look, for one waiting to be tried again after going wrong.</summary>
+    private TaskCompletionSource _wanted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>Whether something has only just gone wrong, or the provider asked to be left a while.</summary>
+    private volatile bool _resting;
     private Task? _running;
     /// <summary>Google's token for now, and when to ask for another.</summary>
     private (GoogleTokens Tokens, DateTimeOffset Until)? _access;
@@ -97,13 +101,18 @@ internal sealed class CalendarCopy : IAsyncDisposable
 
     /// <summary>
     /// Has the account looked at from now, rather than by a look that's begun already, and says whether it went right
-    /// within this long. Not one that's going wrong, which keeps to its wait.
+    /// within this long. One that's going wrong is tried again sooner than it would be, with somebody waiting to know,
+    /// but not at once, nor before its provider said to.
     /// </summary>
     public async Task<bool> LookAsync(TimeSpan limit)
     {
-        if (Status.State is CalendarCopyState.Failed or CalendarCopyState.SignIn or CalendarCopyState.Stopped) return false;
+        if (_resting || Status.State is CalendarCopyState.SignIn or CalendarCopyState.Stopped) return false;
         var asked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_asking) _asked.Add(asked);
+        lock (_asking)
+        {
+            _asked.Add(asked);
+            _wanted.TrySetResult();
+        }
         Poke();
         try { return await asked.Task.WaitAsync(limit); }
         catch (TimeoutException) { return false; }
@@ -116,6 +125,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         {
             var asked = _asked;
             _asked = [];
+            if (_wanted.Task.IsCompleted) _wanted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             return asked;
         }
     }
@@ -142,6 +152,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             TimeSpan wait;
             var asked = Asked();
             var looked = false;
+            var soon = true;
             try
             {
                 // What unlocks it now, read each time: nothing that does is kept longer than it's used.
@@ -183,15 +194,32 @@ internal sealed class CalendarCopy : IAsyncDisposable
                 // As long as it asked for, when it's asked for longer, but not for ever.
                 wait = error is CalendarBusyException { After: { } after } && after > retry ? Shorter(after, TimeSpan.FromHours(6)) : retry;
                 retry = Shorter(retry * 2, _options.RetryAtMost);
+                soon = error is not CalendarBusyException;
             }
             finally
             {
                 if (!looked)
                     foreach (var each in asked) each.TrySetResult(false);
             }
-            try { await Task.Delay(wait, stop); }
+            try { await RestAsync(wait, soon, stop); }
             catch (OperationCanceledException) { return; }
         }
+    }
+
+    /// <summary>Leaves an account that went wrong this long, or only a moment when somebody is waiting to know and it may be tried that soon.</summary>
+    private async Task RestAsync(TimeSpan wait, bool soon, CancellationToken stop)
+    {
+        var moment = soon ? Shorter(wait, _options.RetryAfter) : wait;
+        _resting = true;
+        try { await Task.Delay(moment, stop); }
+        finally { _resting = false; }
+        if (moment >= wait) return;
+        Task wanted;
+        lock (_asking) wanted = _wanted.Task;
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        await Task.WhenAny(wanted, Task.Delay(wait - moment, waiting.Token));
+        await waiting.CancelAsync();
+        stop.ThrowIfCancellationRequested();
     }
 
     private static TimeSpan Shorter(TimeSpan one, TimeSpan other) => one < other ? one : other;
@@ -442,7 +470,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             if (missed == 0) index.Looked(calendar.Id, Now, token, found.Tag);
             else
                 index.Failed(calendar.Id, $"{_account.Provider.Name} couldn’t give Uncloud {missed} of this calendar’s events. " +
-                                          "The rest are up to date, and it will ask for those again.");
+                                          "The rest are up to date, and it will ask for those again.", Now);
             if (changed) index.Touch(calendar.Id);
         }));
     }

@@ -48,6 +48,12 @@ public sealed class CalendarOptions
     public TimeSpan LastLook { get; init; } = TimeSpan.FromSeconds(12);
 
     /// <summary>
+    /// How long a calendar can go without being looked at before there's no saying from its copy when somebody is free.
+    /// Longer than the longest wait between looks, so one that only went wrong now and then never gets there.
+    /// </summary>
+    public TimeSpan KnownFor { get; init; } = TimeSpan.FromHours(2);
+
+    /// <summary>
     /// How long a booking just written is taken to be as Uncloud wrote it, whatever the copy says: a look that started
     /// before it was written can finish after, and not have it.
     /// </summary>

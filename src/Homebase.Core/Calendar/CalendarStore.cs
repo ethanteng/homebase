@@ -373,8 +373,11 @@ internal sealed partial class CalendarIndex : IDisposable
     /// Says why a calendar, or some of it, couldn't be read just now, while the rest of its account could. A change when
     /// it's a new reason, and not each time it's still the same one, which would have an open page read it all again.
     /// </summary>
-    public void Failed(long calendar, string problem) => Together(() =>
+    /// <param name="read">When all but some of its events were read, for one that's otherwise up to date.</param>
+    public void Failed(long calendar, string problem, DateTimeOffset? read = null) => Together(() =>
     {
+        if (read is { } at)
+            Execute("UPDATE calendars SET checked_at = $at, copied_at = COALESCE(copied_at, $at) WHERE id = $id", ("$at", at.ToString("O")), ("$id", calendar));
         if (Execute("UPDATE calendars SET problem = $problem WHERE id = $id AND problem IS NOT $problem", ("$problem", problem), ("$id", calendar)) > 0)
             Touch(calendar);
     });

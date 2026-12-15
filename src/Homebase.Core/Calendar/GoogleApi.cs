@@ -102,7 +102,7 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
     }
 
     /// <summary>Changes these parts of an event, if it's still the one with this tag, its guests or organiser told by Google. Null when it isn't.</summary>
-    public async Task<GoogleEvent?> ChangeAsync(string calendar, string id, string? tag, JsonObject body, CancellationToken cancellationToken)
+    public async Task<GoogleEvent?> ChangeAsync(string calendar, string id, string tag, JsonObject body, CancellationToken cancellationToken)
     {
         var answer = await SendAsync(HttpMethod.Patch, $"{Place(calendar, id)}?sendUpdates=all&conferenceDataVersion=1", body, tag, cancellationToken);
         return answer.Status is HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound or HttpStatusCode.Gone ? null : Event(Written(answer));

@@ -87,9 +87,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         if (index.Calendar(type.Settings.Calendar) is not { Writable: true } calendar || accounts.Find(userId, calendar.Account) is not { } account)
             return "Choose a calendar for bookings to go into.";
         if (account.NeedsSignIn) return $"{account.Address} has to be connected again before this can be booked.";
-        if (Counted(index, type.Settings).FirstOrDefault(counted => counted.CopiedAt is null) is { } missing)
-            return $"{missing.Name} hasn’t been copied yet, and until it is there are no times to book.";
-        return type.MeetRefused ? "Google didn’t make a Meet for the last booking." : null;
+        return Unknown(index, userId, type.Settings) is { } why ? $"{why}, and until it is there are no times to book."
+            : type.MeetRefused ? "Google didn’t make a Meet for the last booking." : null;
     }
 
     /// <summary>Makes a meeting type, with the settings one starts with for whatever isn't said.</summary>
@@ -324,6 +323,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             throw before is null ? NotFree() : NotNow();
         if (before is null && !IsFree(index, owner.Id, type, wanted.Start, null)) throw NotFree();
         var uncount = limits.Book(address, type.Id);
+        var since = Now;
         var looked = await engine.LookAsync(LookAt(index, settings, target.Calendar), options.LastLook);
         var held = before is null ? null : Of(index, before);
         if (held is { State: StoredBooking.Booked or StoredBooking.Cancelled }) return Booked(index, owner, held);
@@ -362,7 +362,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                     }
                 }
                 // Only a new write needs fresh availability. A lost acknowledgement can be recovered even while a busy calendar is down.
-                if (reading.Calendar.Id != target.Calendar.Id || !Fresh(index, settings, target.Calendar.Id, looked))
+                if (reading.Calendar.Id != target.Calendar.Id || !Fresh(index, settings, target.Calendar.Id, looked, since))
                 {
                     uncount();
                     throw NotNow();
@@ -457,6 +457,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         if (state.Start == start) return Booked(index, owner, state);
         if (!IsFree(index, owner.Id, type, start, state)) throw NotFree();
         var uncount = limits.Book(address, type.Id);
+        var since = Now;
         var looked = await engine.LookAsync(LookAt(index, type.Settings, state.Calendar!), options.LastLook);
         // The person may have cancelled it, or moved it, since.
         state = Known(index, id);
@@ -466,7 +467,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             throw NotFree();
         }
         type = current;
-        if (!Fresh(index, type.Settings, state.Calendar!.Id, looked))
+        if (!Fresh(index, type.Settings, state.Calendar!.Id, looked, since))
         {
             uncount();
             throw new LibraryException("This couldn’t be moved just now. Try again in a moment.", "calendar_unreachable");
@@ -578,10 +579,30 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     private static HashSet<string> LookAt(CalendarIndex index, MeetingSettings settings, StoredCalendar destination) =>
         Counted(index, settings).Append(destination).Select(calendar => calendar.Account).ToHashSet(StringComparer.Ordinal);
 
-    // An account can finish its look even if one of its calendars failed. Check the calendars needed now, including a new one found during the look.
-    private static bool Fresh(CalendarIndex index, MeetingSettings settings, long destination, IReadOnlySet<string> looked) =>
+    /// <summary>
+    /// Whether every calendar that's needed was looked at just now. An account's look can finish with one of its calendars
+    /// not read, and can find a new one. One with an event in it that its server can't give was read all the same: that
+    /// event stays as it was last known, and would otherwise stop every booking for as long as it's there.
+    /// </summary>
+    private static bool Fresh(CalendarIndex index, MeetingSettings settings, long destination, IReadOnlySet<string> looked, DateTimeOffset since) =>
         index.Calendar(destination) is { } target && Counted(index, settings).Append(target)
-            .All(calendar => looked.Contains(calendar.Account) && calendar.CopiedAt is not null && calendar.Problem is null);
+            .All(calendar => looked.Contains(calendar.Account) && calendar.CheckedAt >= since);
+
+    /// <summary>
+    /// Why there's no saying when the person is free, for them to put right, or null when there is: a calendar that counts
+    /// has never been copied, or can't be any more. Nothing is offered then, since nothing could be booked.
+    /// </summary>
+    private string? Unknown(CalendarIndex index, string userId, MeetingSettings settings)
+    {
+        var known = accounts.For(userId).ToDictionary(account => account.Id, StringComparer.Ordinal);
+        foreach (var calendar in Counted(index, settings))
+        {
+            if (known.GetValueOrDefault(calendar.Account) is { NeedsSignIn: true } account) return $"{account.Name ?? account.Address} has to be connected again";
+            if (calendar.CopiedAt is null) return $"{calendar.Name} hasn’t been copied yet";
+            if (Now - calendar.CheckedAt > options.KnownFor) return $"{calendar.Name} hasn’t been readable for a while";
+        }
+        return null;
+    }
 
     private bool IsFree(CalendarIndex index, string userId, StoredMeetingType type, Instant start, BookingState? except) =>
         Free(index, userId, type, start, start + Duration.FromMilliseconds(1), except).Contains(start);
@@ -589,8 +610,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     private IReadOnlyList<Instant> Free(CalendarIndex index, string userId, StoredMeetingType type, Instant from, Instant to, BookingState? except)
     {
         var counted = Counted(index, type.Settings);
-        // Until every one of them has been copied, there's no knowing when the person is free.
-        if (Target(index, userId, type.Settings) is null || counted.Any(calendar => calendar.CopiedAt is null)) return [];
+        if (Target(index, userId, type.Settings) is null || Unknown(index, userId, type.Settings) is not null) return [];
         return BookingTimes.Free(type.Settings, InTheWay(index, type, counted, from, to, except), Instant.FromDateTimeOffset(Now), from, to);
     }
 

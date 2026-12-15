@@ -498,9 +498,10 @@ Worked out on the host, for the range the booking page asks for, from the copy:
    kept clear of this meeting, though the two may share the time between them.
 4. Take out the rest of any day that already has as many as the type allows.
 
-There are none at all until every calendar that counts has been copied once, or while the account bookings go into
-has to be connected again: the host can't say when somebody is free without knowing. **Booking links** says which it's
-waiting on. A time the clocks skip isn't
+There are none at all while any calendar that counts has never been copied, has to be connected again, or hasn't been
+readable for 2 hours, nor while the one bookings go into has to be: the host can't say when somebody is free without
+knowing, and nothing could be booked. **Booking links** says which it's waiting on. A calendar that only went wrong
+just now makes no difference to what's offered, since it's checked again as a time is booked. A time the clocks skip isn't
 offered, and one they repeat is offered once.
 
 An event the person has only been asked to and hasn't answered counts as busy, which is the safer
@@ -559,8 +560,10 @@ rather than random letters, unlike a shared link's.
 2. **The host takes a lock** for the person, so two bookers can't take the same time at once, and
    checks the time is still free in the copy.
 3. **It looks at the calendars that count once more**, each as the copy does, for what changed since its last
-   look, so a copy a minute old can't book over something just added. If the calendars it needs can't
-   be checked within 12 seconds, the booker is asked to try again.
+   look, so a copy a minute old can't book over something just added. If any of them, or the one it goes
+   into, can't be checked within 12 seconds, nothing is booked and the booker is asked to try again: a calendar
+   nobody could look at may have something in it. One whose server can't give a single event was looked at all the
+   same. An account that was going wrong is tried again for this, rather than at its next turn.
 4. **It writes the event** into the chosen calendar: the meeting type's name and the booker's as the
    title, the answers and the booker's link to cancel or reschedule in its notes, the booker as a guest,
    the Meet or the address, and an id Uncloud chose, so it can find the event again.
@@ -571,8 +574,9 @@ rather than random letters, unlike a shared link's.
 **When there's no knowing.** A provider can take the event and its answer never come. So the booking is kept, as being
 written, before it's sent, and its time held. The page sending it again looks for the same event in the calendar
 where it was originally written, even if the meeting type now uses another calendar. If the booker goes back and chooses
-another time, the page says which it sent before (`instead`), and what may have been booked then is cancelled first. If neither, the copy's next looks say whether it's there: if it is, it's a booking, whose booker has the
-invitation; if it isn't, 5 minutes on, the time is let go. A provider that says no the first time it's asked leaves
+another time, the page says which it sent before (`instead`), and what may have been booked then is cancelled first, so
+they never end up with two. If neither, the copy's next looks say whether it's there: if it is, it's a booking, whose
+booker has the invitation; if it isn't, 5 minutes on, the time is let go. A provider that says no the first time it's asked leaves
 nothing behind.
 
 **The event is the booking.** The copy of its calendar says when it is now and whether it's still on, so what the person

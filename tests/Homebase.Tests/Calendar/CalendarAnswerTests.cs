@@ -329,4 +329,21 @@ public sealed class CalendarAnswerTests : IAsyncDisposable
         Assert.Contains("PARTSTAT=DECLINED", parts[2]);
         Assert.Contains("PARTSTAT=ACCEPTED", parts[3]);
     }
+
+    [Fact]
+    public async Task All_of_an_event_over_CalDAV_is_answered_when_only_some_of_it_already_has_been()
+    {
+        _home.Clock.Advance(new DateTimeOffset(2027, 2, 1, 12, 0, 0, TimeSpan.Zero) - DateTimeOffset.UtcNow);
+        _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("class.ics", TestCalDav.Event("class", ":20270301T170000Z", "Class",
+            "DTEND:20270301T180000Z", "RRULE:FREQ=WEEKLY;COUNT=5", "ORGANIZER:mailto:pat@example.com", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:someone@icloud.com"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await ConnectAsync(host, owner, _home.ICloud());
+        var first = await EventAsync(owner, "Class", "2027-03-01", "2027-03-02");
+        await Ok(await AnswerAsync(owner, first, "accepted", all: true));
+        await Ok(await AnswerAsync(owner, await EventAsync(owner, "Class", "2027-03-08", "2027-03-09"), "declined"));
+        // Going after all, to every one of them.
+        await Ok(await AnswerAsync(owner, first, "accepted", all: true));
+        Assert.Equal("accepted", Answer(await EventAsync(owner, "Class", "2027-03-08", "2027-03-09")));
+    }
 }

@@ -127,7 +127,7 @@ internal sealed class GoogleWriting(GoogleApi google) : CalendarWriting
         && request.TryGetProperty("status", out var status) && CalendarReading.Text(status, "statusCode") == "pending";
 
     public override async Task<RemoteEvent?> MoveAsync(string calendar, RemoteEvent now, Instant start, Instant end, string zone, CancellationToken cancellationToken) =>
-        await google.ChangeAsync(calendar, now.Remote, now.Tag, new JsonObject { ["start"] = Time(start, zone), ["end"] = Time(end, zone) }, cancellationToken)
+        await google.ChangeAsync(calendar, now.Remote, Tag(now), new JsonObject { ["start"] = Time(start, zone), ["end"] = Time(end, zone) }, cancellationToken)
             is { Gone: false } moved ? Kept(moved) : null;
 
     public override Task<bool> RemoveAsync(string calendar, RemoteEvent now, CancellationToken cancellationToken) =>
@@ -148,7 +148,7 @@ internal sealed class GoogleWriting(GoogleApi google) : CalendarWriting
             body["attendees"] = new JsonArray(me.DeepClone());
         }
         else body["attendees"] = attendees.DeepClone();
-        return await google.ChangeAsync(calendar, now.Remote, now.Tag, body, cancellationToken) is { } kept ? Kept(kept) : null;
+        return await google.ChangeAsync(calendar, now.Remote, Tag(now), body, cancellationToken) is { } kept ? Kept(kept) : null;
     }
 
     /// <summary>Google gives each time of a repeating event an id of its own, found by when its rules put it.</summary>

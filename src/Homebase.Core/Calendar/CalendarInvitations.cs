@@ -97,8 +97,11 @@ public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarE
                     index.Keep(calendar.Id, now);
                     throw Changed();
                 }
-                // Retrying after a partial update must not notify the organizer again for answers already saved.
-                if (only is null && read.All.First().Guests.Any(guest => guest.Self && guest.Answer == answer)) return now;
+                // Retrying after a partial update must not notify the organizer again for answers already saved: all of them
+                // that are in this, which over CalDAV is every time of it that's kept apart as well.
+                if (only is null && read.All.Where(part => ReferenceEquals(part, read.Main) || (!part.Cancelled && part.End.ToInstant(viewer) > Instant.FromDateTimeOffset(options.Clock.GetUtcNow())))
+                        .SelectMany(part => part.Guests).Where(guest => guest.Self).ToList() is { Count: > 0 } mine && mine.All(guest => guest.Answer == answer))
+                    return now;
                 if (await writing.AnswerAsync(calendar.Remote, now, own, answer, there, there is not null && !ReferenceEquals(there.Event, read.Main), limit) is { } kept)
                     return kept;
             }
