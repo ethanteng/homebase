@@ -171,7 +171,7 @@ export default function UsersPanel({ me }: Props) {
   async function remove(user: ManagedUser) {
     if (
       !window.confirm(
-        `Delete ${user.displayName}’s account? Their files stay on the drive.`,
+        `Delete ${user.displayName}’s account? Their files stay on the drive.${user.calendar?.links ? " Their booking links stop working for good." : ""}`,
       )
     )
       return;
@@ -285,7 +285,7 @@ export default function UsersPanel({ me }: Props) {
       !on &&
       kept &&
       !window.confirm(
-        `Turn Calendar off for ${user.displayName}? Their calendars will stop updating. Their accounts are kept in case you turn it back on.`,
+        `Turn Calendar off for ${user.displayName}? Their calendars will stop updating${user.calendar?.links ? ", and their booking links will stop working" : ""}. Their accounts are kept in case you turn it back on.`,
       )
     )
       return;

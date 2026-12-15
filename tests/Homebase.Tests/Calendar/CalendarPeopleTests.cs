@@ -1,0 +1,195 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using static Homebase.Tests.Calendar.CalendarHousehold;
+
+namespace Homebase.Tests.Calendar;
+
+/// <summary>What becomes of somebody's calendars and booking links when they're turned off or deleted (docs/calendar.md, Everybody's own).</summary>
+public sealed class CalendarPeopleTests : IAsyncDisposable
+{
+    private const string Ten = "2027-03-01T18:00:00Z", Eleven = "2027-03-01T19:00:00Z";
+    private readonly CalendarHousehold _home = new();
+    private readonly TestGoogleCalendar _me;
+
+    public CalendarPeopleTests()
+    {
+        _home.Clock.Advance(new DateTimeOffset(2027, 3, 1, 12, 0, 0, TimeSpan.Zero) - DateTimeOffset.UtcNow);
+        _me = _home.Google.Add(_home.Google.Address, "Me", primary: true);
+    }
+
+    public ValueTask DisposeAsync() => _home.DisposeAsync();
+
+    /// <summary>A member with a Google calendar, and a meeting type people can book at /book/mel/coffee.</summary>
+    private async Task<(HttpClient Owner, HttpClient Member, string Id, string Account)> MemberAsync(TestHost host)
+    {
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        var account = await _home.ConnectGoogleAsync(host, member);
+        await Ok(await member.PutAsJsonAsync("/api/calendar/name", new { name = "mel" }));
+        await Ok(await member.PostAsJsonAsync("/api/calendar/meeting-types", new
+        {
+            name = "Coffee", minutes = 60, zone = "America/Los_Angeles", notice = 0, hours = new[] { new { day = "monday", from = "09:00", to = "12:00" } },
+        }));
+        return (owner, member, Path.GetFileName(await TestHost.UserRootAsync(member)), account);
+    }
+
+    private static Task<HttpResponseMessage> BookAsync(HttpClient booker, string start) =>
+        booker.PostAsJsonAsync("/api/book/mel/coffee", new { start, name = "Lee Park", email = "lee@example.com", request = Guid.NewGuid().ToString() });
+
+    private static Task<HttpResponseMessage> SignInAsync(HttpClient owner, string id, bool blocked) => owner.PatchAsJsonAsync($"/api/users/{id}", new { disabled = blocked });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Links_of_somebody_turned_off_answer_as_links_that_never_were_until_theyre_on_again(bool signIn)
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, account) = await MemberAsync(host);
+        var booker = host.Anonymous();
+        var link = (await Ok(await BookAsync(booker, Ten))).GetProperty("manage").GetString();
+        var never = await ProblemAsync(await booker.GetAsync("/api/book/nobody/coffee"), HttpStatusCode.NotFound);
+        Task TurnAsync(bool on) => signIn ? Done(SignInAsync(owner, id, blocked: !on)) : TestHost.TurnCalendarAsync(owner, "member", on);
+
+        await TurnAsync(on: false);
+        Assert.Equal(never, await ProblemAsync(await booker.GetAsync("/api/book/mel"), HttpStatusCode.NotFound));
+        Assert.Equal(never, await ProblemAsync(await BookAsync(booker, Eleven), HttpStatusCode.NotFound));
+        foreach (var asked in new[] { booker.GetAsync($"/api/book/manage/{link}"), booker.PostAsJsonAsync($"/api/book/manage/{link}/cancel", new { }) })
+            await ProblemAsync(await asked, HttpStatusCode.NotFound);
+        // The meeting itself stays as it was.
+        Assert.Single(_me.Events);
+        Assert.DoesNotContain(_home.Google.Told, told => told.StartsWith("DELETE", StringComparison.Ordinal));
+
+        await TurnAsync(on: true);
+        await PassAsync(host, account, 1);
+        Assert.Equal(Ten, (await Ok(await booker.GetAsync($"/api/book/manage/{link}"))).GetProperty("start").GetString());
+        await Ok(await BookAsync(booker, Eleven));
+
+        static async Task Done(Task<HttpResponseMessage> asked) => await Ok(await asked);
+    }
+
+    [Theory]
+    [InlineData("off")]
+    [InlineData("blocked")]
+    [InlineData("deleted")]
+    public async Task Nothing_waiting_its_turn_is_written_for_somebody_turned_off_meanwhile(string how)
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, _) = await MemberAsync(host);
+        var booker = host.Anonymous();
+        var link = (await Ok(await BookAsync(booker, Ten))).GetProperty("manage").GetString();
+        using var writing = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        _home.Google.Instead = request =>
+        {
+            if (request.Method != "POST" || !request.Path.EndsWith("/events", StringComparison.Ordinal)) return null;
+            writing.Set();
+            go.Wait(TimeSpan.FromSeconds(20));
+            return TestGoogle.Error(HttpStatusCode.BadRequest, "invalid", "No");
+        };
+        // One is being written, and another booker's cancelling waits for it.
+        var first = Task.Run(() => BookAsync(booker, Eleven));
+        Assert.True(await Task.Run(() => writing.Wait(TimeSpan.FromSeconds(20))));
+        var waiting = booker.PostAsJsonAsync($"/api/book/manage/{link}/cancel", new { });
+        await Task.Delay(300);
+        var turned = how switch
+        {
+            "off" => owner.PutAsJsonAsync($"/api/users/{id}/calendar", new { on = false }),
+            "blocked" => SignInAsync(owner, id, blocked: true),
+            _ => owner.DeleteAsync($"/api/users/{id}"),
+        };
+        // Deleting ends by telling Google, which the stand-in only hears once it has answered what it's being asked.
+        var people = (Homebase.Core.Calendar.CalendarPeople)host.Services.GetService(typeof(Homebase.Core.Calendar.CalendarPeople))!;
+        var users = (Homebase.Core.Accounts.UserStore)host.Services.GetService(typeof(Homebase.Core.Accounts.UserStore))!;
+        await Until(() => users.Find(id) is not { IsActive: true } || !people.IsOn(id), () => "Still on");
+        go.Set();
+        await Ok(await turned);
+        await first;
+        await ProblemAsync(await waiting, HttpStatusCode.NotFound);
+        Assert.Single(_me.Events);
+        Assert.DoesNotContain(_home.Google.Told, told => told.StartsWith("DELETE", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Deleting_somebody_turns_their_links_off_for_good()
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, _) = await MemberAsync(host);
+        var booker = host.Anonymous();
+        var link = (await Ok(await BookAsync(booker, Ten))).GetProperty("manage").GetString();
+
+        await Ok(await owner.DeleteAsync($"/api/users/{id}"));
+        foreach (var path in new[] { "mel", "mel/coffee", $"manage/{link}" })
+            await ProblemAsync(await booker.GetAsync($"/api/book/{path}"), HttpStatusCode.NotFound);
+        // Somebody new with the same username isn't them, and can't have their name either.
+        var again = await host.AddUserAsync(owner, "member", calendar: true);
+        Assert.Contains("Somebody else", await ProblemAsync(await again.PutAsJsonAsync("/api/calendar/name", new { name = "mel" })));
+        await ProblemAsync(await booker.GetAsync($"/api/book/manage/{link}"), HttpStatusCode.NotFound);
+        Assert.Single(_me.Events);
+    }
+
+    [Fact]
+    public async Task Deleting_somebody_takes_back_their_sign_in_to_Google_unless_somebody_else_here_uses_it()
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, _) = await MemberAsync(host);
+        var other = await host.AddUserAsync(owner, "other", calendar: true);
+        var theirs = await _home.ConnectGoogleAsync(host, other);
+        await Ok(await owner.DeleteAsync($"/api/users/{id}"));
+        Assert.Empty(_home.Google.Revoked);
+        await LookAsync(host, theirs);
+
+        // Blocked, it's kept for when they're back.
+        var otherId = Path.GetFileName(await TestHost.UserRootAsync(other));
+        await Ok(await SignInAsync(owner, otherId, blocked: true));
+        Assert.Empty(_home.Google.Revoked);
+        await Ok(await owner.DeleteAsync($"/api/users/{otherId}"));
+        Assert.Single(_home.Google.Revoked);
+    }
+
+    [Fact]
+    public async Task Somebody_is_deleted_though_Google_cant_be_told()
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, _) = await MemberAsync(host);
+        _home.Google.Instead = request => request.Path == "/revoke" ? throw new HttpRequestException("No route to host") : null;
+        await Ok(await owner.DeleteAsync($"/api/users/{id}"));
+        Assert.DoesNotContain((await owner.GetFromJsonAsync<JsonElement>("/api/users")).EnumerateArray(), user => user.GetProperty("id").GetString() == id);
+    }
+
+    [Fact]
+    public async Task Calendars_count_towards_their_owners_storage_and_give_the_room_back_once_disconnected()
+    {
+        var notes = new string('n', 4000);
+        for (var each = 0; each < 500; each++)
+            _me.Put($"event{each}", new { dateTime = "2027-03-02T18:00:00Z" }, new { dateTime = "2027-03-02T19:00:00Z" }, $"Event {each}", new { description = notes + each });
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        var account = await _home.ConnectGoogleAsync(host, member);
+        var root = await TestHost.UserRootAsync(member);
+
+        var copied = Homebase.Core.Accounts.UsageService.Walk(root);
+        Assert.InRange(copied, 500 * 4000, 500 * 20_000);
+        long Of(JsonElement people, string username) => people.EnumerateArray().First(user => user.GetProperty("username").GetString() == username).GetProperty("usedBytes").GetInt64();
+        // Measured when their account was made, less than a minute ago.
+        ((Homebase.Core.Accounts.UsageService)host.Services.GetService(typeof(Homebase.Core.Accounts.UsageService))!).Invalidate(root);
+        var people = await owner.GetFromJsonAsync<JsonElement>("/api/users");
+        Assert.True(Of(people, "member") >= 500 * 4000, $"{Of(people, "member")}");
+        Assert.True(Of(people, "owner") < 500 * 4000, $"{Of(people, "owner")}");
+
+        await Ok(await member.DeleteAsync($"/api/calendar/accounts/{account}"));
+        Assert.InRange(Homebase.Core.Accounts.UsageService.Walk(Path.Combine(root, ".calendar")), 0, 300_000);
+        Assert.DoesNotContain("nnnnnnnn", string.Concat(Directory.GetFiles(Path.Combine(root, ".calendar")).Select(file => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file)))));
+    }
+
+    [Fact]
+    public async Task People_says_who_has_booking_links()
+    {
+        await using var host = _home.Host();
+        var (owner, _, id, _) = await MemberAsync(host);
+        var people = (await owner.GetFromJsonAsync<JsonElement>("/api/users")).EnumerateArray().ToDictionary(user => user.GetProperty("id").GetString()!, user => user.GetProperty("calendar").GetProperty("links").GetBoolean());
+        Assert.True(people[id]);
+        Assert.Single(people.Values, links => links);
+    }
+}

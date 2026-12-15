@@ -291,6 +291,29 @@ describe("Calendar under People", () => {
     expect(sheet.getByText("Off · 1 account kept")).toBeInTheDocument();
   });
 
+  it("says that booking links stop working, for somebody who has them", async () => {
+    users[1].calendar = { on: true, accounts: 1, links: false };
+    await show();
+    const asked = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const sheet = await details("Bo");
+    const turnOff = () => click(sheet.getByRole("switch", { name: "Calendar for Bo" }));
+    const remove = () => click(sheet.getByRole("button", { name: "Delete Bo" }));
+    await turnOff();
+    await remove();
+    expect(asked).toHaveBeenCalledTimes(2);
+    for (const [question] of asked.mock.calls) expect(question).not.toContain("booking links");
+
+    users[1].calendar = { on: true, accounts: 1, links: true };
+    // Read again, as People does after any change.
+    await click(sheet.getByRole("switch", { name: "Mail for Bo" }));
+    sent = [];
+    await turnOff();
+    expect(asked).toHaveBeenLastCalledWith(expect.stringContaining("their booking links will stop working"));
+    await remove();
+    expect(asked).toHaveBeenLastCalledWith(expect.stringContaining("Their booking links stop working for good."));
+    expect(sent).toEqual([]);
+  });
+
   it("isn't there with a host from before it", async () => {
     await show();
     expect(screen.queryByRole("columnheader", { name: "Calendar" })).toBeNull();

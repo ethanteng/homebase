@@ -149,6 +149,17 @@ public sealed class CalendarConnector : IDisposable
         if (secret is not null && !_accounts.HasGoogle(account.Address)) await _google.RevokeAsync(secret);
     }
 
+    /// <summary>
+    /// What tells Google it's done with the accounts of somebody who's being deleted, to be called once they have been:
+    /// what it needs goes with them.
+    /// </summary>
+    internal Func<Task> Leaving(string userId)
+    {
+        var leaving = _accounts.For(userId).Where(account => account.Kind == CalendarKind.Google)
+            .Select(account => (account.Address, Secret: _accounts.Secret(account))).Where(account => account.Secret is not null).ToList();
+        return () => Task.WhenAll(leaving.Where(account => !_accounts.HasGoogle(account.Address)).Select(account => _google.RevokeAsync(account.Secret!)));
+    }
+
     /// <summary>The server somebody typed: a whole address, or only its name.</summary>
     private static Uri? Server(string? typed)
     {

@@ -62,7 +62,9 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
                 // What's here first, then who's connected: one connected in between is known before anything of it is here.
                 var here = index.Accounts();
                 var connected = accounts.For(person).Select(account => account.Id).ToHashSet(StringComparer.Ordinal);
-                foreach (var gone in here.Where(account => !connected.Contains(account))) index.Forget(gone);
+                var gone = here.Where(account => !connected.Contains(account)).ToList();
+                foreach (var account in gone) index.Forget(account);
+                if (gone.Count > 0) index.GiveBack();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException or SqliteException)
             {
@@ -96,6 +98,16 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     {
         google.Forget(userId);
         await StopAsync(accounts.For(userId).Select(account => account.Id).ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Stops everything of somebody's who's about to be deleted, and gives what's left to do once they have been: telling
+    /// Google that Uncloud is done with their accounts, as disconnecting them does.
+    /// </summary>
+    public async Task<Func<Task>> LeaveAsync(string userId)
+    {
+        await StopForAsync(userId);
+        return connector.Leaving(userId);
     }
 
     /// <summary>Starts every copy again, after the host's folder moves: each person's copy is wherever their folder is now.</summary>
@@ -144,7 +156,12 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
         await connector.ForgetAsync(account);
         await StopAsync(new HashSet<string>([account.Id], StringComparer.Ordinal));
         if (!host.IsConfigured) return;
-        using (var index = StoreFor(account.UserId).Open()) index.Forget(account.Id);
+        using (var index = StoreFor(account.UserId).Open())
+        {
+            index.Forget(account.Id);
+            try { index.GiveBack(); }
+            catch (SqliteException error) { Logger.LogWarning(error, "Couldn't give back the room a disconnected calendar took"); }
+        }
         Changed(account.UserId);
     }
 

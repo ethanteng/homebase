@@ -33,8 +33,8 @@ export interface ManagedUser extends User {
   vault: PersonVault | null;
   /** Whether they have mail (docs/mail.md). */
   mail: PersonMail;
-  /** Whether they have Calendar, and how many accounts they've connected (docs/calendar.md). Missing from an older host. */
-  calendar?: { on: boolean; accounts: number };
+  /** Whether they have Calendar, how many accounts they've connected, and whether they have booking links (docs/calendar.md). Missing from an older host. */
+  calendar?: { on: boolean; accounts: number; links?: boolean };
   /** Whether they have Chat (docs/chat.md): on unless an administrator turned it off. Missing from an older host. */
   chat?: { on: boolean };
 }

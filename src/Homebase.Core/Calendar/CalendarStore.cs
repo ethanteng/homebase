@@ -537,6 +537,19 @@ internal sealed partial class CalendarIndex : IDisposable
         return calendars.Count > 0;
     });
 
+    /// <summary>
+    /// Gives back the room of what's been thrown away. SQLite keeps it for what comes next, with what was there still in
+    /// the file to be read.
+    /// </summary>
+    public void GiveBack()
+    {
+        using var command = Command("VACUUM");
+        // Somebody may be writing, and this isn't worth keeping anybody waiting for.
+        command.CommandTimeout = 5;
+        command.ExecuteNonQuery();
+        Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+    }
+
     /// <summary>The accounts this copy has anything of.</summary>
     public IReadOnlyList<string> Accounts()
     {

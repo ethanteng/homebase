@@ -20,6 +20,17 @@ public sealed class BookingNames(ControlDatabase database)
         return command.ExecuteScalar() as string;
     }
 
+    /// <summary>Everybody who has chosen one, and so can have links out there.</summary>
+    public IReadOnlySet<string> Chosen()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, "SELECT user_id FROM booking_names WHERE current = 1 AND user_id IS NOT NULL");
+        using var reader = command.ExecuteReader();
+        var people = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read()) people.Add(reader.GetString(0));
+        return people;
+    }
+
     /// <summary>Whose a name is, now or before, with the name their links have now. Null for one nobody here has, or whose owner has gone.</summary>
     public (string UserId, string Name)? Find(string? name)
     {

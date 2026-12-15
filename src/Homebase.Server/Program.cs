@@ -2226,12 +2226,13 @@ app.MapDelete("/api/host/places/{id}", (string id, CurrentUser user, ImportPlace
 app.MapGet("/api/users", async (UserStore users, HostService host, UsageService usage, VaultPeople people,
     Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts,
     Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Calendar.CalendarAccountStore calendarAccounts,
-    Homebase.Core.Chat.ChatPeople chatPeople, CancellationToken cancellationToken) =>
+    Homebase.Core.Calendar.BookingNames bookingNames, Homebase.Core.Chat.ChatPeople chatPeople, CancellationToken cancellationToken) =>
 {
     // Whether each person has mail, and how many accounts they've connected: kept while it's off.
     var mailOn = mailPeople.On();
-    // And the same of calendars.
+    // And the same of calendars, with whether they have booking links, which stop working when they're turned off.
     var calendarOn = calendarPeople.On();
+    var links = bookingNames.Chosen();
     // Who Chat is turned off for, which is nobody until an administrator says.
     var chatOff = chatPeople.Off();
     // Each person's account in the password vault, if they have one: People turns it on and off.
@@ -2260,7 +2261,7 @@ app.MapGet("/api/users", async (UserStore users, HostService host, UsageService 
         usedBytes = Used(account.Id),
         vault = vaults.GetValueOrDefault(account.Id),
         mail = new { on = mailOn.Contains(account.Id), accounts = mailAccounts.For(account.Id).Count },
-        calendar = new { on = calendarOn.Contains(account.Id), accounts = calendarAccounts.For(account.Id).Count },
+        calendar = new { on = calendarOn.Contains(account.Id), accounts = calendarAccounts.For(account.Id).Count, links = links.Contains(account.Id) },
         chat = new { on = !chatOff.Contains(account.Id) }
     }));
 });
@@ -2390,6 +2391,7 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     if (vault == "delete") await vaultPeople.EnsureVaultDeletableAsync(id, cancellationToken);
     // Read before the account goes, because its folders go with it.
     var theirs = places.List().Where(place => place.OwnerId == id).ToArray();
+    Func<Task>? tellGoogle = null;
     // Syncthing first, and the vault only once that has finished and the account is about to go.
     // A delete that stops short — Syncthing isn't reachable, or it stops answering halfway — must
     // not destroy a password vault, or turn one off, for an account that stays. The vault goes with
@@ -2401,7 +2403,7 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
         // Their mail and calendars stop copying before their accounts and passwords go with them. Their copies stay in
         // their folder.
         await mail.StopForAsync(id);
-        await calendar.StopForAsync(id);
+        tellGoogle = await calendar.LeaveAsync(id);
         // Signed out first, so nothing new starts as them, and the account gone before the chat
         // follows it: a request already under way that would put them back in #general asks for
         // the account as it writes, and finds it gone (ChatService.AddPerson).
@@ -2413,6 +2415,8 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     workspaces.Forget(id);
     StopReadingFoldersOf(theirs, workspaces);
     flow.Forget(id);
+    // Only now that they've really gone: their calendars' sign-in would otherwise outlive them at Google.
+    if (tellGoogle is not null) await tellGoogle();
     // Their files are not Uncloud's to throw away. Say where they are instead.
     var folder = host.RootPath is { } root
         ? Path.Combine(root, UserPaths.UsersDirectory, id)
