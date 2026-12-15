@@ -211,6 +211,12 @@ export default function MeetingTypeForm({
     </div>
   );
   const calendars = groups.flatMap((group) => group.calendars);
+  // Google and iCloud can have the same address, and then it takes the provider to tell them apart.
+  const titles = groups.map((group) => accountTitle(group, group.calendars));
+  const titleOf = (group: CalendarGroup) => {
+    const title = accountTitle(group, group.calendars);
+    return titles.filter((each) => each === title).length > 1 ? `${title} · ${group.providerName}` : title;
+  };
   const order = [...WEEK.slice(first), ...WEEK.slice(0, first)];
   const none = (value: number) => within(value);
   return (
@@ -222,21 +228,21 @@ export default function MeetingTypeForm({
           <input ref={named} id={`${id}-name`} className="path-input" value={settings.name} maxLength={100} required autoComplete="off" onChange={(event) => set({ name: event.target.value })} />,
         )}
         <div className="booking-pair">
-          <Choose label="Length" value={settings.minutes} usual={[10, 15, 20, 30, 45, 60, 90, 120]} words={lengthWords} onChange={(minutes) => set({ minutes })} />
+          <Choose label="Duration" value={settings.minutes} usual={[10, 15, 20, 30, 45, 60, 90, 120]} words={lengthWords} onChange={(minutes) => set({ minutes })} />
           {field(
             "where",
-            "Where",
+            "Location",
             <select id={`${id}-where`} className="path-input" value={settings.where} onChange={(event) => set({ where: event.target.value as MeetingSettings["where"] })}>
               {(google(settings.calendar) || settings.where === "meet") && <option value="meet">Google Meet</option>}
-              <option value="address">An address</option>
-              <option value="phone">I call them</option>
+              <option value="address">Address or link</option>
+              <option value="phone">Phone (I call them)</option>
             </select>,
           )}
         </div>
         {settings.where === "address" &&
           field(
             "address",
-            "Address",
+            "Address or link",
             <input
               id={`${id}-address`}
               className="path-input"
@@ -250,7 +256,7 @@ export default function MeetingTypeForm({
           )}
         {field(
           "calendar",
-          "Goes into",
+          "Add to calendar",
           <select
             id={`${id}-calendar`}
             className="path-input"
@@ -265,13 +271,13 @@ export default function MeetingTypeForm({
             {!into.some((each) => each.calendar.id === settings.calendar) && <option value="">Choose a calendar</option>}
             {into.map(({ calendar, group }) => (
               <option key={calendar.id} value={calendar.id}>
-                {calendar.name === accountTitle(group, group.calendars) ? calendar.name : `${calendar.name} · ${accountTitle(group, group.calendars)}`}
+                {calendar.name === accountTitle(group, group.calendars) ? titleOf(group) : `${calendar.name} · ${titleOf(group)}`}
               </option>
             ))}
           </select>,
         )}
         <fieldset className="booking-hours">
-          <legend>Hours</legend>
+          <legend>Availability</legend>
           {order.map((day) => {
             const spans = spansOf(day);
             return (
@@ -288,7 +294,7 @@ export default function MeetingTypeForm({
                   {weekday(day)}
                 </label>
                 <div>
-                  {spans.length === 0 && <span className="muted booking-hours-none">Not booked</span>}
+                  {spans.length === 0 && <span className="muted booking-hours-none">Unavailable</span>}
                   {spans.map((span, index) => (
                     <div key={index} className="booking-hours-span">
                       <Span label={weekday(day)} span={span} onChange={(next) => setSpans(day, spans.map((each, place) => (place === index ? next : each)))} />
@@ -325,7 +331,7 @@ export default function MeetingTypeForm({
           ))}
           <button type="button" className="link-button" onClick={() => set({ days: [...settings.days, { date: addDays(today(), 1), hours: [] }] })}>
             <Plus size={16} aria-hidden="true" />
-            A different day
+            Add date-specific hours
           </button>
         </fieldset>
         <button type="button" className="booking-more" aria-expanded={more} onClick={() => setMore((open) => !open)}>
@@ -336,7 +342,7 @@ export default function MeetingTypeForm({
           <>
             {field(
               "about",
-              "What it’s for",
+              "Description",
               <textarea id={`${id}-about`} className="path-input" rows={3} value={settings.about} maxLength={2000} onChange={(event) => set({ about: event.target.value })} />,
             )}
             {field(
@@ -351,31 +357,31 @@ export default function MeetingTypeForm({
               </select>,
             )}
             <div className="booking-pair">
-              <Choose label="Free before" value={settings.before} usual={[0, 5, 10, 15, 30, 45, 60]} words={none} onChange={(before) => set({ before })} />
-              <Choose label="Free after" value={settings.after} usual={[0, 5, 10, 15, 30, 45, 60]} words={none} onChange={(after) => set({ after })} />
+              <Choose label="Buffer before" value={settings.before} usual={[0, 5, 10, 15, 30, 45, 60]} words={none} onChange={(before) => set({ before })} />
+              <Choose label="Buffer after" value={settings.after} usual={[0, 5, 10, 15, 30, 45, 60]} words={none} onChange={(after) => set({ after })} />
             </div>
             <div className="booking-pair">
-              <Choose label="Notice" value={settings.notice} usual={[0, 60, 120, 240, 480, 1440, 2880, 10080]} words={within} onChange={(notice) => set({ notice })} />
-              <Choose label="How far ahead" value={settings.ahead} usual={[7, 14, 30, 60, 90, 180, 365]} words={(days) => `${days} days`} onChange={(ahead) => set({ ahead })} />
+              <Choose label="Minimum notice" value={settings.notice} usual={[0, 60, 120, 240, 480, 1440, 2880, 10080]} words={within} onChange={(notice) => set({ notice })} />
+              <Choose label="Date range" value={settings.ahead} usual={[7, 14, 30, 60, 90, 180, 365]} words={(days) => `${days} days ahead`} onChange={(ahead) => set({ ahead })} />
             </div>
             <div className="booking-pair">
               <Choose<number | null>
-                label="At most a day"
+                label="Meeting limit"
                 value={settings.most}
                 usual={[null, 1, 2, 3, 4, 5, 6, 8, 10]}
-                words={(most) => (most === null ? "No limit" : String(most))}
+                words={(most) => (most === null ? "No limit" : `${most} per day`)}
                 onChange={(most) => set({ most })}
               />
               <Choose<number | null>
-                label="Starts every"
+                label="Start time increments"
                 value={settings.every}
                 usual={[null, 15, 30, 60]}
-                words={(every) => (every === null ? "Its length" : lengthWords(every))}
+                words={(every) => (every === null ? "Same as duration" : lengthWords(every))}
                 onChange={(every) => set({ every })}
               />
             </div>
             <fieldset className="booking-questions">
-              <legend>Questions</legend>
+              <legend>Invitee questions</legend>
               {settings.questions.map((question, index) => (
                 <div key={question.id || index} className="booking-question">
                   <input
@@ -389,11 +395,11 @@ export default function MeetingTypeForm({
                   <Remove label={`Remove question ${index + 1}`} onClick={() => set({ questions: settings.questions.filter((_, place) => place !== index) })} />
                   <label>
                     <input type="checkbox" checked={question.required} onChange={(event) => setQuestion(index, { required: event.target.checked })} />
-                    Needs an answer
+                    Required
                   </label>
                   <label>
                     <input type="checkbox" checked={question.long} onChange={(event) => setQuestion(index, { long: event.target.checked })} />
-                    Long answer
+                    Multiple lines
                   </label>
                 </div>
               ))}
@@ -416,26 +422,29 @@ export default function MeetingTypeForm({
               )}
             </fieldset>
             <fieldset className="booking-counted">
-              <legend>Busy when these are</legend>
-              {calendars.map((calendar) => {
-                const counts = settings.busy ? settings.busy.includes(calendar.id) : calendar.busy;
-                return (
-                  <label key={calendar.id}>
-                    <input
-                      type="checkbox"
-                      checked={counts}
-                      onChange={(event) => {
-                        const now = settings.busy ?? calendars.filter((each) => each.busy).map((each) => each.id);
-                        const next = event.target.checked ? [...now, calendar.id] : now.filter((each) => each !== calendar.id);
-                        // The same ones as are marked busy is those, whichever they come to be.
-                        const usual = calendars.every((each) => each.busy === next.includes(each.id));
-                        set({ busy: usual ? null : next });
-                      }}
-                    />
-                    <span>{calendar.name}</span>
-                  </label>
-                );
-              })}
+              <legend>Calendars to check for conflicts</legend>
+              {groups.map((group) => (
+                // Every account can have a Work of its own, so each is under whose it is.
+                <div key={group.id} role="group" aria-label={titleOf(group)}>
+                  {groups.length > 1 && <p className="field-help">{titleOf(group)}</p>}
+                  {group.calendars.map((calendar) => (
+                    <label key={calendar.id}>
+                      <input
+                        type="checkbox"
+                        checked={settings.busy ? settings.busy.includes(calendar.id) : calendar.busy}
+                        onChange={(event) => {
+                          const now = settings.busy ?? calendars.filter((each) => each.busy).map((each) => each.id);
+                          const next = event.target.checked ? [...now, calendar.id] : now.filter((each) => each !== calendar.id);
+                          // The same ones as are marked busy is those, whichever they come to be.
+                          const usual = calendars.every((each) => each.busy === next.includes(each.id));
+                          set({ busy: usual ? null : next });
+                        }}
+                      />
+                      <span>{calendar.name}</span>
+                    </label>
+                  ))}
+                </div>
+              ))}
             </fieldset>
             <div className="field">
               <label htmlFor={`${id}-path`}>Link</label>
@@ -458,10 +467,20 @@ export default function MeetingTypeForm({
                 {path.trim().toLowerCase()}
               </p>
             </div>
-            <label className="booking-listed">
-              <input type="checkbox" checked={settings.listed} onChange={(event) => set({ listed: event.target.checked })} />
-              On my page
-            </label>
+            <div className="field">
+              <label className="booking-listed">
+                <input
+                  type="checkbox"
+                  checked={settings.listed}
+                  aria-describedby={`${id}-listed`}
+                  onChange={(event) => set({ listed: event.target.checked })}
+                />
+                Show on my booking page
+              </label>
+              <p id={`${id}-listed`} className="field-help">
+                {settings.listed ? `Listed at ${at.replace(/^https?:\/\//, "").replace(/\/$/, "")}.` : "Only people with its link can book it."}
+              </p>
+            </div>
             {type && (
               <button type="button" className="link-button danger" disabled={busy} onClick={remove}>
                 Delete this link

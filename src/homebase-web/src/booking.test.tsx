@@ -279,7 +279,7 @@ describe("the person's own", () => {
   });
 
   beforeEach(() => {
-    name = { name: "sam", suggestion: null, at: "https://home.example/book/", reachable: true };
+    name = { name: "sam", shown: "Sam Rivera", suggestion: null, at: "https://home.example/book/", reachable: true };
     types = [type()];
     bookings = [];
     whole = {
@@ -310,7 +310,7 @@ describe("the person's own", () => {
       if (path.startsWith("/calendar/events/")) return json(whole);
       if (path.startsWith("/calendar/changes")) return json({ cursor: 1, calendars: [], reset: false });
       if (path === "/calendar/name") {
-        if (method === "PUT") name = { ...name, name: String(body!.name), suggestion: null };
+        if (method === "PUT") name = { ...name, name: String(body!.name), shown: String(body!.shown), suggestion: null };
         return json(name);
       }
       if (path === "/calendar/meeting-types") {
@@ -336,15 +336,18 @@ describe("the person's own", () => {
   const sheet = () => within(screen.getByRole("dialog"));
 
   it("asks for a name before the first link, then makes it with what most people want", async () => {
-    name = { ...name, name: null, suggestion: "sam", reachable: false };
+    name = { ...name, name: null, shown: null, suggestion: "sam", reachable: false };
     types = [];
     await arrive("Booking links");
     fireEvent.click(await screen.findByRole("button", { name: "New link" }));
-    expect(sheet().getByLabelText("Name")).toHaveValue("sam");
+    expect(sheet().getByLabelText("Link")).toHaveValue("sam");
+    expect(sheet().getByLabelText("Your name")).toHaveValue("");
+    expect(sheet().getByLabelText("Your name")).toBeRequired();
+    fireEvent.change(sheet().getByLabelText("Your name"), { target: { value: "Sam Rivera" } });
     expect(sheet().getByText("home.example/book/sam")).toBeInTheDocument();
     fireEvent.click(sheet().getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("heading", { name: "New booking link" })).toBeInTheDocument();
-    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam" });
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam", shown: "Sam Rivera" });
 
     fireEvent.change(sheet().getByLabelText("Name"), { target: { value: "30-minute call" } });
     // Friday off, and Monday until midnight.
@@ -358,6 +361,28 @@ describe("the person's own", () => {
     expect(made.hours).toHaveLength(4);
     expect(made.hours).toContainEqual({ day: "monday", from: "09:00", to: "24:00" });
     expect(await screen.findByText(/Access from anywhere/)).toBeInTheDocument();
+  });
+
+  it("changes what bookers see them called, apart from their link", async () => {
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "Change your name and link" }));
+    expect(sheet().getByLabelText("Link")).toHaveValue("sam");
+    expect(sheet().getByLabelText("Your name")).toHaveValue("Sam Rivera");
+    fireEvent.change(sheet().getByLabelText("Your name"), { target: { value: "Samantha Rivera " } });
+    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam", shown: "Samantha Rivera" });
+  });
+
+  it("keeps the name it shows when only the link changes, wherever that name came from", async () => {
+    name = { ...name, shown: "Sam" };
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "Change your name and link" }));
+    expect(sheet().getByLabelText("Your name")).toHaveValue("Sam");
+    fireEvent.change(sheet().getByLabelText("Link"), { target: { value: "sam-rivera" } });
+    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(asked("PUT", "/calendar/name")).toHaveLength(1));
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam-rivera", shown: "Sam" });
   });
 
   it("lists links to copy and switch off, and what's coming up", async () => {
@@ -418,17 +443,17 @@ describe("the person's own", () => {
     await arrive("Booking links");
     fireEvent.click(await screen.findByRole("button", { name: /^Coffee ?25 min/ }));
     // A length that isn't one of the usual is there all the same.
-    expect(sheet().getByLabelText("Length")).toHaveValue("25");
+    expect(sheet().getByLabelText("Duration")).toHaveValue("25");
     expect(sheet().getByLabelText("Mon, to")).toHaveValue("00:00");
     fireEvent.click(sheet().getByRole("button", { name: "More options" }));
     expect(sheet().getByRole("checkbox", { name: "Work" })).not.toBeChecked();
     fireEvent.click(sheet().getByRole("checkbox", { name: "Work" }));
     fireEvent.click(sheet().getByRole("checkbox", { name: "Holidays" }));
-    fireEvent.change(sheet().getByLabelText("At most a day"), { target: { value: "3" } });
+    fireEvent.change(sheet().getByLabelText("Meeting limit"), { target: { value: "3" } });
     fireEvent.click(sheet().getByRole("button", { name: "Add a question" }));
     fireEvent.change(sheet().getByLabelText("Question 2"), { target: { value: "Who sent you?" } });
     fireEvent.change(sheet().getByLabelText("Link"), { target: { value: "Tea" } });
-    fireEvent.click(sheet().getByRole("button", { name: "A different day" }));
+    fireEvent.click(sheet().getByRole("button", { name: "Add date-specific hours" }));
     fireEvent.click(sheet().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(asked("PATCH", "/calendar/meeting-types/t1")).toHaveLength(1));
     const body = asked("PATCH", "/calendar/meeting-types/t1")[0].body!;
@@ -441,6 +466,45 @@ describe("the person's own", () => {
     });
     expect(body).not.toHaveProperty("link");
     expect(body).not.toHaveProperty("problem");
+  });
+
+  it.each([
+    { secondAddress: "sam@icloud.com", googleGroup: "sam@gmail.com", iCloudGroup: "sam@icloud.com" },
+    { secondAddress: "sam@gmail.com", googleGroup: "sam@gmail.com · Google Calendar", iCloudGroup: "sam@gmail.com · iCloud Calendar" },
+  ])("says whose each calendar is, and who can book one that isn't on the page, when the second account is $secondAddress", async ({ secondAddress, googleGroup, iCloudGroup }) => {
+    const usual = answer;
+    const work = (id: number, account: string, busy: boolean) =>
+      ({ id, account, name: "Work", shown: true, busy, color: "blue", owned: true, writable: true, main: true, checkedAt: null, problem: null });
+    answer = (method, path, body) =>
+      path === "/calendar/calendars"
+        ? json([
+            { id: "a1", address: "sam@gmail.com", name: null, provider: "google", providerName: "Google Calendar", calendars: [work(1, "a1", true)] },
+            { id: "a2", address: secondAddress, name: null, provider: "icloud", providerName: "iCloud Calendar", calendars: [work(2, "a2", false)] },
+          ])
+        : usual(method, path, body);
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: /^Coffee ?1 hr/ }));
+    fireEvent.click(sheet().getByRole("button", { name: "More options" }));
+    expect(within(sheet().getByLabelText("Add to calendar")).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      `Work · ${googleGroup}`,
+      `Work · ${iCloudGroup}`,
+    ]);
+    const counted = (account: string) => {
+      const group = within(sheet().getByRole("group", { name: account }));
+      expect(group.getByText(account)).toBeVisible();
+      return group.getByRole("checkbox", { name: "Work" });
+    };
+    expect(counted(googleGroup)).toBeChecked();
+    expect(counted(iCloudGroup)).not.toBeChecked();
+    fireEvent.click(counted(iCloudGroup));
+
+    const listed = sheet().getByRole("checkbox", { name: "Show on my booking page" });
+    expect(listed).toHaveAccessibleDescription("Listed at home.example/book/sam.");
+    fireEvent.click(listed);
+    expect(listed).toHaveAccessibleDescription("Only people with its link can book it.");
+    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(asked("PATCH", "/calendar/meeting-types/t1")).toHaveLength(1));
+    expect(asked("PATCH", "/calendar/meeting-types/t1")[0].body).toMatchObject({ busy: [1, 2], listed: false });
   });
 
   it("answers an invitation, asking which when it repeats", async () => {

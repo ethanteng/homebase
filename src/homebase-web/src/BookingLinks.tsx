@@ -165,7 +165,7 @@ export default function BookingLinksPage({
                     <strong>{name.name}</strong>
                   </span>
                   <CopyButton text={address} label="the link to your page" words="Copy" className="link-button" />
-                  <button type="button" className="link-button" aria-label="Change your name in links" onClick={() => setNaming("change")}>
+                  <button type="button" className="link-button" aria-label="Change your name and link" onClick={() => setNaming("change")}>
                     Change
                   </button>
                 </p>
@@ -262,9 +262,10 @@ export default function BookingLinksPage({
   );
 }
 
-/** The person's part of their links: asked for once, before the first, and changed whenever they like. */
+/** What bookers see the person called, and their part of their links: asked for once, before the first, and changed whenever they like. */
 function NameForm({ name, onClose, onNamed }: { name: BookingName; onClose: () => void; onNamed: (name: BookingName) => void }) {
   const id = useId();
+  const [shown, setShown] = useState(name.shown ?? "");
   const [value, setValue] = useState(name.name ?? name.suggestion ?? "");
   const input = useRef<HTMLInputElement>(null);
   // Once the panel is open: a panel that opens gives its focus to the first thing in it, which closes it.
@@ -276,19 +277,33 @@ function NameForm({ name, onClose, onNamed }: { name: BookingName; onClose: () =
     setBusy(true);
     setError("");
     try {
-      onNamed(await api<BookingName>("/calendar/name", { method: "PUT", body: JSON.stringify({ name: value.trim().toLowerCase() }) }));
+      // The name goes as it's shown here, changed or not: one that came from the old link would turn into the new one's.
+      const body = JSON.stringify({ name: value.trim().toLowerCase(), shown: shown.trim() });
+      onNamed(await api<BookingName>("/calendar/name", { method: "PUT", body }));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
       setBusy(false);
     }
   }
   return (
-    <CalendarSheet title="Your name in links" onClose={onClose}>
+    <CalendarSheet title="Your booking page" onClose={onClose}>
       <form className="calendar-form" onSubmit={(event) => void save(event)}>
         <div className="field">
-          <label htmlFor={id}>Name</label>
+          <label htmlFor={`${id}-shown`}>Your name</label>
           <input
             ref={input}
+            id={`${id}-shown`}
+            className="path-input"
+            value={shown}
+            maxLength={100}
+            autoComplete="name"
+            required
+            onChange={(event) => setShown(event.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={id}>Link</label>
+          <input
             id={id}
             className="path-input"
             value={value}
@@ -305,8 +320,8 @@ function NameForm({ name, onClose, onNamed }: { name: BookingName; onClose: () =
             {name.at.replace(/^https?:\/\//, "")}
             {value.trim().toLowerCase()}
           </p>
+          {name.name && <p className="field-help">Links you’ve already sent keep working.</p>}
         </div>
-        {name.name && <p className="field-help">Links you’ve already sent keep working.</p>}
         {error && (
           <p className="error-message" role="alert">
             {error}

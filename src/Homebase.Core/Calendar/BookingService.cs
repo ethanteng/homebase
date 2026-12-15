@@ -244,7 +244,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         using var index = engine.StoreFor(owner.Id).Open();
         var types = index.MeetingTypes().Where(type => type.Settings is { On: true, Listed: true }).ToList();
         if (types.Count == 0) throw NotThere();
-        return new BookingPage(Shown(owner, current), current,
+        return new BookingPage(Shown(owner), current,
             [.. types.Select(type => new BookingPageType(type.Path, type.Settings.Name, type.Settings.About, type.Settings.Minutes, Offered(type.Settings)))]);
     }
 
@@ -261,7 +261,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         Instant? next = null;
         for (var from = now; next is null && from < zone.AtStartOfDay(until.PlusDays(1)).ToInstant(); from += Duration.FromDays(MostDays))
             next = Free(index, owner.Id, type, from, from + Duration.FromDays(MostDays), null).Select(start => (Instant?)start).FirstOrDefault();
-        return new BookingOffer(Shown(owner, current), current, type.Path, settings.Name, settings.About, settings.Minutes, Offered(settings), settings.Zone,
+        return new BookingOffer(Shown(owner), current, type.Path, settings.Name, settings.About, settings.Minutes, Offered(settings), settings.Zone,
             settings.Questions, next is { } first ? Moments.Said(first) : null, until.ToString("uuuu-MM-dd", CultureInfo.InvariantCulture));
     }
 
@@ -287,7 +287,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     /// <param name="at">Where links are opened, for the booker's own.</param>
     public async Task<BookedMeeting> BookAsync(string name, string path, BookingRequest request, IPAddress? address, string at, CancellationToken cancellationToken)
     {
-        var (owner, current) = Owner(name);
+        var (owner, _) = Owner(name);
         using var turn = await TurnAsync(owner.Id, cancellationToken);
         using var index = engine.StoreFor(owner.Id).Open();
         var type = Open(index, path);
@@ -342,7 +342,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                 MeetingPlaces.Address => details.Address,
                 MeetingPlaces.Phone => details.Phone,
                 _ => null,
-            }, details.Where == MeetingPlaces.Meet, Shown(owner, current), wanted.Name, wanted.Email);
+            }, details.Where == MeetingPlaces.Meet, Shown(owner), wanted.Name, wanted.Email);
         // A copy may already know that the provider moved the first write to another calendar.
         var reading = held is { Event: not null, Calendar: { } foundCalendar }
             ? (Calendar: foundCalendar, Account: accounts.Find(owner.Id, foundCalendar.Account) ?? throw NotNow())
@@ -550,13 +550,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             Cancellable(owner.Id, state), protector.Open(booking.Token, Context(owner.Id, booking.Id)));
     }
 
-    /// <summary>
-    /// What to call the person to whoever is booking them: what their account shows. One that was never given a name shows
-    /// its username, which is half of signing in, so theirs is made from the name they chose for their links instead.
-    /// </summary>
-    private string Shown(UserAccount owner, string? name = null) => owner.DisplayName.Equals(owner.Username, StringComparison.OrdinalIgnoreCase)
-        ? string.Join(' ', (name ?? names.NameOf(owner.Id) ?? "").Split('-').Where(word => word.Length > 0).Select(word => char.ToUpperInvariant(word[0]) + word[1..]))
-        : owner.DisplayName;
+    /// <summary>What to call the person to whoever is booking them. They have a name by the time anybody can.</summary>
+    private string Shown(UserAccount owner) => names.Shown(owner) ?? "";
 
     /// <summary>Whether it's still one meeting, in a calendar that can be written to.</summary>
     private bool Cancellable(string userId, BookingState state) =>
@@ -718,7 +713,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     }
 
     /// <summary>One line of words, with nothing in it that isn't one.</summary>
-    private static string Line(string? text) =>
+    internal static string Line(string? text) =>
         string.Join(' ', new string([.. (text ?? "").Select(letter => char.IsControl(letter) ? ' ' : letter)]).Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
     private static string Lines(string? text, int most)

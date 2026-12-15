@@ -8859,8 +8859,9 @@ button.booking-coming-line:hover {
 }
 .booking-pair {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  /* One under the other on a phone, where half the width cuts off what's chosen. */
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 18px 14px;
 }
 .booking-edit fieldset {
   display: flex;
@@ -8895,6 +8896,9 @@ button.booking-coming-line:hover {
   align-items: center;
   gap: 10px;
   min-height: 44px;
+}
+.booking-edit .booking-listed {
+  font-weight: 400;
 }
 .booking-hours-day > label {
   flex: 0 0 82px;
@@ -8976,10 +8980,15 @@ button.booking-coming-line:hover {
 .booking-question label + label {
   margin-top: -6px;
 }
-.booking-edit .booking-counted {
+.booking-counted > div {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 14px;
+}
+.booking-counted .field-help {
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .booking-counted span {
   min-width: 0;

@@ -144,7 +144,7 @@ public sealed class BookingTests : IAsyncDisposable
                      (new { where = "meet", calendar = calendars["Family"].GetProperty("id").GetInt64() }, "Google calendar"),
                      (new { hours = new[] { new { day = "monday", from = "12:00", to = "09:00" } } }, "end after they start"),
                      (new { hours = new[] { new { day = "someday", from = "09:00", to = "12:00" } } }, "end after they start"),
-                     (new { days = new[] { new { date = "25 December", hours = Array.Empty<object>() } } }, "needs a date"),
+                     (new { days = new[] { new { date = "25 December", hours = Array.Empty<object>() } } }, "need a date"),
                      (new { questions = Enumerable.Range(0, 6).Select(at => new { id = $"{at}", label = "Why?" }) }, "at most 5"),
                      (new { ahead = 4000 }, "days ahead"),
                  })
@@ -905,6 +905,54 @@ public sealed class BookingTests : IAsyncDisposable
         var id = (await owner.GetFromJsonAsync<JsonElement>("/api/users"))[0].GetProperty("id").GetString();
         await Ok(await owner.PatchAsJsonAsync($"/api/users/{id}", new { displayName = "Sam Rivera" }));
         Assert.Equal("Sam Rivera", Text(await Ok(await booker.GetAsync("/api/book/sam")), "with"));
+    }
+
+    [Fact]
+    public async Task Bookers_see_the_name_each_person_says_to_call_them_wherever_they_see_one()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await _home.ConnectGoogleAsync(host, owner);
+        async Task<string> NamedAsync(object name) => Text(await Ok(await owner.PutAsJsonAsync("/api/calendar/name", name)), "shown");
+
+        // Their account is called what they sign in with, so there's nothing to call them until they have a link.
+        Assert.Equal(JsonValueKind.Null, (await GetAsync(owner, "name")).GetProperty("shown").ValueKind);
+        Assert.Equal("Samrivera", await NamedAsync(new { name = "samrivera" }));
+        // Said again with another link, it's theirs from then on, and not the new link's.
+        Assert.Equal("Samrivera", await NamedAsync(new { name = "samr", shown = "Samrivera" }));
+        Assert.Equal("Sam Rivera", await NamedAsync(new { name = "samrivera", shown = " Sam \n Rivera " }));
+
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var booked = await Ok(await BookAsync(booker, Booking(), "samrivera/coffee"));
+        Assert.Equal("Sam Rivera", Text(booked, "with"));
+        foreach (var page in new[] { "samrivera", "samrivera/coffee", $"manage/{Text(booked, "manage")}" })
+            Assert.Equal("Sam Rivera", Text(await Ok(await booker.GetAsync($"/api/book/{page}")), "with"));
+        Assert.Contains("SUMMARY:Coffee – Sam Rivera", await booker.GetStringAsync($"/api/book/manage/{Text(booked, "manage")}/calendar"));
+
+        // Another link leaves it be, and nothing is changed by a link they can't have.
+        Assert.Equal("Sam Rivera", await NamedAsync(new { name = "sam" }));
+        await ProblemAsync(await owner.PutAsJsonAsync("/api/calendar/name", new { name = "Not a link", shown = "Samuel" }), HttpStatusCode.BadRequest);
+        Assert.Contains("100", await ProblemAsync(await owner.PutAsJsonAsync("/api/calendar/name", new { name = "samuel", shown = new string('a', 101) }), HttpStatusCode.BadRequest));
+        var now = await GetAsync(owner, "name");
+        Assert.Equal(("sam", "Sam Rivera"), (Text(now, "name"), Text(now, "shown")));
+
+        // It's kept whatever their account is called, until it's the same, or nothing: then they're called what that is.
+        var id = (await owner.GetFromJsonAsync<JsonElement>("/api/users"))[0].GetProperty("id").GetString();
+        async Task CallAsync(string displayName) => await Ok(await owner.PatchAsJsonAsync($"/api/users/{id}", new { displayName }));
+        await CallAsync("Samantha Rivera");
+        Assert.Equal("Sam Rivera", Text(await GetAsync(owner, "name"), "shown"));
+        Assert.Equal("Samantha Rivera", await NamedAsync(new { name = "sam", shown = "Samantha Rivera" }));
+        await CallAsync("S. Rivera");
+        Assert.Equal("S. Rivera", Text(await GetAsync(owner, "name"), "shown"));
+        Assert.Equal("Sam", await NamedAsync(new { name = "sam", shown = "Sam" }));
+        Assert.Equal("S. Rivera", await NamedAsync(new { name = "sam", shown = " " }));
+        // However long that is, and whatever spaces are in it: it's only what they say themselves that has to be short.
+        var account = new string('S', 60) + "  " + new string('R', 60);
+        await CallAsync(account);
+        Assert.Equal(account, await NamedAsync(new { name = "samuel", shown = account }));
+        await CallAsync("Sam Rivera");
+        Assert.Equal("Sam Rivera", Text(await GetAsync(owner, "name"), "shown"));
     }
 
     [Fact]

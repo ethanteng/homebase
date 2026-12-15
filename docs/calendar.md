@@ -477,25 +477,28 @@ Built, as the user chose from drawn options in December 2026.
 Each person makes as many as they like, such as *30-minute call* or *Coffee*, under **Calendar**, then
 **Booking links**:
 
-- **Name**, a **length**, and a few lines saying what it's for.
-- **Where**: a Google Meet made for each booking (only when booking into a Google calendar), an
+- **Name**, a **duration**, and a **description**.
+- **Location**: a Google Meet made for each booking (only when booking into a Google calendar), an
   address typed once (a Zoom room, a FaceTime link, a phone number, a place), or the booker's phone
   number, asked for on the form.
-- **Hours**: for each day of the week, the times it can be booked, in a time zone of its own, which
-  starts as the person's. And days that are different: a day off, or other hours on a given day.
-- **Which calendars count as busy**: those marked **Busy**, unless changed for this type.
-- **Which calendar bookings go into**: one the person can write to. It starts as the main one, Google's if there is
+- **Availability**: for each day of the week, the times it can be booked, in a time zone of its own, which
+  starts as the person's. And **date-specific hours**: a day off, or other hours on a given day.
+- **Calendars to check for conflicts**, under the account each is in: those marked **Busy**, unless changed for this type.
+- **Add to calendar**: the one bookings go into, which the person can write to. It starts as the main one, Google's if there is
   one, for its Meet.
 - **Buffers** before and after, kept free of other things.
-- **Minimum notice**, such as 4 hours, and **how far ahead**, such as 60 days.
-- **At most** so many a day.
-- **Start times** every 15 or 30 minutes, or every length.
-- **Questions**: name and email always, and up to five more, each short or long, needed or not.
+- **Minimum notice**, such as 4 hours, and a **date range**, such as 60 days ahead.
+- **Meeting limit**: so many a day.
+- **Start time increments**: every 15 or 30 minutes, or the same as its duration.
+- **Invitee questions**: name and email always, and up to five more, each short or long, needed or not.
 - **Its part of the address**, made from its name (`30-minutes`), which can be changed. One that leads to another
   of the person's meeting types, now or before, isn't taken over.
-- **On the person's page or not.** Left off, it's booked only by its own address.
+- **Show on my booking page**: whether `/book/<name>` lists it. Left off, it's booked only by its own link.
 - **On or off**, and its **link** to copy. Turning it off makes the link answer as one that never
   was.
+
+Where Calendly has a word for one of these, the form uses it, since it's what people who've had booking links before
+know them by.
 
 Only a name is needed to make one. The rest starts as 30 minutes, nine to five on weekdays where the person is, 4
 hours' notice and 60 days ahead, and what's seldom changed is folded away under **More options**.
@@ -525,8 +528,7 @@ mistake. All-day events count only when the provider marks them busy.
 ### The booking page
 
 - **`/book/<name>/<meeting type>` is a page of its own** that needs no session, like `/s/<token>` and
-  `/c/<token>`. It says who it's with (the name the account shows, never its username: an account that was never given
-  a name shows its username, so then it's the name in the link), what it is,
+  `/c/<token>`. It says who it's with (the name the person gave [with their link](#names-in-the-address)), what it is,
   how long it takes and where, and shows a month with the days that have times, then a day's times. It
   opens on the first day with any. Where is the place, or that it's a call: a call's own address, however
   it's typed, is only for whoever books.
@@ -556,6 +558,11 @@ rather than random letters, unlike a shared link's.
   them, starting with a letter, and one nobody else on the host has.
 - **Never their username**, which is half of signing in: a name the same as their own username is
   refused, and says why.
+- **What bookers see them called** is asked for beside it, since an address can't say "Ethan Teng". It starts as the name
+  their account shows, and goes on following that until they say something else. An account that was never given a name
+  shows its username, so then it starts empty, to be filled in. Whoever had a link before this was asked for is called by
+  the name in it until they do. Changing the link saves the name as the form shows it, so it's never changed by that. It's on every
+  booking page, bookings already made included, and in the calendar file.
 - **A few names are kept back** (`BookingWords`), such as `manage`, which the booker's own links use.
 - **Changing a name**, theirs or a meeting type's, keeps the old address working, leading to the new
   one. An old name is never given to anybody else, even after its owner is deleted, so a link sent out
@@ -705,7 +712,7 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. `canAnswer` is whether it can be answered here, and `booked` who booked it. Built. |
 | `POST /events/{id}/answer?zone=` | `{ answer, all, start, end }`: `accepted`, `tentative` or `declined`, for that one time or `all` of a repeating event. `start` and `end` are when it was as the person saw it: 412 when it has moved since. Answers with the event as it is now. Built. |
 | `GET /changes?since=&wait=` | The calendars changed since the cursor an earlier answer gave, to read again: one that can't be found has gone. Starting or ceasing to have a `problem` is a change; still having it isn't. Held up to 30 seconds, as Mail's is. `reset` means the cursor is from before the copy was put back from a backup: read everything again. Built. |
-| `GET`, `PUT /name` | The person's name in booking addresses, with one to suggest until they've chosen, what every link starts with (`at`), and whether anybody outside can open one (`reachable`). `GET /name?try=` says why one can't be chosen (`problem`), or null. Built. |
+| `GET`, `PUT /name` | The person's name in booking addresses (`name`), with one to suggest until they've chosen, what bookers see them called (`shown`, which stays as it is when it isn't sent, and goes back to what it would be when it's blank), what every link starts with (`at`), and whether anybody outside can open one (`reachable`). `GET /name?try=` says why one can't be chosen (`problem`), or null. Built. |
 | `GET`, `POST /meeting-types`, `PATCH`, `DELETE /meeting-types/{id}` | The person's meeting types: their settings (`MeetingSettings`), `path`, `link`, and `problem`, what's to be put right before one can be booked as it's meant to be. What a change says is changed, null included, and the rest stays. Built. |
 | `GET /bookings?from=&to=`, `POST /bookings/{id}/cancel` | Bookings made through the person's links, from now on unless `from` says, cancelled ones too; and cancelling one, with `{ reason }`. Built. |
 | `PUT /device`, `DELETE /device` | `{ token, sandbox }`: the phone this session is signed in on, to tell of new bookings, and no longer, as Mail's. Built. |
