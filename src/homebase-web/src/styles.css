@@ -8991,6 +8991,29 @@ button.booking-coming-line:hover {
   max-width: 1150px;
   padding-top: 48px;
 }
+.booking-credit {
+  display: flex;
+  justify-content: center;
+  padding: 8px 20px 18px;
+}
+.booking-credit a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.booking-credit img {
+  border-radius: 4px;
+}
+.booking-credit strong {
+  color: var(--text);
+}
+.booking-credit a:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .booking-card {
   display: grid;
   grid-template-columns: minmax(230px, 0.75fr) minmax(0, 1.75fr);

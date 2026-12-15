@@ -10,11 +10,14 @@ export default function PublicFrame({
   actions,
   className = "",
   content = "main-content",
+  footer,
   children,
 }: {
   actions?: ReactNode;
   className?: string;
   content?: string;
+  /** What's at the foot of the page, under whatever is on it. */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { theme, toggle } = useTheme();
@@ -38,6 +41,7 @@ export default function PublicFrame({
       <main>
         <div className={content}>{children}</div>
       </main>
+      {footer}
     </div>
   );
 }

@@ -208,6 +208,8 @@ describe("booking somebody", () => {
     answer = () => json({ detail: "There’s nothing to book here." }, 404);
     render(<BookPage route={{ page: "person", name: "nobody" }} />);
     expect(await screen.findByRole("heading", { name: "This link doesn’t work" })).toBeInTheDocument();
+    // Whatever a booking page has on it, it says what it's made with.
+    expect(screen.getByRole("link", { name: "Booked with Uncloud · uncloud.life" })).toHaveAttribute("href", "https://www.uncloud.life/");
     expect(screen.getByText("There’s nothing to book here.")).toBeInTheDocument();
   });
 
