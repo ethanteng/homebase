@@ -23,7 +23,7 @@
 .homepage #main .quiet{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--blue);font-size:.92rem;font-weight:670}
 .homepage #main .hero-note{font-size:.79rem}
 .homepage #main .hardware{min-width:0;background:linear-gradient(145deg,#f6f9fe,#e9f0fc);border:1px solid #e1eaf8;border-radius:24px;padding:26px 28px 24px;display:grid;gap:17px;justify-items:center}
-.homepage #main .hardware .caps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%}
+.homepage #main .hardware .caps{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;width:100%}
 .homepage #main .capability{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px 3px 10px;min-width:0;background:#fff;border-radius:13px;color:var(--blue);box-shadow:0 5px 14px #263f6810}
 .homepage #main .capability strong{font-size:.7rem;line-height:1.1;color:var(--ink);letter-spacing:-.02em}
 .homepage #main .hardware img{width:100%;height:auto;max-width:495px;mix-blend-mode:multiply;margin:14px 0 0}
@@ -69,11 +69,23 @@
 .homepage #main .byline-rule{width:30px;height:2px;background:var(--blue)}
 .homepage #main .founder-byline strong{font-size:.92rem}
 .homepage #main .founder-byline small{color:var(--muted);display:block;font-size:.82rem}
+.homepage #main .real-booking{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.04fr);gap:48px;align-items:center;padding:48px 0}
+.homepage #main .booking-copy{display:grid;gap:18px;justify-items:start;min-width:0}
+.homepage #main .booking-copy h2{margin:0;font-size:clamp(1.9rem,3.9vw,3.1rem);font-weight:760;line-height:1.07;letter-spacing:-.045em;text-wrap:balance}
+.homepage #main .booking-copy>p:not(.booking-link-example){margin:0;max-width:46ch;color:var(--muted);font-size:clamp(1rem,1.4vw,1.14rem);line-height:1.58}
+.homepage #main .booking-points{display:grid;gap:9px;margin:0;padding:0;list-style:none;color:var(--muted);line-height:1.5}
+.homepage #main .booking-points li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:11px}
+.homepage #main .booking-points svg{margin-top:2px;color:#1f9d5c}
+/* Seven tiles need the room; below it they're four and three. */
+@media(max-width:1180px){
+.homepage #main .hardware .caps{display:flex;flex-wrap:wrap;justify-content:center}
+.homepage #main .capability{flex:0 0 calc((100% - 21px)/4);box-sizing:border-box}
+}
 @media(max-width:1000px){
 .homepage #main .hero{gap:26px}
 .homepage #main .hardware{padding:20px 15px}
-.homepage #main .hardware .caps{grid-template-columns:repeat(3,minmax(0,1fr))}
 .homepage #main .capability{padding:10px 3px}
+.homepage #main .real-booking{gap:30px}
 .homepage #main .hero-actions{gap:9px 16px}
 .homepage #main .hero-actions .buy{min-width:165px}
 .homepage #main .steps{gap:14px}
@@ -92,8 +104,11 @@
 .homepage #main .hero-actions .buy{width:100%;min-width:0;min-height:56px}
 .homepage #main .hardware{gap:12px;padding:17px 18px 16px}
 .homepage #main .hardware img{max-width:440px;margin:0}
-.homepage #main .hardware .caps{grid-template-columns:repeat(3,minmax(0,1fr))}
-.homepage #main .capability{gap:5px;padding:8px 2px}
+.homepage #main .hardware .caps{gap:6px}
+.homepage #main .capability{gap:5px;padding:8px 1px}
+.homepage #main .capability{flex-basis:calc((100% - 18px)/4)}
+.homepage #main .capability strong{font-size:clamp(.58rem,2.9vw,.68rem)}
+.homepage #main .real-booking{grid-template-columns:minmax(0,1fr);gap:26px;padding:27px 0 34px}
 .homepage #main .capability svg{width:22px;height:22px}
 .homepage #main .hardware figcaption strong{font-size:.98rem}
 .homepage #main .hardware figcaption span{font-size:.78rem}

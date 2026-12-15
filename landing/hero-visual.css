@@ -60,6 +60,7 @@
 .bill-onedrive { --mark: url('./icons/microsoftonedrive.svg'); }
 .bill-1password { --mark: url('./icons/1password.svg'); }
 .bill-lastpass { --mark: url('./icons/lastpass.svg'); }
+.bill-calendly { --mark: url('./icons/calendar.svg'); }
 .bill-chrome { --mark: url('./icons/googlechrome.svg'); }
 .bill-safari { --mark: url('./icons/safari.svg'); }
 .bill-firefox { --mark: url('./icons/firefoxbrowser.svg'); }

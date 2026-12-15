@@ -53,7 +53,7 @@ function inspectFaqAndPurchase() {
   }
   const privacy=main?.querySelector(".scan-feature-hero--privacy");
   if(privacy){
-    const message=privacy.querySelector(".privacy-hero-message h2"),graphic=privacy.querySelector(".privacy-hero-art"),cta=privacy.querySelector("#buy-hero");
+    const message=privacy.querySelector(".privacy-hero-message h2"),graphic=privacy.querySelector(".privacy-hero-art, .booking-picture"),cta=privacy.querySelector("#buy-hero");
     if(!message||!graphic||!cta)checks.push({type:"privacy-hero-content"});
     else{
       const rect=message.getBoundingClientRect(), art=graphic.getBoundingClientRect(), button=cta.getBoundingClientRect();
@@ -162,8 +162,12 @@ async function assertHardwareAspectRatio(page) {
           await page.locator("#savings-disclosure > summary").click();
           assert.equal(await page.locator("#savings-total").isVisible(),true);
           await assertHardwareAspectRatio(page);
+          const booking=page.locator("#booking");
+          await booking.scrollIntoViewIfNeeded();
+          await booking.locator("img").evaluate(img=>img.decode());
+          if(width===320||width===390)await booking.screenshot({path:path.join(output,"booking-"+width+".png"),animations:"disabled"});
           const tourTabs=page.locator("#tour [role=tab]");
-          assert.equal(await tourTabs.count(),6);
+          assert.equal(await tourTabs.count(),7);
           for(const tab of await tourTabs.all()){
             await tab.click();
             assert.equal(await tab.getAttribute("aria-selected"),"true");
@@ -188,7 +192,7 @@ async function assertHardwareAspectRatio(page) {
           await table.evaluate(e=>e.scrollLeft=0);
           await table.screenshot({path:path.join(output,slug+"-comparison-390.png")});
         }
-        if(width===390 && ["files","uncloud-vs-nextcloud","dropbox-alternative","backup","email","passwords"].includes(slug)){
+        if(width===390 && ["files","uncloud-vs-nextcloud","dropbox-alternative","backup","email","passwords","calendar"].includes(slug)){
           const disclosure=page.locator("main .scan-disclosure").first();
           assert.equal(await disclosure.getAttribute("open"),null);
           await disclosure.locator("summary").click();
@@ -217,7 +221,7 @@ async function assertHardwareAspectRatio(page) {
         if(layout.scrollWidth>1282||layout.offenders.length)errors.push({type:"desktop-home-overflow",slug,width:1280,...layout});
         await assertHardwareAspectRatio(desktopPage);
         const tabs=desktopPage.locator("#tour [role=tab]");
-        assert.equal(await tabs.count(),6);
+        assert.equal(await tabs.count(),7);
         for(const tab of await tabs.all()){
           await tab.click();
           const panel=desktopPage.locator("#"+await tab.getAttribute("aria-controls"));
@@ -237,7 +241,7 @@ async function assertHardwareAspectRatio(page) {
       if(!await desktopPage.locator("main :is(.scan-faq,.scan-acq-faq,.move-faq,.faq-questions)").count())continue;
       desktopChecks++;
       for(const issue of await desktopPage.evaluate(inspectFaqAndPurchase))errors.push({slug,width:1280,...issue});
-      if(["files","uncloud-vs-umbrel","switch","email","passwords"].includes(slug)){
+      if(["files","uncloud-vs-umbrel","switch","email","passwords","calendar"].includes(slug)){
         await desktopPage.screenshot({path:path.join(output,slug+"-desktop.png"),animations:"disabled"});
         await desktopPage.locator("main :is(.scan-faq,.scan-acq-faq,.move-faq,.faq-questions)").screenshot({path:path.join(output,slug+"-faq-desktop.png"),animations:"disabled"});
       }

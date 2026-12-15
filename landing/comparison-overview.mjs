@@ -1,7 +1,7 @@
 // Shared overview for the homepage and comparison hub. The homepage is a compact signpost; the full comparison matrix is on /compare.
 // Compare the same decision criteria instead of listing competitor cards as product features.
 const PRODUCTS = [
-  {name:"Uncloud", label:"One Mac app", setup:"Install Uncloud on macOS", hardware:"A compatible Mac you already own", experience:"Integrated files, notes, passwords, email and chats for your household", cost:"$99 once for your household", href:"/personal-cloud", link:"Explore Uncloud"},
+  {name:"Uncloud", label:"One Mac app", setup:"Install Uncloud on macOS", hardware:"A compatible Mac you already own", experience:"Integrated files, notes, passwords, email, calendars and chats for your household", cost:"$99 once for your household", href:"/personal-cloud", link:"Explore Uncloud"},
   {name:"Nextcloud", label:"Server platform", setup:"Guided server deployment or hosted service", hardware:"Compatible server hardware or hosting", experience:"Files, productivity tools and collaboration apps", cost:"Free self-hosted software; hosting costs vary", href:"/uncloud-vs-nextcloud", link:"Uncloud vs. Nextcloud"},
   {name:"Umbrel", label:"Home server OS", setup:"Install umbrelOS or use an Umbrel device", hardware:"Compatible hardware or a preconfigured appliance", experience:"Built-in file and photo tools plus an app ecosystem", cost:"Free OS for personal use; hardware optional", href:"/uncloud-vs-umbrel", link:"Uncloud vs. Umbrel"},
   {name:"BeeStation", label:"Storage appliance", setup:"Set up a dedicated BeeStation", hardware:"A BeeStation device", experience:"Files, photos and backups", cost:"Purchase the appliance", href:"/uncloud-vs-beestation", link:"Uncloud vs. BeeStation"}

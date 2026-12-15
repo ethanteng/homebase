@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { headerActions, footerNavigation } from "./site-navigation.mjs";
 import { renderComparisonOverview } from "./comparison-overview.mjs";
 import { backupDiagram, recoverySteps, backupHistory } from "./backup-marketing.mjs";
+import { bookingLink, bookingPicture } from "./booking-marketing.mjs";
 export const PAGES = {
   "files": {
     "label": "Files",
@@ -334,6 +335,65 @@ export const PAGES = {
       ]
     ]
   },
+  "calendar": {
+    "label": "Calendar",
+    "title": "Calendar and Booking Links on Your Own Mac | Uncloud",
+    "description": "Share a booking link that offers only the times you’re free, checked across your Google, iCloud, Fastmail, Zoho and Proton calendars. $99 once.",
+    "headline": "Let people book time with you.",
+    "lede": "Share a link that offers only the times you’re free, checked against every calendar you’ve connected.",
+    "cards": [
+      [
+        "A link for each kind of meeting",
+        "Set the length, your hours, how much notice you need and what to ask."
+      ],
+      [
+        "No more double-booking",
+        "Work, family and personal calendars all count. If you’re busy on one, that time isn’t offered."
+      ],
+      [
+        "Plans change",
+        "Whoever booked can move or cancel from their own link, and your calendar keeps up."
+      ],
+      [
+        "Video or in person",
+        "A Google Meet made for each booking, your own video link, a phone call or a place."
+      ],
+      [
+        "See every calendar together",
+        "One schedule by day, week, month or list, in your browser or on your phone."
+      ],
+      [
+        "Everyone gets their own",
+        "Each person in the household has their own calendars and links, private to them."
+      ]
+    ],
+    "detailTitle": "Keep the calendars you have.",
+    "detail": "Sign in to Google, connect iCloud, Fastmail or Zoho with an app password, or add Proton with its share link. Uncloud keeps a copy on your Mac, works out your free times there, and puts each booking on the calendar you choose. Bookings can go into any calendar but Proton, which counts toward your busy times. An admin turns Calendar on for each person. Booking links need Access from anywhere, with your Mac awake and online.",
+    "links": [
+      [
+        "email",
+        "Email"
+      ],
+      [
+        "personal-cloud",
+        "Explore all features"
+      ]
+    ],
+    "faq": [
+      [
+        "What can people see when they open my link?",
+        "Your name, the kind of meeting, and the times you’re free. Not what fills the rest of your day, and not which calendars you use."
+      ],
+      [
+        "Is Uncloud a calendar provider?",
+        "No. Your events stay with Google, iCloud or whoever you use now, and you add and change them there. Uncloud brings them together, keeps a copy on your Mac, and adds booking."
+      ],
+      [
+        "Which calendars can I connect?",
+        "Google, iCloud, Fastmail, Zoho and others that use CalDAV. Proton works too, for your schedule and busy times. Outlook and Microsoft 365 calendars can’t be connected."
+      ]
+    ]
+  },
   "chat": {
     "label": "Chats",
     "title": "Private Household Chat and Guest Channels | Uncloud",
@@ -420,7 +480,7 @@ export const PAGES = {
       ],
       [
         "Recover your household’s digital life",
-        "A host rebuild brings back backed-up files, imported notes, household accounts, password vaults, email and chats, not just a folder of documents."
+        "A host rebuild brings back backed-up files, imported notes, household accounts, password vaults, email, calendars and chats, not just a folder of documents."
       ],
       [
         "Restore individual files and folders",
@@ -450,7 +510,7 @@ export const PAGES = {
     "faq": [
       [
         "What happens if my Mac crashes or the drive fails?",
-        "If you have a successful Uncloud Backup with IDrive, use your recovery kit to rebuild Uncloud on a compatible replacement Mac with enough storage. Your household accounts and backed-up files, password vaults, mail and chats can return from that backup."
+        "If you have a successful Uncloud Backup with IDrive, use your recovery kit to rebuild Uncloud on a compatible replacement Mac with enough storage. Your household accounts and backed-up files, password vaults, mail, calendars and chats can return from that backup."
       ],
       [
         "What does IDrive do?",
@@ -477,9 +537,9 @@ export const PAGES = {
   "personal-cloud": {
     "label": "Personal cloud",
     "title": "Your Household’s Personal Cloud | Uncloud",
-    "description": "Learn what a personal cloud is and how Uncloud turns a Mac into one for household files, notes, passwords, email and chats.",
+    "description": "Learn what a personal cloud is and how Uncloud turns a Mac into one for household files, notes, passwords, email, calendars and chats.",
     "headline": "A personal cloud for everyday life.",
-    "lede": "One app for your household’s files, photos, notes, passwords, email and chats. On the Mac you already own.",
+    "lede": "One app for your household’s files, photos, notes, passwords, email, calendars and chats. On the Mac you already own.",
     "cards": [
       [
         "Files and photos",
@@ -500,6 +560,11 @@ export const PAGES = {
         "Email",
         "Connect compatible accounts and retain a searchable copy at home.",
         "email"
+      ],
+      [
+        "Calendar",
+        "Your calendars in one schedule, with links people can book you from.",
+        "calendar"
       ],
       [
         "Chats",
@@ -741,7 +806,7 @@ export const PAGES = {
       ],
       [
         "Build around everyday life",
-        "Uncloud has grown from file storage into a household personal cloud for notes, passwords, email and chats. The goal is to make owning your digital life a practical option."
+        "Uncloud has grown from file storage into a household personal cloud for notes, passwords, email, calendars and chats. The goal is to make owning your digital life a practical option."
       ]
     ],
     "detailTitle": "A small product with a clear purpose.",
@@ -779,7 +844,7 @@ export const PAGES = {
 export const FEATURE_SLUGS = Object.keys(PAGES);
 const ORIGIN = "https://www.uncloud.life";
 const TRACKING = "<!-- Only the public landing site sends measurement. Local/preview builds stay quiet. -->\n    <script>\n      window.dataLayer = window.dataLayer || [];\n      function gtag() { dataLayer.push(arguments); }\n      gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });\n      if (new URLSearchParams(location.search).get('measurement_debug') === '1') {\n        gtag('set', { debug_mode: true });\n      }\n      if (['uncloud.life', 'www.uncloud.life'].includes(location.hostname)) {\n        (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':\n        new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],\n        j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=\n        'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);\n        })(window,document,'script','dataLayer','GTM-KS2XST5Z');\n      }\n    </script>";
-const FOOTER = "<footer class=\"site-footer\">\n        <nav class=\"compare-nav site-directory\" aria-label=\"Explore Uncloud\"><div><strong>Personal cloud</strong><a href=\"/personal-cloud\">Overview</a>\n<a href=\"/files\">Files</a>\n<a href=\"/photos\">Photos</a>\n<a href=\"/notes\">Notes</a>\n<a href=\"/passwords\">Passwords</a>\n<a href=\"/email\">Email</a>\n<a href=\"/chat\">Chats</a>\n<a href=\"/backup\">Backup & recovery</a></div><div><strong>Compare</strong><a href=\"/compare\">All comparisons</a>\n<a href=\"/uncloud-vs-nextcloud\">Uncloud vs. Nextcloud</a>\n<a href=\"/uncloud-vs-umbrel\">Uncloud vs. Umbrel</a>\n<a href=\"/uncloud-vs-beestation\">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href=\"/dropbox-alternative\">Dropbox alternative</a>\n<a href=\"/google-drive-alternative\">Google Drive alternative</a>\n<a href=\"/icloud-alternative\">iCloud alternative</a>\n<a href=\"/onedrive-alternative\">OneDrive alternative</a>\n<a href=\"/evernote-alternative\">Evernote alternative</a>\n<a href=\"/notion-alternative\">Notion alternative</a>\n<a href=\"/1password-alternative\">1Password alternative</a>\n<a href=\"/lastpass-alternative\">LastPass alternative</a></div><div><strong>Resources</strong><a href=\"/switch\">Switching to Uncloud</a>\n<a href=\"/personal-cloud-software\">Personal cloud software</a>\n<a href=\"/mac-personal-cloud\">Personal cloud for Mac</a>\n<a href=\"/about\">About Uncloud</a><a href=\"/#pricing\">Pricing</a></div></nav>\n        <div class=\"footer-links\">\n          <a class=\"partners-link\" href=\"/help\">Help</a>\n          <a class=\"partners-link\" href=\"/faq\">FAQ</a>\n          <a class=\"partners-link\" href=\"/hardware\">Buy more storage</a>\n          <a class=\"partners-link\" href=\"/partners\">For Partners</a>\n          <span class=\"social-links\">\n            <a id=\"instagram-footer\" class=\"instagram-link\" href=\"https://www.instagram.com/uncloudlife/\" aria-label=\"Uncloud on Instagram\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\"><rect x=\"2.6\" y=\"2.6\" width=\"18.8\" height=\"18.8\" rx=\"5.4\"/><circle cx=\"12\" cy=\"12\" r=\"4.4\"/></g><circle cx=\"17.5\" cy=\"6.5\" r=\"1.35\" fill=\"currentColor\"/></svg>\n            </a>\n            <a id=\"x-footer\" class=\"x-link\" href=\"https://x.com/uncloudlife\" aria-label=\"Uncloud on X\">\n              <svg viewBox=\"-1.5 -1.5 27 27\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z\"/></svg>\n            </a>\n            <a id=\"youtube-footer\" class=\"youtube-link\" href=\"https://www.youtube.com/@Uncloud-life\" aria-label=\"Uncloud on YouTube\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z\"/></svg>\n            </a>\n            <a id=\"github-footer\" class=\"github-link\" href=\"https://github.com/ethanteng/homebase\" aria-label=\"Uncloud on GitHub\">\n              <svg viewBox=\"0 0 16 16\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg>\n            </a>\n          </span>\n        </div>\n        <div class=\"footer-legal\">\n          <p>© 2026 Baud Studios</p>\n          <a href=\"/privacy\">Privacy</a>\n          <a href=\"/terms\">Terms</a>\n        </div>\n      </footer>";
+const FOOTER = "<footer class=\"site-footer\">\n        <nav class=\"compare-nav site-directory\" aria-label=\"Explore Uncloud\"><div><strong>Personal cloud</strong><a href=\"/personal-cloud\">Overview</a>\n<a href=\"/files\">Files</a>\n<a href=\"/photos\">Photos</a>\n<a href=\"/notes\">Notes</a>\n<a href=\"/passwords\">Passwords</a>\n<a href=\"/email\">Email</a>\n<a href=\"/calendar\">Calendar</a>\n<a href=\"/chat\">Chats</a>\n<a href=\"/backup\">Backup & recovery</a></div><div><strong>Compare</strong><a href=\"/compare\">All comparisons</a>\n<a href=\"/uncloud-vs-nextcloud\">Uncloud vs. Nextcloud</a>\n<a href=\"/uncloud-vs-umbrel\">Uncloud vs. Umbrel</a>\n<a href=\"/uncloud-vs-beestation\">Uncloud vs. BeeStation</a></div><div><strong>Switch from</strong><a href=\"/dropbox-alternative\">Dropbox alternative</a>\n<a href=\"/google-drive-alternative\">Google Drive alternative</a>\n<a href=\"/icloud-alternative\">iCloud alternative</a>\n<a href=\"/onedrive-alternative\">OneDrive alternative</a>\n<a href=\"/evernote-alternative\">Evernote alternative</a>\n<a href=\"/notion-alternative\">Notion alternative</a>\n<a href=\"/1password-alternative\">1Password alternative</a>\n<a href=\"/lastpass-alternative\">LastPass alternative</a></div><div><strong>Resources</strong><a href=\"/switch\">Switching to Uncloud</a>\n<a href=\"/personal-cloud-software\">Personal cloud software</a>\n<a href=\"/mac-personal-cloud\">Personal cloud for Mac</a>\n<a href=\"/about\">About Uncloud</a><a href=\"/#pricing\">Pricing</a></div></nav>\n        <div class=\"footer-links\">\n          <a class=\"partners-link\" href=\"/help\">Help</a>\n          <a class=\"partners-link\" href=\"/faq\">FAQ</a>\n          <a class=\"partners-link\" href=\"/hardware\">Buy more storage</a>\n          <a class=\"partners-link\" href=\"/partners\">For Partners</a>\n          <span class=\"social-links\">\n            <a id=\"instagram-footer\" class=\"instagram-link\" href=\"https://www.instagram.com/uncloudlife/\" aria-label=\"Uncloud on Instagram\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\"><rect x=\"2.6\" y=\"2.6\" width=\"18.8\" height=\"18.8\" rx=\"5.4\"/><circle cx=\"12\" cy=\"12\" r=\"4.4\"/></g><circle cx=\"17.5\" cy=\"6.5\" r=\"1.35\" fill=\"currentColor\"/></svg>\n            </a>\n            <a id=\"x-footer\" class=\"x-link\" href=\"https://x.com/uncloudlife\" aria-label=\"Uncloud on X\">\n              <svg viewBox=\"-1.5 -1.5 27 27\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z\"/></svg>\n            </a>\n            <a id=\"youtube-footer\" class=\"youtube-link\" href=\"https://www.youtube.com/@Uncloud-life\" aria-label=\"Uncloud on YouTube\">\n              <svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z\"/></svg>\n            </a>\n            <a id=\"github-footer\" class=\"github-link\" href=\"https://github.com/ethanteng/homebase\" aria-label=\"Uncloud on GitHub\">\n              <svg viewBox=\"0 0 16 16\" width=\"22\" height=\"22\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg>\n            </a>\n          </span>\n        </div>\n        <div class=\"footer-legal\">\n          <p>© 2026 Baud Studios</p>\n          <a href=\"/privacy\">Privacy</a>\n          <a href=\"/terms\">Terms</a>\n        </div>\n      </footer>";
 const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 // FAQ answers show the support address as a link; the structured data keeps it as plain text.
 const linkEmail = (html) => html.replaceAll("hello@uncloud.life", '<a href="mailto:hello@uncloud.life">hello@uncloud.life</a>');
@@ -882,7 +947,7 @@ const SCAN_HIGHLIGHTS = {
     ],
     [
       "Recover more than files",
-      "Rebuild backed-up accounts, notes, vaults, mail and chats."
+      "Rebuild backed-up accounts, notes, vaults, mail, calendars and chats."
     ]
   ],
   "personal-cloud-software": [
@@ -974,6 +1039,12 @@ const PRIVACY_HERO = {
     caption: "Encrypted on your devices. Stored on hardware you control."
   }
 };
+// The Calendar page leads with booking. Its product view is an actual capture with sample content, as the homepage's are.
+const BOOKING_HERO = {
+  heading: "Without another subscription.",
+  copy: PAGES.calendar.lede
+};
+const CALENDAR_VIEW = '<figure class="pc-feature-art pc-feature-art--capture"><picture><source media="(max-width:620px)" srcset="./screens/calendar-mobile.webp" width="320" height="600" /><img src="./screens/calendar-desktop.webp" width="1060" height="600" alt="Uncloud Calendar: a week with work, family, kids and personal calendars together" loading="lazy" /></picture></figure>';
 const PRIVACY_ICONS = {
   cloud:'<path d="M6.5 19a5 5 0 1 1 1-9.9A6.2 6.2 0 0 1 19.2 9a5 5 0 0 1-.7 10z"/>',
   mac:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
@@ -1008,7 +1079,10 @@ export function renderFeature(slug) {
   const ld = {"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#webpage",url,name:p.title,description:p.description,inLanguage:"en",isPartOf:{"@id":ORIGIN+"/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem",position:1,name:"Uncloud",item:ORIGIN+"/"},{"@type":"ListItem",position:2,name:p.label,item:url}]},{"@type":"FAQPage",mainEntity:p.faq.map(([q,a])=>({"@type":"Question",name:q,acceptedAnswer:{"@type":"Answer",text:a}}))}]};
   const privacy = PRIVACY_HERO[slug];
   const productImage = p.image ? '<figure class="pc-feature-art"><picture><source media="(max-width:620px)" srcset="./screens/tour-'+p.image+'-phone.webp" width="320" height="600" /><img src="./screens/tour-'+p.image+'.webp" width="1060" height="600" alt="'+esc(p.art)+'" /></picture><figcaption>Product view; some screens are illustrative.</figcaption></figure>' : "";
-  const image = slug === "backup" ? backupDiagram() : privacy ? privacyGraphic(slug) : productImage;
+  const booking = slug === "calendar";
+  const message = booking ? BOOKING_HERO : privacy;
+  const detailImage = booking ? CALENDAR_VIEW : privacy ? productImage : "";
+  const image = slug === "backup" ? backupDiagram() : booking ? bookingPicture(bookingLink()) : privacy ? privacyGraphic(slug) : productImage;
   const macGuide = slug === "mac-personal-cloud";
   const cardMarkup = ([title,body,dest])=>'<article class="pc-card"><h3>'+((slug==="personal-cloud"||macGuide)&&dest?'<a class="feature-title-link" href="/'+esc(dest)+'">'+esc(title)+'</a>':esc(title))+'</h3><p>'+esc(body)+'</p></article>';
   const cards = (SCAN_HIGHLIGHTS[slug] || p.cards).map(cardMarkup).join("\n");
@@ -1032,7 +1106,7 @@ ${TRACKING}
 <meta property="og:site_name" content="Uncloud" />
 <meta property="og:url" content="${url}" />
 <meta property="og:image" content="${ORIGIN}/social-card.png" />
-<meta property="og:image:alt" content="Uncloud — your own personal cloud" />
+<meta property="og:image:alt" content="Uncloud: Bring your digital life home. $99 once for your household." />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${esc(p.title)}" />
 <meta name="twitter:description" content="${esc(p.description)}" />
@@ -1053,8 +1127,8 @@ ${TRACKING}
 ${headerActions(slug)}
 </header>
 <main id="main">
-<section class="pc-feature-hero scan-feature-hero${image?"":" scan-feature-hero--text"}${privacy?" scan-feature-hero--privacy":""}" aria-labelledby="hero-heading">
-<div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1>${privacy?'<div class="privacy-hero-message"><h2>'+esc(privacy.heading)+'</h2><p>'+esc(privacy.copy)+'</p></div>':'<p class="pc-lede">'+esc(p.lede)+'</p>'}${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a></div><p class="pc-small scan-feature-price">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<p class="pc-small scan-feature-price">$99 once for your household · macOS 12 or later</p></div>'}</div>
+<section class="pc-feature-hero scan-feature-hero${image?"":" scan-feature-hero--text"}${message?" scan-feature-hero--privacy":""}" aria-labelledby="hero-heading">
+<div><p class="pc-kicker">${slug==="backup"?"Uncloud Backup · Powered by IDrive e2":"Uncloud · "+esc(p.label)}</p><h1 id="hero-heading">${esc(p.headline)}</h1>${message?'<div class="privacy-hero-message"><h2>'+esc(message.heading)+'</h2><p>'+esc(message.copy)+'</p></div>':'<p class="pc-lede">'+esc(p.lede)+'</p>'}${slug==="backup"?'<div class="hero-actions"><a class="backup-primary-button" href="#recovery">See how recovery works</a></div><p class="pc-small scan-feature-price">Optional offsite backup, managed through Uncloud.</p>':'<div class="hero-actions">'+buy("hero")+'<p class="pc-small scan-feature-price">$99 once for your household · macOS 12 or later</p></div>'}</div>
 ${image}
 </section>
 ${slug==="compare"?renderComparisonOverview(true):`<section class="pc-section scan-feature-highlights" aria-labelledby="features-heading">
@@ -1062,7 +1136,7 @@ ${macGuide?`<div class="pc-heading">
   <h2 id="features-heading">How to use a Mac mini as a home server</h2>
   <p><a href="/#founder-heading">Uncloud founder Ethan Teng</a> built Uncloud around a 2014 Mac mini and moved his family’s data onto it. The <a href="https://support.apple.com/en-us/102852">Late 2014 Mac mini supports macOS Monterey</a>, which meets the app’s minimum requirement.</p>
 </div>`:`<h2 id="features-heading">${slug==="backup"?"One backup. Your whole household.":slug==="about"?"Why I built it.":"What you can do"}</h2>`}
-<div class="pc-grid">${cards}</div>
+<div class="pc-grid${slug==="personal-cloud"?" pc-grid--closing":""}">${cards}</div>
 </section>`}
 ${slug==="backup"?recoverySteps():""}
 <section class="scan-feature-more" aria-labelledby="details-heading">
@@ -1070,7 +1144,7 @@ ${slug==="backup"?recoverySteps():""}
   <details class="scan-disclosure">
     <summary><span><strong>${slug==="compare"?"Compare other services":"More about "+esc(slug==="about"?"Uncloud":p.label[0].toLowerCase()+p.label.slice(1))}</strong><small>${slug==="compare"?"Dropbox, iCloud, Google Drive and more":"Features, setup and details"}</small></span><span class="scan-disclosure-arrow" aria-hidden="true">+</span></summary>
     <div class="scan-disclosure-body">
-${macGuide?"":`      ${privacy?productImage+"\n      ":""}${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}\n`}      ${slug==="backup"?backupHistory():""}
+${macGuide?"":`      ${detailImage?detailImage+"\n      ":""}${fullCards?`<div class="pc-grid">${fullCards}</div>`:""}\n`}      ${slug==="backup"?backupHistory():""}
       <div class="scan-detail-copy"><h3>${esc(p.detailTitle)}</h3><p>${esc(p.detail)}</p>${PRIVACY_CONTEXT[slug] || ""}${detailLink?'<p><a class="quiet-link" href="/'+esc(detailLink[0])+'">'+esc(detailLink[1])+' <span aria-hidden="true">→</span></a></p>':""}${otherServices?'<ul class="scan-service-links">'+otherServices+'</ul>':""}</div>
     </div>
   </details>

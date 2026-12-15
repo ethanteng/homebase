@@ -131,6 +131,8 @@
   cursor: pointer;
   transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
 }
+/* The last one on its own takes the row. */
+.savings-plan:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .savings-plan:hover { border-color: #7fa7df; }
 .savings-plan:has(input:checked) { background: #e7f0fd; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .savings-plan:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px; }

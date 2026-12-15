@@ -321,3 +321,22 @@ body{background:#fff}
 .scan-feature-more .pc-feature-art{max-width:780px;margin:0 auto;width:100%}
 @media(max-width:950px){.pc-feature-page .scan-feature-hero--privacy{grid-template-columns:minmax(0,1fr);gap:20px}.privacy-hero-art{width:100%;max-width:640px}}
 @media(max-width:620px){.privacy-hero-message{margin-top:14px;gap:7px}.privacy-hero-message h2{font-size:clamp(1.35rem,5.4vw,1.7rem)}.privacy-hero-message p{font-size:.98rem;line-height:1.5}.pc-feature-page .scan-feature-hero--privacy .hero-actions{margin-top:18px}.privacy-hero-art{padding:14px;gap:9px;border-radius:16px}.privacy-graphic-provider,.privacy-graphic-local{padding:12px;gap:10px}.privacy-graphic-icon{width:36px;height:36px;border-radius:8px}.privacy-graphic-icon svg{width:22px;height:22px}.privacy-graphic-end-icon{display:none}.privacy-graphic-local{grid-template-columns:auto minmax(0,1fr)}.privacy-graphic-provider p,.privacy-graphic-local p{font-size:.8rem}.privacy-hero-art figcaption{font-size:.78rem}}
+/* A booking link at work, on the Calendar page and the homepage (booking-marketing.mjs). */
+.booking-picture{position:relative;display:grid;justify-items:center;gap:16px;min-width:0;margin:0;padding:30px 20px;border:1px solid #d8e4f3;border-radius:22px;background:#eff5fd}
+.booking-picture img{display:block;width:min(248px,72%);height:auto;margin-right:min(130px,24%)}
+.booking-picture figcaption{position:absolute;right:18px;bottom:44px;display:flex;align-items:center;gap:13px;padding:13px 18px 13px 13px;border-radius:15px;background:#fff;box-shadow:0 0 0 1px #dbe4ef,0 16px 34px #23406a26}
+.booking-picture figcaption>span:last-child{display:grid;gap:2px}
+.booking-picture strong{color:var(--ink);font-size:.94rem;letter-spacing:-.01em}
+.booking-picture figcaption small{color:var(--muted);font-size:.84rem}
+.booking-picture-icon{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:#e4eefc;color:var(--accent)}
+.booking-link-example{display:inline-flex;align-items:center;gap:11px;max-width:100%;margin:0;padding:12px 16px;border:1px solid #d3e0f1;border-radius:12px;background:#fff;color:var(--muted);font-size:.96rem;line-height:1.4}
+.booking-link-example svg{flex:none;color:var(--accent)}
+.booking-link-example span{min-width:0;overflow-wrap:anywhere}
+.booking-link-example strong{color:var(--ink);font-weight:720}
+@media(max-width:950px){.booking-picture{width:100%;max-width:640px;box-sizing:border-box}}
+@media(max-width:620px){.booking-picture{padding:22px 14px;border-radius:18px}.booking-picture img{width:min(228px,80%);margin-right:0}.booking-picture figcaption{position:relative;right:auto;bottom:auto;margin-top:-58px}.booking-link-example{font-size:.9rem;padding:11px 13px}}
+/* A capture comes with its own backdrop. */
+.pc-feature-art.pc-feature-art--capture{padding:0;border:0;background:none;overflow:hidden;border-radius:16px}
+.pc-feature-art--capture img{display:block;width:100%;height:auto}
+/* The overview's last card, its backup, underneath the features. */
+.pc-grid--closing>:last-child{grid-column:1/-1}
