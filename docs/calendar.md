@@ -194,9 +194,10 @@ What might, each tried by the spike ([below](#what-the-spike-found)):
 Whichever work, the web app offers the best one there is: the app's if it's running on that
 computer, otherwise pasting, and on the iPhone its own.
 
-In the web app, Google opens in a tab of its own, and the page that opened it stays where it was with a
-field to paste the address in. It asks the host every couple of seconds whether that sign-in has been
-finished, so one that's caught closes the field by itself. Built.
+In the web app, Google opens in a tab of its own, and the page that opened it stays where it was, with a
+field to paste the address in and a link to the same sign-in for a browser that blocked the tab. It asks
+the host every couple of seconds whether that sign-in has been finished, so one that's caught closes the
+field by itself. Built.
 
 #### What the spike found
 

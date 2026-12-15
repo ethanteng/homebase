@@ -8323,7 +8323,7 @@ dialog.side-sheet.mail-compose {
 }
 .calendar-event-line a,
 .calendar-notes a,
-.calendar-connect .field-help a {
+.calendar-form p a {
   color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
