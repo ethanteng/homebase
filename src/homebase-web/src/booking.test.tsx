@@ -310,7 +310,7 @@ describe("the person's own", () => {
       if (path.startsWith("/calendar/events/")) return json(whole);
       if (path.startsWith("/calendar/changes")) return json({ cursor: 1, calendars: [], reset: false });
       if (path === "/calendar/name") {
-        if (method === "PUT") name = { ...name, name: String(body!.name), shown: typeof body!.shown === "string" ? body!.shown : name.shown, suggestion: null };
+        if (method === "PUT") name = { ...name, name: String(body!.name), shown: String(body!.shown), suggestion: null };
         return json(name);
       }
       if (path === "/calendar/meeting-types") {
@@ -342,6 +342,7 @@ describe("the person's own", () => {
     fireEvent.click(await screen.findByRole("button", { name: "New link" }));
     expect(sheet().getByLabelText("Link")).toHaveValue("sam");
     expect(sheet().getByLabelText("Your name")).toHaveValue("");
+    expect(sheet().getByLabelText("Your name")).toBeRequired();
     fireEvent.change(sheet().getByLabelText("Your name"), { target: { value: "Sam Rivera" } });
     expect(sheet().getByText("home.example/book/sam")).toBeInTheDocument();
     fireEvent.click(sheet().getByRole("button", { name: "Next" }));
@@ -373,38 +374,15 @@ describe("the person's own", () => {
     expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam", shown: "Samantha Rivera" });
   });
 
-  it.each([
-    { source: "the link", shown: "Sam" },
-    { source: "a long account name", shown: "S".repeat(101) },
-  ])("leaves the name from $source alone when only the link changes", async ({ shown }) => {
-    name = { ...name, shown };
+  it("keeps the name it shows when only the link changes, wherever that name came from", async () => {
+    name = { ...name, shown: "Sam" };
     await arrive("Booking links");
     fireEvent.click(await screen.findByRole("button", { name: "Change your name and link" }));
-    expect(sheet().getByLabelText("Your name")).toHaveValue(shown);
+    expect(sheet().getByLabelText("Your name")).toHaveValue("Sam");
     fireEvent.change(sheet().getByLabelText("Link"), { target: { value: "sam-rivera" } });
     fireEvent.click(sheet().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(asked("PUT", "/calendar/name")).toHaveLength(1));
-    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam-rivera" });
-  });
-
-  it("can clear a custom booking name", async () => {
-    await arrive("Booking links");
-    fireEvent.click(await screen.findByRole("button", { name: "Change your name and link" }));
-    fireEvent.change(sheet().getByLabelText("Your name"), { target: { value: "" } });
-    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(asked("PUT", "/calendar/name")).toHaveLength(1));
-    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam", shown: "" });
-  });
-
-  it("can use the first link as the booking name when no name is entered", async () => {
-    name = { ...name, name: null, shown: null, suggestion: "sam" };
-    types = [];
-    await arrive("Booking links");
-    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
-    expect(sheet().getByLabelText("Your name")).toHaveValue("");
-    fireEvent.click(sheet().getByRole("button", { name: "Next" }));
-    expect(await screen.findByRole("heading", { name: "New booking link" })).toBeInTheDocument();
-    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam" });
+    expect(asked("PUT", "/calendar/name")[0].body).toEqual({ name: "sam-rivera", shown: "Sam" });
   });
 
   it("lists links to copy and switch off, and what's coming up", async () => {
@@ -493,7 +471,7 @@ describe("the person's own", () => {
   it.each([
     { secondAddress: "sam@icloud.com", googleGroup: "sam@gmail.com", iCloudGroup: "sam@icloud.com" },
     { secondAddress: "sam@gmail.com", googleGroup: "sam@gmail.com · Google Calendar", iCloudGroup: "sam@gmail.com · iCloud Calendar" },
-  ])("identifies conflict calendars when the second account is $secondAddress", async ({ secondAddress, googleGroup, iCloudGroup }) => {
+  ])("says whose each calendar is, and who can book one that isn't on the page, when the second account is $secondAddress", async ({ secondAddress, googleGroup, iCloudGroup }) => {
     const usual = answer;
     const work = (id: number, account: string, busy: boolean) =>
       ({ id, account, name: "Work", shown: true, busy, color: "blue", owned: true, writable: true, main: true, checkedAt: null, problem: null });
@@ -507,6 +485,10 @@ describe("the person's own", () => {
     await arrive("Booking links");
     fireEvent.click(await screen.findByRole("button", { name: /^Coffee ?1 hr/ }));
     fireEvent.click(sheet().getByRole("button", { name: "More options" }));
+    expect(within(sheet().getByLabelText("Add to calendar")).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      `Work · ${googleGroup}`,
+      `Work · ${iCloudGroup}`,
+    ]);
     const counted = (account: string) => {
       const group = within(sheet().getByRole("group", { name: account }));
       expect(group.getByText(account)).toBeVisible();

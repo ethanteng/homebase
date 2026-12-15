@@ -560,7 +560,8 @@ rather than random letters, unlike a shared link's.
   refused, and says why.
 - **What bookers see them called** is asked for beside it, since an address can't say "Ethan Teng". It starts as the name
   their account shows, and goes on following that until they say something else. An account that was never given a name
-  shows its username, so then it starts empty, and is made from the name in the link if nothing is said. It's on every
+  shows its username, so then it starts empty, to be filled in. Whoever had a link before this was asked for is called by
+  the name in it until they do. Changing the link saves the name as the form shows it, so it's never changed by that. It's on every
   booking page, bookings already made included, and in the calendar file.
 - **A few names are kept back** (`BookingWords`), such as `manage`, which the booker's own links use.
 - **Changing a name**, theirs or a meeting type's, keeps the old address working, leading to the new

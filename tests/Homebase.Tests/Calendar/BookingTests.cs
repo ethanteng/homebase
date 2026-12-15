@@ -918,6 +918,8 @@ public sealed class BookingTests : IAsyncDisposable
         // Their account is called what they sign in with, so there's nothing to call them until they have a link.
         Assert.Equal(JsonValueKind.Null, (await GetAsync(owner, "name")).GetProperty("shown").ValueKind);
         Assert.Equal("Samrivera", await NamedAsync(new { name = "samrivera" }));
+        // Said again with another link, it's theirs from then on, and not the new link's.
+        Assert.Equal("Samrivera", await NamedAsync(new { name = "samr", shown = "Samrivera" }));
         Assert.Equal("Sam Rivera", await NamedAsync(new { name = "samrivera", shown = " Sam \n Rivera " }));
 
         await TypeAsync(owner);
@@ -945,6 +947,12 @@ public sealed class BookingTests : IAsyncDisposable
         Assert.Equal("S. Rivera", Text(await GetAsync(owner, "name"), "shown"));
         Assert.Equal("Sam", await NamedAsync(new { name = "sam", shown = "Sam" }));
         Assert.Equal("S. Rivera", await NamedAsync(new { name = "sam", shown = " " }));
+        // However long that is, and whatever spaces are in it: it's only what they say themselves that has to be short.
+        var account = new string('S', 60) + "  " + new string('R', 60);
+        await CallAsync(account);
+        Assert.Equal(account, await NamedAsync(new { name = "samuel", shown = account }));
+        await CallAsync("Sam Rivera");
+        Assert.Equal("Sam Rivera", Text(await GetAsync(owner, "name"), "shown"));
     }
 
     [Fact]

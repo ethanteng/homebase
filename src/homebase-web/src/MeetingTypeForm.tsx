@@ -211,16 +211,12 @@ export default function MeetingTypeForm({
     </div>
   );
   const calendars = groups.flatMap((group) => group.calendars);
-  const accountTitleCounts = new Map<string, number>();
-  const titledGroups = groups.map((group) => {
+  // Google and iCloud can have the same address, and then it takes the provider to tell them apart.
+  const titles = groups.map((group) => accountTitle(group, group.calendars));
+  const titleOf = (group: CalendarGroup) => {
     const title = accountTitle(group, group.calendars);
-    accountTitleCounts.set(title, (accountTitleCounts.get(title) ?? 0) + 1);
-    return { group, title };
-  });
-  const conflictGroups = titledGroups.map(({ group, title }) => ({
-    ...group,
-    title: accountTitleCounts.get(title) === 1 ? title : `${title} · ${group.providerName}`,
-  }));
+    return titles.filter((each) => each === title).length > 1 ? `${title} · ${group.providerName}` : title;
+  };
   const order = [...WEEK.slice(first), ...WEEK.slice(0, first)];
   const none = (value: number) => within(value);
   return (
@@ -275,7 +271,7 @@ export default function MeetingTypeForm({
             {!into.some((each) => each.calendar.id === settings.calendar) && <option value="">Choose a calendar</option>}
             {into.map(({ calendar, group }) => (
               <option key={calendar.id} value={calendar.id}>
-                {calendar.name === accountTitle(group, group.calendars) ? calendar.name : `${calendar.name} · ${accountTitle(group, group.calendars)}`}
+                {calendar.name === accountTitle(group, group.calendars) ? titleOf(group) : `${calendar.name} · ${titleOf(group)}`}
               </option>
             ))}
           </select>,
@@ -427,10 +423,10 @@ export default function MeetingTypeForm({
             </fieldset>
             <fieldset className="booking-counted">
               <legend>Calendars to check for conflicts</legend>
-              {conflictGroups.map((group) => (
+              {groups.map((group) => (
                 // Every account can have a Work of its own, so each is under whose it is.
-                <div key={group.id} role="group" aria-label={group.title}>
-                  {conflictGroups.length > 1 && <p className="field-help">{group.title}</p>}
+                <div key={group.id} role="group" aria-label={titleOf(group)}>
+                  {groups.length > 1 && <p className="field-help">{titleOf(group)}</p>}
                   {group.calendars.map((calendar) => (
                     <label key={calendar.id}>
                       <input
