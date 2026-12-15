@@ -464,11 +464,12 @@ string[] anonymous =
     // The Uncloud app on somebody's computer has no session. A pairing code is its authority, or
     // a request a signed-in person approves under /api/sync/pairing-requests, which isn't open.
     "/api/sync/pair",
-    // Nor when it disconnects, or asks where its folders go: what it signs with its own Syncthing
-    // key is its authority then.
+    // Nor when it disconnects, asks where its folders go, or asks whether to catch a sign-in to Google:
+    // what it signs with its own Syncthing key is its authority then.
     "/api/sync/computers/release-challenge",
     "/api/sync/computers/release",
     "/api/sync/computers/folders",
+    "/api/sync/computers/sign-ins",
     // Files somebody shared by link, for whoever has the link. The link is the authority, for what it
     // shares and nothing beside or above that, and for only what it lets people do: look, comment, or
     // change pages too.
@@ -2466,6 +2467,19 @@ app.MapPost("/api/sync/computers/release", async (ReleaseComputer request, HttpC
 app.MapPost("/api/sync/computers/folders", async (ReleaseComputer request, HttpContext context, ComputerReleases releases, CancellationToken cancellationToken) =>
     Results.Ok(await releases.FoldersAsync(request.Certificate, request.Nonce, request.Signature,
         context.Connection.RemoteIpAddress?.ToString(), cancellationToken)));
+// The app on a computer asking whether its person is signing in to Google for a calendar, signed the same way: where the
+// browser will come back to, for the app to listen there and send it on here (docs/calendar.md, The Uncloud app catching
+// it). Kept waiting until that's something else than it has. It finishes nothing, and is told nothing that could.
+app.MapPost("/api/sync/computers/sign-ins", async (CatchSignIns request, HttpContext context, ComputerReleases releases,
+    Homebase.Core.Calendar.GoogleSignIn google, CancellationToken cancellationToken) =>
+{
+    var owner = await releases.OwnerAsync(request.Certificate, request.Nonce, request.Signature,
+        context.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+    return Results.Ok(new
+    {
+        redirect = await google.ReturningAsync(owner, request.Listening, TimeSpan.FromSeconds(Math.Clamp(request.Wait, 0, 30)), cancellationToken)
+    });
+});
 app.MapPost("/api/sync/folders", async (SyncFolderRequest request, CurrentUser user, UserWorkspaces workspaces, SyncService sync, CancellationToken cancellationToken) =>
     Results.Ok(await sync.ShareAsync(user.Id, workspaces.For(user.Account).Root, request.Path, request.DeviceIds, cancellationToken)));
 app.MapPost("/api/sync/folders/accept", async (AcceptFolder request, CurrentUser user, UserWorkspaces workspaces, SyncService sync, CancellationToken cancellationToken) =>
@@ -2583,4 +2597,7 @@ public sealed record AskToRelease(string? DeviceId);
 /// <param name="Certificate">The computer's Syncthing certificate, as PEM: what its device ID is the hash of.</param>
 /// <param name="Signature">The challenge, as <see cref="ComputerReleases.Message"/> has it, signed with that certificate's key.</param>
 public sealed record ReleaseComputer(string? Certificate, string? Nonce, string? Signature);
+/// <param name="Listening">Where the app is listening already, as an earlier answer said; null for nowhere.</param>
+/// <param name="Wait">How many seconds to wait for that to be something else.</param>
+public sealed record CatchSignIns(string? Certificate, string? Nonce, string? Signature, string? Listening = null, int Wait = 0);
 public partial class Program;

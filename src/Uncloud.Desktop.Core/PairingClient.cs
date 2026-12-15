@@ -98,9 +98,29 @@ public sealed class PairingClient(HttpClient client)
         }
     }
 
+    /// <summary>
+    /// Where this computer should listen for a browser on its way back from signing in to Google, as the person it was
+    /// added for is doing now; null for nowhere. Asked by signing, as where folders go is, and kept waiting until it's
+    /// something other than <paramref name="listening"/> or <paramref name="wait"/> is up.
+    /// </summary>
+    /// <exception cref="PairingException">
+    /// Uncloud couldn't be reached or refused: <see cref="HttpStatusCode.NotFound"/> or <see cref="HttpStatusCode.Unauthorized"/>
+    /// from one that can't say, being from before it could, or that doesn't have this computer.
+    /// </exception>
+    /// <exception cref="System.Security.Cryptography.CryptographicException">The certificate or key isn't one Syncthing made.</exception>
+    public async Task<string?> SignInsAsync(Uri address, string hostDeviceId, string certificatePem, string keyPem,
+        string? listening, TimeSpan wait, CancellationToken cancellationToken) =>
+        (await SignedAsync<SignInUnderWay>(address, "/api/sync/computers/sign-ins", ComputerReleases.SignInsMessage,
+            hostDeviceId, certificatePem, keyPem, cancellationToken,
+            (nonce, signature) => new { certificate = certificatePem, nonce, signature, listening, wait = (int)wait.TotalSeconds })).Redirect;
+
+    private sealed record SignInUnderWay(string? Redirect);
+
     /// <summary>Asks Uncloud for a challenge, signs it with this computer's Syncthing key as <paramref name="message"/> says, and sends it.</summary>
+    /// <param name="body">What to send with it, from the challenge and the signature; only those and the certificate when null.</param>
     private async Task<T> SignedAsync<T>(Uri address, string path, Func<string, string, string, byte[]> message,
-        string hostDeviceId, string certificatePem, string keyPem, CancellationToken cancellationToken)
+        string hostDeviceId, string certificatePem, string keyPem, CancellationToken cancellationToken,
+        Func<string, string, object>? body = null)
     {
         var deviceId = ComputerReleases.DeviceIdOf(certificatePem)
             ?? throw new System.Security.Cryptography.CryptographicException("This computer’s sync key can’t be read.");
@@ -108,7 +128,8 @@ public sealed class PairingClient(HttpClient client)
             new { deviceId }, cancellationToken);
         var signature = ComputerReleases.Sign(keyPem, message(hostDeviceId, deviceId, challenge.Nonce));
         return await SendAsync<T>(address, path,
-            new { certificate = certificatePem, nonce = challenge.Nonce, signature }, cancellationToken);
+            body?.Invoke(challenge.Nonce, signature) ?? new { certificate = certificatePem, nonce = challenge.Nonce, signature },
+            cancellationToken);
     }
 
     /// <summary>How many times a request that never got as far as Uncloud is sent before giving up.</summary>

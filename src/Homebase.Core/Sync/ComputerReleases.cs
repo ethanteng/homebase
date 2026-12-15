@@ -102,6 +102,16 @@ public sealed class ComputerReleases(SyncService sync, SyncOwnership ownership, 
         return await sync.SharedWithAsync(owned.UserId, owned.DeviceId, cancellationToken);
     }
 
+    /// <summary>
+    /// Whose computer signed this challenge, so the app on it can be told when that person is signing in to Google and
+    /// catch the browser on its way back (docs/calendar.md, The Uncloud app catching it). Refused exactly as
+    /// <see cref="ReleaseAsync"/> refuses, and a challenge is good for one or the other.
+    /// </summary>
+    /// <param name="signature">What <see cref="SignInsMessage"/> gives for this challenge, signed as for <see cref="ReleaseAsync"/>.</param>
+    public async Task<string> OwnerAsync(string? certificate, string? nonce, string? signature, string? address,
+        CancellationToken cancellationToken) =>
+        (await SignedByAsync(certificate, nonce, signature, address, SignInsMessage, cancellationToken)).UserId;
+
     /// <summary>The computer whose key signed this challenge, as this host has it, or the one refusal for anything else.</summary>
     private async Task<SyncOwnership.Device> SignedByAsync(string? certificate, string? nonce, string? signature, string? address,
         Func<string, string, string, byte[]> message, CancellationToken cancellationToken)
@@ -135,6 +145,10 @@ public sealed class ComputerReleases(SyncService sync, SyncOwnership ownership, 
     /// <summary>What a computer signs to be told where its folders go, tied down as <see cref="Message"/> is.</summary>
     public static byte[] FoldersMessage(string hostDeviceId, string deviceId, string nonce) =>
         Encoding.UTF8.GetBytes($"uncloud-folders-v1\n{hostDeviceId}\n{deviceId}\n{nonce}");
+
+    /// <summary>What a computer signs to be told of its account's sign-ins to Google, tied down as <see cref="Message"/> is.</summary>
+    public static byte[] SignInsMessage(string hostDeviceId, string deviceId, string nonce) =>
+        Encoding.UTF8.GetBytes($"uncloud-sign-ins-v1\n{hostDeviceId}\n{deviceId}\n{nonce}");
 
     /// <summary>
     /// Signs <paramref name="message"/> as the computer holding this Syncthing key, in base64: Ed25519

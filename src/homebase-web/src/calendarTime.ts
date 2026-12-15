@@ -75,9 +75,14 @@ export function monthPage(day: string, first = firstWeekday()) {
   return { from, weeks: daysBetween(from, weekOf(last, first)) / 7 + 1 };
 }
 
+/**
+ * Words for a date as the clock on the wall here has it. A formatter keeps the zone it was made in, which a laptop that
+ * travels leaves behind while the page is open, so each is given what the clock says, as if here were UTC.
+ */
 const clock = (options: Intl.DateTimeFormatOptions) => {
-  const format = new Intl.DateTimeFormat(undefined, options);
-  return (date: Date) => format.format(date);
+  const format = new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" });
+  return (date: Date) =>
+    format.format(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes()));
 };
 export const timeWords = clock({ hour: "numeric", minute: "2-digit" });
 export const hourWords = clock({ hour: "numeric" });

@@ -71,6 +71,8 @@ public sealed class GoogleSignIn : IDisposable
     private readonly CalendarHttp _http;
     private readonly Dictionary<string, Pending> _pending = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    /// <summary>Done, and another put in its place, whenever a sign-in starts, finishes or is let go of.</summary>
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private sealed record Pending(string UserId, string State, string Verifier, string Redirect, GoogleApp App, string? ReturnTo, DateTimeOffset At)
     {
@@ -103,6 +105,7 @@ public sealed class GoogleSignIn : IDisposable
             foreach (var old in _pending.Values.Where(other => other.UserId == userId).OrderByDescending(other => other.At).Skip(MostAtOnce - 1).ToList())
                 _pending.Remove(old.State);
             _pending[pending.State] = pending;
+            Changed();
         }
         var query = new Dictionary<string, string>
         {
@@ -147,11 +150,50 @@ public sealed class GoogleSignIn : IDisposable
         }
     }
 
+    /// <summary>
+    /// Where on 127.0.0.1 Google will send the browser of this person's newest sign-in that isn't finished, or null with
+    /// none under way: for the Uncloud app on one of their computers to listen there. Answered as soon as that isn't
+    /// what the app has already, or once <paramref name="wait"/> is up.
+    /// </summary>
+    /// <param name="known">Where the app is listening now.</param>
+    public async Task<string?> ReturningAsync(string userId, string? known, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        var until = DateTimeOffset.UtcNow + wait;
+        while (true)
+        {
+            string? redirect;
+            Task changed;
+            lock (_lock)
+            {
+                redirect = _pending.Values
+                    .Where(pending => pending.UserId == userId && pending.App.Kind == GoogleApps.Desktop && Alive(pending)
+                        && pending.Finishing is not { Finishing.IsCompletedSuccessfully: true })
+                    .MaxBy(pending => pending.At)?.Redirect;
+                changed = _changed.Task;
+            }
+            var left = until - DateTimeOffset.UtcNow;
+            if (redirect != known || left <= TimeSpan.Zero) return redirect;
+            // Looked at again every few seconds all the same: one that runs out says nothing.
+            try { await changed.WaitAsync(left < TimeSpan.FromSeconds(5) ? left : TimeSpan.FromSeconds(5), cancellationToken); }
+            catch (TimeoutException) { }
+        }
+    }
+
+    private void Changed()
+    {
+        var before = _changed;
+        _changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        before.TrySetResult();
+    }
+
     /// <summary>Lets go of this person's sign-ins, once they're turned off or deleted.</summary>
     public void Forget(string userId)
     {
         lock (_lock)
+        {
             foreach (var pending in _pending.Values.Where(other => other.UserId == userId).ToList()) _pending.Remove(pending.State);
+            Changed();
+        }
     }
 
     /// <summary>
@@ -197,6 +239,7 @@ public sealed class GoogleSignIn : IDisposable
             using var limit = new CancellationTokenSource(_options.Timeout * 2);
             var account = await keep(await ExchangeAsync(pending, code, limit.Token), pending.App, limit.Token);
             finishing.SetResult(account);
+            lock (_lock) Changed();
             return account;
         }
         catch (Exception error)

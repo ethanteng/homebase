@@ -107,6 +107,29 @@ public sealed class CalendarGoogleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_page_waiting_hears_when_its_sign_in_is_finished_somewhere_else()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        var start = await StartAsync(owner);
+        var waiting = $"accounts/google/{start.GetProperty("state").GetString()}";
+        Assert.Equal(JsonValueKind.Null, (await GetAsync(owner, waiting)).GetProperty("account").ValueKind);
+
+        // Nobody else is told how it's going, nor whether there is one.
+        Assert.Contains("expired", await ProblemAsync(await member.GetAsync("/api/calendar/" + waiting), HttpStatusCode.NotFound));
+        Assert.Contains("expired", await ProblemAsync(await owner.GetAsync("/api/calendar/accounts/google/nonsense"), HttpStatusCode.NotFound));
+
+        await Ok(await FinishAsync(owner, _home.Google.Approve(Page(start))));
+        Assert.Equal(_home.Google.Address, (await GetAsync(owner, waiting)).GetProperty("account").GetProperty("address").GetString());
+
+        var late = await StartAsync(owner);
+        _home.Clock.Advance(TimeSpan.FromMinutes(16));
+        Assert.Contains("expired", await ProblemAsync(
+            await owner.GetAsync($"/api/calendar/accounts/google/{late.GetProperty("state").GetString()}"), HttpStatusCode.NotFound));
+    }
+
+    [Fact]
     public async Task Caught_on_the_host_it_finishes_for_the_person_who_started_it_where_they_started_it()
     {
         await using var host = _home.Host();

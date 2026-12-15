@@ -39,6 +39,7 @@ public sealed class DesktopController(
     private readonly string _hostConfig = hostConfig ?? HostPaths.DefaultConfigDirectory;
     private SyncthingProcess? _syncthing;
     private ComputerSync? _computer;
+    private SignInCatcher? _catcher;
     private string? _keepingInStepFailed;
     private HostServer? _server;
     private HostFoldersBridge? _bridge;
@@ -249,6 +250,7 @@ public sealed class DesktopController(
                 await StartServerAsync(cancellationToken);
                 break;
             case DesktopMode.Computer:
+                CatchSignIns();
                 await StartSyncthingAsync(cancellationToken);
                 break;
         }
@@ -566,6 +568,34 @@ public sealed class DesktopController(
             AccountName = result.AccountName,
             HostDeviceId = result.HostDeviceId
         });
+        CatchSignIns();
+    }
+
+    /// <summary>How long the host is asked to keep a request waiting, well within the app's own patience with it.</summary>
+    private static readonly TimeSpan SignInWait = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Has a browser on this computer that's back from signing in to Google sent on to the host, while the person this
+    /// computer was added for is doing that (<see cref="SignInCatcher"/>).
+    /// </summary>
+    private void CatchSignIns()
+    {
+        if (_catcher is not null || !Settings.IsPaired || Settings.HostDeviceId is not { } host
+            || !Uri.TryCreate(Settings.Address, UriKind.Absolute, out var address)) return;
+        _catcher = new SignInCatcher(address, async (listening, cancellationToken) =>
+        {
+            var certificate = await File.ReadAllTextAsync(Path.Combine(paths.Syncthing, "cert.pem"), cancellationToken);
+            var key = await File.ReadAllTextAsync(Path.Combine(paths.Syncthing, "key.pem"), cancellationToken);
+            return await new PairingClient(http).SignInsAsync(address, host, certificate, key, listening, SignInWait, cancellationToken);
+        }, loggers.CreateLogger("Uncloud.SignIn"));
+        _catcher.Start();
+    }
+
+    private async Task StopCatchingSignInsAsync()
+    {
+        if (_catcher is not { } catcher) return;
+        _catcher = null;
+        await catcher.DisposeAsync();
     }
 
     public async Task<ComputerStatus> StatusAsync(CancellationToken cancellationToken)
@@ -611,6 +641,7 @@ public sealed class DesktopController(
     /// </returns>
     public async Task<string?> DisconnectAsync(CancellationToken cancellationToken)
     {
+        await StopCatchingSignInsAsync();
         if (_computer is not null && Settings.HostDeviceId is { } host)
             await _computer.ForgetAsync(host, cancellationToken);
         // Asked once this computer has forgotten the host, so whoever adds it there next can't send
@@ -757,6 +788,7 @@ public sealed class DesktopController(
 
     public async ValueTask DisposeAsync()
     {
+        await StopCatchingSignInsAsync();
         if (_server is not null) await _server.DisposeAsync();
         if (_bridge is not null) await _bridge.DisposeAsync();
         if (_syncthing is not null)
