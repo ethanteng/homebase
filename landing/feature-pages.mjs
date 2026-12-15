@@ -1106,7 +1106,7 @@ ${TRACKING}
 <meta property="og:site_name" content="Uncloud" />
 <meta property="og:url" content="${url}" />
 <meta property="og:image" content="${ORIGIN}/social-card.png" />
-<meta property="og:image:alt" content="Uncloud — your own personal cloud" />
+<meta property="og:image:alt" content="Uncloud: Bring your digital life home. $99 once for your household." />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${esc(p.title)}" />
 <meta name="twitter:description" content="${esc(p.description)}" />

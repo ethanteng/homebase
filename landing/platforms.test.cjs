@@ -21,7 +21,12 @@ test('no page claims Windows or Linux support', async () => {
     for (const [, os] of html.matchAll(/"?operatingSystem"?: (\[[^\]]*\])/g))
       assert.deepEqual(JSON.parse(os), ['macOS'], `${name} structured data lists ${os}`);
   }
-  assert.ok(!/linux|PC/i.test(read('social-card.svg').match(/<text[^>]*y="550"[^>]*>(.*?)<\/text>/)[1]), 'the social card lists PC or Linux');
+  const card = read('social-card.svg');
+  assert.ok(!/linux|windows|\bPC\b/i.test(card), 'the social card lists another platform');
+  // What the card says is what's read out for it, on every page it's on.
+  const said = card.match(/aria-label="([^"]+)"/)[1];
+  for (const [name, html] of Object.entries(all))
+    for (const [, alt] of html.matchAll(/image:alt" content="([^"]*)"/g)) assert.equal(alt, said, `${name} describes another social card`);
 });
 
 test('the homepage and comparison pages describe the supported Mac host', async () => {

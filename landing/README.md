@@ -171,7 +171,7 @@ The landing Vite config explicitly uses `landing/public/` as its public director
 | `public/sitemap.xml` | `https://www.uncloud.life/sitemap.xml` |
 | `public/social-card.png` | `https://www.uncloud.life/social-card.png` |
 
-The sitemap lists every public page. Add URLs when additional public pages actually exist. The social card is a 1200 × 630 PNG, with editable artwork in `social-card.svg`; regenerate the PNG after changing that artwork. Headless Chrome renders it exactly, with the same fonts the SVG names, from `landing/`:
+The sitemap lists every public page. Add URLs when additional public pages actually exist. The social card is a 1200 × 630 PNG, with editable artwork in `social-card.svg`; regenerate the PNG after changing that artwork. Headless Chrome renders it exactly, from `landing/`. Do it on a Mac, where the SVG’s font is the site’s:
 
 ```sh
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1200,630 --user-data-dir="$(mktemp -d)" --screenshot="$PWD/public/social-card.png" "file://$PWD/social-card.svg"

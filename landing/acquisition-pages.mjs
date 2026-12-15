@@ -1250,12 +1250,12 @@ export function render(slug) {
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
+    <meta property="og:image:alt" content="Uncloud: Bring your digital life home. $99 once for your household." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${esc(p.title)}" />
     <meta name="twitter:description" content="${esc(p.description)}" />
     <meta name="twitter:image" content="${ORIGIN}/social-card.png" />
-    <meta name="twitter:image:alt" content="Uncloud — a personal cloud for the Mac you already own." />
+    <meta name="twitter:image:alt" content="Uncloud: Bring your digital life home. $99 once for your household." />
     <link rel="canonical" href="${url}" />
     <script type="application/ld+json">
 ${indent(jsonLd(structuredData(slug, p)), 6)}
