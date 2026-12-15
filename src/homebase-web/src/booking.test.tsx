@@ -211,7 +211,8 @@ describe("booking somebody", () => {
     window.history.replaceState(null, "", "/book/Samuel/chat");
     const { unmount } = render(<BookPage route={bookingRoute("/book/Samuel/chat")!} />);
     await screen.findByRole("heading", { level: 1, name: "Coffee" });
-    expect(window.location.pathname).toBe("/book/sam/coffee");
+    // Put right after the page is drawn, so it can be a moment behind the heading.
+    await waitFor(() => expect(window.location.pathname).toBe("/book/sam/coffee"));
     unmount();
     answer = () => json({ detail: "There’s nothing to book here." }, 404);
     render(<BookPage route={{ page: "person", name: "nobody" }} />);
