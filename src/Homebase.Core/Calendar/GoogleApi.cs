@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Homebase.Core.Calendar;
 
@@ -14,7 +15,7 @@ internal sealed record GoogleEvent(string Id, string? Tag, string? Series, bool 
 /// <param name="Token">On the last page, where to ask for changes from next time; null for a calendar Google gives none for.</param>
 internal sealed record GooglePage(IReadOnlyList<GoogleEvent> Events, string? Next, string? Token);
 
-/// <summary>Reading somebody's calendars through Google's Calendar API, which is JSON over HTTP.</summary>
+/// <summary>Somebody's calendars through Google's Calendar API, which is JSON over HTTP: reading them, and writing one event at a time.</summary>
 /// <param name="access">A token that works now; asked again with true when Google refuses the last one.</param>
 internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken, Task<string>> access)
 {
@@ -65,25 +66,78 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
         var answer = await GetAsync($"{Base}/calendars/{Uri.EscapeDataString(calendar)}/events?maxResults=2500{since}{Page(page)}", cancellationToken);
         if (answer.Status == HttpStatusCode.Gone && token is not null) return null;
         var json = Ok(answer);
-        var events = new List<GoogleEvent>();
-        foreach (var item in Items(json))
-        {
-            if (CalendarReading.Text(item, "id") is not { Length: > 0 } id) continue;
-            var series = CalendarReading.Text(item, "recurringEventId");
-            events.Add(new GoogleEvent(id, CalendarReading.Text(item, "etag"), series,
-                // One time of a repeating event called off is kept, as what says so.
-                series is null && CalendarReading.Text(item, "status") == "cancelled", item.GetRawText()));
-        }
-        return new GooglePage(events, CalendarReading.Text(json, "nextPageToken"), CalendarReading.Text(json, "nextSyncToken"));
+        return new GooglePage([.. Items(json).Select(Event).OfType<GoogleEvent>()],
+            CalendarReading.Text(json, "nextPageToken"), CalendarReading.Text(json, "nextSyncToken"));
     }
 
-    private async Task<CalendarAnswer> GetAsync(string url, CancellationToken cancellationToken)
+    private static GoogleEvent? Event(JsonElement item)
+    {
+        if (CalendarReading.Text(item, "id") is not { Length: > 0 } id) return null;
+        var series = CalendarReading.Text(item, "recurringEventId");
+        // One time of a repeating event called off is kept, as what says so.
+        return new GoogleEvent(id, CalendarReading.Text(item, "etag"), series,
+            series is null && CalendarReading.Text(item, "status") == "cancelled", item.GetRawText());
+    }
+
+    /// <summary>One event as it is now, or null when it isn't there. Google goes on answering for a deleted one, as gone.</summary>
+    public async Task<GoogleEvent?> EventAsync(string calendar, string id, CancellationToken cancellationToken)
+    {
+        var answer = await GetAsync(Place(calendar, id), cancellationToken);
+        return answer.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone ? null : Event(Ok(answer));
+    }
+
+    /// <summary>One time of a repeating event, by when its rules put it: a day, or a moment with its offset. Null when it has none then.</summary>
+    public async Task<GoogleEvent?> TimeAsync(string calendar, string series, string original, CancellationToken cancellationToken)
+    {
+        var answer = await GetAsync($"{Place(calendar, series)}/instances?originalStart={Uri.EscapeDataString(original)}", cancellationToken);
+        return answer.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone ? null : Items(Ok(answer)).Select(Event).FirstOrDefault();
+    }
+
+    /// <summary>Adds an event, its guests told by Google. Null when there's one with its id already.</summary>
+    public async Task<GoogleEvent?> AddAsync(string calendar, JsonObject body, CancellationToken cancellationToken)
+    {
+        var answer = await SendAsync(HttpMethod.Post,
+            $"{Base}/calendars/{Uri.EscapeDataString(calendar)}/events?sendUpdates=all&conferenceDataVersion=1", body, null, cancellationToken);
+        return answer.Status == HttpStatusCode.Conflict ? null : Event(Written(answer));
+    }
+
+    /// <summary>Changes these parts of an event, if it's still the one with this tag, its guests or organiser told by Google. Null when it isn't.</summary>
+    public async Task<GoogleEvent?> ChangeAsync(string calendar, string id, string? tag, JsonObject body, CancellationToken cancellationToken)
+    {
+        var answer = await SendAsync(HttpMethod.Patch, $"{Place(calendar, id)}?sendUpdates=all&conferenceDataVersion=1", body, tag, cancellationToken);
+        return answer.Status is HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound or HttpStatusCode.Gone ? null : Event(Written(answer));
+    }
+
+    /// <summary>Deletes an event, its guests told by Google. One that's gone already is as good.</summary>
+    public async Task DeleteAsync(string calendar, string id, CancellationToken cancellationToken)
+    {
+        var answer = await SendAsync(HttpMethod.Delete, $"{Place(calendar, id)}?sendUpdates=all", null, null, cancellationToken);
+        if (!answer.Ok && answer.Status is not (HttpStatusCode.NotFound or HttpStatusCode.Gone)) Written(answer);
+    }
+
+    private static string Place(string calendar, string id) =>
+        $"{Base}/calendars/{Uri.EscapeDataString(calendar)}/events/{Uri.EscapeDataString(id)}";
+
+    /// <summary>What Google made of something written, or its no: one it gave for a reason is final, and isn't asked again.</summary>
+    private static JsonElement Written(CalendarAnswer answer)
+    {
+        try { return Ok(answer); }
+        catch (LibraryException error) when ((int)answer.Status < 500) { throw new LibraryException(error.Message, "calendar_refused"); }
+    }
+
+    private Task<CalendarAnswer> GetAsync(string url, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Get, url, null, null, cancellationToken);
+
+    private async Task<CalendarAnswer> SendAsync(HttpMethod method, string url, JsonObject? body, string? tag, CancellationToken cancellationToken)
     {
         for (var again = false; ; again = true)
         {
-            var answer = await http.SendAsync(new CalendarAsk(HttpMethod.Get, new Uri(url))
+            var answer = await http.SendAsync(new CalendarAsk(method, new Uri(url))
             {
                 SignIn = new AuthenticationHeaderValue("Bearer", await access(again, cancellationToken)),
+                Body = body?.ToJsonString(),
+                ContentType = "application/json; charset=utf-8",
+                Headers = tag is null ? [] : [("If-Match", tag)],
             }, "Google Calendar", cancellationToken);
             // An access token can stop working before its hour is up.
             if (answer.Status != HttpStatusCode.Unauthorized || again) return answer;

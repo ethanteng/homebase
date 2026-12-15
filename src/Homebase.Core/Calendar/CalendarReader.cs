@@ -31,9 +31,11 @@ public sealed record CalendarNotes(string Html, string Text);
 
 /// <summary>One event whole.</summary>
 /// <param name="Link">Where it is at its provider, or the address it names.</param>
+/// <param name="CanAnswer">Whether the person was asked to it, and can answer from here.</param>
+/// <param name="Booked">Who booked it and what they said, when it was booked through one of the person's links.</param>
 public sealed record CalendarEventWhole(string Id, long Calendar, string? Title, bool AllDay, string Start, string End, string? TimeZone,
     string? Location, bool Busy, bool Tentative, string? Answer, bool Repeating, bool Booking, string? Video,
-    CalendarNotes? Notes, IReadOnlyList<CalendarGuest> Guests, string? Link)
+    CalendarNotes? Notes, IReadOnlyList<CalendarGuest> Guests, string? Link, bool CanAnswer, BookingView? Booked)
     : CalendarEventView(Id, Calendar, Title, AllDay, Start, End, TimeZone, Location, Busy, Tentative, Answer, Repeating, Booking, Video);
 
 /// <summary>What's in a range, and where the changes had got to when it was read.</summary>
@@ -48,7 +50,7 @@ public sealed record CalendarSchedule(long Cursor, IReadOnlyList<CalendarEventVi
 public sealed record CalendarChanges(long Cursor, IReadOnlyList<long> Calendars, bool Reset);
 
 /// <summary>Reads one person's copy of their calendars. Everything it answers with comes from there, never from a provider.</summary>
-public sealed partial class CalendarReader(CalendarStore store)
+public sealed partial class CalendarReader(CalendarStore store, CalendarOptions options)
 {
     /// <summary>The longest range to read at once: a year, and the weeks either side that its first and last months show.</summary>
     public const int MostDays = 400;
@@ -70,13 +72,11 @@ public sealed partial class CalendarReader(CalendarStore store)
     public CalendarSchedule Events(string? from, string? to, string? zone)
     {
         var viewer = Viewer(zone);
-        var (start, end) = (When(from, viewer), When(to, viewer));
-        if (end <= start) throw new LibraryException("The range has to end after it starts.", "invalid");
-        if (end - start > NodaTime.Duration.FromDays(MostDays)) throw new LibraryException($"Ask for at most {MostDays} days at once.", "invalid");
-
+        var (start, end) = Range(from, to, zone, MostDays);
         using var index = store.Open();
         // Read before the events are, so a change made meanwhile is told of after this rather than lost.
         var cursor = index.Cursor();
+        var booked = index.BookedEvents();
         var slack = (long)TimeSpan.FromDays(2).TotalMilliseconds;
         var found = new Dictionary<string, (Happening Happening, CalendarEventView View)>(StringComparer.Ordinal);
         var done = new HashSet<long>();
@@ -97,7 +97,7 @@ public sealed partial class CalendarReader(CalendarStore store)
                         truncated = true;
                         break;
                     }
-                    var view = View(row, series, happening);
+                    var view = View(row, series, happening, booked.Contains((row.Calendar, row.Remote)));
                     found.TryAdd(view.Id, (happening, view));
                 }
             }
@@ -112,27 +112,52 @@ public sealed partial class CalendarReader(CalendarStore store)
         };
     }
 
+    /// <summary>A range somebody asked for, as moments: from one day, or one moment, to another, at most so many days on.</summary>
+    internal static (Instant Start, Instant End) Range(string? from, string? to, string? zone, int most)
+    {
+        var viewer = Viewer(zone);
+        var (start, end) = (When(from, viewer), When(to, viewer));
+        if (end <= start) throw new LibraryException("The range has to end after it starts.", "invalid");
+        // A day more than that many times 24 hours, when the clocks go back in it.
+        if (end - start > NodaTime.Duration.FromDays(most) + NodaTime.Duration.FromHours(2)) throw new LibraryException($"Ask for at most {most} days at once.", "invalid");
+        return (start, end);
+    }
+
     /// <summary>One event whole, by the id the schedule gave it.</summary>
     public CalendarEventWhole Event(string id, string? zone)
     {
-        var viewer = Viewer(zone);
+        using var index = store.Open();
+        var (row, series, happening) = Find(index, id, Viewer(zone));
+        var booking = index.BookingOf(row.Calendar, row.Remote);
+        var view = View(row, series, happening, booking is not null);
+        return new CalendarEventWhole(view.Id, view.Calendar, view.Title, view.AllDay, view.Start, view.End, view.TimeZone, view.Location,
+            view.Busy, view.Tentative, view.Answer, view.Repeating, view.Booking, view.Video,
+            happening.Event.Notes is { } notes ? Notes(notes) : null, happening.Event.Guests, happening.Event.Link,
+            index.Calendar(row.Calendar) is { } calendar && CanAnswer(calendar, happening.Event),
+            booking is null ? null : BookingView.Of(BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)));
+    }
+
+    /// <summary>The event an id is of, and which time of it, or that there's none any more.</summary>
+    internal static (StoredEvent Row, ReadSeries Series, Happening Happening) Find(CalendarIndex index, string id, DateTimeZone viewer)
+    {
         var parts = id.Split('-', 2);
         if (!long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var number)) throw Missing();
-        using var index = store.Open();
-        var stored = index.Event(number) ?? throw Missing();
-        var (row, series) = Whole(index, stored);
+        var (row, series) = Whole(index, index.Event(number) ?? throw Missing());
         Happening? happening;
         if (parts.Length == 2) happening = Named(parts[1]) is { } original ? CalendarRepeats.Find(series, original, viewer) : null;
         else happening = series.Main is { Repeats: false, Cancelled: false } main
             ? CalendarRepeats.Between(series with { Changed = [] }, main.Start.ToInstant(viewer),
                 main.Start.ToInstant(viewer) + NodaTime.Duration.FromMilliseconds(1), viewer).FirstOrDefault()
             : null;
-        if (happening is null) throw Missing();
-        var view = View(row, series, happening);
-        return new CalendarEventWhole(view.Id, view.Calendar, view.Title, view.AllDay, view.Start, view.End, view.TimeZone, view.Location,
-            view.Busy, view.Tentative, view.Answer, view.Repeating, view.Booking, view.Video,
-            happening.Event.Notes is { } notes ? Notes(notes) : null, happening.Event.Guests, happening.Event.Link);
+        return (row, series, happening ?? throw Missing());
     }
+
+    /// <summary>
+    /// Whether an event is one the person was asked to, rather than one of their own, in a calendar of theirs that can be
+    /// written to. In somebody else's calendar, shared with them, the answer is that somebody's to give.
+    /// </summary>
+    internal static bool CanAnswer(StoredCalendar calendar, ReadEvent read) =>
+        calendar is { Owned: true, Writable: true } && read.Guests.Any(guest => guest is { Self: true, Organizer: false });
 
     public CalendarChanges Changes(long? since)
     {
@@ -147,7 +172,7 @@ public sealed partial class CalendarReader(CalendarStore store)
     /// A row as the event it's part of: one time of a repeating event that Google keeps apart belongs to that event,
     /// if the person has it, and the event has every such time.
     /// </summary>
-    private static (StoredEvent Row, ReadSeries Series) Whole(CalendarIndex index, StoredEvent stored)
+    internal static (StoredEvent Row, ReadSeries Series) Whole(CalendarIndex index, StoredEvent stored)
     {
         var row = stored.Series is { } of && index.Event(stored.Calendar, of) is { Read.Main: not null } main ? main : stored;
         if (row.Read.Main is not { Repeats: true }) return (row, row.Read);
@@ -155,17 +180,17 @@ public sealed partial class CalendarReader(CalendarStore store)
         return (row, changed.Count == 0 ? row.Read : row.Read with { Changed = [.. row.Read.Changed, .. changed] });
     }
 
-    private static CalendarEventView View(StoredEvent row, ReadSeries series, Happening happening)
+    private static CalendarEventView View(StoredEvent row, ReadSeries series, Happening happening, bool booking)
     {
         var read = happening.Event;
         return new CalendarEventView(
             happening.Original is { } original ? $"{row.Id}-{Name(original)}" : row.Id.ToString(CultureInfo.InvariantCulture),
             row.Calendar, read.Title, happening.Start.Day, Said(happening.Start, happening.From), Said(happening.End, happening.To),
             happening.Start.Zone, read.Location, read.Busy && read.Answer != CalendarAnswers.Declined, read.Tentative, read.Answer,
-            happening.Original is not null || series.Main is { Repeats: true }, Booking: false, read.Video);
+            happening.Original is not null || series.Main is { Repeats: true }, booking, read.Video);
     }
 
-    private static string Said(EventTime time, Instant moment) => time.Day
+    internal static string Said(EventTime time, Instant moment) => time.Day
         ? time.At.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         : InstantPattern.ExtendedIso.Format(moment);
 
@@ -188,7 +213,7 @@ public sealed partial class CalendarReader(CalendarStore store)
         return name.EndsWith('Z') && Is(name[..^1], "yyyyMMdd'T'HHmmss", out var at) ? new EventTime(at, false, CalendarZones.Utc) : null;
     }
 
-    private static DateTimeZone Viewer(string? zone) => string.IsNullOrWhiteSpace(zone)
+    internal static DateTimeZone Viewer(string? zone) => string.IsNullOrWhiteSpace(zone)
         ? DateTimeZone.Utc
         : CalendarZones.Find(CalendarZones.Named(zone)) ?? throw new LibraryException($"Uncloud doesn’t know a time zone called {zone}.", "invalid");
 
@@ -203,7 +228,7 @@ public sealed partial class CalendarReader(CalendarStore store)
         static bool Sane(int year) => year is > CalendarRepeats.FirstYear and < CalendarRepeats.LastYear;
     }
 
-    private static LibraryException Missing() => new("That event isn’t here any more.", "not_found");
+    internal static LibraryException Missing() => new("That event isn’t here any more.", "not_found");
 
     private static readonly string[] Kept =
         ["a", "b", "i", "u", "s", "strong", "em", "br", "p", "div", "span", "ul", "ol", "li", "blockquote", "pre", "code", "h1", "h2", "h3", "h4", "h5", "h6"];

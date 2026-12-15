@@ -49,7 +49,7 @@ public sealed class CalendarCopyStatus
 /// Copies one calendar account and keeps the copy current (docs/calendar.md, Keeping a copy). Each look finds the
 /// account's calendars, then what changed in each: from Google and CalDAV servers that say, only that; from the rest,
 /// what's different. Everything comes in before anything is written, a calendar at a time, so a look that stops partway
-/// leaves each calendar as it was or as it is. It never writes to a provider.
+/// leaves each calendar as it was or as it is. It never writes to a provider: <see cref="CalendarWriter"/> does that.
 /// </summary>
 internal sealed class CalendarCopy : IAsyncDisposable
 {
@@ -65,6 +65,9 @@ internal sealed class CalendarCopy : IAsyncDisposable
     private readonly Action _changed;
     private readonly CancellationTokenSource _stop = new();
     private TaskCompletionSource _poked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Lock _asking = new();
+    /// <summary>Who's waiting for a look that hasn't begun yet.</summary>
+    private List<TaskCompletionSource<bool>> _asked = [];
     private Task? _running;
     /// <summary>Google's token for now, and when to ask for another.</summary>
     private (GoogleTokens Tokens, DateTimeOffset Until)? _access;
@@ -92,6 +95,31 @@ internal sealed class CalendarCopy : IAsyncDisposable
         if (Status.State == CalendarCopyState.Current && Status.CheckedAt is { } at && Now - at >= fresh) Poke();
     }
 
+    /// <summary>
+    /// Has the account looked at from now, rather than by a look that's begun already, and says whether it went right
+    /// within this long. Not one that's going wrong, which keeps to its wait.
+    /// </summary>
+    public async Task<bool> LookAsync(TimeSpan limit)
+    {
+        if (Status.State is CalendarCopyState.Failed or CalendarCopyState.SignIn or CalendarCopyState.Stopped) return false;
+        var asked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_asking) _asked.Add(asked);
+        Poke();
+        try { return await asked.Task.WaitAsync(limit); }
+        catch (TimeoutException) { return false; }
+    }
+
+    /// <summary>Takes whoever is waiting for the look about to begin, or to hear there won't be one.</summary>
+    private List<TaskCompletionSource<bool>> Asked()
+    {
+        lock (_asking)
+        {
+            var asked = _asked;
+            _asked = [];
+            return asked;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (!_stop.IsCancellationRequested) await _stop.CancelAsync();
@@ -101,6 +129,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             catch (OperationCanceledException) { /* Stopped, as asked. */ }
         }
         Status.State = CalendarCopyState.Stopped;
+        foreach (var asked in Asked()) asked.TrySetResult(false);
         _stop.Dispose();
     }
 
@@ -111,6 +140,8 @@ internal sealed class CalendarCopy : IAsyncDisposable
         while (!stop.IsCancellationRequested)
         {
             TimeSpan wait;
+            var asked = Asked();
+            var looked = false;
             try
             {
                 // What unlocks it now, read each time: nothing that does is kept longer than it's used.
@@ -134,6 +165,8 @@ internal sealed class CalendarCopy : IAsyncDisposable
                     return;
                 }
                 Status.Passed(Now);
+                looked = true;
+                foreach (var each in asked) each.TrySetResult(true);
                 (retry, refusals) = (_options.RetryAfter, 0);
                 await WaitAsync(_account.Kind == CalendarKind.Feed ? _options.FeedEvery : _options.AskEvery, stop);
                 continue;
@@ -150,6 +183,11 @@ internal sealed class CalendarCopy : IAsyncDisposable
                 // As long as it asked for, when it's asked for longer, but not for ever.
                 wait = error is CalendarBusyException { After: { } after } && after > retry ? Shorter(after, TimeSpan.FromHours(6)) : retry;
                 retry = Shorter(retry * 2, _options.RetryAtMost);
+            }
+            finally
+            {
+                if (!looked)
+                    foreach (var each in asked) each.TrySetResult(false);
             }
             try { await Task.Delay(wait, stop); }
             catch (OperationCanceledException) { return; }

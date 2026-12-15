@@ -1,0 +1,145 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Homebase.Core;
+using Homebase.Core.Accounts;
+using Homebase.Core.Calendar;
+
+namespace Homebase.Server;
+
+/// <summary>
+/// Booking links (docs/calendar.md, Booking links). Under /api/calendar, each person's own: their name in the address, their
+/// meeting types and what's been booked. Under /api/book, the pages people outside the house book from, which need no
+/// session: the address is what they go by, and a booker's own link is the whole of the key to their booking.
+/// </summary>
+internal static class BookingEndpoints
+{
+    /// <summary>What's answered without a session.</summary>
+    public const string Open = "/api/book";
+
+    /// <param name="linkBase">Where the links made here are opened: the host's address from outside, or this page's.</param>
+    /// <param name="reachable">Whether anybody outside the house can open them, which needs Access from anywhere.</param>
+    public static void MapBooking(this WebApplication app, Func<HttpRequest, string> linkBase, Func<bool> reachable)
+    {
+        // ───────────── The person's own ─────────────
+
+        // Their name in the address, or one to offer until they've chosen. With try, whether they could have that one.
+        app.MapGet("/api/calendar/name", (HttpContext context, string? @try, CurrentUser user, BookingNames names) =>
+        {
+            if (@try is not null) return Results.Ok(new { name = @try, problem = names.WhyNot(user.Id, @try) });
+            var name = names.NameOf(user.Id);
+            return Results.Ok(Named(context, user, names, name));
+        });
+        app.MapPut("/api/calendar/name", (ChooseName request, HttpContext context, CurrentUser user, BookingNames names) =>
+        {
+            names.Choose(user.Id, request.Name);
+            return Results.Ok(Named(context, user, names, names.NameOf(user.Id)));
+        });
+
+        object Named(HttpContext context, CurrentUser user, BookingNames names, string? name) => new
+        {
+            name,
+            suggestion = name is null ? names.Suggest(user.Id, user.Account.DisplayName) : null,
+            // What a link starts with, whoever's it is.
+            at = $"{linkBase(context.Request)}/book/",
+            reachable = reachable(),
+        };
+
+        app.MapGet("/api/calendar/meeting-types", (HttpContext context, CurrentUser user, BookingService bookings) =>
+            Results.Ok(bookings.Types(user.Id, linkBase(context.Request))));
+        app.MapPost("/api/calendar/meeting-types", (JsonObject request, HttpContext context, CurrentUser user, BookingService bookings) =>
+            Results.Ok(bookings.AddType(user.Id, request, linkBase(context.Request))));
+        // What's said is changed, null included, and the rest stays.
+        app.MapPatch("/api/calendar/meeting-types/{id}", (string id, JsonObject request, HttpContext context, CurrentUser user, BookingService bookings) =>
+            Results.Ok(bookings.ChangeType(user.Id, id, request, linkBase(context.Request))));
+        // Its link stops at once. What's been booked through it stays.
+        app.MapDelete("/api/calendar/meeting-types/{id}", (string id, CurrentUser user, BookingService bookings) =>
+        {
+            bookings.RemoveType(user.Id, id);
+            return Results.Ok(new { deleted = true });
+        });
+
+        // What's been booked, from now on unless it's said from when.
+        app.MapGet("/api/calendar/bookings", (string? from, string? to, CurrentUser user, BookingService bookings) =>
+            Results.Ok(bookings.Bookings(user.Id, from, to)));
+        app.MapPost("/api/calendar/bookings/{id}/cancel", async (string id, CancelBooking? request, CurrentUser user, BookingService bookings,
+            CancellationToken cancellationToken) =>
+            Results.Ok(await bookings.CancelAsync(user.Id, id, request?.Reason, cancellationToken)));
+
+        // ───────────── For bookers ─────────────
+
+        app.MapGet(Open + "/{name}", (string name, HttpContext context, BookingService bookings, LoginThrottle throttle) =>
+            Results.Ok(Known(context, throttle, () => bookings.Page(name))));
+
+        app.MapGet(Open + "/{name}/{type}", (string name, string type, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
+        {
+            limits.Ask(context.Connection.RemoteIpAddress);
+            return Results.Ok(Known(context, throttle, () => bookings.Offer(name, type)));
+        });
+
+        // The free start times in a range of at most 42 days, as moments: the page shows them in whatever zone the booker is in.
+        app.MapGet(Open + "/{name}/{type}/times", (string name, string type, string? from, string? to, string? zone, HttpContext context,
+            BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
+        {
+            limits.Ask(context.Connection.RemoteIpAddress);
+            return Results.Ok(new { times = Known(context, throttle, () => bookings.Times(name, type, from, to, zone)) });
+        });
+
+        app.MapPost(Open + "/{name}/{type}", async (string name, string type, BookingRequest request, HttpContext context, BookingService bookings,
+            BookingLimits limits, LoginThrottle throttle, CancellationToken cancellationToken) =>
+        {
+            var address = context.Connection.RemoteIpAddress;
+            limits.Ask(address);
+            return Results.Ok(await KnownAsync(context, throttle, () => bookings.BookAsync(name, type, request, address, linkBase(context.Request), cancellationToken)));
+        });
+
+        app.MapGet(Open + "/manage/{token}", (string token, HttpContext context, BookingService bookings, LoginThrottle throttle) =>
+            Results.Ok(Known(context, throttle, () => bookings.Managed(token))));
+
+        app.MapGet(Open + "/manage/{token}/times", (string token, string? from, string? to, string? zone, HttpContext context,
+            BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
+        {
+            limits.Ask(context.Connection.RemoteIpAddress);
+            return Results.Ok(new { times = Known(context, throttle, () => bookings.ManagedTimes(token, from, to, zone)) });
+        });
+
+        // The meeting as a calendar file, to open in whatever calendar the booker uses.
+        app.MapGet(Open + "/manage/{token}/calendar", (string token, HttpContext context, BookingService bookings, LoginThrottle throttle) =>
+            Results.File(Encoding.UTF8.GetBytes(Known(context, throttle, () => bookings.File(token))), "text/calendar; charset=utf-8", "meeting.ics"));
+
+        app.MapPost(Open + "/manage/{token}/cancel", async (string token, CancelBooking? request, HttpContext context, BookingService bookings,
+            LoginThrottle throttle, CancellationToken cancellationToken) =>
+            Results.Ok(await KnownAsync(context, throttle, () => bookings.CancelManagedAsync(token, request?.Reason, cancellationToken))));
+
+        app.MapPost(Open + "/manage/{token}/move", async (string token, MoveBooking request, HttpContext context, BookingService bookings,
+            BookingLimits limits, LoginThrottle throttle, CancellationToken cancellationToken) =>
+        {
+            var address = context.Connection.RemoteIpAddress;
+            limits.Ask(address);
+            return Results.Ok(await KnownAsync(context, throttle, () => bookings.MoveManagedAsync(token, request.Start, address, cancellationToken)));
+        });
+    }
+
+    /// <summary>
+    /// An address that leads nowhere counts against whoever asked as a wrong password does, so nobody can go looking for
+    /// people who take bookings, or for somebody's booking.
+    /// </summary>
+    private static async Task<T> KnownAsync<T>(HttpContext context, LoginThrottle throttle, Func<Task<T>> work)
+    {
+        var address = context.Connection.RemoteIpAddress?.ToString();
+        try { throttle.RequireAllowed(null, address); }
+        catch (LibraryException) { throw new LibraryException("Too many links that don’t lead anywhere. Wait a few minutes and try again.", "too_many_attempts"); }
+        try { return await work(); }
+        catch (LibraryException error) when (error.Code == "not_found")
+        {
+            throttle.RecordFailure(null, address);
+            throw;
+        }
+    }
+
+    private static T Known<T>(HttpContext context, LoginThrottle throttle, Func<T> work) =>
+        KnownAsync(context, throttle, () => Task.FromResult(work())).GetAwaiter().GetResult();
+}
+
+public sealed record ChooseName(string? Name = null);
+public sealed record CancelBooking(string? Reason = null);
+public sealed record MoveBooking(string? Start = null);

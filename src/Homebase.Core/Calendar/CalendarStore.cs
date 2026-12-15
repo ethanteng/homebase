@@ -82,7 +82,7 @@ public sealed class CalendarStore
 }
 
 /// <summary>One person's calendar database, open.</summary>
-internal sealed class CalendarIndex : IDisposable
+internal sealed partial class CalendarIndex : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
 
@@ -109,7 +109,7 @@ internal sealed class CalendarIndex : IDisposable
     }
 
     /// <summary>The database's layout, which the last line of <see cref="Schema"/> says it has once it has all of it.</summary>
-    private const int Layout = 1;
+    private const int Layout = 2;
 
     private const string Schema = """
         PRAGMA journal_mode = WAL;
@@ -156,7 +156,42 @@ internal sealed class CalendarIndex : IDisposable
         CREATE INDEX IF NOT EXISTS ix_changes_seq ON changes(seq);
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
         INSERT OR IGNORE INTO meta(key, value) VALUES ('changes', 0);
-        PRAGMA user_version = 1;
+        -- The person's meeting types (docs/calendar.md, Booking links), each with its settings as MeetingSettings has them.
+        -- meet_refused is 1 once Google wouldn't make a Meet for one that asks for it, until it does.
+        CREATE TABLE IF NOT EXISTS meeting_types (
+            id TEXT PRIMARY KEY, settings TEXT NOT NULL, meet_refused INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+        );
+        -- Each one's part of its address. current is the one its link has; any it had before leads to it.
+        CREATE TABLE IF NOT EXISTS meeting_paths (
+            path TEXT PRIMARY KEY,
+            type TEXT NOT NULL REFERENCES meeting_types(id) ON DELETE CASCADE,
+            current INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ix_meeting_paths_type ON meeting_paths(type);
+        -- What's been booked, as it was when it was. Where the event is now, and whether it's still there, is the copy's to
+        -- say: the person can move it or delete it in their own calendar. type outlives the meeting type itself.
+        CREATE TABLE IF NOT EXISTS bookings (
+            id TEXT PRIMARY KEY,
+            type TEXT NOT NULL,
+            -- The page's own id for it, so one sent twice is kept once.
+            request TEXT NOT NULL,
+            -- writing until its provider has it, then booked; or cancelled, from here or by the booker's link.
+            state TEXT NOT NULL,
+            starts INTEGER NOT NULL, ends INTEGER NOT NULL,
+            -- The calendar it's in, by its id here and by what its provider knows it by, and the event in it.
+            calendar INTEGER NOT NULL, calendar_remote TEXT NOT NULL, remote TEXT NOT NULL,
+            name TEXT NOT NULL, email TEXT NOT NULL,
+            -- What it was, and the booker's answers, as BookingDetails has them.
+            details TEXT NOT NULL,
+            -- The booker's link to it, sealed under host.key, so one sent twice is answered twice the same.
+            token BLOB NOT NULL,
+            booked_at TEXT NOT NULL, written_at TEXT NOT NULL,
+            cancelled_by TEXT, reason TEXT, cancelled_at TEXT,
+            UNIQUE (type, request)
+        );
+        CREATE INDEX IF NOT EXISTS ix_bookings_ends ON bookings(ends);
+        CREATE INDEX IF NOT EXISTS ix_bookings_event ON bookings(calendar, remote);
+        PRAGMA user_version = 2;
         """;
 
     public void Dispose() => _connection.Dispose();
@@ -297,8 +332,10 @@ internal sealed class CalendarIndex : IDisposable
             var (from, to) = (new Uri(was.Remote).AbsolutePath, new Uri(calendar.Remote).AbsolutePath);
             // What the old server said of its changes means nothing to the new one; its events' tags say what's the same.
             Execute("UPDATE calendars SET remote = $remote, token = NULL, tag = NULL WHERE id = $id", ("$remote", calendar.Remote), ("$id", was.Id));
-            if (from != to)
-                Execute("UPDATE events SET remote = $to || substr(remote, length($from) + 1) WHERE calendar = $id AND substr(remote, 1, length($from)) = $from",
+            Execute("UPDATE bookings SET calendar_remote = $remote WHERE calendar = $id", ("$remote", calendar.Remote), ("$id", was.Id));
+            if (from == to) continue;
+            foreach (var table in new[] { "events", "bookings" })
+                Execute($"UPDATE {table} SET remote = $to || substr(remote, length($from) + 1) WHERE calendar = $id AND substr(remote, 1, length($from)) = $from",
                     ("$to", to), ("$from", from), ("$id", was.Id));
         }
     }
@@ -440,6 +477,12 @@ internal sealed class CalendarIndex : IDisposable
     public IReadOnlyList<StoredEvent> Touching(long from, long to) => Events("""
         JOIN calendars c ON c.id = e.calendar
         WHERE c.shown = 1 AND e.first < $to AND (e.last IS NULL OR e.last >= $from) AND e.read IS NOT NULL
+        """, ("$from", from), ("$to", to));
+
+    /// <summary>The same of these calendars, whether or not they're shown.</summary>
+    public IReadOnlyList<StoredEvent> Touching(IReadOnlyCollection<long> calendars, long from, long to) => Events($"""
+        WHERE e.calendar IN ({string.Join(',', calendars.Select(id => id.ToString(CultureInfo.InvariantCulture)))})
+          AND e.first < $to AND (e.last IS NULL OR e.last >= $from) AND e.read IS NOT NULL
         """, ("$from", from), ("$to", to));
 
     public StoredEvent? Event(long id) => Events("WHERE e.id = $id AND e.read IS NOT NULL", ("$id", id)).FirstOrDefault();

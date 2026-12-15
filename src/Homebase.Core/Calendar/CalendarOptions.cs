@@ -39,6 +39,28 @@ public sealed class CalendarOptions
     /// <summary>The longest one look through an account may take before it's given up on and tried again.</summary>
     public TimeSpan LookLimit { get; init; } = TimeSpan.FromMinutes(30);
 
+    /// <summary>The longest writing one thing to a calendar may take, such as a booking, with somebody waiting on it.</summary>
+    public TimeSpan WriteLimit { get; init; } = TimeSpan.FromSeconds(45);
+
+    /// <summary>
+    /// How long a booking waits for the calendars it has to be free in to be looked at once more. One whose provider
+    /// takes longer is gone by as it was copied.
+    /// </summary>
+    public TimeSpan LastLook { get; init; } = TimeSpan.FromSeconds(12);
+
+    /// <summary>
+    /// How long a booking just written is taken to be as Uncloud wrote it, whatever the copy says: a look that started
+    /// before it was written can finish after, and not have it.
+    /// </summary>
+    public TimeSpan JustWritten { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How many times a minute one address may ask a booking page for times.</summary>
+    public int AsksAMinute { get; init; } = 60;
+
+    /// <summary>How many bookings an hour one address may make, and how many may be made through one link.</summary>
+    public int BookingsAnHour { get; init; } = 5;
+    public int BookingsAnHourByLink { get; init; } = 20;
+
     /// <summary>How long a sign-in through Google may take, from starting it to coming back.</summary>
     public TimeSpan SignInLimit { get; init; } = TimeSpan.FromMinutes(15);
 

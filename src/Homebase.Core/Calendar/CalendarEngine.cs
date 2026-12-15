@@ -155,6 +155,17 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
             if (_copies.TryGetValue(accountId, out var copy)) copy.Poke();
     }
 
+    /// <summary>
+    /// Has these accounts looked at once more, all at the same time, and waits for that no longer than this: for a
+    /// booking, which has to know what was added a moment ago. One that can't be looked at is left as it was copied.
+    /// </summary>
+    internal async Task LookAsync(IReadOnlyCollection<string> accountIds, TimeSpan limit)
+    {
+        List<CalendarCopy> copies;
+        lock (_lock) copies = [.. _copies.Where(entry => accountIds.Contains(entry.Key)).Select(entry => entry.Value)];
+        await Task.WhenAll(copies.Select(copy => copy.LookAsync(limit)));
+    }
+
     public CalendarCopyStatus? Status(string accountId)
     {
         lock (_lock) return _copies.TryGetValue(accountId, out var copy) ? copy.Status : null;
@@ -218,7 +229,7 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
     }
 
     /// <summary>Reading this person's copy: their calendars, their schedule and what changed.</summary>
-    public CalendarReader ReaderFor(string userId) => new(StoreFor(userId));
+    public CalendarReader ReaderFor(string userId) => new(StoreFor(userId), options);
 
     /// <summary>
     /// This person's copy of their calendars, in their own folder. The folder comes from the account's owner, never from

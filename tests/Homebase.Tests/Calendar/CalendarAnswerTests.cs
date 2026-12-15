@@ -1,0 +1,238 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using static Homebase.Tests.Calendar.CalendarHousehold;
+
+namespace Homebase.Tests.Calendar;
+
+/// <summary>Answering invitations: the person's own answer, at its provider, and nothing else about the event.</summary>
+public sealed class CalendarAnswerTests : IAsyncDisposable
+{
+    private readonly CalendarHousehold _home = new();
+
+    public ValueTask DisposeAsync() => _home.DisposeAsync();
+
+    private static object Guests(string answer = "needsAction") => new object[]
+    {
+        new { email = "pat@example.com", displayName = "Pat", organizer = true, responseStatus = "accepted" },
+        new { email = "someone@gmail.com", self = true, responseStatus = answer, comment = "Running late" },
+        new { email = "lee@example.com", responseStatus = "tentative" },
+    };
+
+    private static async Task<JsonElement> EventAsync(HttpClient client, string title, string from = "2026-12-14", string to = "2026-12-15")
+    {
+        var events = (await GetAsync(client, $"events?from={from}&to={to}&zone=America/Los_Angeles")).GetProperty("events").EnumerateArray();
+        var id = events.First(each => each.GetProperty("title").GetString() == title).GetProperty("id").GetString();
+        return await GetAsync(client, $"events/{id}?zone=America/Los_Angeles");
+    }
+
+    private static Task<HttpResponseMessage> AnswerAsync(HttpClient client, JsonElement to, string? answer, bool all = false) =>
+        client.PostAsJsonAsync($"/api/calendar/events/{to.GetProperty("id").GetString()}/answer?zone=America/Los_Angeles", new { answer, all, start = to.GetProperty("start").GetString(), end = to.GetProperty("end").GetString() });
+
+    private static string? Answer(JsonElement of) => of.GetProperty("answer").GetString();
+
+    [Fact]
+    public async Task An_answer_to_a_Google_event_changes_only_the_persons_own_and_tells_the_organizer()
+    {
+        var calendar = _home.Google.Add(_home.Google.Address, "Me", primary: true)
+            .Put("plan", TestGoogle.At("2026-12-14T09:00:00-08:00"), TestGoogle.At("2026-12-14T10:00:00-08:00"), "Planning", new { attendees = Guests() })
+            .Put("mine", TestGoogle.At("2026-12-14T11:00:00-08:00"), TestGoogle.At("2026-12-14T12:00:00-08:00"), "Mine", new
+            {
+                attendees = new object[] { new { email = "someone@gmail.com", self = true, organizer = true, responseStatus = "accepted" }, new { email = "lee@example.com" } },
+            })
+            .Put("alone", TestGoogle.At("2026-12-14T13:00:00-08:00"), TestGoogle.At("2026-12-14T14:00:00-08:00"), "Alone");
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await _home.ConnectGoogleAsync(host, owner);
+
+        var plan = await EventAsync(owner, "Planning");
+        Assert.True(plan.GetProperty("canAnswer").GetBoolean());
+        var answered = await Ok(await AnswerAsync(owner, plan, "accepted"));
+        Assert.Equal("accepted", Answer(answered));
+        // At once, without waiting for the next look.
+        Assert.Equal("accepted", Answer(await EventAsync(owner, "Planning")));
+        Assert.Equal(["PATCH plan"], _home.Google.Told);
+        var guests = calendar.Events["plan"].Event["attendees"]!.AsArray();
+        Assert.Equal(["accepted", "accepted", "tentative"], guests.Select(guest => guest!["responseStatus"]!.GetValue<string>()));
+        Assert.Equal("Running late", guests[1]!["comment"]!.GetValue<string>());
+
+        // Their mind changed, and there's no other answer to give.
+        Assert.Equal("declined", Answer(await Ok(await AnswerAsync(owner, plan, "declined"))));
+        Assert.Contains("accepted, tentative or declined", await ProblemAsync(await AnswerAsync(owner, plan, "none"), HttpStatusCode.BadRequest));
+        // What they organised, or nobody was asked to, isn't theirs to answer.
+        foreach (var title in new[] { "Mine", "Alone" })
+        {
+            var other = await EventAsync(owner, title);
+            Assert.False(other.GetProperty("canAnswer").GetBoolean());
+            Assert.Contains("can’t be answered", await ProblemAsync(await AnswerAsync(owner, other, "accepted"), HttpStatusCode.BadRequest));
+        }
+    }
+
+    [Fact]
+    public async Task Somebody_elses_event_or_calendar_isnt_the_persons_to_answer_for()
+    {
+        _home.Google.Add(_home.Google.Address, "Me", primary: true);
+        _home.Google.Add("boss@gmail.com", "Boss", role: "writer")
+            .Put("review", TestGoogle.At("2026-12-14T09:00:00-08:00"), TestGoogle.At("2026-12-14T10:00:00-08:00"), "Review", new { attendees = Guests() });
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var member = await host.AddUserAsync(owner, "member", calendar: true);
+        await _home.ConnectGoogleAsync(host, owner);
+        var review = await EventAsync(owner, "Review");
+        Assert.False(review.GetProperty("canAnswer").GetBoolean());
+        await ProblemAsync(await AnswerAsync(owner, review, "accepted"), HttpStatusCode.BadRequest);
+        await ProblemAsync(await AnswerAsync(member, review, "accepted"), HttpStatusCode.NotFound);
+        Assert.Empty(_home.Google.Told);
+    }
+
+    [Fact]
+    public async Task One_time_of_a_repeating_Google_event_is_answered_apart_from_the_rest_or_with_it()
+    {
+        var calendar = _home.Google.Add(_home.Google.Address, "Me", primary: true)
+            .Put("weekly", TestGoogle.At("2027-01-04T09:00:00-08:00"), TestGoogle.At("2027-01-04T10:00:00-08:00"), "Weekly", new { attendees = Guests(), recurrence = new[] { "RRULE:FREQ=WEEKLY" } })
+            .Put("weekly_20270118T170000Z", TestGoogle.At("2027-01-18T11:00:00-08:00"), TestGoogle.At("2027-01-18T12:00:00-08:00"), "Weekly, later",
+                new { attendees = Guests(), recurringEventId = "weekly", originalStartTime = TestGoogle.At("2027-01-18T09:00:00-08:00") });
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await _home.ConnectGoogleAsync(host, owner);
+
+        var second = await EventAsync(owner, "Weekly", "2027-01-11", "2027-01-12");
+        Assert.Equal("declined", Answer(await Ok(await AnswerAsync(owner, second, "declined"))));
+        Assert.Equal(["PATCH weekly_20270111T170000Z"], _home.Google.Told);
+        Assert.Equal("none", Answer(await EventAsync(owner, "Weekly", "2027-01-04", "2027-01-05")));
+        Assert.Equal("declined", Answer(await EventAsync(owner, "Weekly", "2027-01-11", "2027-01-12")));
+
+        // One that was moved has an id of its own already, and is answered by it.
+        var later = await EventAsync(owner, "Weekly, later", "2027-01-18", "2027-01-19");
+        Assert.Equal("tentative", Answer(await Ok(await AnswerAsync(owner, later, "tentative"))));
+        Assert.Equal("PATCH weekly_20270118T170000Z", _home.Google.Told[^1]);
+
+        // All of them is the event, and each time of it that's kept on its own.
+        Assert.Equal("accepted", Answer(await Ok(await AnswerAsync(owner, second, "accepted", all: true))));
+        foreach (var (title, day, next) in new[] { ("Weekly", "2027-01-04", "2027-01-05"), ("Weekly", "2027-01-11", "2027-01-12"), ("Weekly, later", "2027-01-18", "2027-01-19"), ("Weekly", "2027-01-25", "2027-01-26") })
+            Assert.Equal("accepted", Answer(await EventAsync(owner, title, day, next)));
+        Assert.Equal(3, calendar.Events.Count);
+    }
+
+    [Fact]
+    public async Task An_event_that_moved_meanwhile_is_shown_again_rather_than_answered()
+    {
+        var calendar = _home.Google.Add(_home.Google.Address, "Me", primary: true)
+            .Put("plan", TestGoogle.At("2026-12-14T09:00:00-08:00"), TestGoogle.At("2026-12-14T10:00:00-08:00"), "Planning", new { attendees = Guests() });
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await _home.ConnectGoogleAsync(host, owner);
+        var plan = await EventAsync(owner, "Planning");
+
+        // Somebody else answering isn't a change to what's being answered.
+        var others = calendar.Events["plan"].Event.DeepClone().AsObject();
+        others["attendees"]![2]!["responseStatus"] = "accepted";
+        others["etag"] = "\"other\"";
+        calendar.Put(others);
+        Assert.Equal("accepted", Answer(await Ok(await AnswerAsync(owner, plan, "accepted"))));
+        Assert.Equal("accepted", calendar.Events["plan"].Event["attendees"]![2]!["responseStatus"]!.GetValue<string>());
+
+        calendar.Put("plan", TestGoogle.At("2026-12-14T15:00:00-08:00"), TestGoogle.At("2026-12-14T16:00:00-08:00"), "Planning", new { attendees = Guests() });
+        Assert.Contains("has changed", await ProblemAsync(await AnswerAsync(owner, plan, "accepted"), HttpStatusCode.PreconditionFailed));
+        Assert.Equal("2026-12-14T23:00:00Z", (await EventAsync(owner, "Planning")).GetProperty("start").GetString());
+        Assert.Equal("needsAction", calendar.Events["plan"].Event["attendees"]![1]!["responseStatus"]!.GetValue<string>());
+
+        // Changed at the very moment it's answered, it's read again and the answer put on that.
+        var once = true;
+        _home.Google.Instead = request =>
+        {
+            if (request.Method == "PATCH" && once)
+            {
+                once = false;
+                var now = calendar.Events["plan"].Event.DeepClone().AsObject();
+                now["summary"] = "Planning, part two";
+                now["etag"] = "\"newer\"";
+                calendar.Put(now);
+            }
+            return null;
+        };
+        Assert.Equal("Planning, part two", (await Ok(await AnswerAsync(owner, await EventAsync(owner, "Planning"), "accepted"))).GetProperty("title").GetString());
+        Assert.False(once);
+
+        var two = await EventAsync(owner, "Planning, part two");
+        calendar.Delete("plan");
+        await ProblemAsync(await AnswerAsync(owner, two, "declined"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task An_answer_over_CalDAV_goes_back_in_the_event_as_it_was()
+    {
+        var calendar = _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("party.ics", TestCalDav.Event("party", ";TZID=America/Los_Angeles:20261214T180000", "Party",
+            "DTEND;TZID=America/Los_Angeles:20261214T200000", "SEQUENCE:3", "X-SOMETHING;X-ODD=\"a:b;c\":Kept exactly, whatever it is",
+            "ORGANIZER;CN=\"Pat: \"EMAIL=pat@example.com:mailto:pat@example.com".Replace(": \"EMAIL", "\";EMAIL", StringComparison.Ordinal),
+            "ATTENDEE;CN=Pat;PARTSTAT=ACCEPTED:mailto:pat@example.com",
+            // As iCloud writes its own people: by where they are on it, with their address beside.
+            "ATTENDEE;CN=\"Some; One\";CUTYPE=INDIVIDUAL;EMAIL=\"someone@icloud.com\";PARTSTAT=NEEDS-ACTION;RSVP=TRUE;ROLE=REQ-PARTICIPANT:/1234/principal/",
+            "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT15M", "DTSTAMP:20200101T000000Z", "END:VALARM"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await ConnectAsync(host, owner, _home.ICloud());
+
+        var party = await EventAsync(owner, "Party");
+        Assert.Equal("none", Answer(party));
+        var before = calendar.Events["party.ics"].Body;
+        Assert.Equal("tentative", Answer(await Ok(await AnswerAsync(owner, party, "tentative"))));
+        var after = calendar.Events["party.ics"].Body;
+        string[] Lines(string body) => body.Replace("\r\n ", "", StringComparison.Ordinal).Split("\r\n");
+        var changed = Lines(after).Zip(Lines(before)).Where(pair => pair.First != pair.Second).Select(pair => pair.First).ToArray();
+        Assert.Equal(2, changed.Length);
+        Assert.StartsWith("DTSTAMP:", changed[0]);
+        Assert.Equal("ATTENDEE;CN=\"Some; One\";CUTYPE=INDIVIDUAL;EMAIL=\"someone@icloud.com\";PARTSTAT=TENTATIVE;RSVP=TRUE;ROLE=REQ-PARTICIPANT:/1234/principal/", changed[1]);
+        Assert.Equal(Lines(before).Length, Lines(after).Length);
+    }
+
+    [Fact]
+    public async Task One_time_of_a_repeating_event_over_CalDAV_gets_an_answer_of_its_own()
+    {
+        string[] people = ["ORGANIZER:mailto:pat@example.com", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:pat@example.com", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:someone@icloud.com"];
+        var calendar = _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("class.ics", TestCalDav.Event("class", ";TZID=America/Los_Angeles:20270301T090000", "Class",
+            ["DTEND;TZID=America/Los_Angeles:20270301T100000", "RRULE:FREQ=WEEKLY;COUNT=5", "EXDATE;TZID=America/Los_Angeles:20270308T090000", .. people]));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await ConnectAsync(host, owner, _home.ICloud());
+
+        // After the clocks change: nine o'clock there all the same.
+        var third = await EventAsync(owner, "Class", "2027-03-15", "2027-03-16");
+        Assert.Equal("2027-03-15T16:00:00Z", third.GetProperty("start").GetString());
+        var answered = await Ok(await AnswerAsync(owner, third, "declined"));
+        Assert.Equal(("declined", "2027-03-15T16:00:00Z", "2027-03-15T17:00:00Z"), (Answer(answered), answered.GetProperty("start").GetString(), answered.GetProperty("end").GetString()));
+        Assert.Equal(third.GetProperty("id").GetString(), answered.GetProperty("id").GetString());
+        var body = calendar.Events["class.ics"].Body;
+        Assert.Contains("RECURRENCE-ID;TZID=America/Los_Angeles:20270315T090000\r\nDTSTART;TZID=America/Los_Angeles:20270315T090000\r\n", body);
+        Assert.Contains("DTEND;TZID=America/Los_Angeles:20270315T100000\r\n", body);
+        Assert.Single(body.Split("RRULE"), part => part.StartsWith(":FREQ", StringComparison.Ordinal));
+        Assert.Equal(2, body.Split("EXDATE").Length);
+        Assert.Equal("none", Answer(await EventAsync(owner, "Class", "2027-03-22", "2027-03-23")));
+
+        // That time again, which is on its own now; then every one.
+        Assert.Equal("tentative", Answer(await Ok(await AnswerAsync(owner, third, "tentative"))));
+        Assert.Equal(3, calendar.Events["class.ics"].Body.Split("BEGIN:VEVENT").Length);
+        await Ok(await AnswerAsync(owner, third, "accepted", all: true));
+        foreach (var (from, to) in new[] { ("2027-03-01", "2027-03-02"), ("2027-03-15", "2027-03-16"), ("2027-03-29", "2027-03-30") })
+            Assert.Equal("accepted", Answer(await EventAsync(owner, "Class", from, to)));
+        Assert.Equal(3, calendar.Events["class.ics"].Body.Split("BEGIN:VEVENT").Length);
+    }
+
+    [Fact]
+    public async Task What_a_provider_wont_have_is_said_and_nothing_here_changes()
+    {
+        _home.Dav.Calendars["home"] = new TestDavCalendar("Home").Put("party.ics", TestCalDav.Event("party", ":20261214T180000Z", "Party", "DTEND:20261214T200000Z",
+            "ORGANIZER:mailto:pat@example.com", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:someone@icloud.com"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await ConnectAsync(host, owner, _home.ICloud());
+        var party = await EventAsync(owner, "Party");
+        _home.Dav.Instead = request => request.Method == "PUT" ? new HttpResponseMessage(HttpStatusCode.Forbidden) : null;
+        Assert.Contains("didn’t let Uncloud", await ProblemAsync(await AnswerAsync(owner, party, "accepted"), HttpStatusCode.BadRequest));
+        _home.Dav.Instead = request => request.Method == "PUT" ? new HttpResponseMessage(HttpStatusCode.PreconditionFailed) : null;
+        Assert.Contains("being changed", await ProblemAsync(await AnswerAsync(owner, party, "accepted"), HttpStatusCode.BadRequest));
+        _home.Dav.Instead = null;
+        Assert.Equal("none", Answer(await EventAsync(owner, "Party")));
+    }
+}

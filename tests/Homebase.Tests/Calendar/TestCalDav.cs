@@ -92,7 +92,7 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
             moved.Headers.Location = new Uri(WellKnown, UriKind.RelativeOrAbsolute);
             return moved;
         }
-        var body = request.Body.Length > 0 ? XElement.Parse(request.Body[request.Body.IndexOf("?>", StringComparison.Ordinal)..][2..]) : null;
+        var body = request.Body.Length > 0 && request.Method != "PUT" ? XElement.Parse(request.Body[request.Body.IndexOf("?>", StringComparison.Ordinal)..][2..]) : null;
         if (request.Method == "PROPFIND" && request.Path is "/" or "/principal")
             return Many(new XElement(Dav + "response", new XElement(Dav + "href", request.Path),
                 Properties(new XElement(Dav + "current-user-principal", new XElement(Dav + "href", "/1234/principal/")))));
@@ -109,6 +109,9 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
                     new XElement(Dav + "resourcetype", new XElement(Dav + "collection")))),
                 .. Calendars.Select(entry => Describe(Home + entry.Key + "/", entry.Value))]);
         }
+        if (request.Method is "PUT" or "DELETE" && request.Path.StartsWith(Home, StringComparison.Ordinal)
+            && request.Path[Home.Length..].Split('/') is [var name, var file] && Calendars.TryGetValue(name, out var into))
+            return Write(request, into, Uri.UnescapeDataString(file));
         if (request.Method != "REPORT" || !request.Path.StartsWith(Home, StringComparison.Ordinal)
             || !Calendars.TryGetValue(request.Path[Home.Length..].TrimEnd('/'), out var calendar))
             return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -128,6 +131,25 @@ internal sealed class TestCalDav(string host = "caldav.icloud.com", string? home
             })]),
             _ => new HttpResponseMessage(HttpStatusCode.NotImplemented),
         };
+    }
+
+    /// <summary>Writing an event, or deleting one: only over the version it was asked to be, as a server that has tags does.</summary>
+    private static HttpResponseMessage Write(TestRequest request, TestDavCalendar calendar, string file)
+    {
+        if (calendar.ReadOnly) return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        var there = calendar.Events.TryGetValue(file, out var found);
+        if ((request.IfNoneMatch == "*" && there) || (request.IfMatch is { } over && (!there || found.Tag != over)))
+            return new HttpResponseMessage(HttpStatusCode.PreconditionFailed);
+        if (request.Method == "DELETE")
+        {
+            if (!there) return new HttpResponseMessage(HttpStatusCode.NotFound);
+            calendar.Delete(file);
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+        Assert.Contains("BEGIN:VEVENT", request.Body, StringComparison.Ordinal);
+        Assert.All(request.Body.Split("\r\n"), line => Assert.True(Encoding.UTF8.GetByteCount(line) <= 75, line));
+        calendar.Put(file, request.Body);
+        return new HttpResponseMessage(there ? HttpStatusCode.NoContent : HttpStatusCode.Created);
     }
 
     private HttpResponseMessage Changes(TestRequest request, TestDavCalendar calendar, XElement body)

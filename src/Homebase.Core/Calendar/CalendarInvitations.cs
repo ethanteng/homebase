@@ -1,0 +1,99 @@
+using Microsoft.Extensions.Logging;
+using NodaTime;
+
+namespace Homebase.Core.Calendar;
+
+/// <summary>
+/// Answering events the person was asked to (docs/calendar.md, Answering invitations), in their own calendar at its
+/// provider, which tells whoever asked them. An answer is to what they were looking at: one whose time has changed
+/// since is shown to them again instead.
+/// </summary>
+public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer, CalendarOptions options,
+    ILogger<CalendarInvitations> logger)
+{
+    /// <summary>How many times of a repeating event that were changed, and so are answered apart, are answered along with it.</summary>
+    private const int MostChanged = 25;
+
+    /// <param name="id">The event as the schedule has it, which for a repeating one says which time.</param>
+    /// <param name="answer"><c>accepted</c>, <c>tentative</c> or <c>declined</c>.</param>
+    /// <param name="all">For a repeating event, whether it's every time of it that's answered, or only this one.</param>
+    /// <param name="start">When it started as the person saw it, and <paramref name="end"/> when it ended, for a page that says.</param>
+    public async Task<CalendarEventWhole> AnswerAsync(string userId, string id, string? answer, bool all, string? start, string? end, string? zone)
+    {
+        if (answer is not (CalendarAnswers.Accepted or CalendarAnswers.Tentative or CalendarAnswers.Declined))
+            throw new LibraryException("Answer accepted, tentative or declined.", "invalid");
+        var viewer = CalendarReader.Viewer(zone);
+        using var index = engine.StoreFor(userId).Open();
+        var (row, series, seen) = CalendarReader.Find(index, id, viewer);
+        var calendar = index.Calendar(row.Calendar) ?? throw CalendarReader.Missing();
+        if (!CalendarReader.CanAnswer(calendar, seen.Event) || accounts.Find(userId, calendar.Account) is not { } account)
+            throw new LibraryException("This event can’t be answered from here.", "invalid");
+        // The copy can have heard it moved before the page did.
+        if ((start is not null && start != CalendarReader.Said(seen.Start, seen.From)) || (end is not null && end != CalendarReader.Said(seen.End, seen.To))) throw Changed();
+        var own = index.Account(calendar.Account)?.Addresses ?? [account.Address];
+
+        // Some times of a repeating event Google keeps on their own, once they've been changed.
+        var changed = index.ChangedTimes(row.Calendar, row.Remote);
+        var apart = seen.Original is { } original
+            ? changed.FirstOrDefault(time => time.Read.Changed.Any(each => each.Original is { } other && other.ToInstant(viewer) == original.ToInstant(viewer)))
+            : null;
+        // Asked to one time of an event and not the rest of it, there's only the one to answer.
+        var one = seen.Original is not null && (!all || series.Main is null);
+
+        await writer.DoAsync(account, async (writing, limit) =>
+        {
+            index.Keep(calendar.Id, await Answered(writing, one ? apart?.Remote ?? row.Remote : row.Remote, one ? seen : null, limit));
+            if (one) return true;
+            // The ones changed have answers of their own, so all of it is each of them too: those still to come.
+            foreach (var time in changed.Where(time => time.Read.Changed.Any(each => !each.Cancelled && each.Guests.Any(guest => guest.Self && guest.Answer != answer)
+                                                                                     && each.End.ToInstant(viewer) > Instant.FromDateTimeOffset(options.Clock.GetUtcNow()))).Take(MostChanged))
+                try { index.Keep(calendar.Id, await Answered(writing, time.Remote, null, limit)); }
+                catch (Exception error) when (error is LibraryException or CalendarBusyException)
+                {
+                    logger.LogWarning(error, "One time of a repeating event couldn't be answered with the rest of it");
+                }
+            return true;
+        });
+        engine.Changed(userId);
+        engine.Poke(account.Id);
+        return engine.ReaderFor(userId).Event(id, zone);
+
+        async Task<RemoteEvent> Answered(CalendarWriting writing, string remote, Happening? only, CancellationToken limit)
+        {
+            for (var tries = 0; tries < 3; tries++)
+            {
+                if (await writing.ReadAsync(calendar.Remote, remote, limit) is not { } now)
+                {
+                    index.Drop(calendar.Id, remote);
+                    throw CalendarReader.Missing();
+                }
+                var read = CalendarReading.Read(now.Format, now.Body, own, calendar.Zone);
+                var there = only?.Original is { } at && now.Series is null && read is not null ? CalendarRepeats.Find(read, at, viewer) : null;
+                if (read is null || !Same(read, there))
+                {
+                    index.Keep(calendar.Id, now);
+                    throw Changed();
+                }
+                if (await writing.AnswerAsync(calendar.Remote, now, own, answer, there, there is not null && !ReferenceEquals(there.Event, read.Main), limit) is { } kept)
+                    return kept;
+            }
+            throw new LibraryException("This event is being changed. Try again in a moment.", "calendar_unreachable");
+
+            // When it is, as far as the person knew: that's what they were answering.
+            bool Same(ReadSeries read, Happening? there)
+            {
+                if (only is not null) return At(read, there) is { } time && time.From == only.From && time.To == only.To;
+                var was = remote == row.Remote ? row.Read.All.First() : changed.First(time => time.Remote == remote).Read.All.First();
+                var now = read.All.First();
+                return !now.Cancelled && now.Start.ToInstant(viewer) == was.Start.ToInstant(viewer) && now.End.ToInstant(viewer) == was.End.ToInstant(viewer)
+                    && now.Rules.SequenceEqual(was.Rules);
+            }
+
+            (Instant From, Instant To)? At(ReadSeries read, Happening? there) => there is not null
+                ? (there.From, there.To)
+                : read.Changed.FirstOrDefault(each => !each.Cancelled) is { } time ? (time.Start.ToInstant(viewer), time.End.ToInstant(viewer)) : null;
+        }
+    }
+
+    private static LibraryException Changed() => new("This event has changed. Look at it again, then answer.", "stale");
+}
