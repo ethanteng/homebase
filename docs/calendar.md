@@ -106,8 +106,9 @@ sign-in through Google. So Uncloud has an app of its own with Google, as it has 
 - **The review.** Calendar scopes are *sensitive* to Google, not *restricted* as Gmail's are. Google
   reviews the app (a homepage and privacy policy on uncloud.life, a video of it in use, and why each
   scope is needed), but there's no yearly security assessment, which is what kept Mail on app
-  passwords ([mail.md](mail.md#still-open)). The scopes asked for are the narrowest that list a
-  person's calendars, read their events and add events; the spike settles which those are.
+  passwords ([mail.md](mail.md#still-open)). The scopes asked for are `calendar.readonly`, to list
+  a person's calendars and read their events, and `calendar.events`, to add events. The spike signed
+  in with those two, and Google's page had calendar access ticked already.
 - **Before the review is through**, Google shows a warning that it hasn't verified the app, and lets
   at most 100 people sign in, counted across every Uncloud, since it's one app. That's enough to build
   it with, not to sell it with. An app still marked *testing* is worse: its sign-ins stop after 7 days.
@@ -132,27 +133,56 @@ What can't be done, and why:
   never do.
 - **Google's copy-the-code page**, which it ended in 2022.
 
-What might, each for the spike to try:
+What might, each tried by the spike ([below](#what-the-spike-found)):
 
 1. **Paste the address.** The browser is sent to `127.0.0.1` on whatever computer it's on, where
    nothing answers, and the address it shows holds the code. Uncloud asks for that address to be
    pasted back, as **Add files** asks for Dropbox's code. It's safe for the same reason: the code is
    worth nothing without the verifier, which never leaves the host. It works from any computer, but
-   asks people to copy something from a page that looks broken. The spike is to find out how that
-   reads in Safari, Chrome and Firefox, and on a phone, where the address is harder to copy.
+   asks people to copy something from a page that looks broken. **Works**: easy on a Mac, and on an
+   iPhone too, though slower.
 2. **The Uncloud app catches it.** A computer that syncs with the host already runs the Uncloud app,
    which could listen on `127.0.0.1` for the moment of the sign-in, take the code and send it to the
    host it's paired with. Nothing to copy, and the sign-in ends on a page that says it worked. Only
-   for computers with the app.
+   for computers with the app. **Works**, as quickly as on the host itself.
 3. **The iPhone app signs in.** Google's iPhone kind of app returns to the app itself, which would
    hand the code to the host, to exchange with the verifier it made. Nothing to copy. Whether Google
-   allows a code from that kind of app to be exchanged by a server is for the spike to find out.
+   allows a code from that kind of app to be exchanged by a server is for the spike to find out. **Not
+   tried yet.**
 4. **Google's sign-in for devices**, where the host shows a short code and a person types it in at
    google.com/device. Nothing to copy, from any computer or phone, but Google lists the scopes it
-   allows there and calendars aren't among them. The spike asks once, to be sure.
+   allows there and calendars aren't among them. The spike asks once, to be sure. **Not tried yet.**
 
 Whichever work, the web app offers the best one there is: the app's if it's running on that
 computer, otherwise pasting, and on the iPhone its own.
+
+#### What the spike found
+
+December 2026, from one Google account with 3 calendars (its primary one, one made in Google
+Calendar, and one of Google's own, such as holidays or birthdays) and 422 events, signed in to through
+[`tools/calendar-spike`](../tools/calendar-spike) with a MacBook playing the host:
+
+| Way | From | Connected | Seconds after Connect |
+| --- | --- | --- | --- |
+| On the host itself | A browser on the MacBook | Yes | 7 |
+| The Uncloud app catches it | A browser on the MacBook, with the spike's `catch` playing the app | Yes, with nothing to copy | 6 |
+| Paste the address | Firefox on the MacBook, with nothing catching the sign-in | Yes | 11 |
+| Paste the address | Safari on an iPhone | Yes | 40 |
+| The iPhone app signs in | | Not tried yet | |
+| Sign-in for devices | | Not tried yet | |
+
+- **Pasting works, and isn't hard.** The page that wouldn't open showed only `127.0.0.1`. Tapping the
+  address bar showed the whole address, and copying it and pasting it back was easy, on the iPhone as
+  on the Mac. One line on Uncloud's page was enough to say what to do.
+- **But on a phone it's slow**: 40 seconds against 6 or 7 when the sign-in is caught. That's what the
+  iPhone app signing in itself would save, if Google allows it.
+- **The app catching it is as quick as the host's own**, and the person never sees a broken page.
+- **Google's side was the same every time**: calendar access ticked already on its page, both scopes
+  granted, and a refresh token that worked.
+- **Not tried**: Safari and Chrome on a Mac, Edge on Windows, and Chrome on an iPhone.
+
+So far, then: on a computer, the app's way where the Uncloud app is running, and pasting elsewhere; on
+an iPhone, pasting until the iPhone app's own sign-in is known to work.
 
 ### Proton
 
@@ -179,6 +209,12 @@ is in the nightly backup with the rest of the person's things.
 
 - **Google**: everything once, then only what changed, every 2 minutes. Google can call an address
   when something changes instead, but that needs Google to reach the host ([Still open](#still-open)).
+  Everything once is quick: 422 events in about a second and a half, in one page per calendar.
+- **A calendar Google won't say what changed in** is copied whole each time. Google's own calendars,
+  such as holidays and birthdays, refused the sync token they'd just been given, every time the spike
+  asked (410, *a full sync is required*), and Google's free/busy didn't answer for them either. They're
+  small (317 events, one page), and don't count as busy unless somebody says so. Any calendar Google
+  answers 410 for is copied whole again, as Google says to.
 - **CalDAV**: what changed, where the server offers it (`sync-collection`), every 2 minutes; otherwise
   each calendar's tag, and the events whose tags changed.
 - **Share links**: the whole feed, every 15 minutes, unless it hasn't changed.
@@ -458,9 +494,9 @@ Both go in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 
 ## Still open
 
-1. **Signing in to Google from another computer**: which of the four ways in
-   [From another computer](#from-another-computer) work, and how each feels. The spike's first
-   question.
+1. **Signing in to Google from another computer**: pasting and the app catching it work
+   ([What the spike found](#what-the-spike-found)). Still to try: the iPhone app signing in, sign-in
+   for devices, and pasting in Safari and Chrome on a Mac.
 2. **Invitations over CalDAV.** Whether iCloud, Fastmail and Zoho email a guest outside their own
    service when Uncloud writes an event with them in it, and send the change and the cancellation too.
    Only trying will tell, and it can wait until booking is built.
@@ -474,13 +510,14 @@ Both go in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 ## Phases
 
 1. **Spike, Google first** (in [`tools/calendar-spike`](../tools/calendar-spike)): signing in to
-   Google from a computer that isn't the host, each of the ways in
-   [From another computer](#from-another-computer), from Safari, Chrome and Firefox and from a phone;
-   then the calendars and events it reads, and what changed since a sync token. Register Uncloud's
-   Google app and send it for review, with a privacy policy that covers calendars on uncloud.life.
-   Then, less pressing: iCloud, Fastmail and Zoho over CalDAV (finding the calendars, what changed,
-   repeating events with exceptions across a change of clocks), and Proton's share link (what it
-   holds, how soon it changes).
+   Google from a computer that isn't the host, each of the ways in [From another
+   computer](#from-another-computer), from Safari, Chrome and Firefox and from a phone; then the
+   calendars and events it reads, and what changed since a sync token. Under way: pasting and the
+   app's way work, and reading does ([What the spike found](#what-the-spike-found)). Register
+   Uncloud's Google app and send it for review, with a privacy policy that covers calendars on
+   uncloud.life. Then, less pressing: iCloud, Fastmail and Zoho over CalDAV (finding the calendars,
+   what changed, repeating events with exceptions across a change of clocks), and Proton's share
+   link (what it holds, how soon it changes).
 2. **The engine**: connecting, the copy, keeping it current, repeating events, and `/api/calendar` to
    read it, with the switch under **People**. Tested against a small CalDAV server and a stand-in for
    Google's API inside the tests.
