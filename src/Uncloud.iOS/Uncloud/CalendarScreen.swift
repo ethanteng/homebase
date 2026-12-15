@@ -49,8 +49,9 @@ struct CalendarScreen: View {
             await calendar.stayCurrent { look }
         }
         // What's looked at now, read if it hasn't been.
-        .task(id: Looking(look: look, day: calendar.day, listed: calendar.listed, connected: calendar.accounts?.isEmpty == false)) {
-            guard calendar.accounts != nil else { return }
+        .task(id: Looking(look: look, day: calendar.day, listed: calendar.listed,
+                          firstWeekday: calendar.firstWeekday, connected: calendar.accounts?.isEmpty == false)) {
+            guard calendar.accounts?.isEmpty == false else { return }
             while !Task.isCancelled, !(await calendar.look(look)) { try? await Task.sleep(for: .seconds(3)) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
@@ -75,6 +76,7 @@ struct CalendarScreen: View {
                         .padding(.vertical, 10)
                         .background(.regularMaterial, in: .capsule)
                 }
+                if calendar.accounts?.isEmpty == false { scheduleStatus }
                 if let notice = calendar.notice {
                     Notice(words: notice) { calendar.notice = nil }
                 }
@@ -103,7 +105,25 @@ struct CalendarScreen: View {
         let look: CalendarModel.Look
         let day: CalendarDay
         let listed: Int
+        let firstWeekday: Int
         let connected: Bool
+    }
+
+    @ViewBuilder private var scheduleStatus: some View {
+        let coverage = calendar.coverage(for: look)
+        let failed = coverage.contains(.failed)
+        let partial = coverage.contains(.partial)
+        if failed || partial || (coverage.contains(.loading) && !calendar.unreachable) {
+            VStack(spacing: 4) {
+                if failed { Label("Couldn’t load all calendar events.", systemImage: "calendar.badge.exclamationmark") }
+                if partial { Label("Some recurring events are missing.", systemImage: "exclamationmark.triangle") }
+                if !failed, !partial { ProgressView("Loading events…") }
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: .capsule)
+        }
     }
 
     private var title: String {
@@ -566,11 +586,12 @@ struct CalendarList: View {
         let days = (0..<calendar.listed).map { calendar.day + $0 }
             .map { ($0, calendar.events(on: $0)) }
             .filter { !$0.1.isEmpty || $0.0 == calendar.day }
+        let end = calendar.coverage(on: calendar.day + (calendar.listed - 1))
         List {
             ForEach(days, id: \.0) { day, events in
                 Section {
                     ForEach(events) { EventRow(placed: $0, day: day) }
-                    if events.isEmpty {
+                    if events.isEmpty, calendar.coverage(on: day) == .complete {
                         Text("Nothing on").foregroundStyle(.secondary)
                     }
                 } header: {
@@ -580,7 +601,7 @@ struct CalendarList: View {
                         .textCase(nil)
                 }
             }
-            if !calendar.listEnds {
+            if !calendar.listEnds, end == .complete || end == .partial {
                 // Reached, it goes on for another month.
                 ProgressView()
                     .frame(maxWidth: .infinity)
@@ -692,7 +713,9 @@ struct CalendarMonth: View {
             List {
                 Section {
                     ForEach(events) { EventRow(placed: $0, day: calendar.day) }
-                    if events.isEmpty { Text("Nothing on").foregroundStyle(.secondary) }
+                    if events.isEmpty, calendar.coverage(on: calendar.day) == .complete {
+                        Text("Nothing on").foregroundStyle(.secondary)
+                    }
                 } header: {
                     Text(CalendarWords.near(calendar.day, today: calendar.today))
                         .font(.subheadline.weight(.semibold))
