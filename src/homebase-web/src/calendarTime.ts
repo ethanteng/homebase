@@ -256,7 +256,10 @@ export function elsewhereWords(event: CalendarEvent): string | null {
       rangeWords(start, end, { ...which, ...there }) === rangeWords(start, end, which);
     if (same({ ...days, ...options })) return null;
     const place = event.timeZone.split("/").pop()!.replace(/_/g, " ");
-    // Another day there is said too.
+    const on = new Intl.DateTimeFormat(undefined, { ...days, ...there });
+    const moment = new Intl.DateTimeFormat(undefined, { weekday: "short", ...options, ...there });
+    // Past midnight there, each end says its day; and another day there than here is said too.
+    if (on.format(start) !== on.format(end)) return `${moment.format(start)} – ${moment.format(end)} in ${place}`;
     const shown = same(days) ? options : { weekday: "short" as const, ...options };
     return `${rangeWords(start, end, { ...shown, ...there })} in ${place}`;
   } catch {

@@ -293,6 +293,32 @@ describe("the schedule", () => {
     expect(await main().findByRole("button", { name: /^Dentist/ })).toBeInTheDocument();
   });
 
+  it("reads what changed again until it gets through, as a change is only told of once", async () => {
+    await openCalendar();
+    await waitFor(() => expect(changed).not.toBeNull());
+    const since = () => asked("GET", "/calendar/events?").length;
+    const before = since();
+    instead = (_, path) => (path.startsWith("/calendar/events?") ? json({ detail: "The host is restarting." }, 503) : null);
+    events.push(event("16", "Dentist", "2026-12-16T18:00:00Z", "2026-12-16T19:00:00Z"));
+    await act(async () => changed!(json({ cursor: 8, calendars: [1], reset: false })));
+    expect(await main().findByRole("alert")).toHaveTextContent("The host is restarting.");
+    expect(since()).toBe(before + 1);
+    // What was there stays meanwhile.
+    expect(main().getByRole("button", { name: /^Planning/ })).toBeInTheDocument();
+
+    instead = () => null;
+    expect(await main().findByRole("button", { name: /^Dentist/ }, { timeout: 4500 })).toBeInTheDocument();
+    expect(main().queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't go on asking once it's refused", async () => {
+    instead = (_, path) => (path.startsWith("/calendar/events?") ? json({ detail: "Calendar isn’t turned on for you." }, 403) : null);
+    await openCalendar();
+    expect(await main().findByRole("alert")).toHaveTextContent("Calendar isn’t turned on for you.");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3300)));
+    expect(asked("GET", "/calendar/events?")).toHaveLength(1);
+  });
+
   it("asks for a range that was cut short in parts, and says so when that isn't enough", async () => {
     const spans: string[] = [];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
@@ -396,6 +422,28 @@ describe("its accounts", () => {
     fireEvent.click(sheet().getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(asked("POST", "/calendar/accounts")[0].body).toEqual({ provider: "icloud", address: "ada@icloud.com", password: "new" });
+  });
+});
+
+describe("connecting again", () => {
+  it("keeps the server and username an account at a service Uncloud knows was first connected with", async () => {
+    accounts = [
+      account("a1", "ada@example.com", {
+        provider: "fastmail", providerName: "Fastmail", server: "https://caldav.fastmail.com/dav/", username: "ada-login",
+        copy: { state: "signin", events: 3, problem: "Fastmail didn’t accept that.", checkedAt: null },
+      }),
+    ];
+    await openAccounts();
+    fireEvent.click(await main().findByRole("button", { name: "Connect again" }));
+    expect(await sheet().findByLabelText(/^Username/)).toHaveValue("ada-login");
+    fireEvent.change(sheet().getByLabelText("App password"), { target: { value: "new" } });
+    instead = (method) => (method === "POST" ? json(accounts[0]) : null);
+    fireEvent.click(sheet().getByRole("button", { name: "Connect" }));
+    await waitFor(() =>
+      expect(asked("POST", "/calendar/accounts")[0]?.body).toEqual({
+        provider: "fastmail", address: "ada@example.com", password: "new", server: "https://caldav.fastmail.com/dav/", username: "ada-login",
+      }),
+    );
   });
 });
 
@@ -612,7 +660,10 @@ describe("where events fall", () => {
     expect(whenWords(meeting)).toEqual([expect.stringMatching(/^Monday, December 14, 10:30/), expect.stringMatching(/^Tuesday, December 15, 12:30/)]);
     // Another day there is said too.
     expect(elsewhereWords(meeting)).toMatch(/Tue.*6:30.*8:30.*AM in London$/);
-    expect(elsewhereWords({ ...meeting, timeZone: "America/Vancouver" })).toBeNull();
+    // The same clocks by another name. Not just any place along the coast: Vancouver stopped changing its clocks in 2026.
+    expect(elsewhereWords({ ...meeting, timeZone: "US/Pacific" })).toBeNull();
+    // Past midnight there, each end says its day.
+    expect(elsewhereWords({ ...meeting, start: "2026-12-15T23:30:00Z", end: "2026-12-16T00:30:00Z" })).toMatch(/^Tue.*11:30.*PM – Wed.*12:30.*AM in London$/);
     expect(elsewhereWords({ ...meeting, timeZone: "Not/Anywhere" })).toBeNull();
     expect(whenWords(event("2", "x", "2026-12-18", "2026-12-21"))).toEqual(["Friday, December 18 – Sunday, December 20"]);
   });

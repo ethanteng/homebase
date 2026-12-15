@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, Plus } from "lucide-react";
-import { api, SignedOutError } from "./api";
+import { api, ProblemError, SignedOutError } from "./api";
 import { CalendarAccountsPage, ConnectCalendar } from "./CalendarAccounts";
 import type { Connecting } from "./CalendarAccounts";
 import CalendarEventSheet from "./CalendarEvent";
@@ -11,6 +11,9 @@ import { addDays, addMonths, dayWords, daysFrom, monthPage, monthWords, place, t
 import Notice from "./Notice";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+/** How long after the schedule couldn't be read it's tried again. */
+const TRY_AGAIN = 3000;
 
 const VIEWS = { day: "Day", week: "Week", month: "Month", list: "List" } as const;
 type ViewName = keyof typeof VIEWS;
@@ -165,19 +168,55 @@ export default function Calendar({
     });
   }, []);
 
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  /**
+   * What's shown, read again until it comes: a change is only told of once, so one read that didn't get through would
+   * leave the schedule as it was for good. Somebody moving on, or anything else that reads it after this, takes over.
+   */
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      let said = false;
+      while (true) {
+        const reading = readRange(signal);
+        const mine = readEpoch.current;
+        const overtaken = () => !here.current || signal?.aborted === true || mine !== readEpoch.current;
+        try {
+          await reading;
+          if (said) setError("");
+          return;
+        } catch (failure) {
+          if (overtaken()) return;
+          // Refused, asking again would be too: only the host being out of reach passes by itself.
+          const refused = failure instanceof SignedOutError || (failure instanceof ProblemError && failure.status < 500);
+          if (refused || !said) fail(failure);
+          if (refused) return;
+          said = true;
+        }
+        await pause(TRY_AGAIN);
+        if (overtaken()) return;
+      }
+    },
+    [readRange, fail],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
-    readRange(controller.signal).catch((failure: unknown) => {
-      if (!controller.signal.aborted) fail(failure);
-    });
+    void refresh(controller.signal);
     return () => controller.abort();
-  }, [key, readRange, fail]);
+  }, [key, refresh]);
 
-  const onChanges = useRef<(changes: CalendarChanges) => void>(() => {});
+  const onChanges = useRef<(changes: CalendarChanges) => Promise<void>>(async () => {});
   onChanges.current = (changes) => {
     void load().catch(() => {});
-    void readRange().catch(() => {});
     if (opened && (changes.reset || changes.calendars.includes(opened.calendar))) setRevision((value) => value + 1);
+    return refresh();
   };
 
   // One request waiting at a time, answered when anything in the copy changes.
@@ -193,7 +232,7 @@ export default function Calendar({
           const changes = await api<CalendarChanges>(`/calendar/changes?since=${since}&wait=25`, { signal: controller.signal });
           since = changes.cursor;
           if (changes.calendars.length > 0 || changes.reset) {
-            onChanges.current(changes);
+            await onChanges.current(changes);
             // While a copy is filling, something changes all the time: what's shown is read every couple of seconds at most.
             await pause(2000);
           } else if (Date.now() - asked < 1000) await pause(1000);
@@ -251,7 +290,7 @@ export default function Calendar({
         }
       }
       saving.current.delete(calendar);
-      if (shown) await readRange().catch(() => {});
+      if (shown) await refresh();
       // As the host has it now, unless something else has been chosen since.
       if (!saving.current.has(calendar))
         setChoices((current) => {
@@ -261,7 +300,7 @@ export default function Calendar({
         });
       if (failed) fail(failed);
     },
-    [fail, readRange],
+    [fail, refresh],
   );
 
   const shownGroups = useMemo(
@@ -307,9 +346,9 @@ export default function Calendar({
       setError("");
       setNotice(`${account.kind === "feed" ? (account.name ?? account.providerName) : account.address} is connected.`);
       void load().catch(fail);
-      void readRange().catch(() => {});
+      void refresh();
     },
-    [load, readRange, fail],
+    [load, refresh, fail],
   );
 
   const none = accounts !== null && accounts.length === 0;
@@ -357,7 +396,7 @@ export default function Calendar({
           onDisconnected={(said) => {
             setNotice(said);
             void load().catch(fail);
-            void readRange().catch(() => {});
+            void refresh();
           }}
           onError={fail}
         />

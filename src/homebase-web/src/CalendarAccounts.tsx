@@ -540,7 +540,11 @@ function ServiceForm({
   const [address, setAddress] = useState<string | null>(again && !feed ? again.address : null);
   const [password, setPassword] = useState("");
   const [server, setServer] = useState(again?.server ?? usual);
-  const [username, setUsername] = useState(again?.username && again.username !== again.address ? again.username : "");
+  // Its own only where it isn't the address, which an account at a service Uncloud knows can have too, if its server was
+  // typed in when it was first connected.
+  const saved = again?.username && again.username !== again.address ? again.username : "";
+  const asksUsername = custom || saved !== "";
+  const [username, setUsername] = useState(saved);
   const [link, setLink] = useState("");
   const [name, setName] = useState(again?.name ?? "");
   const [busy, setBusy] = useState(false);
@@ -563,8 +567,9 @@ function ServiceForm({
                   provider: provider.id,
                   address: shown.trim(),
                   password,
-                  server: asksServer && server.trim() !== usual ? server.trim() : undefined,
-                  username: custom && username.trim() ? username.trim() : undefined,
+                  // One connected again is the same one only from the same place.
+                  server: (asksServer ? server.trim() !== usual && server.trim() : again?.server) || undefined,
+                  username: (asksUsername && username.trim()) || undefined,
                 },
           ),
         }),
@@ -630,7 +635,7 @@ function ServiceForm({
             help: !custom && hint && <Hint text={provider.hint} />,
           })}
           {asksServer && field("server", "Server", server, setServer)}
-          {custom && field("username", "Username, if it isn’t the address", username, setUsername, { required: false })}
+          {asksUsername && field("username", "Username, if it isn’t the address", username, setUsername, { required: false })}
         </>
       )}
       <div className="calendar-form-actions">
