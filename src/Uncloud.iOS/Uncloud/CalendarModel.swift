@@ -94,7 +94,7 @@ final class CalendarModel {
     @ObservationIgnored let client: UncloudClient
     @ObservationIgnored private let signedOut: (String) -> Void
     /// What's been read of the schedule: months from before something changed are shown while they're read again.
-    @ObservationIgnored private var months = CalendarMonths()
+    private var months = CalendarMonths()
     @ObservationIgnored private var cursor: Int64?
     @ObservationIgnored private var listEpoch = 0
     /// How the schedule was last looked at, for what's done here to read again what's on screen.
@@ -162,12 +162,18 @@ final class CalendarModel {
 
     // MARK: Looking
 
-    /// The months a look at the schedule needs: those its days are in, with the week across the top and the one either side.
-    func months(for look: Look) -> [CalendarDay] {
+    func coverage(on day: CalendarDay) -> CalendarMonths.Coverage { months.coverage(of: day.month()) }
+
+    /// The months on screen, including the days that mark what's on in the week strip or the month grid.
+    func coverage(for look: Look) -> Set<CalendarMonths.Coverage> {
+        Set(months(for: look, prefetch: false).map { months.coverage(of: $0) })
+    }
+
+    private func months(for look: Look, prefetch: Bool) -> [CalendarDay] {
         let week = day.week(startingOn: firstWeekday)
-        var (from, to) = (week - 7, week + 13)
+        var (from, to) = prefetch ? (week - 7, week + 13) : (week, week + 6)
         switch look {
-        case .list: to = max(to, day + listed)
+        case .list: to = max(to, day + (listed - 1))
         case .month:
             let page = day.monthPage(startingOn: firstWeekday)
             (from, to) = (min(from, page.first!), max(to, page.last!))
@@ -182,7 +188,7 @@ final class CalendarModel {
     @discardableResult
     func look(_ look: Look) async -> Bool {
         lastLook = look
-        let wanted = months(for: look).filter { !months.isCurrent($0) }
+        let wanted = months(for: look, prefetch: true).filter { !months.isCurrent($0) }
         guard !wanted.isEmpty else { return true }
         var complete = true
         // The month the day is in first: it's the one on screen.
@@ -197,19 +203,20 @@ final class CalendarModel {
         let (asked, zone) = (months.epoch, zone)
         do {
             let schedule = try await ask { try await $0.calendarSchedule(from: month, to: month.month(adding: 1), in: zone) }
-            months.take(schedule.events, for: month, asked: asked)
+            months.take(schedule, for: month, asked: asked)
             placed = months.placed(in: self.zone)
-            unreachable = false
-            loadFailure = nil
             // Asked for before something changed, it's read again.
             guard asked == months.epoch else { return false }
+            unreachable = false
             // Changes are followed from the first thing read, so none is missed.
             if cursor == nil { cursor = schedule.cursor }
             return true
         } catch is CancellationError {
             return false
         } catch {
-            failed(error)
+            guard asked == months.epoch, !months.isCurrent(month) else { return false }
+            months.fail(month, asked: asked)
+            if case .unreachable = error as? UncloudError { unreachable = true }
             return false
         }
     }
@@ -324,7 +331,7 @@ final class CalendarModel {
 
     private func failed(_ error: any Error) {
         if case .unreachable = error as? UncloudError { unreachable = true }
-        if accounts == nil || (placed.isEmpty && cursor == nil) { loadFailure = Self.words(error) }
+        if accounts == nil { loadFailure = Self.words(error) }
     }
 
     // MARK: Choosing

@@ -145,9 +145,6 @@ final class AppModel {
                 chat?.forget()
                 chat = nil
             }
-            // The list, for the badge on the Chat tab, read again each time the app comes to the front: the tab may not
-            // be staying current while another is showing.
-            if let chat { await chat.load() }
             let calendarOn = state.calendar ?? false
             defaults.set(calendarOn, forKey: Key.calendar)
             if calendarOn, calendar == nil {
@@ -155,6 +152,10 @@ final class AppModel {
             } else if !calendarOn {
                 calendar = nil
             }
+            // The list, for the badge on the Chat tab, read again each time the app comes to the front: the tab may not
+            // be staying current while another is showing.
+            if let chat { await chat.load() }
+            guard self.client?.token == client.token else { return }
             // New-mail notifications, for whoever has mail: registered again with each look, as Apple can change
             // the address it gives.
             if mailOn {
@@ -162,12 +163,14 @@ final class AppModel {
             } else {
                 PhoneNotifications.mail.end()
             }
+            guard self.client?.token == client.token else { return }
             // And chat's, for whoever has Chat, each with its own switch.
             if chatOn {
                 await PhoneNotifications.chat.begin(client)
             } else {
                 PhoneNotifications.chat.end()
             }
+            guard self.client?.token == client.token else { return }
             // And bookings', for whoever has a calendar.
             if calendarOn {
                 await PhoneNotifications.calendar.begin(client)
@@ -195,13 +198,17 @@ final class AppModel {
 
     private func makeChat(for account: Account, client: UncloudClient) -> ChatModel {
         ChatModel(client: client, attachments: beside(account, named: "Chat")) { [weak self] message in
-            self?.sessionEnded(message)
+            guard let self, self.client?.token == client.token else { return }
+            self.sessionEnded(message)
         }
     }
 
     /// Nothing of the person's calendars is kept on the phone: they're read from the host each time.
     private func makeCalendar(client: UncloudClient) -> CalendarModel {
-        CalendarModel(client: client) { [weak self] message in self?.sessionEnded(message) }
+        CalendarModel(client: client) { [weak self] message in
+            guard let self, self.client?.token == client.token else { return }
+            self.sessionEnded(message)
+        }
     }
 
     /// A folder in Caches beside the account's files (Name/host/user for Files/host/user).

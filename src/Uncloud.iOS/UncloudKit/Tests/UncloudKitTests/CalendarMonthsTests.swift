@@ -16,18 +16,22 @@ struct CalendarMonthsTests {
         months.placed(in: zone).map { "\($0.id) \($0.first)" }
     }
 
+    private func schedule(_ events: [CalendarEvent] = [], truncated: Bool = false) -> CalendarSchedule {
+        CalendarSchedule(cursor: 0, events: events, truncated: truncated)
+    }
+
     /// January then February read, with a trip from one into the other, and then February again after something changed.
     private func afterAChange(february again: [CalendarEvent]) throws -> CalendarMonths {
         let trip = try event("trip", "2027-01-30", "2027-02-04")
         var months = CalendarMonths()
-        months.take([try event("dentist", "2027-01-12", "2027-01-13"), trip], for: january, asked: 0)
-        months.take([trip, try event("lunch", "2027-02-10", "2027-02-11")], for: february, asked: 0)
+        months.take(schedule([try event("dentist", "2027-01-12", "2027-01-13"), trip]), for: january, asked: 0)
+        months.take(schedule([trip, try event("lunch", "2027-02-10", "2027-02-11")]), for: february, asked: 0)
         #expect(shown(months) == ["dentist 2027-01-12", "trip 2027-01-30", "lunch 2027-02-10"])
         months.changed()
         #expect(!months.isCurrent(january) && !months.isCurrent(february))
         // As it was, until it has been read again.
         #expect(shown(months).count == 3)
-        months.take(again, for: february, asked: 1)
+        months.take(schedule(again), for: february, asked: 1)
         #expect(!months.isCurrent(january) && months.isCurrent(february))
         return months
     }
@@ -49,8 +53,8 @@ struct CalendarMonthsTests {
         var months = CalendarMonths()
         let asked = months.epoch
         months.changed()
-        months.take([try event("lunch", "2027-02-17", "2027-02-18")], for: february, asked: months.epoch)
-        months.take([try event("lunch", "2027-02-10", "2027-02-11")], for: february, asked: asked)
+        months.take(schedule([try event("lunch", "2027-02-17", "2027-02-18")]), for: february, asked: months.epoch)
+        months.take(schedule([try event("lunch", "2027-02-10", "2027-02-11")]), for: february, asked: asked)
         #expect(shown(months) == ["lunch 2027-02-17"] && months.isCurrent(february))
     }
 
@@ -60,7 +64,7 @@ struct CalendarMonthsTests {
         for day in 10...12 {
             let asked = months.epoch
             months.changed()
-            months.take([try event("lunch", "2027-02-\(day)", "2027-02-\(day + 1)")], for: february, asked: asked)
+            months.take(schedule([try event("lunch", "2027-02-\(day)", "2027-02-\(day + 1)")]), for: february, asked: asked)
             #expect(shown(months) == ["lunch 2027-02-\(day)"] && !months.isCurrent(february))
         }
     }
@@ -68,11 +72,37 @@ struct CalendarMonthsTests {
     @Test func nothingAskedForBeforeItWasClearedIsShown() throws {
         var months = CalendarMonths()
         let asked = months.epoch
-        months.take([try event("dentist", "2027-01-12", "2027-01-13")], for: january, asked: asked)
+        months.take(schedule([try event("dentist", "2027-01-12", "2027-01-13")]), for: january, asked: asked)
         months.clear()
-        months.take([try event("lunch", "2027-02-10", "2027-02-11")], for: february, asked: asked)
+        months.take(schedule([try event("lunch", "2027-02-10", "2027-02-11")]), for: february, asked: asked)
         #expect(shown(months).isEmpty && !months.isCurrent(january) && !months.isCurrent(february))
-        months.take([], for: february, asked: months.epoch)
+        months.take(schedule(), for: february, asked: months.epoch)
         #expect(months.isCurrent(february))
+    }
+
+    @Test func aFailedOrTruncatedMonthDoesntLookEmpty() {
+        var months = CalendarMonths()
+        #expect(months.coverage(of: january) == .loading)
+        months.fail(january, asked: months.epoch)
+        #expect(months.coverage(of: january) == .failed && !months.isCurrent(january))
+        months.take(schedule(truncated: true), for: january, asked: months.epoch)
+        #expect(months.coverage(of: january) == .partial && months.isCurrent(january))
+        #expect(months.coverage(of: february) == .loading)
+        let old = months.epoch
+        months.changed()
+        months.fail(january, asked: old)
+        #expect(months.coverage(of: january) == .partial)
+        months.take(schedule(), for: january, asked: months.epoch)
+        months.fail(january, asked: months.epoch)
+        #expect(months.coverage(of: january) == .complete)
+    }
+
+    @Test func aNewerTruncatedMonthDoesntProveAnEventWasDeleted() throws {
+        var months = CalendarMonths()
+        let trip = try event("trip", "2027-01-30", "2027-02-04")
+        months.take(schedule([trip]), for: january, asked: months.epoch)
+        months.changed()
+        months.take(schedule(truncated: true), for: february, asked: months.epoch)
+        #expect(shown(months) == ["trip 2027-01-30"])
     }
 }

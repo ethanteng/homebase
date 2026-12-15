@@ -767,10 +767,12 @@ has it on.
 - **It's read a month at a time** as it's looked at, and kept in memory only: nothing of anybody's calendars is kept on
   the phone. While the tab is open it stays current by `/changes`. While the host can't be reached it says so, over
   what was already shown; opened then, it has nothing to show until the host is back.
-- **New booking** is told of once for each booking, through the relay Mail and Chat use, which is sent the phone's push
-  address and `kind: "booking"` and nothing else: not who, what or when. Tapped, it opens what's been booked. It has a
-  switch of its own under **Notifications**, and goes with the sign-in (`calendar_devices`). One whose provider's answer
-  was lost is told of when its page sends it again and it's found. A booking moved or cancelled isn't told of.
+- **New booking** is sent through the relay Mail and Chat use, which gets the phone's push address and
+  `kind: "booking"`, with no booking details. The host groups bookings that arrive within its notification gap
+  (30 seconds by default), and Apple can also combine pending booking notifications on the same phone. Tapping a
+  notification opens the booking list. It has a switch of its own under **Notifications**, and goes with the sign-in
+  (`calendar_devices`). If the provider's answer was lost, the host queues a notification when a retry finds the
+  booking. Moves and cancellations do not trigger notifications.
 
 ## Licences
 

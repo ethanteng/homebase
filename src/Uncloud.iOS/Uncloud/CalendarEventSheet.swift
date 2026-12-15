@@ -108,7 +108,7 @@ struct CalendarEventSheet: View {
                 if let link = Self.web(whole.link) {
                     Section {
                         Button { openURL(link) } label: {
-                            Label(link.host()?.hasSuffix("google.com") == true ? "Open in Google Calendar" : "Open \(Self.site(link))",
+                            Label(whole.linksToGoogleCalendar ? "Open in Google Calendar" : "Open \(link.host() ?? "")",
                                   systemImage: "arrow.up.right.square")
                         }
                         .foregroundStyle(.tint)
@@ -269,11 +269,6 @@ struct CalendarEventSheet: View {
         guard let text, let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http", url.host() != nil
         else { return nil }
         return url
-    }
-
-    private static func site(_ url: URL) -> String {
-        let host = url.host() ?? ""
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     /// "Join Google Meet", by where the call is.

@@ -117,6 +117,11 @@ public struct CalendarEventWhole: Decodable, Sendable, Hashable, Identifiable {
 
     public var id: String { event.id }
 
+    public var linksToGoogleCalendar: Bool {
+        guard let link, let host = URL(string: link)?.host()?.lowercased() else { return false }
+        return host == "google.com" || host.hasSuffix(".google.com")
+    }
+
     enum CodingKeys: CodingKey { case notes, guests, link, canAnswer, booked }
 
     public init(from decoder: any Decoder) throws {
