@@ -278,6 +278,7 @@ src/Uncloud.iOS/
       MailDevice.swift       this iPhone registered with the host to be told of new mail
       Calendars.swift        the calendar endpoints and their types (docs/calendar.md)
       CalendarTime.swift     days, and where events fall in them, by the web app's rules
+      CalendarMonths.swift   the schedule as it's been read, and which month to believe when two differ
       Chat.swift             the chat endpoints and their types (docs/chat.md)
       ChatMarkup.swift       a message's formatting and mentions, by the web app's rules
       UncloudError.swift     every refusal, worded for the person holding the device

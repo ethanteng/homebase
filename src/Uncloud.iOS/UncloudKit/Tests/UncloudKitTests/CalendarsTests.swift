@@ -93,7 +93,7 @@ struct CalendarsTests {
         let listed = try #require(try await client.calendarAccounts().first)
         #expect(listed.needsSignIn && !listed.filling && listed.title() == "sam@icloud.com")
 
-        _ = try await client.connectCalendar(CalendarConnection(provider: "icloud", address: "sam@icloud.com", password: "abcd"))
+        _ = try await client.connectCalendar(CalendarConnection(provider: "icloud", address: "sam@icloud.com", password: "correct horse"))
         #expect(try sent(host.requests[2]).keys.sorted() == ["address", "password", "provider"])
 
         // A host without the iPhone app's own way into Google can't have it connected from here.

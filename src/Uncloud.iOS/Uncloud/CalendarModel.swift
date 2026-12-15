@@ -69,8 +69,6 @@ final class CalendarModel {
     private var groupsRead: [CalendarGroup]?
     /// 0 for Sunday; nil until the host has said, for somebody who has chosen.
     private var weekStart: Int?
-    /// Each month's events, by its first day, as last read.
-    private var months: [CalendarDay: [CalendarEvent]] = [:]
     /// Everything read, where it falls here, in the host's order.
     private(set) var placed: [PlacedEvent] = []
     private(set) var types: [MeetingType]?
@@ -95,11 +93,9 @@ final class CalendarModel {
 
     @ObservationIgnored let client: UncloudClient
     @ObservationIgnored private let signedOut: (String) -> Void
-    /// Months read since anything last changed: the others are shown as they were while they're read again.
-    @ObservationIgnored private var fresh: Set<CalendarDay> = []
+    /// What's been read of the schedule: months from before something changed are shown while they're read again.
+    @ObservationIgnored private var months = CalendarMonths()
     @ObservationIgnored private var cursor: Int64?
-    /// Goes up with each change, so what was asked for before one isn't taken for what's there after it.
-    @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var listEpoch = 0
     /// How the schedule was last looked at, for what's done here to read again what's on screen.
     @ObservationIgnored private var lastLook = Look.day
@@ -186,7 +182,7 @@ final class CalendarModel {
     @discardableResult
     func look(_ look: Look) async -> Bool {
         lastLook = look
-        let wanted = months(for: look).filter { !fresh.contains($0) }
+        let wanted = months(for: look).filter { !months.isCurrent($0) }
         guard !wanted.isEmpty else { return true }
         var complete = true
         // The month the day is in first: it's the one on screen.
@@ -198,17 +194,15 @@ final class CalendarModel {
     }
 
     private func read(_ month: CalendarDay) async -> Bool {
-        let (asked, zone) = (epoch, zone)
+        let (asked, zone) = (months.epoch, zone)
         do {
             let schedule = try await ask { try await $0.calendarSchedule(from: month, to: month.month(adding: 1), in: zone) }
-            guard zone == self.zone else { return false }
-            months[month] = schedule.events
-            place()
+            months.take(schedule.events, for: month, asked: asked)
+            placed = months.placed(in: self.zone)
             unreachable = false
             loadFailure = nil
-            // Asked for before something changed, it's shown, and read again.
-            guard asked == epoch else { return false }
-            fresh.insert(month)
+            // Asked for before something changed, it's read again.
+            guard asked == months.epoch else { return false }
             // Changes are followed from the first thing read, so none is missed.
             if cursor == nil { cursor = schedule.cursor }
             return true
@@ -218,13 +212,6 @@ final class CalendarModel {
             failed(error)
             return false
         }
-    }
-
-    private func place() {
-        var seen = Set<String>()
-        placed = months.keys.sorted().flatMap { months[$0] ?? [] }
-            .filter { seen.insert($0.id).inserted }
-            .map { PlacedEvent($0, in: zone) }
     }
 
     /// The list has been read to its end: it goes on.
@@ -245,9 +232,7 @@ final class CalendarModel {
         let wasToday = day == today
         if TimeZone.current != zone {
             zone = .current
-            months = [:]
-            fresh = []
-            epoch += 1
+            months.clear()
             placed = []
         }
         today = .today(in: zone)
@@ -329,8 +314,7 @@ final class CalendarModel {
     /// Reads again everything that's on screen.
     @discardableResult
     func refresh(_ look: Look) async -> Bool {
-        epoch += 1
-        fresh = []
+        months.changed()
         revision += 1
         let loaded = await load()
         let read = await self.look(look)
@@ -387,8 +371,7 @@ final class CalendarModel {
 
     /// Reads again what's on screen, after something was done here that changes it.
     private func again() async {
-        epoch += 1
-        fresh = []
+        months.changed()
         await look(lastLook)
     }
 
@@ -480,8 +463,7 @@ final class CalendarModel {
     }
 
     private func connected(_ account: CalendarAccount) async {
-        epoch += 1
-        fresh = []
+        months.changed()
         await load()
         notice = "\(account.title(calendars(of: account.id))) is connected."
     }
@@ -489,10 +471,8 @@ final class CalendarModel {
     func disconnect(_ account: CalendarAccount) async throws {
         try await ask { try await $0.disconnectCalendar(account.id) }
         accounts?.removeAll { $0.id == account.id }
-        months = [:]
+        months.clear()
         placed = []
-        epoch += 1
-        fresh = []
         await load()
     }
 
