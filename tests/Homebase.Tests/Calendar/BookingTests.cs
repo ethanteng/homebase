@@ -144,7 +144,7 @@ public sealed class BookingTests : IAsyncDisposable
                      (new { where = "meet", calendar = calendars["Family"].GetProperty("id").GetInt64() }, "Google calendar"),
                      (new { hours = new[] { new { day = "monday", from = "12:00", to = "09:00" } } }, "end after they start"),
                      (new { hours = new[] { new { day = "someday", from = "09:00", to = "12:00" } } }, "end after they start"),
-                     (new { days = new[] { new { date = "25 December", hours = Array.Empty<object>() } } }, "needs a date"),
+                     (new { days = new[] { new { date = "25 December", hours = Array.Empty<object>() } } }, "need a date"),
                      (new { questions = Enumerable.Range(0, 6).Select(at => new { id = $"{at}", label = "Why?" }) }, "at most 5"),
                      (new { ahead = 4000 }, "days ahead"),
                  })

@@ -117,7 +117,7 @@ public sealed record MeetingSettings
             throw Invalid("Each day’s hours have to end after they start.");
         if (Days is null || Days.Count > 400 || Days.Any(day => day?.Hours is null || day.Hours.Count > 10 || Date(day.Date) is null
                                                                    || day.Hours.Any(span => span is null || !IsSpan(span.From, span.To))))
-            throw Invalid("Each different day needs a date, and hours that end after they start.");
+            throw Invalid("Date-specific hours need a date, and have to end after they start.");
         if (Questions is null || Questions.Count > MostQuestions) throw Invalid($"Ask at most {MostQuestions} questions.");
         var questions = Questions.Select((question, at) => question is null || One(question.Label) is not { Length: > 0 and <= 200 } label
             ? throw Invalid("Give each question some words, at most 200 characters.")

@@ -477,25 +477,28 @@ Built, as the user chose from drawn options in December 2026.
 Each person makes as many as they like, such as *30-minute call* or *Coffee*, under **Calendar**, then
 **Booking links**:
 
-- **Name**, a **length**, and a few lines saying what it's for.
-- **Where**: a Google Meet made for each booking (only when booking into a Google calendar), an
+- **Name**, a **duration**, and a **description**.
+- **Location**: a Google Meet made for each booking (only when booking into a Google calendar), an
   address typed once (a Zoom room, a FaceTime link, a phone number, a place), or the booker's phone
   number, asked for on the form.
-- **Hours**: for each day of the week, the times it can be booked, in a time zone of its own, which
-  starts as the person's. And days that are different: a day off, or other hours on a given day.
-- **Which calendars count as busy**: those marked **Busy**, unless changed for this type.
-- **Which calendar bookings go into**: one the person can write to. It starts as the main one, Google's if there is
+- **Availability**: for each day of the week, the times it can be booked, in a time zone of its own, which
+  starts as the person's. And **date-specific hours**: a day off, or other hours on a given day.
+- **Calendars to check for conflicts**, under the account each is in: those marked **Busy**, unless changed for this type.
+- **Add to calendar**: the one bookings go into, which the person can write to. It starts as the main one, Google's if there is
   one, for its Meet.
 - **Buffers** before and after, kept free of other things.
-- **Minimum notice**, such as 4 hours, and **how far ahead**, such as 60 days.
-- **At most** so many a day.
-- **Start times** every 15 or 30 minutes, or every length.
-- **Questions**: name and email always, and up to five more, each short or long, needed or not.
+- **Minimum notice**, such as 4 hours, and a **date range**, such as 60 days ahead.
+- **Meeting limit**: so many a day.
+- **Start time increments**: every 15 or 30 minutes, or the same as its duration.
+- **Invitee questions**: name and email always, and up to five more, each short or long, needed or not.
 - **Its part of the address**, made from its name (`30-minutes`), which can be changed. One that leads to another
   of the person's meeting types, now or before, isn't taken over.
-- **On the person's page or not.** Left off, it's booked only by its own address.
+- **Show on my booking page**: whether `/book/<name>` lists it. Left off, it's booked only by its own link.
 - **On or off**, and its **link** to copy. Turning it off makes the link answer as one that never
   was.
+
+Where Calendly has a word for one of these, the form uses it, since it's what people who've had booking links before
+know them by.
 
 Only a name is needed to make one. The rest starts as 30 minutes, nine to five on weekdays where the person is, 4
 hours' notice and 60 days ahead, and what's seldom changed is folded away under **More options**.
