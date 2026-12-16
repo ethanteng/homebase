@@ -171,11 +171,9 @@ internal sealed partial class CalendarIndex
     });
 
     /// <summary>Every booking's id, to know their events by (<see cref="StoredBooking.IdOf"/>).</summary>
-    public IReadOnlySet<string> BookingIds() => Ids("SELECT id FROM bookings");
-
-    private HashSet<string> Ids(string text)
+    public IReadOnlySet<string> BookingIds()
     {
-        using var command = Command(text);
+        using var command = Command("SELECT id FROM bookings");
         using var reader = command.ExecuteReader();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         while (reader.Read()) ids.Add(reader.GetString(0));
@@ -208,7 +206,8 @@ internal sealed partial class CalendarIndex
         """, ("$id", block.Id), ("$booking", block.Booking), ("$calendar", block.Calendar), ("$remote", block.CalendarRemote), ("$state", block.State),
         ("$starts", block.Start?.ToUnixTimeMilliseconds()), ("$ends", block.End?.ToUnixTimeMilliseconds()), ("$failed", block.Failed));
 
-    public void FailBlock(string id) => Execute("UPDATE blocks SET failed = 1 WHERE id = $id", ("$id", id));
+    /// <summary>Says a block couldn't be made as its meeting is, in the calendar it's in as that's known here now.</summary>
+    public void FailBlock(string id, long calendar) => Execute("UPDATE blocks SET failed = 1, calendar = $calendar WHERE id = $id", ("$calendar", calendar), ("$id", id));
 
     public void RemoveBlock(string id) => Execute("DELETE FROM blocks WHERE id = $id", ("$id", id));
 
@@ -230,13 +229,15 @@ internal sealed partial class CalendarIndex
     public StoredCalendar? CalendarOf(StoredBlock block) =>
         Calendar(block.Calendar) ?? Calendars().FirstOrDefault(calendar => calendar.Remote == block.CalendarRemote && calendar.Writable);
 
-    /// <summary>Every block's id, to know their events by.</summary>
-    public IReadOnlySet<string> BlockIds() => Ids("SELECT id FROM blocks");
-
-    /// <summary>Those the schedule leaves out, the meeting itself being in it: all but those of one in a calendar that isn't shown.</summary>
-    public IReadOnlySet<string> HiddenBlocks() => Ids("""
-        SELECT blocks.id FROM blocks JOIN bookings ON bookings.id = blocks.booking JOIN calendars ON calendars.id = bookings.calendar WHERE calendars.shown = 1
-        """);
+    /// <summary>Every block's id, to know its event by, with the booking it's of.</summary>
+    public IReadOnlyDictionary<string, string> Blocks()
+    {
+        using var command = Command("SELECT id, booking FROM blocks");
+        using var reader = command.ExecuteReader();
+        var blocks = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (reader.Read()) blocks.Add(reader.GetString(0), reader.GetString(1));
+        return blocks;
+    }
 
     /// <summary>The calendars a booking's time couldn't be blocked out on, by name.</summary>
     public IReadOnlyList<string> Unblocked(string booking)

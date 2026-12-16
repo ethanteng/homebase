@@ -286,6 +286,106 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         Assert.Equal(Ten, At(Assert.Single(There(_studio))));
     }
 
+    private static async Task<string> AccountAsync(HttpClient owner, string provider) =>
+        Text((await GetAsync(owner, "accounts")).EnumerateArray().First(each => Text(each, "provider") == provider), "id");
+
+    /// <summary>Moves the meeting from one of the person's calendars to another, as they would in Google's own app, and has that seen.</summary>
+    private async Task MoveAsync(TestHost host, HttpClient owner, TestGoogleCalendar from, TestGoogleCalendar to)
+    {
+        var json = There(from).Single(each => each["attendees"] is not null).DeepClone().AsObject();
+        lock (_home.Google)
+        {
+            from.Delete((string)json["id"]!);
+            json["etag"] = $"\"moved-{Guid.NewGuid():N}\"";
+            to.Put(json);
+        }
+        _home.Clock.Advance(TimeSpan.FromMinutes(6));
+        await LookAsync(host, await AccountAsync(owner, "google"));
+    }
+
+    [Fact]
+    public async Task Connected_again_the_meeting_is_still_shown_once()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        await BookAsync(host);
+        await Blocked(_studio, Ten);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+        await Ok(await owner.DeleteAsync($"/api/calendar/accounts/{await AccountAsync(owner, "google")}"));
+        // With the meeting's own calendar gone from here, the one left says what the person is doing then.
+        Assert.Equal([$"{Ten} Coffee – Lee Park"], await MondayAsync(owner));
+        await _home.ConnectGoogleAsync(host, owner);
+        Assert.Equal([$"{Ten} Coffee – Lee Park"], await MondayAsync(owner));
+    }
+
+    [Fact]
+    public async Task A_meeting_moved_into_a_calendar_it_was_blocked_out_on_and_back_is_blocked_out_there_again()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        await BookAsync(host);
+        await Blocked(_studio, Ten);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+
+        // There, it takes up the time itself.
+        await MoveAsync(host, owner, _me, _studio);
+        await Until(() => There(_studio) is [{ } only] && only["attendees"] is not null, () => "Blocked out beside itself");
+        Assert.Equal([$"{Ten} Coffee – Lee Park"], await MondayAsync(owner));
+        // In a calendar that isn't shown now, it's the other that says so.
+        var studio = $"/api/calendar/calendars/{(await CalendarsAsync(owner))["Studio"].GetProperty("id")}";
+        await Ok(await owner.PatchAsJsonAsync(studio, new { shown = false }));
+        Assert.Equal([$"{Ten} Coffee – Lee Park"], await MondayAsync(owner));
+        await Ok(await owner.PatchAsJsonAsync(studio, new { shown = true }));
+
+        await MoveAsync(host, owner, _studio, _me);
+        await Until(() => There(_studio) is [{ } only] && only["attendees"] is null, () => "Not blocked out again");
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+        Assert.Single(_family.Events);
+        Assert.Equal([$"{Ten} Coffee – Lee Park"], await MondayAsync(owner));
+    }
+
+    [Fact]
+    public async Task Whoever_has_the_meeting_open_hears_when_a_block_fails_and_when_its_made()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        var me = (await CalendarsAsync(owner))["Me"].GetProperty("id").GetInt64();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refuses = true;
+        _home.Internet.InsteadAsync = async (request, stop) =>
+        {
+            if (request.Method != "PUT") return null;
+            asked.TrySetResult();
+            await answer.Task.WaitAsync(stop);
+            return Volatile.Read(ref refuses) ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        };
+        // Which of the two is blocked out first is nobody's to say.
+        await BookAsync(host);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Everything the booking itself changed is from before this.
+        async Task<JsonElement> ChangedAsync(long since) => await GetAsync(owner, $"changes?since={since}&wait=10");
+        var cursor = (await GetAsync(owner, "changes")).GetProperty("cursor").GetInt64();
+        answer.SetResult();
+        await SettledAsync(host, owner, blocks => blocks.Any(block => block.Failed) && blocks.Any(block => block.State == StoredBlock.Kept));
+        Assert.Contains(me, (await ChangedAsync(cursor)).GetProperty("calendars").EnumerateArray().Select(each => each.GetInt64()));
+        // Failing again says nothing new.
+        cursor = (await GetAsync(owner, "changes")).GetProperty("cursor").GetInt64();
+        await Task.Delay(600);
+        Assert.Equal(cursor, (await GetAsync(owner, "changes")).GetProperty("cursor").GetInt64());
+
+        Volatile.Write(ref refuses, false);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.All(block => block is { State: StoredBlock.Kept, Failed: false }));
+        Assert.Contains(me, (await ChangedAsync(cursor)).GetProperty("calendars").EnumerateArray().Select(each => each.GetInt64()));
+    }
+
     [Fact]
     public async Task A_calendar_two_accounts_have_is_blocked_out_once()
     {

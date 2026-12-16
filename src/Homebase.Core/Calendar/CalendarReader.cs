@@ -77,7 +77,11 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         // Read before the events are, so a change made meanwhile is told of after this rather than lost.
         var cursor = index.Cursor();
         var booked = index.BookingIds();
-        var blocks = index.HiddenBlocks();
+        var blocks = index.Blocks();
+        // A meeting is in the schedule itself, unless the calendar it's in now isn't shown, or isn't here.
+        var itself = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool IsShown(string booking) => itself.TryGetValue(booking, out var known) ? known : itself[booking] = index.Booking(booking) is { } meeting
+            && BookingState.Of(index, meeting, options.Clock.GetUtcNow(), options.JustWritten).Calendar is { Shown: true };
         var slack = (long)TimeSpan.FromDays(2).TotalMilliseconds;
         var found = new Dictionary<string, (Happening Happening, CalendarEventView View)>(StringComparer.Ordinal);
         var done = new HashSet<long>();
@@ -87,7 +91,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         foreach (var stored in index.Touching(start.ToUnixTimeMilliseconds() - slack, end.ToUnixTimeMilliseconds() + slack))
         {
             var (row, series) = Whole(index, stored);
-            if (!done.Add(row.Id) || IsBlock(blocks, row, series)) continue;
+            if (!done.Add(row.Id) || (BlockOf(blocks, row, series) is { } blocked && IsShown(blocked))) continue;
             try
             {
                 var count = 0;
@@ -113,9 +117,9 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         };
     }
 
-    /// <summary>Whether an event is one of these blocks, and not something the person has made of one since.</summary>
-    internal static bool IsBlock(IReadOnlySet<string> blocks, StoredEvent row, ReadSeries series) =>
-        blocks.Count > 0 && StoredBooking.IdOf(row.Remote) is { } id && blocks.Contains(id) && BookingState.IsOne(series);
+    /// <summary>The booking an event blocks out the time of; null for any other, and for what the person has made of one since.</summary>
+    internal static string? BlockOf(IReadOnlyDictionary<string, string> blocks, StoredEvent row, ReadSeries series) =>
+        blocks.Count > 0 && StoredBooking.IdOf(row.Remote) is { } id && BookingState.IsOne(series) ? blocks.GetValueOrDefault(id) : null;
 
     /// <summary>A range somebody asked for, as moments: from one day, or one moment, to another, at most so many days on.</summary>
     internal static (Instant Start, Instant End) Range(string? from, string? to, string? zone, int most)

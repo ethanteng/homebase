@@ -49,7 +49,8 @@ public sealed record BookedMeeting(string With, string Type, string About, strin
 /// from, and the bookings, each an event in the person's own calendar whose provider sends the invitation.
 /// </summary>
 public sealed partial class BookingService(UserStore users, CalendarPeople people, CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer,
-    BookingNames names, BookingLimits limits, SecretProtector protector, CalendarOptions options, ILogger<BookingService> logger, BookingPush? push = null)
+    BookingNames names, BookingLimits limits, SecretProtector protector, CalendarOptions options, ILogger<BookingService> logger, BookingPush? push = null,
+    BookingBlocks? blocks = null)
 {
     /// <summary>The most days of free times asked for at once: a month, and the weeks either side that its page shows.</summary>
     public const int MostDays = 42;
@@ -400,6 +401,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                     if (before is null)
                         foreach (var calendar in Blocked(index, settings, target.Calendar)) index.WantBlock(id, calendar);
                 });
+                if (settings.Block) blocks?.Wake(owner.Id);
                 var added = await writing.AddAsync(target.Calendar.Remote, meeting, limit);
                 making = writing.IsMaking(added);
                 return added;
@@ -662,11 +664,11 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var busy = new List<Taken>();
         var done = new HashSet<long>();
         // A booking is counted below, whatever calendars its time is blocked out on, and one being moved isn't in its own way.
-        var blocks = index.BlockIds();
+        var blockedOut = index.Blocks();
         foreach (var stored in index.Touching([.. counted.Select(calendar => calendar.Id)], (early - Duration.FromDays(2)).ToUnixTimeMilliseconds(), (late + Duration.FromDays(2)).ToUnixTimeMilliseconds()))
         {
             var (row, series) = CalendarReader.Whole(index, stored);
-            if (!done.Add(row.Id) || (except?.Event is { } own && own.Id == row.Id) || CalendarReader.IsBlock(blocks, row, series)) continue;
+            if (!done.Add(row.Id) || (except?.Event is { } own && own.Id == row.Id) || CalendarReader.BlockOf(blockedOut, row, series) is not null) continue;
             try
             {
                 foreach (var happening in CalendarRepeats.Between(series, early, late, viewer))

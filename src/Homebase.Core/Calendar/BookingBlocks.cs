@@ -23,6 +23,8 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
 
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Going> _going = new(StringComparer.Ordinal);
+    /// <summary>Those with nothing to see to, when they were last looked at: nearly everybody, whose calendars can change all the time.</summary>
+    private readonly HashSet<string> _idle = new(StringComparer.Ordinal);
     /// <summary>Those that couldn't be written, by their ids: how many times running, and when to try again.</summary>
     private readonly Dictionary<string, (int Times, DateTimeOffset Until)> _waiting = new(StringComparer.Ordinal);
     /// <summary>When each person's are next to be tried again.</summary>
@@ -39,7 +41,7 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         lock (_lock)
         {
             if (_disposing is not null || !_looking.IsCompleted) return;
-            engine.PersonChanged += Wake;
+            engine.PersonChanged += Hear;
             _looking = Task.Run(LookAsync);
         }
     }
@@ -58,7 +60,15 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         }
     }
 
-    /// <summary>Sees to this person's, now or once what's being done for them is.</summary>
+    /// <summary>Something has changed in this person's calendars, which is nothing to anybody with no time blocked out.</summary>
+    private void Hear(string userId)
+    {
+        lock (_lock)
+            if (_idle.Contains(userId)) return;
+        Wake(userId);
+    }
+
+    /// <summary>Sees to this person's, now or once what's being done for them is: for whoever has just had one wanted, too.</summary>
     public void Wake(string userId)
     {
         lock (_lock)
@@ -98,12 +108,15 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
 
     private async Task SettleAsync(string userId)
     {
-        if (!host.IsConfigured || !Active(userId)) return;
+        if (!host.IsConfigured) return;
         var store = engine.StoreFor(userId);
         if (!store.Exists) return;
         using var index = store.Open();
         TimeSpan? again = null;
-        foreach (var block in index.OpenBlocks())
+        var open = index.OpenBlocks();
+        // One wanted since this read them has woken it again, and it comes back to find it.
+        lock (_lock) _ = open.Count == 0 ? _idle.Add(userId) : _idle.Remove(userId);
+        foreach (var block in open)
         {
             // Turned off or deleted since this began, nothing more is written for them.
             if (_stopping.IsCancellationRequested || !Active(userId)) return;
@@ -136,26 +149,33 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         if (meeting is { State: StoredBooking.Writing }) return null;
         var over = meeting is null || meeting.End.ToDateTimeOffset() <= Now;
         var calendar = index.CalendarOf(block);
-        // Moved by the person into the calendar this is in, the meeting itself takes up the time there.
-        var wanted = meeting is { On: true } && !(calendar is not null && meeting.Calendar is { } its && StoredBlock.NameOf(its) == StoredBlock.NameOf(calendar));
-        if (!wanted && block.State == StoredBlock.Wanted)
+        var on = meeting is { On: true };
+        // Moved by the person into the calendar this is in, the meeting itself takes up the time there, for as long as it is.
+        var itself = on && calendar is not null && meeting!.Calendar is { } its && StoredBlock.NameOf(its) == StoredBlock.NameOf(calendar);
+        var wanted = on && !itself;
+        if (!on && block.State == StoredBlock.Wanted)
         {
             index.RemoveBlock(block.Id);
             return null;
         }
         // Over, it's as it is for good: one that should have gone and couldn't be taken away among them.
-        if (over && (wanted || calendar is null || block.Failed))
+        if (over && (on || calendar is null || block.Failed))
         {
             index.SetBlock(block with { State = StoredBlock.Done, Failed = false });
             return null;
         }
+        if (itself && block.State == StoredBlock.Wanted) return null;
         // Its calendar isn't connected any more, so there's no way to it until it is again; or the meeting is a whole
         // series of the person's now, which isn't what was booked.
         if (calendar is null || accounts.Find(userId, calendar.Account) is not { } account || (wanted && meeting!.Repeats)) return null;
         if (wanted && block.State == StoredBlock.Kept && block.Start == meeting!.Start.ToDateTimeOffset() && block.End == meeting.End.ToDateTimeOffset())
         {
             // The meeting can have come back to when this is, after this couldn't go with it.
-            if (block.Failed) index.SetBlock(block with { Failed = false });
+            if (block.Failed)
+            {
+                index.SetBlock(block with { Failed = false });
+                Say(index, userId, meeting);
+            }
             return null;
         }
         lock (_lock)
@@ -165,7 +185,7 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         try
         {
             if (!calendar.Writable) throw new LibraryException($"{calendar.Name} can’t be written to any more.", "calendar_refused");
-            if (!wanted) await RemoveAsync(index, account, calendar, block);
+            if (!wanted) await RemoveAsync(index, account, calendar, block, again: itself);
             else if (block.State == StoredBlock.Kept) await MoveAsync(index, account, calendar, block, meeting!);
             else await AddAsync(index, account, calendar, block, meeting!);
         }
@@ -173,7 +193,8 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         {
             // Said once, rather than each time it's tried again.
             logger.Log(block.Failed ? LogLevel.Debug : LogLevel.Warning, error, "The time of a booking couldn't be blocked out in calendar account {Account}", account.Id);
-            index.FailBlock(block.Id);
+            index.FailBlock(block.Id, calendar.Id);
+            if (!block.Failed) Say(index, userId, meeting);
             lock (_lock)
             {
                 var times = _waiting.GetValueOrDefault(block.Id).Times;
@@ -184,8 +205,19 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
             }
         }
         lock (_lock) _waiting.Remove(block.Id);
-        engine.Changed(userId);
+        if (block.Failed) Say(index, userId, meeting);
+        else engine.Changed(userId);
         return null;
+    }
+
+    /// <summary>
+    /// Tells whoever has the meeting open that a block of it has gone wrong, or come right: it's the meeting that says so,
+    /// whose own calendar hasn't changed.
+    /// </summary>
+    private void Say(CalendarIndex index, string userId, BookingState? meeting)
+    {
+        if (meeting?.Calendar is { } its) index.Touch(its.Id);
+        engine.Changed(userId);
     }
 
     private async Task AddAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block, BookingState meeting)
@@ -217,14 +249,17 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         else Keep(index, calendar, block with { Calendar = calendar.Id, Failed = false, Start = meeting.Start.ToDateTimeOffset(), End = meeting.End.ToDateTimeOffset() }, moved);
     }
 
-    private async Task RemoveAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block)
+    /// <param name="again">Whether it's to be there again should the meeting leave this calendar, which takes another: a provider doesn't have an id twice.</param>
+    private async Task RemoveAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block, bool again)
     {
         var removed = await ChangeAsync(account, calendar, block, async (writing, there, limit) =>
             await writing.RemoveAsync(calendar.Remote, there, limit) ? there : null);
         index.Together(() =>
         {
             index.RemoveBlock(block.Id);
-            if (removed is not null) index.Drop(calendar.Id, removed.Remote);
+            if (removed is null) return;
+            index.Drop(calendar.Id, removed.Remote);
+            if (again) index.WantBlock(block.Booking, calendar);
         });
     }
 
@@ -256,7 +291,7 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
 
     private async Task StopAsync()
     {
-        engine.PersonChanged -= Wake;
+        engine.PersonChanged -= Hear;
         await _stopping.CancelAsync();
         Task[] going;
         lock (_lock) going = [_looking, .. _going.Values.Select(each => each.Done)];
