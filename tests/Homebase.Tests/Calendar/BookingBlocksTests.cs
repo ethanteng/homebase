@@ -278,6 +278,27 @@ public sealed class BookingBlocksTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_failed_move_is_retried_after_the_meeting_ends_if_the_block_still_takes_up_future_time()
+    {
+        await using var host = _home.Host(blocksEvery: TimeSpan.FromMilliseconds(50));
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var link = $"/api/book/manage/{Text(await BookAsync(host, Eleven), "manage")}";
+        await Blocked(_family, Eleven);
+
+        _home.Dav.Instead = request => request.Method == "PUT" ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        await Ok(await booker.PostAsJsonAsync($"{link}/move", new { start = Nine }));
+        await SettledAsync(host, owner, blocks => blocks.Any(block => block.Failed));
+
+        // The meeting has ended, but the old block doesn't even start for another half hour.
+        _home.Clock.Advance(TimeSpan.FromHours(6.5));
+        _home.Dav.Instead = null;
+        await Blocked(_family, Nine);
+        await SettledAsync(host, owner, blocks => blocks.Count == 0);
+    }
+
+    [Fact]
     public async Task One_thats_made_though_its_answer_is_lost_isnt_made_twice()
     {
         await using var host = _home.Host();

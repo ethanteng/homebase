@@ -152,7 +152,9 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         }
         // Its own provider may or may not have it. Whichever it is will be known soon.
         if (meeting is { State: StoredBooking.Writing }) return null;
-        var over = meeting is null || meeting.End.ToDateTimeOffset() <= Now;
+        var now = Now;
+        var over = meeting is null || meeting.End.ToDateTimeOffset() <= now;
+        var blocksFutureTime = block.End > now;
         var calendar = index.CalendarOf(block);
         // Moved by the person into the calendar this is in, the meeting itself takes up the time there.
         var wanted = meeting is { On: true } && !(calendar is not null && meeting.Calendar is { } its && StoredBlock.NameOf(its) == StoredBlock.NameOf(calendar));
@@ -161,8 +163,8 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
             index.RemoveBlock(block.Id);
             return null;
         }
-        // Over, it's as it is for good: one that should have gone and couldn't be taken away among them.
-        if (over && (wanted || calendar is null || block.Failed))
+        // A failed move may leave the block at a later time than the meeting. Keep trying while it can still block time.
+        if (over && !blocksFutureTime && (wanted || calendar is null || block.Failed))
         {
             index.SetBlock(block with { State = StoredBlock.Done, Failed = false });
             return null;
@@ -183,7 +185,7 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         try
         {
             if (!calendar.Writable) throw new LibraryException($"{calendar.Name} can’t be written to any more.", "calendar_refused");
-            if (!wanted) await RemoveAsync(index, account, calendar, block);
+            if (!wanted || (over && block.State == StoredBlock.Writing)) await RemoveAsync(index, account, calendar, block);
             else if (block.State == StoredBlock.Kept) await MoveAsync(index, account, calendar, block, meeting!);
             else await AddAsync(index, account, calendar, block, meeting!);
         }
