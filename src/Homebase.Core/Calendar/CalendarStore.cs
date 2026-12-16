@@ -531,6 +531,9 @@ internal sealed partial class CalendarIndex : IDisposable
     /// <summary>Where the numbered changes have got to.</summary>
     public long Cursor() => Number("SELECT value FROM meta WHERE key = 'changes'") ?? 0;
 
+    /// <summary>Changes when another connection commits, including a calendar copy that is still in progress.</summary>
+    public long DataVersion() => Number("PRAGMA data_version")!.Value;
+
     /// <summary>The calendars changed since a cursor, those since gone included.</summary>
     public IReadOnlyList<long> ChangedSince(long cursor) =>
         Numbers("SELECT calendar FROM changes WHERE seq > $since ORDER BY seq", ("$since", cursor));

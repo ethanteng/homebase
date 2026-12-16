@@ -234,6 +234,78 @@ public sealed class BookingBlocksTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_second_move_during_block_updates_has_its_own_cancellation_check()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        var side = _home.Google.Add("side@group.calendar.google.com", "Side");
+        var spare = _home.Google.Add("spare@group.calendar.google.com", "Spare");
+        await BookAsync(host);
+        await Blocked(_studio, Ten);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+        var account = await AccountAsync(owner, "google");
+
+        void Move(TestGoogleCalendar from, TestGoogleCalendar to, string start, string end)
+        {
+            var meeting = Assert.Single(There(from)).DeepClone().AsObject();
+            meeting["etag"] = $"\"moved-{Guid.NewGuid():N}\"";
+            meeting["start"]!["dateTime"] = start;
+            meeting["end"]!["dateTime"] = end;
+            lock (_home.Google)
+            {
+                from.Delete((string)meeting["id"]!);
+                to.Put(meeting);
+            }
+        }
+
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rechecked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sideReads = 0;
+        var spareReads = 0;
+        var movingAgain = false;
+        _home.Internet.InsteadAsync = async (request, stop) =>
+        {
+            if (request.Method is "PUT" or "PATCH" && writing.TrySetResult()) await finishWrite.Task.WaitAsync(stop);
+            if (request.Method == "DELETE") rechecked.TrySetResult(false);
+            if (request.Method != "GET" || !request.Path.EndsWith("/events", StringComparison.Ordinal)) return null;
+            if (request.Path.Contains("side", StringComparison.Ordinal) && Interlocked.Increment(ref sideReads) == 1)
+                return TestGoogle.Error(HttpStatusCode.NotFound, "notFound", "The destination could not be read yet.");
+            if (Volatile.Read(ref movingAgain) && request.Path.Contains("spare", StringComparison.Ordinal))
+            {
+                if (Interlocked.Increment(ref spareReads) == 1)
+                    return TestGoogle.Error(HttpStatusCode.NotFound, "notFound", "The second destination could not be read yet.");
+                rechecked.TrySetResult(true);
+                await finishRead.Task.WaitAsync(stop);
+            }
+            return null;
+        };
+        try
+        {
+            Move(_me, side, Eleven, "2027-03-01T20:00:00Z");
+            _home.Clock.Advance(TimeSpan.FromMinutes(6));
+            await LookAsync(host, account);
+            await writing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Volatile.Write(ref movingAgain, true);
+            Move(side, spare, Nine, Ten);
+            await LookAsync(host, account);
+            finishWrite.SetResult();
+            Assert.True(await rechecked.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            finishWrite.TrySetResult();
+            finishRead.TrySetResult();
+        }
+        await Blocked(_studio, Nine);
+        await Blocked(_family, Nine);
+    }
+
+    [Fact]
     public async Task While_one_of_the_accounts_calendars_cant_be_read_its_not_asked_over_and_over_whether_a_meeting_has_gone()
     {
         var side = _home.Google.Add("side@group.calendar.google.com", "Side");

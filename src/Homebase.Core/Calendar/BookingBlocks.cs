@@ -112,7 +112,7 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         var store = engine.StoreFor(userId);
         if (!store.Exists) return;
         using var index = store.Open();
-        var checkedCancellations = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var checkedCancellations = new Dictionary<string, (long Version, long Calendar, bool Confirmed)>(StringComparer.Ordinal);
         TimeSpan? again = null;
         var open = index.OpenBlocks();
         // One wanted since this read them has woken it again, and it comes back to find it.
@@ -143,26 +143,36 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
     }
 
     /// <summary>Makes one block as its meeting is now. Returns how long to wait before trying again, when that couldn't be done.</summary>
-    private async Task<TimeSpan?> SettleAsync(CalendarIndex index, string userId, StoredBlock block, Dictionary<string, string?> checkedCancellations)
+    private async Task<TimeSpan?> SettleAsync(CalendarIndex index, string userId, StoredBlock block,
+        Dictionary<string, (long Version, long Calendar, bool Confirmed)> checkedCancellations)
     {
         BookingState? ReadMeeting() =>
             index.Booking(block.Booking) is { } booking ? BookingState.Of(index, booking, Now, options.JustWritten) : null;
+        var version = index.DataVersion();
         var meeting = ReadMeeting();
         if (MissingFromCopy(meeting) is { } source)
         {
             // A move can disappear from the source before the destination is copied. Look again after seeing the gap.
-            if (!checkedCancellations.TryGetValue(block.Booking, out var confirmed))
+            if (!checkedCancellations.TryGetValue(block.Booking, out var check)
+                || check.Version != version || check.Calendar != source.Id || index.DataVersion() != version)
             {
                 var looked = await engine.LookAsync(new HashSet<string>(StringComparer.Ordinal) { source.Account }, options.LastLook);
-                confirmed = looked.Contains(source.Account) &&
-                    index.Calendars(source.Account).Where(calendar => calendar.Writable || calendar.Id == source.Id)
-                        .All(calendar => calendar is { CopiedAt: not null, Problem: null }) ? source.Account : null;
-                checkedCancellations.Add(block.Booking, confirmed);
                 if (_stopping.IsCancellationRequested || !Active(userId)) return null;
+                version = index.DataVersion();
+                var complete = looked.Contains(source.Account) &&
+                    index.Calendars(source.Account).Where(calendar => calendar.Writable || calendar.Id == source.Id)
+                        .All(calendar => calendar is { CopiedAt: not null, Problem: null });
                 meeting = ReadMeeting();
+                if (MissingFromCopy(meeting) is { } missing)
+                {
+                    check = (version, missing.Id, complete && missing.Id == source.Id && index.DataVersion() == version);
+                    checkedCancellations[block.Booking] = check;
+                }
+                else checkedCancellations.Remove(block.Booking);
             }
-            if (MissingFromCopy(meeting) is { } missing && missing.Account != confirmed) return null;
+            if (MissingFromCopy(meeting) is not null && !check.Confirmed) return null;
         }
+        else checkedCancellations.Remove(block.Booking);
         // Its own provider may or may not have it. Whichever it is will be known soon.
         if (meeting is { State: StoredBooking.Writing }) return null;
         var now = Now;
