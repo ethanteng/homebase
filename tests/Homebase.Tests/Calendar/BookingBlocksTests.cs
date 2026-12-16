@@ -501,8 +501,10 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         Assert.Equal([$"{Ten} Coffee – Lee Park"], await MondayAsync(owner));
     }
 
-    [Fact]
-    public async Task A_meeting_moved_into_a_calendar_it_was_blocked_out_on_and_back_is_blocked_out_there_again()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_meeting_moved_into_a_calendar_it_was_blocked_out_on_and_back_is_blocked_out_there_again(bool losesDeleteAnswer)
     {
         await using var host = _home.Host();
         var owner = await OwnerAsync(host);
@@ -512,9 +514,27 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         await Blocked(_family, Ten);
         await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
 
+        var lost = 0;
+        if (losesDeleteAnswer)
+        {
+            var block = (string)Assert.Single(There(_studio))["id"]!;
+            _home.Internet.InsteadAsync = (request, _) =>
+            {
+                if (request.Method != "DELETE" || !request.Path.EndsWith($"/events/{block}", StringComparison.Ordinal)
+                    || Interlocked.Exchange(ref lost, 1) != 0) return Task.FromResult<HttpResponseMessage?>(null);
+                lock (_home.Google)
+                {
+                    using var removed = _home.Google.Answer(request);
+                    Assert.True(removed.IsSuccessStatusCode);
+                }
+                throw new HttpRequestException("The connection was reset");
+            };
+        }
         // There, it takes up the time itself.
         await MoveAsync(host, owner, _me, _studio);
         await Until(() => There(_studio) is [{ } only] && only["attendees"] is not null, () => "Blocked out beside itself");
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.Any(block => block.State == StoredBlock.Wanted));
+        Assert.Equal(losesDeleteAnswer, Volatile.Read(ref lost) == 1);
         Assert.Equal([$"{Ten} Coffee – Lee Park"], await MondayAsync(owner));
         // In a calendar that isn't shown now, it's the other that says so.
         var studio = $"/api/calendar/calendars/{(await CalendarsAsync(owner))["Studio"].GetProperty("id")}";

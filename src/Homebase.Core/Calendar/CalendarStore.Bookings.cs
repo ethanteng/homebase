@@ -58,6 +58,8 @@ internal sealed record StoredBlock(string Id, string Booking, long Calendar, str
     /// <summary>On its way to its provider, which may or may not have it yet.</summary>
     public const string Writing = "writing";
     public const string Kept = "kept";
+    /// <summary>Being removed while the meeting is in this calendar. A new block is wanted if the meeting leaves.</summary>
+    public const string Removing = "removing";
     /// <summary>The meeting has been, so it stays as it is.</summary>
     public const string Done = "done";
 

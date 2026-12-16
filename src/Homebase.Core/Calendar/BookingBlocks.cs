@@ -222,7 +222,8 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         try
         {
             if (!calendar.Writable) throw new LibraryException($"{calendar.Name} can’t be written to any more.", "calendar_refused");
-            if (!wanted || (over && block.State == StoredBlock.Writing)) await RemoveAsync(index, account, calendar, block, again: itself);
+            if (!wanted || block.State == StoredBlock.Removing || (over && block.State == StoredBlock.Writing))
+                await RemoveAsync(index, account, calendar, block, again: on && !over && (itself || block.State == StoredBlock.Removing));
             else if (block.State == StoredBlock.Kept) await MoveAsync(index, account, calendar, block, meeting!);
             else await AddAsync(index, account, calendar, block, meeting!);
         }
@@ -283,7 +284,7 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
 
     private async Task MoveAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block, BookingState meeting)
     {
-        var moved = await ChangeAsync(account, calendar, block, (writing, there, limit) =>
+        var (moved, _) = await ChangeAsync(account, calendar, block, (writing, there, limit) =>
             writing.MoveAsync(calendar.Remote, there, meeting.Start, meeting.End, meeting.Booking.Details.Zone, limit));
         // Deleted there by the person, or made something else of, it's as they want it.
         if (moved is null) index.RemoveBlock(block.Id);
@@ -293,26 +294,38 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
     /// <param name="again">Whether it's to be there again should the meeting leave this calendar, which takes another: a provider doesn't have an id twice.</param>
     private async Task RemoveAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block, bool again)
     {
-        var removed = await ChangeAsync(account, calendar, block, async (writing, there, limit) =>
-            await writing.RemoveAsync(calendar.Remote, there, limit) ? there : null);
+        var (removed, missing) = await ChangeAsync(account, calendar, block, async (writing, there, limit) =>
+        {
+            // Keep the intent before asking: the provider may remove it and lose its answer.
+            if (again && block.State != StoredBlock.Removing)
+            {
+                block = block with { State = StoredBlock.Removing };
+                index.SetBlock(block);
+            }
+            return await writing.RemoveAsync(calendar.Remote, there, limit) ? there : null;
+        });
         index.Together(() =>
         {
             index.RemoveBlock(block.Id);
-            if (removed is null) return;
-            index.Drop(calendar.Id, removed.Remote);
-            if (again) index.WantBlock(block.Booking, calendar);
+            if ((removed?.Remote ?? missing) is not { } gone) return; // The person made the event their own.
+            index.Drop(calendar.Id, gone);
+            if (again && block.State is StoredBlock.Removing or StoredBlock.Writing) index.WantBlock(block.Booking, calendar);
         });
     }
 
-    /// <summary>Does something to a block as it is at its provider; null when it isn't there, or is the person's own by now.</summary>
-    private Task<RemoteEvent?> ChangeAsync(CalendarAccount account, StoredCalendar calendar, StoredBlock block,
-        Func<CalendarWriting, RemoteEvent, CancellationToken, Task<RemoteEvent?>> change) => writer.DoAsync(account, async (writing, limit) =>
+    /// <summary>Changes the block, reports its address if absent, or leaves it alone if it's the person's own by now.</summary>
+    private Task<(RemoteEvent? Changed, string? Missing)> ChangeAsync(CalendarAccount account, StoredCalendar calendar, StoredBlock block,
+        Func<CalendarWriting, RemoteEvent, CancellationToken, Task<RemoteEvent?>> change) =>
+        writer.DoAsync<(RemoteEvent?, string?)>(account, async (writing, limit) =>
     {
         // Read first, and again if somebody is changing it at that moment, as a booking is.
+        var place = writing.PlaceFor(calendar.Remote, block.Id);
         for (var tries = 0; tries < 3; tries++)
-            if (await writing.ReadAsync(calendar.Remote, writing.PlaceFor(calendar.Remote, block.Id), limit) is not { } there
-                || !BookingState.IsOne(CalendarReading.Read(there.Format, there.Body, [], calendar.Zone))) return null;
-            else if (await change(writing, there, limit) is { } changed) return changed;
+        {
+            if (await writing.ReadAsync(calendar.Remote, place, limit) is not { } there) return (null, place);
+            if (!BookingState.IsOne(CalendarReading.Read(there.Format, there.Body, [], calendar.Zone))) return (null, null);
+            if (await change(writing, there, limit) is { } changed) return (changed, null);
+        }
         throw new LibraryException("That event is being changed. Try again in a moment.", "calendar_unreachable");
     });
 
