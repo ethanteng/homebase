@@ -41,13 +41,14 @@ public sealed class BookingBlocksTests : IAsyncDisposable
     }
 
     /// <summary>A meeting type of an hour, on Mondays from nine until noon, that goes into Me and can't be booked over any calendar there is.</summary>
-    private static async Task<JsonElement> TypeAsync(HttpClient owner, bool block = true)
+    private static async Task<JsonElement> TypeAsync(HttpClient owner, bool block = true, string? except = null)
     {
         var calendars = await CalendarsAsync(owner);
         return await Ok(await owner.PostAsJsonAsync("/api/calendar/meeting-types", new
         {
             name = "Coffee", minutes = 60, zone = "America/Los_Angeles", notice = 0, hours = new[] { new { day = "monday", from = "09:00", to = "12:00" } },
-            busy = calendars.Values.Select(calendar => calendar.GetProperty("id").GetInt64()), calendar = calendars["Me"].GetProperty("id").GetInt64(), block,
+            busy = calendars.Where(entry => entry.Key != except).Select(entry => entry.Value.GetProperty("id").GetInt64()),
+            calendar = calendars["Me"].GetProperty("id").GetInt64(), block,
         }));
     }
 
@@ -72,6 +73,12 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         () => There(calendar) is [var only] && At(only) == start, () => $"Not blocked out: {string.Join('\n', There(calendar).Select(each => each.ToJsonString()))}");
 
     private static Task<string[]> MondayAsync(HttpClient owner) => ScheduleAsync(owner, "2027-03-01", "2027-03-02");
+
+    private static async Task<string[]> UnblockedAsync(HttpClient owner)
+    {
+        var shown = Assert.Single((await GetAsync(owner, "events?from=2027-03-01&to=2027-03-02&zone=America/Los_Angeles")).GetProperty("events").EnumerateArray());
+        return [.. (await GetAsync(owner, $"events/{Text(shown, "id")}")).GetProperty("booked").GetProperty("unblocked").EnumerateArray().Select(name => name.GetString()!)];
+    }
 
     /// <summary>Waits for nothing to be left to do for this person.</summary>
     private static async Task SettledAsync(TestHost host, HttpClient owner, Func<IReadOnlyList<StoredBlock>, bool> settled)
@@ -195,6 +202,69 @@ public sealed class BookingBlocksTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_move_to_another_calendar_keeps_its_blocks_when_the_destination_is_late_to_sync()
+    {
+        var side = _home.Google.Add("side@group.calendar.google.com", "Side");
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner, except: "Side");
+        await BookAsync(host);
+        await Blocked(_studio, Ten);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+
+        var moved = Assert.Single(There(_me)).DeepClone().AsObject();
+        moved["start"]!["dateTime"] = Eleven;
+        moved["end"]!["dateTime"] = "2027-03-01T20:00:00Z";
+        moved["etag"] = "\"moved\"";
+        _me.Delete(moved["id"]!.GetValue<string>());
+        side.Put(moved);
+        _home.Clock.Advance(TimeSpan.FromMinutes(6));
+        var reads = 0;
+        _home.Google.Instead = request =>
+            request.Method == "GET" && request.Path.EndsWith("/events", StringComparison.Ordinal)
+                && request.Path.Contains("side", StringComparison.Ordinal) && Interlocked.Increment(ref reads) == 1
+                ? TestGoogle.Error(HttpStatusCode.NotFound, "notFound", "The destination could not be read.") : null;
+        var account = Text((await GetAsync(owner, "accounts")).EnumerateArray().First(each => Text(each, "provider") == "google"), "id");
+        await LookAsync(host, account);
+
+        await Blocked(_studio, Eleven);
+        await Blocked(_family, Eleven);
+        Assert.True(reads >= 2);
+    }
+
+    [Fact]
+    public async Task While_one_of_the_accounts_calendars_cant_be_read_its_not_asked_over_and_over_whether_a_meeting_has_gone()
+    {
+        var side = _home.Google.Add("side@group.calendar.google.com", "Side");
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner, except: "Side");
+        await BookAsync(host);
+        await Blocked(_studio, Ten);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+        var broken = true;
+        _home.Google.Instead = request => Volatile.Read(ref broken) && request.Method == "GET" && request.Path.EndsWith("/events", StringComparison.Ordinal)
+            && request.Path.Contains("side", StringComparison.Ordinal) ? TestGoogle.Error(HttpStatusCode.NotFound, "notFound", "Not now") : null;
+        _me.Delete((string)There(_me).Single()["id"]!);
+        _home.Clock.Advance(TimeSpan.FromMinutes(6));
+        var account = await AccountAsync(owner, "google");
+        await LookAsync(host, account);
+        await Task.Delay(500);
+        var engine = host.Services.GetRequiredService<CalendarEngine>();
+        var before = engine.Status(account)!.Passes;
+        await Task.Delay(1500);
+        Assert.InRange(engine.Status(account)!.Passes - before, 0, 2);
+        // It may be in the one that can't be read, so its blocks stay until that can be.
+        Assert.Single(There(_studio));
+
+        Volatile.Write(ref broken, false);
+        await LookAsync(host, account);
+        await Until(() => There(_studio).Length == 0 && _family.Events.Count == 0, () => "Still blocked out");
+    }
+
+    [Fact]
     public async Task A_calendar_that_cant_be_written_to_doesnt_stop_the_booking_and_is_tried_again()
     {
         await using var host = _home.Host();
@@ -204,18 +274,36 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         await BookAsync(host);
         await Blocked(_studio, Ten);
         await SettledAsync(host, owner, blocks => blocks.Any(block => block.Failed));
-        async Task<string[]> UnblockedAsync()
-        {
-            var shown = Assert.Single((await GetAsync(owner, "events?from=2027-03-01&to=2027-03-02&zone=America/Los_Angeles")).GetProperty("events").EnumerateArray());
-            return [.. (await GetAsync(owner, $"events/{Text(shown, "id")}")).GetProperty("booked").GetProperty("unblocked").EnumerateArray().Select(name => name.GetString()!)];
-        }
-        Assert.Equal(["Family"], await UnblockedAsync());
+        Assert.Equal(["Family"], await UnblockedAsync(owner));
         Assert.Empty(_family.Events);
 
         _home.Dav.Instead = null;
         await Blocked(_family, Ten);
         await SettledAsync(host, owner, blocks => blocks.All(block => block is { State: StoredBlock.Kept, Failed: false }));
-        Assert.Empty(await UnblockedAsync());
+        Assert.Empty(await UnblockedAsync(owner));
+    }
+
+    [Fact]
+    public async Task A_failed_move_is_visible_after_the_blocking_calendar_reconnects()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var link = $"/api/book/manage/{Text(await BookAsync(host), "manage")}";
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+
+        var old = (await CalendarsAsync(owner))["Family"];
+        await Ok(await owner.DeleteAsync($"/api/calendar/accounts/{Text(old, "account")}"));
+        await ConnectAsync(host, owner, _home.ICloud());
+        Assert.NotEqual(old.GetProperty("id").GetInt64(), (await CalendarsAsync(owner))["Family"].GetProperty("id").GetInt64());
+
+        _home.Dav.Instead = request => request.Method == "PUT" ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        await Ok(await booker.PostAsJsonAsync($"{link}/move", new { start = Nine }));
+        await Blocked(_studio, Nine);
+        await SettledAsync(host, owner, blocks => blocks.Any(block => block.Failed));
+        Assert.Equal(["Family"], await UnblockedAsync(owner));
     }
 
     [Fact]
@@ -242,6 +330,27 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         _home.Clock.Advance(TimeSpan.FromHours(12));
         await SettledAsync(host, owner, blocks => blocks.Count == 0);
         Assert.Single(_family.Events);
+    }
+
+    [Fact]
+    public async Task A_failed_move_is_retried_after_the_meeting_ends_if_the_block_still_takes_up_future_time()
+    {
+        await using var host = _home.Host(blocksEvery: TimeSpan.FromMilliseconds(50));
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var link = $"/api/book/manage/{Text(await BookAsync(host, Eleven), "manage")}";
+        await Blocked(_family, Eleven);
+
+        _home.Dav.Instead = request => request.Method == "PUT" ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        await Ok(await booker.PostAsJsonAsync($"{link}/move", new { start = Nine }));
+        await SettledAsync(host, owner, blocks => blocks.Any(block => block.Failed));
+
+        // The meeting has ended, but the old block doesn't even start for another half hour.
+        _home.Clock.Advance(TimeSpan.FromHours(6.5));
+        _home.Dav.Instead = null;
+        await Blocked(_family, Nine);
+        await SettledAsync(host, owner, blocks => blocks.Count == 0);
     }
 
     [Fact]

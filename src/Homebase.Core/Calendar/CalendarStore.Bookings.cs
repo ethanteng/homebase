@@ -206,8 +206,7 @@ internal sealed partial class CalendarIndex
         """, ("$id", block.Id), ("$booking", block.Booking), ("$calendar", block.Calendar), ("$remote", block.CalendarRemote), ("$state", block.State),
         ("$starts", block.Start?.ToUnixTimeMilliseconds()), ("$ends", block.End?.ToUnixTimeMilliseconds()), ("$failed", block.Failed));
 
-    /// <summary>Says a block couldn't be made as its meeting is, in the calendar it's in as that's known here now.</summary>
-    public void FailBlock(string id, long calendar) => Execute("UPDATE blocks SET failed = 1, calendar = $calendar WHERE id = $id", ("$calendar", calendar), ("$id", id));
+    public void FailBlock(string id) => Execute("UPDATE blocks SET failed = 1 WHERE id = $id", ("$id", id));
 
     public void RemoveBlock(string id) => Execute("DELETE FROM blocks WHERE id = $id", ("$id", id));
 
