@@ -41,13 +41,14 @@ public sealed class BookingBlocksTests : IAsyncDisposable
     }
 
     /// <summary>A meeting type of an hour, on Mondays from nine until noon, that goes into Me and can't be booked over any calendar there is.</summary>
-    private static async Task<JsonElement> TypeAsync(HttpClient owner, bool block = true)
+    private static async Task<JsonElement> TypeAsync(HttpClient owner, bool block = true, string? except = null)
     {
         var calendars = await CalendarsAsync(owner);
         return await Ok(await owner.PostAsJsonAsync("/api/calendar/meeting-types", new
         {
             name = "Coffee", minutes = 60, zone = "America/Los_Angeles", notice = 0, hours = new[] { new { day = "monday", from = "09:00", to = "12:00" } },
-            busy = calendars.Values.Select(calendar => calendar.GetProperty("id").GetInt64()), calendar = calendars["Me"].GetProperty("id").GetInt64(), block,
+            busy = calendars.Where(entry => entry.Key != except).Select(entry => entry.Value.GetProperty("id").GetInt64()),
+            calendar = calendars["Me"].GetProperty("id").GetInt64(), block,
         }));
     }
 
@@ -192,6 +193,38 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         await Blocked(_family, Eleven);
         await ChangeAsync(json => json["status"] = "cancelled");
         await Until(() => There(_studio).Length == 0 && _family.Events.Count == 0, () => "Still blocked out");
+    }
+
+    [Fact]
+    public async Task A_move_to_another_calendar_keeps_its_blocks_when_the_destination_is_late_to_sync()
+    {
+        var side = _home.Google.Add("side@group.calendar.google.com", "Side");
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner, except: "Side");
+        await BookAsync(host);
+        await Blocked(_studio, Ten);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+
+        var moved = Assert.Single(There(_me)).DeepClone().AsObject();
+        moved["start"]!["dateTime"] = Eleven;
+        moved["end"]!["dateTime"] = "2027-03-01T20:00:00Z";
+        moved["etag"] = "\"moved\"";
+        _me.Delete(moved["id"]!.GetValue<string>());
+        side.Put(moved);
+        _home.Clock.Advance(TimeSpan.FromMinutes(6));
+        var reads = 0;
+        _home.Google.Instead = request =>
+            request.Method == "GET" && request.Path.EndsWith("/events", StringComparison.Ordinal)
+                && request.Path.Contains("side", StringComparison.Ordinal) && Interlocked.Increment(ref reads) == 1
+                ? TestGoogle.Error(HttpStatusCode.NotFound, "notFound", "The destination could not be read.") : null;
+        var account = Text((await GetAsync(owner, "accounts")).EnumerateArray().First(each => Text(each, "provider") == "google"), "id");
+        await LookAsync(host, account);
+
+        await Blocked(_studio, Eleven);
+        await Blocked(_family, Eleven);
+        Assert.True(reads >= 2);
     }
 
     [Fact]

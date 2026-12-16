@@ -102,12 +102,13 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         var store = engine.StoreFor(userId);
         if (!store.Exists) return;
         using var index = store.Open();
+        var checkedCancellations = new Dictionary<string, string?>(StringComparer.Ordinal);
         TimeSpan? again = null;
         foreach (var block in index.OpenBlocks())
         {
             // Turned off or deleted since this began, nothing more is written for them.
             if (_stopping.IsCancellationRequested || !Active(userId)) return;
-            if (await SettleAsync(index, userId, block) is { } wait && (again is null || wait < again)) again = wait;
+            if (await SettleAsync(index, userId, block, checkedCancellations) is { } wait && (again is null || wait < again)) again = wait;
         }
         if (again is { } later) _ = LaterAsync(userId, later);
     }
@@ -129,9 +130,26 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
     }
 
     /// <summary>Makes one block as its meeting is now. Returns how long to wait before trying again, when that couldn't be done.</summary>
-    private async Task<TimeSpan?> SettleAsync(CalendarIndex index, string userId, StoredBlock block)
+    private async Task<TimeSpan?> SettleAsync(CalendarIndex index, string userId, StoredBlock block, Dictionary<string, string?> checkedCancellations)
     {
-        var meeting = index.Booking(block.Booking) is { } booking ? BookingState.Of(index, booking, Now, options.JustWritten) : null;
+        BookingState? ReadMeeting() =>
+            index.Booking(block.Booking) is { } booking ? BookingState.Of(index, booking, Now, options.JustWritten) : null;
+        var meeting = ReadMeeting();
+        if (MissingFromCopy(meeting) is { } source)
+        {
+            // A move can disappear from the source before the destination is copied. Look again after seeing the gap.
+            if (!checkedCancellations.TryGetValue(block.Booking, out var confirmed))
+            {
+                var looked = await engine.LookAsync(new HashSet<string>(StringComparer.Ordinal) { source.Account }, options.LastLook);
+                confirmed = looked.Contains(source.Account) &&
+                    index.Calendars(source.Account).Where(calendar => calendar.Writable || calendar.Id == source.Id)
+                        .All(calendar => calendar is { CopiedAt: not null, Problem: null }) ? source.Account : null;
+                checkedCancellations.Add(block.Booking, confirmed);
+                if (_stopping.IsCancellationRequested || !Active(userId)) return null;
+                meeting = ReadMeeting();
+            }
+            if (MissingFromCopy(meeting) is { } missing && missing.Account != confirmed) return null;
+        }
         // Its own provider may or may not have it. Whichever it is will be known soon.
         if (meeting is { State: StoredBooking.Writing }) return null;
         var over = meeting is null || meeting.End.ToDateTimeOffset() <= Now;
@@ -187,6 +205,10 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         engine.Changed(userId);
         return null;
     }
+
+    // Cancellations Uncloud has written are definitive, even before the calendar copy catches up.
+    private static StoredCalendar? MissingFromCopy(BookingState? meeting) =>
+        meeting is { State: StoredBooking.Cancelled or BookingState.Lost, Booking.State: not StoredBooking.Cancelled } ? meeting.Calendar : null;
 
     private async Task AddAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block, BookingState meeting)
     {
