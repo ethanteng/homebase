@@ -74,6 +74,12 @@ public sealed class BookingBlocksTests : IAsyncDisposable
 
     private static Task<string[]> MondayAsync(HttpClient owner) => ScheduleAsync(owner, "2027-03-01", "2027-03-02");
 
+    private static async Task<string[]> UnblockedAsync(HttpClient owner)
+    {
+        var shown = Assert.Single((await GetAsync(owner, "events?from=2027-03-01&to=2027-03-02&zone=America/Los_Angeles")).GetProperty("events").EnumerateArray());
+        return [.. (await GetAsync(owner, $"events/{Text(shown, "id")}")).GetProperty("booked").GetProperty("unblocked").EnumerateArray().Select(name => name.GetString()!)];
+    }
+
     /// <summary>Waits for nothing to be left to do for this person.</summary>
     private static async Task SettledAsync(TestHost host, HttpClient owner, Func<IReadOnlyList<StoredBlock>, bool> settled)
     {
@@ -237,18 +243,36 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         await BookAsync(host);
         await Blocked(_studio, Ten);
         await SettledAsync(host, owner, blocks => blocks.Any(block => block.Failed));
-        async Task<string[]> UnblockedAsync()
-        {
-            var shown = Assert.Single((await GetAsync(owner, "events?from=2027-03-01&to=2027-03-02&zone=America/Los_Angeles")).GetProperty("events").EnumerateArray());
-            return [.. (await GetAsync(owner, $"events/{Text(shown, "id")}")).GetProperty("booked").GetProperty("unblocked").EnumerateArray().Select(name => name.GetString()!)];
-        }
-        Assert.Equal(["Family"], await UnblockedAsync());
+        Assert.Equal(["Family"], await UnblockedAsync(owner));
         Assert.Empty(_family.Events);
 
         _home.Dav.Instead = null;
         await Blocked(_family, Ten);
         await SettledAsync(host, owner, blocks => blocks.All(block => block is { State: StoredBlock.Kept, Failed: false }));
-        Assert.Empty(await UnblockedAsync());
+        Assert.Empty(await UnblockedAsync(owner));
+    }
+
+    [Fact]
+    public async Task A_failed_move_is_visible_after_the_blocking_calendar_reconnects()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var link = $"/api/book/manage/{Text(await BookAsync(host), "manage")}";
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+
+        var old = (await CalendarsAsync(owner))["Family"];
+        await Ok(await owner.DeleteAsync($"/api/calendar/accounts/{Text(old, "account")}"));
+        await ConnectAsync(host, owner, _home.ICloud());
+        Assert.NotEqual(old.GetProperty("id").GetInt64(), (await CalendarsAsync(owner))["Family"].GetProperty("id").GetInt64());
+
+        _home.Dav.Instead = request => request.Method == "PUT" ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        await Ok(await booker.PostAsJsonAsync($"{link}/move", new { start = Nine }));
+        await Blocked(_studio, Nine);
+        await SettledAsync(host, owner, blocks => blocks.Any(block => block.Failed));
+        Assert.Equal(["Family"], await UnblockedAsync(owner));
     }
 
     [Fact]

@@ -172,6 +172,12 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         // Its calendar isn't connected any more, so there's no way to it until it is again; or the meeting is a whole
         // series of the person's now, which isn't what was booked.
         if (calendar is null || accounts.Find(userId, calendar.Account) is not { } account || (wanted && meeting!.Repeats)) return null;
+        // A reconnected calendar has a new ID. Warnings need that ID even if the next write fails too.
+        if (block.Calendar != calendar.Id)
+        {
+            block = block with { Calendar = calendar.Id };
+            index.SetBlock(block);
+        }
         if (wanted && block.State == StoredBlock.Kept && block.Start == meeting!.Start.ToDateTimeOffset() && block.End == meeting.End.ToDateTimeOffset())
         {
             // The meeting can have come back to when this is, after this couldn't go with it.
