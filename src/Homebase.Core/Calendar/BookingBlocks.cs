@@ -195,6 +195,13 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
             index.SetBlock(block with { State = StoredBlock.Done, Failed = false });
             return null;
         }
+        if (itself && block.Failed)
+        {
+            // The meeting is there, so its time is taken, whatever couldn't be done about this.
+            block = block with { Failed = false };
+            index.SetBlock(block);
+            Say(index, userId, meeting);
+        }
         if (itself && block.State == StoredBlock.Wanted) return null;
         // A whole series of the person's isn't what was booked.
         if (wanted && meeting!.Repeats) return null;
@@ -238,18 +245,21 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
         }
         catch (LibraryException error)
         {
-            // Said once, rather than each time it's tried again.
-            logger.Log(block.Failed ? LogLevel.Debug : LogLevel.Warning, error, "The time of a booking couldn't be blocked out in calendar account {Account}", account.Id);
-            index.FailBlock(block.Id);
-            if (!block.Failed) Say(index, userId, meeting);
+            int times;
+            TimeSpan wait;
             lock (_lock)
             {
-                var times = _waiting.GetValueOrDefault(block.Id).Times;
-                var wait = options.RetryAfter * Math.Pow(2, Math.Min(times, 10));
+                times = _waiting.GetValueOrDefault(block.Id).Times;
+                wait = options.RetryAfter * Math.Pow(2, Math.Min(times, 10));
                 if (wait > options.RetryAtMost) wait = options.RetryAtMost;
                 _waiting[block.Id] = (times + 1, Now + wait);
-                return wait;
             }
+            // Said once, rather than each time it's tried again.
+            logger.Log(times > 0 ? LogLevel.Debug : LogLevel.Warning, error, "The time of a booking couldn't be blocked out in calendar account {Account}", account.Id);
+            if (itself) return wait;
+            index.FailBlock(block.Id);
+            if (!block.Failed) Say(index, userId, meeting);
+            return wait;
         }
         lock (_lock) _waiting.Remove(block.Id);
         if (block.Failed) Say(index, userId, meeting);

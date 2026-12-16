@@ -605,6 +605,32 @@ public sealed class BookingBlocksTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_calendar_the_meeting_is_in_is_never_one_it_couldnt_be_blocked_out_on()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        await BookAsync(host);
+        await Blocked(_studio, Ten);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+        var refused = 0;
+        _home.Google.Instead = request =>
+        {
+            if (request.Method != "DELETE") return null;
+            Interlocked.Increment(ref refused);
+            return TestGoogle.Error(HttpStatusCode.ServiceUnavailable, "backendError", "Try later");
+        };
+        await MoveAsync(host, owner, _me, _studio);
+        await Until(() => Volatile.Read(ref refused) > 1, () => "Not tried again");
+        Assert.Empty(await UnblockedAsync(owner));
+
+        _home.Google.Instead = null;
+        await Until(() => There(_studio) is [{ } only] && only["attendees"] is not null, () => "Blocked out beside itself");
+        Assert.Empty(await UnblockedAsync(owner));
+    }
+
+    [Fact]
     public async Task Whoever_has_the_meeting_open_hears_when_a_block_fails_and_when_its_made()
     {
         await using var host = _home.Host();
