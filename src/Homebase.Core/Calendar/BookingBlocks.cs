@@ -1,0 +1,266 @@
+using Homebase.Core.Accounts;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using NodaTime;
+
+namespace Homebase.Core.Calendar;
+
+/// <summary>
+/// Blocks out the time of what's booked on the person's other calendars (docs/calendar.md, Blocking out the time), and
+/// keeps each block as its meeting is: moved when that moves, gone when it's cancelled. It's done after the booking, so
+/// nobody booking waits on a calendar the meeting isn't in, and one that can't be written to is tried again until the
+/// meeting has been.
+/// </summary>
+public sealed class BookingBlocks(UserStore users, CalendarPeople people, CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer,
+    HostService host, CalendarOptions options, ILogger<BookingBlocks> logger) : IAsyncDisposable
+{
+    /// <summary>One person's blocks being seen to, and whether something has happened since that began.</summary>
+    private sealed class Going
+    {
+        public bool Again { get; set; }
+        public Task Done { get; set; } = Task.CompletedTask;
+    }
+
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, Going> _going = new(StringComparer.Ordinal);
+    /// <summary>Those that couldn't be written, by their ids: how many times running, and when to try again.</summary>
+    private readonly Dictionary<string, (int Times, DateTimeOffset Until)> _waiting = new(StringComparer.Ordinal);
+    /// <summary>When each person's are next to be tried again.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _later = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource _stopping = new();
+    private Task _looking = Task.CompletedTask;
+    private Task? _disposing;
+
+    private DateTimeOffset Now => options.Clock.GetUtcNow();
+
+    /// <summary>Starts seeing to everybody's: whenever something changes in their calendars, and every few minutes whatever happens.</summary>
+    public void Start()
+    {
+        lock (_lock)
+        {
+            if (_disposing is not null || !_looking.IsCompleted) return;
+            engine.PersonChanged += Wake;
+            _looking = Task.Run(LookAsync);
+        }
+    }
+
+    private async Task LookAsync()
+    {
+        while (!_stopping.IsCancellationRequested)
+        {
+            try
+            {
+                foreach (var person in people.On()) Wake(person);
+            }
+            catch (SqliteException error) { logger.LogWarning(error, "Couldn't look for booked time to block out"); }
+            try { await Task.Delay(options.BlocksEvery, _stopping.Token); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
+
+    /// <summary>Sees to this person's, now or once what's being done for them is.</summary>
+    public void Wake(string userId)
+    {
+        lock (_lock)
+        {
+            if (_disposing is not null) return;
+            if (_going.TryGetValue(userId, out var going))
+            {
+                going.Again = true;
+                return;
+            }
+            _going[userId] = going = new Going();
+            going.Done = Task.Run(() => KeepAsync(userId, going));
+        }
+    }
+
+    private async Task KeepAsync(string userId, Going going)
+    {
+        while (true)
+        {
+            try { await SettleAsync(userId); }
+            catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException or LibraryException)
+            {
+                logger.LogWarning(error, "Couldn't see to the time somebody's bookings block out");
+            }
+            lock (_lock)
+            {
+                if (going.Again && _disposing is null)
+                {
+                    going.Again = false;
+                    continue;
+                }
+                _going.Remove(userId);
+                return;
+            }
+        }
+    }
+
+    private async Task SettleAsync(string userId)
+    {
+        if (!host.IsConfigured || !Active(userId)) return;
+        var store = engine.StoreFor(userId);
+        if (!store.Exists) return;
+        using var index = store.Open();
+        TimeSpan? again = null;
+        foreach (var block in index.OpenBlocks())
+        {
+            // Turned off or deleted since this began, nothing more is written for them.
+            if (_stopping.IsCancellationRequested || !Active(userId)) return;
+            if (await SettleAsync(index, userId, block) is { } wait && (again is null || wait < again)) again = wait;
+        }
+        if (again is { } later) _ = LaterAsync(userId, later);
+    }
+
+    private async Task LaterAsync(string userId, TimeSpan wait)
+    {
+        var at = DateTimeOffset.UtcNow + wait;
+        lock (_lock)
+        {
+            // Something is to wake it by then already, as when it has been woken since for another reason.
+            if (_later.TryGetValue(userId, out var sooner) && sooner <= at) return;
+            _later[userId] = at;
+        }
+        try { await Task.Delay(wait, _stopping.Token); }
+        catch (Exception error) when (error is OperationCanceledException or ObjectDisposedException) { return; }
+        lock (_lock)
+            if (_later.TryGetValue(userId, out var next) && next == at) _later.Remove(userId);
+        Wake(userId);
+    }
+
+    /// <summary>Makes one block as its meeting is now. Returns how long to wait before trying again, when that couldn't be done.</summary>
+    private async Task<TimeSpan?> SettleAsync(CalendarIndex index, string userId, StoredBlock block)
+    {
+        var meeting = index.Booking(block.Booking) is { } booking ? BookingState.Of(index, booking, Now, options.JustWritten) : null;
+        // Its own provider may or may not have it. Whichever it is will be known soon.
+        if (meeting is { State: StoredBooking.Writing }) return null;
+        var over = meeting is null || meeting.End.ToDateTimeOffset() <= Now;
+        var calendar = index.CalendarOf(block);
+        // Moved by the person into the calendar this is in, the meeting itself takes up the time there.
+        var wanted = meeting is { On: true } && !(calendar is not null && meeting.Calendar is { } its && StoredBlock.NameOf(its) == StoredBlock.NameOf(calendar));
+        if (!wanted && block.State == StoredBlock.Wanted)
+        {
+            index.RemoveBlock(block.Id);
+            return null;
+        }
+        // Over, it's as it is for good: one that should have gone and couldn't be taken away among them.
+        if (over && (wanted || calendar is null || block.Failed))
+        {
+            index.SetBlock(block with { State = StoredBlock.Done, Failed = false });
+            return null;
+        }
+        // Its calendar isn't connected any more, so there's no way to it until it is again; or the meeting is a whole
+        // series of the person's now, which isn't what was booked.
+        if (calendar is null || accounts.Find(userId, calendar.Account) is not { } account || (wanted && meeting!.Repeats)) return null;
+        if (wanted && block.State == StoredBlock.Kept && block.Start == meeting!.Start.ToDateTimeOffset() && block.End == meeting.End.ToDateTimeOffset())
+        {
+            // The meeting can have come back to when this is, after this couldn't go with it.
+            if (block.Failed) index.SetBlock(block with { Failed = false });
+            return null;
+        }
+        lock (_lock)
+            // What's left of it, rather than nothing: whoever woke this may have been a moment early.
+            if (_waiting.TryGetValue(block.Id, out var waiting) && waiting.Until - Now is var left && left > TimeSpan.Zero) return left;
+
+        try
+        {
+            if (!calendar.Writable) throw new LibraryException($"{calendar.Name} can’t be written to any more.", "calendar_refused");
+            if (!wanted) await RemoveAsync(index, account, calendar, block);
+            else if (block.State == StoredBlock.Kept) await MoveAsync(index, account, calendar, block, meeting!);
+            else await AddAsync(index, account, calendar, block, meeting!);
+        }
+        catch (LibraryException error)
+        {
+            // Said once, rather than each time it's tried again.
+            logger.Log(block.Failed ? LogLevel.Debug : LogLevel.Warning, error, "The time of a booking couldn't be blocked out in calendar account {Account}", account.Id);
+            index.FailBlock(block.Id);
+            lock (_lock)
+            {
+                var times = _waiting.GetValueOrDefault(block.Id).Times;
+                var wait = options.RetryAfter * Math.Pow(2, Math.Min(times, 10));
+                if (wait > options.RetryAtMost) wait = options.RetryAtMost;
+                _waiting[block.Id] = (times + 1, Now + wait);
+                return wait;
+            }
+        }
+        lock (_lock) _waiting.Remove(block.Id);
+        engine.Changed(userId);
+        return null;
+    }
+
+    private async Task AddAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block, BookingState meeting)
+    {
+        var asked = block with { State = StoredBlock.Writing, Calendar = calendar.Id, Start = meeting.Start.ToDateTimeOffset(), End = meeting.End.ToDateTimeOffset() };
+        // Kept before it's asked for: should the answer be lost, it may be there to take away. One that is isn't added twice.
+        index.SetBlock(asked);
+        var booked = meeting.Booking;
+        var added = await writer.DoAsync(account, (writing, limit) => writing.AddAsync(calendar.Remote,
+            NewMeeting.Block(block.Id, $"{booked.Details.Type} – {booked.Name}", meeting.Start, meeting.End, booked.Details.Zone), limit));
+        // One found there from before may be from when the meeting was at another time.
+        var read = CalendarReading.Read(added.Format, added.Body, [], calendar.Zone)?.Main;
+        var zone = CalendarZones.Find(booked.Details.Zone) ?? DateTimeZone.Utc;
+        Keep(index, calendar, asked with
+        {
+            State = StoredBlock.Kept,
+            Failed = false,
+            Start = read?.Start.ToInstant(zone).ToDateTimeOffset() ?? asked.Start,
+            End = read?.End.ToInstant(zone).ToDateTimeOffset() ?? asked.End,
+        }, added);
+    }
+
+    private async Task MoveAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block, BookingState meeting)
+    {
+        var moved = await ChangeAsync(account, calendar, block, (writing, there, limit) =>
+            writing.MoveAsync(calendar.Remote, there, meeting.Start, meeting.End, meeting.Booking.Details.Zone, limit));
+        // Deleted there by the person, or made something else of, it's as they want it.
+        if (moved is null) index.RemoveBlock(block.Id);
+        else Keep(index, calendar, block with { Calendar = calendar.Id, Failed = false, Start = meeting.Start.ToDateTimeOffset(), End = meeting.End.ToDateTimeOffset() }, moved);
+    }
+
+    private async Task RemoveAsync(CalendarIndex index, CalendarAccount account, StoredCalendar calendar, StoredBlock block)
+    {
+        var removed = await ChangeAsync(account, calendar, block, async (writing, there, limit) =>
+            await writing.RemoveAsync(calendar.Remote, there, limit) ? there : null);
+        index.Together(() =>
+        {
+            index.RemoveBlock(block.Id);
+            if (removed is not null) index.Drop(calendar.Id, removed.Remote);
+        });
+    }
+
+    /// <summary>Does something to a block as it is at its provider; null when it isn't there, or is the person's own by now.</summary>
+    private Task<RemoteEvent?> ChangeAsync(CalendarAccount account, StoredCalendar calendar, StoredBlock block,
+        Func<CalendarWriting, RemoteEvent, CancellationToken, Task<RemoteEvent?>> change) => writer.DoAsync(account, async (writing, limit) =>
+    {
+        // Read first, and again if somebody is changing it at that moment, as a booking is.
+        for (var tries = 0; tries < 3; tries++)
+            if (await writing.ReadAsync(calendar.Remote, writing.PlaceFor(calendar.Remote, block.Id), limit) is not { } there
+                || !BookingState.IsOne(CalendarReading.Read(there.Format, there.Body, [], calendar.Zone))) return null;
+            else if (await change(writing, there, limit) is { } changed) return changed;
+        throw new LibraryException("That event is being changed. Try again in a moment.", "calendar_unreachable");
+    });
+
+    private static void Keep(CalendarIndex index, StoredCalendar calendar, StoredBlock block, RemoteEvent written) => index.Together(() =>
+    {
+        index.SetBlock(block);
+        index.Keep(calendar.Id, written);
+    });
+
+    private bool Active(string userId) => users.Find(userId) is { IsActive: true } && people.IsOn(userId);
+
+    /// <summary>Stops, and waits for what's being written to have been, however many ask.</summary>
+    public ValueTask DisposeAsync()
+    {
+        lock (_lock) return new ValueTask(_disposing ??= Task.Run(StopAsync));
+    }
+
+    private async Task StopAsync()
+    {
+        engine.PersonChanged -= Wake;
+        await _stopping.CancelAsync();
+        Task[] going;
+        lock (_lock) going = [_looking, .. _going.Values.Select(each => each.Done)];
+        await Task.WhenAll(going);
+        _stopping.Dispose();
+    }
+}

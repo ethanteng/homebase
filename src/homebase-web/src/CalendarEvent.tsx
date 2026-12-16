@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, MapPin, Repeat, Video } from "lucide-react";
+import { ExternalLink, MapPin, Repeat, TriangleAlert, Video } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import CalendarSheet from "./CalendarSheet";
 import { calendarMark, webAddress } from "./calendarApi";
@@ -247,6 +247,12 @@ export default function CalendarEventSheet({
         </a>
       )}
       {shown.location && <Place location={shown.location} video={video} />}
+      {whole?.booked && whole.booked.unblocked.length > 0 && new Date(whole.end) > new Date() && (
+        <p className="calendar-event-line calendar-unblocked">
+          <TriangleAlert size={17} aria-hidden="true" />
+          <span>Couldn’t block {new Intl.ListFormat("en").format(whole.booked.unblocked)}. Trying again.</span>
+        </p>
+      )}
       {guests.length > 0 && (
         <ul className="calendar-guests" aria-label="Guests">
           {(everybody ? guests : guests.slice(0, GUESTS)).map((guest, index) => (

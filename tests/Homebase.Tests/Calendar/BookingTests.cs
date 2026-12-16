@@ -56,8 +56,8 @@ public sealed class BookingTests : IAsyncDisposable
         [.. (await Ok(await booker.GetAsync($"/api/book/{path}/times?from={from}&to={to}&zone=America/Los_Angeles"))).GetProperty("times").EnumerateArray().Select(time => time.GetString()!)];
 
     private static object Booking(string start = Ten, string? name = "Lee Park", string? email = "lee@example.com", string? request = null, object? answers = null, string? phone = null,
-        string[]? instead = null) =>
-        new { start, name, email, answers, phone, request = request ?? Guid.NewGuid().ToString(), instead };
+        string[]? instead = null, string?[]? others = null) =>
+        new { start, name, email, answers, phone, request = request ?? Guid.NewGuid().ToString(), instead, others };
 
     private static bool IsBooking(TestRequest request) => request.Method == "POST" && request.Path.EndsWith("/events", StringComparison.Ordinal);
 
@@ -379,6 +379,60 @@ public sealed class BookingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_booker_invites_as_many_others_as_the_link_lets_them()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        var made = await TypeAsync(owner);
+        // One, until the person says otherwise.
+        Assert.Equal(1, made.GetProperty("invitees").GetInt32());
+        var booker = host.Anonymous();
+        Assert.Contains("Only you", await ProblemAsync(await BookAsync(booker, Booking(others: ["dana@example.com"])), HttpStatusCode.BadRequest));
+        var type = $"/api/calendar/meeting-types/{Text(made, "id")}";
+        foreach (var wrong in new[] { 0, 11 })
+            Assert.Contains("between 1 and 10", await ProblemAsync(await owner.PatchAsJsonAsync(type, new { invitees = wrong }), HttpStatusCode.BadRequest));
+        await Ok(await owner.PatchAsJsonAsync(type, new { invitees = 3 }));
+        Assert.Equal(3, (await Ok(await booker.GetAsync("/api/book/sam/coffee"))).GetProperty("invitees").GetInt32());
+
+        Assert.Contains("At most 3", await ProblemAsync(await BookAsync(booker, Booking(others: ["a@example.com", "b@example.com", "c@example.com"])), HttpStatusCode.BadRequest));
+        foreach (var wrong in new[] { "dana", "Dana <dana@example.com>", "dana@example.com,mo@example.com", "dana@example.com\r\nATTENDEE:x" })
+            Assert.Contains("isn’t an email address", await ProblemAsync(await BookAsync(booker, Booking(others: [wrong])), HttpStatusCode.BadRequest));
+        Assert.Empty(_me.Events);
+
+        // Blank ones are nobody, and somebody typed twice, or the booker again, is asked once.
+        var request = Guid.NewGuid().ToString();
+        var asked = Booking(request: request, others: [" dana@example.com ", "", null, "DANA@example.com", "Lee@example.com", "mo@example.com"]);
+        var booked = await Ok(await BookAsync(booker, asked));
+        string[] both = ["dana@example.com", "mo@example.com"];
+        static string[] Others(JsonElement of) => [.. of.GetProperty("others").EnumerateArray().Select(each => each.GetString()!)];
+        Assert.Equal(both, Others(booked));
+        var json = Assert.Single(_me.Events.Values).Event;
+        Assert.Equal(["lee@example.com", .. both], json["attendees"]!.AsArray().Select(guest => (string)guest!["email"]!));
+        Assert.Equal([$"POST {json["id"]}"], _home.Google.Told);
+        Assert.Equal(both, Others(await Ok(await BookAsync(booker, asked))));
+        Assert.Equal(both, Others(await Ok(await booker.GetAsync($"/api/book/manage/{Text(booked, "manage")}"))));
+        Assert.Equal(both, Others(Assert.Single((await GetAsync(owner, "bookings")).EnumerateArray())));
+        Assert.Single(_me.Events);
+    }
+
+    [Fact]
+    public async Task Sent_again_after_its_answer_was_lost_it_invites_whoever_it_did_before()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner, new { invitees = 2 });
+        var booker = host.Anonymous();
+        _home.Google.Instead = request => IsBooking(request) ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        var asked = Booking(others: ["dana@example.com"]);
+        await ProblemAsync(await BookAsync(booker, asked), HttpStatusCode.BadRequest);
+        _home.Google.Instead = null;
+        // Whatever the link lets people do by then.
+        await Ok(await owner.PatchAsJsonAsync($"/api/calendar/meeting-types/{Text((await GetAsync(owner, "meeting-types"))[0], "id")}", new { invitees = 1 }));
+        await Ok(await BookAsync(booker, asked));
+        Assert.Equal(["lee@example.com", "dana@example.com"], Assert.Single(_me.Events.Values).Event["attendees"]!.AsArray().Select(guest => (string)guest!["email"]!));
+    }
+
+    [Fact]
     public async Task Sent_twice_its_booked_once_and_answered_the_same()
     {
         await using var host = _home.Host();
@@ -612,10 +666,10 @@ public sealed class BookingTests : IAsyncDisposable
         await using var host = _home.Host();
         var owner = await OwnerAsync(host, google: false, dav: true);
         Assert.Contains("Say where", await ProblemAsync(await owner.PostAsJsonAsync("/api/calendar/meeting-types", new { name = "Coffee" })));
-        await TypeAsync(owner, new { where = "address", address = "Blue Bottle; 66 Mint St, San Francisco" });
+        await TypeAsync(owner, new { where = "address", address = "Blue Bottle; 66 Mint St, San Francisco", invitees = 2 });
         var booker = host.Anonymous();
         Assert.Equal("Blue Bottle; 66 Mint St, San Francisco", Text((await Ok(await booker.GetAsync("/api/book/sam/coffee"))).GetProperty("place"), "text"));
-        var booked = await Ok(await BookAsync(booker, Booking(name: "Zoë \"Z\" Park, the third person of that name to have booked this")));
+        var booked = await Ok(await BookAsync(booker, Booking(name: "Zoë \"Z\" Park, the third person of that name to have booked this", others: ["dana@example.com"])));
         var (file, (_, body)) = Assert.Single(_family.Events);
         var lines = body.Replace("\r\n ", "", StringComparison.Ordinal).Split("\r\n");
         Assert.Contains("DTSTART:20270301T180000Z", lines);
@@ -623,6 +677,8 @@ public sealed class BookingTests : IAsyncDisposable
         Assert.Contains("LOCATION:Blue Bottle\\; 66 Mint St\\, San Francisco", lines);
         Assert.Contains("ORGANIZER;CN=\"Sam\":mailto:someone@icloud.com", lines);
         Assert.Contains("ATTENDEE;CN=\"Zoë Z Park, the third person of that name to have booked this\";CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:lee@example.com", lines);
+        const string dana = "ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:dana@example.com";
+        Assert.Contains(dana, lines);
         Assert.Contains(lines, line => line.StartsWith("DESCRIPTION:", StringComparison.Ordinal) && line.EndsWith($"/book/manage/{Text(booked, "manage")}", StringComparison.Ordinal));
         Assert.True((await GetAsync(owner, "events?from=2027-03-01&to=2027-03-02")).GetProperty("events")[0].GetProperty("booking").GetBoolean());
 
@@ -632,6 +688,7 @@ public sealed class BookingTests : IAsyncDisposable
         Assert.Contains("DTSTART:20270301T170000Z\r\nDTEND:20270301T180000Z\r\n", body);
         Assert.Contains("SEQUENCE:1\r\n", body);
         Assert.DoesNotContain("SEQUENCE:0", body);
+        Assert.Contains(dana, body.Replace("\r\n ", "", StringComparison.Ordinal));
         Assert.Equal(Nine, Text(await Ok(await booker.GetAsync(mine)), "start"));
         await Ok(await booker.PostAsJsonAsync($"{mine}/cancel", new { }));
         Assert.Empty(_family.Events);

@@ -31,6 +31,8 @@ export interface BookingOffer {
   place: BookingPlace;
   zone: string;
   questions: BookingQuestion[];
+  /** The most who can be invited, whoever books among them. */
+  invitees: number;
   /** The first time there is, or null when there's none. */
   next: string | null;
   /** The last day it can be booked on. */
@@ -48,6 +50,8 @@ export interface BookedMeeting {
   zone: string;
   name: string;
   email: string;
+  /** Everybody else who's invited, by their addresses. */
+  others: string[];
   state: "booked" | "cancelled" | "past";
   cancelledBy: "booker" | "person" | null;
   reason: string | null;
@@ -65,6 +69,8 @@ export interface Booking {
   end: string;
   name: string;
   email: string;
+  /** Everybody else the booker invited, by their addresses. */
+  others: string[];
   phone: string | null;
   answers: { question: string; answer: string }[];
   state: "booked" | "cancelled";
@@ -72,6 +78,8 @@ export interface Booking {
   reason: string | null;
   /** What to open it in the schedule by, while it's there. */
   event: string | null;
+  /** The calendars its time was to be blocked out on and hasn't been, having gone wrong. */
+  unblocked: string[];
 }
 
 export interface MeetingSpan {
@@ -90,6 +98,8 @@ export interface MeetingSettings {
   days: { date: string; hours: MeetingSpan[] }[];
   /** The calendars it can't be booked over, or null for those marked busy. */
   busy: number[] | null;
+  /** Whether what's booked blocks out its time on those calendars too. */
+  block: boolean;
   calendar: number;
   before: number;
   after: number;
@@ -97,6 +107,8 @@ export interface MeetingSettings {
   ahead: number;
   most: number | null;
   every: number | null;
+  /** The most people one booking can invite. */
+  invitees: number;
   questions: BookingQuestion[];
   listed: boolean;
   on: boolean;

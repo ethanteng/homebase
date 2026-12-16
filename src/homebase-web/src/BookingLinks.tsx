@@ -203,7 +203,10 @@ export default function BookingLinksPage({
                         <>
                           <span className="booking-coming-when">{bookingWords(booking.start)}</span>
                           <span className="booking-coming-who">
-                            <strong>{booking.name}</strong>
+                            <strong>
+                              {booking.name}
+                              {booking.others.length > 0 && ` and ${booking.others.length === 1 ? "1 other" : `${booking.others.length} others`}`}
+                            </strong>
                             <span> · {booking.type}</span>
                             {booking.reason && <em>{booking.reason}</em>}
                           </span>

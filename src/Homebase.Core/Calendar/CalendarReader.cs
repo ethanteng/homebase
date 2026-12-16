@@ -77,6 +77,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         // Read before the events are, so a change made meanwhile is told of after this rather than lost.
         var cursor = index.Cursor();
         var booked = index.BookingIds();
+        var blocks = index.HiddenBlocks();
         var slack = (long)TimeSpan.FromDays(2).TotalMilliseconds;
         var found = new Dictionary<string, (Happening Happening, CalendarEventView View)>(StringComparer.Ordinal);
         var done = new HashSet<long>();
@@ -86,7 +87,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         foreach (var stored in index.Touching(start.ToUnixTimeMilliseconds() - slack, end.ToUnixTimeMilliseconds() + slack))
         {
             var (row, series) = Whole(index, stored);
-            if (!done.Add(row.Id)) continue;
+            if (!done.Add(row.Id) || IsBlock(blocks, row, series)) continue;
             try
             {
                 var count = 0;
@@ -112,6 +113,10 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         };
     }
 
+    /// <summary>Whether an event is one of these blocks, and not something the person has made of one since.</summary>
+    internal static bool IsBlock(IReadOnlySet<string> blocks, StoredEvent row, ReadSeries series) =>
+        blocks.Count > 0 && StoredBooking.IdOf(row.Remote) is { } id && blocks.Contains(id) && BookingState.IsOne(series);
+
     /// <summary>A range somebody asked for, as moments: from one day, or one moment, to another, at most so many days on.</summary>
     internal static (Instant Start, Instant End) Range(string? from, string? to, string? zone, int most)
     {
@@ -136,7 +141,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
             happening.Event.Notes is { } said && (booking is null ? said : BookersLink().Replace(said, "")) is { Length: > 0 } notes ? Notes(notes) : null,
             happening.Event.Guests, happening.Event.Link,
             index.Calendar(row.Calendar) is { } calendar && CanAnswer(calendar, happening.Event),
-            booking is null ? null : BookingView.Of(BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)));
+            booking is null ? null : BookingView.Of(index, BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)));
     }
 
     /// <summary>The event an id is of, and which time of it, or that there's none any more.</summary>

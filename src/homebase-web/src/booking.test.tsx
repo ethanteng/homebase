@@ -35,6 +35,7 @@ const offer: BookingOffer = {
   place: { kind: "meet", text: null },
   zone: "America/Los_Angeles",
   questions: [{ id: "q1", label: "Why?", long: true, required: false }],
+  invitees: 1,
   next: "2026-12-16T18:00:00Z",
   until: "2027-02-13",
 };
@@ -42,7 +43,7 @@ const offer: BookingOffer = {
 function meeting(fields: Partial<BookedMeeting> = {}): BookedMeeting {
   return {
     with: "Sam Rivera", type: "Coffee", about: "", start: "2026-12-16T18:00:00Z", end: "2026-12-16T19:00:00Z", zone: "America/Los_Angeles",
-    place: { kind: "meet", text: "https://meet.google.com/abc-defg-hij" }, name: "Lee", email: "lee@example.com", state: "booked",
+    place: { kind: "meet", text: "https://meet.google.com/abc-defg-hij" }, name: "Lee", email: "lee@example.com", others: [], state: "booked",
     cancelledBy: null, reason: null, movable: true, cancellable: true, manage: "token", ...fields,
   };
 }
@@ -90,14 +91,14 @@ describe("where a booking page is", () => {
 });
 
 describe("booking somebody", () => {
-  function host(times = ["2026-12-16T18:00:00Z", "2026-12-16T19:00:00Z", "2026-12-18T01:00:00Z"]) {
-    answer = (method, path) => {
-      if (method === "GET" && path === "/book/sam/coffee") return json(offer);
+  function host(times = ["2026-12-16T18:00:00Z", "2026-12-16T19:00:00Z", "2026-12-18T01:00:00Z"], fields: Partial<BookingOffer> = {}) {
+    answer = (method, path, body) => {
+      if (method === "GET" && path === "/book/sam/coffee") return json({ ...offer, ...fields });
       if (path.startsWith("/book/sam/coffee/times?")) {
         const from = new URLSearchParams(path.split("?")[1]).get("from")!;
         return json({ times: times.filter((time) => time.startsWith(from.slice(0, 7))) });
       }
-      if (method === "POST" && path === "/book/sam/coffee") return json(meeting());
+      if (method === "POST" && path === "/book/sam/coffee") return json(meeting({ others: body!.others as string[] }));
       return null;
     };
   }
@@ -146,11 +147,52 @@ describe("booking somebody", () => {
     fireEvent.click(screen.getByRole("button", { name: "Book" }));
     expect(await screen.findByRole("heading", { name: "You’re booked" })).toBeInTheDocument();
     expect(asked("POST", "/book/")[0].body).toEqual({
-      start: "2026-12-16T19:00:00Z", name: "Lee", email: "lee@example.com", phone: null, answers: { q1: "To talk" }, request: expect.stringMatching(/^[0-9a-f]{32}$/), instead: [],
+      start: "2026-12-16T19:00:00Z", name: "Lee", email: "lee@example.com", others: [], phone: null, answers: { q1: "To talk" }, request: expect.stringMatching(/^[0-9a-f]{32}$/), instead: [],
     });
     expect(window.location.pathname).toBe("/book/manage/token");
     expect(screen.getByRole("link", { name: "Google Meet" })).toHaveAttribute("href", "https://meet.google.com/abc-defg-hij");
     expect(screen.getByRole("link", { name: "Add to calendar" })).toHaveAttribute("href", "/api/book/manage/token/calendar");
+  });
+
+  it("invites as many more as it may, one at a time, and says who's coming", async () => {
+    host(undefined, { invitees: 4 });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /^11:00/ }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lee" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "lee@example.com" } });
+    expect(screen.queryByText("Other invitees")).toBeNull();
+    const add = () => fireEvent.click(screen.getByRole("button", { name: "Add another person" }));
+    add();
+    expect(screen.getByText("Other invitees")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email of invitee 2")).toHaveFocus();
+    fireEvent.change(screen.getByLabelText("Email of invitee 2"), { target: { value: " dana@example.com " } });
+    add();
+    fireEvent.change(screen.getByLabelText("Email of invitee 3"), { target: { value: "mo@example.com" } });
+    add();
+    expect(screen.queryByRole("button", { name: "Add another person" })).toBeNull();
+    // One taken out makes room again, and the rest stay who they were.
+    fireEvent.click(screen.getByRole("button", { name: "Remove invitee 4" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove invitee 2" }));
+    expect(screen.getByLabelText("Email of invitee 2")).toHaveValue("mo@example.com");
+    add();
+    fireEvent.change(screen.getByLabelText("Email of invitee 3"), { target: { value: "kit@example.com" } });
+    // Kept while another time is chosen; and one left blank is nobody.
+    add();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^10:00/ }));
+    expect(screen.getByLabelText("Email of invitee 3")).toHaveValue("kit@example.com");
+    expect(screen.getByLabelText("Name")).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Book" }));
+    await screen.findByRole("heading", { name: "You’re booked" });
+    expect(asked("POST", "/book/")[0].body).toMatchObject({ others: ["mo@example.com", "kit@example.com"] });
+    expect(screen.getByText("With mo@example.com and kit@example.com")).toBeInTheDocument();
+  });
+
+  it("asks for nobody else where only one may come", async () => {
+    host();
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /^11:00/ }));
+    expect(screen.queryByRole("button", { name: "Add another person" })).toBeNull();
   });
 
   it("is the same booking when it's sent again, and another once something in it changes", async () => {
@@ -275,8 +317,8 @@ describe("the person's own", () => {
   let whole: CalendarEventWhole;
   const type = (fields: Partial<MeetingType> = {}): MeetingType => ({
     id: "t1", path: "coffee", link: "https://home.example/book/sam/coffee", problem: null, name: "Coffee", about: "", minutes: 60, where: "meet", address: "",
-    zone: "America/Los_Angeles", hours: [{ day: "monday", from: "09:00", to: "24:00" }], days: [], busy: null, calendar: 1, before: 0, after: 0, notice: 240,
-    ahead: 60, most: null, every: null, questions: [], listed: true, on: true, ...fields,
+    zone: "America/Los_Angeles", hours: [{ day: "monday", from: "09:00", to: "24:00" }], days: [], busy: null, block: false, calendar: 1, before: 0, after: 0, notice: 240,
+    ahead: 60, most: null, every: null, invitees: 1, questions: [], listed: true, on: true, ...fields,
   });
 
   beforeEach(() => {
@@ -357,7 +399,7 @@ describe("the person's own", () => {
     fireEvent.click(sheet().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(asked("POST", "/calendar/meeting-types")).toHaveLength(1));
     const made = asked("POST", "/calendar/meeting-types")[0].body!;
-    expect(made).toMatchObject({ name: "30-minute call", minutes: 30, where: "meet", calendar: 1, zone: "America/Los_Angeles", busy: null, most: null, every: null, notice: 240, ahead: 60, on: true });
+    expect(made).toMatchObject({ name: "30-minute call", minutes: 30, where: "meet", calendar: 1, zone: "America/Los_Angeles", busy: null, block: false, most: null, every: null, invitees: 1, notice: 240, ahead: 60, on: true });
     expect(made).not.toHaveProperty("path");
     expect(made.hours).toHaveLength(4);
     expect(made.hours).toContainEqual({ day: "monday", from: "09:00", to: "24:00" });
@@ -391,14 +433,15 @@ describe("the person's own", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: written } });
     types = [type({ problem: "Google didn’t make a Meet for the last booking." })];
     bookings = [
-      { id: "b1", type: "Coffee", start: "2026-12-14T22:00:00Z", end: "2026-12-14T23:00:00Z", name: "Lee Park", email: "lee@example.com", phone: null, answers: [], state: "booked", cancelledBy: null, reason: null, event: "7" },
-      { id: "b2", type: "Coffee", start: "2026-12-16T19:00:00Z", end: "2026-12-16T20:00:00Z", name: "Jo", email: "jo@example.com", phone: null, answers: [], state: "cancelled", cancelledBy: "booker", reason: "Unwell", event: null },
+      { id: "b1", type: "Coffee", start: "2026-12-14T22:00:00Z", end: "2026-12-14T23:00:00Z", name: "Lee Park", email: "lee@example.com", others: ["dana@example.com", "mo@example.com"], phone: null, answers: [], state: "booked", cancelledBy: null, reason: null, event: "7", unblocked: ["Home"] },
+      { id: "b2", type: "Coffee", start: "2026-12-16T19:00:00Z", end: "2026-12-16T20:00:00Z", name: "Jo", email: "jo@example.com", others: ["ana@example.com"], phone: null, answers: [], state: "cancelled", cancelledBy: "booker", reason: "Unwell", event: null, unblocked: [] },
     ];
     await arrive("Booking links");
     fireEvent.click(await screen.findByRole("button", { name: "Copy the link to Coffee" }));
     expect(written).toHaveBeenCalledWith("https://home.example/book/sam/coffee");
     expect(screen.getByText("Google didn’t make a Meet for the last booking.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Today, 2:00.*Lee Park/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Today, 2:00.*Lee Park and 2 others ?· Coffee/ })).toBeInTheDocument();
+    expect(screen.getByText("Jo and 1 other")).toBeInTheDocument();
     expect(screen.getByText("Unwell")).toBeInTheDocument();
     expect(screen.getByText("Cancelled")).toBeInTheDocument();
 
@@ -411,6 +454,7 @@ describe("the person's own", () => {
     whole = { ...whole, id: "7", title: "Coffee – Lee Park", repeating: false, canAnswer: false, booking: true, end: "2026-12-14T23:00:00Z", booked: bookings[0] };
     vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: /Lee Park/ }));
+    expect(await sheet().findByText("Couldn’t block Home. Trying again.")).toBeInTheDocument();
     fireEvent.click(await sheet().findByRole("button", { name: "Cancel meeting" }));
     await waitFor(() => expect(asked("POST", "/calendar/bookings/b1/cancel")).toHaveLength(1));
     expect(await screen.findByText("Your meeting with Lee Park is cancelled.")).toBeInTheDocument();
@@ -450,6 +494,11 @@ describe("the person's own", () => {
     expect(sheet().getByRole("checkbox", { name: "Work" })).not.toBeChecked();
     fireEvent.click(sheet().getByRole("checkbox", { name: "Work" }));
     fireEvent.click(sheet().getByRole("checkbox", { name: "Holidays" }));
+    const block = sheet().getByRole("checkbox", { name: "Block out the time on these calendars when meetings are booked" });
+    expect(block).not.toBeChecked();
+    fireEvent.click(block);
+    expect(within(sheet().getByLabelText("Maximum invitees")).getAllByRole("option").map((option) => option.textContent)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    fireEvent.change(sheet().getByLabelText("Maximum invitees"), { target: { value: "4" } });
     fireEvent.change(sheet().getByLabelText("Meeting limit"), { target: { value: "3" } });
     fireEvent.click(sheet().getByRole("button", { name: "Add a question" }));
     fireEvent.change(sheet().getByLabelText("Question 2"), { target: { value: "Who sent you?" } });
@@ -459,7 +508,7 @@ describe("the person's own", () => {
     await waitFor(() => expect(asked("PATCH", "/calendar/meeting-types/t1")).toHaveLength(1));
     const body = asked("PATCH", "/calendar/meeting-types/t1")[0].body!;
     expect(body).toMatchObject({
-      path: "tea", most: 3, minutes: 25,
+      path: "tea", most: 3, minutes: 25, invitees: 4, block: true,
       // Only Work, which is what's marked busy: so it follows that.
       busy: null,
       hours: [{ day: "monday", from: "09:00", to: "24:00" }], days: [{ date: "2026-12-15", hours: [] }],

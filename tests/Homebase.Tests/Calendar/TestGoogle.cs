@@ -181,7 +181,7 @@ internal sealed class TestGoogle : ITestSite
         if (request.Method == "DELETE")
         {
             calendar.Delete(id);
-            if (query.GetValueOrDefault("sendUpdates") == "all") Told.Add($"DELETE {id}");
+            if (Tells(found, query)) Told.Add($"DELETE {id}");
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
         Assert.Equal("PATCH", request.Method);
@@ -195,9 +195,13 @@ internal sealed class TestGoogle : ITestSite
     {
         json["etag"] = $"\"{calendar.Version + 1}\"";
         calendar.Put(json);
-        if (query.GetValueOrDefault("sendUpdates") == "all") Told.Add($"{request.Method} {json["id"]}");
+        if (Tells(json, query)) Told.Add($"{request.Method} {json["id"]}");
         return Json(json);
     }
+
+    /// <summary>Asked to, it emails an event's guests: nobody, for one with none.</summary>
+    private static bool Tells(JsonObject json, Dictionary<string, string> query) =>
+        query.GetValueOrDefault("sendUpdates") == "all" && json["attendees"] is JsonArray { Count: > 0 };
 
     /// <summary>The one time of a repeating event its rules put then, each with an id made of when that is.</summary>
     private static HttpResponseMessage Instances(TestGoogleCalendar calendar, string id, string original)

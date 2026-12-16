@@ -14,6 +14,7 @@ const WEEK = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", 
 const SUNDAY = "2026-12-13";
 
 const MOST_QUESTIONS = 5;
+const MOST_INVITEES = 10;
 
 const within = (minutes: number): string => {
   if (minutes === 0) return "None";
@@ -134,6 +135,7 @@ export default function MeetingTypeForm({
       hours: WEEK.slice(1, 6).map((day) => ({ day, from: "09:00", to: "17:00" })),
       days: [],
       busy: null,
+      block: false,
       calendar: usual?.calendar.id ?? 0,
       before: 0,
       after: 0,
@@ -141,6 +143,7 @@ export default function MeetingTypeForm({
       ahead: 60,
       most: null,
       every: null,
+      invitees: 1,
       questions: [],
       listed: true,
       on: true,
@@ -184,9 +187,9 @@ export default function MeetingTypeForm({
     event.preventDefault();
     const wanted = path.trim().toLowerCase();
     // Only what's asked here: the rest of it, its link and what's wrong with it, is the host's to say.
-    const { name, about, minutes, where, address, zone, hours, days, busy: counted, calendar, before, after, notice, ahead, most, every, questions, listed, on } = settings;
+    const { name, about, minutes, where, address, zone, hours, days, busy: counted, block, calendar, before, after, notice, ahead, most, every, invitees, questions, listed, on } = settings;
     const body = JSON.stringify({
-      name, about, minutes, where, address, zone, hours, days, busy: counted, calendar, before, after, notice, ahead, most, every, questions, listed, on,
+      name, about, minutes, where, address, zone, hours, days, busy: counted, block, calendar, before, after, notice, ahead, most, every, invitees, questions, listed, on,
       ...(wanted ? { path: wanted } : {}),
     });
     void act(async () => {
@@ -229,16 +232,23 @@ export default function MeetingTypeForm({
         )}
         <div className="booking-pair">
           <Choose label="Duration" value={settings.minutes} usual={[10, 15, 20, 30, 45, 60, 90, 120]} words={lengthWords} onChange={(minutes) => set({ minutes })} />
-          {field(
-            "where",
-            "Location",
-            <select id={`${id}-where`} className="path-input" value={settings.where} onChange={(event) => set({ where: event.target.value as MeetingSettings["where"] })}>
-              {(google(settings.calendar) || settings.where === "meet") && <option value="meet">Google Meet</option>}
-              <option value="address">Address or link</option>
-              <option value="phone">Phone (I call them)</option>
-            </select>,
-          )}
+          <Choose
+            label="Maximum invitees"
+            value={settings.invitees}
+            usual={Array.from({ length: MOST_INVITEES }, (_, index) => index + 1)}
+            words={String}
+            onChange={(invitees) => set({ invitees })}
+          />
         </div>
+        {field(
+          "where",
+          "Location",
+          <select id={`${id}-where`} className="path-input" value={settings.where} onChange={(event) => set({ where: event.target.value as MeetingSettings["where"] })}>
+            {(google(settings.calendar) || settings.where === "meet") && <option value="meet">Google Meet</option>}
+            <option value="address">Address or link</option>
+            <option value="phone">Phone (I call them)</option>
+          </select>,
+        )}
         {settings.where === "address" &&
           field(
             "address",
@@ -445,6 +455,10 @@ export default function MeetingTypeForm({
                   ))}
                 </div>
               ))}
+              <label className="booking-block">
+                <input type="checkbox" checked={settings.block} onChange={(event) => set({ block: event.target.checked })} />
+                <span>Block out the time on these calendars when meetings are booked</span>
+              </label>
             </fieldset>
             <div className="field">
               <label htmlFor={`${id}-path`}>Link</label>

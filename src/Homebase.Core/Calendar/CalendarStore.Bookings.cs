@@ -18,8 +18,9 @@ public sealed record BookingAnswer(string Question, string Answer);
 /// <param name="Video">The Meet made for it, if Google had made it by then.</param>
 /// <param name="Phone">The booker's phone number, for a call to them.</param>
 /// <param name="Before">Minutes kept free before it, and after.</param>
+/// <param name="Others">Everybody the booker invited besides themself, by their addresses; null for nobody.</param>
 internal sealed record BookingDetails(string Type, string About, string Where, string? Address, string? Video, string? Phone, string Zone,
-    int Before, int After, IReadOnlyList<BookingAnswer> Answers);
+    int Before, int After, IReadOnlyList<BookingAnswer> Answers, IReadOnlyList<string>? Others = null);
 
 /// <summary>A booking, as it's kept.</summary>
 internal sealed record StoredBooking(string Id, string Type, string Request, string State, DateTimeOffset Start, DateTimeOffset End,
@@ -45,6 +46,27 @@ internal sealed record StoredBooking(string Id, string Type, string Request, str
         var name = remote.EndsWith(".ics", StringComparison.Ordinal) ? remote[(remote.LastIndexOf('/') + 1)..^4] : remote;
         return CalendarAccount.IsId(name) ? name : null;
     }
+}
+
+/// <summary>A booking's time, blocked out in another of the person's calendars (<see cref="BookingBlocks"/>).</summary>
+/// <param name="Id">What its event is known by there, which is how it's told from anything of the person's own.</param>
+/// <param name="Start">When it was last written to be.</param>
+internal sealed record StoredBlock(string Id, string Booking, long Calendar, string CalendarRemote, string State, DateTimeOffset? Start = null,
+    DateTimeOffset? End = null, bool Failed = false)
+{
+    public const string Wanted = "wanted";
+    /// <summary>On its way to its provider, which may or may not have it yet.</summary>
+    public const string Writing = "writing";
+    public const string Kept = "kept";
+    /// <summary>The meeting has been, so it stays as it is.</summary>
+    public const string Done = "done";
+
+    /// <summary>
+    /// What tells one calendar from another, whichever account it's read through: Google calls a calendar that two of the
+    /// person's accounts have the same in both, and one over CalDAV is its own server's.
+    /// </summary>
+    public static (string, string) NameOf(StoredCalendar calendar) =>
+        (calendar.Remote.Contains('/', StringComparison.Ordinal) ? calendar.Account : "", calendar.Remote);
 }
 
 internal sealed partial class CalendarIndex
@@ -149,9 +171,11 @@ internal sealed partial class CalendarIndex
     });
 
     /// <summary>Every booking's id, to know their events by (<see cref="StoredBooking.IdOf"/>).</summary>
-    public IReadOnlySet<string> BookingIds()
+    public IReadOnlySet<string> BookingIds() => Ids("SELECT id FROM bookings");
+
+    private HashSet<string> Ids(string text)
     {
-        using var command = Command("SELECT id FROM bookings");
+        using var command = Command(text);
         using var reader = command.ExecuteReader();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         while (reader.Read()) ids.Add(reader.GetString(0));
@@ -167,7 +191,65 @@ internal sealed partial class CalendarIndex
         ("$details", JsonSerializer.Serialize(booking.Details, Json)), ("$token", booking.Token), ("$booked", booking.BookedAt.ToString("O")),
         ("$written", booking.WrittenAt.ToString("O")), ("$by", booking.CancelledBy), ("$reason", booking.Reason), ("$cancelled", booking.CancelledAt?.ToString("O")));
 
-    public void RemoveBooking(string id) => Execute("DELETE FROM bookings WHERE id = $id", ("$id", id));
+    /// <summary>Forgets a booking its provider never had, with the blocks that were to follow it.</summary>
+    public void RemoveBooking(string id) => Together(() =>
+    {
+        Execute("DELETE FROM blocks WHERE booking = $id AND state = 'wanted'", ("$id", id));
+        Execute("DELETE FROM bookings WHERE id = $id", ("$id", id));
+    });
+
+    /// <summary>Has a booking's time blocked out in this calendar too, once it's booked.</summary>
+    public void WantBlock(string booking, StoredCalendar calendar) =>
+        SetBlock(new StoredBlock(Guid.NewGuid().ToString("N"), booking, calendar.Id, calendar.Remote, StoredBlock.Wanted));
+
+    public void SetBlock(StoredBlock block) => Execute("""
+        INSERT OR REPLACE INTO blocks(id, booking, calendar, calendar_remote, state, starts, ends, failed)
+        VALUES ($id, $booking, $calendar, $remote, $state, $starts, $ends, $failed)
+        """, ("$id", block.Id), ("$booking", block.Booking), ("$calendar", block.Calendar), ("$remote", block.CalendarRemote), ("$state", block.State),
+        ("$starts", block.Start?.ToUnixTimeMilliseconds()), ("$ends", block.End?.ToUnixTimeMilliseconds()), ("$failed", block.Failed));
+
+    public void FailBlock(string id) => Execute("UPDATE blocks SET failed = 1 WHERE id = $id", ("$id", id));
+
+    public void RemoveBlock(string id) => Execute("DELETE FROM blocks WHERE id = $id", ("$id", id));
+
+    /// <summary>Every block whose meeting hasn't been yet, or that has still to go.</summary>
+    public IReadOnlyList<StoredBlock> OpenBlocks()
+    {
+        using var command = Command("SELECT id, booking, calendar, calendar_remote, state, starts, ends, failed FROM blocks WHERE state <> 'done' ORDER BY booking, id");
+        using var reader = command.ExecuteReader();
+        var blocks = new List<StoredBlock>();
+        while (reader.Read())
+        {
+            DateTimeOffset? At(int column) => reader.IsDBNull(column) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(column));
+            blocks.Add(new StoredBlock(reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.GetString(3), reader.GetString(4), At(5), At(6), reader.GetBoolean(7)));
+        }
+        return blocks;
+    }
+
+    /// <summary>The calendar a block is in, which an account disconnected and connected again has anew; null while it isn't here.</summary>
+    public StoredCalendar? CalendarOf(StoredBlock block) =>
+        Calendar(block.Calendar) ?? Calendars().FirstOrDefault(calendar => calendar.Remote == block.CalendarRemote && calendar.Writable);
+
+    /// <summary>Every block's id, to know their events by.</summary>
+    public IReadOnlySet<string> BlockIds() => Ids("SELECT id FROM blocks");
+
+    /// <summary>Those the schedule leaves out, the meeting itself being in it: all but those of one in a calendar that isn't shown.</summary>
+    public IReadOnlySet<string> HiddenBlocks() => Ids("""
+        SELECT blocks.id FROM blocks JOIN bookings ON bookings.id = blocks.booking JOIN calendars ON calendars.id = bookings.calendar WHERE calendars.shown = 1
+        """);
+
+    /// <summary>The calendars a booking's time couldn't be blocked out on, by name.</summary>
+    public IReadOnlyList<string> Unblocked(string booking)
+    {
+        using var command = Command("""
+            SELECT calendars.name FROM blocks JOIN calendars ON calendars.id = blocks.calendar
+            WHERE blocks.booking = $booking AND blocks.failed = 1 AND blocks.state <> 'done' ORDER BY calendars.place, calendars.id
+            """, ("$booking", booking));
+        using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read()) names.Add(reader.GetString(0));
+        return names;
+    }
 
     private List<StoredBooking> Bookings(string where, params (string, object?)[] parameters)
     {

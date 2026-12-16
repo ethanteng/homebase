@@ -36,6 +36,7 @@ public static class MeetingPlaces
 public sealed record MeetingSettings
 {
     public const int MostQuestions = 5;
+    public const int MostInvitees = 10;
     /// <summary>The furthest ahead one can be booked, in days.</summary>
     public const int Furthest = 365;
 
@@ -60,6 +61,8 @@ public sealed record MeetingSettings
     public IReadOnlyList<long>? Busy { get; init; }
     /// <summary>The calendar bookings go into.</summary>
     public long Calendar { get; init; }
+    /// <summary>Whether the time of what's booked is blocked out on the calendars it can't be booked over too, where they can be written to.</summary>
+    public bool Block { get; init; }
     /// <summary>Minutes before and after it kept free of other things.</summary>
     public int Before { get; init; }
     public int After { get; init; }
@@ -71,6 +74,8 @@ public sealed record MeetingSettings
     public int? Most { get; init; }
     /// <summary>How many minutes apart its start times are, or null for as long as it lasts.</summary>
     public int? Every { get; init; }
+    /// <summary>The most people one booking can invite, whoever makes it among them.</summary>
+    public int Invitees { get; init; } = 1;
     public IReadOnlyList<MeetingQuestion> Questions { get; init; } = [];
     /// <summary>Whether it's on the person's own page, or booked only by its own address.</summary>
     public bool Listed { get; init; } = true;
@@ -113,6 +118,7 @@ public sealed record MeetingSettings
         if (Ahead is < 1 or > Furthest) throw Invalid($"Let people book between 1 and {Furthest} days ahead.");
         if (Most is < 1 or > 100) throw Invalid("Allow between 1 and 100 a day, or as many as fit.");
         if (Every is < 5 or > 720) throw Invalid("Start it every 5 minutes to every 12 hours.");
+        if (Invitees is < 1 or > MostInvitees) throw Invalid($"Let a booking invite between 1 and {MostInvitees} people.");
         if (Hours is null || Hours.Count > 70 || Hours.Any(span => span is null || !Week.Contains(span.Day) || !IsSpan(span.From, span.To)))
             throw Invalid("Each day’s hours have to end after they start.");
         if (Days is null || Days.Count > 400 || Days.Any(day => day?.Hours is null || day.Hours.Count > 10 || Date(day.Date) is null

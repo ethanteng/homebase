@@ -59,6 +59,12 @@ public sealed class CalendarOptions
     /// </summary>
     public TimeSpan JustWritten { get; init; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// How often everybody's blocked-out times are looked over, for what nothing else says: a meeting the person moved
+    /// just after it was booked, or somebody turned on again.
+    /// </summary>
+    public TimeSpan BlocksEvery { get; init; } = TimeSpan.FromMinutes(5);
+
     /// <summary>How many times a minute one address may ask a booking page for times.</summary>
     public int AsksAMinute { get; init; } = 60;
 

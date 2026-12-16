@@ -77,13 +77,20 @@ internal sealed class GoogleWriting(GoogleApi google) : CalendarWriting
             {
                 ["id"] = meeting.Id,
                 ["summary"] = meeting.Title,
-                // Google reads notes as HTML, so what somebody typed is written as the words it is.
-                ["description"] = string.Join("<br>", meeting.Notes.Split('\n').Select(System.Net.WebUtility.HtmlEncode)),
                 ["start"] = Time(meeting.Start, meeting.Zone),
                 ["end"] = Time(meeting.End, meeting.Zone),
-                ["attendees"] = new JsonArray(new JsonObject { ["email"] = meeting.GuestEmail, ["displayName"] = meeting.GuestName }),
-                ["reminders"] = new JsonObject { ["useDefault"] = true },
+                // The meeting itself reminds the person, once.
+                ["reminders"] = new JsonObject { ["useDefault"] = !meeting.IsBlock },
             };
+            if (meeting.IsBlock)
+            {
+                body["visibility"] = "private";
+                return body;
+            }
+            // Google reads notes as HTML, so what somebody typed is written as the words it is.
+            body["description"] = string.Join("<br>", meeting.Notes.Split('\n').Select(System.Net.WebUtility.HtmlEncode));
+            body["attendees"] = new JsonArray([new JsonObject { ["email"] = meeting.GuestEmail, ["displayName"] = meeting.GuestName },
+                .. meeting.Others.Select(email => new JsonObject { ["email"] = email })]);
             if (meeting.Location is not null) body["location"] = meeting.Location;
             if (meet)
                 body["conferenceData"] = new JsonObject

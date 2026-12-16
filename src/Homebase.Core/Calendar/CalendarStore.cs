@@ -109,7 +109,7 @@ internal sealed partial class CalendarIndex : IDisposable
     }
 
     /// <summary>The database's layout, which the last line of <see cref="Schema"/> says it has once it has all of it.</summary>
-    private const int Layout = 2;
+    private const int Layout = 3;
 
     private const string Schema = """
         PRAGMA journal_mode = WAL;
@@ -190,7 +190,22 @@ internal sealed partial class CalendarIndex : IDisposable
             UNIQUE (type, request)
         );
         CREATE INDEX IF NOT EXISTS ix_bookings_ends ON bookings(ends);
-        PRAGMA user_version = 2;
+        -- Where else a booking's time is blocked out (docs/calendar.md, Blocking out the time): an event in each of those
+        -- calendars, with an id of its own that says what it is. Nothing cascades from a booking to these: one can still be
+        -- there to take away once its booking has gone.
+        CREATE TABLE IF NOT EXISTS blocks (
+            id TEXT PRIMARY KEY, booking TEXT NOT NULL,
+            -- The calendar it's in, by its id here and by what its provider knows it by.
+            calendar INTEGER NOT NULL, calendar_remote TEXT NOT NULL,
+            -- wanted until it's been asked for; writing until its provider has it; then kept; and done once the meeting has been.
+            state TEXT NOT NULL,
+            -- When it was last written to be, which is how it's known that the meeting has moved since.
+            starts INTEGER, ends INTEGER,
+            -- 1 while it can't be made as its meeting is.
+            failed INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS ix_blocks_booking ON blocks(booking);
+        PRAGMA user_version = 3;
         """;
 
     public void Dispose() => _connection.Dispose();
