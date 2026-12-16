@@ -282,12 +282,16 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
         }
     }
 
+    /// <summary>Told whose copy has changed, each time one does, for what has to follow it.</summary>
+    internal event Action<string>? PersonChanged;
+
     /// <summary>Tells whoever is waiting on this person's copy that it has changed.</summary>
     public void Changed(string userId)
     {
         TaskCompletionSource? next;
         lock (_lock) _changes.Remove(userId, out next);
         next?.TrySetResult();
+        PersonChanged?.Invoke(userId);
     }
 
     /// <summary>Changes what this person has chosen for one of their calendars.</summary>

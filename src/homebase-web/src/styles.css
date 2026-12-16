@@ -8376,6 +8376,10 @@ dialog.side-sheet.mail-compose {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.calendar-unblocked,
+.calendar-unblocked svg {
+  color: var(--warn);
+}
 .calendar-guests {
   display: flex;
   flex-direction: column;
@@ -8995,6 +8999,12 @@ button.booking-coming-line:hover {
   overflow-wrap: anywhere;
 }
 
+.booking-counted .booking-block {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
 /* The pages people outside the house book from: what it is, the month, and the day's times, side by side. */
 .booking-shell .main-content {
   max-width: 1150px;
@@ -9096,6 +9106,37 @@ button.booking-coming-line:hover {
 }
 .booking-what .booking-form {
   margin-top: 10px;
+}
+.booking-others {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.booking-others > p {
+  margin: 0;
+  font-weight: 700;
+}
+.booking-others > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.booking-others .path-input {
+  flex: 1;
+  min-width: 0;
+}
+.booking-others .icon-button {
+  width: 44px;
+  height: 44px;
+}
+.booking-others .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 700;
 }
 .booking-times {
   display: grid;

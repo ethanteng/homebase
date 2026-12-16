@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { CalendarPlus, Check, ChevronLeft, ChevronRight, Clock, Globe, Link2Off, LoaderCircle, MapPin, Phone, Video } from "lucide-react";
+import { CalendarPlus, Check, ChevronLeft, ChevronRight, Clock, Globe, Link2Off, LoaderCircle, MapPin, Phone, Plus, Users, Video, X } from "lucide-react";
 import { api, ProblemError } from "./api";
 import { dayIn, lengthWords, newRequest, placeWords, timeIn, whenIn, zones } from "./bookingApi";
 import type { BookedMeeting, BookingOffer, BookingPerson, BookingPlace, BookingRoute } from "./bookingApi";
@@ -328,6 +328,7 @@ function Offer({ name, type, onBooked }: { name: string; type: string; onBooked:
   const [taken, setTaken] = useState("");
   // Kept while another time is chosen, so it needn't be typed again.
   const [filled, setFilled] = useState<Record<string, string>>({});
+  const [others, setOthers] = useState<string[]>([]);
   // What's been sent from here, each with its id, for as long as the page is open: one that went wrong can have been booked
   // all the same, so what's sent in its place says so.
   const sent = useRef<{ what: string; id: string }[]>([]);
@@ -359,6 +360,8 @@ function Offer({ name, type, onBooked }: { name: string; type: string; onBooked:
           sent={sent.current}
           filled={filled}
           onFill={setFilled}
+          others={others}
+          onOthers={setOthers}
           onBack={() => setStart(null)}
           onBooked={(meeting) => onBooked(meeting, zone)}
           onTaken={(said) => {
@@ -406,6 +409,8 @@ function BookingForm({
   sent,
   filled,
   onFill,
+  others,
+  onOthers,
   onBack,
   onBooked,
   onTaken,
@@ -417,6 +422,9 @@ function BookingForm({
   sent: { what: string; id: string }[];
   filled: Record<string, string>;
   onFill: (filled: Record<string, string>) => void;
+  /** The addresses of whoever else is invited, a blank one among them while it's being typed. */
+  others: readonly string[];
+  onOthers: (others: string[]) => void;
   onBack: () => void;
   onBooked: (meeting: BookedMeeting) => void;
   onTaken: (said: string) => void;
@@ -424,6 +432,8 @@ function BookingForm({
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Somebody just added is who's typed next; coming back to the form starts at its top.
+  const [added, setAdded] = useState(false);
 
   async function book(event: FormEvent) {
     event.preventDefault();
@@ -431,7 +441,7 @@ function BookingForm({
     setBusy(true);
     setError("");
     const answers = Object.fromEntries(offer.questions.map((question) => [question.id, filled[`q:${question.id}`] ?? ""]));
-    const booking = { start, name: filled.name ?? "", email: (filled.email ?? "").trim(), phone: offer.place.kind === "phone" ? (filled.phone ?? "") : null, answers };
+    const booking = { start, name: filled.name ?? "", email: (filled.email ?? "").trim(), others: others.map((email) => email.trim()).filter(Boolean), phone: offer.place.kind === "phone" ? (filled.phone ?? "") : null, answers };
     const what = JSON.stringify(booking);
     // The same id each time the same thing is sent, so it's booked once; and anything else is in place of what went before.
     if (sent.at(-1)?.what !== what) sent.push({ what, id: newRequest() });
@@ -474,6 +484,42 @@ function BookingForm({
     <form className="booking-form" onSubmit={(event) => void book(event)}>
       {field("name", "Name", { autoComplete: "name", focus: true })}
       {field("email", "Email", { type: "email", autoComplete: "email" })}
+      {offer.invitees > 1 && (
+        <div className="booking-others" role="group" aria-label="Other invitees">
+          {others.length > 0 && <p aria-hidden="true">Other invitees</p>}
+          {others.map((email, index) => (
+            <div key={index}>
+              <input
+                type="email"
+                className="path-input"
+                value={email}
+                maxLength={300}
+                autoComplete="off"
+                aria-label={`Email of invitee ${index + 2}`}
+                placeholder="Email"
+                autoFocus={added && index === others.length - 1}
+                onChange={(event) => onOthers(others.map((each, place) => (place === index ? event.target.value : each)))}
+              />
+              <button type="button" className="icon-button" aria-label={`Remove invitee ${index + 2}`} onClick={() => onOthers(others.filter((_, place) => place !== index))}>
+                <X size={18} />
+              </button>
+            </div>
+          ))}
+          {others.length + 1 < offer.invitees && (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setAdded(true);
+                onOthers([...others, ""]);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              Add another person
+            </button>
+          )}
+        </div>
+      )}
       {offer.place.kind === "phone" && field("phone", "Phone number", { type: "tel", autoComplete: "tel" })}
       {offer.questions.map((question) => field(`q:${question.id}`, question.label, { required: question.required, long: question.long }))}
       {error && (
@@ -558,6 +604,12 @@ function Manage({ token, just, zone: chosen }: { token: string; just: BookedMeet
           <When start={meeting.start} end={meeting.end} zone={zone} />
         </div>
         {meeting.state !== "cancelled" && <Where place={meeting.place} />}
+        {meeting.state !== "cancelled" && meeting.others.length > 0 && (
+          <p className="calendar-event-line">
+            <Users size={17} aria-hidden="true" />
+            <span>With {new Intl.ListFormat("en").format(meeting.others)}</span>
+          </p>
+        )}
         {meeting.state === "cancelled" && meeting.cancelledBy === "person" && <p className="muted">{meeting.with} cancelled this.</p>}
         {meeting.reason && <p className="booking-about">{meeting.reason}</p>}
         {on && !meeting.cancellable && <p className="muted">To change this, ask {meeting.with}.</p>}

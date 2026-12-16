@@ -77,14 +77,17 @@ internal sealed record BookingState(StoredBooking Booking, string State, Instant
 /// <param name="Type">What was booked: the meeting type's name, as it was.</param>
 /// <param name="State"><c>booked</c> or <c>cancelled</c>.</param>
 /// <param name="CancelledBy"><c>booker</c> or <c>person</c>.</param>
+/// <param name="Others">Everybody else the booker invited, by their addresses.</param>
 /// <param name="Event">What to open it in the schedule by, while it's there.</param>
-public sealed record BookingView(string Id, string Type, string Start, string End, string Name, string Email, string? Phone,
-    IReadOnlyList<BookingAnswer> Answers, string State, string? CancelledBy, string? Reason, string? Event)
+/// <param name="Unblocked">The calendars its time was to be blocked out on and hasn't been, having gone wrong.</param>
+public sealed record BookingView(string Id, string Type, string Start, string End, string Name, string Email,
+    IReadOnlyList<string> Others, string? Phone, IReadOnlyList<BookingAnswer> Answers, string State, string? CancelledBy, string? Reason, string? Event, IReadOnlyList<string> Unblocked)
 {
-    internal static BookingView Of(BookingState state) => new(state.Booking.Id, state.Booking.Details.Type, Moments.Said(state.Start), Moments.Said(state.End),
-        state.Booking.Name, state.Booking.Email, state.Booking.Details.Phone, state.Booking.Details.Answers,
+    internal static BookingView Of(CalendarIndex index, BookingState state) => new(state.Booking.Id, state.Booking.Details.Type, Moments.Said(state.Start), Moments.Said(state.End),
+        state.Booking.Name, state.Booking.Email, state.Booking.Details.Others ?? [], state.Booking.Details.Phone, state.Booking.Details.Answers,
         state.State == StoredBooking.Cancelled ? StoredBooking.Cancelled : StoredBooking.Booked, state.CancelledBy, state.On ? null : state.Booking.Reason,
-        state.Event is { Read.Main: not null } found ? found.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+        state.Event is { Read.Main: not null } found ? found.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+        state.On ? index.Unblocked(state.Booking.Id) : []);
 }
 
 /// <summary>Moments as the API has them, in UTC.</summary>

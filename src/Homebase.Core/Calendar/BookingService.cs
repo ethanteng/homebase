@@ -21,32 +21,36 @@ public sealed record BookingPage(string With, string Path, IReadOnlyList<Booking
 public sealed record BookingPageType(string Path, string Name, string About, int Minutes, BookingPlace Place);
 
 /// <summary>One thing to book, before a time is chosen.</summary>
+/// <param name="Invitees">The most people it can invite, whoever books among them.</param>
 /// <param name="Next">The first time there is, or null when there's none.</param>
 /// <param name="Until">The last day it can be booked on, in its own time zone.</param>
 public sealed record BookingOffer(string With, string Person, string Path, string Name, string About, int Minutes, BookingPlace Place, string Zone,
-    IReadOnlyList<MeetingQuestion> Questions, string? Next, string Until);
+    IReadOnlyList<MeetingQuestion> Questions, int Invitees, string? Next, string Until);
 
 /// <summary>What a booker sends.</summary>
 /// <param name="Request">The page's own id for it, the same each time it's sent, so it's booked once.</param>
+/// <param name="Others">Whoever else they're inviting, by their addresses.</param>
 /// <param name="Instead">The ids of what the same page sent before and couldn't be told had been booked, which this is in place of.</param>
 public sealed record BookingRequest(string? Start = null, string? Name = null, string? Email = null, string? Phone = null,
-    IReadOnlyDictionary<string, string?>? Answers = null, string? Request = null, IReadOnlyList<string?>? Instead = null);
+    IReadOnlyDictionary<string, string?>? Answers = null, string? Request = null, IReadOnlyList<string?>? Instead = null, IReadOnlyList<string?>? Others = null);
 
 /// <summary>A booking as its booker sees it.</summary>
+/// <param name="Others">Everybody else who was invited, by their addresses.</param>
 /// <param name="State"><c>booked</c>, <c>cancelled</c>, or <c>past</c>.</param>
 /// <param name="CancelledBy"><c>booker</c> or <c>person</c>.</param>
 /// <param name="Movable">Whether another time can be chosen for it.</param>
 /// <param name="Cancellable">Whether it can be cancelled from here: not one the person has made more of since, or whose calendar is no longer here.</param>
 /// <param name="Manage">What their link to it ends in.</param>
 public sealed record BookedMeeting(string With, string Type, string About, string Start, string End, BookingPlace Place, string Zone, string Name,
-    string Email, string State, string? CancelledBy, string? Reason, bool Movable, bool Cancellable, string? Manage);
+    string Email, IReadOnlyList<string> Others, string State, string? CancelledBy, string? Reason, bool Movable, bool Cancellable, string? Manage);
 
 /// <summary>
 /// Booking (docs/calendar.md, Booking links): each person's meeting types, the pages people outside the house book them
 /// from, and the bookings, each an event in the person's own calendar whose provider sends the invitation.
 /// </summary>
 public sealed partial class BookingService(UserStore users, CalendarPeople people, CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer,
-    BookingNames names, BookingLimits limits, SecretProtector protector, CalendarOptions options, ILogger<BookingService> logger, BookingPush? push = null)
+    BookingNames names, BookingLimits limits, SecretProtector protector, CalendarOptions options, ILogger<BookingService> logger, BookingPush? push = null,
+    BookingBlocks? blocks = null)
 {
     /// <summary>The most days of free times asked for at once: a month, and the weeks either side that its page shows.</summary>
     public const int MostDays = 42;
@@ -165,7 +169,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         using var index = engine.StoreFor(userId).Open();
         // One that has begun is still on until it ends.
         return [.. index.BookingsAfter(start.ToDateTimeOffset()).Select(booking => Of(index, booking))
-            .Where(state => state.State != BookingState.Lost && state.End > start && state.Start < end).OrderBy(state => state.Start).Select(BookingView.Of)];
+            .Where(state => state.State != BookingState.Lost && state.End > start && state.Start < end).OrderBy(state => state.Start)
+            .Select(state => BookingView.Of(index, state))];
     }
 
     /// <summary>Cancels one of the person's bookings, as its booker could: its event goes, and its provider tells them.</summary>
@@ -174,7 +179,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         using var turn = await TurnAsync(userId, cancellationToken);
         using var index = engine.StoreFor(userId).Open();
         var booking = index.Booking(id) ?? throw new LibraryException("There’s no such booking.", "not_found");
-        return BookingView.Of(await CancelAsync(index, userId, booking, BookingState.Person, reason));
+        return BookingView.Of(index, await CancelAsync(index, userId, booking, BookingState.Person, reason));
     }
 
     private async Task<BookingState> CancelAsync(CalendarIndex index, string userId, StoredBooking booking, string by, string? reason)
@@ -275,7 +280,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         for (var from = now; next is null && from < zone.AtStartOfDay(until.PlusDays(1)).ToInstant(); from += Duration.FromDays(MostDays))
             next = Free(index, owner.Id, type, from, from + Duration.FromDays(MostDays), null).Select(start => (Instant?)start).FirstOrDefault();
         return new BookingOffer(Shown(owner), current, type.Path, settings.Name, settings.About, settings.Minutes, Offered(settings), settings.Zone,
-            settings.Questions, next is { } first ? Moments.Said(first) : null, until.ToString("uuuu-MM-dd", CultureInfo.InvariantCulture));
+            settings.Questions, settings.Invitees, next is { } first ? Moments.Said(first) : null, until.ToString("uuuu-MM-dd", CultureInfo.InvariantCulture));
     }
 
     /// <summary>The free start times in a range.</summary>
@@ -312,7 +317,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             return Booked(index, owner, Found(index, owner.Id, kept));
         var wanted = before is null
             ? Wanted(settings, request)
-            : new Wants(Instant.FromDateTimeOffset(before.Start), before.Name, before.Email, before.Details.Phone, before.Details.Answers);
+            : new Wants(Instant.FromDateTimeOffset(before.Start), before.Name, before.Email, before.Details.Others ?? [], before.Details.Phone, before.Details.Answers);
         if (before is not null && Moments.Read(request.Start) != wanted.Start) throw new LibraryException("Reload the page and try again.", "invalid");
         if (before is not null)
         {
@@ -345,7 +350,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var id = before?.Id ?? Guid.NewGuid().ToString("N");
         var token = before is null ? BookingNames.NewToken() : protector.Open(before.Token, Context(owner.Id, id)) ?? throw NotNow();
         var details = before?.Details ?? new BookingDetails(settings.Name, settings.About, settings.Where, settings.Where == MeetingPlaces.Address ? settings.Address : null, null,
-            wanted.Phone, settings.Zone, settings.Before, settings.After, wanted.Answers);
+            wanted.Phone, settings.Zone, settings.Before, settings.After, wanted.Answers, wanted.Others.Count > 0 ? wanted.Others : null);
         var booking = before ?? new StoredBooking(id, type.Id, request.Request, StoredBooking.Writing, wanted.Start.ToDateTimeOffset(),
             (wanted.Start + Duration.FromMinutes(settings.Minutes)).ToDateTimeOffset(), target.Calendar.Id, target.Calendar.Remote, "", wanted.Name, wanted.Email,
             details, protector.Seal(token, Context(owner.Id, id)), Now, Now);
@@ -355,7 +360,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                 MeetingPlaces.Address => details.Address,
                 MeetingPlaces.Phone => details.Phone,
                 _ => null,
-            }, details.Where == MeetingPlaces.Meet, Shown(owner), wanted.Name, wanted.Email);
+            }, details.Where == MeetingPlaces.Meet, Shown(owner), wanted.Name, wanted.Email, wanted.Others);
         // A copy may already know that the provider moved the first write to another calendar.
         var reading = held is { Event: not null, Calendar: { } foundCalendar }
             ? (Calendar: foundCalendar, Account: accounts.Find(owner.Id, foundCalendar.Account) ?? throw NotNow())
@@ -389,7 +394,14 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
                 // The invitation contains the manage link, so keep it and the booking before sending.
                 names.AddLink(token, owner.Id, id);
                 booking = booking with { Remote = writing.PlaceFor(target.Calendar.Remote, id), WrittenAt = Now };
-                index.SetBooking(booking);
+                index.Together(() =>
+                {
+                    index.SetBooking(booking);
+                    // As the booking link is now: what's changed of it later is for what's booked from then on.
+                    if (before is null)
+                        foreach (var calendar in Blocked(index, settings, target.Calendar)) index.WantBlock(id, calendar);
+                });
+                if (settings.Block) blocks?.Wake(owner.Id);
                 var added = await writing.AddAsync(target.Calendar.Remote, meeting, limit);
                 making = writing.IsMaking(added);
                 return added;
@@ -557,7 +569,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     {
         var booking = state.Booking;
         return new BookedMeeting(Shown(owner), booking.Details.Type, booking.Details.About, Moments.Said(state.Start), Moments.Said(state.End),
-            Agreed(booking.Details, state.Event), booking.Details.Zone, booking.Name, booking.Email,
+            Agreed(booking.Details, state.Event), booking.Details.Zone, booking.Name, booking.Email, booking.Details.Others ?? [],
             !state.On ? StoredBooking.Cancelled : state.End.ToDateTimeOffset() <= Now ? "past" : StoredBooking.Booked,
             state.CancelledBy, state.CancelledBy == BookingState.Booker ? booking.Reason : null, Movable(index, owner.Id, state) is not null,
             Cancellable(owner.Id, state), protector.Open(booking.Token, Context(owner.Id, booking.Id)));
@@ -597,6 +609,14 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
 
     private static List<StoredCalendar> Counted(CalendarIndex index, MeetingSettings settings) =>
         [.. index.Calendars().Where(calendar => settings.Busy?.Contains(calendar.Id) ?? calendar.Busy)];
+
+    /// <summary>
+    /// The calendars a booking's time is blocked out on besides the one it goes into: those it can't be booked over that
+    /// can be written to, each once though two of the person's accounts have it.
+    /// </summary>
+    private static IEnumerable<StoredCalendar> Blocked(CalendarIndex index, MeetingSettings settings, StoredCalendar into) => !settings.Block ? []
+        : Counted(index, settings).Where(calendar => calendar.Writable && StoredBlock.NameOf(calendar) != StoredBlock.NameOf(into))
+            .OrderByDescending(calendar => calendar.Owned).DistinctBy(StoredBlock.NameOf);
 
     private static HashSet<string> LookAt(CalendarIndex index, MeetingSettings settings, StoredCalendar destination) =>
         Counted(index, settings).Append(destination).Select(calendar => calendar.Account).ToHashSet(StringComparer.Ordinal);
@@ -643,10 +663,12 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var (early, late) = (from - Duration.FromDays(2), to + Duration.FromDays(2));
         var busy = new List<Taken>();
         var done = new HashSet<long>();
+        // A booking is counted below, whatever calendars its time is blocked out on, and one being moved isn't in its own way.
+        var blockedOut = index.Blocks();
         foreach (var stored in index.Touching([.. counted.Select(calendar => calendar.Id)], (early - Duration.FromDays(2)).ToUnixTimeMilliseconds(), (late + Duration.FromDays(2)).ToUnixTimeMilliseconds()))
         {
             var (row, series) = CalendarReader.Whole(index, stored);
-            if (!done.Add(row.Id) || (except?.Event is { } own && own.Id == row.Id)) continue;
+            if (!done.Add(row.Id) || (except?.Event is { } own && own.Id == row.Id) || CalendarReader.BlockOf(blockedOut, row, series) is not null) continue;
             try
             {
                 foreach (var happening in CalendarRepeats.Between(series, early, late, viewer))
@@ -683,7 +705,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         _ => CalendarReading.Web(details.Address) is { } call ? new BookingPlace("video", call) : new BookingPlace("place", details.Address),
     };
 
-    private sealed record Wants(Instant Start, string Name, string Email, string? Phone, IReadOnlyList<BookingAnswer> Answers);
+    private sealed record Wants(Instant Start, string Name, string Email, IReadOnlyList<string> Others, string? Phone, IReadOnlyList<BookingAnswer> Answers);
 
     /// <summary>What a booker sent, checked against what they were asked.</summary>
     private static Wants Wanted(MeetingSettings settings, BookingRequest request)
@@ -695,9 +717,13 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         // It's in the title of an email to whatever address was typed, which is no place for somebody's advertisement.
         if (WebAddress().IsMatch(name)) throw Invalid("Enter your name, without a web address.");
         var email = (request.Email ?? "").Trim();
-        if (email.Length > 254 || !MailboxAddress.TryParse(email, out var mailbox) || mailbox.Address != email || !mailbox.Domain.Contains('.')
-            || email.Any(letter => char.IsWhiteSpace(letter) || char.IsControl(letter) || letter is '"' or ';' or ':' or ',' or '<' or '>'))
-            throw Invalid("Enter your email address, such as you@example.com.");
+        if (!IsAddress(email)) throw Invalid("Enter your email address, such as you@example.com.");
+        // One left blank is nobody, and one typed twice is one person.
+        var others = (request.Others ?? []).Select(other => (other ?? "").Trim()).Where(other => other.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Where(other => !other.Equals(email, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (others.FirstOrDefault(other => !IsAddress(other)) is { } wrong) throw Invalid($"“{(wrong.Length > 60 ? wrong[..60] + "…" : wrong)}” isn’t an email address.");
+        if (others.Count >= settings.Invitees)
+            throw Invalid(settings.Invitees == 1 ? "Only you can be invited to this." : $"At most {settings.Invitees} people can be invited, you among them.");
         string? phone = null;
         if (settings.Where == MeetingPlaces.Phone)
         {
@@ -713,8 +739,13 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             if (answer.Length == 0 && question.Required) throw Invalid($"Answer “{question.Label}”.");
             if (answer.Length > 0) answers.Add(new BookingAnswer(question.Label, answer));
         }
-        return new Wants(start, name, email, phone, answers);
+        return new Wants(start, name, email, others, phone, answers);
     }
+
+    /// <summary>Whether this is one address, with nothing in it that would be anything else in an invitation.</summary>
+    private static bool IsAddress(string email) =>
+        email.Length <= 254 && MailboxAddress.TryParse(email, out var mailbox) && mailbox.Address == email && mailbox.Domain.Contains('.')
+        && !email.Any(letter => char.IsWhiteSpace(letter) || char.IsControl(letter) || letter is '"' or ';' or ':' or ',' or '<' or '>');
 
     /// <summary>What goes in the event's notes: what it's for, what the booker said, and their link.</summary>
     private static string Notes(BookingDetails details, string link)

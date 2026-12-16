@@ -167,6 +167,7 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Calendar.BookingPush
     PushRelay(provider), provider.GetRequiredService<Homebase.Core.Calendar.CalendarOptions>(),
     provider.GetRequiredService<ILogger<Homebase.Core.Calendar.BookingPush>>()));
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingService>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.BookingBlocks>();
 builder.Services.AddHostedService<CalendarHost>();
 // The household's chat (docs/chat.md), kept under the host's folder and drawing on the same share of the drive.
 builder.Services.AddSingleton<Homebase.Core.Chat.ChatPeople>();

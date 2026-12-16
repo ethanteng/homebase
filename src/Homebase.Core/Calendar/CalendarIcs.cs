@@ -9,8 +9,19 @@ namespace Homebase.Core.Calendar;
 /// <param name="Zone">The time zone its times were offered in.</param>
 /// <param name="Notes">As words, a line each; somebody outside the house may have written some of them.</param>
 /// <param name="Meet">Whether Google is asked to make a Meet for it.</param>
+/// <param name="GuestEmail">Null for a block, which has nobody in it.</param>
+/// <param name="Others">Whoever else is asked to it, by their addresses.</param>
 internal sealed record NewMeeting(string Id, string Title, Instant Start, Instant End, string Zone, string Notes, string? Location, bool Meet,
-    string? Organizer, string GuestName, string GuestEmail);
+    string? Organizer, string GuestName, string? GuestEmail, IReadOnlyList<string> Others)
+{
+    /// <summary>
+    /// The time of a meeting that's in another calendar, blocked out: what the meeting is called, marked private, with
+    /// nobody asked to it and no reminder of its own.
+    /// </summary>
+    public static NewMeeting Block(string id, string title, Instant start, Instant end, string zone) => new(id, title, start, end, zone, "", null, false, null, "", null, []);
+
+    public bool IsBlock => GuestEmail is null;
+}
 
 /// <summary>
 /// Writing iCalendar (docs/calendar.md, Booking and Answering invitations). An event already there is changed by its
@@ -24,7 +35,7 @@ internal static class CalendarIcs
     /// <summary>One event of a file: where its lines are, its own apart from any alarm's inside it.</summary>
     private sealed record Component(int From, int To, IReadOnlyList<int> Own);
 
-    /// <summary>A new file with one meeting in it, for a server to send the invitation to its guest from.</summary>
+    /// <summary>A new file with one meeting in it, for a server to send the invitation to its guests from, or with one block.</summary>
     public static string Meeting(NewMeeting meeting, string organizer, DateTimeOffset now) => File(null,
     [
         $"UID:{meeting.Id}",
@@ -35,12 +46,16 @@ internal static class CalendarIcs
         "SEQUENCE:0",
         $"SUMMARY:{Escape(meeting.Title)}",
         .. meeting.Location is { } location ? [$"LOCATION:{Escape(location)}"] : (string[])[],
-        $"DESCRIPTION:{Escape(meeting.Notes)}",
+        .. meeting.IsBlock ? ["CLASS:PRIVATE"] : (string[])[$"DESCRIPTION:{Escape(meeting.Notes)}"],
         "STATUS:CONFIRMED",
         "TRANSP:OPAQUE",
-        $"ORGANIZER{Named(meeting.Organizer)}:mailto:{organizer}",
-        $"ATTENDEE{Named(meeting.Organizer)};CUTYPE=INDIVIDUAL;ROLE=CHAIR;PARTSTAT=ACCEPTED:mailto:{organizer}",
-        $"ATTENDEE{Named(meeting.GuestName)};CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{meeting.GuestEmail}",
+        .. meeting.IsBlock ? [] : (string[])
+        [
+            $"ORGANIZER{Named(meeting.Organizer)}:mailto:{organizer}",
+            $"ATTENDEE{Named(meeting.Organizer)};CUTYPE=INDIVIDUAL;ROLE=CHAIR;PARTSTAT=ACCEPTED:mailto:{organizer}",
+            $"ATTENDEE{Named(meeting.GuestName)};CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{meeting.GuestEmail}",
+            .. meeting.Others.Select(email => $"ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{email}"),
+        ],
     ]);
 
     /// <summary>A meeting as a file for the booker to open in whatever calendar they use: theirs alone, with nobody to answer.</summary>
