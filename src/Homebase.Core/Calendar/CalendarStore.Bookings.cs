@@ -203,8 +203,9 @@ internal sealed partial class CalendarIndex
         SetBlock(new StoredBlock(Guid.NewGuid().ToString("N"), booking, calendar.Id, calendar.Remote, StoredBlock.Wanted));
 
     public void SetBlock(StoredBlock block) => Execute("""
-        INSERT OR REPLACE INTO blocks(id, booking, calendar, calendar_remote, state, starts, ends, failed)
-        VALUES ($id, $booking, $calendar, $remote, $state, $starts, $ends, $failed)
+        INSERT OR REPLACE INTO blocks(id, booking, calendar, calendar_remote, state, starts, ends, failed, calendar_name)
+        VALUES ($id, $booking, $calendar, $remote, $state, $starts, $ends, $failed,
+                COALESCE((SELECT name FROM calendars WHERE id = $calendar), (SELECT calendar_name FROM blocks WHERE id = $id)))
         """, ("$id", block.Id), ("$booking", block.Booking), ("$calendar", block.Calendar), ("$remote", block.CalendarRemote), ("$state", block.State),
         ("$starts", block.Start?.ToUnixTimeMilliseconds()), ("$ends", block.End?.ToUnixTimeMilliseconds()), ("$failed", block.Failed));
 
@@ -244,8 +245,10 @@ internal sealed partial class CalendarIndex
     public IReadOnlyList<string> Unblocked(string booking)
     {
         using var command = Command("""
-            SELECT calendars.name FROM blocks JOIN calendars ON calendars.id = blocks.calendar
-            WHERE blocks.booking = $booking AND blocks.failed = 1 AND blocks.state <> 'done' ORDER BY calendars.place, calendars.id
+            SELECT COALESCE(calendars.name, blocks.calendar_name, 'a disconnected calendar')
+            FROM blocks LEFT JOIN calendars ON calendars.id = blocks.calendar
+            WHERE blocks.booking = $booking AND blocks.failed = 1 AND blocks.state <> 'done'
+            ORDER BY calendars.id IS NULL, calendars.place, blocks.calendar, blocks.id
             """, ("$booking", booking));
         using var reader = command.ExecuteReader();
         var names = new List<string>();

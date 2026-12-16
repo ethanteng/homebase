@@ -97,7 +97,7 @@ internal sealed partial class CalendarIndex : IDisposable
             _connection.Open();
             // Only when it isn't there yet: making it, even when there's nothing to make, waits for whoever is writing, and
             // a calendar's first copy can be writing for a while.
-            if (Number("PRAGMA user_version") is < Layout) Execute(Schema);
+            if (Number("PRAGMA user_version") is < Layout) Upgrade();
             Execute("PRAGMA foreign_keys = ON");
             if (Number("SELECT value FROM meta WHERE key = 'reading'") is not { } read || read < CalendarReading.Version) ReadAgain();
         }
@@ -108,11 +108,19 @@ internal sealed partial class CalendarIndex : IDisposable
         }
     }
 
-    /// <summary>The database's layout, which the last line of <see cref="Schema"/> says it has once it has all of it.</summary>
-    private const int Layout = 3;
+    private const int Layout = 4;
+
+    private void Upgrade()
+    {
+        if (Number("PRAGMA user_version") is < 3) Execute("PRAGMA journal_mode = WAL");
+        Together(() =>
+        {
+            if (Number("PRAGMA user_version") is < 3) Execute(Schema);
+            if (Number("PRAGMA user_version") is < 4) Execute(BlockCalendarNames);
+        });
+    }
 
     private const string Schema = """
-        PRAGMA journal_mode = WAL;
         -- What a look at each account found out about it: the person's addresses there, which say which guest is them,
         -- and for CalDAV where its calendars are, so it isn't asked every time.
         CREATE TABLE IF NOT EXISTS accounts (
@@ -206,6 +214,13 @@ internal sealed partial class CalendarIndex : IDisposable
         );
         CREATE INDEX IF NOT EXISTS ix_blocks_booking ON blocks(booking);
         PRAGMA user_version = 3;
+        """;
+
+    private const string BlockCalendarNames = """
+        ALTER TABLE blocks ADD COLUMN calendar_name TEXT;
+        UPDATE blocks SET calendar_name = (SELECT name FROM calendars WHERE id = blocks.calendar);
+        CREATE INDEX IF NOT EXISTS ix_blocks_calendar ON blocks(calendar);
+        PRAGMA user_version = 4;
         """;
 
     public void Dispose() => _connection.Dispose();
@@ -590,6 +605,7 @@ internal sealed partial class CalendarIndex : IDisposable
 
     private void Remove(long calendar)
     {
+        Execute("UPDATE blocks SET calendar_name = (SELECT name FROM calendars WHERE id = $id) WHERE calendar = $id", ("$id", calendar));
         Execute("DELETE FROM calendars WHERE id = $id", ("$id", calendar));
         Touch(calendar);
     }

@@ -196,11 +196,10 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
             return null;
         }
         if (itself && block.State == StoredBlock.Wanted) return null;
-        // Its calendar isn't connected any more, so there's no way to it until it is again; or the meeting is a whole
-        // series of the person's now, which isn't what was booked.
-        if (calendar is null || accounts.Find(userId, calendar.Account) is not { } account || (wanted && meeting!.Repeats)) return null;
+        // A whole series of the person's isn't what was booked.
+        if (wanted && meeting!.Repeats) return null;
         // A reconnected calendar has a new ID. Warnings need that ID even if the next write fails too.
-        if (block.Calendar != calendar.Id)
+        if (calendar is not null && block.Calendar != calendar.Id)
         {
             block = block with { Calendar = calendar.Id };
             index.SetBlock(block);
@@ -211,6 +210,16 @@ public sealed class BookingBlocks(UserStore users, CalendarPeople people, Calend
             if (block.Failed)
             {
                 index.SetBlock(block with { Failed = false });
+                Say(index, userId, meeting);
+            }
+            return null;
+        }
+        if (calendar is null || accounts.Find(userId, calendar.Account) is not { } account)
+        {
+            // A block already at the right time needs no write, even while its calendar is disconnected.
+            if (wanted && !over && !block.Failed)
+            {
+                index.FailBlock(block.Id);
                 Say(index, userId, meeting);
             }
             return null;

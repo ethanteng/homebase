@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Homebase.Core.Calendar;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using static Homebase.Tests.Calendar.CalendarHousehold;
 
@@ -376,6 +377,60 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         await Blocked(_studio, Nine);
         await SettledAsync(host, owner, blocks => blocks.Any(block => block.Failed));
         Assert.Equal(["Family"], await UnblockedAsync(owner));
+    }
+
+    [Fact]
+    public async Task A_move_warns_about_a_disconnected_blocking_calendar_until_it_catches_up()
+    {
+        await using var host = _home.Host();
+        var owner = await OwnerAsync(host);
+        await TypeAsync(owner);
+        var booker = host.Anonymous();
+        var link = $"/api/book/manage/{Text(await BookAsync(host), "manage")}";
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block.State == StoredBlock.Kept));
+
+        var family = (await CalendarsAsync(owner))["Family"];
+        await Ok(await owner.DeleteAsync($"/api/calendar/accounts/{Text(family, "account")}"));
+        Assert.Empty(await UnblockedAsync(owner));
+
+        await Ok(await booker.PostAsJsonAsync($"{link}/move", new { start = Nine }));
+        await Blocked(_studio, Nine);
+        await Blocked(_family, Ten);
+        await SettledAsync(host, owner, blocks => blocks.Any(block => block.Calendar == family.GetProperty("id").GetInt64() && block.Failed));
+        Assert.Equal(["Family"], await UnblockedAsync(owner));
+
+        await ConnectAsync(host, owner, _home.ICloud());
+        await Blocked(_family, Nine);
+        await SettledAsync(host, owner, blocks => blocks.Count == 2 && blocks.All(block => block is { State: StoredBlock.Kept, Failed: false }));
+        Assert.Empty(await UnblockedAsync(owner));
+    }
+
+    [Fact]
+    public void An_existing_calendar_database_keeps_names_for_later_disconnection()
+    {
+        var store = new CalendarStore(_home.Files);
+        using (var index = store.Open())
+        {
+            index.SetCalendars("account", [new FoundCalendar("family", "Family", null, Owned: true, Writable: true)]);
+            index.WantBlock("booking", Assert.Single(index.Calendars()));
+        }
+        using var direct = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(store.Root, CalendarStore.DatabaseName), Pooling = false,
+        }.ToString());
+        direct.Open();
+        using var command = direct.CreateCommand();
+        command.CommandText = "ALTER TABLE blocks DROP COLUMN calendar_name; PRAGMA user_version = 3";
+        command.ExecuteNonQuery();
+
+        using var upgraded = store.Open();
+        var block = Assert.Single(upgraded.OpenBlocks());
+        // The upgrade has filled the name independently of the name saved during normal disconnect cleanup.
+        command.CommandText = "DELETE FROM calendars";
+        command.ExecuteNonQuery();
+        upgraded.FailBlock(block.Id);
+        Assert.Equal(["Family"], upgraded.Unblocked("booking"));
     }
 
     [Fact]
