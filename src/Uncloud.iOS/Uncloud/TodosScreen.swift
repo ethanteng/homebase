@@ -265,9 +265,6 @@ struct TodoListScreen: View {
     @Environment(TodosModel.self) private var todos
     @Environment(\.dismiss) private var dismiss
     @State private var typed = ""
-    @State private var sent: Sending?
-    /// How many are on their way.
-    @State private var adding = 0
     @State private var name = ""
     @State private var renaming = false
     @State private var confirmingDelete = false
@@ -288,6 +285,23 @@ struct TodoListScreen: View {
         List {
             ForEach(rows) { TodoRowView(row: $0, inList: true, open: open).moveDisabled(!todos.plans || $0.todo.done) }
                 .onMove { todos.move(rows, $0, $1, in: path) }
+            ForEach(todos.quickAdds(in: path)) { draft in
+                HStack(spacing: 13) {
+                    Text(draft.sending.text)
+                    Spacer()
+                    if draft.failed {
+                        Button("Retry") { todos.retryQuickAdd(draft.id) }
+                            .buttonStyle(.borderless)
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .swipeActions {
+                    if draft.failed {
+                        Button("Discard", systemImage: "trash", role: .destructive) { todos.discardQuickAdd(draft.id) }
+                    }
+                }
+            }
             HStack(spacing: 13) {
                 Image(systemName: "plus").foregroundStyle(.secondary).frame(width: 28, height: 44)
                 TextField("Add", text: $typed)
@@ -300,7 +314,6 @@ struct TodoListScreen: View {
                     }
                     // Left there, it would look like one that's in the list and isn't.
                     .onChange(of: typing) { if !typing { add() } }
-                if adding > 0 { ProgressView() }
             }
             if completed { CompletedSections(done: done, open: open) }
         }
@@ -359,25 +372,12 @@ struct TodoListScreen: View {
         }
     }
 
-    /// Adds what's in the line, which is empty for the next one at once. If it can't be added that's said over whatever's
-    /// showing by then, and it's back in the line to try again unless there's something else there.
+    /// Sends the draft through the model so it can be retried after leaving this screen.
     private func add() {
         let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
-        let (todos, path, sending) = (todos, path, Sending.of(words, when: TodoWhen(), list: path, after: sent))
         typed = ""
-        sent = nil
-        adding += 1
-        Task {
-            do {
-                try await todos.add(words, when: TodoWhen(), list: path, id: sending.id)
-            } catch is CancellationError {
-            } catch {
-                todos.failure = String(localized: "“\(words)” wasn’t added. \(error.localizedDescription)")
-                if typed.isEmpty { (typed, sent) = (words, sending) }
-            }
-            adding -= 1
-        }
+        todos.quickAdd(words, to: path)
     }
 }
 

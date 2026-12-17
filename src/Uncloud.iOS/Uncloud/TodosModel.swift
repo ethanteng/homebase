@@ -17,6 +17,14 @@ final class TodosModel {
         var justDone = false
     }
 
+    struct QuickAdd: Identifiable {
+        let sending: Sending
+        var failed = false
+        var id: String { sending.id }
+    }
+
+    private var quickAdds: [QuickAdd] = []
+
     /// Nil until they've been read.
     private(set) var rows: [Row]?
     /// In order, with the one that's no list first.
@@ -320,6 +328,40 @@ final class TodosModel {
                 }
             } catch {
                 say(error)
+            }
+        }
+    }
+
+    func quickAdds(in list: String) -> [QuickAdd] {
+        quickAdds.filter { $0.sending.list.map(whereNow) == whereNow(list) }
+    }
+
+    func quickAdd(_ words: String, to list: String) {
+        let sending = Sending.of(words, when: TodoWhen(), list: list, after: nil)
+        quickAdds.append(QuickAdd(sending: sending))
+        sendQuickAdd(sending)
+    }
+
+    func retryQuickAdd(_ id: String) {
+        guard let at = quickAdds.firstIndex(where: { $0.id == id && $0.failed }) else { return }
+        quickAdds[at].failed = false
+        sendQuickAdd(quickAdds[at].sending)
+    }
+
+    func discardQuickAdd(_ id: String) {
+        quickAdds.removeAll { $0.id == id && $0.failed }
+    }
+
+    private func sendQuickAdd(_ sending: Sending) {
+        Task {
+            do {
+                try await add(sending.text, when: sending.when, list: sending.list, id: sending.id)
+                quickAdds.removeAll { $0.id == sending.id }
+            } catch {
+                if let at = quickAdds.firstIndex(where: { $0.id == sending.id }) { quickAdds[at].failed = true }
+                if !(error is CancellationError) {
+                    failure = String(localized: "“\(sending.text)” wasn’t added. \(error.localizedDescription)")
+                }
             }
         }
     }
