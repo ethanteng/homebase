@@ -744,6 +744,35 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task Of_lines_that_say_the_same_one_is_never_taken_for_another()
+    {
+        var content = $"<h1>Shop</h1><ul>{Line("Buy milk", "2026-12-14")}{Line("Buy milk", "2026-12-17")}</ul>";
+        var note = await _notes.CreateAsync(null, content, "laptop", 0, None);
+        var (monday, thursday) = ((await Todos())[0], (await Todos())[1]);
+        // Monday's goes, in the note. A tick for it, from a phone that hasn't heard, isn't one for Thursday's.
+        var left = await Save(note.Path, $"<h1>Shop</h1><ul>{Line("Buy milk", "2026-12-17")}</ul>", note.Tag);
+        Assert.Equal("not_found", await Refused(() => _notes.ChangeAsync(monday.Id, new TodoChange(true, false, null, null, null), None)));
+        Assert.Equal("not_found", await Refused(() => _notes.ChangeAsync(thursday.Id, new TodoChange(true, false, null, null, null), None)));
+        Assert.False(Assert.Single(await Todos()).Done);
+
+        // The other way round: Monday's is ticked while the note it's open in has lost it, and then while it hasn't.
+        var both = await Save(note.Path, content, left.Tag, number: 2);
+        await _notes.ChangeAsync((await Todos())[0].Id, new TodoChange(true, false, null, null, null), None);
+        Assert.False((await Save(note.Path, $"<h1>Shop</h1><ul>{Line("Buy milk", "2026-12-17")}</ul>", both.Tag, number: 3)).Merged);
+        Assert.False(Assert.Single(TaskLines.Read(Text(note.Path))).Done);
+        both = await Save(note.Path, content, (await _library.ReadPageAsync(note.Path, None)).Tag, number: 4);
+        await _notes.ChangeAsync((await Todos())[0].Id, new TodoChange(true, false, null, null, null), None);
+        await Save(note.Path, content.Replace("Shop", "Shopping"), both.Tag, number: 5);
+        Assert.Equal([true, false], TaskLines.Read(Text(note.Path)).Select(line => line.Done));
+        // With another like them typed above, Monday's is still told by its day.
+        await Save(note.Path, content, (await _library.ReadPageAsync(note.Path, None)).Tag, number: 6);
+        both = new SavedPage((await _library.ReadPageAsync(note.Path, None)).Tag, false);
+        await _notes.ChangeAsync((await Todos())[0].Id, new TodoChange(true, false, null, null, null), None);
+        await Save(note.Path, content.Replace("<ul>", $"<ul>{Line("Buy milk", "2026-12-20")}"), both.Tag, number: 7);
+        Assert.Equal([false, true, false], TaskLines.Read(Text(note.Path)).Select(line => line.Done));
+    }
+
+    [Fact]
     public async Task A_tick_and_a_note_half_typed_elsewhere_are_both_kept()
     {
         var note = await _notes.CreateAsync(null, $"<h1>Trip</h1><ul>{Line("Renew passport", "2026-12-14")}{Line("Book flights", "2026-12-17")}</ul>", "laptop", 0, None);

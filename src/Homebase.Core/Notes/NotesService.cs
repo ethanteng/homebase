@@ -238,18 +238,18 @@ public sealed class NotesService : IDisposable
     /// <summary>Ticks a to-do, gives it a day or takes it away, rewords it, or moves it to another list, and says how it is now.</summary>
     public async Task<Todo> ChangeAsync(string id, TodoChange change, CancellationToken cancellationToken)
     {
-        var (todo, nth) = await TodoAsync(id, cancellationToken);
+        var todo = await TodoAsync(id, cancellationToken);
         var words = change.Text is null ? null : Words(change.Text);
         if (todo.List is null && (words is not null || change.List is not null))
             throw new LibraryException("This to-do is in a note. Open the note to change what it says.", "conflict");
 
         if (change.List is not null && await PageAsync(change.List, list: true, cancellationToken) is var to && to != todo.Path)
-            return await MoveTodoAsync(todo, nth, to, change with { Text = words }, cancellationToken);
+            return await MoveTodoAsync(todo, to, change with { Text = words }, cancellationToken);
 
         TaskLine? line = null;
         var page = await _library.ChangeLineAsync(todo.Path, lines =>
         {
-            line = TaskLines.Find(lines, todo.Text, nth) ?? throw NoSuchTodo();
+            line = Line(lines, todo);
             return Changed(line, lines, change with { Text = words });
         }, keep: words is not null && words != todo.Text, cancellationToken);
         // It's in the same place, whatever it says now.
@@ -260,10 +260,10 @@ public sealed class NotesService : IDisposable
     /// <summary>Takes a to-do out of its list.</summary>
     public async Task RemoveAsync(string id, CancellationToken cancellationToken)
     {
-        var (todo, nth) = await TodoAsync(id, cancellationToken);
+        var todo = await TodoAsync(id, cancellationToken);
         if (todo.List is null)
             throw new LibraryException("This to-do is in a note. Open the note to delete it, or take its day away.", "conflict");
-        await RemoveLineAsync(todo, nth, keep: true, cancellationToken);
+        await RemoveLineAsync(todo, keep: true, cancellationToken);
     }
 
     /// <summary>Makes an empty list.</summary>
@@ -357,11 +357,11 @@ public sealed class NotesService : IDisposable
     /// Takes a to-do from one list to another, formatting and all. It's put in the new one first and taken out of the
     /// old one after, so whatever stops it partway it's still in one; and if it can't be taken out it isn't left in both.
     /// </summary>
-    private async Task<Todo> MoveTodoAsync(Todo todo, int nth, string to, TodoChange change, CancellationToken cancellationToken)
+    private async Task<Todo> MoveTodoAsync(Todo todo, string to, TodoChange change, CancellationToken cancellationToken)
     {
         var html = (await _library.ReadPageAsync(todo.Path, cancellationToken)).Html;
         var lines = TaskLines.Read(html);
-        var line = TaskLines.Find(lines, todo.Text, nth) ?? throw NoSuchTodo();
+        var line = Line(lines, todo);
         // As it's to be, with everything it holds but the lines under it, which stay.
         var changed = TaskLines.Apply(html, Changed(line, lines, change), loosely: false);
         var now = TaskLines.Read(changed)[line.Number];
@@ -372,21 +372,20 @@ public sealed class NotesService : IDisposable
             DoneAt = now.DoneAt,
             Day = now.Day
         }, cancellationToken);
-        try { await RemoveLineAsync(todo, nth, keep: false, cancellationToken, read: line); }
+        try { await RemoveLineAsync(todo, keep: false, cancellationToken, read: line); }
         catch
         {
-            var (_, where) = await TodoAsync(added.Id, CancellationToken.None);
-            await RemoveLineAsync(added, where, keep: false, CancellationToken.None);
+            await RemoveLineAsync(added, keep: false, CancellationToken.None);
             throw;
         }
         return added;
     }
 
     /// <param name="read">The line as it was read, to take out only if it's still that: ticked since, say, it would be lost.</param>
-    private Task RemoveLineAsync(Todo todo, int nth, bool keep, CancellationToken cancellationToken, TaskLine? read = null) =>
+    private Task RemoveLineAsync(Todo todo, bool keep, CancellationToken cancellationToken, TaskLine? read = null) =>
         _library.ChangeLineAsync(todo.Path, lines =>
         {
-            var line = TaskLines.Find(lines, todo.Text, nth) ?? throw NoSuchTodo();
+            var line = Line(lines, todo);
             if (read is not null && (line.Done, line.DoneAt, line.Day) != (read.Done, read.DoneAt, read.Day))
                 throw new LibraryException("This to-do is being changed somewhere else. Try again in a moment.", "busy");
             return new LineChange(line.Key(lines)) { Removes = true };
@@ -407,14 +406,18 @@ public sealed class NotesService : IDisposable
         };
     }
 
-    private async Task<(Todo Todo, int Nth)> TodoAsync(string id, CancellationToken cancellationToken) =>
+    private async Task<Todo> TodoAsync(string id, CancellationToken cancellationToken) =>
         await _index.AskAsync((connection, _) => Read(connection, "t.id = $id", "t.line", 1, ("$id", id))
-            .Select(row => ((Todo, int)?)(row.Todo, row.Nth)).FirstOrDefault(), cancellationToken) ?? throw NoSuchTodo();
+            .Select(row => row.Todo).FirstOrDefault(), cancellationToken) ?? throw NoSuchTodo();
 
-    private static List<(Todo Todo, int Nth, long At, long Row)> Read(
+    /// <summary>The line a to-do is, of its page as it is at this moment, which may not be as it was when it was asked for.</summary>
+    private static TaskLine Line(IReadOnlyList<TaskLine> lines, Todo todo) =>
+        lines.FirstOrDefault(line => NotesIndex.TodoId(todo.Path, line) == todo.Id) ?? throw NoSuchTodo();
+
+    private static List<(Todo Todo, long At, long Row)> Read(
         SqliteConnection connection, string where, string order, int? limit, params (string, object?)[] values) =>
         Sql.Rows(connection, null, $"""
-            SELECT t.id, t.words, t.done, t.done_at, t.day, p.path, p.area, p.title, t.nth, t.rowid
+            SELECT t.id, t.words, t.done, t.done_at, t.day, p.path, p.area, p.title, t.rowid
             FROM note_todos t JOIN note_pages p ON p.id = t.page WHERE ({where}) ORDER BY {order} LIMIT {limit ?? -1}
             """, row =>
         {
@@ -422,12 +425,12 @@ public sealed class NotesService : IDisposable
             var at = row.IsDBNull(3) ? (long?)null : row.GetInt64(3);
             return (new Todo(row.GetString(0), row.GetString(1), row.GetInt64(2) != 0,
                 at is { } done ? DateTimeOffset.FromUnixTimeMilliseconds(done) : null, TaskLines.Day(row.Text(4)), row.GetString(5),
-                list ? row.GetString(7) : null, list ? null : row.GetString(7)), (int)row.GetInt64(8), at ?? 0, row.GetInt64(9));
+                list ? row.GetString(7) : null, list ? null : row.GetString(7)), at ?? 0, row.GetInt64(8));
         }, values);
 
     private static Todo As(Todo todo, TaskLine line) => todo with
     {
-        Id = NotesIndex.TodoId(todo.Path, line.Words, line.Nth),
+        Id = NotesIndex.TodoId(todo.Path, line),
         Text = line.Words,
         Done = line.Done,
         DoneAt = line.DoneAt,

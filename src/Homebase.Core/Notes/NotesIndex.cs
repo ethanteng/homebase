@@ -83,10 +83,15 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
         finally { _turn.Release(); }
     }
 
-    /// <summary>What a to-do is known by: its page, what it says, and which of the lines saying that it is.</summary>
-    public static string TodoId(string path, string words, int nth) =>
-        Convert.ToHexStringLower(SHA256.HashData(
-            Encoding.UTF8.GetBytes($"{path}\n{words}\n{nth.ToString(CultureInfo.InvariantCulture)}")).AsSpan(0, 16));
+    /// <summary>
+    /// What a to-do is known by: its page and what it says. Where several lines of the page say the same, it's also which
+    /// of how many it is and its day, so that when one of them goes, what was asked of it finds nothing rather than another.
+    /// </summary>
+    public static string TodoId(string path, TaskLine line) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(line.Same == 1
+            ? $"{path}\n{line.Words}"
+            : string.Create(CultureInfo.InvariantCulture,
+                $"{path}\n{line.Words}\n{line.Nth}/{line.Same}\n{(line.Day is { } day ? TaskLines.Text(day) : "")}"))).AsSpan(0, 16));
 
     public void Dispose() => _stop.Cancel();
 
@@ -243,9 +248,9 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                 // a line with one would be there twice.
                 if (line.Day is null ? page.Area != NoteAreas.Lists : page.Conflict) continue;
                 Sql.Run(connection, transaction, """
-                    INSERT INTO note_todos(page, line, id, words, nth, done, done_at, day) VALUES ($page, $line, $id, $words, $nth, $done, $at, $day)
-                    """, ("$page", page.Id), ("$line", line.Number), ("$id", TodoId(page.Path, line.Words, line.Nth)), ("$words", line.Words),
-                    ("$nth", line.Nth), ("$done", line.Done ? 1 : 0), ("$at", line.DoneAt?.ToUnixTimeMilliseconds()),
+                    INSERT INTO note_todos(page, line, id, words, done, done_at, day) VALUES ($page, $line, $id, $words, $done, $at, $day)
+                    """, ("$page", page.Id), ("$line", line.Number), ("$id", TodoId(page.Path, line)), ("$words", line.Words),
+                    ("$done", line.Done ? 1 : 0), ("$at", line.DoneAt?.ToUnixTimeMilliseconds()),
                     ("$day", line.Day is { } day ? TaskLines.Text(day) : null));
             }
             Sql.Run(connection, transaction, "DELETE FROM note_search WHERE rowid = $id", ("$id", page.Id));
@@ -325,7 +330,7 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                 );
                 CREATE INDEX IF NOT EXISTS ix_note_pages_dated ON note_pages(dated, id);
                 CREATE TABLE IF NOT EXISTS note_todos (
-                    page INTEGER NOT NULL, line INTEGER NOT NULL, id TEXT NOT NULL, words TEXT NOT NULL, nth INTEGER NOT NULL,
+                    page INTEGER NOT NULL, line INTEGER NOT NULL, id TEXT NOT NULL, words TEXT NOT NULL,
                     done INTEGER NOT NULL, done_at INTEGER, day TEXT,
                     PRIMARY KEY (page, line)
                 );

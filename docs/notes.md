@@ -296,11 +296,14 @@ These aren't kept in Trash, being one line and easily put back, except deleting 
 words, which keeps the page from before by the ten-minute rule. They don't change the note's date either:
 ticking **Renew passport** doesn't bring "Lisbon in March" to the top of the notes.
 
-**Which line.** A to-do's id is made from its page, its words and which of the lines with those words it is.
-So it survives lines being added and moved around it, being ticked and being given another day, and isn't
-written into the page, where copying a line would copy it. Changing its words changes its id, so a tick for
-a line that has since been reworded is *not found*, and the app reads the list again, rather than ticking
-something else.
+**Which line.** A to-do's id is made from its page and its words. So it survives lines being added and moved
+around it, being ticked and being given another day, and isn't written into the page, where copying a line
+would copy it. Changing its words changes its id, so a tick for a line that has since been reworded is *not
+found*, and the app reads the list again, rather than ticking something else.
+
+Where several lines of a page say the same, such as two that say "Buy milk", the id is also which of how
+many it is, and its day. When one of them is deleted or moves to another day, the ids of all of them change:
+a tick for one that's gone finds nothing, and never the one that's left.
 
 ### While the note is open elsewhere
 
@@ -314,9 +317,9 @@ change or the same sitting's own saves, the host makes those changes to what arr
 answer says it did (`merged`), and the editor reads the note again before its next save, to show the tick
 and to have it in what it sends.
 
-- The line is found by its words, as an id finds it. If it was being reworded at that moment, a tick or a
-  day still reaches it, by its place, but only where every other line says what it did. Otherwise it could be
-  another line that took its place.
+- The line is found by its words, as an id finds it, and by its day where several say the same. If it was
+  being reworded at that moment, a tick or a day still reaches it, by its place, but only where every other
+  line says what it did. Otherwise it could be another line that took its place.
 - If the line is gone from what was typed, the typing wins. So it does when a line was deleted or reworded in
   To-dos while somebody was typing in it.
 - A to-do added to a list from To-dos while the list is open somewhere is merged the same way, at the end.
@@ -357,8 +360,8 @@ folders:
 note_pages(id, path, area, notebook, size, changed,    -- the file, as it was when last seen
            conflict, read_by, read_at,                 -- read_by: the version of the reader that read it,
            title, words, dated, kind)                  -- 0 for not yet; a newer Uncloud reads again
-note_todos(page, line, id, words, nth, done, done_at,  -- every checklist line of a list, and those of a
-           day)                                        -- note that have a day
+note_todos(page, line, id, words, done, done_at, day)  -- every checklist line of a list, and those of a
+                                                       -- note that have a day
 note_search(title, words)                              -- what to find a note by, with no copy of its words
 ```
 

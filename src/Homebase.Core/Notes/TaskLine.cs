@@ -10,9 +10,9 @@ namespace Homebase.Core.Notes;
 /// <summary>A checklist line of a page, and where its parts are in the page's markup.</summary>
 /// <param name="Number">Which checklist line of the page it is, from 0.</param>
 /// <param name="Words">What it says, on one line and without its formatting.</param>
-/// <param name="Nth">Which of the page's lines saying exactly that it is, from 0.</param>
+/// <param name="Nth">Which of the page's lines saying exactly that it is, from 0, and <paramref name="Same"/> how many do.</param>
 internal sealed record TaskLine(
-    int Number, string Words, int Nth, bool Done, DateTimeOffset? DoneAt, DateOnly? Day, int Depth, TaskLine.Places At)
+    int Number, string Words, int Nth, int Same, bool Done, DateTimeOffset? DoneAt, DateOnly? Day, int Depth, TaskLine.Places At)
 {
     /// <param name="Item">The line's own tag, and <paramref name="Box"/> the one of the box ahead of its words.</param>
     /// <param name="Words">What's between the tags around its words.</param>
@@ -24,18 +24,22 @@ internal sealed record TaskLine(
         Range Item, Range Box, Range Words, bool InParagraph, Range Whole, int End, IReadOnlyList<Range> Lists, IReadOnlyList<Range> Under);
 
     /// <param name="all">Every line of its page.</param>
-    public LineKey Key(IReadOnlyList<TaskLine> all) => new(Words, Nth, Number, TaskLines.Others(all, Number));
+    public LineKey Key(IReadOnlyList<TaskLine> all) => new(Words, Nth, Same, Day, Number, TaskLines.Others(all, Number));
 }
 
 /// <summary>
 /// Which line of a page something was done to: the one saying exactly this, or, when somebody is rewording it
 /// at that moment, the one in its place.
 /// </summary>
+/// <param name="Nth">
+/// Which of <paramref name="Same"/> lines saying that it was, and <paramref name="Day"/> its day, which tell it from the
+/// rest where there are several.
+/// </param>
 /// <param name="Others">
 /// What every other line of the page said, in order, as a fingerprint. Only where they all still say that can the one
 /// line left be this one reworded; as many lines as before could be one deleted and another typed.
 /// </param>
-internal sealed record LineKey(string Words, int Nth, int Number, string Others);
+internal sealed record LineKey(string Words, int Nth, int Same, DateOnly? Day, int Number, string Others);
 
 /// <summary>
 /// One thing done to one line of a page from outside its editor, kept so it can be done again to what an open
@@ -184,16 +188,26 @@ internal static partial class TaskLines
             var words = OneLine(line.Words.ToString());
             var nth = seen.GetValueOrDefault(words);
             seen[words] = nth + 1;
-            lines.Add(new TaskLine(lines.Count, words, nth, line.Done, line.Done ? line.DoneAt : null, line.Day, line.Depth,
+            lines.Add(new TaskLine(lines.Count, words, nth, 0, line.Done, line.Done ? line.DoneAt : null, line.Day, line.Depth,
                 new TaskLine.Places(line.Item.At..line.Item.End, line.Box!.Value, line.WordsAt..line.WordsEnd!.Value, line.InParagraph,
                     line.Whole!.Value, line.End, line.Lists, line.Under)));
         }
+        for (var number = 0; number < lines.Count; number++) lines[number] = lines[number] with { Same = seen[lines[number].Words] };
         return lines;
     }
 
-    /// <summary>The line saying exactly this, or null.</summary>
-    public static TaskLine? Find(IReadOnlyList<TaskLine> lines, string words, int nth) =>
-        lines.FirstOrDefault(line => line.Nth == nth && line.Words == words);
+    /// <summary>
+    /// The line this was, by what it says, or null when it isn't there, or when several say it and which of them it was
+    /// can't be told: one of them has gone or another has come, and the one now in its place may be for another day.
+    /// </summary>
+    private static TaskLine? Find(IReadOnlyList<TaskLine> lines, LineKey key)
+    {
+        var saying = lines.Where(line => line.Words == key.Words).ToArray();
+        if (saying.Length == key.Same && saying.Length > 0)
+            return saying.Length == 1 || saying[key.Nth].Day == key.Day ? saying[key.Nth] : null;
+        var thatDay = saying.Where(line => line.Day == key.Day).ToArray();
+        return thatDay.Length == 1 ? thatDay[0] : null;
+    }
 
     /// <summary>A fingerprint of what every line but one says, in order.</summary>
     public static string Others(IReadOnlyList<TaskLine> lines, int but)
@@ -233,7 +247,7 @@ internal static partial class TaskLines
             return (change.Holding ?? (change.Words is { } added ? $"<p>{PageMarkup.Escape(added)}</p>" : null)) is { } holding
                 ? Add(html, lines, $"{Opening(change.Done == true, change.Day, change.DoneAt)}{holding}</li>")
                 : html;
-        var line = Find(lines, key.Words, key.Nth)
+        var line = Find(lines, key)
             ?? (loosely && !change.Removes && change.Words is null && key.Number < lines.Count && Others(lines, key.Number) == key.Others
                 ? lines[key.Number]
                 : null);
