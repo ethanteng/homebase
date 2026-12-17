@@ -76,7 +76,8 @@ struct CalendarScreen: View {
                         .padding(.vertical, 10)
                         .background(.regularMaterial, in: .capsule)
                 }
-                if calendar.accounts?.isEmpty == false { scheduleStatus }
+                // How the schedule is being read is for the schedule alone, not for the booking links opened over it.
+                if calendar.accounts?.isEmpty == false, !calendar.showingLinks { scheduleStatus }
                 if let notice = calendar.notice {
                     Notice(words: notice) { calendar.notice = nil }
                 }

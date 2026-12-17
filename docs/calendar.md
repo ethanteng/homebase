@@ -800,8 +800,10 @@ has it on.
 - **An event** opens over it: when, the person's answer where they were asked, its call, its place, on a map where
   it's an address, its guests and its notes as text, and the way to it at its provider. Somebody's booking shows who
   booked it and what they answered, and can be cancelled.
-- **Booking links** are behind a button on the schedule: each thing to be booked for, with its link to share and its
-  switch, the page they're all on, and what's coming up. Making and changing them is on the web first.
+- **Booking links** are behind a button on the schedule: each thing to be booked for, the page they're all on, and
+  what's coming up. One button on each opens a menu to share its link, copy it, open it, and turn it off or on; one
+  that's off says so. A switch and a share button side by side competed for the same row, so the user chose the menu
+  from drawn options in December 2026. Making and changing them is on the web first.
 - **Which calendars are shown** is behind another, a tick each. Their accounts are in **Settings**, as Mail's are: each
   opens to how its copy is getting on and its calendars' colors, whether each is shown and whether it counts as busy,
   and disconnects. **Add Account** takes every service the web app does. With no account yet, the tab offers it itself.

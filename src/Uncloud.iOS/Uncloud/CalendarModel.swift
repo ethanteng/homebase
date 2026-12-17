@@ -413,7 +413,7 @@ final class CalendarModel {
     // MARK: Booking links
 
     private(set) var linksFailure: String?
-    /// Links being turned on or off, whose switches wait for the host.
+    /// Links being turned on or off, whose menus wait for the host.
     private(set) var turning: Set<String> = []
     @ObservationIgnored private var linksEpoch = 0
 
