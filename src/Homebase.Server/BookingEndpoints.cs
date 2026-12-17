@@ -141,7 +141,7 @@ internal static class BookingEndpoints
         app.MapGet(Open + "/manage/{token}/calendar", (string token, HttpContext context, BookingService bookings, BookingLimits limits, LoginThrottle throttle) =>
         {
             limits.Ask(context.Connection.RemoteIpAddress);
-            return Results.File(Encoding.UTF8.GetBytes(Known(context, throttle, limits, Link(Manage, token), () => bookings.File(token))), "text/calendar; charset=utf-8", "meeting.ics");
+            return Results.File(Encoding.UTF8.GetBytes(Known(context, throttle, limits, Link(Manage, token), () => bookings.File(token, linkBase(context.Request)))), "text/calendar; charset=utf-8", "meeting.ics");
         });
 
         app.MapPost(Open + "/manage/{token}/cancel", async (string token, CancelBooking? request, HttpContext context, BookingService bookings,

@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, Plus } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import BookingLinksPage from "./BookingLinks";
 import type { Booking } from "./bookingApi";
 import { CalendarAccountsPage, ConnectCalendar } from "./CalendarAccounts";
 import type { Connecting } from "./CalendarAccounts";
 import CalendarEventSheet from "./CalendarEvent";
+import CalendarEventForm, { QuickEvent } from "./CalendarEventForm";
+import type { EventCreation } from "./CalendarEventForm";
 import { MonthGrid, ScheduleList, TimeGrid } from "./CalendarGrid";
-import { accountTitle, calendarMark, scheduleBetween } from "./calendarApi";
-import type { CalendarAccount, CalendarChanges, CalendarEvent, CalendarGroup, CalendarView, WeekStart } from "./calendarApi";
-import { addDays, addMonths, dayWords, daysFrom, firstWeekday, monthPage, monthWords, place, today, weekOf, zoneHere } from "./calendarTime";
+import { accountTitle, calendarMark, isOwn, scheduleBetween } from "./calendarApi";
+import type { CalendarAccount, CalendarChanges, CalendarEvent, CalendarEventWhole, CalendarGroup, CalendarView, WeekStart } from "./calendarApi";
+import { draftAt, draftOn, draftSlot } from "./calendarDraft";
+import type { Draft } from "./calendarDraft";
+import { addDays, addMonths, daysFrom, dayTitle, firstWeekday, monthPage, monthWords, place, today, weekOf, zoneHere } from "./calendarTime";
+import { newId } from "./ids";
 import Notice from "./Notice";
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -22,6 +27,9 @@ type ViewName = keyof typeof VIEWS;
 
 const VIEW = "uncloud.calendar.view";
 
+/** Whether this is a phone, or as narrow as one. */
+const isNarrow = () => window.matchMedia?.("(max-width: 820px)").matches === true;
+
 /** How this browser last looked at the schedule; the list first on a phone, where a week has no room. */
 function savedView(): ViewName {
   try {
@@ -30,7 +38,7 @@ function savedView(): ViewName {
   } catch {
     // Storage off: as if for the first time.
   }
-  return window.matchMedia?.("(max-width: 820px)").matches ? "list" : "week";
+  return isNarrow() ? "list" : "week";
 }
 
 /** How many days the list shows, and how many more each time it's asked. */
@@ -70,8 +78,9 @@ const REMEMBERED = 12;
 
 /**
  * Calendar (docs/calendar.md, The web app): every shown calendar together, by day, week, month or as a
- * list, with the calendars behind a button; and an event opened to all it is. Events are changed at their
- * providers; what's done here is answering one the person was asked to, and cancelling a booking. Everything is
+ * list, with the calendars behind a button; and an event opened to all it is. Events of the person's own Uncloud
+ * calendar are made and changed here. The rest are changed at their providers; what's done to those here is answering
+ * one the person was asked to, and cancelling a booking. Everything is
  * read from the copy on this Uncloud, which /changes keeps the page in step with. Booking links and accounts
  * are pages of their own, under Calendar in the sidebar, drawn by the same Calendar so the schedule is as it was.
  */
@@ -113,6 +122,9 @@ export default function Calendar({
   // And whenever anything does, for what's been booked.
   const [changed, setChanged] = useState(0);
   const [connecting, setConnecting] = useState<Connecting | null>(null);
+  // A new event while it's being made: beside where it was clicked, or with all there is to one, in the panel.
+  const [making, setMaking] = useState<{ creation: EventCreation; draft: Draft; whole: boolean } | null>(null);
+  const [editing, setEditing] = useState<CalendarEventWhole | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const dismissNotice = useCallback(() => setNotice(""), []);
@@ -335,6 +347,7 @@ export default function Calendar({
     [shownGroups],
   );
   const colors = useMemo(() => new Map([...calendars].map(([id, calendar]) => [id, calendar.color])), [calendars]);
+  const own = shownGroups.find(isOwn)?.calendars[0];
 
   const read = reads.get(key);
   const placed = useMemo(
@@ -379,7 +392,25 @@ export default function Calendar({
     });
   }, []);
 
-  const none = accounts !== null && accounts.length === 0;
+  /** An event of the person's own is made or changed. One made in a calendar that's hidden would seem to have come to nothing. */
+  const kept = () => {
+    if (own && !own.shown) setNotice(`It’s in ${own.name}, which isn’t shown in the schedule.`);
+    setChanged((value) => value + 1);
+    void refresh();
+  };
+
+  const closeMaking = () => setMaking((current) => current?.creation.saving ? current : null);
+  const updateDraft = (draft: Draft) => setMaking((current) =>
+    current && current.creation === making?.creation && !current.creation.saving ? { ...current, draft } : current);
+  const made = () => {
+    setMaking((current) => current?.creation === making?.creation ? null : current);
+    kept();
+  };
+  const edited = () => {
+    setEditing((current) => current === editing ? null : current);
+    kept();
+  };
+
   const signin = accounts?.filter((account) => account.copy.state === "signin") ?? [];
   const problem = (error || weekStartError) && (
     <p className="error-message" role="alert">
@@ -409,9 +440,28 @@ export default function Calendar({
             setChanged((value) => value + 1);
             void refresh();
           }}
+          onEdit={(event) => {
+            setOpened(null);
+            setEditing(event);
+          }}
           onClose={() => setOpened(null)}
           onSignedOut={onSignedOut}
         />
+      )}
+      {making?.whole && (
+        <CalendarEventForm
+          event={null}
+          key={making.creation.id}
+          creation={making.creation}
+          draft={making.draft}
+          onDraft={updateDraft}
+          onClose={closeMaking}
+          onSaved={made}
+          onSignedOut={onSignedOut}
+        />
+      )}
+      {editing && (
+        <CalendarEventForm key={editing.id} event={editing} onClose={() => setEditing(null)} onSaved={edited} onSignedOut={onSignedOut} />
       )}
       {notice && <Notice text={notice} onDismiss={dismissNotice} />}
     </>
@@ -449,7 +499,6 @@ export default function Calendar({
           first={first}
           revision={changed}
           onOpen={openBooking}
-          onConnect={() => setConnecting({})}
           onNotice={setNotice}
           onError={fail}
         />
@@ -465,29 +514,23 @@ export default function Calendar({
       </div>
     );
 
-  if (none)
-    return (
-      <>
-        <div className="page-heading">
-          <h1>Calendar</h1>
-        </div>
-        {problem}
-        <div className="empty-state">
-          <CalendarDays size={35} aria-hidden="true" />
-          <button type="button" className="button primary" onClick={() => setConnecting({})}>
-            <Plus size={18} aria-hidden="true" />
-            Connect a calendar
-          </button>
-        </div>
-        {sheets}
-      </>
-    );
-
   const last = addDays(to, -1);
-  const heading = view === "day" ? dayWords(day) : view === "month" ? monthWords(day) : monthWords(range.from, view === "week" ? last : range.from);
+  const heading = view === "day" ? dayTitle(day) : view === "month" ? monthWords(day) : monthWords(range.from, view === "week" ? last : range.from);
   const isToday = view === "month" ? addMonths(day, 0) === addMonths(today(), 0) : view === "week" ? weekOf(today(), first) === range.from : day === today();
   const steps = view === "day" ? "day" : view === "week" ? "week" : "month";
-  const drawn = { placed, colors, onOpen: setOpened, onDay: (at: string) => look("day", at) };
+  const open = (event: CalendarEvent) => {
+    if (making?.creation.saving) return;
+    closeMaking();
+    setOpened(event);
+  };
+  const drawn = { placed, colors, onOpen: open, onDay: (at: string) => look("day", at) };
+  // Clicked somewhere else, it's the same event there.
+  const makeAt = (at: string, minutes: number) => setMaking((current) => {
+    if (current?.creation.saving) return current;
+    const next = draftAt(at, minutes);
+    const { day: on, time, endDay, endTime } = next;
+    return { creation: current?.creation ?? { id: newId() }, draft: current ? { ...current.draft, day: on, time, endDay, endTime } : next, whole: false };
+  });
   return (
     <>
       <div className="page-heading calendar-heading">
@@ -515,7 +558,13 @@ export default function Calendar({
           </div>
         </div>
         <div className="heading-actions calendar-actions">
-          <CalendarPicker groups={shownGroups} onChoose={(calendar, choice) => void choose(calendar, choice)} />
+          {accounts.length > 0 ? (
+            <CalendarPicker groups={shownGroups} onChoose={(calendar, choice) => void choose(calendar, choice)} />
+          ) : (
+            <button type="button" className="button secondary calendar-connect-first" aria-label="Connect a calendar" onClick={() => setConnecting({})}>
+              Connect<span> a calendar</span>
+            </button>
+          )}
           <div className="calendar-views" role="group" aria-label="View">
             {(Object.keys(VIEWS) as ViewName[]).map((each) => (
               <button key={each} type="button" aria-pressed={each === view} onClick={() => look(each)}>
@@ -523,6 +572,17 @@ export default function Calendar({
               </button>
             ))}
           </div>
+          {own && (
+            <button
+              type="button"
+              className="button primary calendar-new"
+              aria-label="New event"
+              onClick={() => setMaking((current) => current?.creation.saving ? current : { creation: { id: newId() }, draft: draftOn(days.includes(today()) ? today() : day), whole: true })}
+            >
+              <Plus size={18} aria-hidden="true" />
+              <span>New event</span>
+            </button>
+          )}
         </div>
       </div>
       {problem}
@@ -548,7 +608,34 @@ export default function Calendar({
           )}
         </>
       ) : (
-        <TimeGrid {...drawn} days={days} />
+        <TimeGrid
+          {...drawn}
+          days={days}
+          // On a phone a tap is more often somebody moving about, and there's a button.
+          onNew={own && !isNarrow() ? makeAt : undefined}
+          making={
+            own && making && !making.draft.allDay
+              ? {
+                  day: making.draft.day,
+                  ...draftSlot(making.draft),
+                  title: making.draft.title,
+                  color: own.color,
+                  card: !making.whole && (
+                    <QuickEvent
+                      key={making.creation.id}
+                      creation={making.creation}
+                      draft={making.draft}
+                      onChange={updateDraft}
+                      onMore={() => setMaking((current) => current && !current.creation.saving ? { ...current, whole: true } : current)}
+                      onClose={closeMaking}
+                      onSaved={made}
+                      onSignedOut={onSignedOut}
+                    />
+                  ),
+                }
+              : null
+          }
+        />
       )}
       {sheets}
     </>
@@ -583,11 +670,12 @@ function CalendarPicker({
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
-  // By account; calendars kept by a link, each an account of its own, under where they're from.
+  // By account; calendars kept by a link, each an account of its own, under where they're from. The person's own is first,
+  // and says what it is itself.
   const sections = new Map<string, CalendarView[]>();
   for (const group of groups) {
     if (group.calendars.length === 0) continue;
-    const title = group.address.includes("@") ? group.address : group.provider === "proton" ? "Proton" : "Links";
+    const title = isOwn(group) ? "" : group.address.includes("@") ? group.address : group.provider === "proton" ? "Proton" : "Links";
     sections.set(title, [...(sections.get(title) ?? []), ...group.calendars]);
   }
   const marks = [...new Set(groups.flatMap((group) => group.calendars.filter((each) => each.shown).map((each) => calendarMark(each.color))))];
@@ -606,7 +694,7 @@ function CalendarPicker({
         <div className="calendar-picker-list" role="group" aria-label="Calendars">
           {[...sections].map(([title, calendars]) => (
             <fieldset key={title}>
-              <legend>{title}</legend>
+              {title && <legend>{title}</legend>}
               {calendars.map((calendar) => (
                 <label key={calendar.id} className={`c${calendarMark(calendar.color)}`}>
                   <input type="checkbox" checked={calendar.shown} onChange={(event) => onChoose(calendar.id, { shown: event.target.checked })} />

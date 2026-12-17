@@ -94,6 +94,11 @@ const dateYearWords = clock({ weekday: "long", month: "long", day: "numeric", ye
 export const dayWords = (day: string) =>
   (day.slice(0, 4) === today().slice(0, 4) ? dateWords : dateYearWords)(dateOf(day));
 
+const titleWords = clock({ weekday: "short", month: "long", day: "numeric" });
+const titleYearWords = clock({ weekday: "short", month: "long", day: "numeric", year: "numeric" });
+/** "Wed, December 16": a day over its schedule, short enough for everything there is to do to it to go beside it. */
+export const dayTitle = (day: string) => (day.slice(0, 4) === today().slice(0, 4) ? titleWords : titleYearWords)(dateOf(day));
+
 /** "December 2026", or "November – December 2026" for days in two months. */
 export function monthWords(from: string, to = from) {
   return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).formatRange(dateOf(from), dateOf(to));
@@ -243,6 +248,9 @@ export function whenWords(event: CalendarEvent): string[] {
   return [`${moment(start)} –`, moment(end)];
 }
 
+/** A time zone by its city: "Los Angeles", from "America/Los_Angeles". */
+export const zoneWords = (zone: string) => zone.split("/").pop()!.replace(/_/g, " ");
+
 /** "5:00 – 6:30 PM in New York": when an event is in its own time zone, if the clocks there say something else. */
 export function elsewhereWords(event: CalendarEvent): string | null {
   if (event.allDay || !event.timeZone) return null;
@@ -255,7 +263,7 @@ export function elsewhereWords(event: CalendarEvent): string | null {
     const same = (which: Intl.DateTimeFormatOptions) =>
       rangeWords(start, end, { ...which, ...there }) === rangeWords(start, end, which);
     if (same({ ...days, ...options })) return null;
-    const place = event.timeZone.split("/").pop()!.replace(/_/g, " ");
+    const place = zoneWords(event.timeZone);
     const on = new Intl.DateTimeFormat(undefined, { ...days, ...there });
     const moment = new Intl.DateTimeFormat(undefined, { weekday: "short", ...options, ...there });
     // Past midnight there, each end says its day; and another day there than here is said too.

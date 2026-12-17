@@ -59,6 +59,8 @@ export interface BookedMeeting {
   /** Whether it can be cancelled from here: not once the person has made it repeat, or its calendar has gone. */
   cancellable: boolean;
   manage: string | null;
+  /** Whether its calendar has emailed them an invitation, which one booked into an Uncloud calendar hasn't. Missing from an older host, which has. */
+  invited?: boolean;
 }
 
 /** A booking, as the person it's with sees it. */
@@ -80,6 +82,8 @@ export interface Booking {
   event: string | null;
   /** The calendars its time was to be blocked out on and hasn't been, having gone wrong. */
   unblocked: string[];
+  /** Whether the booker is emailed about it, its being cancelled included. Missing from an older host, where they are. */
+  invited?: boolean;
 }
 
 export interface MeetingSpan {
@@ -191,9 +195,6 @@ export function whenIn(start: string, end: string, zone: string): [string, strin
   const time = format(zone, { hour: "numeric", minute: "2-digit" });
   return [day.format(new Date(start)), time.formatRange(new Date(start), new Date(end))];
 }
-
-/** A time zone by its city: "Los Angeles", from "America/Los_Angeles". */
-export const zoneWords = (zone: string) => zone.split("/").pop()!.replace(/_/g, " ");
 
 /** Every time zone this browser knows, with these among them whether or not it does. */
 export function zones(...others: string[]) {

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, MapPin, Repeat, TriangleAlert, Video } from "lucide-react";
+import { ExternalLink, MapPin, Pencil, Repeat, TriangleAlert, Video } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import CalendarSheet from "./CalendarSheet";
 import { calendarMark, webAddress } from "./calendarApi";
+import type { Which } from "./calendarDraft";
+import { WhichOnes } from "./CalendarEventForm";
 import type { CalendarAccount, CalendarAnswer, CalendarEvent, CalendarEventWhole, CalendarGuest, CalendarView } from "./calendarApi";
 import { elsewhereWords, whenWords, zoneHere } from "./calendarTime";
+import { repeatWords } from "./repeats";
 
 const ANSWERS: Record<CalendarGuest["answer"], string> = {
   accepted: "Going",
@@ -127,8 +130,9 @@ function Answer({
 /**
  * An event opened to all it is (docs/calendar.md, The schedule): when, here and in its own time zone,
  * where, its call, who's coming and what each answered, its notes, which the host has cleaned, and its
- * way to where it's changed. One they were asked to is answered here, and one booked through a link of
- * theirs cancelled. What the schedule knew is shown at once, and the rest as it comes.
+ * way to where it's changed. One they were asked to is answered here, one booked through a link of theirs
+ * cancelled, and one of their own Uncloud calendar changed or deleted. What the schedule knew is shown at once,
+ * and the rest as it comes.
  */
 export default function CalendarEventSheet({
   event,
@@ -136,6 +140,7 @@ export default function CalendarEventSheet({
   accounts,
   revision,
   onChanged,
+  onEdit,
   onClose,
   onSignedOut,
 }: {
@@ -146,6 +151,8 @@ export default function CalendarEventSheet({
   revision: number;
   /** It's been answered, or cancelled: the schedule has it differently now. */
   onChanged: (said: string) => void;
+  /** It's to be changed, as it was just read. */
+  onEdit: (event: CalendarEventWhole) => void;
   onClose: () => void;
   onSignedOut: () => void;
 }) {
@@ -153,6 +160,8 @@ export default function CalendarEventSheet({
   const [error, setError] = useState("");
   const [everybody, setEverybody] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Deleted, one that repeats asks which of them.
+  const [deleting, setDeleting] = useState(false);
   // Goes up to read it again when it's found to have changed.
   const [again, setAgain] = useState(0);
   const fail = useCallback(
@@ -182,7 +191,9 @@ export default function CalendarEventSheet({
 
   async function cancel() {
     const booked = whole?.booked;
-    if (!booked || !window.confirm(`Cancel this meeting with ${booked.name}?`)) return;
+    // Their calendar's provider tells them, where there is one.
+    const told = booked?.invited === false ? ` Uncloud doesn’t email them, so let them know at ${booked.email}.` : "";
+    if (!booked || !window.confirm(`Cancel this meeting with ${booked.name}?${told}`)) return;
     setBusy(true);
     setError("");
     try {
@@ -190,6 +201,24 @@ export default function CalendarEventSheet({
       onChanged(`Your meeting with ${booked.name} is cancelled.`);
       onClose();
     } catch (failure) {
+      fail(failure);
+      setBusy(false);
+    }
+  }
+
+  async function remove(which: Which) {
+    if (!whole) return;
+    setBusy(true);
+    setError("");
+    try {
+      const query = new URLSearchParams({ which, zone: zoneHere(), ...(whole.version && { version: whole.version }) });
+      await api(`/calendar/events/${encodeURIComponent(whole.id)}?${query}`, { method: "DELETE" });
+      onChanged(`${whole.title || "That event"} is deleted.`);
+      onClose();
+    } catch (failure) {
+      // Changed meanwhile, it's shown as it is now, to be looked at again.
+      if (failure instanceof ProblemError && failure.status === 412) setAgain((value) => value + 1);
+      setDeleting(false);
       fail(failure);
       setBusy(false);
     }
@@ -225,7 +254,7 @@ export default function CalendarEventSheet({
       {shown.repeating && (
         <p className="calendar-event-line muted">
           <Repeat size={17} aria-hidden="true" />
-          Repeats
+          {whole?.repeat ? repeatWords(whole.repeat) : "Repeats"}
         </p>
       )}
       {whole?.canAnswer && (
@@ -285,6 +314,28 @@ export default function CalendarEventSheet({
           {busy ? "Cancelling…" : "Cancel meeting"}
         </button>
       )}
+      {whole?.canEdit &&
+        (deleting ? (
+          <WhichOnes asks="Delete which ones?" busy={busy} onChoose={(which) => void remove(which)} />
+        ) : (
+          <div className="side-sheet-actions even">
+            <button type="button" className="button secondary" disabled={busy} onClick={() => onEdit(whole)}>
+              <Pencil size={17} aria-hidden="true" />
+              Edit
+            </button>
+            <button
+              type="button"
+              className="button danger-outline"
+              disabled={busy}
+              onClick={() => {
+                if (whole.repeating) setDeleting(true);
+                else if (window.confirm(`Delete ${whole.title || "this event"}?`)) void remove("all");
+              }}
+            >
+              {busy ? "Deleting…" : "Delete"}
+            </button>
+          </div>
+        ))}
       {link && (
         <a className="calendar-event-open" href={link.href} target="_blank" rel="noopener noreferrer">
           {account?.kind === "google" ? "Open in Google Calendar" : `Open ${link.hostname.replace(/^www\./, "")}`}

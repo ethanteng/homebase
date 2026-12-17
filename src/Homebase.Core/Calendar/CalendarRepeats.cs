@@ -1,7 +1,9 @@
+using System.Globalization;
 using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
 using Ical.Net.Evaluation;
+using Homebase.Core.Notes;
 using NodaTime;
 
 namespace Homebase.Core.Calendar;
@@ -97,6 +99,29 @@ internal static class CalendarRepeats
             first = Math.Min(first ?? long.MaxValue, start.ToUnixTimeMilliseconds());
             last = Math.Max(last ?? long.MinValue, end.ToUnixTimeMilliseconds());
         }
+    }
+
+    /// <summary>
+    /// A rule as Uncloud's own say how often something is, which have words to be shown in, or null for one that's more than
+    /// they can say. What a rule leaves to the event's first day, such as which day of the week it's on, is said of it.
+    /// </summary>
+    public static RepeatRule? Plain(string rule, EventTime start)
+    {
+        var parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in rule.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            if (part.Split('=', 2) is not [var name, var value] || !parts.TryAdd(name, value)) return null;
+        var unit = parts.GetValueOrDefault("FREQ")?.ToUpperInvariant();
+        // Which day weeks start on says nothing unless some of them are skipped.
+        if (parts.Remove("WKST", out var weeks) && weeks != "MO" && parts.GetValueOrDefault("INTERVAL") is not (null or "1")) return null;
+        if (parts.GetValueOrDefault("INTERVAL") == "1") parts.Remove("INTERVAL");
+        var bare = !parts.Keys.Any(name => name.StartsWith("BY", StringComparison.OrdinalIgnoreCase));
+        if (bare && unit == "WEEKLY") parts["BYDAY"] = start.At.DayOfWeek.ToString()[..2].ToUpperInvariant();
+        if (bare && unit is "MONTHLY" or "YEARLY") parts["BYMONTHDAY"] = start.At.Day.ToString(CultureInfo.InvariantCulture);
+        if (bare && unit == "YEARLY") parts["BYMONTH"] = start.At.Month.ToString(CultureInfo.InvariantCulture);
+        string[] order = ["FREQ", "INTERVAL", "BYDAY", "BYMONTH", "BYMONTHDAY", "UNTIL"];
+        return parts.Keys.All(name => order.Contains(name, StringComparer.OrdinalIgnoreCase))
+            ? RepeatRule.Of(string.Join(';', order.Where(parts.ContainsKey).Select(name => $"{name}={parts[name].ToUpperInvariant()}")))
+            : null;
     }
 
     private static bool Touches(Happening happening, Instant from, Instant to) =>

@@ -4,7 +4,7 @@ import { ChevronDown, Plus, X } from "lucide-react";
 import { api, SignedOutError } from "./api";
 import { lengthWords, zones } from "./bookingApi";
 import type { BookingQuestion, MeetingSettings, MeetingSpan, MeetingType } from "./bookingApi";
-import { accountTitle } from "./calendarApi";
+import { accountTitle, isOwn } from "./calendarApi";
 import type { CalendarGroup } from "./calendarApi";
 import { addDays, dateOf, today, zoneHere } from "./calendarTime";
 import CalendarSheet from "./CalendarSheet";
@@ -115,14 +115,17 @@ export default function MeetingTypeForm({
     () => groups.flatMap((group) => group.calendars.filter((calendar) => calendar.writable).map((calendar) => ({ calendar, group }))),
     [groups],
   );
+  const uninvited = (calendar: number) => into.some((each) => each.calendar.id === calendar && isOwn(each.group));
   const google = (calendar: number) => into.find((each) => each.calendar.id === calendar)?.group.provider === "google";
   const [settings, setSettings] = useState<MeetingSettings>(() => {
     if (type) return type;
-    // As the host would start one: in the main calendar of the person's own, Google's first for its Meet.
+    // As the host would start one: in the main calendar of the person's own, Google's first for its Meet, and Uncloud's
+    // only when there's no other, since nobody who books is emailed from that.
     const usual = [...into].sort(
       (one, other) =>
         Number(other.calendar.owned) - Number(one.calendar.owned) ||
         Number(other.group.provider === "google") - Number(one.group.provider === "google") ||
+        Number(isOwn(one.group)) - Number(isOwn(other.group)) ||
         Number(other.calendar.main) - Number(one.calendar.main),
     )[0];
     return {
@@ -207,10 +210,11 @@ export default function MeetingTypeForm({
     });
   }
 
-  const field = (key: string, label: string, control: ReactNode) => (
+  const field = (key: string, label: string, control: ReactNode, help?: ReactNode) => (
     <div className="field">
       <label htmlFor={`${id}-${key}`}>{label}</label>
       {control}
+      {help && <p className="field-help">{help}</p>}
     </div>
   );
   const calendars = groups.flatMap((group) => group.calendars);
@@ -285,6 +289,7 @@ export default function MeetingTypeForm({
               </option>
             ))}
           </select>,
+          uninvited(settings.calendar) && "Bookers get a calendar file, not an emailed invitation.",
         )}
         <fieldset className="booking-hours">
           <legend>Availability</legend>
@@ -436,7 +441,8 @@ export default function MeetingTypeForm({
               {groups.map((group) => (
                 // Every account can have a Work of its own, so each is under whose it is.
                 <div key={group.id} role="group" aria-label={titleOf(group)}>
-                  {groups.length > 1 && <p className="field-help">{titleOf(group)}</p>}
+                  {/* One that's its calendar's own name says whose it is already. */}
+                  {groups.length > 1 && titleOf(group) !== group.calendars[0]?.name && <p className="field-help">{titleOf(group)}</p>}
                   {group.calendars.map((calendar) => (
                     <label key={calendar.id}>
                       <input

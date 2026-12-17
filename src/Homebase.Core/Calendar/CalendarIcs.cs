@@ -35,8 +35,38 @@ internal static class CalendarIcs
     /// <summary>One event of a file: where its lines are, its own apart from any alarm's inside it.</summary>
     private sealed record Component(int From, int To, IReadOnlyList<int> Own);
 
+    /// <summary>
+    /// An event of the person's own calendar, whole, with every time of it that was changed beside it. Nothing but Uncloud
+    /// has written to one, so it's written afresh each time rather than changed by its lines.
+    /// </summary>
+    public static string Own(string id, ReadSeries series, DateTimeOffset now) => File(null, [.. series.All.Select(each => (IEnumerable<string>)
+    [
+        $"UID:{id}",
+        $"DTSTAMP:{Utc(now)}",
+        .. each.Original is { } original ? [Timed("RECURRENCE-ID", original)] : (string[])[],
+        Timed("DTSTART", each.Start),
+        Timed("DTEND", each.End),
+        .. each.Title is { } title ? [$"SUMMARY:{Escape(title)}"] : (string[])[],
+        .. each.Location is { } location ? [$"LOCATION:{Escape(location)}"] : (string[])[],
+        .. each.Notes is { } notes ? [$"DESCRIPTION:{Escape(notes)}"] : (string[])[],
+        .. each.Rules.Select(rule => $"RRULE:{rule}"),
+        .. each.Except.Select(time => Timed("EXDATE", time)),
+        each.Cancelled ? "STATUS:CANCELLED" : "STATUS:CONFIRMED",
+        each.Busy ? "TRANSP:OPAQUE" : "TRANSP:TRANSPARENT",
+    ])]);
+
+    /// <summary>A line with a time: a day, a moment in UTC, or a time on somewhere's clock, or on everybody's.</summary>
+    private static string Timed(string name, EventTime time) =>
+        time.Day ? $"{name};VALUE=DATE:{time.At.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}"
+        // The second of two times the same on the clock can only be told from the first as a moment.
+        : time.Zone == CalendarZones.Utc || time.OffsetSeconds is not null ? $"{name}:{Utc(time.ToInstant(DateTimeZone.Utc))}"
+        : $"{name}{(time.Zone is { } zone ? $";TZID={zone}" : "")}:{time.At.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture)}";
+
     /// <summary>A new file with one meeting in it, for a server to send the invitation to its guests from, or with one block.</summary>
-    public static string Meeting(NewMeeting meeting, string organizer, DateTimeOffset now) => File(null,
+    /// <param name="organizer">
+    /// The person's address at their provider, or null in their own calendar, which asks nobody: whoever booked it is coming.
+    /// </param>
+    public static string Meeting(NewMeeting meeting, string? organizer, DateTimeOffset now) => File(null,
     [
         $"UID:{meeting.Id}",
         $"DTSTAMP:{Utc(now)}",
@@ -49,11 +79,14 @@ internal static class CalendarIcs
         .. meeting.IsBlock ? ["CLASS:PRIVATE"] : (string[])[$"DESCRIPTION:{Escape(meeting.Notes)}"],
         "STATUS:CONFIRMED",
         "TRANSP:OPAQUE",
-        .. meeting.IsBlock ? [] : (string[])
+        .. meeting.IsBlock || organizer is null ? [] : (string[])
         [
             $"ORGANIZER{Named(meeting.Organizer)}:mailto:{organizer}",
             $"ATTENDEE{Named(meeting.Organizer)};CUTYPE=INDIVIDUAL;ROLE=CHAIR;PARTSTAT=ACCEPTED:mailto:{organizer}",
-            $"ATTENDEE{Named(meeting.GuestName)};CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{meeting.GuestEmail}",
+        ],
+        .. meeting.IsBlock ? [] : (string[])
+        [
+            $"ATTENDEE{Named(meeting.GuestName)};CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;{(organizer is null ? "PARTSTAT=ACCEPTED" : "PARTSTAT=NEEDS-ACTION;RSVP=TRUE")}:mailto:{meeting.GuestEmail}",
             .. meeting.Others.Select(email => $"ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{email}"),
         ],
     ]);
@@ -71,13 +104,19 @@ internal static class CalendarIcs
         cancelled ? "STATUS:CANCELLED" : "STATUS:CONFIRMED",
     ]);
 
-    private static string File(string? method, IEnumerable<string> lines)
+    private static string File(string? method, IEnumerable<string> lines) => File(method, [lines]);
+
+    private static string File(string? method, IReadOnlyList<IEnumerable<string>> events)
     {
         var file = new StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Uncloud//Calendar//EN\r\nCALSCALE:GREGORIAN\r\n");
         if (method is not null) file.Append("METHOD:").Append(method).Append("\r\n");
-        file.Append("BEGIN:VEVENT\r\n");
-        foreach (var line in lines) file.Append(Fold(line));
-        return file.Append("END:VEVENT\r\nEND:VCALENDAR\r\n").ToString();
+        foreach (var lines in events)
+        {
+            file.Append("BEGIN:VEVENT\r\n");
+            foreach (var line in lines) file.Append(Fold(line));
+            file.Append("END:VEVENT\r\n");
+        }
+        return file.Append("END:VCALENDAR\r\n").ToString();
     }
 
     /// <summary>
@@ -141,8 +180,9 @@ internal static class CalendarIcs
         return Text(lines);
     }
 
-    /// <summary>The meeting at another time, its guests to be asked again. Null for one made to repeat since, which has no one time to move.</summary>
-    public static string? Moved(string file, Instant start, Instant end, DateTimeOffset now)
+    /// <summary>The meeting at another time. Null for one made to repeat since, which has no one time to move.</summary>
+    /// <param name="asking">Whether its guests are to be asked again, as a provider does; in the person's own calendar nobody is.</param>
+    public static string? Moved(string file, Instant start, Instant end, bool asking, DateTimeOffset now)
     {
         var lines = Lines(file);
         if (Events(lines) is not [var only] || Find(lines, only, "DTSTART") is not { } begins || Find(lines, only, "RRULE") is not null
@@ -162,7 +202,7 @@ internal static class CalendarIcs
             }
             else if (Is(line.Text, "DTEND") || Is(line.Text, "DURATION")) { }
             else if (Is(line.Text, "SEQUENCE")) _ = int.TryParse(CalendarText.Value(line.Text, "SEQUENCE"), NumberStyles.None, CultureInfo.InvariantCulture, out sequence);
-            else if (Is(line.Text, "ATTENDEE") && Who(line.Text) is { } guest && !guest.Equals(organizer, StringComparison.OrdinalIgnoreCase))
+            else if (asking && Is(line.Text, "ATTENDEE") && Who(line.Text) is { } guest && !guest.Equals(organizer, StringComparison.OrdinalIgnoreCase))
                 kept.Add(Made(With(With(line.Text, "PARTSTAT", "NEEDS-ACTION"), "RSVP", "TRUE")));
             else kept.Add(Stamp(line, now) ?? line);
         }

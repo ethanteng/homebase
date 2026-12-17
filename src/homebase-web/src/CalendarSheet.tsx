@@ -7,6 +7,7 @@ export default function CalendarSheet({
   title,
   label,
   className = "",
+  busy = false,
   onClose,
   children,
 }: {
@@ -14,6 +15,7 @@ export default function CalendarSheet({
   /** What's under the title. */
   label?: ReactNode;
   className?: string;
+  busy?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -29,9 +31,10 @@ export default function CalendarSheet({
       className={`side-sheet ${className}`.trim()}
       aria-labelledby={titled}
       onClose={onClose}
+      onCancel={(event) => { if (busy) event.preventDefault(); }}
       // Its backdrop is the dialog itself, with the panel's own content over the rest of it.
       onPointerDown={(event) => {
-        if (event.target === element.current) onClose();
+        if (!busy && event.target === element.current) onClose();
       }}
     >
       <div className="side-sheet-body">
@@ -40,7 +43,7 @@ export default function CalendarSheet({
             <h2 id={titled}>{title}</h2>
             {label}
           </div>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+          <button type="button" className="icon-button" aria-label="Close" disabled={busy} onClick={onClose}>
             <X size={20} />
           </button>
         </div>

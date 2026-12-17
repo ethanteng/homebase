@@ -413,7 +413,7 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         using (var index = store.Open())
         {
             index.SetCalendars("account", [new FoundCalendar("family", "Family", null, Owned: true, Writable: true)]);
-            index.WantBlock("booking", Assert.Single(index.Calendars()));
+            index.WantBlock("booking", Assert.Single(index.Calendars("account")));
         }
         using var direct = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -677,7 +677,8 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         _home.Google.Address = "other@gmail.com";
         await _home.ConnectGoogleAsync(host, owner);
         await Ok(await owner.PutAsJsonAsync("/api/calendar/name", new { name = "sam" }));
-        var all = (await GetAsync(owner, "calendars")).EnumerateArray().SelectMany(account => account.GetProperty("calendars").EnumerateArray()).ToArray();
+        var all = (await GetAsync(owner, "calendars")).EnumerateArray().Where(account => Text(account, "provider") == "google")
+            .SelectMany(account => account.GetProperty("calendars").EnumerateArray()).ToArray();
         Assert.Equal(2, all.Count(calendar => Text(calendar, "name") == "Me"));
         await Ok(await owner.PostAsJsonAsync("/api/calendar/meeting-types", new
         {

@@ -350,6 +350,8 @@ public struct CalendarBooking: Decodable, Sendable, Hashable, Identifiable {
     public let reason: String?
     /// What to open it in the schedule by, while it's there.
     public let event: String?
+    /// Whether the calendar it's in emails whoever booked it. Nil from a host too old to say, where each one does.
+    public let invited: Bool?
 
     public var cancelled: Bool { state == "cancelled" }
 }

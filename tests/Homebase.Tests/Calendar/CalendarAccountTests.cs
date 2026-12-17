@@ -340,7 +340,7 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         await engine.RestartAllAsync();
         await engine.DisposeAsync();
         using var kept = new CalendarStore(root).Open();
-        Assert.Single(kept.Calendars());
+        Assert.Equal(["Uncloud", "Home"], kept.Calendars().Select(calendar => calendar.Name));
     }
 
     [Fact]
@@ -354,7 +354,7 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         var dentist = (await GetAsync(owner, "events?from=2026-12-14&to=2026-12-15")).GetProperty("events")[0].GetProperty("id").GetString();
 
         Assert.Empty(await AccountsAsync(member));
-        Assert.Empty((await GetAsync(member, "calendars")).EnumerateArray());
+        Assert.Empty(await CalendarsAsync(member));
         Assert.Empty(await ScheduleAsync(member, "2026-12-01", "2026-12-31"));
         await ProblemAsync(await member.GetAsync($"/api/calendar/events/{dentist}"), HttpStatusCode.NotFound);
         await ProblemAsync(await member.PatchAsJsonAsync($"/api/calendar/calendars/{calendar}", new { shown = false }), HttpStatusCode.NotFound);
@@ -382,7 +382,7 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT (SELECT COUNT(*) FROM events) + (SELECT COUNT(*) FROM calendars) + (SELECT COUNT(*) FROM accounts)";
+            command.CommandText = "SELECT (SELECT COUNT(*) FROM events) + (SELECT COUNT(*) FROM calendars WHERE account <> 'uncloud') + (SELECT COUNT(*) FROM accounts)";
             Assert.Equal(0L, command.ExecuteScalar());
         }
         // And it can be connected again, from the start.
@@ -404,6 +404,6 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         await using var again = _home.Host();
         _ = again.Services;
         using var index = new CalendarStore(root).Open();
-        await Until(() => index.Calendars().Count == 0 && index.Accounts().Count == 0, () => "It's still there.");
+        await Until(() => index.Accounts() is [CalendarAccount.OwnId], () => "It's still there.");
     }
 }

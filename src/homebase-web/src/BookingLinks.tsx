@@ -61,7 +61,6 @@ export default function BookingLinksPage({
   first,
   revision,
   onOpen,
-  onConnect,
   onNotice,
   onError,
 }: {
@@ -74,7 +73,6 @@ export default function BookingLinksPage({
   revision: number;
   /** Opens a booking's event, as the schedule does. */
   onOpen: (booking: Booking) => void;
-  onConnect: () => void;
   onNotice: (said: string) => void;
   onError: (failure: unknown) => void;
 }) {
@@ -125,13 +123,12 @@ export default function BookingLinksPage({
 
   const start = () => (name?.name ? setEditing("new") : setNaming("first"));
   const empty = types !== null && types.length === 0 && (bookings ?? []).length === 0;
-  const writable = groups.some((group) => group.calendars.some((calendar) => calendar.writable));
   const address = name?.name ? name.at + name.name : null;
   return (
     <div className="booking-links">
       <div className="page-heading">
         <h1>Booking links</h1>
-        {types !== null && writable && !empty && (
+        {types !== null && !empty && (
           <button type="button" className="button primary" onClick={start}>
             <Plus size={18} aria-hidden="true" />
             New link
@@ -150,10 +147,9 @@ export default function BookingLinksPage({
           {empty ? (
             <div className="empty-state">
               <CalendarPlus size={35} aria-hidden="true" />
-              {!writable && <p>Bookings go into a Google, iCloud, Fastmail or Zoho calendar.</p>}
-              <button type="button" className="button primary" onClick={writable ? start : onConnect}>
+              <button type="button" className="button primary" onClick={start}>
                 <Plus size={18} aria-hidden="true" />
-                {writable ? "New link" : "Connect a calendar"}
+                New link
               </button>
             </div>
           ) : (

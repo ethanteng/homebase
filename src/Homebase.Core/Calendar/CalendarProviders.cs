@@ -9,6 +9,8 @@ public enum CalendarKind
     CalDav,
     /// <summary>A link to the whole calendar as an iCalendar file, read only.</summary>
     Feed,
+    /// <summary>Uncloud's own, kept here and nowhere else.</summary>
+    Own,
 }
 
 /// <summary>A calendar service people already have, and how Uncloud reaches it.</summary>
@@ -24,6 +26,7 @@ public static class CalendarProviders
     public const string Proton = "proton";
     public const string Feed = "feed";
     public const string Custom = "custom";
+    public const string Uncloud = "uncloud";
 
     public static readonly IReadOnlyList<CalendarProvider> All =
     [
@@ -41,6 +44,9 @@ public static class CalendarProviders
         new(Feed, "Calendar link", CalendarKind.Feed, null, "Paste the calendar’s iCal address, which usually ends in .ics."),
         new(Custom, "Other", CalendarKind.CalDav, null, "Check the address, the password and the server."),
     ];
+
+    /// <summary>What everybody's own calendar is kept by. It isn't among the rest, since there's nothing to connect.</summary>
+    internal static readonly CalendarProvider Own = new(Uncloud, "Uncloud", CalendarKind.Own, null, "");
 
     /// <summary>The provider with this id, or null.</summary>
     public static CalendarProvider? Find(string? id) =>

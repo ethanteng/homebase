@@ -61,13 +61,16 @@ public sealed class BackupRebuildTests : IDisposable
                 .ReadFromJsonAsync<JsonElement>();
             (await member.PostAsJsonAsync($"/api/chat/conversations/{general}/messages",
                 new { body = "Look at him", attachments = new[] { upload.GetProperty("id").GetString() } })).EnsureSuccessStatusCode();
-            // One of their calendars, and what they chose for it, which is kept nowhere else (docs/calendar.md).
+            // One of their calendars, and what they chose for it, and an event of their own one, which are kept nowhere else
+            // (docs/calendar.md).
             calendarAccount = lost.Services.GetRequiredService<CalendarAccountStore>()
                 .Add(memberId, CalendarProviders.Find(CalendarProviders.Feed)!, "example.com", "https://example.com/calendar.ics").Id;
             using (var calendars = new CalendarStore(memberRoot).Open())
             {
                 calendars.SetCalendars(calendarAccount, [new FoundCalendar("", "Family", null, Owned: true, Writable: false)]);
-                Assert.True(calendars.Choose(calendars.Calendars()[0].Id, null, false, "pink"));
+                Assert.True(calendars.Choose(calendars.Calendars(calendarAccount)[0].Id, null, false, "pink"));
+                calendars.Keep(calendars.Own().Id, new RemoteEvent("piano", "1", CalendarReading.Ics,
+                    "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:piano\r\nDTSTART:20270302T163000Z\r\nDTEND:20270302T173000Z\r\nSUMMARY:Piano\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"));
             }
             (await owner.PostAsync("/api/host/backup", null)).EnsureSuccessStatusCode();
             await Until(async () => !(await owner.GetFromJsonAsync<JsonElement>("/api/host/backup")).GetProperty("running").GetBoolean());
@@ -147,8 +150,9 @@ public sealed class BackupRebuildTests : IDisposable
         // Their calendars, back in their own folder, with the account they're from and the link that opens it.
         using (var calendars = new CalendarStore(Path.Combine(root, "users", memberId)).Open())
         {
-            var family = Assert.Single(calendars.Calendars());
+            var family = Assert.Single(calendars.Calendars(calendarAccount));
             Assert.Equal((calendarAccount, "Family", false, "pink"), (family.Account, family.Name, family.Busy, family.Color));
+            Assert.Contains("SUMMARY:Piano", calendars.Raw(calendars.Own().Id, "piano")?.Body);
         }
         var accounts = rebuilt.Services.GetRequiredService<CalendarAccountStore>();
         Assert.Equal("https://example.com/calendar.ics", accounts.Secret(accounts.Find(memberId, calendarAccount)!));

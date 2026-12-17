@@ -234,7 +234,7 @@ public sealed class CalendarReadingTests
             using (var index = store.Open())
             {
                 index.SetCalendars("account", [new FoundCalendar("", "Home", null, Owned: true, Writable: true)]);
-                var calendar = index.Calendars()[0];
+                var calendar = index.Calendars("account")[0];
                 // Each time of it lasts thousands of years, so the later ones end past the last date there is.
                 index.Put(calendar, [], "odd", null, CalendarReading.Ics,
                     File(Event("DTSTART:20200101T090000Z", "DTEND:99991231T235959Z", "SUMMARY:Odd", "RRULE:FREQ=YEARLY")));

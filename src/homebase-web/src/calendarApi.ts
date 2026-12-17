@@ -101,6 +101,12 @@ export interface CalendarEventWhole extends CalendarEvent {
   canAnswer?: boolean;
   /** Who booked it, when it was booked through one of the person's links. */
   booked?: Booking | null;
+  /** How it repeats (repeats.ts), or null when it doesn't, or in a way there are no words for. */
+  repeat?: string | null;
+  /** Whether it's in the person's own Uncloud calendar, to change and delete here. */
+  canEdit?: boolean;
+  /** Which one it was when it was read, to send with a change to it. */
+  version?: string | null;
 }
 
 export interface CalendarSchedule {
@@ -141,6 +147,12 @@ export function calendarMark(color: string) {
   const index = CALENDAR_COLORS.indexOf(color as CalendarColor);
   return index >= 0 ? index : CALENDAR_COLORS.indexOf("slate");
 }
+
+/**
+ * What the person's own Uncloud calendar is kept by (docs/calendar.md, Uncloud's own calendar). Everybody has one, and it
+ * isn't an account, so there's nothing to connect or disconnect.
+ */
+export const isOwn = (group: Pick<CalendarGroup, "provider">) => group.provider === "uncloud";
 
 /** The day the person's weeks start on, or null until they've said. */
 export type WeekStart = "sunday" | "monday" | null;

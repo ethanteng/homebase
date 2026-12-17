@@ -200,7 +200,7 @@ internal sealed class CalDavWriting(CalDav dav, string organizer, TimeProvider c
 
     public override async Task<RemoteEvent?> MoveAsync(string calendar, RemoteEvent now, Instant start, Instant end, string zone, CancellationToken cancellationToken)
     {
-        var body = CalendarIcs.Moved(now.Body, start, end, clock.GetUtcNow())
+        var body = CalendarIcs.Moved(now.Body, start, end, asking: true, clock.GetUtcNow())
             ?? throw new LibraryException("This meeting repeats now, so it can’t be moved from here.", "calendar_refused");
         return await dav.WriteAsync(calendar, now.Remote, Tag(now), body, cancellationToken) ? await AsKeptAsync(calendar, now.Remote, body, cancellationToken) : null;
     }
@@ -230,8 +230,54 @@ internal sealed class CalDavWriting(CalDav dav, string organizer, TimeProvider c
     }
 }
 
+/// <summary>
+/// In the person's own calendar, which is here: what's written is kept at once, by the same rules as at a provider, and
+/// nobody is told of it.
+/// </summary>
+internal sealed class OwnWriting(CalendarIndex index, TimeProvider clock) : CalendarWriting
+{
+    private readonly StoredCalendar _own = index.Own();
+
+    /// <summary>A new mark for what's written, which says whether it's been written over since.</summary>
+    public static string NewTag() => Guid.NewGuid().ToString("N");
+
+    public override string PlaceFor(string calendar, string id) => id;
+
+    public override Task<RemoteEvent?> ReadAsync(string calendar, string remote, CancellationToken cancellationToken) =>
+        Task.FromResult(index.Raw(_own.Id, remote));
+
+    public override Task<RemoteEvent> AddAsync(string calendar, NewMeeting meeting, CancellationToken cancellationToken) => Task.FromResult(index.Together(() =>
+    {
+        if (index.Raw(_own.Id, meeting.Id) is { } there) return there;
+        var added = new RemoteEvent(meeting.Id, NewTag(), CalendarReading.Ics, CalendarIcs.Meeting(meeting, null, clock.GetUtcNow()));
+        index.Keep(_own.Id, added);
+        return added;
+    }));
+
+    public override Task<RemoteEvent?> MoveAsync(string calendar, RemoteEvent now, Instant start, Instant end, string zone, CancellationToken cancellationToken) =>
+        Task.FromResult(index.Together(() =>
+        {
+            if (index.Raw(_own.Id, now.Remote)?.Tag != now.Tag) return null;
+            var body = CalendarIcs.Moved(now.Body, start, end, asking: false, clock.GetUtcNow())
+                ?? throw new LibraryException("This meeting repeats now, so it can’t be moved from here.", "calendar_refused");
+            var moved = now with { Tag = NewTag(), Body = body };
+            index.Keep(_own.Id, moved);
+            return moved;
+        }));
+
+    public override Task<bool> RemoveAsync(string calendar, RemoteEvent now, CancellationToken cancellationToken) => Task.FromResult(index.Together(() =>
+    {
+        if (index.Raw(_own.Id, now.Remote) is not { } there || there.Tag != now.Tag) return false;
+        index.Drop(_own.Id, now.Remote);
+        return true;
+    }));
+
+    public override Task<RemoteEvent?> AnswerAsync(string calendar, RemoteEvent now, IReadOnlyCollection<string> own, string answer, Happening? only,
+        bool changed, CancellationToken cancellationToken) => throw NotAsked();
+}
+
 /// <summary>Opens an account to write to, and puts into words what goes wrong while it's written to.</summary>
-public sealed class CalendarWriter(CalendarAccountStore accounts, GoogleSignIn google, CalendarOptions options) : IDisposable
+public sealed class CalendarWriter(CalendarAccountStore accounts, GoogleSignIn google, HostService host, CalendarOptions options) : IDisposable
 {
     private readonly CalendarHttp _http = new(options);
 
@@ -244,6 +290,11 @@ public sealed class CalendarWriter(CalendarAccountStore accounts, GoogleSignIn g
     /// </summary>
     internal async Task<T> DoAsync<T>(CalendarAccount account, Func<CalendarWriting, CancellationToken, Task<T>> work)
     {
+        if (account.Kind == CalendarKind.Own)
+        {
+            using var index = new CalendarStore(UserPaths.RootFor(host.RequireRoot(), account.UserId)).Open();
+            return await work(new OwnWriting(index, options.Clock), CancellationToken.None);
+        }
         if (account.NeedsSignIn || accounts.Secret(account) is not { } secret)
             throw new LibraryException($"{account.Provider.Name} has to be connected again.", "calendar_refused");
         using var limit = new CancellationTokenSource(options.WriteLimit);

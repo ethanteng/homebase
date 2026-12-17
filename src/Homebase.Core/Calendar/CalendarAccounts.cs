@@ -25,7 +25,18 @@ public sealed record CalendarAccount(
     DateTimeOffset AddedAt,
     bool NeedsSignIn = false)
 {
-    public CalendarProvider Provider => CalendarProviders.Find(ProviderId) ?? CalendarProviders.Find(CalendarProviders.Custom)!;
+    /// <summary>What everybody's own Uncloud calendar is under, where a connected one has its account's id.</summary>
+    public const string OwnId = CalendarProviders.Uncloud;
+
+    /// <summary>
+    /// Whose own calendar this is, as an account for what books into one and writes to it. Nobody connected it, nothing
+    /// unlocks it, and it isn't in the control database.
+    /// </summary>
+    public static CalendarAccount Own(string userId) =>
+        new(OwnId, userId, CalendarProviders.Uncloud, "", null, null, null, null, DateTimeOffset.UnixEpoch);
+
+    public CalendarProvider Provider => ProviderId == CalendarProviders.Uncloud ? CalendarProviders.Own
+        : CalendarProviders.Find(ProviderId) ?? CalendarProviders.Find(CalendarProviders.Custom)!;
 
     public CalendarKind Kind => Provider.Kind;
 
@@ -51,13 +62,16 @@ public sealed class CalendarAccountStore(ControlDatabase database, SecretProtect
     private const string Ok = "ok";
     private const string SignIn = "sign_in";
 
-    /// <summary>This person's calendar accounts, in the order they were connected.</summary>
+    /// <summary>The calendar accounts this person has connected, in the order they were. Their own calendar isn't one.</summary>
     public IReadOnlyList<CalendarAccount> For(string userId) =>
         Read("WHERE user_id = $user ORDER BY created_at, id", command => command.Parameters.AddWithValue("$user", userId));
 
-    /// <summary>One of this person's calendar accounts, or null for one that is somebody else's or doesn't exist.</summary>
-    public CalendarAccount? Find(string userId, string? id) =>
-        CalendarAccount.IsId(id)
+    /// <summary>
+    /// One of this person's calendar accounts, their own calendar's included, or null for one that is somebody else's or
+    /// doesn't exist.
+    /// </summary>
+    public CalendarAccount? Find(string userId, string? id) => id == CalendarAccount.OwnId ? CalendarAccount.Own(userId)
+        : CalendarAccount.IsId(id)
             ? Read("WHERE user_id = $user AND id = $id", command =>
             {
                 command.Parameters.AddWithValue("$user", userId);

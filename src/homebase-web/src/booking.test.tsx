@@ -310,11 +310,28 @@ describe("a booking that's no longer the booker's to change", () => {
   });
 });
 
+describe("a booking nobody is emailed about", () => {
+  it("says so, and puts adding it to a calendar first", async () => {
+    let now = meeting({ invited: false });
+    answer = () => json(now);
+    const page = render(<BookPage route={{ page: "manage", token: "token" }} />);
+    expect(await screen.findByText("There’s no confirmation email, so add it to your calendar.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add to calendar" })).toHaveClass("primary");
+    page.unmount();
+
+    now = meeting({ invited: true });
+    render(<BookPage route={{ page: "manage", token: "token" }} />);
+    expect(await screen.findByRole("link", { name: "Add to calendar" })).toHaveClass("secondary");
+    expect(screen.queryByText(/no confirmation email/)).toBeNull();
+  });
+});
+
 describe("the person's own", () => {
   let name: BookingName;
   let types: MeetingType[];
   let bookings: Booking[];
   let whole: CalendarEventWhole;
+  let connected: boolean;
   const type = (fields: Partial<MeetingType> = {}): MeetingType => ({
     id: "t1", path: "coffee", link: "https://home.example/book/sam/coffee", problem: null, name: "Coffee", about: "", minutes: 60, where: "meet", address: "",
     zone: "America/Los_Angeles", hours: [{ day: "monday", from: "09:00", to: "24:00" }], days: [], busy: null, block: false, calendar: 1, before: 0, after: 0, notice: 240,
@@ -325,6 +342,7 @@ describe("the person's own", () => {
     name = { name: "sam", shown: "Sam Rivera", suggestion: null, at: "https://home.example/book/", reachable: true };
     types = [type()];
     bookings = [];
+    connected = true;
     whole = {
       id: "7-20261214T180000Z", calendar: 1, title: "Planning", allDay: false, start: "2026-12-14T18:00:00Z", end: "2026-12-14T19:00:00Z",
       timeZone: "America/Los_Angeles", location: null, busy: true, tentative: false, answer: "none", repeating: true, booking: false, video: null, notes: null,
@@ -347,7 +365,10 @@ describe("the person's own", () => {
       if (path === "/calendar/accounts")
         return json([{ id: "a1", address: "sam@gmail.com", name: null, provider: "google", providerName: "Google Calendar", kind: "google", addedAt: "", copy: { state: "current", events: 1, problem: null, checkedAt: null } }]);
       if (path === "/calendar/calendars")
-        return json([{ id: "a1", address: "sam@gmail.com", name: null, provider: "google", providerName: "Google Calendar", calendars: [calendar(1, "Work"), calendar(2, "Holidays", { writable: false, busy: false, owned: false })] }]);
+        return json([
+          { id: "uncloud", address: "", name: null, provider: "uncloud", providerName: "Uncloud", calendars: [calendar(3, "Uncloud", { account: "uncloud", main: true })] },
+          ...(connected ? [{ id: "a1", address: "sam@gmail.com", name: null, provider: "google", providerName: "Google Calendar", calendars: [calendar(1, "Work"), calendar(2, "Holidays", { writable: false, busy: false, owned: false })] }] : []),
+        ]);
       if (path.startsWith("/calendar/events?")) return json({ cursor: 1, events: [whole], truncated: false });
       if (path.startsWith("/calendar/events/") && path.includes("/answer")) return json((whole = { ...whole, answer: body!.answer as "accepted" }));
       if (path.startsWith("/calendar/events/")) return json(whole);
@@ -404,6 +425,31 @@ describe("the person's own", () => {
     expect(made.hours).toHaveLength(4);
     expect(made.hours).toContainEqual({ day: "monday", from: "09:00", to: "24:00" });
     expect(await screen.findByText(/Access from anywhere/)).toBeInTheDocument();
+  });
+
+  it("books into Uncloud's own calendar when it's chosen, or when there's no other, saying nobody is emailed", async () => {
+    const help = "Bookers get a calendar file, not an emailed invitation.";
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    expect(sheet().getByLabelText("Add to calendar")).toHaveValue("1");
+    expect(sheet().queryByText(help)).toBeNull();
+    fireEvent.change(sheet().getByLabelText("Add to calendar"), { target: { value: "3" } });
+    expect(sheet().getByText(help)).toBeInTheDocument();
+  });
+
+  it("starts a link in Uncloud's own calendar with nothing else connected", async () => {
+    connected = false;
+    types = [];
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    expect(sheet().getByLabelText("Add to calendar")).toHaveValue("3");
+    // There's no Meet to be had there.
+    expect(sheet().getByLabelText("Location")).not.toHaveValue("meet");
+    fireEvent.change(sheet().getByLabelText("Name"), { target: { value: "Coffee" } });
+    fireEvent.change(sheet().getByLabelText("Address or link"), { target: { value: "14 Alder St" } });
+    fireEvent.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(asked("POST", "/calendar/meeting-types")).toHaveLength(1));
+    expect(asked("POST", "/calendar/meeting-types")[0].body).toMatchObject({ calendar: 3, where: "address", address: "14 Alder St" });
   });
 
   it("changes what bookers see them called, apart from their link", async () => {
@@ -493,6 +539,7 @@ describe("the person's own", () => {
     fireEvent.click(sheet().getByRole("button", { name: "More options" }));
     expect(sheet().getByRole("checkbox", { name: "Work" })).not.toBeChecked();
     fireEvent.click(sheet().getByRole("checkbox", { name: "Work" }));
+    fireEvent.click(sheet().getByRole("checkbox", { name: "Uncloud" }));
     fireEvent.click(sheet().getByRole("checkbox", { name: "Holidays" }));
     const block = sheet().getByRole("checkbox", { name: "Block out the time on these calendars when meetings are booked" });
     expect(block).not.toBeChecked();
@@ -509,7 +556,7 @@ describe("the person's own", () => {
     const body = asked("PATCH", "/calendar/meeting-types/t1")[0].body!;
     expect(body).toMatchObject({
       path: "tea", most: 3, minutes: 25, invitees: 4, block: true,
-      // Only Work, which is what's marked busy: so it follows that.
+      // Work and Uncloud, which are what's marked busy: so it follows that.
       busy: null,
       hours: [{ day: "monday", from: "09:00", to: "24:00" }], days: [{ date: "2026-12-15", hours: [] }],
       questions: [{ id: "why", label: "Why?", long: true, required: true }, { id: "q1", label: "Who sent you?", long: false, required: false }],

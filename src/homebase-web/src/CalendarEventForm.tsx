@@ -1,0 +1,381 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { X } from "lucide-react";
+import { api, ProblemError, SignedOutError } from "./api";
+import type { CalendarEventWhole } from "./calendarApi";
+import { draftBody, draftChanges, draftOf, draftPlace, draftProblem, repeatsOtherwise, retryDraftChanges, startingAt } from "./calendarDraft";
+import type { Draft, Which } from "./calendarDraft";
+import { addDays, dayWords, zoneHere } from "./calendarTime";
+import CalendarSheet from "./CalendarSheet";
+import { OwnSchedule } from "./DayPicker";
+import { kindOf, readRepeat, repeatFrom, repeatOf, repeatWords, writeRepeat } from "./repeats";
+import type { Kind } from "./repeats";
+
+/** The choices an event that repeats is changed or deleted by. */
+export function WhichOnes({
+  asks,
+  busy,
+  one = true,
+  onChoose,
+}: {
+  asks: string;
+  busy: boolean;
+  /** Whether it can be only this one: not how it repeats, which is never one time's alone. */
+  one?: boolean;
+  onChoose: (which: Which) => void;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  const all = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Every choice, not only the first, which is all that having the focus would bring into view.
+    first.current?.focus({ preventScroll: true });
+    all.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  const choices: [Which, string][] = [["one", "This one"], ["later", "This one and later"], ["all", "All of them"]];
+  return (
+    <div role="group" aria-label={asks} className="calendar-which" ref={all}>
+      <strong>{asks}</strong>
+      {choices
+        .filter(([which]) => one || which !== "one")
+        .map(([which, words], index) => (
+          <button key={which} ref={index === 0 ? first : undefined} type="button" className="button secondary" disabled={busy} onClick={() => onChoose(which)}>
+            {words}
+          </button>
+        ))}
+    </div>
+  );
+}
+
+/** Where an event is, to be changed, with the zone to answer in. */
+const at = (event = "") => `/calendar/events${event && `/${encodeURIComponent(event)}`}?zone=${encodeURIComponent(zoneHere())}`;
+
+/** One new event across the quick and full forms. */
+export interface EventCreation {
+  id: string;
+  submitted?: Draft;
+  saving?: boolean;
+}
+
+/** Retries creation by id and applies only edits made since the first attempt. */
+function useAdding(creation: EventCreation | undefined, onSaved: () => void, onSignedOut: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function add(draft: Draft) {
+    if (!creation || creation.saving) return;
+    const problem = draftProblem(draft);
+    setError(problem ?? "");
+    if (problem) return;
+    creation.saving = true;
+    setBusy(true);
+    const first = creation.submitted === undefined;
+    const submitted = creation.submitted ?? draft;
+    creation.submitted = submitted;
+    try {
+      let made: CalendarEventWhole;
+      try {
+        made = await api<CalendarEventWhole>(at(), { method: "POST", body: JSON.stringify(draftBody(creation.id, submitted)) });
+      } catch (failure) {
+        if (first && failure instanceof ProblemError && [400, 507].includes(failure.status)) delete creation.submitted;
+        throw failure;
+      }
+      if (!first) {
+        const since = retryDraftChanges(draft, submitted, draftOf(made));
+        if (since === null || (Object.keys(since).length > 0 && !made.version))
+          throw new Error("This event has changed. Look at it again, then make your change.");
+        if (Object.keys(since).length > 0)
+          await api(at(made.id), { method: "PATCH", body: JSON.stringify({ ...since, which: "all", version: made.version }) });
+      }
+      onSaved();
+    } catch (failure) {
+      if (failure instanceof SignedOutError) onSignedOut();
+      else setError(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+    } finally {
+      creation.saving = false;
+      setBusy(false);
+    }
+  }
+  return { add, busy, error };
+}
+
+/**
+ * A new event where somebody clicked in the schedule: what it's called and when, over the hours it'll be in, with the rest
+ * of it a button away. It stays by its place, on whichever side of the day has room.
+ */
+export function QuickEvent({
+  creation,
+  draft,
+  onChange,
+  onMore,
+  onClose,
+  onSaved,
+  onSignedOut,
+}: {
+  creation: EventCreation;
+  draft: Draft;
+  onChange: (draft: Draft) => void;
+  onMore: () => void;
+  onClose: () => void;
+  onSaved: () => void;
+  onSignedOut: () => void;
+}) {
+  const { add, busy, error } = useAdding(creation, onSaved, onSignedOut);
+  const box = useRef<HTMLFormElement>(null);
+  const title = useRef<HTMLInputElement>(null);
+  const latest = useRef({ draft, onClose });
+  latest.current = { draft, onClose };
+  // Where it was clicked again is somewhere else to put the same event. A time typed here moves it too, and is still being typed.
+  useLayoutEffect(() => {
+    if (box.current?.contains(document.activeElement)) return;
+    title.current?.focus({ preventScroll: true });
+    box.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [draft.day, draft.time]);
+  useEffect(() => {
+    const away = (event: Event) => {
+      const target = event.target as Element;
+      if (box.current?.contains(target) || target.closest?.(".calendar-day")) return;
+      // Nothing that's been typed goes for a click that missed.
+      if (!latest.current.draft.title.trim()) latest.current.onClose();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") latest.current.onClose();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
+  return (
+    <form
+      ref={box}
+      className="calendar-quick"
+      aria-label="New event"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void add(draft);
+      }}
+    >
+      <div className="calendar-quick-title">
+        <input ref={title} className="path-input" aria-label="Title" disabled={busy} placeholder="Title" maxLength={500} autoComplete="off" value={draft.title} onChange={(event) => onChange({ ...draft, title: event.target.value })} />
+        <button type="button" className="icon-button" aria-label="Close" disabled={busy} onClick={onClose}>
+          <X size={18} />
+        </button>
+      </div>
+      <span>{dayWords(draft.day)}</span>
+      <div className="calendar-quick-times">
+        <input type="time" className="path-input" aria-label="Starts" disabled={busy} required value={draft.time} onChange={(event) => event.target.value && onChange(startingAt(draft, draft.day, event.target.value))} />
+        <span>to</span>
+        <input
+          type="time"
+          className="path-input"
+          aria-label="Ends"
+          disabled={busy}
+          required
+          value={draft.endTime}
+          // Midnight is the end of the day it's on.
+          onChange={(event) => event.target.value && onChange({ ...draft, endTime: event.target.value, endDay: event.target.value === "00:00" ? addDays(draft.day, 1) : draft.day })}
+        />
+      </div>
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="calendar-form-actions">
+        <button className="button primary" disabled={busy}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+        <button type="button" className="button secondary" disabled={busy} onClick={onMore}>
+          More options
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** How it repeats: never, one of those with a name, or a schedule of somebody's own, which opens under it. */
+function RepeatField({ id, draft, onChange }: { id: string; draft: Draft; onChange: (repeat: string | null) => void }) {
+  const { repeat, day } = draft;
+  const kind = kindOf(repeat, day);
+  // Chosen, it's one of somebody's own though what it starts from has a name.
+  const [own, setOwn] = useState(kind === "custom");
+  return (
+    <>
+      <div className="field">
+        <label htmlFor={id}>Repeat</label>
+        <select
+          id={id}
+          className="path-input"
+          value={own ? "custom" : kind}
+          onChange={(event) => {
+            const next = event.target.value as Kind;
+            setOwn(next === "custom");
+            if (next !== "custom") onChange(repeatOf(next, day));
+            else if (repeat === null) onChange(writeRepeat(repeatFrom(day, "WEEKLY")));
+          }}
+        >
+          <option value="never">Never</option>
+          {(["day", "weekday", "week", "month", "year"] as const).map((each) => (
+            <option key={each} value={each}>
+              {repeatWords(repeatOf(each, day))}
+            </option>
+          ))}
+          <option value="custom">Custom…</option>
+        </select>
+      </div>
+      {own && (
+        <div className="calendar-repeat-own" role="group" aria-label="Repeats">
+          <OwnSchedule repeat={readRepeat(repeat) ?? repeatFrom(day, "WEEKLY")} day={day} onChange={(next) => onChange(writeRepeat(next))} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Everything there is to an event of the person's own calendar (docs/calendar.md, Uncloud's own calendar), in the panel: a
+ * new one, or one that's there, which if it repeats asks which of its times have changed once that's been said.
+ */
+export default function CalendarEventForm({
+  event,
+  creation,
+  draft,
+  onDraft,
+  onClose,
+  onSaved,
+  onSignedOut,
+}: {
+  /** The one being changed, as it was opened; null for a new one. */
+  event: CalendarEventWhole | null;
+  creation?: EventCreation;
+  /** A new one as far as it's been said, which is drawn in the schedule too. One that's there starts from itself. */
+  draft?: Draft;
+  onDraft?: (draft: Draft) => void;
+  onClose: () => void;
+  onSaved: () => void;
+  onSignedOut: () => void;
+}) {
+  const id = useId();
+  const [was] = useState(() => (event ? draftOf(event) : draft!));
+  const [edited, setEdited] = useState(was);
+  const now = event ? edited : draft!;
+  const set = (next: Draft) => {
+    // Asked which, and then something else changed: it's asked again.
+    setAsking(false);
+    if (event) setEdited(next);
+    else onDraft?.(next);
+  };
+  const adding = useAdding(creation, onSaved, onSignedOut);
+  const [asking, setAsking] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const changingNow = useRef(false);
+  const close = () => {
+    if (!changingNow.current && !creation?.saving) onClose();
+  };
+  const [problem, setProblem] = useState("");
+  const busy = adding.busy || changing;
+  const error = problem || adding.error;
+  const title = useRef<HTMLInputElement>(null);
+  // Once the panel is open, which gives its focus to the first thing in it.
+  useEffect(() => title.current?.focus(), []);
+
+  async function change(which: Which) {
+    if (!event || changingNow.current) return;
+    changingNow.current = true;
+    setChanging(true);
+    setProblem("");
+    try {
+      await api(at(event.id), {
+        method: "PATCH",
+        body: JSON.stringify({ ...draftChanges(now, was), which, version: event.version }),
+      });
+      onSaved();
+    } catch (failure) {
+      if (failure instanceof SignedOutError) onSignedOut();
+      else setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+      setAsking(false);
+    } finally {
+      changingNow.current = false;
+      setChanging(false);
+    }
+  }
+
+  function save(submitted: FormEvent) {
+    submitted.preventDefault();
+    if (changingNow.current || creation?.saving) return;
+    if (!event) {
+      void adding.add(now);
+      return;
+    }
+    const wrong = draftProblem(now);
+    setProblem(wrong ?? "");
+    if (wrong) return;
+    if (Object.keys(draftChanges(now, was)).length === 0) onClose();
+    else if (event.repeating) setAsking(true);
+    else void change("all");
+  }
+
+  const place = draftPlace(now, event);
+  const field = (key: string, label: string, control: ReactNode) => (
+    <div className="field">
+      <label htmlFor={`${id}-${key}`}>{label}</label>
+      {control}
+    </div>
+  );
+  const moment = (key: "start" | "end", label: string, day: string, time: string, onDay: (day: string) => void, onTime: (time: string) => void) => (
+    <div className="field">
+      <label htmlFor={`${id}-${key}`}>{label}</label>
+      <div className={now.allDay ? undefined : "calendar-moment"}>
+        <input id={`${id}-${key}`} type="date" className="path-input" required value={day} min={key === "end" ? now.day : undefined} onChange={(changed) => changed.target.value && onDay(changed.target.value)} />
+        {!now.allDay && <input type="time" className="path-input" required aria-label={`${label} at`} value={time} onChange={(changed) => changed.target.value && onTime(changed.target.value)} />}
+      </div>
+    </div>
+  );
+  return (
+    <CalendarSheet title={event ? "Edit event" : "New event"} className="booking-edit" busy={busy} onClose={close}>
+      <form onSubmit={save}>
+        <fieldset className="calendar-form" disabled={busy}>
+          {field("title", "Title", <input ref={title} id={`${id}-title`} className="path-input" maxLength={500} autoComplete="off" value={now.title} onChange={(changed) => set({ ...now, title: changed.target.value })} />)}
+          <div className="calendar-when">
+            {moment("start", "Starts", now.day, now.time, (day) => set(startingAt(now, day)), (time) => set(startingAt(now, now.day, time)))}
+            {moment("end", "Ends", now.endDay, now.endTime, (endDay) => set({ ...now, endDay }), (endTime) => set({ ...now, endTime }))}
+            {place && <p className="field-help">{place} time</p>}
+            <label className="booking-listed">
+              <input type="checkbox" checked={now.allDay} onChange={(changed) => set({ ...now, allDay: changed.target.checked })} />
+              All day
+            </label>
+          </div>
+          <RepeatField id={`${id}-repeat`} draft={now} onChange={(repeat) => set({ ...now, repeat })} />
+          {field(
+            "location",
+            "Location",
+            <input id={`${id}-location`} className="path-input" maxLength={1000} placeholder="A place, or a call’s link" autoComplete="off" value={now.location} onChange={(changed) => set({ ...now, location: changed.target.value })} />,
+          )}
+          {field("notes", "Notes", <textarea id={`${id}-notes`} className="path-input" rows={2} maxLength={20000} value={now.notes} onChange={(changed) => set({ ...now, notes: changed.target.value })} />)}
+          <label className="booking-listed">
+            <input type="checkbox" checked={now.busy} onChange={(changed) => set({ ...now, busy: changed.target.checked })} />
+            Counts as busy
+          </label>
+          {error && (
+            <p className="error-message" role="alert">
+              {error}
+            </p>
+          )}
+          {asking ? (
+            <WhichOnes asks="Change which ones?" busy={busy} one={!repeatsOtherwise(now, was)} onChoose={(which) => void change(which)} />
+          ) : (
+            <div className="side-sheet-actions">
+              <button className="button primary" disabled={busy}>
+                {busy ? "Saving…" : "Save"}
+              </button>
+              <button type="button" className="button secondary" disabled={busy} onClick={onClose}>
+                Cancel
+              </button>
+            </div>
+          )}
+        </fieldset>
+      </form>
+    </CalendarSheet>
+  );
+}
