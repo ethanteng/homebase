@@ -18,6 +18,7 @@ export interface Note {
   shared: boolean;
   /** Whether it's the copy Syncthing keeps of a note changed in two places. */
   conflict: boolean;
+  favorite: boolean;
 }
 
 export interface NotesPage {
@@ -51,11 +52,12 @@ export interface PlacedNote {
 const at = (path: string) => new URLSearchParams({ path }).toString();
 
 export function listNotes(
-  asked: { notebook?: string | null; q?: string; before?: string | null; limit?: number },
+  asked: { notebook?: string | null; favorites?: boolean; q?: string; before?: string | null; limit?: number },
   signal?: AbortSignal,
 ): Promise<NotesPage> {
   const query = new URLSearchParams();
   if (asked.notebook) query.set("notebook", asked.notebook);
+  if (asked.favorites) query.set("favorites", "true");
   if (asked.q) query.set("q", asked.q);
   if (asked.before) query.set("before", asked.before);
   if (asked.limit) query.set("limit", String(asked.limit));
@@ -82,6 +84,11 @@ export const moveNote = (path: string, notebook: string | null, account: string)
   ownApi<PlacedNote>(`/notes/move?${at(path)}`, {
     method: "POST", body: JSON.stringify({ notebook }), headers: { "X-Homebase-User": account },
   });
+
+/** Makes a note a favorite, or stops it being one. The note itself is as it was. */
+export async function favoriteNote(path: string, favorite: boolean, account: string): Promise<void> {
+  await ownApi(`/notes/favorite?${at(path)}`, { method: "POST", body: JSON.stringify({ favorite }), headers: { "X-Homebase-User": account } });
+}
 
 /** To Trash, with its pictures. */
 export async function deleteNote(path: string, account: string): Promise<void> {

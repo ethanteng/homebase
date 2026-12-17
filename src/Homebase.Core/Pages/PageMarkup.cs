@@ -99,12 +99,13 @@ public static partial class PageMarkup
             case "li":
                 // A checklist item is written the way an Evernote note writes one: a box ahead of its
                 // text, which any browser shows, and which Uncloud reads back as a checklist item. One
-                // that's a to-do for a day says which, and one that's done, when (docs/notes.md, To-dos).
+                // that's a to-do for a day says which and what goes with it, and one that's done, when
+                // (docs/notes.md, To-dos).
                 html.Append(reader.GetAttribute("data-checked") switch
                 {
                     null => "<li>",
-                    "true" => TaskLines.Opening(true, Day(reader), Moment(reader)),
-                    "false" => TaskLines.Opening(false, Day(reader), null),
+                    "true" => TaskLines.Opening(Marks(reader, done: true)),
+                    "false" => TaskLines.Opening(Marks(reader, done: false)),
                     _ => throw Refused()
                 });
                 return "li";
@@ -140,11 +141,17 @@ public static partial class PageMarkup
         if (written is { Length: > 0 }) html.Append("</").Append(written).Append('>');
     }
 
-    private static DateOnly? Day(XmlReader reader) =>
-        reader.GetAttribute("data-day") is { } day ? TaskLines.Day(day) ?? throw Refused() : null;
+    /// <summary>What a checklist line says of itself, each thing as it should be said or the page is refused.</summary>
+    private static LineMarks Marks(XmlReader reader, bool done)
+    {
+        return new LineMarks(done, Said("data-done", TaskLines.Moment), Said("data-day", TaskLines.Day), Word("data-time", TaskLines.Time),
+            Word("data-repeat", text => RepeatRule.Of(text)?.Text), Said("data-order", TaskLines.Order));
 
-    private static DateTimeOffset? Moment(XmlReader reader) =>
-        reader.GetAttribute("data-done") is { } done ? TaskLines.Moment(done) ?? throw Refused() : null;
+        T? Said<T>(string name, Func<string?, T?> read) where T : struct =>
+            reader.GetAttribute(name) is { } said ? read(said) ?? throw Refused() : null;
+        string? Word(string name, Func<string?, string?> read) =>
+            reader.GetAttribute(name) is { } said ? read(said) ?? throw Refused() : null;
+    }
 
     /// <summary>A whole number in range, or null for anything else.</summary>
     private static int? Number(string? value, int least, int most) =>

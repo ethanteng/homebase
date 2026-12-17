@@ -20,7 +20,15 @@ public static partial class PageDocument
     private static readonly string Css = EvernotePage.Css
         + "li.task{list-style:none}li.task>input{margin:0 .45em 0 -1.35em}li.task>input+p{display:inline}"
         + "li.task[data-day]::before{content:attr(data-day);float:right;margin:.15em 0 0 .75em;padding:.05em .6em;border-radius:1em;"
-        + "background:#eaeef3;color:#4f5766;font-size:.8em;white-space:nowrap}";
+        + "background:#eaeef3;color:#4f5766;font-size:.8em;white-space:nowrap}"
+        + "li.task[data-time]::before{content:attr(data-day) ' 'attr(data-time)}";
+
+    /// <summary>
+    /// What somebody has said of a page, apart from what's in it, which it keeps in its head as everything else about it
+    /// is kept in it: a note they've made a favorite; a to-do list they've archived; and where a list is among the others.
+    /// </summary>
+    internal const string Favorite = "favorite", Archived = "archived", Place = "place";
+    private static readonly string[] Labels = [Favorite, Archived, Place];
 
     /// <param name="body">The page's content, from <see cref="PageMarkup.Render"/>.</param>
     /// <param name="before">The page as it was, whose dates and tags it keeps.</param>
@@ -30,8 +38,9 @@ public static partial class PageDocument
     /// The name Uncloud gave its file after its title, kept in the page so that a name somebody chose since is never
     /// taken for one of Uncloud's. Not said, the page keeps what it had.
     /// </param>
+    /// <param name="copied">Whether this is another page beside the one before, which isn't a favorite because that one is.</param>
     public static string Write(
-        string body, string before, string name, DateTimeOffset now, DateTimeOffset? created = null, string? named = null)
+        string body, string before, string name, DateTimeOffset now, DateTimeOffset? created = null, string? named = null, bool copied = false)
     {
         var head = PageSource.Head(before);
         var page = new StringBuilder(body.Length + 2048)
@@ -46,6 +55,8 @@ public static partial class PageDocument
         if (Meta(head, "keywords") is { } keywords) page.Append("<meta name=\"keywords\" content=\"").Append(keywords).Append("\">\n");
         if ((named is null ? Meta(head, "filename") : PageMarkup.Escape(named)) is { } filename)
             page.Append("<meta name=\"filename\" content=\"").Append(filename).Append("\">\n");
+        foreach (var label in Labels)
+            if (!copied && Meta(head, label) is { } said) page.Append(Label(label, said));
         page.Append("<title>").Append(PageMarkup.Escape(Title(body) ?? Path.GetFileNameWithoutExtension(name))).Append("</title>\n")
             .Append("<style>").Append(Css).Append("</style>\n</head>\n<body>\n<article class=\"page\">\n")
             .Append(body)
@@ -67,6 +78,30 @@ public static partial class PageDocument
                     page.AsSpan(tag.Groups[2].Index + tag.Groups[2].Length));
         return page;
     }
+
+    /// <summary>
+    /// A page with one of these said of it in its head, or no longer said, and nothing else in it changed. As it was when
+    /// it has no head to say it in, as no page Uncloud lets anybody edit is without one.
+    /// </summary>
+    /// <param name="said">What's said, which holds nothing a page would have to escape, or null for nothing.</param>
+    internal static string Labelled(string page, string label, string? said)
+    {
+        var head = PageSource.Head(page);
+        if (Meta(head, label) is { } before)
+        {
+            if (before == said) return page;
+            var there = Label(label, before);
+            var at = head.IndexOf(there, StringComparison.Ordinal);
+            // Not written by Uncloud, so not Uncloud's to take out.
+            if (at < 0) return page;
+            return string.Concat(page.AsSpan(0, at), said is null ? "" : Label(label, said), page.AsSpan(at + there.Length));
+        }
+        return said is null || !page.AsSpan(head.Length).StartsWith("</head>", StringComparison.OrdinalIgnoreCase)
+            ? page
+            : page.Insert(head.Length, Label(label, said));
+    }
+
+    private static string Label(string name, string said) => $"<meta name=\"{name}\" content=\"{said}\">\n";
 
     private static string Moment(DateTimeOffset time) =>
         time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);

@@ -1,6 +1,8 @@
 import type { Node as PageNode } from "prosemirror-model";
 import type { EditorView, NodeView, ViewMutationRecord } from "prosemirror-view";
-import { dayName, overdue } from "../days";
+import { past, whenName } from "../days";
+import type { When } from "../days";
+import { repeatWords } from "../repeats";
 import { momentNow } from "./schema";
 import type { PageHost } from "./sitting";
 import { pictureSource } from "./urls";
@@ -38,13 +40,19 @@ export class PictureView implements NodeView {
   }
 }
 
-/** A checklist line whose day is being picked: where it is in the page as it is then, its day, and the button pressed. */
+/** A checklist line being given a day: where it is in the page as it is then, when it's for, and the button pressed. */
 export interface Picking {
   at: () => number | undefined;
-  day: string | null;
+  when: When;
   anchor: HTMLElement;
 }
 
+const whenOf = ({ attrs }: PageNode): When => ({ day: attrs.day as string | null, time: attrs.time as string | null, repeat: attrs.repeat as string | null });
+
+const REPEATS =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 9 3-3 3 3"/><path d="M13 18H7a2 2 0 0 1-2-2V6"/>' +
+  '<path d="m22 15-3 3-3-3"/><path d="M11 6h6a2 2 0 0 1 2 2v10"/></svg>';
 const CALENDAR =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/>' +
@@ -97,7 +105,8 @@ export class ItemView implements NodeView {
     this.box.disabled = !this.view.editable;
     this.dom.className = done ? "page-task done" : "page-task";
 
-    const day = this.node.attrs.day as string | null;
+    const when = whenOf(this.node);
+    const { day, time, repeat } = when;
     const pick = this.view.editable ? this.pick : null;
     this.day?.remove();
     this.day = null;
@@ -105,15 +114,16 @@ export class ItemView implements NodeView {
     if (day === null && (!pick || done)) return;
     const chip = document.createElement(pick ? "button" : "span");
     chip.contentEditable = "false";
-    chip.className = day === null ? "page-day none" : `day-chip page-day${!done && overdue(day) ? " overdue" : ""}`;
+    chip.className = day === null ? "page-day none" : `day-chip page-day${!done && past(when) ? " overdue" : ""}`;
     chip.innerHTML = CALENDAR;
-    if (day !== null) chip.append(dayName(day));
+    if (day !== null) chip.append(whenName(day, time));
+    if (repeat !== null) chip.insertAdjacentHTML("beforeend", REPEATS);
     if (pick && chip instanceof HTMLButtonElement) {
       chip.type = "button";
       chip.title = day === null ? "Add a day" : "Change the day";
       // Keeps the cursor where it is in the page.
       chip.addEventListener("mousedown", (event) => event.preventDefault());
-      chip.addEventListener("click", () => pick({ at: this.getPos, day: this.node.attrs.day as string | null, anchor: chip }));
+      chip.addEventListener("click", () => pick({ at: this.getPos, when: whenOf(this.node), anchor: chip }));
     }
     this.day = chip;
     this.name();
@@ -123,9 +133,10 @@ export class ItemView implements NodeView {
   /** Says which line its day's button is for. */
   private name() {
     if (!(this.day instanceof HTMLButtonElement)) return;
-    const day = this.node.attrs.day as string | null;
+    const { day, time, repeat } = whenOf(this.node);
     const words = this.node.firstChild?.textContent.trim() ?? "";
-    this.day.setAttribute("aria-label", [day === null ? "Add a day" : `Change the day, ${dayName(day)}`, words].filter(Boolean).join(": "));
+    const said = day === null ? "Add a day" : `Change the day, ${whenName(day, time)}${repeat ? `, ${repeatWords(repeat).toLowerCase()}` : ""}`;
+    this.day.setAttribute("aria-label", [said, words].filter(Boolean).join(": "));
   }
 
   update(node: PageNode): boolean {

@@ -8,8 +8,8 @@ import type { Todo, TodoList } from "./todosApi";
 import { unsavedWork } from "./unsaved";
 
 /**
- * The To-dos page (docs/notes.md, To-dos): everything for a day by day, with what's overdue under today; a
- * card for each list with what has no day; and each thing done to one shown at once and sent in turn. What
+ * The To-dos page (docs/notes.md, To-dos): everything for a day by day, with what's overdue under today; the
+ * lists, each opening to what has no day; and each thing done to one shown at once and sent in turn. What
  * matters is that a tick or a word is never lost without being said, nor done to another to-do than the one
  * it was meant for.
  */
@@ -20,6 +20,7 @@ const gone = () => json({ detail: "That to-do isn’t there any more. It may hav
 
 let todos: Omit<Todo, "id">[];
 let lists: TodoList[];
+let archived: TodoList[];
 let asked: string[];
 let reading: number;
 /** What's been added, by what it was asked for as. */
@@ -34,12 +35,12 @@ const idOf = (todo: Omit<Todo, "id">) => {
   const nth = todos.filter((one) => one.path === todo.path && one.text === todo.text).indexOf(todo);
   return `${todo.path}|${todo.text}${nth > 0 ? `|${nth}` : ""}`.replace(/[^\w|]/g, "-");
 };
-const shown = (todo: Omit<Todo, "id">): Todo => ({ ...todo, id: idOf(todo) });
+const shown = (todo: Omit<Todo, "id">): Todo => ({ ...todo, id: idOf(todo), line: todos.filter((one) => one.path === todo.path).indexOf(todo) });
 const inList = (text: string, list: string, day: string | null = null, more: Partial<Todo> = {}): Omit<Todo, "id"> => ({
-  text, done: false, doneAt: null, day, path: `To-dos/${list}.html`, list, note: null, ...more,
-});
+  text, done: false, doneAt: null, day, time: null, repeat: null, next: null, path: `To-dos/${list}.html`, list, note: null, ...more,
+} as Omit<Todo, "id">);
 const inNote = (text: string, note: string, day: string): Omit<Todo, "id"> => ({
-  text, done: false, doneAt: null, day, path: `Notes/${note}.html`, list: null, note,
+  text, done: false, doneAt: null, day, time: null, repeat: null, next: null, line: 0, path: `Notes/${note}.html`, list: null, note,
 });
 
 async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -48,7 +49,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const method = init?.method ?? "GET";
   const body = init?.body ? JSON.parse(String(init.body)) : null;
   const what = `${method} ${decodeURIComponent(path)}`;
-  if (path.startsWith("/notes")) asked.push(body ? `${what} ${JSON.stringify({ ...body, adding: undefined })}` : what);
+  if (path.startsWith("/notes")) asked.push(body ? `${what} ${JSON.stringify({ ...body, adding: undefined, today: undefined })}` : what);
   await before?.(what);
   const answer = respond(url, path, method, body);
   await after?.(what);
@@ -59,27 +60,45 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
   const at = url.searchParams.get("path");
   if (path === "/notes/todos" && method === "GET") {
     const since = Date.parse(url.searchParams.get("since")!);
-    const there = todos.filter((todo) => !todo.done || Date.parse(todo.doneAt!) >= since);
-    return json({ todos: there.map(shown), lists, reading });
+    const away = new Set(archived.map((list) => list.path));
+    const there = todos.filter((todo) => (!todo.done || Date.parse(todo.doneAt!) >= since) && !away.has(todo.path));
+    return json({ todos: there.map(shown), lists, archived, reading });
   }
-  if (path === "/notes/todos/done")
-    return json({ todos: todos.filter((todo) => todo.done).map(shown).sort((a, b) => (a.doneAt! < b.doneAt! ? 1 : -1)), next: null });
+  if (path === "/notes/todos/done") {
+    const list = url.searchParams.get("list");
+    const done = todos.filter((todo) => todo.done && (list === null ? todo.day !== null : todo.path === list));
+    return json({ todos: done.map(shown).sort((a, b) => (a.doneAt! < b.doneAt! ? 1 : -1)), next: null });
+  }
   if (path === "/notes/todos") {
-    const { text, day, list, adding } = body as unknown as { text: string; day: string | null; list: string | null; adding: string };
+    const { text, list, adding, ...when } = body as unknown as Todo & { adding: string };
     const there = added.get(adding);
     if (there) return json(there);
-    if (!list && !lists.some((one) => one.name === "To-dos")) lists.push({ path: "To-dos/To-dos.html", name: "To-dos", shared: false, open: 0 });
+    if (!list && !lists.some((one) => one.name === "To-dos")) lists.unshift({ path: "To-dos/To-dos.html", name: "To-dos", shared: false, open: 0, noList: true });
     const into = lists.find((one) => one.path === (list ?? "To-dos/To-dos.html"));
     if (!into) return json({ detail: "That list isn’t there any more." }, 404);
-    const made = inList(text, into.name, day);
+    const made = inList(text, into.name, when.day, { time: when.time, repeat: when.repeat });
     todos.push(made);
     added.set(adding, shown(made));
     return json(shown(made));
   }
   if (path === "/notes/lists" && method === "POST") {
-    const made = { path: `To-dos/${body!.name}.html`, name: body!.name, shared: false, open: 0 };
+    const made = { path: `To-dos/${body!.name}.html`, name: body!.name, shared: false, open: 0, noList: false };
     lists.push(made);
     return json(made);
+  }
+  if (path === "/notes/lists" && method === "GET") return json({ todos: todos.filter((todo) => todo.path === at && !todo.done).map(shown) });
+  if (path === "/notes/lists/archive") {
+    const list = [...lists, ...archived].find((one) => one.path === at)!;
+    lists = lists.filter((one) => one !== list);
+    archived = archived.filter((one) => one !== list);
+    (body!.archived ? archived : lists).push(list);
+    return json({ archived: body!.archived });
+  }
+  if (path === "/notes/lists/place") {
+    const list = lists.find((one) => one.path === at)!;
+    lists = lists.filter((one) => one !== list);
+    lists.splice(body!.after ? lists.findIndex((one) => one.path === body!.after) + 1 : lists.filter((one) => one.noList).length, 0, list);
+    return json({ placed: true });
   }
   if (path === "/notes/lists") {
     const list = lists.find((one) => one.path === at)!;
@@ -93,6 +112,18 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
     Object.assign(list, { path: to, name: body!.name });
     return json({ path: to, etag: "" });
   }
+  const placing = /^\/notes\/todos\/(.+)\/place$/.exec(path)?.[1];
+  if (placing) {
+    const todo = todos.find((one) => idOf(one) === decodeURIComponent(placing));
+    const { day, list, after, before: ahead } = body as unknown as { day: string | null; list: string | null; after?: string; before?: string };
+    const beside = todos.find((one) => idOf(one) === (after ?? ahead));
+    if (!todo || ((after ?? ahead) && !beside)) return gone();
+    if (day === null) Object.assign(todo, { path: list, list: lists.find((one) => one.path === list)!.name });
+    else if (!(todo.day !== null && todo.day < "2026-12-16" && day === "2026-12-16")) todo.day = day;
+    todos = todos.filter((one) => one !== todo);
+    todos.splice(beside ? todos.indexOf(beside) + (after ? 1 : 0) : todos.length, 0, todo);
+    return json(shown(todo));
+  }
   const id = /^\/notes\/todos\/(.+)$/.exec(path)?.[1];
   if (id) {
     const todo = todos.find((one) => idOf(one) === decodeURIComponent(id));
@@ -101,8 +132,14 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
       todos = todos.filter((one) => one !== todo);
       return json({ deleted: true });
     }
-    const { list, ...rest } = body as unknown as { list?: string; done?: boolean };
-    Object.assign(todo, rest, rest.done === undefined ? {} : { doneAt: rest.done ? new Date().toISOString() : null });
+    const { list, today: _, ...rest } = body as unknown as { list?: string; today: string } & Partial<Todo>;
+    if (rest.done && todo.repeat) {
+      // The next of it goes after it, as the host puts it.
+      todos.splice(todos.indexOf(todo) + 1, 0, { ...todo, day: todo.next });
+      Object.assign(todo, { repeat: null, next: null });
+    }
+    Object.assign(todo, rest, rest.day === null ? { time: null, repeat: null } : {});
+    if (rest.done !== undefined) todo.doneAt = rest.done ? new Date().toISOString() : null;
     if (list) Object.assign(todo, { path: list, list: lists.find((one) => one.path === list)!.name });
     return json(shown(todo));
   }
@@ -124,7 +161,8 @@ const open = () =>
 
 const under = (heading: string) => screen.findByRole("region", { name: heading });
 const words = (region: HTMLElement) => within(region).queryAllByRole("checkbox").map((box) => box.getAttribute("aria-label"));
-const box = (text: string) => screen.findByRole("checkbox", { name: text });
+/** Its box under its day, or in its list when it has none. One with both has another there. */
+const box = async (text: string) => (await screen.findAllByRole("checkbox", { name: text }))[0];
 const changes = () => asked.filter((one) => !one.startsWith("GET"));
 const unreachable = () => Promise.reject(new TypeError("Failed to fetch"));
 
@@ -135,10 +173,11 @@ beforeEach(() => {
   asked = [];
   reading = 0;
   added = new Map();
+  archived = [];
   before = after = null;
   lists = [
-    { path: "To-dos/Groceries.html", name: "Groceries", shared: true, open: 2 },
-    { path: "To-dos/House.html", name: "House", shared: false, open: 3 },
+    { path: "To-dos/Groceries.html", name: "Groceries", shared: true, open: 2, noList: false },
+    { path: "To-dos/House.html", name: "House", shared: false, open: 3, noList: false },
   ];
   todos = [
     inNote("Renew passport", "Lisbon in March", "2026-12-14"),
@@ -194,11 +233,22 @@ describe("To-dos", () => {
     expect(words(await under("Tomorrow"))).toEqual(["Book flights"]);
     expect(words(await under("Friday"))).toEqual(["Pay the studio rent"]);
     expect(words(await under("Monday, December 21"))).toEqual(["Order firewood"]);
-    // Ticked today, it's still there to be put back. Ticked before, it isn't.
-    expect(words(await under("Groceries"))).toEqual(["Oat milk", "Limes"]);
-    expect(await box("Limes")).toBeChecked();
-    expect(words(await under("House"))).toEqual(["Fix the gate latch"]);
+    // What's completed isn't there, whenever that was.
+    expect(words(await under("Groceries"))).toEqual(["Oat milk"]);
+    // A list has everything in it, as its page has them, with its day.
+    const house = await under("House");
+    expect(words(house)).toEqual(["Call the plumber", "Pay the studio rent", "Order firewood", "Fix the gate latch"]);
+    expect(within(house).getAllByRole("listitem").map((line) => line.querySelector(".day-chip")?.textContent ?? "")).toEqual(["Today", "Friday", "Dec 21", ""]);
+    expect(within(house).getByLabelText("4 to do")).toBeInTheDocument();
     expect(within(await under("Groceries")).getByRole("img", { name: "Shared by link" })).toBeInTheDocument();
+  });
+
+  it("is one to-do wherever it's shown: ticked in its list, it's ticked under its day", async () => {
+    open();
+    fireEvent.click(within(await under("House")).getByRole("checkbox", { name: "Call the plumber" }));
+    for (const one of screen.getAllByRole("checkbox", { name: "Call the plumber" })) expect(one).toBeChecked();
+    expect(screen.getAllByRole("checkbox", { name: "Call the plumber" })).toHaveLength(2);
+    await waitFor(() => expect(changes()).toHaveLength(1));
   });
 
   it("open the note they're in", async () => {
@@ -207,16 +257,22 @@ describe("To-dos", () => {
     expect(onOpenNote).toHaveBeenCalledWith("Notes/Lisbon in March.html");
   });
 
-  it("are added with a day and a list, or to a list with none, one after another", async () => {
+  it("are added with a day, a time, a repeat and a list, or to a list with none, one after another", async () => {
     open();
     const line = await screen.findByRole("textbox", { name: "Add a to-do" });
     await box("Oat milk");
     fireEvent.change(screen.getByRole("combobox", { name: "List" }), { target: { value: "To-dos/House.html" } });
     fireEvent.click(screen.getByRole("button", { name: "Day: Today" }));
     fireEvent.click(screen.getByRole("button", { name: "Tomorrow" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Time" }), { target: { value: "15:00" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "week" } });
+    expect(screen.getByRole("button", { name: "Day: Tomorrow, 3 PM, every thursday" })).toHaveTextContent("Tomorrow, 3 PM");
     fireEvent.change(line, { target: { value: " Sand the  door " } });
     fireEvent.submit(line);
     expect(line).toHaveValue("");
+    // The next is for the same day, and in no list unless it's said.
+    expect(screen.getByRole("button", { name: "Day: Tomorrow" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "List" })).toHaveDisplayValue("No list");
     expect(words(await under("Tomorrow"))).toEqual(["Book flights", "Sand the door"]);
 
     const add = screen.getByRole("textbox", { name: "Add to Groceries" });
@@ -226,14 +282,42 @@ describe("To-dos", () => {
     }
     await waitFor(() => expect(changes()).toHaveLength(3));
     expect(changes()).toEqual([
-      'POST /notes/todos {"text":"Sand the door","day":"2026-12-17","list":"To-dos/House.html"}',
-      'POST /notes/todos {"text":"Rice","day":null,"list":"To-dos/Groceries.html"}',
-      'POST /notes/todos {"text":"Dish soap","day":null,"list":"To-dos/Groceries.html"}',
+      'POST /notes/todos {"text":"Sand the door","day":"2026-12-17","time":"15:00","repeat":"FREQ=WEEKLY;BYDAY=TH","list":"To-dos/House.html"}',
+      'POST /notes/todos {"text":"Rice","day":null,"time":null,"repeat":null,"list":"To-dos/Groceries.html"}',
+      'POST /notes/todos {"text":"Dish soap","day":null,"time":null,"repeat":null,"list":"To-dos/Groceries.html"}',
     ]);
-    await waitFor(async () => expect(words(await under("Groceries"))).toEqual(["Oat milk", "Limes", "Rice", "Dish soap"]));
+    await waitFor(async () => expect(words(await under("Groceries"))).toEqual(["Oat milk", "Rice", "Dish soap"]));
   });
 
-  it("go in a first list when there isn't one", async () => {
+  it("are added to a list as what's typed is left, so it never only looks as though it was", async () => {
+    open();
+    const line = await screen.findByRole("textbox", { name: "Add to Groceries" });
+    await box("Oat milk");
+    line.focus();
+    fireEvent.change(line, { target: { value: "Pay the fee" } });
+    // Somebody looking at another window is still typing.
+    fireEvent.blur(line);
+    expect(changes()).toEqual([]);
+    act(() => line.blur());
+    expect(line).toHaveValue("");
+    expect(words(await under("Groceries"))).toEqual(["Oat milk", "Pay the fee"]);
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    fireEvent.change(line, { target: { value: "Nothing" } });
+    fireEvent.keyDown(line, { key: "Escape" });
+    expect(line).toHaveValue("");
+    fireEvent.blur(line);
+    expect(changes()).toHaveLength(1);
+
+    // The line at the top has choices beside what's typed, and a button while there's something to add.
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Add a to-do" }), { target: { value: "Pay taxes" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "List" }), { target: { value: "To-dos/House.html" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(words(await under("Today"))).toContain("Pay taxes");
+    expect(words(await under("House"))).toContain("Pay taxes");
+  });
+
+  it("go in no list unless one's chosen, before there's anywhere for those too", async () => {
     lists = [];
     todos = [];
     open();
@@ -242,9 +326,15 @@ describe("To-dos", () => {
     fireEvent.click(screen.getByRole("button", { name: "No day" }));
     fireEvent.change(line, { target: { value: "Buy stamps" } });
     fireEvent.submit(line);
-    await waitFor(() => expect(changes()).toEqual(['POST /notes/todos {"text":"Buy stamps","day":null,"list":null}']));
-    expect(words(await under("To-dos"))).toEqual(["Buy stamps"]);
-    expect(await screen.findByRole("textbox", { name: "Add to To-dos" })).toBeInTheDocument();
+    await waitFor(() => expect(changes()).toEqual(['POST /notes/todos {"text":"Buy stamps","day":null,"time":null,"repeat":null,"list":null}']));
+    await waitFor(async () => expect(words(await under("No list"))).toEqual(["Buy stamps"]));
+    const add = screen.getByRole("textbox", { name: "Add to No list" });
+    fireEvent.change(add, { target: { value: "Find the key" } });
+    fireEvent.submit(add);
+    await waitFor(() => expect(changes()[1]).toContain('"list":"To-dos/To-dos.html"'));
+    expect(words(await under("No list"))).toEqual(["Buy stamps", "Find the key"]);
+    // It isn't a list to be renamed, shared, archived or deleted.
+    expect(within(await under("No list")).queryByRole("button", { name: /More for/ })).toBeNull();
   });
 
   it("are given a day, or have it taken away, which for a note's line takes it off the page", async () => {
@@ -252,12 +342,48 @@ describe("To-dos", () => {
     const gate = (await box("Fix the gate latch")).closest("li")!;
     fireEvent.click(within(gate).getByRole("button", { name: "Add a day" }));
     fireEvent.click(within(gate).getByRole("button", { name: "Friday" }));
+    fireEvent.change(within(gate).getByRole("combobox", { name: "Time" }), { target: { value: "09:30" } });
+    // It's where it was until that's everything.
+    expect(changes()).toEqual([]);
+    fireEvent.pointerDown(document.body);
     expect(words(await under("Friday"))).toEqual(["Pay the studio rent", "Fix the gate latch"]);
+    expect(within(await under("Friday")).getByText("9:30 AM")).toBeInTheDocument();
     const flights = (await box("Book flights")).closest("li")!;
     fireEvent.click(within(flights).getByRole("button", { name: "Change the day" }));
     fireEvent.click(within(flights).getByRole("button", { name: "No day" }));
     await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Book flights" })).toBeNull());
-    expect(changes().map((one) => one.split(" {")[1])).toEqual(['"day":"2026-12-18"}', '"day":null}']);
+    expect(changes().map((one) => one.split(" {")[1])).toEqual(['"day":"2026-12-18","time":"09:30"}', '"day":null}']);
+  });
+
+  it("say when their time has gone by, and that they come back", async () => {
+    todos = [
+      inList("Early", "House", "2026-12-16", { time: "09:00" }),
+      inList("Late", "House", "2026-12-16", { time: "15:30", repeat: "FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,FR", next: "2026-12-18" }),
+      inList("Before", "House", "2026-12-14", { time: "15:00" }),
+    ];
+    open();
+    const day = within(await under("Today"));
+    expect(day.getByText("9 AM")).toHaveClass("overdue");
+    expect(day.getByText("3:30 PM")).not.toHaveClass("overdue");
+    expect(day.getByText("Monday, 3 PM")).toHaveClass("overdue");
+    expect(day.getByRole("img", { name: "Every 2 weeks on Wed, Fri" })).toBeInTheDocument();
+    const house = within(await under("House"));
+    expect(house.getByText("Today, 9 AM")).toHaveClass("overdue");
+    expect(house.getByText("Today, 3:30 PM")).not.toHaveClass("overdue");
+  });
+
+  it("come back on their next day once they're ticked, or can be skipped to it", async () => {
+    const weekly = { time: "19:00", repeat: "FREQ=WEEKLY;BYDAY=WE", next: "2026-12-23" };
+    todos = [inList("Bins", "House", "2026-12-16", weekly), inList("Plants", "House", "2026-12-16", weekly)];
+    open();
+    fireEvent.click(await box("Bins"));
+    expect(words(await under("Wednesday, December 23"))).toEqual(["Bins"]);
+    expect(within(await under("Today")).getByRole("checkbox", { name: "Bins" })).toBeChecked();
+    const plants = (await box("Plants")).closest("li")!;
+    fireEvent.click(within(plants).getByRole("button", { name: "More" }));
+    fireEvent.click(within(plants).getByRole("menuitem", { name: "Skip to Dec 23" }));
+    await waitFor(async () => expect(words(await under("Wednesday, December 23"))).toContain("Plants"));
+    await waitFor(() => expect(changes().at(-1)).toContain('{"day":"2026-12-23"}'));
   });
 
   it("are reworded, moved and deleted in a list, and not in a note", async () => {
@@ -265,7 +391,7 @@ describe("To-dos", () => {
     const passport = (await box("Renew passport")).closest("li")!;
     expect(within(passport).queryByRole("button", { name: "Renew passport" })).toBeNull();
     fireEvent.click(within(passport).getByRole("button", { name: "More" }));
-    expect(within(passport).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Change the day…", "Open the note"]);
+    expect(within(passport).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Day, time, repeat…", "Open the note"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Oat milk" }));
     const field = screen.getByRole("textbox", { name: "What’s to be done" });
@@ -431,7 +557,7 @@ describe("one that couldn't be added", () => {
     expect(within(drafts).getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(within(drafts).getByRole("button", { name: "Remove" })).toBeInTheDocument();
     fireEvent.click(within(drafts).getByRole("button", { name: "Choose list…" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Add “Rice” to a list" })).getByRole("button", { name: "House" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Add “Rice”" })).getByRole("button", { name: "House" }));
 
     await waitFor(() => expect(todoStore(`u${person}`).unsaved).toBe(false));
     expect(within(await under("House")).getByRole("checkbox", { name: "Rice" })).toBeInTheDocument();
@@ -461,7 +587,7 @@ describe("one that couldn't be added", () => {
     after = null;
     if (failing) before = (what) => (what.startsWith("POST") ? unreachable() : undefined);
     fireEvent.click(within(drafts).getByRole("button", { name: "Choose list…" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Add “Rice” to a list" })).getByRole("button", { name: "House" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Add “Rice”" })).getByRole("button", { name: "House" }));
     if (failing) {
       const again = await screen.findByRole("button", { name: "Try again" });
       before = null;
@@ -574,7 +700,7 @@ describe("lists", () => {
     dialog = screen.getByRole("dialog", { name: "Rename “Groceries”" });
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Shopping" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
-    expect(words(await under("Shopping"))).toEqual(["Oat milk", "Limes"]);
+    await waitFor(async () => expect(words(await under("Shopping"))).toEqual(["Oat milk"]));
 
     fireEvent.click(screen.getByRole("button", { name: "More for Shopping" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
@@ -586,26 +712,224 @@ describe("lists", () => {
   });
 });
 
-describe("Done", () => {
-  it("has what's been ticked off, the last first, to put back", async () => {
+describe("a list being renamed", () => {
+  const rename = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "More for Groceries" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename “Groceries”" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Shopping" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+  };
+
+  it("takes what's done to its to-dos meanwhile with it", async () => {
+    todos.push(inList("Rice noodles", "Groceries"));
     open();
     await box("Oat milk");
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(words(await under("Today"))).toEqual(["Limes"]);
-    expect(words(await under("Yesterday"))).toEqual(["Coffee"]);
-    fireEvent.click(await box("Coffee"));
-    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Coffee" })).toBeNull());
-    expect(todos.find((todo) => todo.text === "Coffee")!.done).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    await waitFor(async () => expect(words(await under("Groceries"))).toEqual(["Oat milk", "Limes", "Coffee"]));
+    let arrive = () => {};
+    before = (what) => (what === "PATCH /notes/lists" ? new Promise((resolve) => (arrive = resolve)) : undefined);
+    await rename();
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    // All by the name it had, which it hasn't by the time they're sent.
+    fireEvent.click(await box("Oat milk"));
+    const rice = (await box("Rice noodles")).closest("li")!;
+    fireEvent.click(within(rice).getByRole("button", { name: "More" }));
+    fireEvent.click(within(rice).getByRole("menuitem", { name: "Delete" }));
+    const line = screen.getByRole("textbox", { name: "Add to Groceries" });
+    fireEvent.change(line, { target: { value: "Rice" } });
+    fireEvent.submit(line);
+    before = null;
+    await act(async () => arrive());
+    await waitFor(() => expect(todoStore(`u${person}`).unsaved).toBe(false));
+    expect(todos.find((todo) => todo.text === "Oat milk")).toMatchObject({ done: true, path: "To-dos/Shopping.html" });
+    expect(todos.find((todo) => todo.text === "Rice")).toMatchObject({ path: "To-dos/Shopping.html" });
+    expect(todos.map((todo) => todo.text)).not.toContain("Rice noodles");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(words(await under("Shopping"))).toEqual(["Oat milk", "Rice"]);
   });
 });
 
-describe("one put back from Done", () => {
+/** As a pointer does it, with everything where it's said to be: nothing has a place of its own here. */
+function drag(handle: HTMLElement, onto: HTMLElement, after: boolean) {
+  onto.getBoundingClientRect = () => ({ top: 100, height: 40, bottom: 140, left: 0, right: 100, width: 100 }) as DOMRect;
+  document.elementFromPoint = () => onto;
+  fireEvent.pointerDown(handle, { button: 0, clientX: 5, clientY: 300 });
+  fireEvent.pointerMove(window, { clientX: 50, clientY: after ? 135 : 105 });
+  expect(onto).toHaveClass(after ? "drop-after" : "drop-before");
+  fireEvent.pointerUp(window);
+}
+
+describe("their order", () => {
+  const line = async (text: string) => (await box(text)).closest("li")!;
+  const handle = (text: string) => screen.getAllByRole("button", { name: `Move ${text}` })[0];
+
+  it("is what somebody drags them into, on a day, to another, and in and between lists", async () => {
+    open();
+    drag((await box("Call the plumber"), handle("Call the plumber")), await line("Renew passport"), false);
+    expect(words(await under("Today"))).toEqual(["Call the plumber", "Renew passport"]);
+    drag(handle("Order firewood"), await line("Book flights"), true);
+    expect(words(await under("Tomorrow"))).toEqual(["Book flights", "Order firewood"]);
+    drag(handle("Oat milk"), await line("Fix the gate latch"), true);
+    expect(words(await under("House")).at(-1)).toBe("Oat milk");
+    // In its list, one with a day is moved on the list's page, and is for the day it was.
+    const house = within(await under("House"));
+    drag(house.getByRole("button", { name: "Move Pay the studio rent" }), house.getByRole("checkbox", { name: "Oat milk" }).closest("li")!, true);
+    expect(words(await under("House")).slice(-2)).toEqual(["Oat milk", "Pay the studio rent"]);
+    expect(words(await under("Friday"))).toEqual(["Pay the studio rent"]);
+    await waitFor(() => expect(changes()).toHaveLength(4));
+    expect(changes()).toEqual([
+      'POST /notes/todos/To-dos-House-html|Call-the-plumber/place {"day":"2026-12-16","list":null,"before":"Notes-Lisbon-in-March-html|Renew-passport"}',
+      'POST /notes/todos/To-dos-House-html|Order-firewood/place {"day":"2026-12-17","list":null,"after":"Notes-Lisbon-in-March-html|Book-flights"}',
+      'POST /notes/todos/To-dos-Groceries-html|Oat-milk/place {"day":null,"list":"To-dos/House.html","after":"To-dos-House-html|Fix-the-gate-latch"}',
+      'POST /notes/todos/To-dos-House-html|Pay-the-studio-rent/place {"day":null,"list":"To-dos/House.html","after":"To-dos-House-html|Oat-milk"}',
+    ]);
+    expect(todos.find((todo) => todo.text === "Pay the studio rent")!.day).toBe("2026-12-18");
+    // What's overdue is still for the day it was for.
+    expect(todos.find((todo) => todo.text === "Renew passport")!.day).toBe("2026-12-14");
+  });
+
+  it("is changed with the arrow keys too, and is back as it was when it can't be, or with Escape", async () => {
+    open();
+    await box("Call the plumber");
+    before = (what) => (what.startsWith("POST") ? unreachable() : undefined);
+    fireEvent.keyDown(handle("Call the plumber"), { key: "ArrowUp" });
+    expect(words(screen.getByRole("region", { name: "Today" }))).toEqual(["Call the plumber", "Renew passport"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uncloud can’t be reached.");
+    expect(words(await under("Today"))).toEqual(["Renew passport", "Call the plumber"]);
+    before = null;
+    const onto = await line("Renew passport");
+    document.elementFromPoint = () => onto;
+    fireEvent.pointerDown(handle("Call the plumber"), { button: 0, clientY: 300 });
+    fireEvent.pointerMove(window, { clientY: 10 });
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerUp(window);
+    expect(words(await under("Today"))).toEqual(["Renew passport", "Call the plumber"]);
+    expect(changes()).toHaveLength(1);
+  });
+
+  it("has nothing dragged from a day into a list, nor the other way", async () => {
+    open();
+    const latch = await line("Fix the gate latch");
+    document.elementFromPoint = () => latch;
+    fireEvent.pointerDown(handle("Call the plumber"), { button: 0, clientY: 300 });
+    fireEvent.pointerMove(window, { clientY: 10 });
+    fireEvent.pointerUp(window);
+    expect(changes()).toEqual([]);
+  });
+
+  it("is the lists' too, and a new one or one put back is last", async () => {
+    open();
+    await box("Oat milk");
+    drag(handle("House"), await under("Groceries"), false);
+    const names = () => screen.getAllByRole("button", { expanded: true }).map((button) => button.textContent);
+    expect(names()).toEqual(["No list", "House", "Groceries"]);
+    await waitFor(() => expect(changes()).toEqual(['POST /notes/lists/place {"after":null}']));
+    expect(names()).toEqual(["No list", "House", "Groceries"]);
+  });
+});
+
+describe("many lists", () => {
+  const many = ["Groceries", "House", "Studio", "Garden", "Films"];
+  beforeEach(() => {
+    lists = many.map((name) => ({ path: `To-dos/${name}.html`, name, shared: false, open: 0, noList: false }));
+  });
+
+  it("are each a line until they're opened, which is remembered", async () => {
+    open();
+    const groceries = await screen.findByRole("button", { name: "Groceries" });
+    expect(groceries).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("checkbox", { name: "Oat milk" })).toBeNull();
+    expect(within(await under("Groceries")).getByLabelText("1 to do")).toBeInTheDocument();
+    fireEvent.click(groceries);
+    expect(await box("Oat milk")).toBeInTheDocument();
+    cleanup();
+    open();
+    expect(await box("Oat milk")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Fix the gate latch" })).toBeNull();
+  });
+
+  it("are archived with everything in them, which can be undone there or put back later", async () => {
+    open();
+    await box("Call the plumber");
+    const archive = () => {
+      fireEvent.click(screen.getByRole("button", { name: "More for House" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    };
+    archive();
+    expect(screen.queryByRole("region", { name: "House" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Call the plumber" })).toBeNull();
+    expect(within(screen.getByRole("combobox", { name: "List" })).queryByRole("option", { name: "House" })).toBeNull();
+    const notice = (await screen.findByText("House archived.")).closest<HTMLElement>(".notice")!;
+    fireEvent.click(within(notice).getByRole("button", { name: "Undo" }));
+    expect(await box("Call the plumber")).toBeInTheDocument();
+
+    archive();
+    fireEvent.click(await screen.findByRole("button", { name: /^Archived/ }));
+    const away = await under("Archived");
+    fireEvent.click(within(away).getByRole("button", { name: /^House/ }));
+    expect(await within(away).findByText("Fix the gate latch")).toBeInTheDocument();
+    fireEvent.click(within(away).getByRole("button", { name: "Put House back" }));
+    expect(await screen.findByText("Nothing archived")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Archived" }));
+    expect(await box("Call the plumber")).toBeInTheDocument();
+    await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"archived":true}', '"archived":false}', '"archived":true}', '"archived":false}']));
+  });
+
+  it("are back when they can't be archived", async () => {
+    open();
+    await box("Call the plumber");
+    before = (what) => (what.startsWith("POST") ? unreachable() : undefined);
+    fireEvent.click(screen.getByRole("button", { name: "More for House" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uncloud can’t be reached.");
+    expect(await box("Call the plumber")).toBeInTheDocument();
+    expect(screen.queryByText("House archived.")).toBeNull();
+  });
+});
+
+describe("what's completed", () => {
+  const show = () => fireEvent.click(screen.getByRole("button", { name: "Completed" }));
+
+  it("is shown where it was when it's asked for, which is remembered, and can be put back", async () => {
+    todos.push(inNote("Ask Ana", "Lisbon in March", "2026-12-15"));
+    Object.assign(todos.at(-1)!, { done: true, doneAt: new Date(2026, 11, 15, 9).toISOString() });
+    open();
+    await box("Oat milk");
+    expect(screen.queryByRole("checkbox", { name: "Limes" })).toBeNull();
+    show();
+    const groceries = await screen.findByRole("group", { name: "Completed in Groceries" });
+    await waitFor(() => expect(words(groceries)).toEqual(["Limes", "Coffee"]));
+    expect(words(await under("Completed yesterday"))).toEqual(["Ask Ana"]);
+    cleanup();
+    open();
+    const there = await screen.findByRole("group", { name: "Completed in Groceries" });
+    fireEvent.click(await within(there).findByRole("checkbox", { name: "Coffee" }));
+    await waitFor(() => expect(todos.find((todo) => todo.text === "Coffee")!.done).toBe(false));
+    await waitFor(() => expect(words(screen.getByRole("group", { name: "Completed in Groceries" }))).toEqual(["Limes"]));
+    expect(await box("Coffee")).not.toBeChecked();
+    show();
+    expect(screen.queryByRole("checkbox", { name: "Limes" })).toBeNull();
+  });
+
+  it("stays where it was ticked until somebody leaves, and isn't there twice", async () => {
+    open();
+    show();
+    const milk = await box("Oat milk");
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Limes" })).toBeInTheDocument());
+    fireEvent.click(milk);
+    await waitFor(() => expect(todos.find((todo) => todo.text === "Oat milk")!.done).toBe(true));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(21_000)));
+    expect(screen.getAllByRole("checkbox", { name: "Oat milk" })).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: "Oat milk" }).closest("[role=group]")).toBeNull();
+    show();
+    expect(screen.queryByRole("checkbox", { name: "Oat milk" })).toBeNull();
+  });
+});
+
+describe("one put back once it's completed", () => {
   const untick = async () => {
     open();
     await box("Oat milk");
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Completed" }));
     fireEvent.click(await box("Coffee"));
   };
 
@@ -626,7 +950,7 @@ describe("one put back from Done", () => {
     expect(todos.find((todo) => todo.text === "Coffee")!.done).toBe(false);
   });
 
-  it("is back in Done when it can't be, says so, and signing out meanwhile asks", async () => {
+  it("is completed again when it can't be, says so, and signing out meanwhile asks", async () => {
     let fail = (_: unknown) => {};
     before = (what) => (what.startsWith("PATCH") ? new Promise((_, reject) => (fail = reject)) : undefined);
     await untick();

@@ -13,8 +13,9 @@ namespace Homebase.Core.Notes;
 /// <param name="Changed">When it was last changed, as it says itself, or as its file does.</param>
 /// <param name="Kind">Where it came from, as a page's kind is sent.</param>
 /// <param name="Conflict">Whether it's the copy Syncthing keeps of a note changed in two places.</param>
-public sealed record Note(
-    string Path, string Title, string Words, string? Notebook, DateTimeOffset Changed, string Kind, bool Editable, bool Conflict);
+/// <param name="Favorite">Whether the person has made it a favorite.</param>
+public sealed record Note(string Path, string Title, string Words, string? Notebook, DateTimeOffset Changed, string Kind, bool Editable,
+    bool Conflict, bool Favorite);
 
 /// <param name="Next">Where the next page starts, or null when this is the last.</param>
 /// <param name="Reading">How many pages are still to be read, and listed by their files' names until they are.</param>
@@ -30,18 +31,41 @@ public sealed record NotebookList(IReadOnlyList<Notebook> Notebooks, int Notes, 
 /// <param name="Path">The page it's in.</param>
 /// <param name="List">The list it's in, by name, or null for one in a note.</param>
 /// <param name="Note">The note it's in, by title, or null for one in a list.</param>
-public sealed record Todo(
-    string Id, string Text, bool Done, DateTimeOffset? DoneAt, DateOnly? Day, string Path, string? List, string? Note);
+/// <param name="Time">When on its day, as 15:00, or null for any time.</param>
+/// <param name="Repeat">How it comes back once it's done, as a page says it, or null when it doesn't.</param>
+/// <param name="Next">The day it would come back on, done now.</param>
+/// <param name="Line">Which checklist line of its page it is, which is the order a list has them in.</param>
+public sealed record Todo(string Id, string Text, bool Done, DateTimeOffset? DoneAt, DateOnly? Day, string Path, string? List, string? Note,
+    string? Time = null, string? Repeat = null, DateOnly? Next = null, int Line = 0);
 
 /// <param name="Open">How many to-dos in it are still to do, with a day or without.</param>
-public sealed record TodoList(string Path, string Name, int Open);
+/// <param name="NoList">Whether it's where to-dos go that aren't in any list, as far as whoever added them is concerned.</param>
+public sealed record TodoList(string Path, string Name, int Open, bool NoList);
 
-public sealed record TodoPage(IReadOnlyList<Todo> Todos, IReadOnlyList<TodoList> Lists, int Reading);
+/// <param name="Lists">In the order the person has them, with the one that's no list first.</param>
+/// <param name="Archived">Those that have been put away, by name. Nothing in them is among the to-dos.</param>
+public sealed record TodoPage(IReadOnlyList<Todo> Todos, IReadOnlyList<TodoList> Lists, IReadOnlyList<TodoList> Archived, int Reading);
 
 public sealed record DonePage(IReadOnlyList<Todo> Todos, string? Next);
 
-/// <summary>What to change about a to-do. What's null, or for its day isn't said, stays as it is.</summary>
-public sealed record TodoChange(bool? Done, bool ChangesDay, DateOnly? Day, string? Text, string? List);
+/// <summary>What to change about a to-do. What's null, or for its day, time and repeat isn't said, stays as it is.</summary>
+/// <param name="List">The list to move it to, by its page, or nothing between the quotes for no list.</param>
+public sealed record TodoChange(bool? Done, bool ChangesDay, DateOnly? Day, string? Text, string? List)
+{
+    public bool ChangesTime { get; init; }
+    public string? Time { get; init; }
+    public bool ChangesRepeat { get; init; }
+    public string? Repeat { get; init; }
+    /// <summary>The day it is where the person is, for one that repeats to come back after.</summary>
+    public DateOnly? Today { get; init; }
+}
+
+/// <summary>Where to put a to-do among others: on a day, or in a list whatever its day, beside one that's there.</summary>
+/// <param name="Day">The day, or null for a list.</param>
+/// <param name="List">The list's page, for a list, or empty for no list; null for the one it's in.</param>
+/// <param name="After">The to-do it goes after, or null when it's first, or the only one.</param>
+/// <param name="Before">The one it goes ahead of, where there's none for it to go after.</param>
+public sealed record TodoPlace(DateOnly? Day, string? List, string? After, string? Before, DateOnly? Today);
 
 /// <summary>
 /// One account's notes and to-dos (docs/notes.md): the pages in Notes, Evernote and Notion at the top of their files,
@@ -98,7 +122,9 @@ public sealed class NotesService : IDisposable
     /// <summary>Notes, the last changed first: all of them, those in one notebook, those saying something, or both.</summary>
     /// <param name="notebook">A notebook's folder, or null for every note.</param>
     /// <param name="before">Where an earlier page said the next one starts.</param>
-    public Task<NotesPage> NotesAsync(string? notebook, string? query, string? before, int? limit, CancellationToken cancellationToken)
+    /// <param name="favorites">Only those the person has made favorites.</param>
+    public Task<NotesPage> NotesAsync(
+        string? notebook, string? query, string? before, int? limit, CancellationToken cancellationToken, bool favorites = false)
     {
         var most = Math.Clamp(limit ?? 200, 1, MostAtOnce);
         var after = Cursor(before);
@@ -119,6 +145,7 @@ public sealed class NotesService : IDisposable
                     values.Add(("$notebook", within));
                 }
             }
+            if (favorites) where.Add("favorite = 1");
             if (match is not null)
             {
                 where.Add("id IN (SELECT rowid FROM note_search WHERE note_search MATCH $match)");
@@ -133,11 +160,11 @@ public sealed class NotesService : IDisposable
             // Only marks were searched for, which no note is found by.
             if (nothing) return new NotesPage([], null, seen.Reading);
             var rows = Sql.Rows(connection, null, $"""
-                SELECT path, title, words, notebook, dated, kind, conflict, id FROM note_pages
+                SELECT path, title, words, notebook, dated, kind, conflict, id, favorite FROM note_pages
                 WHERE {string.Join(" AND ", where)} ORDER BY dated DESC, id DESC LIMIT $most
                 """, row => (Note: new Note(row.GetString(0), row.GetString(1), row.GetString(2), row.Text(3),
                     DateTimeOffset.FromUnixTimeMilliseconds(row.GetInt64(4)), row.GetString(5),
-                    row.GetString(5) is "evernote" or "notion" or "uncloud", row.GetInt64(6) != 0), At: row.GetInt64(4), Id: row.GetInt64(7)),
+                    row.GetString(5) is "evernote" or "notion" or "uncloud", row.GetInt64(6) != 0, row.GetInt64(8) != 0), At: row.GetInt64(4), Id: row.GetInt64(7)),
                 [.. values]);
             var page = rows.Take(most).ToArray();
             return new NotesPage(page.Select(row => row.Note).ToArray(),
@@ -205,6 +232,11 @@ public sealed class NotesService : IDisposable
         string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken) =>
         DeletePageAsync(path, list: false, synced, deleted, cancellationToken);
 
+    /// <summary>Makes a note a favorite, or stops it being one, which isn't a change to it.</summary>
+    public async Task FavoriteAsync(string path, bool favorite, CancellationToken cancellationToken) =>
+        await _library.LabelPageAsync(await PageAsync(path, list: false, cancellationToken), PageDocument.Favorite,
+            favorite ? NoteReading.Yes : null, cancellationToken);
+
     /// <summary>Keeps a picture beside a note.</summary>
     public async Task<NotePicture> AddPictureAsync(
         string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null) =>
@@ -213,31 +245,69 @@ public sealed class NotesService : IDisposable
     // ───────────────────────────── To-dos ─────────────────────────────
 
     /// <summary>
-    /// Every to-do still to do, and those done since a moment, with a day first and by day, and otherwise as they are in
-    /// their pages; and every list.
+    /// Every to-do still to do, and those done since a moment, with a day first and each day's in order, and otherwise as
+    /// they are in their pages; and every list.
     /// </summary>
     /// <param name="since">Null for none that are done.</param>
-    public Task<TodoPage> TodosAsync(DateTimeOffset? since, CancellationToken cancellationToken) =>
-        _index.AskAsync((connection, seen) => new TodoPage(
-            Read(connection, "t.done = 0 OR t.done_at >= $since", "t.day IS NULL, t.day, p.area = 'lists', p.title, p.path, t.line", null,
-                ("$since", since?.ToUnixTimeMilliseconds() ?? long.MaxValue)).Select(row => row.Todo).ToArray(),
-            Sql.Rows(connection, null, """
-                SELECT p.path, p.title, (SELECT COUNT(*) FROM note_todos t WHERE t.page = p.id AND t.done = 0) FROM note_pages p
-                WHERE p.area = $lists AND (p.kind = 'uncloud' OR p.read_by = 0)
-                """, row => new TodoList(row.GetString(0), row.GetString(1), (int)row.GetInt64(2)), ("$lists", NoteAreas.Lists))
-                .OrderBy(list => list.Name, StringComparer.OrdinalIgnoreCase).ThenBy(list => list.Path, StringComparer.Ordinal).ToArray(),
-            seen.Reading), cancellationToken);
+    /// <param name="today">The day it is where the person is, which what's overdue goes with; null to leave each with its own.</param>
+    public Task<TodoPage> TodosAsync(DateTimeOffset? since, CancellationToken cancellationToken, DateOnly? today = null) =>
+        _index.AskAsync((connection, seen) =>
+        {
+            var lists = Lists(connection);
+            return new TodoPage(
+                TodoOrder.Arrange(Read(connection, "(t.done = 0 OR t.done_at >= $since) AND p.archived = 0", InPages, null,
+                    ("$since", since?.ToUnixTimeMilliseconds() ?? long.MaxValue)).Select(row => (Upcoming(row.Todo, today), row.Order)), today).ToArray(),
+                lists.Where(list => !list.Archived).Select(list => list.List).ToArray(),
+                lists.Where(list => list.Archived).Select(list => list.List).OrderBy(list => list.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
+                seen.Reading);
+        }, cancellationToken);
+
+    /// <summary>What's still to do in one list, put away or not, as it is in its page.</summary>
+    public Task<IReadOnlyList<Todo>> ListTodosAsync(string path, CancellationToken cancellationToken) =>
+        _index.AskAsync<IReadOnlyList<Todo>>((connection, _) => Read(connection, "t.done = 0 AND p.path = $path AND p.area = $lists", "t.line", null,
+            ("$path", path.Trim('/')), ("$lists", NoteAreas.Lists)).Select(row => row.Todo).ToArray(), cancellationToken);
+
+    /// <summary>As they are in their pages: what's in lists after what's in notes, as a day with both reads best.</summary>
+    private const string InPages = "t.day IS NULL, t.day, p.area = 'lists', p.title, p.path, t.line";
+
+    /// <summary>
+    /// Every list: the one that's no list, then those somebody has put in order, then the rest by name.
+    /// </summary>
+    private static List<(TodoList List, bool Archived, long? Place)> Lists(SqliteConnection connection)
+    {
+        var found = Sql.Rows(connection, null, """
+            SELECT p.path, p.title, (SELECT COUNT(*) FROM note_todos t WHERE t.page = p.id AND t.done = 0), p.archived, p.place FROM note_pages p
+            WHERE p.area = $lists AND (p.kind = 'uncloud' OR p.read_by = 0)
+            """, row => (List: new TodoList(row.GetString(0), row.GetString(1), (int)row.GetInt64(2), NoList: false), Archived: row.GetInt64(3) != 0,
+                Place: row.IsDBNull(4) ? (long?)null : row.GetInt64(4)), ("$lists", NoteAreas.Lists))
+            .OrderBy(list => list.Place ?? long.MaxValue).ThenBy(list => list.List.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(list => list.List.Path, StringComparer.Ordinal).ToList();
+        var first = found.FindIndex(list => !list.Archived && IsFirst(list.List.Name));
+        if (first < 0) return found;
+        var none = found[first];
+        found.RemoveAt(first);
+        found.Insert(0, none with { List = none.List with { NoList = true } });
+        return found;
+    }
+
+    private static bool IsFirst(string name) => name.Equals(FirstList, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What's been done, the last first, and those that don't say when at the end.</summary>
-    public Task<DonePage> DoneAsync(string? before, int? limit, CancellationToken cancellationToken)
+    /// <param name="list">Only those in this list.</param>
+    /// <param name="dated">Only those that had one.</param>
+    public Task<DonePage> DoneAsync(
+        string? before, int? limit, CancellationToken cancellationToken, string? list = null, bool dated = false)
     {
         var most = Math.Clamp(limit ?? 200, 1, MostAtOnce);
         var after = Cursor(before);
         return _index.AskAsync((connection, _) =>
         {
             var rows = Read(connection,
-                after is null ? "t.done = 1" : "t.done = 1 AND (IFNULL(t.done_at, 0), t.rowid) < ($at, $row)",
-                "IFNULL(t.done_at, 0) DESC, t.rowid DESC", most + 1, ("$at", after?.At), ("$row", after?.Id));
+                "t.done = 1 AND p.archived = 0"
+                + (after is null ? "" : " AND (IFNULL(t.done_at, 0), t.rowid) < ($at, $row)")
+                + (list is null ? "" : " AND p.path = $list AND p.area = 'lists'")
+                + (dated ? " AND t.day IS NOT NULL" : ""),
+                "IFNULL(t.done_at, 0) DESC, t.rowid DESC", most + 1, ("$at", after?.At), ("$row", after?.Id), ("$list", list?.Trim('/')));
             var page = rows.Take(most).ToArray();
             return new DonePage(page.Select(row => row.Todo).ToArray(), rows.Count > most ? Cursor(page[^1].At, page[^1].Row) : null);
         }, cancellationToken);
@@ -249,11 +319,12 @@ public sealed class NotesService : IDisposable
     /// What this one to-do is asked for as, the same however often it's asked for, so that asking again, having never
     /// heard the answer, adds one. Whatever else says the same is another.
     /// </param>
-    public async Task<Todo> AddAsync(
-        string? text, DateOnly? day, string? list, CancellationToken cancellationToken, string? adding = null)
+    public async Task<Todo> AddAsync(string? text, DateOnly? day, string? list, CancellationToken cancellationToken, string? adding = null,
+        string? time = null, string? repeat = null)
     {
         var words = Words(text);
-        var line = new LineChange(Line: null) { Words = words, Day = day };
+        NeedDay(day, time, repeat);
+        var line = new LineChange(Line: null) { Words = words, Day = day, Time = time, Repeat = repeat };
         if (LibraryService.Sitting(adding) is not { } asked)
             return await AddAsync(await ListAsync(list, cancellationToken), line, cancellationToken);
 
@@ -271,16 +342,20 @@ public sealed class NotesService : IDisposable
         finally { _adding.Release(); }
     }
 
-    /// <summary>Ticks a to-do, gives it a day or takes it away, rewords it, or moves it to another list, and says how it is now.</summary>
+    /// <summary>
+    /// Ticks a to-do, gives it a day, a time or a repeat or takes them away, rewords it, or moves it to another list, and
+    /// says how it is now. One that repeats comes back on its next day as it's ticked.
+    /// </summary>
     public async Task<Todo> ChangeAsync(string id, TodoChange change, CancellationToken cancellationToken)
     {
         var todo = await TodoAsync(id, cancellationToken);
         var words = change.Text is null ? null : Words(change.Text);
         if (todo.List is null && (words is not null || change.List is not null))
             throw new LibraryException("This to-do is in a note. Open the note to change what it says.", "conflict");
+        NeedDay(change.ChangesDay ? change.Day : todo.Day, change.Time, change.Repeat);
 
-        if (change.List is not null && await PageAsync(change.List, list: true, cancellationToken) is var to && to != todo.Path)
-            return await MoveTodoAsync(todo, to, change with { Text = words }, cancellationToken);
+        if (change.List is not null && await ListAsync(change.List, cancellationToken) is var to && to != todo.Path)
+            return Upcoming(await MoveTodoAsync(todo, to, change with { Text = words }, cancellationToken), change.Today);
 
         TaskLine? line = null;
         var page = await _library.ChangeLineAsync(todo.Path, lines =>
@@ -290,7 +365,78 @@ public sealed class NotesService : IDisposable
         }, keep: words is not null && words != todo.Text, cancellationToken);
         // It's in the same place, whatever it says now.
         var now = TaskLines.Read(page)[line!.Number];
-        return As(todo, now);
+        return Upcoming(As(todo, now), change.Today);
+    }
+
+    /// <summary>Puts a to-do somewhere among the rest for a day, or of a list, and says how it is now.</summary>
+    public async Task<Todo> PlaceAsync(string id, TodoPlace place, CancellationToken cancellationToken) =>
+        Upcoming(place.Day is { } day
+            ? await PlaceOnAsync(id, day, place, cancellationToken)
+            : await PlaceInAsync(id, place, cancellationToken), place.Today);
+
+    private async Task<Todo> PlaceOnAsync(string id, DateOnly day, TodoPlace place, CancellationToken cancellationToken)
+    {
+        var (todo, rest) = await _index.AskAsync((connection, _) =>
+        {
+            var one = Read(connection, "t.id = $id", "t.line", 1, ("$id", id)).Select(row => ((Todo, LineOrder?)?)(row.Todo, row.Order)).FirstOrDefault()
+                ?? throw NoSuchTodo();
+            var all = Read(connection, "t.done = 0 AND t.day IS NOT NULL AND p.archived = 0", InPages, null).Select(row => (row.Todo, row.Order));
+            return (one, TodoOrder.Day(all.Where(row => row.Todo.Id != id && TodoOrder.Under(row.Todo.Day!.Value, place.Today) == day).ToArray(), day));
+        }, cancellationToken);
+        var at = Beside(rest.Select(one => one.Todo.Id), place);
+        rest.Insert(at, todo);
+
+        var now = todo.Item1;
+        foreach (var (one, order) in TodoOrder.Places(rest, at, day))
+        {
+            // What's overdue is still for the day it was for, put somewhere else under today.
+            var moves = one.Id == id && TodoOrder.Under(one.Day ?? DateOnly.MaxValue, place.Today) != day;
+            TaskLine? line = null;
+            string page;
+            try
+            {
+                page = await _library.ChangeLineAsync(one.Path, lines =>
+                {
+                    line = Line(lines, one);
+                    return new LineChange(line.Key(lines)) { ChangesDay = moves, Day = day, Order = order };
+                }, keep: false, cancellationToken);
+            }
+            // Another of them has gone since: there's nothing to put anywhere.
+            catch (LibraryException error) when (one.Id != id && error.Code == "not_found") { continue; }
+            if (one.Id == id) now = As(one, TaskLines.Read(page)[line!.Number]);
+        }
+        return now;
+    }
+
+    private async Task<Todo> PlaceInAsync(string id, TodoPlace place, CancellationToken cancellationToken)
+    {
+        var todo = await TodoAsync(id, cancellationToken);
+        if (todo.List is null) throw new LibraryException("This to-do is in a note. Open the note to move it.", "conflict");
+        var to = place.List is null ? todo.Path : await ListAsync(place.List, cancellationToken);
+        // What it's put beside, by what it says, from before this one is in the same list and can say the same.
+        var beside = (place.After ?? place.Before) is { } other ? await TodoAsync(other, cancellationToken) : null;
+        if (to != todo.Path) todo = await ChangeAsync(id, new TodoChange(null, false, null, null, to), cancellationToken);
+        if (beside is null || beside.Path != to) return todo;
+        TaskLine? line = null;
+        var page = await _library.ChangeLineAsync(to, lines =>
+        {
+            line = Line(lines, todo);
+            return lines.FirstOrDefault(one => one.Words == beside.Text && !one.Done && one.Number != line.Number && one.Day == beside.Day) is { } found
+                ? new LineChange(line.Key(lines)) { Beside = found.Key(lines), Below = place.After is not null }
+                : null;
+        }, keep: false, cancellationToken);
+        // It says what it said, and is somewhere else on the page.
+        return TaskLines.Read(page).FirstOrDefault(one => one.Words == todo.Text && one.Day == todo.Day && one.Done == todo.Done) is { } now
+            ? As(todo, now)
+            : todo;
+    }
+
+    /// <summary>Where something goes in a run of others: after one, ahead of one, or at the end.</summary>
+    private static int Beside(IEnumerable<string> ids, TodoPlace place)
+    {
+        var all = ids.ToList();
+        if (place.After is { } after) return all.IndexOf(after) is >= 0 and var at ? at + 1 : throw NoSuchTodo();
+        return place.Before is { } before ? all.IndexOf(before) is >= 0 and var ahead ? ahead : throw NoSuchTodo() : all.Count;
     }
 
     /// <summary>Takes a to-do out of its list.</summary>
@@ -305,13 +451,43 @@ public sealed class NotesService : IDisposable
     /// <summary>Makes an empty list.</summary>
     public async Task<TodoList> CreateListAsync(string? name, CancellationToken cancellationToken)
     {
-        var made = await _library.CreatePageAsync(ListsFolder, null, name ?? "", null, null, 0, cancellationToken);
-        return new TodoList(made.Path, Path.GetFileNameWithoutExtension(made.Path), 0);
+        var made = await _library.CreatePageAsync(ListsFolder, null, ListName(name), null, null, 0, cancellationToken);
+        return new TodoList(made.Path, Path.GetFileNameWithoutExtension(made.Path), 0, NoList: false);
     }
 
     public async Task<PlacedPage> RenameListAsync(
         string path, string? name, IReadOnlyCollection<string> synced, CancellationToken cancellationToken) =>
-        await _library.RenamePageAsync(await PageAsync(path, list: true, cancellationToken), name, synced, cancellationToken);
+        await _library.RenamePageAsync(await PageAsync(path, list: true, cancellationToken), ListName(name), synced, cancellationToken);
+
+    /// <summary>A name for a list somebody makes, which can't be the one that's kept for to-dos in none.</summary>
+    private static string ListName(string? name) => !IsFirst((name ?? "").Trim()) ? name ?? ""
+        : throw new LibraryException($"“{FirstList}” is where to-dos with no list are kept. Choose another name.", "conflict");
+
+    /// <summary>Puts a list away, with everything in it, or has it back.</summary>
+    public async Task ArchiveListAsync(string path, bool archived, CancellationToken cancellationToken)
+    {
+        var page = await PageAsync(path, list: true, cancellationToken);
+        if (archived && IsFirst(Path.GetFileNameWithoutExtension(page)))
+            throw new LibraryException("To-dos with no list can’t be archived.", "conflict");
+        await _library.LabelPageAsync(page, PageDocument.Archived, archived ? NoteReading.Yes : null, cancellationToken);
+    }
+
+    /// <summary>Puts a list after another, or ahead of all of them.</summary>
+    public async Task PlaceListAsync(string path, string? after, CancellationToken cancellationToken)
+    {
+        var page = await PageAsync(path, list: true, cancellationToken);
+        var lists = await _index.AskAsync((connection, _) => Lists(connection).Where(list => !list.Archived && !list.List.NoList).ToList(), cancellationToken);
+        if (lists.FindIndex(list => list.List.Path == page) is not (>= 0 and var from)) throw new LibraryException("This list is archived.", "conflict");
+        var moving = lists[from];
+        lists.RemoveAt(from);
+        var at = after is null ? 0 : lists.FindIndex(list => list.List.Path == after.Trim('/')) + 1;
+        if (after is not null && at == 0) throw new LibraryException("This list is no longer here.", "not_found");
+        lists.Insert(at, moving);
+        // There are never so many that each can't simply be numbered, and only those whose number is another are written.
+        for (var index = 0; index < lists.Count; index++)
+            if (lists[index].Place != index + 1)
+                await _library.LabelPageAsync(lists[index].List.Path, PageDocument.Place, (index + 1).ToString(CultureInfo.InvariantCulture), cancellationToken);
+    }
 
     /// <summary>Puts a list in Trash.</summary>
     /// <param name="deleted">As for <see cref="DeleteAsync"/>.</param>
@@ -365,9 +541,8 @@ public sealed class NotesService : IDisposable
 
     private async Task<string> ListAsync(string? list, CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(list)) return await PageAsync(list, list: true, cancellationToken);
-        async Task<string?> First() => (await TodosAsync(null, cancellationToken)).Lists
-            .FirstOrDefault(one => one.Name.Equals(FirstList, StringComparison.OrdinalIgnoreCase))?.Path;
+        if (!string.IsNullOrWhiteSpace(list)) return await OpenListAsync(list, cancellationToken);
+        async Task<string?> First() => (await TodosAsync(null, cancellationToken)).Lists.FirstOrDefault(one => one.NoList)?.Path;
         if (await First() is { } there) return there;
         try { return (await _library.CreatePageAsync(ListsFolder, null, FirstList, null, null, 0, cancellationToken)).Path; }
         // Two to-dos added at once, with no list yet: the other one made it.
@@ -376,6 +551,16 @@ public sealed class NotesService : IDisposable
             if (await First() is { } made) return made;
             throw;
         }
+    }
+
+    /// <summary>A list a request names to put something in, which would be out of sight in one that's been put away.</summary>
+    private async Task<string> OpenListAsync(string list, CancellationToken cancellationToken)
+    {
+        var page = await PageAsync(list, list: true, cancellationToken);
+        return await _index.AskAsync((connection, _) => Sql.Number(connection, null,
+                "SELECT archived FROM note_pages WHERE path = $path", ("$path", page)), cancellationToken) == 0
+            ? page
+            : throw new LibraryException("This list is archived. Put it back first, or choose another.", "conflict");
     }
 
     private async Task<Todo> AddAsync(string list, LineChange line, CancellationToken cancellationToken)
@@ -403,7 +588,10 @@ public sealed class NotesService : IDisposable
             Holding = TaskLines.Holding(changed, now),
             Done = now.Done,
             DoneAt = now.DoneAt,
-            Day = now.Day
+            Day = now.Day,
+            Time = now.Marks.Time,
+            Repeat = now.Marks.Repeat,
+            Order = now.Marks.Order
         }, cancellationToken);
         try { await RemoveLineAsync(todo, keep: false, cancellationToken, read: line); }
         catch
@@ -419,7 +607,7 @@ public sealed class NotesService : IDisposable
         _library.ChangeLineAsync(todo.Path, lines =>
         {
             var line = Line(lines, todo);
-            if (read is not null && (line.Done, line.DoneAt, line.Day) != (read.Done, read.DoneAt, read.Day))
+            if (read is not null && line.Marks with { Order = null } != read.Marks with { Order = null })
                 throw new LibraryException("This to-do is being changed somewhere else. Try again in a moment.", "busy");
             return new LineChange(line.Key(lines)) { Removes = true };
         }, keep, cancellationToken);
@@ -435,8 +623,27 @@ public sealed class NotesService : IDisposable
             DoneAt = ticks && change.Done == true ? Second(_library.Clock.GetUtcNow()) : null,
             ChangesDay = change.ChangesDay,
             Day = change.Day,
+            ChangesTime = change.ChangesTime,
+            Time = change.Time,
+            ChangesRepeat = change.ChangesRepeat,
+            Repeat = change.Repeat,
+            Next = ticks && change.Done == true
+                ? Next(change.ChangesDay ? change.Day : line.Day, change.ChangesRepeat ? change.Repeat : line.Marks.Repeat, change.Today)
+                : null,
             Words = change.Text == line.Words ? null : change.Text
         };
+    }
+
+    private static DateOnly? Next(DateOnly? day, string? repeat, DateOnly? today) =>
+        day is { } on ? RepeatRule.Of(repeat)?.Next(on, today) : null;
+
+    /// <summary>A to-do with the day it would come back on, if it would.</summary>
+    private static Todo Upcoming(Todo todo, DateOnly? today) => todo.Done ? todo : todo with { Next = Next(todo.Day, todo.Repeat, today) };
+
+    private static void NeedDay(DateOnly? day, string? time, string? repeat)
+    {
+        if (day is null && (time ?? repeat) is not null)
+            throw new LibraryException(time is not null ? "Choose a day for that time." : "Choose the first day it’s for.");
     }
 
     private async Task<Todo> TodoAsync(string id, CancellationToken cancellationToken) =>
@@ -447,10 +654,10 @@ public sealed class NotesService : IDisposable
     private static TaskLine Line(IReadOnlyList<TaskLine> lines, Todo todo) =>
         lines.FirstOrDefault(line => NotesIndex.TodoId(todo.Path, line) == todo.Id) ?? throw NoSuchTodo();
 
-    private static List<(Todo Todo, long At, long Row)> Read(
+    private static List<(Todo Todo, long At, long Row, LineOrder? Order)> Read(
         SqliteConnection connection, string where, string order, int? limit, params (string, object?)[] values) =>
         Sql.Rows(connection, null, $"""
-            SELECT t.id, t.words, t.done, t.done_at, t.day, p.path, p.area, p.title, t.rowid
+            SELECT t.id, t.words, t.done, t.done_at, t.day, p.path, p.area, p.title, t.rowid, t.time, t.repeat, t.placed, t.line
             FROM note_todos t JOIN note_pages p ON p.id = t.page WHERE ({where}) ORDER BY {order} LIMIT {limit ?? -1}
             """, row =>
         {
@@ -458,7 +665,8 @@ public sealed class NotesService : IDisposable
             var at = row.IsDBNull(3) ? (long?)null : row.GetInt64(3);
             return (new Todo(row.GetString(0), row.GetString(1), row.GetInt64(2) != 0,
                 at is { } done ? DateTimeOffset.FromUnixTimeMilliseconds(done) : null, TaskLines.Day(row.Text(4)), row.GetString(5),
-                list ? row.GetString(7) : null, list ? null : row.GetString(7)), at ?? 0, row.GetInt64(8));
+                list ? row.GetString(7) : null, list ? null : row.GetString(7), row.Text(9), row.Text(10), Line: (int)row.GetInt64(12)), at ?? 0, row.GetInt64(8),
+                TaskLines.Order(row.Text(11)));
         }, values);
 
     private static Todo As(Todo todo, TaskLine line) => todo with
@@ -467,11 +675,20 @@ public sealed class NotesService : IDisposable
         Text = line.Words,
         Done = line.Done,
         DoneAt = line.DoneAt,
-        Day = line.Day
+        Day = line.Day,
+        Time = line.Marks.Time,
+        Repeat = line.Marks.Repeat,
+        Line = line.Number
     };
 
     /// <summary>A day as a request says it, or null when it isn't one.</summary>
     public static DateOnly? Day(string? text) => TaskLines.Day(text);
+
+    /// <summary>A time of day as a request says it, 15:00, or null when it isn't one.</summary>
+    public static string? Time(string? text) => TaskLines.Time(text);
+
+    /// <summary>A repeat as a request says it, written the one way it's kept, or null when it isn't one there is here.</summary>
+    public static string? Repeat(string? text) => RepeatRule.Of(text)?.Text;
 
     private static string Words(string? text)
     {

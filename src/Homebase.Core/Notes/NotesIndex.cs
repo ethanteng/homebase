@@ -273,8 +273,9 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             var dated = reading.Dated?.ToUnixTimeMilliseconds() ?? Milliseconds(page.Changed);
             var title = page.Area == NoteAreas.Lists ? Path.GetFileNameWithoutExtension(page.Path) : reading.Title ?? LibraryService.Untitled;
             Sql.Run(connection, transaction, """
-                UPDATE note_pages SET read_by = $by, read_at = $at, title = $title, words = $words, dated = $dated, kind = $kind WHERE id = $id
-                """, ("$by", NoteReading.Version), ("$at", at), ("$title", title), ("$words", reading.Words), ("$dated", dated),
+                UPDATE note_pages SET read_by = $by, read_at = $at, title = $title, words = $words, dated = $dated, kind = $kind,
+                    favorite = $favorite, archived = $archived, place = $place WHERE id = $id
+                """, ("$favorite", reading.Favorite ? 1 : 0), ("$archived", reading.Archived ? 1 : 0), ("$place", reading.Place), ("$by", NoteReading.Version), ("$at", at), ("$title", title), ("$words", reading.Words), ("$dated", dated),
                 ("$kind", reading.Kind.ToString().ToLowerInvariant()), ("$id", page.Id));
             Sql.Run(connection, transaction, "DELETE FROM note_todos WHERE page = $id", ("$id", page.Id));
             foreach (var line in reading.Lines)
@@ -284,10 +285,12 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                 // a line with one would be there twice.
                 if (line.Day is null ? page.Area != NoteAreas.Lists : page.Conflict) continue;
                 Sql.Run(connection, transaction, """
-                    INSERT INTO note_todos(page, line, id, words, done, done_at, day) VALUES ($page, $line, $id, $words, $done, $at, $day)
+                    INSERT INTO note_todos(page, line, id, words, done, done_at, day, time, repeat, placed)
+                    VALUES ($page, $line, $id, $words, $done, $at, $day, $time, $repeat, $placed)
                     """, ("$page", page.Id), ("$line", line.Number), ("$id", TodoId(page.Path, line)), ("$words", line.Words),
                     ("$done", line.Done ? 1 : 0), ("$at", line.DoneAt?.ToUnixTimeMilliseconds()),
-                    ("$day", line.Day is { } day ? TaskLines.Text(day) : null));
+                    ("$day", line.Day is { } day ? TaskLines.Text(day) : null), ("$time", line.Marks.Time), ("$repeat", line.Marks.Repeat),
+                    ("$placed", line.Marks.Order is { } order ? TaskLines.Text(order) : null));
             }
             Sql.Run(connection, transaction, "DELETE FROM note_search WHERE rowid = $id", ("$id", page.Id));
             Sql.Run(connection, transaction, "INSERT INTO note_search(rowid, title, words) VALUES ($id, $title, $words)",
@@ -378,6 +381,9 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                     title, words, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2'
                 );
                 """);
+            // An index from before there were these. What was read of each page is read again, since reading has changed too.
+            Columns(connection, "note_pages", "favorite INTEGER NOT NULL DEFAULT 0", "archived INTEGER NOT NULL DEFAULT 0", "place INTEGER");
+            Columns(connection, "note_todos", "time TEXT", "repeat TEXT", "placed TEXT");
             return connection;
         }
         catch
@@ -385,6 +391,14 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             connection.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Gives a table the columns it hasn't got, each said by its name and what it holds.</summary>
+    private static void Columns(SqliteConnection connection, string table, params string[] columns)
+    {
+        var there = Sql.Rows(connection, null, $"SELECT name FROM pragma_table_info('{table}')", row => row.GetString(0)).ToHashSet(StringComparer.Ordinal);
+        foreach (var column in columns)
+            if (!there.Contains(column[..column.IndexOf(' ')])) Sql.Run(connection, null, $"ALTER TABLE {table} ADD COLUMN {column}");
     }
 
     private static long Milliseconds(long ticks) => (ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerMillisecond;

@@ -20,7 +20,7 @@ internal sealed class PageTrail(string tag)
     private const int Longest = 500;
 
     /// <param name="Sitting">The open editor that saved it, or null for a save that didn't say.</param>
-    /// <param name="Changes">What was done to single lines, when that's all that was.</param>
+    /// <param name="Changes">What was done to single lines, when that's all that was; none when it was nothing an editor has.</param>
     private sealed record Step(string From, string To, string? Sitting, IReadOnlyList<LineChange>? Changes);
 
     private readonly List<Step> _steps = [];
@@ -81,7 +81,7 @@ internal sealed class PageTrail(string tag)
     /// <summary>Whether the version there is now is one this sitting wrote, or ticked lines of it.</summary>
     public bool Ends(string sitting) => _sitting == sitting;
 
-    public void Changed(string tag, LineChange change) => Add(new Step(Tag, tag, null, [change]));
+    public void Changed(string tag, IReadOnlyList<LineChange> changes) => Add(new Step(Tag, tag, null, changes));
 
     /// <summary>The page is under another name, and says so inside, which no editor still at the old name can know.</summary>
     public void Renamed(string tag)

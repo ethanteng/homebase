@@ -11,9 +11,13 @@ namespace Homebase.Core.Notes;
 /// <param name="Number">Which checklist line of the page it is, from 0.</param>
 /// <param name="Words">What it says, on one line and without its formatting.</param>
 /// <param name="Nth">Which of the page's lines saying exactly that it is, from 0, and <paramref name="Same"/> how many do.</param>
-internal sealed record TaskLine(
-    int Number, string Words, int Nth, int Same, bool Done, DateTimeOffset? DoneAt, DateOnly? Day, int Depth, TaskLine.Places At)
+/// <param name="Marks">Its day and all that goes with it, and whether it's done.</param>
+internal sealed record TaskLine(int Number, string Words, int Nth, int Same, LineMarks Marks, int Depth, TaskLine.Places At)
 {
+    public bool Done => Marks.Done;
+    public DateTimeOffset? DoneAt => Marks.DoneAt;
+    public DateOnly? Day => Marks.Day;
+
     /// <param name="Item">The line's own tag, and <paramref name="Box"/> the one of the box ahead of its words.</param>
     /// <param name="Words">What's between the tags around its words.</param>
     /// <param name="InParagraph">Whether its words are in a paragraph of their own, as the editor has them.</param>
@@ -25,6 +29,28 @@ internal sealed record TaskLine(
 
     /// <param name="all">Every line of its page.</param>
     public LineKey Key(IReadOnlyList<TaskLine> all) => new(Words, Nth, Same, Day, Number, TaskLines.Others(all, Number));
+}
+
+/// <summary>
+/// Where somebody put a to-do among the rest for a day. It's for that day only: one left over is first the day after, and
+/// one given another day is put among that day's as a new one is.
+/// </summary>
+/// <param name="On">The day it was put in order on, and <paramref name="At"/> where, from the least.</param>
+internal readonly record struct LineOrder(DateOnly On, long At);
+
+/// <summary>What a checklist line's own tags say of it.</summary>
+/// <param name="Time">When on its day, as 15:00, and <paramref name="Repeat"/> how it comes back, as a <see cref="RepeatRule"/> is written.</param>
+internal sealed record LineMarks(
+    bool Done = false, DateTimeOffset? DoneAt = null, DateOnly? Day = null, string? Time = null, string? Repeat = null, LineOrder? Order = null)
+{
+    /// <summary>Only what means something: a time, a repeat and an order go with a day, and when it was done with being done.</summary>
+    public LineMarks Meant() => this with
+    {
+        DoneAt = Done ? DoneAt : null,
+        Time = Day is null ? null : Time,
+        Repeat = Day is null ? null : Repeat,
+        Order = Day is null ? null : Order
+    };
 }
 
 /// <summary>
@@ -52,10 +78,21 @@ internal sealed record LineChange(LineKey? Line)
     public DateTimeOffset? DoneAt { get; init; }
     public bool ChangesDay { get; init; }
     public DateOnly? Day { get; init; }
+    public bool ChangesTime { get; init; }
+    public string? Time { get; init; }
+    public bool ChangesRepeat { get; init; }
+    public string? Repeat { get; init; }
+    /// <summary>Where it goes among the rest for its day.</summary>
+    public LineOrder? Order { get; init; }
+    /// <summary>The day it comes back on, for one that repeats being ticked; null when it doesn't come back.</summary>
+    public DateOnly? Next { get; init; }
     public string? Words { get; init; }
     /// <summary>All a line holds, as markup, for one brought from another page Uncloud wrote.</summary>
     public string? Holding { get; init; }
     public bool Removes { get; init; }
+    /// <summary>The line of the page it's put beside, lines under it and all: under it, or ahead of it unless <see cref="Below"/>.</summary>
+    public LineKey? Beside { get; init; }
+    public bool Below { get; init; }
 }
 
 /// <summary>
@@ -67,16 +104,23 @@ internal static partial class TaskLines
     private const string MomentFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
     private const string DayFormat = "yyyy-MM-dd";
 
-    /// <summary>A line's start: its tag, with its day and when it was done, and the box ahead of its words.</summary>
-    public static string Opening(bool done, DateOnly? day, DateTimeOffset? doneAt) =>
-        Tag(done, day, doneAt) + Box(done) + " ";
+    /// <summary>A line's start: its tag, with its day and what else there is to say of it, and the box ahead of its words.</summary>
+    public static string Opening(LineMarks marks) => Tag(marks) + Box(marks.Done) + " ";
 
-    private static string Tag(bool done, DateOnly? day, DateTimeOffset? doneAt)
+    private static string Tag(LineMarks said)
     {
+        var marks = said.Meant();
         var tag = new StringBuilder("<li class=\"task\"");
-        if (day is { } on) tag.Append(" data-day=\"").Append(Text(on)).Append('"');
-        if (done && doneAt is { } at)
-            tag.Append(" data-done=\"").Append(at.UtcDateTime.ToString(MomentFormat, CultureInfo.InvariantCulture)).Append('"');
+        // None of these can hold a quote: each is checked as it's read.
+        void Say(string name, string? value)
+        {
+            if (value is not null) tag.Append(" data-").Append(name).Append("=\"").Append(value).Append('"');
+        }
+        Say("day", marks.Day is { } day ? Text(day) : null);
+        Say("time", marks.Time);
+        Say("repeat", marks.Repeat);
+        Say("order", marks.Order is { } order ? Text(order) : null);
+        Say("done", marks.DoneAt?.UtcDateTime.ToString(MomentFormat, CultureInfo.InvariantCulture));
         return tag.Append('>').ToString();
     }
 
@@ -87,6 +131,19 @@ internal static partial class TaskLines
     /// <summary>A day as a page or a request says it, or null when it isn't one.</summary>
     public static DateOnly? Day(string? text) =>
         DateOnly.TryParseExact(text, DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+
+    /// <summary>A time of day as a page or a request says it, 15:00, or null when it isn't one.</summary>
+    public static string? Time(string? text) =>
+        TimeOnly.TryParseExact(text, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ? text : null;
+
+    public static string Text(LineOrder order) => string.Create(CultureInfo.InvariantCulture, $"{Text(order.On)}/{order.At}");
+
+    /// <summary>Where a line was put among a day's, as a page says it, or null when it doesn't say.</summary>
+    public static LineOrder? Order(string? text) =>
+        text is { Length: > 11 } && text[10] == '/' && Day(text[..10]) is { } on
+            && long.TryParse(text.AsSpan(11), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var at) && Math.Abs((double)at) <= 1L << 52
+            ? new LineOrder(on, at)
+            : null;
 
     /// <summary>A moment in UTC, to the second or finer, as a browser writes one, or null when it isn't one.</summary>
     public static DateTimeOffset? Moment(string? text) =>
@@ -123,8 +180,8 @@ internal static partial class TaskLines
                     Item = mark,
                     Depth = open.Count,
                     Expects = true,
-                    Day = Day(attributes.Value("data-day")),
-                    DoneAt = Moment(attributes.Value("data-done"))
+                    Marks = new LineMarks(Done: false, Moment(attributes.Value("data-done")), Day(attributes.Value("data-day")),
+                        Time(attributes.Value("data-time")), RepeatRule.Of(attributes.Value("data-repeat"))?.Text, Order(attributes.Value("data-order")))
                 });
                 continue;
             }
@@ -188,7 +245,7 @@ internal static partial class TaskLines
             var words = OneLine(line.Words.ToString());
             var nth = seen.GetValueOrDefault(words);
             seen[words] = nth + 1;
-            lines.Add(new TaskLine(lines.Count, words, nth, 0, line.Done, line.Done ? line.DoneAt : null, line.Day, line.Depth,
+            lines.Add(new TaskLine(lines.Count, words, nth, 0, (line.Marks with { Done = line.Done }).Meant(), line.Depth,
                 new TaskLine.Places(line.Item.At..line.Item.End, line.Box!.Value, line.WordsAt..line.WordsEnd!.Value, line.InParagraph,
                     line.Whole!.Value, line.End, line.Lists, line.Under)));
         }
@@ -245,24 +302,67 @@ internal static partial class TaskLines
         var lines = Read(html);
         if (change.Line is not { } key)
             return (change.Holding ?? (change.Words is { } added ? $"<p>{PageMarkup.Escape(added)}</p>" : null)) is { } holding
-                ? Add(html, lines, $"{Opening(change.Done == true, change.Day, change.DoneAt)}{holding}</li>")
+                ? Add(html, lines, Opening(new LineMarks(change.Done == true, change.DoneAt, change.Day, change.Time, change.Repeat, change.Order)) + holding + "</li>")
                 : html;
         var line = Find(lines, key)
-            ?? (loosely && key.Same == 1 && !change.Removes && change.Words is null
+            ?? (loosely && key.Same == 1 && !change.Removes && change.Words is null && change.Beside is null
                 && key.Number < lines.Count && Others(lines, key.Number) == key.Others
                 ? lines[key.Number]
                 : null);
         if (line is null) return html;
         if (change.Removes) return Remove(html, line);
+        if (change.Beside is { } beside) return Find(lines, beside) is { } other ? Move(html, line, other, change.Below) : html;
 
-        var done = change.Done ?? line.Done;
-        var doneAt = change.Done is null ? line.DoneAt : change.DoneAt;
-        var day = change.ChangesDay ? change.Day : line.Day;
+        var marks = line.Marks;
+        if (change.Done is { } done) marks = marks with { Done = done, DoneAt = change.DoneAt };
+        // Where it was among one day's says nothing of where it is among another's.
+        if (change.ChangesDay && change.Day != marks.Day) marks = marks with { Day = change.Day, Order = null };
+        if (change.ChangesTime) marks = marks with { Time = change.Time };
+        if (change.ChangesRepeat) marks = marks with { Repeat = change.Repeat };
+        if (change.Order is { } order) marks = marks with { Order = order };
         // From the last of them to the first, so each is still where it was found.
         var page = html;
+        if (change.Done == true && !line.Done && marks is { Repeat: not null, Day: not null })
+        {
+            page = Again(page, line, marks, change.Next);
+            marks = marks with { Repeat = null };
+        }
         if (change.Words is { } words) page = Replace(page, line.At.Words, PageMarkup.Escape(words));
-        page = Replace(page, line.At.Box, Box(done));
-        return Replace(page, line.At.Item, Tag(done, day, doneAt));
+        page = Replace(page, line.At.Box, Box(marks.Done));
+        return Replace(page, line.At.Item, Tag(marks));
+    }
+
+    /// <summary>
+    /// What an editor sent with each repeating line that was ticked in it come back on its next day, as one ticked in
+    /// To-dos does: an editor only ticks a line, and what that brings is worked out here for all of them.
+    /// </summary>
+    public static string Settle(string html, DateOnly? today)
+    {
+        // Nearly every page has none, and then there's nothing to go through.
+        if (!html.Contains(" data-repeat=", StringComparison.Ordinal)) return html;
+        foreach (var line in Read(html).AsEnumerable().Reverse())
+            if (line is { Done: true, Day: { } day } && line.Marks.Repeat is { } repeat)
+            {
+                html = Again(html, line, line.Marks, RepeatRule.Of(repeat)!.Next(day, today));
+                html = Replace(html, line.At.Item, Tag(line.Marks with { Repeat = null }));
+            }
+        return html;
+    }
+
+    /// <summary>The page with a line that's done come back after it, for its next day, if it has one.</summary>
+    private static string Again(string html, TaskLine line, LineMarks marks, DateOnly? next) =>
+        next is null ? html : html.Insert(line.At.Whole.End.Value,
+            $"{Opening(marks with { Done = false, Day = next, Order = null })}{Holding(html, line)}</li>");
+
+    /// <summary>The page with a line, and all that's under it, ahead of another or after it, or as it was when that's where it is.</summary>
+    private static string Move(string html, TaskLine line, TaskLine beside, bool below)
+    {
+        var (from, to) = (line.At.Whole.Start.Value, line.At.Whole.End.Value);
+        var at = below ? beside.At.Whole.End.Value : beside.At.Whole.Start.Value;
+        // A line can't go among those under it.
+        if (at >= from && at <= to) return html;
+        var moving = html[from..to];
+        return at > to ? Cut(html.Insert(at, moving), from, to) : Cut(html, from, to).Insert(at, moving);
     }
 
     /// <summary>A line added after the last one of the page's checklist, or a checklist at the end of a page with none.</summary>
@@ -281,12 +381,17 @@ internal static partial class TaskLines
     {
         var under = string.Concat(line.At.Under.Select(list => html[list]));
         var (from, to) = (line.At.Whole.Start.Value, line.At.Whole.End.Value);
-        if (under.Length == 0)
-            foreach (var (open, close) in new[] { ("<ul>", "</ul>"), ("<ol>", "</ol>") })
-                if (from >= open.Length && string.CompareOrdinal(html, from - open.Length, open, 0, open.Length) == 0
-                    && string.CompareOrdinal(html, to, close, 0, close.Length) == 0)
-                    return html[..(from - open.Length)] + html[(to + close.Length)..];
-        return html[..from] + under + html[to..];
+        return under.Length == 0 ? Cut(html, from, to) : html[..from] + under + html[to..];
+    }
+
+    /// <summary>Takes out a whole line, and the list it's in if that's all there was in it.</summary>
+    private static string Cut(string html, int from, int to)
+    {
+        foreach (var (open, close) in new[] { ("<ul>", "</ul>"), ("<ol>", "</ol>") })
+            if (from >= open.Length && string.CompareOrdinal(html, from - open.Length, open, 0, open.Length) == 0
+                && string.CompareOrdinal(html, to, close, 0, close.Length) == 0)
+                return html[..(from - open.Length)] + html[(to + close.Length)..];
+        return html[..from] + html[to..];
     }
 
     private static string Replace(string html, Range where, string with) =>
@@ -297,8 +402,7 @@ internal static partial class TaskLines
     {
         public required PageMark Item { get; init; }
         public required int Depth { get; init; }
-        public required DateOnly? Day { get; init; }
-        public required DateTimeOffset? DoneAt { get; init; }
+        public required LineMarks Marks { get; init; }
         /// <summary>Whether its box is still to come.</summary>
         public bool Expects { get; set; }
         public Range? Box { get; set; }

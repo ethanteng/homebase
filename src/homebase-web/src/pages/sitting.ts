@@ -95,6 +95,9 @@ function holdsSomething(doc: PageNode): boolean {
 /** The notebook a note's path says it's in, or null for none. */
 const notebookOf = (path: string) => path.split("/").slice(0, -1).slice(0, 2).join("/") || null;
 
+/** Whether a page says, in its head, that somebody has made it a favorite. */
+const saysFavorite = (html: string) => /<meta name="favorite" content="yes">/.test(html.slice(0, html.search(/<\/head>/i)));
+
 /**
  * One page open in one editor, from opening it to leaving it (docs/notes.md, Saving as it's typed): what
  * it says here, what the host has, and getting the one to the other.
@@ -125,6 +128,8 @@ export class Sitting {
   locked = false;
   /** When this editor last saved it. */
   savedAt: number | null = null;
+  /** Whether it's a favorite of whoever's it is, as it said when it was last read, or as they've said since. */
+  favorite = false;
   /** How many copies have been kept beside it. */
   copies = 0;
   /** The last of them: what it says, and what it's called. */
@@ -257,6 +262,7 @@ export class Sitting {
     this.editable = data.editable && !!this.host.save;
     this.simplified = simplified;
     this.etag = data.etag;
+    this.favorite = saysFavorite(data.html);
     this.uncertain = false;
     // A page made here is always being edited. One from Evernote or Notion is once somebody says so, since
     // the first save changes its layout.
@@ -272,6 +278,12 @@ export class Sitting {
 
   private plugins(): Plugin[] {
     return this.editing ? [arrivingPictures({ retry: this.retryPicture, forget: this.forgetPicture }), ...editing] : [];
+  }
+
+  /** Says whether it's a favorite, which is no change to what's in it. */
+  mark(favorite: boolean) {
+    this.favorite = favorite;
+    this.emit();
   }
 
   /** Starts changing a page that opened to read. */
@@ -558,6 +570,7 @@ export class Sitting {
       const data = await this.ask(this.length, () => this.host.load(path, known));
       if (!data || data.etag === known || this.unsaved || this.etag !== known || this.closed || this.locked) return;
       this.adopt(this.base!, data);
+      this.favorite = saysFavorite(data.html);
       this.kind = data.kind;
       this.editable = data.editable && !!this.host.save;
       const editing = this.editable && (this.editing || data.kind === "uncloud");

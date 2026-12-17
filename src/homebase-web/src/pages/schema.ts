@@ -1,6 +1,7 @@
 import { Schema } from "prosemirror-model";
 import type { DOMOutputSpec, Mark, Node as PageNode } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
+import { readRepeat, writeRepeat } from "../repeats";
 import { allowedLink, allowedPicture } from "./urls";
 
 // What a page can hold, and so all that's ever shown of one: everything else in its markup is left
@@ -20,18 +21,44 @@ export function allowedDay(value: string | null): string | null {
   return year > 0 && day.getUTCMonth() === month - 1 && day.getUTCDate() === date ? value : null;
 }
 
+/** A time of day as a checklist line keeps it, "15:00", or null for anything that isn't one. */
+export const allowedTime = (value: string | null): string | null => (/^([01]\d|2[0-3]):[0-5]\d$/.test(value ?? "") ? value : null);
+
+/** How a line comes back, in the one way it's written (repeats.ts), or null for anything that isn't that. */
+export function allowedRepeat(value: string | null): string | null {
+  const repeat = readRepeat(value);
+  return repeat && writeRepeat(repeat) === value ? value : null;
+}
+
+/** Where a line was put among the rest for its day, which only the host reads, or null for anything that isn't that. */
+export const allowedOrder = (value: string | null): string | null => {
+  const [day, at] = (value ?? "").split("/");
+  return allowedDay(day) !== null && /^-?\d{1,15}$/.test(at ?? "") ? value : null;
+};
+
 /** When a checklist line was ticked, a moment in UTC, or null for anything that isn't one. */
 export function allowedMoment(value: string | null): string | null {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?Z$/.test(value ?? "") && !Number.isNaN(Date.parse(value!)) ? value : null;
 }
 
-/** What a list item says of itself, as the editor sends it and as it's copied: its box, its day and when it was ticked. */
+/** What a checklist line says of itself besides its words. All but the first are null where they aren't said. */
+export interface TaskAttrs {
+  checked: boolean | null;
+  day: string | null;
+  /** These three go with a day, and mean nothing without one. */
+  time: string | null;
+  repeat: string | null;
+  order: string | null;
+  done: string | null;
+}
+
+/** What a list item says of itself, as the editor sends it and as it's copied: its box, when it's for and when it was ticked. */
 export function taskAttributes(item: PageNode): Record<string, string> {
-  const { checked, day, done } = item.attrs as { checked: boolean | null; day: string | null; done: string | null };
+  const { checked, day, time, repeat, order, done } = item.attrs as TaskAttrs;
   if (checked === null) return {};
   return {
     "data-checked": String(checked),
-    ...(day !== null && { "data-day": day }),
+    ...(day !== null && { "data-day": day, ...(time && { "data-time": time }), ...(repeat && { "data-repeat": repeat }), ...(order && { "data-order": order }) }),
     ...(checked && done !== null && { "data-done": done }),
   };
 }
@@ -102,11 +129,19 @@ export const pageSchema = new Schema({
         node.attrs.start === 1 ? ["ol", 0] : ["ol", { start: String(node.attrs.start) }, 0],
     },
     // A checklist item is a list item with a box: checked true or false. Null is an ordinary item. One on a
-    // checklist can have a day, and one that's ticked says when it was (docs/notes.md, To-dos). Neither
-    // means anything on any other line, so neither is read from one or written to one.
+    // checklist can have a day, with a time, a repeat and a place among that day's, and one that's ticked says
+    // when it was (docs/notes.md, To-dos). None of it means anything on any other line, so none is read from one
+    // or written to one.
     list_item: {
       content: "paragraph block*",
-      attrs: { checked: { default: null }, day: { default: null }, done: { default: null } },
+      attrs: {
+        checked: { default: null },
+        day: { default: null },
+        time: { default: null },
+        repeat: { default: null },
+        order: { default: null },
+        done: { default: null },
+      },
       defining: true,
       parseDOM: [
         {
@@ -114,9 +149,14 @@ export const pageSchema = new Schema({
           getAttrs: (dom) => {
             const said = dom.getAttribute("data-checked");
             const checked = said === "true" ? true : said === "false" ? false : null;
+            const day = checked === null ? null : allowedDay(dom.getAttribute("data-day"));
+            const withDay = (read: (value: string | null) => string | null, name: string) => (day === null ? null : read(dom.getAttribute(name)));
             return {
               checked,
-              day: checked === null ? null : allowedDay(dom.getAttribute("data-day")),
+              day,
+              time: withDay(allowedTime, "data-time"),
+              repeat: withDay(allowedRepeat, "data-repeat"),
+              order: withDay(allowedOrder, "data-order"),
               done: checked ? allowedMoment(dom.getAttribute("data-done")) : null,
             };
           },

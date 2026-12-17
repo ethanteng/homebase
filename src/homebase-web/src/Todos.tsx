@@ -1,34 +1,58 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { Calendar, CalendarDays, CircleCheck, Ellipsis, Files, FolderInput, Link2, LoaderCircle, NotebookPen, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Calendar, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Clock, Ellipsis, Files,
+  FolderInput, GripVertical, Link2, LoaderCircle, NotebookPen, Pencil, Plus, Repeat, SkipForward, Trash2,
+} from "lucide-react";
 import { SignedOutError } from "./api";
 import type { LibraryEntry } from "./api";
 import { dayOf, today } from "./calendarTime";
 import DayPicker from "./DayPicker";
-import { dayHeading, dayName, overdue } from "./days";
+import { dayHeading, dayName, overdue, past, timeName, whenName } from "./days";
+import type { When } from "./days";
 import Menu, { MenuItem } from "./Menu";
 import Notice from "./Notice";
 import ShareDialog from "./ShareDialog";
 import Sheet from "./Sheet";
-import { deleteList, listDone, makeList, renameList } from "./todosApi";
+import { repeatWords } from "./repeats";
+import { deleteList, listDone, makeList, todosIn } from "./todosApi";
 import type { Todo, TodoChange, TodoList } from "./todosApi";
-import { todoStore } from "./todoStore";
+import { NO_LIST, todoStore, under, why } from "./todoStore";
 import type { Row, TodoStore } from "./todoStore";
 import { unsavedWork } from "./unsaved";
+import { useDrag } from "./useDrag";
 
 /** How often they're read again, and how soon while the host is still reading pages. */
 const AGAIN = 20_000;
 const SOON = 1500;
 
-/** The list the last one was added to, which the next one probably goes in too. */
-const LAST_LIST = "uncloud.todos.list";
-const remembered = () => {
+/** Whether what's completed is shown. */
+const COMPLETED = "uncloud.todos.completed";
+const shownBefore = () => {
   try {
-    return window.localStorage.getItem(LAST_LIST);
+    return window.localStorage.getItem(COMPLETED) === "yes";
   } catch {
-    return null;
+    return false;
   }
 };
+
+/** Which lists somebody has opened or shut, by their pages. */
+const OPEN_LISTS = "uncloud.todos.open";
+/** With no more than this many, they're open until they're shut; with more, shut until they're opened, but for what's in none. */
+const FEW = 3;
+function remembered(): Record<string, boolean> {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(OPEN_LISTS) ?? "{}");
+    return kept !== null && typeof kept === "object" ? (kept as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const NONE: When = { day: null, time: null, repeat: null };
+/** What's said of one that's in no list, where lists are named. */
+const NO_LIST_NAME = "No list";
+const nameOf = (list: TodoList) => (list.noList ? NO_LIST_NAME : list.name);
 
 const entryOf = (list: TodoList): LibraryEntry => ({
   name: list.name,
@@ -43,8 +67,10 @@ type Asking = { what: "new" } | { what: "rename" | "delete"; list: TodoList } | 
 
 /**
  * To-dos (docs/notes.md, The web app): everything for a day by day on the left, what's overdue under today,
- * whether it's in a list or in the middle of a note; and on the right a card for each list, with what's in it
- * that has no day. Done has what's been ticked off.
+ * whether it's in a list or in the middle of a note; and on the right the lists, each a line that opens to
+ * everything in it, with its day if it has one. They're all in whatever order somebody drags them into. What's been completed is
+ * out of sight unless it's asked for, and then it's where it was: in its list, or after the days. Archived has
+ * the lists that have been put away.
  */
 export default function Todos({
   userId,
@@ -66,11 +92,13 @@ export default function Todos({
   const store = useMemo(() => todoStore(userId), [userId]);
   store.onSignedOut = onSignedOut;
   useSyncExternalStore(store.subscribe, () => store.version);
-  const [done, setDone] = useState(false);
+  const [away, setAway] = useState(false);
+  const [completed, setCompleted] = useState(shownBefore);
+  const [opened, setOpened] = useState(remembered);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [sharing, setSharing] = useState<LibraryEntry[] | null>(null);
-  const [notice, setNotice] = useState("");
-  const dismiss = useCallback(() => setNotice(""), []);
+  const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
+  const dismiss = useCallback(() => setNotice(null), []);
 
   useEffect(() => {
     let here = true;
@@ -87,6 +115,7 @@ export default function Todos({
       here = false;
       window.clearInterval(timer);
       window.removeEventListener("focus", look);
+      store.tidy();
     };
   }, [store]);
 
@@ -99,11 +128,9 @@ export default function Todos({
 
   const now = today();
   const allRows = store.rows ?? [];
-  const rows = allRows.filter((row) => !row.detached);
-  // One being added to the default list can be shown before the list itself exists.
-  const lists = store.lists.length === 0 && rows.some((row) => row.adding && row.path === "")
-    ? [{ path: "", name: "To-dos", shared: false, open: 0 }]
-    : store.lists;
+  const rows = allRows.filter((row) => !row.detached && (!row.done || row.justDone));
+  // Where what's in no list goes is always there to add to, before there's anything in it and a page for it.
+  const lists = store.lists.some((list) => list.noList) ? store.lists : [NO_LIST, ...store.lists];
   const listed = new Set(lists.map((list) => list.path));
   const drafts = allRows.filter((row) =>
     row.detached || (row.adding && row.day === null && !listed.has(row.path)),
@@ -111,57 +138,124 @@ export default function Todos({
   const days = new Map<string, Row[]>();
   for (const row of rows) {
     if (row.day === null) continue;
-    const under = overdue(row.day, now) ? now : row.day;
-    days.set(under, [...(days.get(under) ?? []), row]);
+    const day = under(row.day, now);
+    days.set(day, [...(days.get(day) ?? []), row]);
   }
   const byDay = [...days].sort(([a], [b]) => (a < b ? -1 : 1));
 
-  const arrange = async (work: () => Promise<unknown>, said?: string) => {
+  /** Does something to the lists, and says what was done only once it has been. */
+  const arrange = async (work: () => Promise<void>, said?: string, undo?: () => void) => {
     try {
-      await store.arrange(work);
-      if (said) setNotice(said);
+      await work();
+      if (said) setNotice({ text: said, undo });
     } catch (failure) {
       if (failure instanceof SignedOutError) return onSignedOut();
-      store.say(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+      store.say(why(failure));
     }
   };
 
-  const item = (row: Row, where: "day" | "card") => (
-    <TodoRow
-      key={row.key}
-      row={row}
-      store={store}
-      where={where}
-      onOpenNote={onOpenNote}
-      onMove={(row.adding ? !listed.has(row.path) && store.lists.length > 0 : store.lists.length > 1)
-        ? () => setAsking({ what: "move", row })
-        : undefined}
-    />
-  );
+  /** Everything in a list, as its page has them. One that couldn't be added is tried again in one place, which is its day. */
+  const inCard = (list: TodoList) =>
+    rows.filter((row) => row.path === list.path && !(row.adding?.failed && row.day !== null)).sort((a, b) => a.line - b.line);
+  /** Nothing that needs somebody to do something about it is out of sight. */
+  const waiting = (list: TodoList) => inCard(list).some((row) => row.adding?.failed || (row.unsaved !== undefined && row.day === null));
+  const isOpen = (list: TodoList) => waiting(list) || (opened[list.path] ?? (list.noList || store.lists.length <= FEW));
+  const keep = (change: Record<string, boolean>) => {
+    const next = { ...opened, ...change };
+    setOpened(next);
+    try {
+      window.localStorage.setItem(OPEN_LISTS, JSON.stringify(next));
+    } catch {
+      // Not remembered, but still open or shut for as long as the page is.
+    }
+  };
+  const putBack = (list: TodoList) => arrange(() => store.archive(list, false));
+  const archive = (list: TodoList) => arrange(() => store.archive(list, true), `${list.name} archived.`, () => void putBack(list));
+
+  // What's dragged goes among what it's let go of beside: those for a day, or those in a list.
+  const put = (group: Row[], key: string, other: string, after: boolean, to: { day: string } | { list: TodoList }) => {
+    const keys = group.map((row) => row.key).filter((one) => one !== key);
+    keys.splice(keys.indexOf(other) + (after ? 1 : 0), 0, key);
+    store.place(key, keys, to);
+  };
+  const putOnDay = (key: string, other: string, after: boolean) => {
+    const found = byDay.find(([, those]) => those.some((row) => row.key === other));
+    if (found) put(found[1], key, other, after, { day: found[0] });
+  };
+  const putInList = (key: string, other: string, after: boolean) => {
+    const list = lists.find((one) => inCard(one).some((row) => row.key === other));
+    if (list) put(inCard(list), key, other, after, { list });
+  };
+  const byHand = useDrag("day", (key, over) => putOnDay(key, over.key, over.after));
+  const inLists = useDrag("card", (key, over) => putInList(key, over.key, over.after));
+  const ofLists = useDrag("list", (path, over) => {
+    const others = store.lists.filter((list) => !list.noList && list.path !== path);
+    const at = others.findIndex((list) => list.path === over.key) + (over.after ? 1 : 0);
+    const list = store.lists.find((one) => one.path === path);
+    if (list) void arrange(() => store.placeList(list, others[at - 1] ?? null));
+  });
+
+  const item = (row: Row, where: "day" | "card", group: Row[]) => {
+    const at = group.indexOf(row);
+    return (
+      <TodoRow
+        key={row.key}
+        row={row}
+        store={store}
+        where={where}
+        drag={where === "day" ? byHand : inLists}
+        beside={{ before: group[at - 1]?.key, after: group[at + 1]?.key }}
+        onNudge={(other, after) => (where === "day" ? putOnDay : putInList)(row.key, other, after)}
+        onOpenNote={onOpenNote}
+        onMove={(row.adding ? !listed.has(row.path) : lists.length > 1) ? () => setAsking({ what: "move", row }) : undefined}
+      />
+    );
+  };
 
   return (
     <>
       <div className="page-heading todos-heading">
         <h1>To-dos</h1>
         <div className="heading-actions">
-          <button type="button" className="button secondary" aria-pressed={done} onClick={() => setDone((value) => !value)}>
-            <CircleCheck size={16} />
-            Done
-          </button>
+          {!away && (
+            <button
+              type="button"
+              className="button secondary"
+              aria-pressed={completed}
+              onClick={() => {
+                store.tidy();
+                setCompleted(!completed);
+                try {
+                  window.localStorage.setItem(COMPLETED, completed ? "no" : "yes");
+                } catch {
+                  // Not remembered, but still shown for as long as the page is open.
+                }
+              }}
+            >
+              <CircleCheck size={16} />
+              Completed
+            </button>
+          )}
           <button type="button" className="button primary" onClick={() => setAsking({ what: "new" })}>
             <Plus size={16} />
             New list
           </button>
         </div>
       </div>
-      {notice && <Notice text={notice} onDismiss={dismiss} />}
+      {notice && <Notice text={notice.text} onDismiss={dismiss} onUndo={notice.undo} />}
       {store.error && (
         <p className="error-message" role="alert">
           {store.error}
         </p>
       )}
-      {done ? (
-        <Done store={store} onSignedOut={onSignedOut} onOpenNote={onOpenNote} />
+      {away ? (
+        <Archived
+          store={store}
+          onSignedOut={onSignedOut}
+          onBack={() => setAway(false)}
+          onPutBack={(list) => void putBack(list)}
+          onDelete={(list) => setAsking({ what: "delete", list })}
+        />
       ) : (
         <div className="todos-layout">
           <div className="todos-days">
@@ -181,9 +275,10 @@ export default function Todos({
             {byDay.map(([day, those]) => (
               <section key={day} aria-label={dayHeading(day, now)}>
                 <h2>{dayHeading(day, now)}</h2>
-                <ul>{those.map((row) => item(row, "day"))}</ul>
+                <ul>{those.map((row) => item(row, "day", those))}</ul>
               </section>
             ))}
+            {completed && <Completed store={store} onSignedOut={onSignedOut} onOpenNote={onOpenNote} />}
           </div>
           <div className="todos-lists">
             {drafts.length > 0 && (
@@ -200,39 +295,80 @@ export default function Todos({
                         </button>
                       </li>
                     ) : (
-                      item(row, "card")
+                      item(row, "card", [])
                     ),
                   )}
                 </ul>
               </section>
             )}
-            {lists.map((list) => (
-              <section key={list.path} className="todos-card" aria-label={list.name}>
-                <header>
-                  <h2>{list.name}</h2>
-                  {list.shared && <Link2 size={16} role="img" aria-label="Shared by link" />}
-                  {list.path && (
-                    <Menu label={`More for ${list.name}`} trigger={<Ellipsis size={18} />} className="menu-right">
-                      <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing([entryOf(list)])}>
-                        Share…
-                      </MenuItem>
-                      <MenuItem icon={<Pencil size={18} />} onClick={() => setAsking({ what: "rename", list })}>
-                        Rename…
-                      </MenuItem>
-                      <MenuItem icon={<Files size={18} />} onClick={() => onShowFile(list.path)}>
-                        Show in My files
-                      </MenuItem>
-                      <hr />
-                      <MenuItem icon={<Trash2 size={18} />} look="danger" onClick={() => setAsking({ what: "delete", list })}>
-                        Delete
-                      </MenuItem>
-                    </Menu>
-                  )}
-                </header>
-                <ul>{rows.filter((row) => row.day === null && row.path === list.path).map((row) => item(row, "card"))}</ul>
-                {list.path && <AddTo list={list} store={store} />}
-              </section>
-            ))}
+            <div className="todos-folds">
+              {lists.map((list) => {
+                const open = isOpen(list);
+                const those = inCard(list);
+                const left = those.filter((row) => !row.done).length;
+                const named = lists.filter((one) => !one.noList);
+                const at = named.indexOf(list);
+                const beside = { before: named[at - 1]?.path, after: named[at + 1]?.path };
+                return (
+                  <section
+                    key={list.path}
+                    aria-label={nameOf(list)}
+                    className={`todos-fold ${list.noList ? "" : ofLists.mark(list.path)}${ofLists.held(list.path) ? " held" : ""}`.trim()}
+                    {...(!list.noList && ofLists.thing(list.path))}
+                  >
+                    <header>
+                      {!list.noList && (
+                        <button type="button" className="drag-handle" aria-label={`Move ${list.name}`} title="Drag to move" {...ofLists.handle(list.path, beside)}>
+                          <GripVertical size={16} />
+                        </button>
+                      )}
+                      <button type="button" className="todos-fold-name" aria-expanded={open} onClick={() => keep({ [list.path]: !open })}>
+                        {open ? <ChevronDown size={17} aria-hidden="true" /> : <ChevronRight size={17} aria-hidden="true" />}
+                        <span>{nameOf(list)}</span>
+                        {list.shared && <Link2 size={16} role="img" aria-label="Shared by link" />}
+                      </button>
+                      {!list.noList && (
+                        <Menu label={`More for ${list.name}`} trigger={<Ellipsis size={18} />} className="menu-right todos-tools">
+                          <MenuItem icon={<Link2 size={18} />} onClick={() => setSharing([entryOf(list)])}>
+                            Share…
+                          </MenuItem>
+                          <MenuItem icon={<Pencil size={18} />} onClick={() => setAsking({ what: "rename", list })}>
+                            Rename…
+                          </MenuItem>
+                          <MenuItem icon={<Files size={18} />} onClick={() => onShowFile(list.path)}>
+                            Show in My files
+                          </MenuItem>
+                          <MenuItem icon={<Archive size={18} />} onClick={() => void archive(list)}>
+                            Archive
+                          </MenuItem>
+                          <hr />
+                          <MenuItem icon={<Trash2 size={18} />} look="danger" onClick={() => setAsking({ what: "delete", list })}>
+                            Delete
+                          </MenuItem>
+                        </Menu>
+                      )}
+                      <span className="todos-count" aria-label={`${left} to do`}>
+                        {left || ""}
+                      </span>
+                    </header>
+                    {open && (
+                      <>
+                        <ul>{those.map((row) => item(row, "card", those))}</ul>
+                        <AddTo list={list} store={store} />
+                        {completed && list.path !== "" && <Completed key={list.path} list={list} store={store} onSignedOut={onSignedOut} onOpenNote={onOpenNote} />}
+                      </>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+            {store.archived.length > 0 && (
+              <button type="button" className="todos-archived" onClick={() => setAway(true)}>
+                <Archive size={17} aria-hidden="true" />
+                Archived
+                <span>{store.archived.length}</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -242,8 +378,13 @@ export default function Todos({
           does="Create"
           onClose={() => setAsking(null)}
           onName={async (name) => {
-            await store.arrange(() => makeList(name));
-            setDone(false);
+            let made: TodoList | undefined;
+            await store.arrange(async () => {
+              made = await makeList(name);
+            });
+            // Open, for putting something in it.
+            if (made) keep({ [made.path]: true });
+            setAway(false);
           }}
         />
       )}
@@ -253,7 +394,10 @@ export default function Todos({
           does="Rename"
           name={asking.list.name}
           onClose={() => setAsking(null)}
-          onName={(name) => store.arrange(() => renameList(asking.list.path, name))}
+          onName={async (name) => {
+            const open = isOpen(asking.list);
+            keep({ [await store.rename(asking.list, name)]: open });
+          }}
         />
       )}
       {asking?.what === "delete" && (
@@ -273,7 +417,7 @@ export default function Todos({
               className="button danger"
               onClick={() => {
                 setAsking(null);
-                void arrange(() => deleteList(asking.list.path), "Moved to Trash.");
+                void arrange(() => store.arrange(() => deleteList(asking.list.path)), "Moved to Trash.");
               }}
             >
               Delete
@@ -282,9 +426,9 @@ export default function Todos({
         </Sheet>
       )}
       {asking?.what === "move" && (
-        <Sheet title={asking.row.adding ? `Add “${asking.row.text}” to a list` : `Move “${asking.row.text}”`} onClose={() => setAsking(null)}>
+        <Sheet title={asking.row.adding ? `Add “${asking.row.text}”` : `Move “${asking.row.text}”`} onClose={() => setAsking(null)}>
           <ul className="folder-list notes-move" aria-label="Lists">
-            {store.lists.map((list) => (
+            {lists.map((list) => (
               <li key={list.path}>
                 <button
                   type="button"
@@ -297,7 +441,7 @@ export default function Todos({
                     else store.change(asking.row.key, { list: list.path });
                   }}
                 >
-                  <span>{list.name}</span>
+                  <span>{nameOf(list)}</span>
                 </button>
               </li>
             ))}
@@ -316,21 +460,27 @@ export default function Todos({
   );
 }
 
-/** How tall the days to pick from can be. */
-const TALLEST = 390;
+/** Where there's no pointer to drag a handle with, moving one is in its menu instead. */
+const byFinger = () => window.matchMedia?.("(hover: none)").matches ?? false;
 
-/** A button that opens the days to pick from under it. Something else can open them too. */
-function DayButton({
-  day,
-  onPick,
+/** How tall the panel for choosing when can be. */
+const TALLEST = 500;
+
+/** A button that opens the panel for choosing when under it. Something else can open it too. */
+function WhenButton({
+  when,
+  onChange,
+  onClose,
   className,
   label,
   children,
   open,
   setOpen,
 }: {
-  day: string | null;
-  onPick: (day: string | null) => void;
+  when: When;
+  onChange?: (when: When) => void;
+  /** Told what it's come to once that's everything. */
+  onClose?: (when: When) => void;
   className: string;
   label: string;
   children: ReactNode;
@@ -338,6 +488,19 @@ function DayButton({
   setOpen: (open: boolean) => void;
 }) {
   const here = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // What's been chosen since it was opened, for when it's shut by its own button.
+  const latest = useRef(when);
+  useLayoutEffect(() => {
+    if (open) latest.current = when;
+    // Only as it opens: after that it's what's been chosen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const shut = (chosen: When) => {
+    setOpen(false);
+    onChange?.(chosen);
+    onClose?.(chosen);
+  };
   // Over the button rather than under it, near the foot of the window.
   const [over, setOver] = useState(false);
   useLayoutEffect(() => {
@@ -353,20 +516,20 @@ function DayButton({
         aria-label={label}
         title={label}
         aria-expanded={open}
-        // Shut by the press itself, as by one anywhere else, so it isn't opened again by the same one.
-        onPointerDown={(event) => open && event.stopPropagation()}
-        onClick={() => setOpen(!open)}
+        ref={button}
+        onClick={() => (open ? shut(latest.current) : setOpen(true))}
       >
         {children}
       </button>
       {open && (
         <DayPicker
-          day={day}
-          onPick={(picked) => {
-            setOpen(false);
-            onPick(picked);
+          when={when}
+          onChange={(chosen) => {
+            latest.current = chosen;
+            onChange?.(chosen);
           }}
-          onClose={() => setOpen(false)}
+          onClose={shut}
+          opener={button.current}
         />
       )}
     </span>
@@ -384,14 +547,16 @@ function useDraft(store: TodoStore, list: string) {
   return [text, setText] as const;
 }
 
-/** The line at the top, to add one with a day and a list. */
+/** The line at the top, to add one with when it's for, and a list if it's to be in one. */
 function AddLine({ store }: { store: TodoStore }) {
   const [text, setText] = useDraft(store, "");
-  const [day, setDay] = useState<string | null>(today);
+  const [when, setWhen] = useState<When>(() => ({ ...NONE, day: today() }));
   const [picking, setPicking] = useState(false);
-  const [chosen, setChosen] = useState(remembered);
-  const { lists } = store;
-  const list = lists.find((one) => one.path === chosen) ?? lists.find((one) => one.name.toLowerCase() === "to-dos") ?? lists[0] ?? null;
+  const [chosen, setChosen] = useState("");
+  const lists = store.lists.filter((one) => !one.noList);
+  const list = lists.find((one) => one.path === chosen) ?? null;
+  const { day, time, repeat } = when;
+  const said = day === null ? "No day" : whenName(day, time);
   return (
     <form
       className="todos-add"
@@ -399,8 +564,12 @@ function AddLine({ store }: { store: TodoStore }) {
         event.preventDefault();
         if (!text.trim()) return;
         // Left open overnight, yesterday's today is today.
-        store.add(text, day !== null && overdue(day) ? today() : day, list);
+        store.add(text, { ...when, day: day !== null && overdue(day) ? today() : day }, list);
         setText("");
+        // The next is likely for the same day, and not at the same time, as often, or in the same list.
+        setWhen({ ...NONE, day });
+        setChosen("");
+        setPicking(false);
       }}
     >
       <Plus size={18} aria-hidden="true" />
@@ -413,31 +582,26 @@ function AddLine({ store }: { store: TodoStore }) {
         autoComplete="off"
         enterKeyHint="done"
       />
-      <DayButton
-        day={day}
-        onPick={setDay}
+      <WhenButton
+        when={when}
+        onChange={setWhen}
         className="day-chip todos-choice"
-        label={`Day: ${day === null ? "No day" : dayName(day)}`}
+        label={`Day: ${said}${repeat ? `, ${repeatWords(repeat).toLowerCase()}` : ""}`}
         open={picking}
         setOpen={setPicking}
       >
         <CalendarDays aria-hidden="true" />
-        {day === null ? "No day" : dayName(day)}
-      </DayButton>
+        {said}
+        {repeat && <Repeat aria-hidden="true" />}
+      </WhenButton>
       {lists.length > 0 && (
         <select
-          className="day-chip todos-choice"
+          className={`day-chip todos-choice${list ? "" : " unset"}`}
           aria-label="List"
           value={list?.path ?? ""}
-          onChange={(event) => {
-            setChosen(event.target.value);
-            try {
-              window.localStorage.setItem(LAST_LIST, event.target.value);
-            } catch {
-              // Not remembered, but still chosen for as long as the page is open.
-            }
-          }}
+          onChange={(event) => setChosen(event.target.value)}
         >
+          <option value="">{NO_LIST_NAME}</option>
           {lists.map((one) => (
             <option key={one.path} value={one.path}>
               {one.name}
@@ -445,30 +609,44 @@ function AddLine({ store }: { store: TodoStore }) {
           ))}
         </select>
       )}
+      {text.trim() && (
+        <button type="submit" className="button primary">
+          Add
+        </button>
+      )}
     </form>
   );
 }
 
-/** The line at the foot of a list's card, to add one to it with no day. */
+/**
+ * The line at the foot of a list, to add one to it with no day. Leaving it adds what's been typed, as Enter does:
+ * left there, it would look like one that's in the list and isn't. Escape is the way to think better of it.
+ */
 function AddTo({ list, store }: { list: TodoList; store: TodoStore }) {
-  const [text, setText] = useDraft(store, list.path);
+  const [text, setText] = useDraft(store, list.path || NO_LIST_NAME);
+  const add = () => {
+    if (!text.trim()) return;
+    store.add(text, NONE, list);
+    setText("");
+  };
   return (
     <form
       className="todos-add-to"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!text.trim()) return;
-        store.add(text, null, list);
-        setText("");
+        add();
       }}
     >
       <Plus size={16} aria-hidden="true" />
       <input
-        aria-label={`Add to ${list.name}`}
+        aria-label={`Add to ${nameOf(list)}`}
         placeholder="Add"
         value={text}
         maxLength={1000}
         onChange={(event) => setText(event.target.value)}
+        // Only left for another window, it's still where somebody is typing.
+        onBlur={(event) => document.activeElement !== event.target && add()}
+        onKeyDown={(event) => event.key === "Escape" && setText("")}
         autoComplete="off"
         enterKeyHint="done"
       />
@@ -480,12 +658,19 @@ function TodoRow({
   row,
   store,
   where,
+  drag,
+  beside,
+  onNudge,
   onOpenNote,
   onMove,
 }: {
   row: Row;
   store: TodoStore;
   where: "day" | "card";
+  drag: ReturnType<typeof useDrag>;
+  beside: { before?: string; after?: string };
+  /** Puts it on the other side of the one beside it. */
+  onNudge: (other: string, after: boolean) => void;
   onOpenNote: (path: string) => void;
   onMove?: () => void;
 }) {
@@ -495,14 +680,24 @@ function TodoRow({
   const field = useRef<HTMLInputElement>(null);
   const change = (what: TodoChange) => store.change(row.key, what);
   const late = row.day !== null && overdue(row.day) && !row.done;
+  // Its own line has gone by the time it's shut, if it's for another day.
+  const given = ({ day, time, repeat }: When) => {
+    const what: TodoChange = {
+      ...(day !== row.day && { day }),
+      ...(day !== null && time !== row.time && { time }),
+      ...(day !== null && repeat !== row.repeat && { repeat }),
+    };
+    if (Object.keys(what).length > 0) change(what);
+  };
 
-  // Words that couldn't be saved are back to be typed on from.
+  // Words that couldn't be saved are back to be typed on from, in one place: its day, for one that's in a list too.
   const { unsaved } = row;
+  const first = where === "day" || row.day === null;
   useEffect(() => {
-    if (unsaved === undefined) return;
+    if (unsaved === undefined || !first) return;
     setText(unsaved);
     setEditing(true);
-  }, [unsaved]);
+  }, [unsaved, first]);
   useEffect(() => {
     if (editing) field.current?.focus();
   }, [editing]);
@@ -536,7 +731,15 @@ function TodoRow({
 
   const inNote = row.note !== null;
   return (
-    <li className={`todos-row${row.done ? " done" : ""}`}>
+    <li
+      className={`todos-row ${drag.mark(row.key)}${row.done ? " done" : ""}${drag.held(row.key) ? " held" : ""}`.replace(/ +/g, " ")}
+      {...(!row.adding && !row.done && drag.thing(row.key))}
+    >
+      {!row.adding && !row.done && (
+        <button type="button" className="drag-handle" aria-label={`Move ${row.text}`} title="Drag to move" {...drag.handle(row.key, beside)}>
+          <GripVertical size={16} />
+        </button>
+      )}
       <input
         type="checkbox"
         aria-label={row.text}
@@ -573,30 +776,57 @@ function TodoRow({
           {row.text}
         </button>
       )}
-      {late && (
-        <span className="day-chip overdue">
+      {late || (where === "card" && row.day !== null) ? (
+        <span className={`day-chip${past(row) && !row.done ? " overdue" : ""}`}>
           <Calendar aria-hidden="true" />
-          {dayName(row.day!)}
+          {whenName(row.day!, row.time)}
+        </span>
+      ) : (
+        row.time !== null && (
+          <span className={`day-chip${past(row) && !row.done ? " overdue" : ""}`}>
+            <Clock aria-hidden="true" />
+            {timeName(row.time)}
+          </span>
+        )
+      )}
+      {row.repeat !== null && (
+        <span className="todos-repeat" role="img" aria-label={repeatWords(row.repeat)} title={repeatWords(row.repeat)}>
+          <Repeat size={15} aria-hidden="true" />
         </span>
       )}
       <span className="todos-end">
         {!row.adding && (
           <span className="todos-tools">
-            <DayButton
-              day={row.day}
-              onPick={(day) => change({ day })}
+            <WhenButton
+              when={{ day: row.day, time: row.time, repeat: row.repeat }}
+              onClose={given}
               className="icon-button"
               label={row.day === null ? "Add a day" : "Change the day"}
               open={picking}
               setOpen={setPicking}
             >
               <Calendar size={17} aria-hidden="true" />
-            </DayButton>
+            </WhenButton>
             <Menu label="More" trigger={<Ellipsis size={17} />} className="menu-right">
-              {/* For a finger, which has no line to point at to see the button for it. */}
+              {/* For a finger, which has no line to point at to see the button for it, nor the handle. */}
               <MenuItem icon={<Calendar size={18} />} onClick={() => setPicking(true)}>
-                {row.day === null ? "Add a day…" : "Change the day…"}
+                Day, time, repeat…
               </MenuItem>
+              {row.next !== null && !row.done && (
+                <MenuItem icon={<SkipForward size={18} />} onClick={() => change({ day: row.next })}>
+                  Skip to {dayName(row.next)}
+                </MenuItem>
+              )}
+              {byFinger() && !row.done && beside.before !== undefined && (
+                <MenuItem icon={<ArrowUp size={18} />} onClick={() => onNudge(beside.before!, false)}>
+                  Move up
+                </MenuItem>
+              )}
+              {byFinger() && !row.done && beside.after !== undefined && (
+                <MenuItem icon={<ArrowDown size={18} />} onClick={() => onNudge(beside.after!, true)}>
+                  Move down
+                </MenuItem>
+              )}
               {inNote ? (
                 <MenuItem icon={<NotebookPen size={18} />} onClick={() => onOpenNote(row.path)}>
                   Open the note
@@ -616,14 +846,15 @@ function TodoRow({
             </Menu>
           </span>
         )}
-        {where === "day" && <From todo={row} onOpenNote={onOpenNote} />}
+        {where === "day" && <From todo={row} lists={store.lists} onOpenNote={onOpenNote} />}
       </span>
     </li>
   );
 }
 
-/** Where one is: the note it's in, which opens, or its list. */
-function From({ todo, onOpenNote }: { todo: Todo; onOpenNote: (path: string) => void }) {
+/** Where one is: the note it's in, which opens, or its list. One in no list says nothing. */
+function From({ todo, lists, onOpenNote }: { todo: Todo; lists: TodoList[]; onOpenNote: (path: string) => void }) {
+  if (todo.note === null && (todo.path === NO_LIST.path || lists.some((list) => list.noList && list.path === todo.path))) return null;
   return todo.note !== null ? (
     <button type="button" className="todos-note" onClick={() => onOpenNote(todo.path)}>
       <NotebookPen size={15} aria-hidden="true" />
@@ -634,12 +865,14 @@ function From({ todo, onOpenNote }: { todo: Todo; onOpenNote: (path: string) => 
   );
 }
 
-/** What's been ticked off, the last first, by the day it was. */
-function Done({
+/** What's been completed, the last first: in a list, what was in it; and after the days, what had one, by the day it was done. */
+function Completed({
+  list,
   store,
   onSignedOut,
   onOpenNote,
 }: {
+  list?: TodoList;
   store: TodoStore;
   onSignedOut: () => void;
   onOpenNote: (path: string) => void;
@@ -648,6 +881,8 @@ function Done({
   const [next, setNext] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const path = list?.path;
+  const ask = useCallback((before: string | null) => listDone(path === undefined ? { dated: true } : { list: path }, before), [path]);
 
   const failed = useCallback(
     (failure: unknown) => {
@@ -657,16 +892,22 @@ function Done({
     [onSignedOut],
   );
 
+  // Read again whenever the rest is, so what's been ticked on a phone is here too.
+  const { read } = store;
+  const more = useRef(false);
   useEffect(() => {
+    // Further down than the first of them, it would be pulled out from under whoever is looking.
+    if (more.current) return;
     let here = true;
     // With what's just been ticked.
     store
       .settle()
-      .then(() => listDone(null))
+      .then(() => ask(null))
       .then((page) => {
         if (!here) return;
         setTodos(page.todos);
         setNext(page.next);
+        setProblem("");
       })
       .catch((failure: unknown) => {
         if (here) failed(failure);
@@ -674,13 +915,14 @@ function Done({
     return () => {
       here = false;
     };
-  }, [store, failed]);
+  }, [store, failed, ask, read]);
 
-  const more = async () => {
+  const showMore = async () => {
+    more.current = true;
     setBusy(true);
     setProblem("");
     try {
-      const page = await listDone(next);
+      const page = await ask(next);
       setTodos((before) => {
         const here = new Set((before ?? []).map((todo) => todo.id));
         return [...(before ?? []), ...page.todos.filter((todo) => !here.has(todo.id))];
@@ -701,50 +943,131 @@ function Done({
       setTodos((before) => before && [...before, todo].sort((a, b) => Date.parse(b.doneAt ?? "0") - Date.parse(a.doneAt ?? "0")));
   };
 
+  // What's been ticked just now is still where it was, and isn't here too.
+  const still = new Set((store.rows ?? []).filter((row) => row.done && row.justDone).map((row) => row.id));
+  const those = (todos ?? []).filter((todo) => !still.has(todo.id));
   const days = new Map<string, Todo[]>();
-  for (const todo of todos ?? []) {
+  for (const todo of those) {
     const day = todo.doneAt === null ? "" : dayOf(new Date(todo.doneAt));
     days.set(day, [...(days.get(day) ?? []), todo]);
   }
+  const line = (todo: Todo, index: number) => (
+    <li key={`${todo.id} ${index}`} className="todos-row done">
+      <input type="checkbox" aria-label={todo.text} checked onChange={() => void undo(todo)} />
+      <span className="todos-words">{todo.text}</span>
+      {!list && (
+        <span className="todos-end">
+          <From todo={todo} lists={store.lists} onOpenNote={onOpenNote} />
+        </span>
+      )}
+    </li>
+  );
   return (
-    <div className="todos-days todos-done">
+    <div className="todos-completed" role="group" aria-label={list ? `Completed in ${nameOf(list)}` : "Completed"}>
       {problem && (
         <p className="error-message" role="alert">
           {problem}
         </p>
       )}
-      {todos === null && !problem && (
-        <div className="file-loading" role="status">
-          <LoaderCircle className="spin" size={20} />
-          Opening…
-        </div>
+      {list ? (
+        <ul>{those.map(line)}</ul>
+      ) : (
+        [...days].map(([day, done]) => {
+          const heading = day === "" ? "Completed earlier" : `Completed ${dayName(day) === "Today" || dayName(day) === "Yesterday" ? dayName(day).toLowerCase() : dayName(day)}`;
+          return (
+            <section key={day} aria-label={heading}>
+              <h2>{heading}</h2>
+              <ul>{done.map(line)}</ul>
+            </section>
+          );
+        })
       )}
-      {todos?.length === 0 && <p className="notes-none">Nothing done yet</p>}
-      {[...days].map(([day, those]) => {
-        const heading = day === "" ? "Earlier" : dayName(day);
-        return (
-          <section key={day} aria-label={heading}>
-            <h2>{heading}</h2>
-            <ul>
-              {those.map((todo, index) => (
-                <li key={`${todo.id} ${index}`} className="todos-row done">
-                  <input type="checkbox" aria-label={todo.text} checked onChange={() => void undo(todo)} />
-                  <span className="todos-words">{todo.text}</span>
-                  <span className="todos-end">
-                    <From todo={todo} onOpenNote={onOpenNote} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
       {next !== null && (
-        <button type="button" className="notes-more" onClick={() => void more()} disabled={busy}>
+        <button type="button" className="notes-more" onClick={() => void showMore()} disabled={busy}>
           {busy ? "Opening…" : "More"}
         </button>
       )}
     </div>
+  );
+}
+
+/** The lists that have been put away: what's in each, to look at, and the way back. */
+function Archived({
+  store,
+  onSignedOut,
+  onBack,
+  onPutBack,
+  onDelete,
+}: {
+  store: TodoStore;
+  onSignedOut: () => void;
+  onBack: () => void;
+  onPutBack: (list: TodoList) => void;
+  onDelete: (list: TodoList) => void;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [inside, setInside] = useState<{ path: string; todos: Todo[] } | null>(null);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    if (open === null) return;
+    let here = true;
+    setProblem("");
+    todosIn(open)
+      .then((todos) => here && setInside({ path: open, todos }))
+      .catch((failure: unknown) => {
+        if (!here) return;
+        if (failure instanceof SignedOutError) onSignedOut();
+        else setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
+      });
+    return () => {
+      here = false;
+    };
+  }, [open, onSignedOut]);
+  return (
+    <section className="todos-days todos-away" aria-label="Archived">
+      <h2>
+        <button type="button" onClick={onBack} title="Back to To-dos">
+          <ArrowLeft size={20} aria-hidden="true" />
+          Archived
+        </button>
+      </h2>
+      {problem && (
+        <p className="error-message" role="alert">
+          {problem}
+        </p>
+      )}
+      {store.archived.length === 0 && <p className="notes-none">Nothing archived</p>}
+      <ul>
+        {store.archived.map((list) => (
+          <li key={list.path}>
+            <div>
+              <button type="button" className="todos-fold-name" aria-expanded={open === list.path} onClick={() => setOpen(open === list.path ? null : list.path)}>
+                {open === list.path ? <ChevronDown size={17} aria-hidden="true" /> : <ChevronRight size={17} aria-hidden="true" />}
+                <span>{list.name}</span>
+                {list.shared && <Link2 size={16} role="img" aria-label="Shared by link" />}
+                <span className="todos-count" aria-label={`${list.open} to do`}>
+                  {list.open || ""}
+                </span>
+              </button>
+              <button type="button" className="button secondary" aria-label={`Put ${list.name} back`} onClick={() => onPutBack(list)}>
+                <ArchiveRestore size={16} />
+                Put back
+              </button>
+              <button type="button" className="icon-button" aria-label={`Delete ${list.name}`} title="Delete" onClick={() => onDelete(list)}>
+                <Trash2 size={17} />
+              </button>
+            </div>
+            {open === list.path && inside?.path === list.path && (
+              <ul>
+                {inside.todos.map((todo, index) => (
+                  <li key={`${todo.id} ${index}`}>{todo.text}</li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -1,4 +1,13 @@
-import { addDays, dateOf, daysBetween, firstWeekday, today, weekOf } from "./calendarTime";
+import { addDays, dateOf, daysBetween, firstWeekday, hourWords, timeWords, today, weekOf } from "./calendarTime";
+
+/** When a to-do is for, all of it null for one that's for no day. */
+export interface When {
+  day: string | null;
+  /** The time on that day, as "15:00", or null for any. */
+  time: string | null;
+  /** How it comes back (repeats.ts), or null when it doesn't. */
+  repeat: string | null;
+}
 
 /**
  * A to-do's day, in words (docs/notes.md, Days). A day is its name, "2026-12-18", with no time and no
@@ -29,6 +38,27 @@ export function dayName(day: string, now = today()): string {
   if (away === -1) return "Yesterday";
   if ((away < 0 && away > -7) || (away > 0 && thisWeek(day, now))) return weekday(day);
   return (sameYear(day, now) ? short : shortYear)(day);
+}
+
+const twelve = () => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
+
+/** A time of day as the clock here says it: "3 PM", "3:30 PM", "15:00". */
+export function timeName(time: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  const at = new Date(2026, 0, 1, hour, minute);
+  return minute === 0 && twelve() ? hourWords(at) : timeWords(at);
+}
+
+/** A day and a time beside each other: "Friday, 3 PM". */
+export const whenName = (day: string, time: string | null, now = today()) =>
+  time === null ? dayName(day, now) : `${dayName(day, now)}, ${timeName(time)}`;
+
+/** Whether the time it was for has gone by, today or before. */
+export function past(when: When, now = new Date()): boolean {
+  if (when.day === null) return false;
+  const here = today();
+  if (when.day !== here) return overdue(when.day, here);
+  return when.time !== null && when.time < `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 }
 
 /** A day over the to-dos for it: "Today", "Friday", "Monday, December 21". */

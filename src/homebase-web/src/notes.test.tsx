@@ -27,6 +27,8 @@ let person = 0;
 let asked: string[];
 let signedIn: boolean;
 let reading: number;
+let favorites: Set<string>;
+let refuse: boolean;
 let books: { path: string; name: string; from: string; notes: number }[];
 
 const evernote = (title: string, body: string) =>
@@ -46,9 +48,11 @@ function listed(url: URL) {
       editable: true,
       shared: false,
       conflict: path.includes("sync-conflict"),
+      favorite: favorites.has(path),
     }))
     .reverse()
     .filter((note) => !notebook || note.notebook === notebook)
+    .filter((note) => note.favorite || !url.searchParams.has("favorites"))
     .filter((note) => !words || `${note.title} ${note.words}`.toLowerCase().includes(words));
   const from = Number(url.searchParams.get("before") ?? 0);
   const page = notes.slice(from, from + 3);
@@ -92,6 +96,16 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     if (path === "/notes" && method === "DELETE") {
       server.pages.delete(at);
       return json({ deleted: true });
+    }
+    if (path === "/notes/favorite") {
+      if (refuse) return json({ detail: "Uncloud couldn’t do that." }, 500);
+      if (body().favorite) favorites.add(at);
+      else favorites.delete(at);
+      // Said in its head, which makes it another version of the same thing.
+      const said = '<meta name="favorite" content="yes">';
+      const { favorite } = body();
+      server.line(at, (html) => html.replace(said, "").replace("</head>", `${favorite ? said : ""}</head>`));
+      return json({ favorite: body().favorite });
     }
     if (path === "/notes/name") return json({ ...(await host.notes!.name!(at)), etag: "" });
     if (path === "/notes/move") {
@@ -142,6 +156,8 @@ beforeEach(() => {
   asked = [];
   signedIn = true;
   reading = 0;
+  favorites = new Set();
+  refuse = false;
   books = [];
   vi.stubGlobal("fetch", vi.fn(serve));
 });
@@ -191,6 +207,45 @@ describe("Notes", () => {
     fireEvent.click(screen.getByRole("button", { name: /Boiler service/ }));
     await waitFor(async () => expect(within(await editor()).getByRole("heading", { name: "Boiler service" })).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /Boiler service/ })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("has favorites of their own in the menu, starred while they're open and being typed in", async () => {
+    some();
+    await openNotes();
+    await editor();
+    const star = await screen.findByRole("button", { name: "Favorite" });
+    expect(star).toHaveAttribute("aria-pressed", "false");
+    await type("Ana has the keys");
+    fireEvent.click(star);
+    expect(star).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(favorites.size).toBe(1));
+    const [path] = favorites;
+    // What was typed is saved as though nothing had happened, and it's still one.
+    await waitFor(() => expect(server.says(path)).toContain("Ana has the keys"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(document.querySelector<HTMLElement>(".notes-rows")!).getAllByRole("img", { name: "Favorite" })).toHaveLength(1);
+
+    await choose("All notes", "Favorites");
+    await waitFor(() => expect(rows()).toEqual([expect.stringContaining("Lisbon in March")]));
+    expect(await screen.findByRole("button", { name: "Favorites" })).toBeInTheDocument();
+    // Let go of, it stays there until they're looked at again.
+    fireEvent.click(screen.getByRole("button", { name: "Favorite" }));
+    await waitFor(() => expect(favorites.size).toBe(0));
+    expect(rows()).toEqual([expect.stringContaining("Lisbon in March")]);
+    await choose("Favorites", "All notes");
+    await waitFor(() => expect(rows().length).toBeGreaterThan(1));
+    await choose("All notes", "Favorites");
+    expect(await screen.findByText("No favorites yet")).toBeInTheDocument();
+  });
+
+  it("isn't a favorite when that couldn't be said of it", async () => {
+    some();
+    await openNotes();
+    await editor();
+    refuse = true;
+    fireEvent.click(await screen.findByRole("button", { name: "Favorite" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uncloud couldn’t do that.");
+    expect(screen.getByRole("button", { name: "Favorite" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("shows one notebook at a time from its menu, and makes another", async () => {

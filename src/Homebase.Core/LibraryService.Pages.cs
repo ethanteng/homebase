@@ -57,9 +57,10 @@ public sealed partial class LibraryService
     /// Whether the editor is asking to have its note made, not having heard that it was. What it expects is then the version
     /// it was made as, and one that arrives after a later try is refused as a conflict, and not as a page that has changed.
     /// </param>
+    /// <param name="today">The day it is where the editor is, for what repeats and was ticked in it to come back after.</param>
     public async Task<SavedPage> SavePageAsync(
         string path, string content, string? expected, string? sitting, long number, CancellationToken cancellationToken,
-        bool making = false)
+        bool making = false, DateOnly? today = null)
     {
         if (string.IsNullOrEmpty(expected))
             throw new LibraryException("Open the page again, then make your change.", "stale");
@@ -68,6 +69,8 @@ public sealed partial class LibraryService
         sitting = Sitting(sitting);
         // Read before taking a turn: it touches nothing on the disk.
         var body = PageMarkup.Render(content);
+        // Whatever repeats and was ticked in the editor has come back, which the editor hears of as it does of a tick elsewhere.
+        var settled = TaskLines.Settle(body, today);
 
         await _edits.WaitAsync(cancellationToken);
         string? temporary = null;
@@ -90,7 +93,7 @@ public sealed partial class LibraryService
                 throw SavedAlready();
             var changes = trail.Since(expected, sitting, number, sent)
                 ?? throw new LibraryException("This page changed since you opened it.", "stale");
-            var merged = changes.Aggregate(body, (page, change) => TaskLines.Apply(page, change, loosely: true));
+            var merged = changes.Aggregate(settled, (page, change) => TaskLines.Apply(page, change, loosely: true));
 
             var now = Clock.GetUtcNow();
             var bytes = Openable(PageDocument.Write(merged, before.Html, item.Name, now));
@@ -182,7 +185,7 @@ public sealed partial class LibraryService
                     "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
 
             var name = Path.GetFileName(fullPath);
-            var bytes = Openable(PageDocument.Write(body, before.Html, name, DateTimeOffset.UtcNow));
+            var bytes = Openable(PageDocument.Write(body, before.Html, name, DateTimeOffset.UtcNow, copied: true));
             NeedRoomFor(bytes.LongLength, "remove something from the page");
             PathPolicy.RejectLink(temporary);
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);

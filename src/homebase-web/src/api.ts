@@ -1,3 +1,5 @@
+import { today } from "./calendarTime";
+
 export interface LibraryState {
   rootPath: string | null;
   name: string | null;
@@ -903,7 +905,8 @@ export async function sendFile(url: string, file: File, signal?: AbortSignal): P
 
 /** A request with a page in it, which a closed tab doesn't take with it when it's short enough. */
 export async function sendPage(url: string, method: "PUT" | "POST", body: object, save: PageSave, etag?: string): Promise<Response> {
-  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number });
+  // With the day it is here, for a to-do that repeats and was ticked in the page to come back after.
+  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number, today: today() });
   const response = await fetch(url, {
     method,
     credentials: "same-origin",
