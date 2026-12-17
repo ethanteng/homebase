@@ -4831,7 +4831,7 @@ button.day-chip.overdue:hover {
 .day-picker {
   position: absolute;
   z-index: 6;
-  width: 296px;
+  width: 304px;
   max-width: calc(100vw - 24px);
   padding: 12px;
   border: 1px solid var(--line);
@@ -4864,6 +4864,129 @@ button.day-chip.overdue:hover {
 .day-none {
   width: 100%;
   margin-top: 8px;
+}
+/* The time and how it comes back, a line each under the month. */
+.day-more {
+  margin-top: 8px;
+}
+.day-more > * {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+}
+.day-more label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 4px 0 8px;
+}
+.day-more label > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.day-more select {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 24px 0 6px;
+  border: 0;
+  appearance: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: right;
+  text-align-last: right;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.day-more select.unset {
+  color: var(--muted);
+}
+.day-more label > svg:last-child {
+  margin-left: -32px;
+  pointer-events: none;
+}
+.day-more .icon-button {
+  order: -1;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+}
+.day-own-head,
+.day-own-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.day-own-head {
+  gap: 4px;
+  margin: -2px 0 10px -4px;
+}
+.day-own-head .icon-button {
+  width: 34px;
+  height: 34px;
+}
+.day-own-row + .day-own-row {
+  margin-top: 12px;
+}
+.day-own-row > span:first-child {
+  width: 44px;
+}
+.day-own-row input,
+.day-own-row select {
+  min-height: 40px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+}
+.day-own-row input[type="number"] {
+  width: 62px;
+  padding: 0 4px 0 12px;
+}
+.day-own-row input[type="date"] {
+  width: 142px;
+  padding: 0 8px;
+}
+.day-own-row select {
+  padding: 0 32px 0 12px;
+  appearance: none;
+  cursor: pointer;
+}
+.day-own-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.day-own-select svg {
+  position: absolute;
+  right: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.day-own-days {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.day-own-days button {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--field);
+  font-size: 13px;
+}
+.day-own-days button:hover {
+  background: var(--surface-2);
+}
+.day-own-days button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .day-month {
   display: flex;
@@ -5359,7 +5482,9 @@ button.day-chip.overdue:hover {
 }
 /* Starred: gold, filled, in the list and on the message, as Gmail shows it. */
 .mail-row-subject .mail-star,
-.mail-chip .mail-star {
+.mail-chip .mail-star,
+.notes-row .mail-star,
+.page-bar .mail-star {
   color: #e8a800;
 }
 .mail-row-snippet {
@@ -9955,12 +10080,6 @@ button.booking-coming-line:hover {
   margin: 22px 0 2px;
   font-size: 19px;
 }
-.todos-done {
-  max-width: 760px;
-}
-.todos-done section:first-child h2 {
-  margin-top: 0;
-}
 .todos-add {
   display: flex;
   flex-wrap: wrap;
@@ -9997,6 +10116,14 @@ button.booking-coming-line:hover {
 }
 select.todos-choice {
   max-width: 180px;
+}
+.todos-choice.unset {
+  color: var(--muted);
+}
+.todos-add > .button {
+  min-height: 36px;
+  padding: 4px 14px;
+  font-size: 15px;
 }
 .day-button {
   position: relative;
@@ -10040,6 +10167,67 @@ select.todos-choice {
 }
 button.todos-words {
   cursor: text;
+}
+/* By hand: a handle beside what's pointed at, what's held over the rest, and a line where it would go. */
+.drag-handle {
+  position: absolute;
+  top: 50%;
+  left: -24px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 34px;
+  margin-top: -17px;
+  border-radius: 6px;
+  color: var(--muted);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.todos-row:hover > .drag-handle,
+.todos-fold > header:hover > .drag-handle,
+.drag-handle:focus-visible,
+.held .drag-handle {
+  opacity: 1;
+}
+@media (hover: none) {
+  .drag-handle {
+    display: none;
+  }
+}
+.held {
+  z-index: 8;
+  border-color: transparent !important;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 10px 28px var(--shadow-strong);
+  pointer-events: none;
+}
+.held .drag-handle {
+  cursor: grabbing;
+}
+.drop-before::before,
+.drop-after::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 7;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.drop-before::before {
+  top: -2px;
+}
+.drop-after::after {
+  bottom: -2px;
+}
+.todos-repeat {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--muted);
 }
 .todos-row.done .todos-words {
   color: var(--muted);
@@ -10179,6 +10367,150 @@ button.todos-words {
   padding-left: 1px;
   color: var(--muted);
 }
+/* The lists, one under another in one box: each a line that opens to what's in it. */
+.todos-folds {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.todos-fold {
+  position: relative;
+  padding: 0 16px 0 10px;
+}
+.todos-fold + .todos-fold {
+  border-top: 1px solid var(--line);
+}
+.todos-fold > header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+}
+.todos-fold > header > .drag-handle {
+  left: -33px;
+}
+.todos-fold-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 46px;
+  font-size: 17px;
+  text-align: left;
+}
+.todos-fold-name[aria-expanded="true"] {
+  font-weight: 700;
+}
+.todos-fold-name > span:not(.todos-count) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.todos-fold-name svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.todos-fold > header:hover .todos-tools {
+  opacity: 1;
+}
+.todos-count {
+  min-width: 18px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 400;
+  text-align: right;
+}
+.todos-fold ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.todos-fold > ul,
+.todos-fold > .todos-add-to,
+.todos-fold > .todos-completed {
+  margin-left: 25px;
+}
+.todos-fold > :last-child:not(header) {
+  margin-bottom: 8px;
+}
+.todos-fold .todos-row {
+  min-height: 34px;
+  margin-right: -6px;
+  font-size: 16px;
+}
+.todos-fold .todos-row > input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+}
+.todos-fold .todos-row > .drag-handle {
+  left: -22px;
+}
+.todos-days .todos-completed h2 {
+  color: var(--muted);
+}
+.todos-archived {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px;
+  color: var(--muted);
+  font-size: 16px;
+}
+.todos-archived:hover {
+  color: var(--text);
+}
+.todos-archived span {
+  font-size: 15px;
+}
+.todos-away {
+  max-width: 760px;
+}
+.todos-away h2 {
+  margin: -6px 0 6px;
+}
+.todos-away h2 button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font: inherit;
+}
+.todos-away > ul > li {
+  border-bottom: 1px solid var(--line);
+}
+.todos-away > ul > li > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+}
+.todos-away .todos-fold-name {
+  font-weight: 400;
+}
+.todos-away .button {
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 15px;
+}
+.todos-away li li {
+  padding: 3px 0 3px 25px;
+  color: var(--muted);
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.todos-away li > ul {
+  padding-bottom: 12px;
+}
+.notice-undo {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-weight: 700;
+}
 .button[aria-pressed="true"] {
   border-color: var(--nav-active-bg);
   background: var(--nav-active-bg);
@@ -10206,6 +10538,7 @@ button.todos-words {
     min-width: calc(100% - 92px);
   }
   .todos-days .todos-row .day-chip,
+  .todos-days .todos-repeat,
   .todos-days .todos-note,
   .todos-days .todos-list {
     order: 1;
@@ -10214,7 +10547,8 @@ button.todos-words {
   .todos-days .todos-end {
     display: contents;
   }
-  .todos-days .day-chip + .todos-end > :is(.todos-note, .todos-list) {
+  .todos-days .day-chip + .todos-repeat,
+  .todos-days :is(.day-chip, .todos-repeat) + .todos-end > :is(.todos-note, .todos-list) {
     margin-left: 0;
   }
   /* From the edge of the page, not of the button, which can be anywhere along the line. */

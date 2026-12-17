@@ -14,6 +14,7 @@ import {
   Plus,
   Search,
   SquarePen,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -22,7 +23,7 @@ import type { LibraryEntry } from "./api";
 import Menu, { MenuItem } from "./Menu";
 import { changedWords, noteWords, UNTITLED } from "./noteWords";
 import Notice from "./Notice";
-import { deleteNote, listNotebooks, listNotes, makeNotebook, moveNote } from "./notesApi";
+import { deleteNote, favoriteNote, listNotebooks, listNotes, makeNotebook, moveNote } from "./notesApi";
 import type { Note, Notebook, NotebookList } from "./notesApi";
 import { ownNotes } from "./pages/hosts";
 import { PageEditor, useSitting } from "./pages/PageEditor";
@@ -39,7 +40,9 @@ const MOST = 500;
 const PAGE = 200;
 
 /** Where somebody was in Notes, for coming back to it from another page. Only for as long as the window's open. */
-const place: { user: string | null; notebook: string | null; path: string | null } = { user: null, notebook: null, path: null };
+const place: { user: string | null; notebook: string | null; favorites: boolean; path: string | null } = {
+  user: null, notebook: null, favorites: false, path: null,
+};
 watchMoves((from, to) => {
   if (place.path === from) place.path = to;
 });
@@ -103,17 +106,18 @@ export default function Notes({
   /** What's on its way in, said above the list. */
   status?: ReactNode;
 }) {
-  if (place.user !== userId) Object.assign(place, { user: userId, notebook: null, path: null });
+  if (place.user !== userId) Object.assign(place, { user: userId, notebook: null, favorites: false, path: null });
   const host = useMemo(() => ({ ...ownNotes, signedOut: onSignedOut }), [onSignedOut]);
   const [notebooks, setNotebooks] = useState<NotebookList | null>(null);
   const [notebook, setNotebook] = useState<string | null>(place.notebook);
+  const [favorites, setFavorites] = useState(place.favorites);
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [cursor, setCursor] = useState<{ list: string; next: string | null } | null>(null);
   const [unread, setUnread] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState("");
   const [term, setTerm] = useState("");
-  const which = JSON.stringify([notebook, term]);
+  const which = JSON.stringify([notebook, favorites, term]);
   const next = cursor?.list === which && query.trim() === term ? cursor.next : null;
   const paging = useRef<AbortController | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -172,7 +176,7 @@ export default function Notes({
     const limit = same ? Math.min(MOST, Math.max(PAGE, shown.current.notes?.length ?? 0)) : PAGE;
     let soon = 0;
     Promise.all([
-      listNotes({ notebook, q: term, limit }, controller.signal),
+      listNotes({ notebook, favorites, q: term, limit }, controller.signal),
       listNotebooks(controller.signal),
     ])
       .then(([page, books]) => {
@@ -208,7 +212,7 @@ export default function Notes({
       controller.abort();
       window.clearTimeout(soon);
     };
-  }, [which, notebook, term, refresh, revision, again, failed, stopMore]);
+  }, [which, notebook, favorites, term, refresh, revision, again, failed, stopMore]);
 
   useEffect(() => {
     const look = () => {
@@ -229,7 +233,7 @@ export default function Notes({
     paging.current = request;
     setLoadingMore(true);
     try {
-      const page = await listNotes({ notebook, q: term, before: next }, request.signal);
+      const page = await listNotes({ notebook, favorites, q: term, before: next }, request.signal);
       if (request.signal.aborted || asked !== changes.current || shown.current.cursor !== cursor) return;
       setNotes((before) => {
         const here = new Set((before ?? []).map((note) => note.path));
@@ -263,8 +267,8 @@ export default function Notes({
   // ───────────────────────────── What's open ─────────────────────────────
 
   useEffect(() => {
-    place.notebook = notebook;
-  }, [notebook]);
+    Object.assign(place, { notebook, favorites });
+  }, [notebook, favorites]);
 
   useEffect(() => {
     if (!open) return;
@@ -299,6 +303,7 @@ export default function Notes({
     if (!opening) return;
     setQuery("");
     setNotebook(null);
+    setFavorites(false);
     show(opening);
     onOpened?.();
   }, [opening, onOpened, show]);
@@ -315,15 +320,16 @@ export default function Notes({
     if (!choosing.current || notes === null || listed.current !== which || !wide()) return;
     choosing.current = false;
     if (open && (open.path === null || notes.some((note) => note.path === open.path))) return;
-    if (open && notebook === null) return;
+    if (open && notebook === null && !favorites) return;
     setOpen(notes[0] ? openPage(host, notes[0].path) : null);
-  }, [notes, which, open, notebook, host]);
+  }, [notes, which, open, notebook, favorites, host]);
 
-  const pickNotebook = (path: string | null) => {
+  const pickNotebook = (path: string | null, onlyFavorites = false) => {
     setQuery("");
     setTerm("");
     choosing.current = true;
     setNotebook(path);
+    setFavorites(onlyFavorites);
     setReading(false);
   };
 
@@ -361,8 +367,8 @@ export default function Notes({
           if (before.some((note) => note.path === path))
             return inOrder(before.map((note) => (note.path === path ? { ...note, ...now } : note)));
           // Not where somebody is looking: it's there when they look for it.
-          if (term || (notebook !== null && folder !== notebook)) return before;
-          return inOrder([...before, { ...now, notebook: folder, shared: false, conflict: false }]);
+          if (term || (favorites && !one.favorite) || (notebook !== null && folder !== notebook)) return before;
+          return inOrder([...before, { ...now, notebook: folder, shared: false, conflict: false, favorite: one.favorite }]);
         });
         if (isNew) {
           again();
@@ -385,7 +391,7 @@ export default function Notes({
       stop();
       unmove();
     };
-  }, [host, userId, term, notebook, again, onChanged]);
+  }, [host, userId, term, notebook, favorites, again, onChanged]);
 
   const live = openSittings(host.id);
   const rows = (notes ?? []).map((note) => {
@@ -433,6 +439,28 @@ export default function Notes({
       setSharing([{ name: title, path, isDirectory: false, size: null, modifiedAt: new Date().toISOString(), preview: "page" }]);
       return path;
     });
+  /** Makes the open note a favorite, or not one any more. It's only said of it, so it goes on being typed in meanwhile. */
+  async function star() {
+    const sitting = open;
+    if (!sitting || sitting.path === null || sitting.account !== userId) return;
+    const { path } = sitting;
+    const now = !sitting.favorite;
+    const mark = (favorite: boolean) => {
+      changes.current++;
+      sitting.mark(favorite);
+      // One let go of among the favorites stays there until they're looked at again, for changing one's mind.
+      setNotes((before) => before && before.map((note) => (note.path === sitting.path ? { ...note, favorite } : note)));
+    };
+    setError("");
+    mark(now);
+    try {
+      await favoriteNote(path, now, userId);
+    } catch (failure) {
+      if (!sitting.isCurrentAccount) return;
+      mark(!now);
+      failed(failure);
+    }
+  }
   const download = () =>
     act(async (path) => {
       const link = document.createElement("a");
@@ -508,7 +536,7 @@ export default function Notes({
 
   const books = notebooks?.notebooks ?? [];
   const current = books.find((one) => one.path === notebook);
-  const heading = notebook === null ? "All notes" : (current?.name ?? nameOf(notebook));
+  const heading = favorites ? "Favorites" : notebook === null ? "All notes" : (current?.name ?? nameOf(notebook));
   const nothing = notebooks !== null && notes !== null && notebooks.notes === 0 && books.length === 0 && unmade.length === 0 && !open && !term;
   const about = rows.find((note) => note.path === openAt);
   const openIn = openAt === null ? null : bookOf(openAt);
@@ -584,8 +612,11 @@ export default function Notes({
                 </>
               }
             >
-              <MenuItem icon={<Files size={18} />} checked={notebook === null} onClick={() => pickNotebook(null)}>
+              <MenuItem icon={<Files size={18} />} checked={notebook === null && !favorites} onClick={() => pickNotebook(null)}>
                 All notes
+              </MenuItem>
+              <MenuItem icon={<Star size={18} />} checked={favorites} onClick={() => pickNotebook(null, true)}>
+                Favorites
               </MenuItem>
               {grouped(books).map((group) => (
                 <div key={group.from} role="group" aria-label={group.name}>
@@ -640,6 +671,7 @@ export default function Notes({
                   words={note.words}
                   when={changedWords(note.changed)}
                   conflict={note.conflict}
+                  favorite={note.favorite}
                   active={note.path === openAt}
                   onOpen={() => show(note.path)}
                 />
@@ -651,7 +683,7 @@ export default function Notes({
                 </div>
               )}
               {notes !== null && rows.length === 0 && unmade.length === 0 && unread === 0 && (
-                <p className="notes-none">{term ? "Nothing found" : "No notes yet"}</p>
+                <p className="notes-none">{term ? "Nothing found" : favorites ? "No favorites yet" : "No notes yet"}</p>
               )}
               {next !== null && notes !== null && (
                 <button type="button" className="notes-more" ref={setFoot} onClick={() => void more()} disabled={loadingMore}>
@@ -701,6 +733,19 @@ export default function Notes({
                   actions={
                     made && (
                       <>
+                        {open.editable && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label="Favorite"
+                            title="Favorite"
+                            aria-pressed={open.favorite}
+                            disabled={busy}
+                            onClick={() => void star()}
+                          >
+                            <Star size={18} className={open.favorite ? "mail-star" : undefined} fill={open.favorite ? "currentColor" : "none"} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="icon-button"
@@ -816,6 +861,7 @@ function Row({
   words,
   when,
   conflict = false,
+  favorite = false,
   active,
   onOpen,
 }: {
@@ -823,6 +869,7 @@ function Row({
   words: string;
   when: string;
   conflict?: boolean;
+  favorite?: boolean;
   active: boolean;
   onOpen: () => void;
 }) {
@@ -830,6 +877,7 @@ function Row({
     <button type="button" className={`notes-row${active ? " active" : ""}`} aria-current={active || undefined} onClick={onOpen}>
       <span className="notes-row-head">
         <strong>{title}</strong>
+        {favorite && <Star size={13} className="mail-star" fill="currentColor" role="img" aria-label="Favorite" />}
         <span>{when}</span>
       </span>
       {conflict && <span className="notes-conflict">Changed in two places</span>}

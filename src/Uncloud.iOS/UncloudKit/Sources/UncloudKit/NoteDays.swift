@@ -19,9 +19,9 @@ public struct NoteDays: Sendable {
     /// A day beside a to-do: "Today", "Friday", "Dec 21". One gone by in the last week is its weekday.
     public func name(_ day: CalendarDay) -> String {
         switch day - today {
-        case 0: return String(localized: "Today")
-        case 1: return String(localized: "Tomorrow")
-        case -1: return String(localized: "Yesterday")
+        case 0: return "Today"
+        case 1: return "Tomorrow"
+        case -1: return "Yesterday"
         case let away where (away < 0 && away > -7) || (away > 0 && isThisWeek(day)): return weekday(day)
         default: return words(day, style.month(.abbreviated).day())
         }
@@ -30,8 +30,8 @@ public struct NoteDays: Sendable {
     /// A day over the to-dos for it: "Today", "Friday", "Monday, December 21".
     public func heading(_ day: CalendarDay) -> String {
         switch day - today {
-        case 0: return String(localized: "Today")
-        case 1: return String(localized: "Tomorrow")
+        case 0: return "Today"
+        case 1: return "Tomorrow"
         case let away where away > 0 && isThisWeek(day): return weekday(day)
         default: return words(day, style.weekday(.wide).month(.wide).day())
         }
@@ -48,7 +48,7 @@ public struct NoteDays: Sendable {
     /// here and then the start of the next one.
     public var quick: [(name: String, day: CalendarDay)] {
         let next = today.weekday >= 4 ? today + (8 - today.weekday) : today + (5 - today.weekday)
-        return [(String(localized: "Today"), today), (String(localized: "Tomorrow"), today + 1), (weekday(next), next)]
+        return [("Today", today), ("Tomorrow", today + 1), (weekday(next), next)]
     }
 
     /// Later this week, where its weekday alone says which day it is.

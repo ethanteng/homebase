@@ -360,4 +360,17 @@ describe("the app's buttons", () => {
     const second = 1 + sitting.state!.doc.nodeAt(1)!.nodeSize;
     expect(set(second, "2026-12-18")).toBe(false);
   });
+
+  it("keep a line's time and repeat with another day, and take them away with it", async () => {
+    const line = 'data-day="2026-12-18" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=FR" data-order="2026-12-18/1024"';
+    const { sitting } = await editing(`<ul><li data-checked="false" ${line}><p>Bins</p></li></ul>`, "Bins");
+    const set = (day: string | null) => setDay(1, day)(sitting.state!, (tr) => sitting.dispatch(tr));
+    const attrs = () => sitting.state!.doc.nodeAt(1)!.attrs;
+    set("2026-12-18");
+    expect(attrs()).toMatchObject({ time: "19:00", repeat: "FREQ=WEEKLY;BYDAY=FR", order: "2026-12-18/1024" });
+    set("2026-12-25");
+    expect(attrs()).toMatchObject({ day: "2026-12-25", time: "19:00", repeat: "FREQ=WEEKLY;BYDAY=FR", order: null });
+    set(null);
+    expect(attrs()).toMatchObject({ checked: false, day: null, time: null, repeat: null, order: null });
+  });
 });

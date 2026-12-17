@@ -112,11 +112,13 @@ export function linkTo(address: string | null): Command {
   };
 }
 
-/** Gives a checklist line a day, or takes it away. */
+/** Gives a checklist line a day, with the time and repeat it has, or takes all of it away. */
 export const setDay = (at: number, day: string | null): Command => (state, dispatch) => {
   const line: PageNode | null = state.doc.nodeAt(at);
   if (line?.type !== nodes.list_item || line.attrs.checked === null) return false;
-  dispatch?.(state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day }));
+  const { time, repeat, order } = line.attrs;
+  const kept = day === null ? { time: null, repeat: null, order: null } : { time, repeat, order: day === line.attrs.day ? order : null };
+  dispatch?.(state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day, ...kept }));
   return true;
 };
 

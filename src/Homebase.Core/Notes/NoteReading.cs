@@ -15,8 +15,15 @@ namespace Homebase.Core.Notes;
 internal sealed record NoteReading(
     PageKind Kind, string? Title, string Words, string Text, DateTimeOffset? Dated, IReadOnlyList<TaskLine> Lines)
 {
+    /// <summary>Whether somebody has made it a favorite.</summary>
+    public bool Favorite { get; init; }
+
+    /// <summary>Whether somebody has put it away, for a to-do list, and where it is among the others if they've said.</summary>
+    public bool Archived { get; init; }
+    public long? Place { get; init; }
+
     /// <summary>What's changed when reading changes, so that an index made by an earlier version is read again.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>How much of a note a list shows under its title.</summary>
     public const int ShownWords = 200;
@@ -113,8 +120,20 @@ internal sealed record NoteReading(
         }
         return new NoteReading(kind, title is null ? null : Cut(title, LongestTitle), Cut(words.ToString(), ShownWords),
             string.Join('\n', blocks.Select(entry => entry.Text)), Changed(html, kind),
-            kind == PageKind.Uncloud ? TaskLines.Read(html) : []);
+            kind == PageKind.Uncloud ? TaskLines.Read(html) : [])
+        {
+            Favorite = Says(PageDocument.Favorite) == Yes,
+            Archived = Says(PageDocument.Archived) == Yes,
+            Place = long.TryParse(Says(PageDocument.Place), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var place) ? place : null
+        };
+
+        string? Says(string label) => kind is PageKind.Uncloud or PageKind.Evernote or PageKind.Notion
+            ? PageDocument.Said(PageSource.Head(html), label)
+            : null;
     }
+
+    /// <summary>What a page says of itself where the only other thing it could say is nothing.</summary>
+    internal const string Yes = "yes";
 
     /// <summary>The title of a page with this content, as it would be listed, or null when it says nothing.</summary>
     public static string? TitleOf(string body) => Of($"<meta name=\"generator\" content=\"{PageSource.Generator}\"><body>{body}").Title;

@@ -297,8 +297,10 @@ add pictures, which you can also paste or drop in.
 
 - **Notebooks** are in the menu over the list, with **New notebook** at the end. A new note goes in the one
   that's open. To move a note, choose **Move to…** under **⋯**.
+- **Favorites**: click the star above a note. They're together under **Favorites** in the same menu.
 - **Search notes** looks through everything they say.
-- **Give a checklist line a day** with the calendar button at its end, and it's in [To-dos](#to-dos) too.
+- **Give a checklist line a day** with the calendar button at its end, and a time or a repeat if you like, and
+  it's in [To-dos](#to-dos) too.
 - **⋯** also has **Share…**, **Download**, **Show in My files** and **Delete**, which moves the note and its
   pictures to the Trash for 30 days.
 
@@ -331,21 +333,30 @@ Good to know:
 
 **To-dos**, under **Notes**, has everything there is to do, by day: what's in your lists, and any checklist
 line in a note that you've given a day. Anything overdue is under **Today**, marked with the day it was for.
-To-dos with no day are in a card for each list beside them.
+Your lists are beside them: click one to see everything in it, with its day if it has one.
 
-- Type in **Add a to-do**, choose its day and its list, and press Enter. Or type at the foot of a list's card
-  to add one with no day.
-- Tick one when it's done. It stays in sight until the end of the day, in case that was a mistake. After that
-  it's in **Done**, where you can untick it.
+- Type in **Add a to-do** and press Enter, or click **Add**. It's for today and in no list, unless you choose
+  another day or a list. Or open a list and type at the foot of it to add one with no day.
+- **Times and repeats** are under the day: click it, then choose a **Time**, or how often to **Repeat** it, such
+  as every Wednesday or every 2 weeks on Tuesday and Friday. One that repeats comes back on its next day when you
+  tick it. However many you missed, there's one. **Skip to…** under **⋯** leaves one out. A time is only shown:
+  nothing reminds you of it.
+- **Put them in order** by dragging the handle that appears when you point at one, up and down, to another day or
+  to another list. On a phone, use **Move up** and **Move down** under **⋯**.
+- Tick one when it's done. It stays where it is until you leave the page, in case that was a mistake. To see
+  everything you've completed, where it was, click **Completed**. Untick one there to have it back.
 - Click a to-do in a list to change what it says. Point at it for its day, and **⋯** to move or delete it. On a
   phone, they're all under **⋯**.
 - A to-do from a note has the note's name beside it. Click that to open the note, where you can change what it
   says. Taking its day away takes it off this page, and leaves it in the note.
-- **New list** makes another list. **⋯** on its card shares, renames or deletes it. Share Groceries as an
-  **Editor**, and somebody with no account can tick things off in the shop.
+- **New list** makes another list. Point at it for **⋯**, which shares, renames or deletes it, and for a handle to
+  drag it into the order you like. Share Groceries as an **Editor**, and somebody with no account can tick things
+  off in the shop.
+- **Archive** a list, also under **⋯**, to put it out of sight with everything in it. It's under **Archived**,
+  below the lists, until you put it back.
 
-A list is a file in a **To-dos** folder in **My files**, as a note is. There are no times, reminders or repeats
-yet, and no giving a to-do to somebody.
+A list is a file in a **To-dos** folder in **My files**, as a note is. To-dos in no list are in one there too,
+called **To-dos**. There are no reminders yet, and no giving a to-do to somebody.
 
 ### Share files by link
 

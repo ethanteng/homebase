@@ -138,6 +138,24 @@ describe("a page in the viewer", () => {
     for (const name of ["Edit", "Save", "Cancel"]) expect(within(viewer).queryByRole("button", { name })).toBeNull();
   });
 
+  it.each([false, true])("leaves what's been changed about a line elsewhere while its days were open (day picked: %s)", async (picked) => {
+    const at = (time: string) => LIST.replace('data-day="2020-01-06">', `data-day="2020-01-06" data-time="${time}">`);
+    const load = vi.fn(async () => ({ html: at("09:00"), kind: "uncloud" as const, editable: true, etag: '"one"' }));
+    const host = made({ days: () => true, load });
+    open(host);
+    const viewer = screen.getByRole("dialog");
+    await click(await within(viewer).findByRole("button", { name: "Change the day, Jan 6, 2020, 9 AM: Buy leeks" }));
+    load.mockResolvedValue({ html: at("10:00"), kind: "uncloud", editable: true, etag: '"two"' });
+    fireEvent.focus(window);
+    await within(viewer).findByRole("button", { name: "Change the day, Jan 6, 2020, 10 AM: Buy leeks" }, { timeout: 3000 });
+
+    if (picked) await click(within(viewer).getByRole("button", { name: "Tomorrow" }));
+    fireEvent.pointerDown(document.body);
+    expect(within(viewer).queryByRole("dialog", { name: "Day" })).toBeNull();
+    const now = picked ? "Change the day, Tomorrow, 10 AM: Buy leeks" : "Change the day, Jan 6, 2020, 10 AM: Buy leeks";
+    expect(within(viewer).getByRole("button", { name: now })).toBeInTheDocument();
+  });
+
   it("shows each line's day, late ones as late until they're done, and changes it", async () => {
     const host = made({ days: () => true });
     open(host);
@@ -149,9 +167,14 @@ describe("a page in the viewer", () => {
     await click(late);
     const days = within(viewer).getByRole("dialog", { name: "Day" });
     await click(within(days).getByRole("button", { name: "Tomorrow" }));
+    fireEvent.change(within(days).getByRole("combobox", { name: "Time" }), { target: { value: "15:00" } });
+    fireEvent.change(within(days).getByRole("combobox", { name: "Repeat" }), { target: { value: "day" } });
+    // Its own button shuts it, with everything that's been chosen.
+    await click(late);
     expect(within(viewer).queryByRole("dialog", { name: "Day" })).toBeNull();
-    const now = within(viewer).getByRole("button", { name: "Change the day, Tomorrow: Buy leeks" });
+    const now = within(viewer).getByRole("button", { name: "Change the day, Tomorrow, 3 PM, every day: Buy leeks" });
     expect(now).not.toHaveClass("overdue");
+    expect(now).toHaveTextContent("Tomorrow, 3 PM");
 
     await click(now);
     await click(within(viewer).getByRole("button", { name: "No day" }));

@@ -153,6 +153,59 @@ public sealed class NotesApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_to_do_has_a_time_comes_back_and_is_put_in_order_and_a_list_is_put_away()
+    {
+        async Task<JsonElement> Post(string address, object body) => await Read(await _sam.PostAsJsonAsync(address, body));
+        async Task<JsonElement> Todos() => await Read(await _sam.GetAsync("/api/notes/todos?since=2026-01-01T00:00:00Z&today=2026-12-16"));
+        static string[] Words(JsonElement page) => page.GetProperty("todos").EnumerateArray().Select(todo => todo.GetProperty("text").GetString()!).ToArray();
+
+        var bins = await Post("/api/notes/todos", new { text = "Bins", day = "2026-12-16", time = "19:00", repeat = "FREQ=WEEKLY;BYDAY=WE" });
+        Assert.Equal(("19:00", "FREQ=WEEKLY;BYDAY=WE"), (bins.GetProperty("time").GetString(), bins.GetProperty("repeat").GetString()));
+        await Post("/api/notes/todos", new { text = "Parcel", day = "2026-12-16" });
+        Assert.Equal(["Bins", "Parcel"], Words(await Todos()));
+        Assert.Equal("2026-12-23", (await Todos()).GetProperty("todos")[0].GetProperty("next").GetString());
+        var id = (await Todos()).GetProperty("todos")[1].GetProperty("id").GetString();
+        await Post($"/api/notes/todos/{id}/place", new { day = "2026-12-16", before = bins.GetProperty("id").GetString(), today = "2026-12-16" });
+        Assert.Equal(["Parcel", "Bins"], Words(await Todos()));
+
+        var ticked = await Read(await _sam.PatchAsJsonAsync($"/api/notes/todos/{bins.GetProperty("id").GetString()}", new { done = true, today = "2026-12-16" }));
+        Assert.Equal(JsonValueKind.Null, ticked.GetProperty("repeat").ValueKind);
+        Assert.Equal(["Parcel", "Bins", "Bins"], Words(await Todos()));
+        foreach (var wrong in new object[] { new { time = "7pm" }, new { repeat = "often" }, new { today = "now" }, new { order = 1 } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await _sam.PatchAsJsonAsync($"/api/notes/todos/{id}", wrong)).StatusCode);
+
+        var party = (await Post("/api/notes/lists", new { name = "Party" })).GetProperty("path").GetString()!;
+        await Post("/api/notes/todos", new { text = "Cake", list = party });
+        await Post($"/api/notes/lists/place?path={Query(party)}", new { after = (string?)null });
+        await Post($"/api/notes/lists/archive?path={Query(party)}", new { archived = true });
+        var page = await Todos();
+        Assert.Equal(("To-dos", true), (page.GetProperty("lists")[0].GetProperty("name").GetString(), page.GetProperty("lists")[0].GetProperty("noList").GetBoolean()));
+        Assert.Equal("Party", page.GetProperty("archived")[0].GetProperty("name").GetString());
+        Assert.DoesNotContain("Cake", Words(page));
+        Assert.Equal(["Cake"], Words(await Read(await _sam.GetAsync($"/api/notes/lists?path={Query(party)}"))));
+        await Post($"/api/notes/lists/archive?path={Query(party)}", new { archived = false });
+        Assert.Contains("Cake", Words(await Todos()));
+
+        var (note, tag) = await Note("<h1>Boiler</h1>", sitting: "laptop");
+        await Post($"/api/notes/favorite?path={Query(note)}", new { favorite = true });
+        var favorite = Assert.Single((await Read(await _sam.GetAsync("/api/notes?favorites=true"))).GetProperty("notes").EnumerateArray());
+        Assert.Equal((note, true), (favorite.GetProperty("path").GetString(), favorite.GetProperty("favorite").GetBoolean()));
+        // Open in an editor all the while, which ticks one that repeats, where it's still Wednesday.
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/files/page?path={Query(note)}")
+        {
+            Content = JsonContent.Create(new
+            {
+                content = "<h1>Boiler</h1><ul><li data-checked=\"true\" data-day=\"2026-12-16\" data-repeat=\"FREQ=DAILY\" data-done=\"2026-12-17T03:00:00Z\"><p>Check it</p></li></ul>",
+                sitting = "laptop", number = 2, today = "2026-12-16"
+            })
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", tag);
+        Assert.True((await Read(await _sam.SendAsync(request))).GetProperty("merged").GetBoolean());
+        Assert.Equal("2026-12-17", (await Todos()).GetProperty("todos").EnumerateArray()
+            .Single(todo => todo.GetProperty("text").GetString() == "Check it" && !todo.GetProperty("done").GetBoolean()).GetProperty("day").GetString());
+    }
+
+    [Fact]
     public async Task Nobody_reaches_anybody_elses_notes()
     {
         var (path, _) = await Note($"<h1>Trip</h1><ul>{Line("Pack", "2026-12-15")}</ul>");
@@ -165,9 +218,14 @@ public sealed class NotesApiTests : IAsyncLifetime
         {
             Assert.False((await priya.DeleteAsync($"/api/notes?path={Query(reach)}")).IsSuccessStatusCode);
             Assert.False((await priya.PostAsync($"/api/notes/name?path={Query(reach)}", null)).IsSuccessStatusCode);
+            Assert.False((await priya.PostAsJsonAsync($"/api/notes/favorite?path={Query(reach)}", new { favorite = true })).IsSuccessStatusCode);
+            Assert.False((await priya.PostAsJsonAsync($"/api/notes/lists/archive?path={Query(reach)}", new { archived = true })).IsSuccessStatusCode);
+            Assert.False((await priya.PostAsJsonAsync($"/api/notes/lists/place?path={Query(reach)}", new { after = (string?)null })).IsSuccessStatusCode);
+            Assert.Equal(0, (await Read(await priya.GetAsync($"/api/notes/lists?path={Query(reach)}"))).GetProperty("todos").GetArrayLength());
             Assert.False((await priya.PostAsync($"/api/notes/pictures?path={Query(reach)}&name=a.jpg", Picture())).IsSuccessStatusCode);
         }
         Assert.Equal(HttpStatusCode.NotFound, (await priya.PatchAsJsonAsync($"/api/notes/todos/{todo}", new { done = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await priya.PostAsJsonAsync($"/api/notes/todos/{todo}/place", new { day = "2026-12-15" })).StatusCode);
 
         // Signed in as somebody else since by another tab, a page still saving as the one before is told so.
         var late = new HttpRequestMessage(HttpMethod.Post, "/api/notes") { Content = JsonContent.Create(new { content = "<h1>Sam’s</h1>" }) };

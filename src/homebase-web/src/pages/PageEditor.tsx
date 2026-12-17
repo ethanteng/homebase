@@ -29,6 +29,8 @@ import { nameTogether } from "../api";
 import { today } from "../calendarTime";
 import type { Passage } from "../comments";
 import DayPicker from "../DayPicker";
+import { chosenOver } from "../days";
+import type { When } from "../days";
 import { findPassage, MAX_QUOTE, pageText, passageBetween } from "./anchors";
 import { cleanPage, unstyled } from "./clean";
 import type { Simplified } from "./clean";
@@ -39,7 +41,7 @@ import { pageSchema } from "./schema";
 import type { Sitting } from "./sitting";
 import { allowedLink, isPage, linkTarget } from "./urls";
 import type { LinkTarget } from "./urls";
-import { ItemView, PictureView } from "./views";
+import { ItemView, PictureView, whenOf } from "./views";
 import type { Picking } from "./views";
 
 const { nodes, marks } = pageSchema;
@@ -169,6 +171,9 @@ export function PageEditor({
   const [picked, setPicked] = useState<({ passage: Passage } & Spot) | null>(null);
   // The checklist line whose day is being picked, and the link the cursor is in.
   const [picking, setPicking] = useState<(Picking & Spot) | null>(null);
+  // What's been chosen in it so far, and what's done with that.
+  const choosing = useRef<When | null>(null);
+  const finish = useRef<(when: When) => void>(() => {});
   const [link, setLink] = useState<({ href: string } & Spot) | null>(null);
 
   /** Finds each comment's passage in the page as it is now, highlights it, and says which were found. */
@@ -239,8 +244,11 @@ export function PageEditor({
     };
     const pick = (line: Picking) => {
       if (outside.current) return outside.current.onPickDay(line);
+      // The button that opened it shuts it, with whatever's been chosen.
+      if (choosing.current) return finish.current(choosing.current);
       const box = line.anchor.getBoundingClientRect();
-      setPicking((open) => (open ? null : { ...line, ...spot(box.left, box.bottom, PICKER) }));
+      choosing.current = line.when;
+      setPicking({ ...line, ...spot(box.left, box.bottom, PICKER) });
     };
     const views = (): NodeViews => ({
       image: (node) => new PictureView(node, host, sitting.path ?? ""),
@@ -361,6 +369,7 @@ export function PageEditor({
       stop();
       window.removeEventListener("focus", checkDay);
       window.clearInterval(dayTimer);
+      choosing.current = null;
       setPicking(null);
       setLink(null);
       editor.destroy();
@@ -485,15 +494,23 @@ export function PageEditor({
     editor.focus();
   };
 
-  const pickDay = (chosen: string | null) => {
+  const pickDay = (chosen: When) => {
     const editor = view.current;
     const at = picking?.at();
+    const shown = picking?.when;
+    choosing.current = null;
     setPicking(null);
     const line = editor && at !== undefined ? editor.state.doc.nodeAt(at) : null;
-    if (!editor || at === undefined || line?.type !== nodes.list_item || line.attrs.checked === null) return;
-    editor.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day: chosen }));
+    if (!editor || !shown || at === undefined || line?.type !== nodes.list_item || line.attrs.checked === null) return;
+    const now = whenOf(line);
+    const { day, time, repeat } = chosenOver(now, shown, chosen);
+    const same = now.day === day && now.time === time && now.repeat === repeat;
+    // Where it was among one day's says nothing of where it is among another's.
+    const order = line.attrs.day === day ? (line.attrs.order as string | null) : null;
+    if (!same) editor.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day, time, repeat, order }));
     editor.focus();
   };
+  finish.current = pickDay;
 
   /** What somebody has chosen to do about a page that can't be saved, saying so if that can't be done either. */
   const resolve = async (work: () => Promise<string | null>) => {
@@ -697,9 +714,12 @@ export function PageEditor({
         )}
         {picking && (
           <DayPicker
-            day={picking.day}
-            onPick={pickDay}
-            onClose={() => setPicking(null)}
+            when={picking.when}
+            onChange={(chosen) => {
+              choosing.current = chosen;
+            }}
+            onClose={pickDay}
+            opener={picking.anchor}
             style={{ top: picking.top, left: picking.left }}
           />
         )}

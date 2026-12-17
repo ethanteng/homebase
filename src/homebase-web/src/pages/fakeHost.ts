@@ -6,7 +6,8 @@ import type { PageHost } from "./sitting";
  * A host for tests that keeps pages as the real one does, as far as an open editor can tell
  * (Homebase.Core/Notes/PageTrail): a save has to be from the version there is, or from one that only this
  * same editor, or single lines ticked elsewhere, have changed since; one numbered lower than another that
- * got through is refused; and lines ticked meanwhile are ticked in what's sent.
+ * got through is refused; lines ticked meanwhile are ticked in what's sent; and one that repeats and was
+ * ticked in it has come back, a week later here however often it's to.
  */
 interface Page {
   html: string;
@@ -28,6 +29,19 @@ export const ticked = (words: string) => (html: string) =>
   html.replace(
     new RegExp(`<li class="task"((?: data-day="[^"]*")?)><input type="checkbox" disabled> <p>${words}</p>`),
     `<li class="task"$1 data-done="2026-12-16T09:00:00Z"><input type="checkbox" disabled checked> <p>${words}</p>`,
+  );
+
+/** Has each repeating line that's been ticked come back after itself, as the host does with what an editor sends. */
+const comeBack = (html: string) =>
+  html.replace(
+    /<li class="task" data-day="([\d-]+)"((?: data-time="[^"]*")?) data-repeat="([^"]*)"((?: data-order="[^"]*")?)((?: data-done="[^"]*")?)><input type="checkbox" disabled checked> (<p>.*?<\/p>)<\/li>/g,
+    (_, day: string, time: string, repeat: string, order: string, done: string, words: string) => {
+      const next = new Date(Date.parse(`${day}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+      return (
+        `<li class="task" data-day="${day}"${time}${order}${done}><input type="checkbox" disabled checked> ${words}</li>` +
+        `<li class="task" data-day="${next}"${time} data-repeat="${repeat}"><input type="checkbox" disabled> ${words}</li>`
+      );
+    },
   );
 
 export class FakeHost {
@@ -86,7 +100,7 @@ export class FakeHost {
     const since = from < 0 ? null : page.steps.slice(from);
     if (!since || since.some((step) => !step.change && step.sitting !== sitting) || late) throw new StalePageError("This page changed since you opened it.");
     const sent = written(content);
-    const html = since.reduce((now, step) => step.change?.(now) ?? now, sent);
+    const html = since.reduce((now, step) => step.change?.(now) ?? now, comeBack(sent));
     page.steps.push({ from: page.etag, sitting, change: null });
     Object.assign(page, { html, etag: this.tag(), kind: "uncloud", last: { sitting, number, content } });
     return { etag: page.etag, merged: html !== sent };

@@ -19,10 +19,10 @@ internal static class NotesEndpoints
     {
         // Notes, the last changed first. reading is how many are still to be read and so listed by their files' names,
         // for an app to ask again in a moment.
-        app.MapGet("/api/notes", async (string? notebook, string? q, string? before, int? limit, CurrentUser user,
+        app.MapGet("/api/notes", async (string? notebook, string? q, string? before, int? limit, bool? favorites, CurrentUser user,
             UserWorkspaces workspaces, ShareLinks links, CancellationToken cancellationToken) =>
         {
-            var page = await workspaces.For(user.Account).Notes.NotesAsync(notebook, q, before, limit, cancellationToken);
+            var page = await workspaces.For(user.Account).Notes.NotesAsync(notebook, q, before, limit, cancellationToken, favorites == true);
             var shared = Shared(links, user);
             return Results.Ok(new
             {
@@ -36,7 +36,8 @@ internal static class NotesEndpoints
                     note.Kind,
                     note.Editable,
                     shared = shared(note.Path),
-                    note.Conflict
+                    note.Conflict,
+                    note.Favorite
                 }),
                 page.Next,
                 page.Reading
@@ -48,7 +49,8 @@ internal static class NotesEndpoints
             UsageService usage, CancellationToken cancellationToken) =>
         {
             var workspace = workspaces.For(user.Account);
-            var made = await workspace.Notes.CreateAsync(request.Notebook, request.Content, request.Sitting, request.Number, cancellationToken);
+            var made = await workspace.Notes.CreateAsync(request.Notebook, request.Content, request.Sitting, request.Number,
+                cancellationToken, supportsTaskPlans: request.SupportsTaskPlans);
             usage.Invalidate(workspace.Root);
             context.Response.Headers.ETag = made.Tag;
             return Results.Ok(new { made.Path, etag = made.Tag, made.Merged });
@@ -71,6 +73,14 @@ internal static class NotesEndpoints
             MoveAsync(context, user, links, comments,
                 workspaces.For(user.Account).Notes.MoveAsync(path ?? "", request.Notebook, Synced(ownership, user), cancellationToken)));
 
+        // Kept in the note itself, and no change to it: it has the date it had, and stays saved in an editor it's open in.
+        app.MapPost("/api/notes/favorite", async (string? path, FavoriteNote request, CurrentUser user, UserWorkspaces workspaces,
+            CancellationToken cancellationToken) =>
+        {
+            await workspaces.For(user.Account).Notes.FavoriteAsync(path ?? "", request.Favorite, cancellationToken);
+            return Results.Ok(new { request.Favorite });
+        });
+
         // A picture, as the request's body. It's beside the note when this answers, and in it once the note is saved with src.
         app.MapPost("/api/notes/pictures", async (string? path, string? name, Guid? uploadId, HttpContext context, CurrentUser user, UserWorkspaces workspaces,
             UsageService usage, CancellationToken cancellationToken) =>
@@ -90,29 +100,32 @@ internal static class NotesEndpoints
             Results.Ok(await workspaces.For(user.Account).Notes.CreateNotebookAsync(request.Name, cancellationToken)));
 
         // Everything still to do, and what's been done since a moment: the start of the person's day, which only their app
-        // knows. Every list comes with it, for the cards and for choosing one.
-        app.MapGet("/api/notes/todos", async (DateTimeOffset? since, CurrentUser user, UserWorkspaces workspaces, ShareLinks links,
+        // knows, as it does which day that is. Every list comes with it, for the cards and for choosing one.
+        app.MapGet("/api/notes/todos", async (DateTimeOffset? since, string? today, CurrentUser user, UserWorkspaces workspaces, ShareLinks links,
             CancellationToken cancellationToken) =>
         {
-            var page = await workspaces.For(user.Account).Notes.TodosAsync(since, cancellationToken);
+            var page = await workspaces.For(user.Account).Notes.TodosAsync(since, cancellationToken, Day(today));
             var shared = Shared(links, user);
             return Results.Ok(new
             {
                 page.Todos,
-                lists = page.Lists.Select(list => new { list.Path, list.Name, shared = shared(list.Path), list.Open }),
+                lists = page.Lists.Select(list => new { list.Path, list.Name, shared = shared(list.Path), list.Open, list.NoList }),
+                archived = page.Archived.Select(list => new { list.Path, list.Name, shared = shared(list.Path), list.Open, list.NoList }),
                 page.Reading
             });
         });
 
-        app.MapGet("/api/notes/todos/done", async (string? before, int? limit, CurrentUser user, UserWorkspaces workspaces,
-            CancellationToken cancellationToken) =>
-            Results.Ok(await workspaces.For(user.Account).Notes.DoneAsync(before, limit, cancellationToken)));
+        // All of it, or only what was in one list, or only what had a day, for showing each where it would be.
+        app.MapGet("/api/notes/todos/done", async (string? before, int? limit, string? list, bool? dated, CurrentUser user,
+            UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+            Results.Ok(await workspaces.For(user.Account).Notes.DoneAsync(before, limit, cancellationToken, list, dated == true)));
 
         app.MapPost("/api/notes/todos", async (NewTodo request, CurrentUser user, UserWorkspaces workspaces, UsageService usage,
             CancellationToken cancellationToken) =>
         {
             var workspace = workspaces.For(user.Account);
-            var made = await workspace.Notes.AddAsync(request.Text, Day(request.Day), request.List, cancellationToken, request.Adding);
+            var made = await workspace.Notes.AddAsync(request.Text, Day(request.Day), request.List, cancellationToken, request.Adding,
+                Time(request.Time), Repeat(request.Repeat));
             usage.Invalidate(workspace.Root);
             return Results.Ok(made);
         });
@@ -126,6 +139,17 @@ internal static class NotesEndpoints
             var changed = await workspace.Notes.ChangeAsync(id, Change(request), cancellationToken);
             usage.Invalidate(workspace.Root);
             return Results.Ok(changed);
+        });
+
+        // Among the rest for a day, or of a list, beside one that's there.
+        app.MapPost("/api/notes/todos/{id}/place", async (string id, PlaceTodo request, CurrentUser user, UserWorkspaces workspaces,
+            UsageService usage, CancellationToken cancellationToken) =>
+        {
+            var workspace = workspaces.For(user.Account);
+            var placed = await workspace.Notes.PlaceAsync(id,
+                new TodoPlace(Day(request.Day), request.List, request.After, request.Before, Day(request.Today)), cancellationToken);
+            usage.Invalidate(workspace.Root);
+            return Results.Ok(placed);
         });
 
         app.MapDelete("/api/notes/todos/{id}", async (string id, CurrentUser user, UserWorkspaces workspaces, UsageService usage,
@@ -143,7 +167,27 @@ internal static class NotesEndpoints
             var workspace = workspaces.For(user.Account);
             var made = await workspace.Notes.CreateListAsync(request.Name, cancellationToken);
             usage.Invalidate(workspace.Root);
-            return Results.Ok(new { made.Path, made.Name, shared = false, made.Open });
+            return Results.Ok(new { made.Path, made.Name, shared = false, made.Open, made.NoList });
+        });
+
+        // What's still to do in one list, for looking in one that's been put away.
+        app.MapGet("/api/notes/lists", async (string? path, CurrentUser user, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
+            Results.Ok(new { todos = await workspaces.For(user.Account).Notes.ListTodosAsync(path ?? "", cancellationToken) }));
+
+        // Out of sight with everything in it, or back where it was. Nothing in it changes, and links to it go on working.
+        app.MapPost("/api/notes/lists/archive", async (string? path, ArchiveList request, CurrentUser user, UserWorkspaces workspaces,
+            CancellationToken cancellationToken) =>
+        {
+            await workspaces.For(user.Account).Notes.ArchiveListAsync(path ?? "", request.Archived, cancellationToken);
+            return Results.Ok(new { request.Archived });
+        });
+
+        // After another list, or first.
+        app.MapPost("/api/notes/lists/place", async (string? path, PlaceList request, CurrentUser user, UserWorkspaces workspaces,
+            CancellationToken cancellationToken) =>
+        {
+            await workspaces.For(user.Account).Notes.PlaceListAsync(path ?? "", request.After, cancellationToken);
+            return Results.Ok(new { placed = true });
         });
 
         app.MapPatch("/api/notes/lists", (string? path, NameIt request, HttpContext context, CurrentUser user, UserWorkspaces workspaces,
@@ -196,13 +240,20 @@ internal static class NotesEndpoints
     private static DateOnly? Day(string? text) =>
         string.IsNullOrEmpty(text) ? null : NotesService.Day(text) ?? throw new LibraryException("Choose a day, such as 2026-12-18.");
 
+    private static string? Time(string? text) =>
+        string.IsNullOrEmpty(text) ? null : NotesService.Time(text) ?? throw new LibraryException("Choose a time, such as 15:00.");
+
+    private static string? Repeat(string? text) =>
+        string.IsNullOrEmpty(text) ? null : NotesService.Repeat(text) ?? throw new LibraryException("Choose how often it repeats.");
+
     private static TodoChange Change(JsonElement request)
     {
         if (request.ValueKind != JsonValueKind.Object) throw Unclear();
         bool? done = null;
         string? text = null, list = null;
-        DateOnly? day = null;
-        var changesDay = false;
+        DateOnly? day = null, today = null;
+        string? time = null, repeat = null;
+        bool changesDay = false, changesTime = false, changesRepeat = false;
         foreach (var said in request.EnumerateObject())
             switch (said.Name)
             {
@@ -213,21 +264,42 @@ internal static class NotesEndpoints
                     changesDay = true;
                     day = Day(said.Value.GetString());
                     break;
+                case "time" when said.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null:
+                    changesTime = true;
+                    time = Time(said.Value.GetString());
+                    break;
+                case "repeat" when said.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null:
+                    changesRepeat = true;
+                    repeat = Repeat(said.Value.GetString());
+                    break;
+                case "today" when said.Value.ValueKind == JsonValueKind.String: today = Day(said.Value.GetString()); break;
                 default: throw Unclear();
             }
-        return new TodoChange(done, changesDay, day, text, list);
+        return new TodoChange(done, changesDay, day, text, list)
+        {
+            ChangesTime = changesTime, Time = time, ChangesRepeat = changesRepeat, Repeat = repeat, Today = today
+        };
 
-        static LibraryException Unclear() => new("Say what to change: done, day, text or list.");
+        static LibraryException Unclear() => new("Say what to change: done, day, time, repeat, text or list.");
     }
 }
 
 /// <param name="Notebook">The notebook's folder, or nothing for a note in none.</param>
 /// <param name="Content">What's typed so far, as a page is saved.</param>
 /// <param name="Sitting">The editor it's open in, which goes on to save it.</param>
-public sealed record NewNote(string? Notebook, string? Content, string? Sitting = null, long Number = 0);
+public sealed record NewNote(
+    string? Notebook, string? Content, string? Sitting = null, long Number = 0, bool SupportsTaskPlans = false);
 public sealed record MoveNote(string? Notebook);
 public sealed record NameIt(string? Name);
 /// <param name="Day">A day, as 2026-12-18, or nothing.</param>
 /// <param name="List">The list's page.</param>
 /// <param name="Adding">An id for this one to-do, the same each time it's sent, so that it's added once.</param>
-public sealed record NewTodo(string? Text, string? Day, string? List, string? Adding = null);
+/// <param name="Time">When on that day, as 15:00, and <paramref name="Repeat"/> how it comes back, as FREQ=WEEKLY;BYDAY=WE.</param>
+public sealed record NewTodo(string? Text, string? Day, string? List, string? Adding = null, string? Time = null, string? Repeat = null);
+/// <param name="Day">The day to put it on, or nothing to put it in a list, with the day it has.</param>
+/// <param name="Today">The day it is where the person is.</param>
+public sealed record PlaceTodo(string? Day, string? List, string? After, string? Before, string? Today);
+public sealed record FavoriteNote(bool Favorite);
+public sealed record ArchiveList(bool Archived);
+/// <param name="After">The list it goes after, by its page, or nothing to be first.</param>
+public sealed record PlaceList(string? After);

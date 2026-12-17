@@ -271,6 +271,64 @@ describe("a new note", () => {
   });
 });
 
+describe("a line that repeats", () => {
+  const BINS = '<h1>House</h1><ul><li data-checked="false" data-day="2026-12-16" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=WE"><p>Bins</p></li></ul><p>Pack</p>';
+  /** Ticks or unticks the first line that says this, as its box does. */
+  const tick = (sitting: Sitting, words: string, checked: boolean) => {
+    let done = false;
+    sitting.state!.doc.descendants((node, pos) => {
+      if (done || node.type.name !== "list_item" || node.firstChild?.textContent !== words) return;
+      done = true;
+      sitting.dispatch(sitting.state!.tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked, done: checked ? "2026-12-16T12:00:00Z" : null }));
+    });
+  };
+  const next = '<li data-checked="false" data-day="2026-12-23" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=WE"><p>Bins</p></li>';
+
+  it("comes back under itself once it's ticked, once, with what's being typed", async () => {
+    server.put("Notes/House.html", BINS);
+    const { sitting } = await open("Notes/House.html");
+    tick(sitting, "Bins", true);
+    let arrive = () => {};
+    server.after = (what) => (what.startsWith("get") ? new Promise((resolve) => (arrive = resolve)) : undefined);
+    await pass(1000);
+    type(sitting, "Pack", " a hat");
+    server.after = null;
+    arrive();
+    await pass(2000);
+    const done = '<li data-checked="true" data-day="2026-12-16" data-time="19:00" data-done="2026-12-16T12:00:00Z"><p>Bins</p></li>';
+    expect(said(sitting)).toBe(`<h1>House</h1><ul>${done}${next}</ul><p>Pack a hat</p>`);
+    type(sitting, "Pack a hat", " or two");
+    await pass(1000);
+    expect(server.says("Notes/House.html").match(/<p>Bins<\/p>/g)).toHaveLength(2);
+    // Put back, it's one more to do, and the next is still there.
+    tick(sitting, "Bins", false);
+    await pass(1000);
+    expect(said(sitting)).toContain(`<li data-checked="false" data-day="2026-12-16" data-time="19:00"><p>Bins</p></li>${next}`);
+  });
+
+  it("comes back once however many times the save is sent", async () => {
+    server.put("Notes/House.html", BINS);
+    const { sitting } = await open("Notes/House.html");
+    server.after = (what) => (what.startsWith("save") ? Promise.reject(new TypeError("Failed to fetch")) : undefined);
+    tick(sitting, "Bins", true);
+    await pass(1000);
+    server.after = null;
+    await pass(60_000);
+    expect(sitting.unsaved).toBe(false);
+    expect(said(sitting).match(/<p>Bins<\/p>/g)).toHaveLength(2);
+    expect(said(sitting)).toContain(next);
+  });
+
+  it("keeps all that's said of it, and nothing that isn't what it should be", () => {
+    const line = (rest: string) => `<ul><li data-checked="false"${rest}><p>Bins</p></li></ul>`;
+    const all = ' data-day="2026-12-16" data-time="19:00" data-repeat="FREQ=DAILY;INTERVAL=3" data-order="2026-12-16/-2048"';
+    const read = (rest: string) => toXhtml(readPage(written(line(rest))).doc);
+    expect(read(all)).toBe(line(all));
+    expect(read(' data-time="19:00" data-repeat="FREQ=DAILY" data-order="2026-12-16/1"')).toBe(line(""));
+    expect(read(' data-day="2026-12-16" data-time="7pm" data-repeat="often" data-order="first"')).toBe(line(' data-day="2026-12-16"'));
+  });
+});
+
 describe("a line ticked somewhere else", () => {
   it("is ticked here too, with what was being typed, and stays ticked", async () => {
     server.put("Notes/Trip.html", LIST);

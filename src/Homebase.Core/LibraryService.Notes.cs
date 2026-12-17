@@ -209,8 +209,39 @@ public sealed partial class LibraryService
     /// <param name="change">What to do, given the page's lines, or null when there's nothing to change.</param>
     /// <param name="keep">Whether something is lost by it, so that the page from before is kept as a save's is.</param>
     /// <returns>The page as it is now.</returns>
-    internal async Task<string> ChangeLineAsync(
-        string path, Func<IReadOnlyList<TaskLine>, LineChange?> change, bool keep, CancellationToken cancellationToken)
+    internal Task<string> ChangeLineAsync(
+        string path, Func<IReadOnlyList<TaskLine>, LineChange?> change, bool keep, CancellationToken cancellationToken) =>
+        ChangeLinesAsync(path, lines => change(lines) is { } one ? [one] : [], keep, cancellationToken);
+
+    /// <summary>As <see cref="ChangeLineAsync"/>, with several lines changed at once, in the order they're given.</summary>
+    internal Task<string> ChangeLinesAsync(
+        string path, Func<IReadOnlyList<TaskLine>, IReadOnlyList<LineChange>> change, bool keep, CancellationToken cancellationToken) =>
+        ChangePartAsync(path, before =>
+        {
+            // Only Uncloud's own pages write a line in the one way this reads it.
+            if (before.Kind != PageKind.Uncloud)
+                throw new LibraryException("Uncloud can only change to-dos in pages saved here.", "forbidden");
+            var made = change(TaskLines.Read(before.Html));
+            return (made.Aggregate(before.Html, (page, one) => TaskLines.Apply(page, one, loosely: false)), made);
+        }, keep, asItWas: false, cancellationToken);
+
+    /// <summary>
+    /// Says something of a page in its head (<see cref="PageDocument.Labelled"/>), or stops saying it. Nothing in the page
+    /// is different for it, so it has the date it had, and an editor it's open in goes on saving as though nothing happened.
+    /// </summary>
+    internal Task LabelPageAsync(string path, string label, string? said, CancellationToken cancellationToken) =>
+        ChangePartAsync(path, before => before.Editable
+            ? (PageDocument.Labelled(before.Html, label, said), [])
+            : throw new LibraryException("Uncloud can only do that with notes imported from Evernote or Notion, or saved here.", "forbidden"),
+            keep: false, asItWas: true, cancellationToken);
+
+    /// <param name="change">
+    /// What the page is to be, and what was done to its lines for that, to be done again to what an editor with an earlier
+    /// version of it sends.
+    /// </param>
+    /// <param name="asItWas">Whether the file keeps its date, which some notes go by.</param>
+    private async Task<string> ChangePartAsync(
+        string path, Func<PageRead, (string Page, IReadOnlyList<LineChange> Made)> change, bool keep, bool asItWas, CancellationToken cancellationToken)
     {
         await _edits.WaitAsync(cancellationToken);
         string? temporary = null;
@@ -224,11 +255,7 @@ public sealed partial class LibraryService
                 var item = new Item(Relative(fullPath), fullPath, IsDirectory: false);
                 AwayFromImport([item], null, "changed");
                 var before = PageSource.Read(await ReadPage(fullPath, cancellationToken));
-                // Only Uncloud's own pages write a line in the one way this reads it.
-                if (before.Kind != PageKind.Uncloud)
-                    throw new LibraryException("Uncloud can only change to-dos in pages saved here.", "forbidden");
-                if (change(TaskLines.Read(before.Html)) is not { } made) return before.Html;
-                var page = TaskLines.Apply(before.Html, made, loosely: false);
+                var (page, made) = change(before);
                 if (page == before.Html) return page;
 
                 var bytes = new UTF8Encoding(false).GetBytes(page);
@@ -246,6 +273,7 @@ public sealed partial class LibraryService
                 if (await ReplaceAsync(temporary, fullPath, bytes, before.Tag, () =>
                     {
                         if (bin is not null) CopyToBin(bin, item);
+                        if (asItWas) File.SetLastWriteTimeUtc(temporary, File.GetLastWriteTimeUtc(fullPath));
                     }, cancellationToken))
                 {
                     trail.Changed(PageSource.Tag(bytes), made);

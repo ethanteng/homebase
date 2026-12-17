@@ -105,7 +105,7 @@ function Note({ sitting, fresh, screen }: Shown) {
         onEditor: (now) => (editor = now),
         onPickDay: (line) => {
           picking = line;
-          tell({ kind: "pickDay", day: line.day });
+          tell({ kind: "pickDay", day: line.when.day });
         },
         onFollow: (target) => tell({ kind: "follow", target }),
       }}

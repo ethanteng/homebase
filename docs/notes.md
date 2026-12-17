@@ -24,9 +24,10 @@ order it's built in. What pages already do, such as how they're shown and what a
   [a save whose answer was lost](#a-save-whose-answer-was-lost),
   [a note that changed meanwhile](#a-note-that-changed-meanwhile) and
   [in the web app](#in-the-web-app)
+- [Favorites](#favorites)
 - [Pictures](#pictures)
-- [To-dos](#to-dos): [lists](#lists), [days](#days), [done](#done), [from the To-dos
-  page](#from-the-to-dos-page) and [while the note is open elsewhere](#while-the-note-is-open-elsewhere)
+- [To-dos](#to-dos): [lists](#lists), [days](#days), [repeats](#repeats), [done](#done), [in
+  order](#in-order), [from the To-dos page](#from-the-to-dos-page) and [while the note is open elsewhere](#while-the-note-is-open-elsewhere)
 - [The index](#the-index)
 - [Sharing](#sharing) and [everybody's own](#everybodys-own)
 - [The API](#the-api), [the web app](#the-web-app) and [the iPhone app](#the-iphone-app)
@@ -41,16 +42,23 @@ order it's built in. What pages already do, such as how they're shown and what a
 | Pictures | Notes can hold them, kept in a folder beside the note, as Evernote's imports keep theirs. Decided December 2026. |
 | Evernote's and Notion's notes | Listed with the rest, their notebooks in the same menu. They keep an **Edit** button, because the first save changes their layout. Decided December 2026. |
 | The Notes page | Layout 1B: a list beside the open note, with notebooks in a menu on the list's heading. Decided December 2026. |
-| The To-dos page | Layout 2A: one page. To-dos with a day are by day, overdue ones under **Today** and marked with the day they were for; to-dos without one are in a card for each list beside them. It's under Notes in the sidebar. Decided December 2026. |
+| The To-dos page | Layout 2A: one page. To-dos with a day are by day, overdue ones under **Today** and marked with the day they were for; the lists are beside them, each with everything in it, a day or none. It's under Notes in the sidebar. Decided December 2026. |
 | Checklists in notes | 3B: a line in a note's checklist is in To-dos only once it's given a day. Decided December 2026. |
 | On the iPhone | 4C: the tabs are Files, Notes, Mail, Calendar and Chat, with Settings behind a gear on Files. The Notes tab switches between Notes and To-Dos at the top. Decided December 2026. |
-| What a to-do has | Its words, a day and a list. No times, reminders, repeats or assigning to people in the first version. Decided December 2026. |
+| What a to-do has | Its words; a day, with a time and a repeat if it's given them; and a list, or none. No reminders or assigning to people. Decided December 2026. |
+| Favorite notes | 1B of the second drawings: **Favorites** in the notebook menu, with a star on the open note. Decided December 2026. |
+| To-dos in no list | 2A: first among the lists, as **No list**. A new to-do is in none unless somebody chooses one. Decided December 2026. |
+| Choosing a time and a repeat | 3A: in the same panel as the day. Decided December 2026. |
+| The order of to-dos | 4A: whatever order somebody drags them into, those with a time too. Decided December 2026. |
+| Many lists | 5A: each is a line that opens where it is. They can be dragged into order, and archived. Decided December 2026. |
+| What's completed | Hidden, with a **Completed** button that shows it where it was. Decided December 2026. |
 | What a to-do list is | A page too, in a **To-dos** folder in My files, so a list is shared, synced and backed up as a note is. |
 | Where the work is done | On the host: finding notes, reading them, searching them, gathering to-dos and changing one line of a page. Both apps draw their screens from one API. |
 | Who has it | Everybody. There's nothing to connect and nobody else's server involved, so there's no switch under **People**. |
 | Libraries | None new. |
 
-The layouts, named as they were drawn, were chosen from drawn options on 2026-12-16.
+The layouts, named as they were drawn, were chosen from drawn options on 2026-12-16, and the second drawings' that
+night.
 
 ## The shape of it
 
@@ -281,6 +289,21 @@ imports put theirs and what a shared page is already allowed to show from (`Page
 
 Taking a picture out of a note leaves its file, so undoing brings it back ([Still open](#still-open)).
 
+## Favorites
+
+A favorite says so in its head, as it says when it was made and changed:
+
+```html
+<meta name="favorite" content="yes">
+```
+
+So it goes with the note wherever the note goes, syncs and is backed up with it, and needs nothing kept anywhere
+else. Making a note one isn't a change to it. It keeps the date it's listed by, and its file's, which is what a
+page from Notion goes by; and an editor it's open in goes on saving from the version it has, since nothing it
+holds is different. A copy kept beside a note isn't one because the note is.
+
+A page that isn't Uncloud's, Evernote's or Notion's is listed but never written in, so it can't be one.
+
 ## To-dos
 
 A to-do is a checklist line in a page. In the file, with its day:
@@ -299,10 +322,20 @@ It's the line a checklist has today, with two more attributes. They're attribute
 can't be typed over or left behind by a bad edit, and a reader that doesn't know of them shows the line as
 before. The page's own stylesheet shows the day at the end of the line, in any browser.
 
-The editor sends the same two on its `<li>`, beside `data-checked`. The host checks them as it checks
-everything (`PageMarkup`): a day is a real date and `data-done` a moment in UTC, or the save is refused.
-Where they mean nothing they're left out: `data-done` on a line that isn't ticked, and either on a line that
-isn't a checklist's.
+A line with a day can say three more things:
+
+```html
+<li class="task" data-day="2026-12-16" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=WE" data-order="2026-12-16/2048">
+```
+
+- `data-time` is when on that day, which is only shown: nothing reminds anybody of it.
+- `data-repeat` is [how it comes back](#repeats).
+- `data-order` is [where somebody put it](#in-order) among the rest for a day.
+
+The editor sends the same on its `<li>`, beside `data-checked`. The host checks them as it checks everything
+(`PageMarkup`): each has to be what it should be, such as a real date, or the save is refused. Where they mean
+nothing they're left out: `data-done` on a line that isn't ticked, the three on one with no day, and any of them
+on a line that isn't a checklist's.
 
 ### Lists
 
@@ -314,7 +347,18 @@ Where a page is says what its lines are. In `To-dos` every line is a to-do, with
 only a line with a day is (3B). A list moved into `Notes` becomes a note, and its undated lines leave
 To-dos.
 
-A to-do added without saying which list goes into one called `To-dos`, made if it isn't there.
+A to-do added without saying which list goes into one called `To-dos`, made if it isn't there. To whoever added it,
+it's in no list: the API says that one is (`noList`), and the apps call it **No list**. It can't be archived, and no
+other list can be given its name.
+
+Lists are in the order somebody has dragged them into, with new ones last, or by name before anybody has. A list
+says where it is in its head, as a number (`<meta name="place" content="3">`), so it keeps its place under
+another name.
+
+**Archiving** a list says so in its head too (`<meta name="archived" content="yes">`). Nothing in it is in To-dos
+then, with a day or without, nor among what's completed, and nothing can be added or moved to it. Otherwise it's
+the page it was, where it was: links to it still work, and it's still in My files. Put back, everything in it is
+as it was.
 
 ### Days
 
@@ -322,21 +366,68 @@ A day is a date with no time and no time zone: the 18th is the 18th wherever its
 stores and sorts them. What's today, tomorrow or overdue is worked out by the app, which knows where the
 person is.
 
+A time is a time of day on that day, and no more than that: 15:00 is three in the afternoon wherever its owner is.
+
+### Repeats
+
+How a to-do comes back is written as calendars write it (RFC 5545), in the few forms `RepeatRule` knows, and always
+one way, so that two that say the same are the same:
+
+| | |
+| --- | --- |
+| `FREQ=DAILY;INTERVAL=3` | Every three days. |
+| `FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,FR` | Every other week on those days, with weeks counted from a Monday. |
+| `FREQ=MONTHLY;BYMONTHDAY=31` | Every month on that date, or on its last day in a month without it, and on the 31st again after. |
+| `FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=16` | Every year. |
+| `…;UNTIL=20270316` | Any of them, with a last day. |
+
+There's one of it at a time. **Ticked, it comes back**: the line is done, as any is, and no longer says it repeats;
+and another is put after it for the next day, saying everything it did. The next day is the first after the one it
+was for that hasn't come yet, so one that was missed for a week is there once and not seven times. Put back, the one
+that was ticked is one more to do this once, and the next is still there.
+
+What day it is, only the app knows. It says so (`today`) with a tick, and with every save of a page, since a line
+can be ticked in the editor too. There, the editor only ticks it, and the host brings it back as it saves the page
+(`TaskLines.Settle`). The answer says the page isn't quite what was sent (`merged`), so the editor reads it again, as
+it does when a line is ticked elsewhere, and the next one is there under the one that was ticked. An app that
+doesn't say what day it is gets the next day after the one the line was for.
+
+**Skipping** one gives it its next day, which a to-do says (`next`).
+
 ### Done
 
-Ticking a to-do in To-dos writes when it was done (`data-done`). Ticking one in the editor does too. The
-page shows what's still to do, and whatever was ticked since its day began, so a mistake can be undone where
-it was made. **Done** lists the rest, the last done first. One ticked with no time, such as in a page
-written before this, is at the end.
+Ticking a to-do in To-dos writes when it was done (`data-done`). Ticking one in the editor does too. The page shows
+what's still to do, and whatever somebody has ticked since they opened it, so a mistake can be undone where it was
+made. **Completed** shows the rest where it was: in its list, and, for what had a day, after the days too, by the day
+it was done, the last first. One ticked with no time, such as in a page written before this, is at the end.
 
-Nothing clears ticked lines away. They stay in the list's page, as they do in a note.
+Nothing clears ticked lines away. They stay in the list's page, as they do in a note. So does each time one that
+repeats was done.
+
+### In order
+
+A list has its to-dos in the order they are on its page, and putting one somewhere else there moves its line, with any
+lines under it. One with a day keeps it, and is where it was among that day's.
+
+A day's can be in any number of pages, so each says where it is among them: `data-order="2026-12-16/2048"`, the day it
+was put in order for, and a number that's more than the one before it. Moving one writes only that line where there's
+room between its neighbors, which there is many times over, and otherwise numbers all of that day's. It's for that
+day alone:
+
+- **What nobody has put anywhere** is at the end, or, with a time, ahead of the first with a later one.
+- **What's left over** is under **Today** ahead of the rest, the longest left first, in the order it last had, until
+  somebody puts it somewhere among them. It's still for the day it was for.
+- **Given another day** some other way than by dragging it there, it's new there.
+
+The host puts them in order (`TodoOrder`), knowing what day it is from `today`, and the apps show them as they come.
 
 ### From the To-dos page
 
 | | In a list | In a note |
 | --- | --- | --- |
 | Tick, untick | Yes | Yes |
-| Give it a day, change it | Yes | Yes |
+| Give it a day, a time or a repeat, change them | Yes | Yes |
+| Put it in order for its day, or on another | Yes | Yes |
 | Take its day away | Goes to the list's card | Leaves To-dos, and stays in the note |
 | Change its words, move it to another list, delete it | Yes | No: it opens the note |
 
@@ -373,7 +464,7 @@ and to have it in what it sends.
 - The line is found by its words, as an id finds it, and by its day where several say the same. If it was
   being reworded at that moment, a tick or a day still reaches it, by its place, but only where every other
   line says what it did. Otherwise it could be another line that took its place.
-- If the line is gone from what was typed, the typing wins. So it does when a line was deleted or reworded in
+- If the line is gone from what was typed, the typing wins. So it does when a line was deleted, reworded or moved in
   To-dos while somebody was typing in it.
 - A to-do added to a list from To-dos while the list is open somewhere is merged the same way, at the end.
 - Anything else since, and the save is refused as before.
@@ -413,13 +504,15 @@ folders:
 note_pages(id, path, area, notebook, size, changed,    -- the file, as it was when last seen
            conflict, read_by, read_at,                 -- read_by: the version of the reader that read it,
            title, words, dated, kind,                  -- 0 for not yet; a newer Uncloud reads again
-           attached)                                   -- a web page attached to a note, so no note itself
-note_todos(page, line, id, words, done, done_at, day)  -- every checklist line of a list, and those of a
-                                                       -- note that have a day
+           attached,                                   -- a web page attached to a note, so no note itself
+           favorite, archived, place)                  -- what its head says of it
+note_todos(page, line, id, words, done, done_at, day,  -- every checklist line of a list, and those of a
+           time, repeat, placed)                       -- note that have a day
 note_search(title, words)                              -- what to find a note by, with no copy of its words
 ```
 
-Throwing it away costs the time to read everything again, and loses nothing.
+Throwing it away costs the time to read everything again, and loses nothing. One made by an older Uncloud is given
+the columns it hasn't got, and everything is read again.
 
 A page that can't be opened just then, such as on a drive that's slow to wake, keeps what was known of it
 and is tried again after half a minute. A page over 8 MB, which can't be opened here, is listed by its
@@ -459,34 +552,39 @@ answered `401` when somebody else is signed in.
 
 | | |
 | --- | --- |
-| `GET /?notebook=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind` (`uncloud`, `evernote`, `notion` or `other`), `editable`, `shared`, and `conflict` for Syncthing's copies. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
+| `GET /?notebook=&favorites=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind` (`uncloud`, `evernote`, `notion` or `other`), `editable`, `shared`, `favorite`, and `conflict` for Syncthing's copies. With `favorites=true`, only those. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
 | `POST /` | `{ notebook, content, sitting, number }`: a new note, with what's typed so far. Answers with `path`, `etag` and `merged`. |
 | `DELETE /?path=` | To Trash, with its pictures. |
 | `POST /name?path=` | Names the file for its title ([A note's name](#a-notes-name)), answering with where it is now, changed or not, and its `etag`. |
 | `POST /move?path=` | `{ notebook }`: to another notebook, or to none. |
+| `POST /favorite?path=` | `{ favorite }`: whether it's [a favorite](#favorites). |
 | `POST /pictures?path=&name=&uploadId=` | A picture, as the request body, kept beside the note. With an `uploadId`, a GUID, sending it again answers with the one that's there. Answers with its `src` for the page, and its `path`. |
 | `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. |
-| `GET /todos?since=` | Every to-do still to do, and those ticked since that moment, by day, with the undated last; and the `lists`, each with `path`, `name`, `shared` and how many are `open`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, the `path` of its page, and `list` or `note` with that page's name. |
-| `GET /todos/done?before=&limit=` | What's been done, the last first, at most 500. |
-| `POST /todos` | `{ text, day, list, adding }`: at the end of a list. `adding` is an id for this one to-do, the same each time it's sent: asked for again by somebody who never heard, it's answered with the one that was added. Remembered as sittings are. |
-| `PATCH /todos/{id}` | `{ done, day, text, list }`. What's said is changed, `day: null` included, and the rest stays. Answers with it as it is now, whose id may be new. |
+| `GET /todos?since=&today=` | Every to-do still to do, and those ticked since that moment, by day and [in order](#in-order), with the undated last; and the `lists` and those `archived`, each with `path`, `name`, `shared`, how many are `open`, and whether it's `noList`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, `time`, `repeat`, the `next` day it would come back on, the `path` of its page, which `line` of it that is, and `list` or `note` with that page's name. |
+| `GET /todos/done?before=&limit=&list=&dated=` | What's been done, the last first, at most 500: all of it, what was in one list, or with `dated=true` what had a day. |
+| `POST /todos` | `{ text, day, time, repeat, list, adding }`: at the end of a list, or in none. `adding` is an id for this one to-do, the same each time it's sent: asked for again by somebody who never heard, it's answered with the one that was added. Remembered as sittings are. |
+| `PATCH /todos/{id}` | `{ done, day, time, repeat, text, list, today }`. What's said is changed, null included for a day, a time and a repeat, and the rest stays. An empty `list` is none. Answers with it as it is now, whose id may be new. |
+| `POST /todos/{id}/place` | `{ day, list, after, before, today }`: among the rest for a day, or, with no `day`, of a list, where it keeps the day it has. `after` and `before` are the id of one it goes beside. Answers as a change does. |
 | `DELETE /todos/{id}` | Out of its list, leaving any lines under it there. Answers with `deleted` and `updatedIds`, a map from the previous IDs of surviving duplicates to their new IDs. `updatedIds` is null if the mapping is unavailable. |
 | `POST /lists`, `PATCH`, `DELETE /lists?path=` | `{ name }`: making a list and renaming one; and deleting one, to Trash. |
+| `GET /lists?path=` | What's still to do in one, archived or not. |
+| `POST /lists/archive?path=`, `POST /lists/place?path=` | `{ archived }`: out of sight, or back. `{ after }`: after that list, or first. |
 
 And on the routes pages already have, `/api/files/page` and `/api/shared/{token}/page`:
 
 | | |
 | --- | --- |
 | `GET` with `If-None-Match` | 304 when the page is the version named. |
-| `PUT` with `{ content, sitting, number }` | A save [as it's typed](#saving-as-its-typed). Answers with `etag`, and `merged` when changes to single lines were made to it. Without a sitting, as it is today. |
+| `PUT` with `{ content, sitting, number, today }` | A save [as it's typed](#saving-as-its-typed). Answers with `etag`, and `merged` when changes to single lines were made to it, or one that repeats came back. Without a sitting, as it is today. |
 | `POST …/copy` with `{ content, sitting }` | What was typed, kept as a page beside one that changed. The same sitting asking again to keep the same thing beside the same page, through the same link if it's through one, is told where it is, rather than given another. |
 
 ## The web app
 
 **Notes** and **To-dos** are in the sidebar between the files and Mail, for everybody.
 
-- **Notes** (1B): the list on the left, with its heading a menu: **All notes**, the person's notebooks, then
-  Evernote's and Notion's under their names, and **New notebook**. **Search notes** and **New note** are
+- **Notes** (1B): the list on the left, with its heading a menu: **All notes**, **Favorites**, the person's
+  notebooks, then Evernote's and Notion's under their names, and **New notebook**. A favorite has a star in the list,
+  and one beside **Share** over the open note makes it one. **Search notes** and **New note** are
   beside it. Each note shows its title, when, and its first words. The note is on the right.
 - **The note**: the page editor, always editing for a note made here, with no Edit, Save or Cancel. Its bar
   gains a button for pictures, **Share**, and **More**: **Share…**, **Move to…**, **Download**, **Show in My
@@ -496,25 +594,36 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   always being edited and saves as it's typed. My files leaves the file's name alone. People with a link can comment
   on words in a page while they edit it.
 - **A day on a checklist line**: a small calendar button on the line offers Today, Tomorrow, the end of the
-  week and a month to pick from, and the day is shown as a chip after its words, in red once it's gone by. With a
-  day, it offers **No day** too. From Thursday the end of the week is as good as here, so it offers Monday instead.
+  week and a month to pick from, with a time and a repeat under it, and what's chosen is shown as a chip after its
+  words, in red once it's gone by. It stays open while things are chosen, and a press anywhere else is the end of it.
+  A schedule of somebody's own is every so many days, weeks on chosen days, months or years, with a last day if they
+  like. With a day, it offers **No day** too. From Thursday the end of the week is as good as here, so it offers Monday instead.
 - **Pictures**: pasted, dropped or chosen, shown while they upload.
 - **Before there are any**: **New note**, **Add from Evernote** and **Add from Notion**.
-- **To-dos** (2A): a line to add one, with its day and its list, above the days; the lists' cards beside
-  them, each with a line to add to it. A to-do from a note shows the note's name, which opens it. **Done**
-  and **New list** are at the top. A list's own menu has **Share…**, **Rename…**, **Show in My files** and
-  **Delete**. A to-do in a list is reworded by clicking it. Its menu moves and deletes it, and gives it a day
-  where there's no pointer to hover with.
+- **To-dos** (2A): a line to add one, with when it's for and its list, above the days; and the lists beside them in
+  one box, each a line with how many are in it that opens to them and a line to add to it (5A). One with a day is under
+  its day and in its list, with the day beside it there, and is the same one in both. With three lists or fewer they
+  start open, and which are is remembered in the browser. What's typed at the foot of a list is added when it's left,
+  as Enter does, since it would look like one that's in the list; Escape is the way to think better of it. The line at
+  the top has an **Add** button while there's something in it. A to-do from a note shows the note's name, which
+  opens it, and one in no list shows nothing. **Completed** and **New list** are at the top. A list's own menu has
+  **Share…**, **Rename…**, **Show in My files**, **Archive** and **Delete**, and **Archived** is under the lists. A
+  to-do in a list is reworded by clicking it. Its menu skips one that repeats, moves and deletes it, and gives it a
+  day where there's no pointer to hover with.
+- **Dragging** (`useDrag.ts`): a to-do by the handle beside it, under its day to anywhere among the days, or in its list
+  to anywhere in the lists, and a list among the lists. The arrow keys on the handle do the same, and Escape lets go. Where there's no pointer,
+  **Move up** and **Move down** are in the menu.
 - **Changing to-dos** shows at once, and is sent one thing at a time in the order it was done, by the id each has
   by then (`todoStore.ts`), whatever page is open by the time it's sent. Renaming a list gives its to-dos other ids,
-  and so does deleting one of several that say the same, so they're given theirs before the next thing is sent. What
-  can't be done goes back to how it was and says why. New words that couldn't be saved are back in the field, and a to-do that couldn't be added
-  stays with **Try again**, which adds it once even if it got there unheard. When the list it was for has gone, it's
-  under **Unsaved to-dos**, with **Choose list…** to put it in another. New words for a to-do that was changed or
-  deleted somewhere else are there too, to copy.
+  and so does deleting one of several that say the same, so they're given theirs before the next thing is sent. Moving
+  one of several can too, and then the others wait to be read again. What can't be done goes back to how it was and says
+  why. New words that couldn't be saved are back in the field, and a to-do that couldn't be added stays with **Try
+  again**, which adds it once even if it got there unheard. When the list it was for has gone, it's under **Unsaved
+  to-dos**, with **Choose list…** to put it in another. New words for a to-do that was changed or deleted somewhere else
+  are there too, to copy.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
-The editor keeps `data-day` and `data-done` (`schema.ts`, `serialize.ts`). Any other that's made has to before
+The editor keeps all that a line says of itself (`taskAttributes` in `schema.ts`). Any other that's made has to before
 it can save a page, or editing one drops them. The iPhone app's is this one.
 
 ## The iPhone app
@@ -529,6 +638,9 @@ it can save a page, or editing one drops them. The iPhone app's is this one.
   one from a list opens the same sheet, to reword it, move it or delete it. Tapping one from a note opens the
   note. A list is a screen of its own, with a line to go on adding to it.
 - **A page in My files** still opens in Quick Look.
+- **Still to come** there, as drawn with the second drawings: favorites first in the notebook menu and a swipe to make
+  one; a time and a repeat in the sheet; **No List** first among the lists; holding a to-do or a list to move it;
+  swiping a list to archive it; and **Show Completed**.
 
 **The editor is the web app's**, carried in the app and shown in a web view with the app's own bars around it, so
 that one piece of code decides how a note is read, written and saved. `npm run build:phone` makes it from
@@ -558,7 +670,8 @@ needs the host, and says so. What's still to do is [still open](#still-open).
 
 - **[technical.md](technical.md#notes-and-pages)**: pages can be made, hold pictures and carry days;
   sittings and merged saves.
-- **`PageMarkup` and `PageDocument`**: the two attributes on a checklist line, and `filename` in the head.
+- **`PageMarkup` and `PageDocument`**: what a checklist line says of itself, and `filename`, `favorite`, `archived` and
+  `place` in the head.
 - **The page routes**, a person's own and a shared link's: `If-None-Match`, `sitting` and `number`.
 - **The bin**: nothing. A version from a sitting is kept as any version of a page is.
 - **Backups and synced folders**: nothing. Notes are files, and the index is in `.homebase`, which both
@@ -575,8 +688,7 @@ needs the host, and says so. What's still to do is [still open](#still-open).
 4. **A switch under People**, if an administrator should be able to turn Notes off for somebody, as Chat can
    be.
 5. **Text and Markdown files** in `Notes`, which aren't listed. Notion's Markdown export is such files.
-6. **The order of lists and to-dos.** Lists are by name and to-dos in the order they were added. Dragging
-   them would need the order kept in the pages.
+6. **Clearing away what's done.** A to-do done every day leaves a ticked line in its page every day.
 7. **Hearing of changes at once.** An open note or To-dos page looks again when it comes to the front and
    every so often, not the moment something changes, as Mail, Chat and Calendar do with `/changes`.
 8. **More of it offline** on the iPhone. A note is written in and saved later, but a to-do can't be ticked or
@@ -586,7 +698,7 @@ needs the host, and says so. What's still to do is [still open](#still-open).
    separately.
 10. **The lines at the top of an Evernote note**, about its notebook, dates and tags, become ordinary text
     with its first save. They could be left out then, since the page's head keeps the dates and tags.
-11. **Later**: times, reminders, repeats, and giving a to-do to somebody.
+11. **Later**: reminders, and giving a to-do to somebody.
 
 ## Phases
 
@@ -603,4 +715,6 @@ needs the host, and says so. What's still to do is [still open](#still-open).
 3. **The iPhone app**: the Notes tab, with To-Dos, and the web app's editor in it, and Settings behind a gear:
    built, December 2026. Tested in `phone.test.tsx`, for what's kept on the phone and gone on from, and
    `NotesTests.swift`. Tried in the simulator, and not yet on a phone.
-4. **Later**: what's [still open](#still-open).
+4. **Favorites, times, repeats, order and archiving**: the host and the web app, built December 2026. Tested in
+   `TodoPlansTests`, `todos.test.tsx`, `repeats.test.ts` and `sitting.test.tsx`. The iPhone app's part is next.
+5. **Later**: what's [still open](#still-open).
