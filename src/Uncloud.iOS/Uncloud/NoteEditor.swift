@@ -150,6 +150,7 @@ final class NoteEditor: NSObject {
         view.stopLoading()
         view.loadHTMLString("", baseURL: nil)
         (holder, state, unsaved, places) = (nil, nil, 0, [:])
+        parts.letGo()
         endBackground()
         ready = true
         for one in waiting { one.resume() }
@@ -434,6 +435,15 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
         self.client = client
         self.cache = cache
         self.signedOut = signedOut
+        super.init()
+        // Any there were on their way when the app was last closed are known to nothing now.
+        letGo()
+    }
+
+    /// Lets go of every picture here.
+    func letGo() {
+        held = [:]
+        try? FileManager.default.removeItem(at: Self.place)
     }
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
@@ -548,11 +558,12 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
         if let picture = held.removeValue(forKey: token) { try? FileManager.default.removeItem(at: picture.file) }
     }
 
+    private static let place = FileManager.default.temporaryDirectory.appendingPathComponent("Note pictures", isDirectory: true)
+
     /// Somewhere for pictures on their way.
     static func room() throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Note pictures", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        return place
     }
 
     // MARK: Answers
