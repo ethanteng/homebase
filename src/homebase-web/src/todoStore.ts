@@ -367,8 +367,6 @@ export class TodoStore {
     const without = (lists: TodoList[]) => lists.filter((one) => one.path !== list.path);
     this.lists = away ? without(this.lists) : [...without(this.lists), list];
     this.archived = away ? [...without(this.archived), list] : without(this.archived);
-    // What isn't saved yet stays, to be put somewhere else or let go of.
-    if (away) this.rows = this.rows && this.rows.filter((row) => row.path !== list.path || row.adding || row.unsaved !== undefined);
     this.emit();
     return this.arrange(() => archiveList(this.current(list.path), away));
   }

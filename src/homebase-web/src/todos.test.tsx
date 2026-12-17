@@ -989,6 +989,30 @@ describe("many lists", () => {
     await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"archived":true}', '"archived":false}', '"archived":true}', '"archived":false}']));
   });
 
+  it("sends queued edits before archiving their list", async () => {
+    open();
+    let arrive = () => {};
+    before = (what) => (what.startsWith("PATCH") ? new Promise((resolve) => (arrive = resolve)) : undefined);
+    fireEvent.click(await screen.findByRole("button", { name: "Groceries" }));
+    fireEvent.click(await box("Oat milk"));
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    fireEvent.click(await box("Call the plumber"));
+    fireEvent.click(screen.getByRole("button", { name: "More for House" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    expect(screen.queryByRole("checkbox", { name: "Call the plumber" })).toBeNull();
+
+    before = null;
+    await act(async () => arrive());
+
+    expect(await screen.findByText("House archived.")).toBeInTheDocument();
+    expect(changes()).toEqual([
+      'PATCH /notes/todos/To-dos-Groceries-html|Oat-milk {"done":true}',
+      'PATCH /notes/todos/To-dos-House-html|Call-the-plumber {"done":true}',
+      'POST /notes/lists/archive {"archived":true}',
+    ]);
+    expect(todos.find((todo) => todo.text === "Call the plumber")?.done).toBe(true);
+  });
+
   it("are back when they can't be archived", async () => {
     open();
     await box("Call the plumber");
