@@ -129,9 +129,22 @@ internal static class CalendarRepeats
     /// <summary>Whether a rule says when it ends, by a day or by how many times it gives.</summary>
     public static bool Ends(string rule) => Parts(rule).Any(part => IsEnd(part) && part[(part.IndexOf('=') + 1)..].Length > 0);
 
-    /// <summary>A rule that gives no time after a day, nor any after it ended before.</summary>
-    public static string NoLaterThan(string rule, DateOnly last) => Parts(rule).FirstOrDefault(part => part.StartsWith("UNTIL=", StringComparison.OrdinalIgnoreCase)) is { Length: >= 14 } until
-        && DateOnly.TryParseExact(until[6..14], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var ended) && ended < last ? rule : EndingOn(rule, last);
+    /// <summary>A rule that gives no time at or after a split, without moving an earlier end.</summary>
+    public static string NoLaterThan(string rule, EventTime start, EventTime first)
+    {
+        var last = first.At.AddTicks(-1);
+        if (Rule(rule, start) is { } read)
+        {
+            if (read.Until is { } until && until.Value <= last) return rule;
+            if (read.Count is > 0)
+            {
+                // When the rule already gives all its times before the split, keep its count.
+                var prior = Given(rule, start, start.At, last, out _);
+                if (prior.Count == read.Count) return rule;
+            }
+        }
+        return start.Day ? EndingOn(rule, DateOnly.FromDateTime(last)) : EndingAt(rule, first with { At = last, OffsetSeconds = null });
+    }
 
     /// <summary>A rule that ends on a day, wherever it ended before.</summary>
     private static string EndingOn(string rule, DateOnly last) => EndingBy(rule, last.ToString("yyyyMMdd", CultureInfo.InvariantCulture));

@@ -196,6 +196,20 @@ public sealed class OwnSeriesTests
         Assert.Equal(["12-14 16:30 Lesson", "12-21 16:30 Lesson"], Times(Change(Piano("FREQ=WEEKLY;BYDAY=MO;UNTIL=20261225"), "2026-12-14T16:30", Which.Later, new EventEdit(Title: "Lesson")).Now));
     }
 
+    [Theory]
+    [InlineData("2026-12-07T19:30", new[] { "12-07 16:30 Piano" })]
+    [InlineData("2026-12-08T19:30", new[] { "12-07 16:30 Piano", "12-07 19:30 Piano", "12-08 16:30 Piano" })]
+    public void A_split_keeps_earlier_times_on_the_same_day(string at, string[] earlier)
+    {
+        var series = Piano("FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30");
+        var seen = Seen(series, at);
+
+        Assert.Equal(earlier, Times(Kept(OwnSeries.Without(series, seen, Which.Later)!)));
+        var (now, before) = Change(series, at, Which.Later, new EventEdit(Title: "Lesson"));
+        Assert.Equal(earlier, Times(before));
+        Assert.Equal(at[5..10] + " 19:30 Lesson", Times(now)[0]);
+    }
+
     [Fact]
     public void How_it_repeats_can_change_start_and_stop()
     {

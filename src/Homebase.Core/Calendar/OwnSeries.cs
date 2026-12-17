@@ -106,17 +106,19 @@ internal static class OwnSeries
         }, changed);
     }
 
-    /// <summary>It, up to the day before this time of it. Null when there's nothing before it.</summary>
+    /// <summary>It, up to but excluding this time of it. Null when there's nothing before it.</summary>
     private static ReadSeries? Before(ReadSeries series, EventTime original)
     {
         var main = series.Main!;
-        var last = DateOnly.FromDateTime(On(original, main.Start).At).AddDays(-1);
-        if (last < DateOnly.FromDateTime(main.Start.At)) return null;
+        if (!Earlier(main.Start, original)) return null;
+        var first = On(original, main.Start);
+        var last = Date(first);
+        if (first.Day || first.At.TimeOfDay <= main.Start.At.TimeOfDay) last = last.AddDays(-1);
         var before = new ReadSeries(main with
         {
             Rules = [.. main.Rules.Select(rule => CalendarRepeats.Plain(rule, main.Start) is { } plain
                 ? plain.EndingOn(plain.Until < last ? plain.Until : last).Text
-                : CalendarRepeats.NoLaterThan(rule, last))],
+                : CalendarRepeats.NoLaterThan(rule, main.Start, first))],
             Also = [.. main.Also.Where(time => Earlier(time, original))],
             Except = [.. main.Except.Where(time => Earlier(time, original))],
         }, [.. series.Changed.Where(each => Earlier(each.Original!, original))]);
