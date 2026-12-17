@@ -57,6 +57,9 @@ public sealed partial class LibraryService
     /// <summary>The copies kept lately beside pages that had changed, by the sitting that asked and what it said.</summary>
     private readonly Dictionary<(string Source, string? ShareId, string? Sitting, string? ContentTag), string> _copies = new();
 
+    /// <summary>What the pictures added lately are called, by the note each is beside and the id it was sent with.</summary>
+    private readonly Dictionary<(string Note, Guid Upload), string> _pictures = new();
+
     /// <summary>
     /// What a folder at the top of My files is really called, or null when there isn't one. On a drive that ignores
     /// capitals “notes” is the Notes folder, and everything in it is then listed as being in “notes”.
@@ -461,6 +464,10 @@ public sealed partial class LibraryService
     /// It arrives the way an upload does, out of sight and held to the drive's room as it comes, and is put beside the
     /// note only once it's whole and known to be a picture.
     /// </summary>
+    /// <param name="uploadId">
+    /// Which picture this is, the same each time it's sent. One sent again by an editor that never heard it had arrived
+    /// is the one that's there, rather than another.
+    /// </param>
     public async Task<NotePicture> AddPictureAsync(
         string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null)
     {
@@ -496,7 +503,7 @@ public sealed partial class LibraryService
             var arrived = FileIn(Upload(upload), arriving);
             if (NotePictures.Ending(await NotePictures.StartAsync(arrived, cancellationToken)) is not { } ending)
                 throw new LibraryException("Only pictures can be added to a note: JPEG, PNG, GIF, WebP, AVIF or HEIC.", "unreadable");
-            var called = PictureName(ending);
+            var called = NotePictures.Name(name, ending, LongestTitleName);
 
             await _edits.WaitAsync(cancellationToken);
             string? made = null;
@@ -510,10 +517,14 @@ public sealed partial class LibraryService
                     Directory.CreateDirectory(folder);
                     made = folder;
                 }
-                if (uploadId is null) called = Place(arrived, folder, called, isDirectory: false, copy: false);
-                else File.Move(arrived, Path.Combine(folder, called), overwrite: false);
+                var placed = Place(arrived, folder, called, isDirectory: false, copy: false);
                 made = null;
-                return Result(called);
+                if (uploadId is { } id)
+                {
+                    if (_pictures.Count >= TrailsKept) _pictures.Clear();
+                    _pictures[(Relative(page), id)] = placed;
+                }
+                return Result(placed);
             }
             finally
             {
@@ -554,24 +565,12 @@ public sealed partial class LibraryService
                     "conflict");
         }
 
-        string PictureName(string ending)
-        {
-            var called = NotePictures.Name(name, ending, LongestTitleName);
-            // The final filename records a completed upload even if its response is lost or the host restarts.
-            return uploadId is null ? called : $"{Path.GetFileNameWithoutExtension(called)}-{uploadId:N}{Path.GetExtension(called)}";
-        }
-
         string? ExistingPicture()
         {
-            if (uploadId is null || !Directory.Exists(folder)) return null;
-            foreach (var ending in NotePictures.AcceptedEndings)
-            {
-                var called = PictureName(ending);
-                var target = Path.Combine(folder, called);
-                PathPolicy.RejectLink(target);
-                if (File.Exists(target)) return called;
-            }
-            return null;
+            if (uploadId is not { } id || !_pictures.TryGetValue((Relative(page), id), out var placed)) return null;
+            var target = Path.Combine(folder, placed);
+            PathPolicy.RejectLink(target);
+            return File.Exists(target) ? placed : null;
         }
 
         NotePicture Result(string placed) => new(Join(folder, placed),
