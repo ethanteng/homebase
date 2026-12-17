@@ -1,0 +1,723 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
+import {
+  Bold,
+  Code,
+  ExternalLink,
+  Heading2,
+  ImagePlus,
+  Italic,
+  Link as LinkIcon,
+  List,
+  ListChecks,
+  ListOrdered,
+  LoaderCircle,
+  MessageSquarePlus,
+  Pencil,
+  Quote,
+  Redo2,
+  Undo2,
+} from "lucide-react";
+import { DOMSerializer } from "prosemirror-model";
+import type { Command, EditorState } from "prosemirror-state";
+import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
+import type { DirectEditorProps } from "prosemirror-view";
+import { lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
+import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
+import { wrapInList } from "prosemirror-schema-list";
+import { nameTogether } from "../api";
+import { today } from "../calendarTime";
+import type { Passage } from "../comments";
+import DayPicker from "../DayPicker";
+import { findPassage, MAX_QUOTE, pageText, passageBetween } from "./anchors";
+import { cleanPage, unstyled } from "./clean";
+import type { Simplified } from "./clean";
+import { atTitle, itemAround, toggleChecklist, within } from "./commands";
+import { DownloadPageDraft } from "./PageDrafts";
+import { afterBlock, isPicture, PICTURES } from "./pictures";
+import { pageSchema } from "./schema";
+import type { Sitting } from "./sitting";
+import { allowedLink, isPage, linkTarget } from "./urls";
+import { ItemView, PictureView } from "./views";
+import type { Picking } from "./views";
+
+const { nodes, marks } = pageSchema;
+
+const SIMPLIFIED: Record<Simplified, string> = {
+  colours: "colours",
+  columns: "columns",
+  toggles: "toggles",
+  callouts: "callout boxes",
+  "embedded media": "embedded videos and recordings",
+  equations: "equations, kept as their TeX",
+  pictures: "pictures it can’t show, such as drawings",
+};
+
+/**
+ * Comments on passages of the page on the screen: where each is, which is picked, and what to do
+ * when somebody picks one, or picks words to comment on.
+ */
+export interface Annotations {
+  marks: (Passage & { id: string })[];
+  /** The comment picked in the list, whose passage is shown more strongly and scrolled to. */
+  active: string | null;
+  /** A passage clicked in the page. */
+  onMark: (id: string) => void;
+  /** Which of the marks were found in the page as it is now. */
+  onFound: (ids: string[]) => void;
+  /** Words picked to comment on, when the reader can comment. */
+  onComment?: (passage: Passage) => void;
+}
+
+/** Draws again whenever anything about an open page changes. */
+export function useSitting(sitting: Sitting | null): number {
+  return useSyncExternalStore(
+    useCallback((listener: () => void) => sitting?.subscribe(listener) ?? (() => undefined), [sitting]),
+    () => sitting?.version ?? 0,
+  );
+}
+
+type NodeViews = NonNullable<DirectEditorProps["nodeViews"]>;
+
+/** Where something is in the scrolling page, for drawing beside it. */
+interface Spot {
+  top: number;
+  left: number;
+}
+
+/** How wide the days to pick from are, with a little room either side of them. */
+const PICKER = 312;
+
+/** Where a link goes as it's shown: no longer than it has to be, and another page by its name. */
+const shortAddress = (href: string) => {
+  const web = /^(https?:\/\/(www\.)?|mailto:|tel:)/i;
+  let plain = href.replace(web, "").replace(/\/$/, "");
+  if (!web.test(href))
+    try {
+      plain = decodeURIComponent(plain).replace(/^.*\//, "").replace(/\.html?$/i, "");
+    } catch {
+      // Not written as an address is, so it's shown as it's written.
+    }
+  return plain.length > 42 ? `${plain.slice(0, 40)}…` : plain;
+};
+
+/**
+ * One open page: what it says, the buttons to change it with, and whatever somebody has to be told about
+ * saving it. It saves itself as it's typed (sitting.ts), so there's no button for that. A page made here
+ * is always being changed; one from Evernote or Notion is once somebody says so. Comments on its passages
+ * show as highlights.
+ *
+ * It knows nothing of what's around it, so it can be a note beside the list of them, a file over My files,
+ * a shared link's page, or all there is in a window of its own.
+ */
+export function PageEditor({
+  sitting,
+  onOpen,
+  annotations,
+  lead,
+  actions,
+  focus = false,
+}: {
+  sitting: Sitting;
+  /** Opens another page this one links to. */
+  onOpen: (path: string) => void;
+  annotations?: Annotations;
+  /** Ahead of the buttons: the way back, or what it's called. */
+  lead?: ReactNode;
+  /** After them. */
+  actions?: ReactNode;
+  /** Starts with the cursor in it. */
+  focus?: boolean;
+}) {
+  useSitting(sitting);
+  const { host, state, editing, trouble } = sitting;
+  const ready = state !== null;
+  const [message, setMessage] = useState<string | null>(null);
+  const mount = useRef<HTMLDivElement | null>(null);
+  const view = useRef<EditorView | null>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const chooser = useRef<HTMLInputElement | null>(null);
+  const focusing = useRef(focus);
+  // The highlights on the page, read by the editor whenever it draws.
+  const highlights = useRef<DecorationSet>(DecorationSet.empty);
+  const notes = useRef(annotations);
+  notes.current = annotations;
+  // Words picked to comment on, and where the button to do it goes.
+  const [picked, setPicked] = useState<({ passage: Passage } & Spot) | null>(null);
+  // The checklist line whose day is being picked, and the link the cursor is in.
+  const [picking, setPicking] = useState<(Picking & Spot) | null>(null);
+  const [link, setLink] = useState<({ href: string } & Spot) | null>(null);
+
+  /** Finds each comment's passage in the page as it is now, highlights it, and says which were found. */
+  const paint = useCallback((shown: EditorState) => {
+    const marks = notes.current?.marks;
+    if (!marks?.length) {
+      highlights.current = DecorationSet.empty;
+      notes.current?.onFound([]);
+      return;
+    }
+    const active = notes.current?.active ?? null;
+    const text = pageText(shown.doc);
+    const found: string[] = [];
+    const decorations: Decoration[] = [];
+    for (const mark of marks) {
+      const where = findPassage(text, mark);
+      if (!where) continue;
+      found.push(mark.id);
+      decorations.push(
+        Decoration.inline(where.from, where.to, {
+          class: mark.id === active ? "comment-mark active" : "comment-mark",
+          "data-comment": mark.id,
+        }),
+      );
+    }
+    highlights.current = DecorationSet.create(shown.doc, decorations);
+    notes.current?.onFound(found);
+  }, []);
+
+  const opens = useRef(onOpen);
+  opens.current = onOpen;
+  const follow = useCallback(
+    (href: string) => {
+      const path = sitting.path ?? "";
+      const target = linkTarget(path, href);
+      if (target?.kind === "web") {
+        window.open(target.href, "_blank", "noopener,noreferrer");
+        return;
+      }
+      if (target?.kind === "place") return;
+      if (target?.kind === "path" && isPage(target.path)) {
+        setMessage(null);
+        opens.current(target.path);
+        return;
+      }
+      const url = target?.kind === "path" ? host.file(path, href, target.path) : null;
+      if (url) window.open(url, "_blank", "noopener");
+      else setMessage("That link leads to something that can’t be opened here.");
+    },
+    [sitting, host],
+  );
+
+  // The page on the screen: shown, or changed, from the same document.
+  useEffect(() => {
+    if (!ready || !mount.current) return;
+    paint(sitting.state!);
+    /** Where a part of the window is in the page as it scrolls. */
+    const spot = (left: number, bottom: number, most: number): Spot => {
+      const area = scroller.current!;
+      const frame = area.getBoundingClientRect();
+      return {
+        top: bottom - frame.top + area.scrollTop + 4,
+        left: Math.max(8, Math.min(left - frame.left + area.scrollLeft, frame.width - most)),
+      };
+    };
+    const pick = (line: Picking) => {
+      const box = line.anchor.getBoundingClientRect();
+      setPicking((open) => (open ? null : { ...line, ...spot(box.left, box.bottom, PICKER) }));
+    };
+    const views = (): NodeViews => ({
+      image: (node) => new PictureView(node, host, sitting.path ?? ""),
+      list_item: (node, editorView, getPos) =>
+        new ItemView(node, editorView, getPos, sitting.path === null || host.days?.(sitting.path) ? pick : null),
+    });
+    // "Tomorrow" isn't, the day after: in a page left open overnight, each line's day is said again.
+    let drawn = today();
+    const checkDay = () => {
+      if (drawn === today()) return;
+      drawn = today();
+      editor.setProps({ nodeViews: views() });
+    };
+    window.addEventListener("focus", checkDay);
+    const dayTimer = window.setInterval(checkDay, 60_000);
+    const addPictures = (editor: EditorView, files: File[], at: number) => {
+      const pictures = files.filter(isPicture);
+      if (pictures.length < files.length) setMessage("Only pictures can be added: JPEG, PNG, GIF, WebP, AVIF or HEIC.");
+      if (pictures.length > 0) sitting.addPictures(pictures, afterBlock(editor.state, at));
+    };
+    const editor: EditorView = new EditorView(mount.current, {
+      state: sitting.state!,
+      editable: () => sitting.editing && !sitting.locked,
+      decorations: () => highlights.current,
+      attributes: { class: "page-content", "aria-label": "Page", ...(editing ? { role: "textbox", "aria-multiline": "true" } : {}) },
+      nodeViews: views(),
+      // A picture is copied with the page it's in, which is the only one its address means anything from.
+      clipboardSerializer: new DOMSerializer(
+        {
+          ...DOMSerializer.nodesFromSchema(pageSchema),
+          image: (node) => ["img", { alt: node.attrs.alt as string, "data-src": node.attrs.src as string, "data-page": sitting.path ?? "" }],
+        },
+        DOMSerializer.marksFromSchema(pageSchema),
+      ),
+      transformPastedHTML: (html) => {
+        const pasted = new DOMParser().parseFromString(unstyled(html), "text/html");
+        for (const image of pasted.querySelectorAll("img")) {
+          const src = image.getAttribute("data-page") === sitting.path ? image.getAttribute("data-src") : null;
+          if (src === null) image.remove();
+          else image.setAttribute("src", src);
+        }
+        return cleanPage(pasted).body.innerHTML;
+      },
+      handlePaste: (_view, event) => {
+        const files = Array.from(event.clipboardData?.files ?? []);
+        if (!files.some(isPicture) || !sitting.holdsPictures) return false;
+        // Some apps put a picture of the words on the clipboard along with them.
+        const html = event.clipboardData!.getData("text/html");
+        if (new DOMParser().parseFromString(html, "text/html").body.textContent?.trim()) return false;
+        addPictures(editor, files.filter(isPicture), editor.state.selection.from);
+        return true;
+      },
+      handleDrop: (_view, event) => {
+        const files = Array.from((event as DragEvent).dataTransfer?.files ?? []);
+        if (files.length === 0) return false;
+        if (sitting.holdsPictures) {
+          const at = editor.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY });
+          addPictures(editor, files, at?.pos ?? editor.state.selection.from);
+        }
+        return true;
+      },
+      handleDOMEvents: {
+        click: (_view, event) => {
+          const comment = (event.target as Element | null)?.closest?.("[data-comment]");
+          if (comment && window.getSelection()?.isCollapsed !== false) notes.current?.onMark(comment.getAttribute("data-comment") ?? "");
+          const pressed = (event.target as Element | null)?.closest?.("a[data-href]");
+          if (!pressed) return false;
+          event.preventDefault();
+          // In a page being changed, a click puts the cursor in the link, and the way to open it beside it.
+          if (editing && !event.metaKey && !event.ctrlKey) return false;
+          follow(pressed.getAttribute("data-href") ?? "");
+          return true;
+        },
+        keydown: (_view, event) => {
+          const pressed = (event.target as Element | null)?.closest?.("a[data-href]");
+          if (editing || !pressed || event.key !== "Enter") return false;
+          event.preventDefault();
+          follow(pressed.getAttribute("data-href") ?? "");
+          return true;
+        },
+      },
+      dispatchTransaction: (tr) => sitting.dispatch(tr),
+    });
+    view.current = editor;
+
+    const linkAt = (shown: EditorState) => {
+      const { $from, empty } = shown.selection;
+      const mark = editing && empty && editor.hasFocus() ? marks.link.isInSet($from.marks()) : undefined;
+      if (!mark) return setLink(null);
+      try {
+        const at = editor.coordsAtPos($from.pos);
+        setLink({ href: mark.attrs.href as string, ...spot(at.left, at.bottom, 60) });
+      } catch {
+        setLink(null);
+      }
+    };
+    let locked = sitting.locked;
+    const stop = sitting.subscribe(() => {
+      const next = sitting.state;
+      if (next && next !== editor.state) {
+        // Found again in the page as it is now, so a highlight is never drawn where its words no longer are.
+        if (!next.doc.eq(editor.state.doc) && notes.current?.marks.length) paint(next);
+        editor.updateState(next);
+        linkAt(next);
+      }
+      if (locked !== sitting.locked) {
+        locked = sitting.locked;
+        editor.setProps({});
+      }
+    });
+    if (focusing.current && editing) {
+      focusing.current = false;
+      sitting.dispatch(atTitle(sitting.state!));
+      editor.focus();
+    }
+    return () => {
+      stop();
+      window.removeEventListener("focus", checkDay);
+      window.clearInterval(dayTimer);
+      setPicking(null);
+      setLink(null);
+      editor.destroy();
+      if (view.current === editor) view.current = null;
+    };
+  }, [sitting, ready, editing, host, follow, paint]);
+
+  // The passages comments are about, highlighted where they're found, and the one picked most of all:
+  // drawn whenever the comments change, and whenever the page is drawn afresh.
+  const commentMarks = annotations?.marks;
+  const active = annotations?.active ?? null;
+  useEffect(() => {
+    if (!view.current) return;
+    paint(view.current.state);
+    view.current.setProps({});
+  }, [ready, editing, commentMarks, active, paint]);
+
+  // The passage of the comment picked in the list, brought into sight.
+  useEffect(() => {
+    if (!active) return;
+    mount.current?.querySelector(`[data-comment="${CSS.escape(active)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [active]);
+
+  // Words picked, offered to comment on.
+  const canComment = !!annotations?.onComment;
+  useEffect(() => {
+    if (!canComment) {
+      setPicked(null);
+      return;
+    }
+    const pick = () => {
+      const editor = view.current;
+      const selection = window.getSelection();
+      const area = scroller.current;
+      if (!editor || !area || !selection || selection.isCollapsed || selection.rangeCount === 0
+        || !mount.current?.contains(selection.anchorNode) || !mount.current.contains(selection.focusNode)) {
+        setPicked(null);
+        return;
+      }
+      let passage: Passage | null = null;
+      try {
+        const a = editor.posAtDOM(selection.anchorNode!, selection.anchorOffset);
+        const b = editor.posAtDOM(selection.focusNode!, selection.focusOffset);
+        passage = passageBetween(pageText(editor.state.doc), Math.min(a, b), Math.max(a, b));
+      } catch {
+        passage = null;
+      }
+      if (!passage || passage.quote.length > MAX_QUOTE) {
+        setPicked(null);
+        return;
+      }
+      const box = selection.getRangeAt(0).getBoundingClientRect();
+      const frame = area.getBoundingClientRect();
+      setPicked({
+        passage,
+        top: box.bottom - frame.top + area.scrollTop + 6,
+        left: Math.min(Math.max(box.left + box.width / 2 - frame.left, 60), frame.width - 60),
+      });
+    };
+    const settle = () => window.setTimeout(pick, 0);
+    const area = scroller.current;
+    area?.addEventListener("mouseup", settle);
+    area?.addEventListener("keyup", settle);
+    // On a touch screen words are picked by holding and dragging handles, which ends with no mouseup:
+    // the button follows the selection once it stops changing. With a mouse it waits for the button
+    // to be let go, so it doesn't chase the pointer.
+    const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+    let still = 0;
+    const changed = () => {
+      if (window.getSelection()?.isCollapsed) setPicked(null);
+      else if (touch) {
+        window.clearTimeout(still);
+        still = window.setTimeout(pick, 350);
+      }
+    };
+    document.addEventListener("selectionchange", changed);
+    return () => {
+      area?.removeEventListener("mouseup", settle);
+      area?.removeEventListener("keyup", settle);
+      document.removeEventListener("selectionchange", changed);
+      window.clearTimeout(still);
+    };
+  }, [canComment, ready]);
+
+  const commentOnPicked = () => {
+    if (!picked) return;
+    annotations?.onComment?.(picked.passage);
+    window.getSelection()?.removeAllRanges();
+    setPicked(null);
+  };
+
+  const run = (command: Command) => {
+    const editor = view.current;
+    if (!editor) return;
+    command(editor.state, editor.dispatch);
+    editor.focus();
+  };
+
+  const addLink = () => {
+    const editor = view.current;
+    if (!editor) return;
+    const { from, to, empty } = editor.state.selection;
+    const existing = marks.link.isInSet(editor.state.doc.resolve(from).marks())?.attrs.href as string | undefined;
+    const typed = window.prompt("Link to this web address. Leave it empty to take the link off.", existing ?? "https://");
+    if (typed === null) return;
+    if (typed.trim() === "" || typed.trim() === "https://") {
+      editor.dispatch(editor.state.tr.removeMark(from, to, marks.link));
+      return;
+    }
+    const href = allowedLink(typed.trim());
+    if (href === null) {
+      setMessage("A link can go to a web address, an email address or a phone number.");
+      return;
+    }
+    const mark = marks.link.create({ href });
+    editor.dispatch(
+      empty ? editor.state.tr.insert(from, pageSchema.text(typed.trim(), [mark])) : editor.state.tr.addMark(from, to, mark),
+    );
+    editor.focus();
+  };
+
+  const pickDay = (chosen: string | null) => {
+    const editor = view.current;
+    const at = picking?.at();
+    setPicking(null);
+    const line = editor && at !== undefined ? editor.state.doc.nodeAt(at) : null;
+    if (!editor || at === undefined || line?.type !== nodes.list_item || line.attrs.checked === null) return;
+    editor.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day: chosen }));
+    editor.focus();
+  };
+
+  /** What somebody has chosen to do about a page that can't be saved, saying so if that can't be done either. */
+  const resolve = async (work: () => Promise<string | null>) => {
+    setMessage(null);
+    try {
+      setMessage(await work());
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Uncloud couldn’t do that.");
+    }
+  };
+  const keepCopy = () =>
+    resolve(async () => {
+      const copy = await sitting.keepCopy();
+      const where = copy.path !== null || !host.shared ? "beside this one" : "for whoever shared it";
+      return `Your changes are saved as “${copy.name}”, ${where}. This is the newer version.`;
+    });
+  const takeTheirs = () => {
+    if (!window.confirm("What you typed will be lost. Show the newer version anyway?")) return;
+    void resolve(async () => {
+      await sitting.takeTheirs();
+      return null;
+    });
+  };
+
+  const { locked } = sitting;
+  const bar = !!lead || !!actions || editing || sitting.editable;
+  const first = state?.doc.firstChild;
+  const untitled = editing && first?.type === nodes.heading && first.content.size === 0;
+
+  return (
+    <div className="page-view">
+      {bar && (
+        <div className="page-bar">
+          {lead}
+          {editing && state && (
+            <div className="page-toolbar" role="toolbar" aria-label="Formatting">
+              <span className="page-tools">
+                <ToolButton disabled={locked} label="Bold" onClick={() => run(toggleMark(marks.strong))} icon={<Bold size={17} />} />
+                <ToolButton disabled={locked} label="Italic" onClick={() => run(toggleMark(marks.em))} icon={<Italic size={17} />} />
+                <ToolButton
+                  disabled={locked}
+                  label="Heading"
+                  pressed={within(state, nodes.heading)}
+                  onClick={() =>
+                    run(within(state, nodes.heading) ? setBlockType(nodes.paragraph) : setBlockType(nodes.heading, { level: 2 }))
+                  }
+                  icon={<Heading2 size={17} />}
+                />
+              </span>
+              <span className="page-tools">
+                <ToolButton disabled={locked} label="Bulleted list" onClick={() => run(wrapInList(nodes.bullet_list))} icon={<List size={17} />} />
+                <ToolButton disabled={locked} label="Numbered list" onClick={() => run(wrapInList(nodes.ordered_list))} icon={<ListOrdered size={17} />} />
+                <ToolButton
+                  disabled={locked}
+                  label="Checklist"
+                  onClick={() => {
+                    if (!itemAround(state)) run(wrapInList(nodes.bullet_list));
+                    run(toggleChecklist);
+                  }}
+                  icon={<ListChecks size={17} />}
+                />
+              </span>
+              <span className="page-tools">
+                <ToolButton disabled={locked} label="Link" onClick={addLink} icon={<LinkIcon size={17} />} />
+                {sitting.holdsPictures && (
+                  <ToolButton disabled={locked} label="Picture" onClick={() => chooser.current?.click()} icon={<ImagePlus size={17} />} />
+                )}
+                <ToolButton
+                  disabled={locked}
+                  label="Quote"
+                  pressed={within(state, nodes.blockquote)}
+                  onClick={() => run(within(state, nodes.blockquote) ? lift : wrapIn(nodes.blockquote))}
+                  icon={<Quote size={17} />}
+                />
+                <ToolButton
+                  disabled={locked}
+                  label="Code"
+                  pressed={within(state, nodes.code_block)}
+                  onClick={() => run(within(state, nodes.code_block) ? setBlockType(nodes.paragraph) : setBlockType(nodes.code_block))}
+                  icon={<Code size={17} />}
+                />
+              </span>
+              <span className="page-tools">
+                <ToolButton label="Undo" disabled={locked || undoDepth(state) === 0} onClick={() => run(undo)} icon={<Undo2 size={17} />} />
+                <ToolButton label="Redo" disabled={locked || redoDepth(state) === 0} onClick={() => run(redo)} icon={<Redo2 size={17} />} />
+              </span>
+            </div>
+          )}
+          <span className="page-bar-end">
+            {sitting.late && !trouble && (
+              <span className="page-saving" role="status">
+                Saving…
+              </span>
+            )}
+            {!editing && sitting.editable && (
+              <button className="button secondary page-edit" onClick={() => sitting.edit()}>
+                <Pencil size={16} />
+                Edit
+              </button>
+            )}
+            {actions}
+          </span>
+        </div>
+      )}
+      {editing && (sitting.kind === "evernote" || sitting.kind === "notion") && (
+        <p className="page-notice">
+          Your first change switches this page to Uncloud’s simpler layout
+          {sitting.simplified.length > 0 && `, without its ${nameTogether(sitting.simplified.map((what) => SIMPLIFIED[what]))}`}.
+          {host.shared
+            ? " The page as it is now goes to the Trash of whoever shared it, where they can get it back for 30 days."
+            : " The page as it is now goes to Trash, where you can get it back for 30 days."}
+        </p>
+      )}
+      {trouble?.kind === "changed" && (
+        <div className="page-notice page-warning" role="alert">
+          <p>This page changed on another computer or in another window, so your changes to it aren’t saved yet.</p>
+          <div className="page-notice-actions">
+            {host.saveCopy && (
+              <button className="button primary" onClick={() => void keepCopy()} disabled={locked}>
+                Save mine as a copy
+              </button>
+            )}
+            {!host.saveCopy && sitting.unsaved && <DownloadPageDraft sitting={sitting} disabled={locked} />}
+            <button className="button secondary" onClick={takeTheirs} disabled={locked}>
+              Show the newer version
+            </button>
+          </div>
+        </div>
+      )}
+      {trouble?.kind === "gone" && (
+        <div className="page-notice page-warning" role="alert">
+          <p>This page isn’t here any more. It’s been deleted, moved or renamed.</p>
+          {sitting.unsaved && (
+            <div className="page-notice-actions">
+              {sitting.canKeepAsNote ? (
+                <button className="button primary" onClick={() => void sitting.keepAsNew()}>
+                  Save as a new note
+                </button>
+              ) : (
+                <DownloadPageDraft sitting={sitting} />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {trouble?.kind === "ended" && (
+        <div className="page-notice page-warning" role="alert">
+          <p>You’ve been signed out, so your latest changes aren’t saved. They’re kept in this window until you sign in again.</p>
+          {host.signedOut && (
+            <div className="page-notice-actions">
+              <button className="button primary" onClick={() => host.signedOut?.()}>
+                Sign in again
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {trouble?.kind === "failing" && (
+        <p className="page-notice page-warning" role="alert">
+          Your latest changes aren’t saved yet. {trouble.message}
+        </p>
+      )}
+      {message && (
+        <p className="page-notice" role="status">
+          {message}
+        </p>
+      )}
+      {!ready && (
+        <div className="file-loading" role="status">
+          <LoaderCircle className="spin" size={22} />
+          Opening…
+        </div>
+      )}
+      <div className="page-scroll" ref={scroller}>
+        <div ref={mount} className={untitled ? "page-sheet untitled" : "page-sheet"} />
+        {picked && canComment && (
+          <button
+            className="button primary comment-on-passage"
+            style={{ top: picked.top, left: picked.left }}
+            // Taken as soon as it's pressed: a tap can let go of the words picked before a click
+            // arrives, which would take the button away first. Clicked from the keyboard, too.
+            onPointerDown={(event) => {
+              event.preventDefault();
+              commentOnPicked();
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={commentOnPicked}
+          >
+            <MessageSquarePlus size={15} />
+            Comment
+          </button>
+        )}
+        {link && !picked && (
+          <button
+            type="button"
+            className="page-open-link"
+            style={{ top: link.top, left: link.left }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => follow(link.href)}
+          >
+            <ExternalLink size={14} />
+            {shortAddress(link.href)}
+          </button>
+        )}
+        {picking && (
+          <DayPicker
+            day={picking.day}
+            onPick={pickDay}
+            onClose={() => setPicking(null)}
+            style={{ top: picking.top, left: picking.left }}
+          />
+        )}
+      </div>
+      <input
+        ref={chooser}
+        type="file"
+        accept={PICTURES}
+        multiple
+        hidden
+        aria-label="Choose pictures"
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []).filter(isPicture);
+          event.target.value = "";
+          if (view.current) sitting.addPictures(files, afterBlock(view.current.state, view.current.state.selection.from));
+        }}
+      />
+    </div>
+  );
+}
+
+function ToolButton({
+  label,
+  icon,
+  onClick,
+  pressed,
+  disabled,
+}: {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  pressed?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      className="icon-button"
+      aria-label={label}
+      title={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      // Keeps the selection in the page while the button is pressed.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+    >
+      {icon}
+    </button>
+  );
+}

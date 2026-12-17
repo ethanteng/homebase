@@ -4592,25 +4592,45 @@ dialog.side-sheet::backdrop {
   white-space: nowrap;
   min-width: 0;
 }
-.page-edit {
+.page-bar-end {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
   margin-left: auto;
+}
+.page-bar .page-edit {
+  min-height: 40px;
+  padding: 7px 16px;
+}
+.page-saving {
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 14px;
 }
 .page-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px;
   flex: 1;
+  min-width: 0;
+}
+.page-tools {
+  display: flex;
+  gap: 2px;
+}
+.page-tools + .page-tools {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.page-tools .icon-button {
+  width: 34px;
+  height: 34px;
 }
 .page-toolbar .icon-button[aria-pressed="true"] {
   background: var(--nav-active-bg);
   color: var(--nav-active-text);
-}
-.page-toolbar-gap {
-  flex: 1;
-}
-.page-toolbar .button {
-  margin-left: 6px;
 }
 .page-notice {
   margin: 12px 16px 0;
@@ -4622,6 +4642,10 @@ dialog.side-sheet::backdrop {
 }
 .page-notice p {
   margin: 0;
+}
+/* Above a page of the app rather than in the editor. */
+.main-content > .page-notice {
+  margin: 0 0 20px;
 }
 .page-warning {
   background: var(--warn-bg);
@@ -4700,21 +4724,246 @@ dialog.side-sheet::backdrop {
 }
 .page-content ul,
 .page-content ol {
+  margin: 0.5rem 0;
   padding-left: 1.6rem;
 }
+.page-content li > ul,
+.page-content li > ol {
+  margin: 0;
+}
+.page-content li > p {
+  margin: 0;
+}
+/* A checklist line: its box, its words, and right after them its day. What's under it in the page goes
+   under its words, across the rest of the line. */
 .page-content li.page-task {
   list-style: none;
-  display: flex;
-  gap: 0.5rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) minmax(max-content, 1fr);
+  column-gap: 11px;
   margin-left: -1.6rem;
 }
 .page-content li.page-task > input {
-  margin-top: 0.45em;
-  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0.5rem 0 0;
+  accent-color: var(--accent);
 }
 .page-content li.page-task > div {
+  display: contents;
+}
+.page-content li.page-task > div > * {
+  grid-column: 2 / -1;
+}
+.page-content li.page-task > div > p:first-child {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 1ch;
+  margin: 0.25rem 0;
+}
+.page-content li.page-task.done > div > p:first-child {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.page-day {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: start;
+  margin-top: 0.3rem;
+}
+/* A to-do's day, beside it wherever it is. */
+.day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.day-chip svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.day-chip.overdue {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+button.day-chip:hover {
+  background: var(--surface-2);
+}
+button.day-chip.overdue:hover {
+  background: var(--danger-line);
+}
+.page-day.none {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-top: 0.22rem;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.page-day.none svg {
+  width: 17px;
+  height: 17px;
+}
+.page-day.none:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+/* Out of the way until the line is pointed at, where there's something to point with. */
+@media (hover: hover) {
+  .page-day.none {
+    opacity: 0;
+  }
+  li.page-task:hover > .page-day.none,
+  .page-day.none:focus-visible {
+    opacity: 1;
+  }
+}
+.day-picker {
+  position: absolute;
+  z-index: 6;
+  width: 296px;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 16px 40px var(--shadow-strong);
+  font-size: 15px;
+  outline: none;
+}
+.day-quick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.day-quick button,
+.day-none {
+  min-height: 38px;
+  border-radius: 9px;
+  background: var(--field);
+}
+.day-quick button:hover,
+.day-none:hover {
+  background: var(--surface-2);
+}
+.day-quick button[aria-pressed="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+.day-none {
+  width: 100%;
+  margin-top: 8px;
+}
+.day-month {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+}
+.day-month strong {
   flex: 1;
-  min-width: 0;
+}
+.day-month .icon-button {
+  width: 32px;
+  height: 32px;
+}
+.day-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.day-names {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 24px;
+}
+.day-grid button {
+  height: 34px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.day-grid button.other,
+.day-grid button:disabled {
+  color: var(--muted);
+}
+.day-grid button:disabled {
+  opacity: 0.6;
+}
+.day-grid button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.day-grid button.today {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+  font-weight: 700;
+}
+.day-grid button.picked {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+/* A picture on its way into a note, where it's going to be. */
+.page-arriving {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0.6rem 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.page-arriving img {
+  flex-basis: 100%;
+  width: 0;
+  max-width: 460px;
+  max-height: 320px;
+  object-fit: contain;
+  object-position: left;
+  opacity: 0.6;
+}
+.page-arriving.failed {
+  border-color: var(--danger-line);
+  color: var(--danger-text);
+}
+.page-arriving .button {
+  min-height: 34px;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+.page-sheet.untitled .page-content > h1:first-child::before {
+  content: "Title";
+  float: left;
+  height: 0;
+  color: var(--muted);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.page-open-link {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--accent-text);
+  font-size: 14px;
+  box-shadow: 0 6px 20px var(--shadow);
 }
 .page-content table {
   table-layout: auto;
@@ -9364,5 +9613,317 @@ button.booking-coming-line:hover {
   .booking-slots ul {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A button with a short list under it (Menu.tsx): a note's More, the notebooks, a list's own. */
+.menu-wrap {
+  position: relative;
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 230px;
+  max-width: min(320px, calc(100vw - 24px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: 0 16px 40px var(--shadow-strong);
+}
+.menu-right .menu {
+  right: 0;
+  left: auto;
+}
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 400;
+  text-align: left;
+}
+.menu button > svg {
+  flex-shrink: 0;
+}
+.menu button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+.menu button[aria-checked="true"] {
+  background: var(--nav-active-bg);
+  font-weight: 700;
+}
+.menu button.danger {
+  color: var(--danger-text);
+}
+.menu button.accent {
+  color: var(--accent-text);
+}
+.menu hr {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.menu-label {
+  display: block;
+  padding: 10px 12px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Notes (docs/notes.md, The web app): the list of them beside the one that's open, each scrolling on its
+   own, and only one of the two on a narrow window, as Chat has. */
+.notes-heading {
+  margin-bottom: 18px;
+}
+.notes-search {
+  border-color: var(--line-strong);
+  border-radius: 10px;
+}
+.notes-search input {
+  width: min(210px, 50vw);
+  font-size: 16px;
+}
+.notes-search .icon-button {
+  width: 32px;
+  height: 32px;
+}
+.notes-layout {
+  display: grid;
+  grid-template-columns: minmax(270px, 358px) minmax(0, 1fr);
+  gap: 20px;
+  height: calc(100vh - 190px);
+  height: calc(100dvh - 190px);
+  min-height: 440px;
+}
+.notes-list,
+.notes-open {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.notes-list {
+  align-self: start;
+  max-height: 100%;
+}
+.notes-open > .page-view {
+  min-height: 0;
+  border-radius: 13px;
+}
+.notes-open .page-bar {
+  flex-wrap: nowrap;
+  min-height: 53px;
+  padding: 6px 10px;
+}
+.notes-open .page-sheet {
+  max-width: 50rem;
+  margin: 0;
+  padding: 24px 33px 64px;
+}
+.notes-open .page-content {
+  /* Somewhere to click under a short note. */
+  min-height: 40vh;
+}
+.notes-open .page-content h1 {
+  font-size: 1.72rem;
+}
+.notes-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 6px;
+}
+.notes-book {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 13px 13px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+.notes-book:hover {
+  background: var(--surface);
+}
+.notes-book > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-books .menu {
+  top: 48px;
+  left: 8px;
+  width: 264px;
+}
+.notes-rows {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 0 0 13px 13px;
+}
+.notes-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 11px 16px;
+  text-align: left;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 88px;
+}
+.notes-row + .notes-row,
+.notes-more {
+  border-top: 1px solid var(--line);
+}
+.notes-row:hover {
+  background: var(--surface);
+}
+.notes-row.active {
+  background: var(--nav-active-bg);
+}
+.notes-row:focus-visible,
+.notes-book:focus-visible {
+  outline-offset: -3px;
+}
+.notes-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.notes-row-head strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-row-head span {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.notes-row-words {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.notes-conflict {
+  color: var(--warn);
+  font-size: 14px;
+}
+.notes-none,
+.notes-reading {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.notes-reading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.notes-more {
+  width: 100%;
+  min-height: 44px;
+  color: var(--accent-text);
+  font-size: 15px;
+}
+.notes-empty h2 {
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 700;
+}
+.notes-empty {
+  padding: 120px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.notes-move {
+  max-height: 50vh;
+}
+@media (max-width: 1150px) {
+  .notes-layout {
+    grid-template-columns: minmax(230px, 280px) minmax(0, 1fr);
+  }
+  .notes-open .page-sheet {
+    padding: 20px 22px 64px;
+  }
+}
+@media (max-width: 820px) {
+  .notes-layout {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+  }
+  .notes-list {
+    max-height: none;
+  }
+  .notes-rows {
+    overflow: visible;
+  }
+  .notes-heading.reading,
+  .notes-layout.reading .notes-list,
+  .notes-layout:not(.reading) .notes-open {
+    display: none;
+  }
+  .notes-layout.reading {
+    height: calc(100vh - 181px);
+    height: calc(100dvh - 181px);
+    min-height: 360px;
+  }
+  .notes-heading .heading-actions,
+  .notes-search {
+    flex: 1;
+  }
+  .notes-search input {
+    width: 100%;
+    min-width: 0;
+  }
+  /* The buttons on one line, to swipe along, so there's a page under them. */
+  .notes-open .page-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .page-tools {
+    flex-shrink: 0;
+  }
+  .notes-open .page-sheet {
+    padding: 18px 16px 48px;
   }
 }

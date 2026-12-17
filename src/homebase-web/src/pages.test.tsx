@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { EditorState, TextSelection } from "prosemirror-state";
+import type { Transaction } from "prosemirror-state";
+import { editing, toggleChecklist } from "./pages/commands";
 import { readPage } from "./pages/PageView";
 import { toXhtml } from "./pages/serialize";
 import { allowedLink, allowedPicture, linkTarget, pictureSource, resolvePath } from "./pages/urls";
@@ -12,6 +15,77 @@ import { allowedLink, allowedPicture, linkTarget, pictureSource, resolvePath } f
  */
 
 const read = (html: string) => toXhtml(readPage(html).doc);
+
+/** A page as the host writes one that's been saved here. */
+const saved = (body: string) =>
+  `<!doctype html>\n<html>\n<head>\n<meta name="generator" content="Uncloud">\n</head>\n<body>\n<article class="page">\n${body}\n</article>\n</body>\n</html>\n`;
+
+describe("a checklist line's day", () => {
+  const line = (more: string, done = false, words = "Book flights") =>
+    `<li class="task"${more}><input type="checkbox" disabled${done ? " checked" : ""}> <p>${words}</p></li>`;
+
+  it("is kept through being read and saved again, with when it was ticked", () => {
+    expect(
+      read(
+        saved(
+          `<ul>${line(' data-day="2026-12-18"')}${line(' data-day="2026-12-18" data-done="2026-12-16T17:42:05Z"', true)}` +
+            `${line(' data-done="2026-12-16T17:42:05Z"', true)}${line("")}</ul>`,
+        ),
+      ),
+    ).toBe(
+      '<ul><li data-checked="false" data-day="2026-12-18"><p>Book flights</p></li>' +
+        '<li data-checked="true" data-day="2026-12-18" data-done="2026-12-16T17:42:05Z"><p>Book flights</p></li>' +
+        '<li data-checked="true" data-done="2026-12-16T17:42:05Z"><p>Book flights</p></li>' +
+        '<li data-checked="false"><p>Book flights</p></li></ul>',
+    );
+  });
+
+  it("is left out where it means nothing, or isn't one", () => {
+    expect(
+      read(
+        saved(
+          `<ul><li data-day="2026-12-18" data-done="2026-12-16T17:42:05Z"><p>Not on a checklist</p></li></ul>` +
+            `<ol>${line(' data-done="2026-12-16T17:42:05Z"')}${line(' data-day="2026-02-30"')}${line(' data-day="soon" data-done="yesterday"', true)}</ol>`,
+        ),
+      ),
+    ).toBe(
+      "<ul><li><p>Not on a checklist</p></li></ul>" +
+        '<ol><li data-checked="false"><p>Book flights</p></li><li data-checked="false"><p>Book flights</p></li>' +
+        '<li data-checked="true"><p>Book flights</p></li></ol>',
+    );
+  });
+
+  const state = (words: string, offset: number) => {
+    const { doc } = readPage(saved(`<ul>${line(' data-day="2026-12-18"', false, words)}</ul>`));
+    const start = EditorState.create({ doc, plugins: editing });
+    return start.apply(start.tr.setSelection(TextSelection.create(doc, 3 + offset)));
+  };
+  /** What the page says once Enter has been pressed. */
+  const entered = (from: EditorState) => {
+    let now = from;
+    for (const plugin of from.plugins)
+      if (plugin.props.handleKeyDown?.call(plugin, { state: now, dispatch: (tr: Transaction) => (now = now.apply(tr)) } as never, new KeyboardEvent("keydown", { key: "Enter" })))
+        break;
+    return now;
+  };
+
+  it("stays with its words when a line is started after them, among them or ahead of them", () => {
+    const day = '<li data-checked="false" data-day="2026-12-18">';
+    const none = '<li data-checked="false">';
+    expect(toXhtml(entered(state("Book flights", 12)).doc)).toBe(`<ul>${day}<p>Book flights</p></li>${none}<p></p></li></ul>`);
+    expect(toXhtml(entered(state("Book flights", 4)).doc)).toBe(`<ul>${day}<p>Book</p></li>${none}<p> flights</p></li></ul>`);
+    expect(toXhtml(entered(state("Book flights", 0)).doc)).toBe(`<ul>${none}<p></p></li>${day}<p>Book flights</p></li></ul>`);
+  });
+
+  it("goes when the line comes off the checklist", () => {
+    const start = state("Book flights", 4);
+    let now = start;
+    toggleChecklist(start, (tr) => (now = start.apply(tr)));
+    expect(toXhtml(now.doc)).toBe("<ul><li><p>Book flights</p></li></ul>");
+    toggleChecklist(now, (tr) => (now = now.apply(tr)));
+    expect(toXhtml(now.doc)).toBe('<ul><li data-checked="false"><p>Book flights</p></li></ul>');
+  });
+});
 
 describe("reading a page", () => {
   it("keeps an Evernote note's text, its to-dos and its pictures, and nothing that could run", () => {

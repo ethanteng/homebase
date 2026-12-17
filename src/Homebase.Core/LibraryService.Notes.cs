@@ -54,6 +54,12 @@ public sealed partial class LibraryService
 
     private readonly Dictionary<string, Made> _madeBy = new(StringComparer.Ordinal);
 
+    /// <summary>The copies kept lately beside pages that had changed, by the sitting that asked and what it said.</summary>
+    private readonly Dictionary<(string Source, string? ShareId, string? Sitting, string? ContentTag), string> _copies = new();
+
+    /// <summary>What the pictures added lately are called, by the note each is beside and the id it was sent with.</summary>
+    private readonly Dictionary<(string Note, Guid Upload), string> _pictures = new();
+
     /// <summary>
     /// What a folder at the top of My files is really called, or null when there isn't one. On a drive that ignores
     /// capitals “notes” is the Notes folder, and everything in it is then listed as being in “notes”.
@@ -458,13 +464,38 @@ public sealed partial class LibraryService
     /// It arrives the way an upload does, out of sight and held to the drive's room as it comes, and is put beside the
     /// note only once it's whole and known to be a picture.
     /// </summary>
+    /// <param name="uploadId">
+    /// Which picture this is, the same each time it's sent. One sent again by an editor that never heard it had arrived
+    /// is the one that's there, rather than another.
+    /// </param>
     public async Task<NotePicture> AddPictureAsync(
-        string path, string? name, Stream content, long? length, CancellationToken cancellationToken)
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null)
     {
         if (length > LargestPicture) throw TooLarge();
         var page = PathPolicy.Resolve(root, path);
         if (!File.Exists(page) || !PageSource.IsPage(page)) throw new LibraryException("This note is no longer here.", "not_found");
-        var upload = await BeginUploadAsync(Relative(Path.GetDirectoryName(page)!), length ?? 0, cancellationToken);
+        var parent = Path.GetDirectoryName(page)!;
+        var folder = Path.Combine(parent, Path.GetFileNameWithoutExtension(page) + PicturesSuffix);
+        if (Encoding.UTF8.GetByteCount(Path.GetFileName(folder)) > MaxNameBytes)
+            throw new LibraryException("This note’s name is too long to keep pictures beside it. Rename it, then try again.", "conflict");
+
+        if (uploadId is not null)
+        {
+            await _edits.WaitAsync(cancellationToken);
+            try
+            {
+                PathPolicy.Resolve(root, path);
+                PathPolicy.RejectLink(folder);
+                if (ExistingPicture() is { } kept)
+                {
+                    await CheckDestination();
+                    return Result(kept);
+                }
+            }
+            finally { _edits.Release(); }
+        }
+
+        var upload = await BeginUploadAsync(Relative(parent), length ?? 0, cancellationToken);
         try
         {
             const string arriving = "picture";
@@ -478,34 +509,22 @@ public sealed partial class LibraryService
             string? made = null;
             try
             {
-                // Looked at again: the note may have been deleted or renamed while its picture arrived.
-                if (!File.Exists(page)) throw new LibraryException("This note is no longer here.", "not_found");
-                AwayFromImport([], Path.GetDirectoryName(page), "added");
-                var read = PageSource.Read(await ReadPage(page, cancellationToken));
-                if (!read.Editable)
-                    throw new LibraryException(
-                        "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
-                var folder = Path.Combine(Path.GetDirectoryName(page)!, Path.GetFileNameWithoutExtension(page) + PicturesSuffix);
-                if (Encoding.UTF8.GetByteCount(Path.GetFileName(folder)) > MaxNameBytes)
-                    throw new LibraryException("This note’s name is too long to keep pictures beside it. Rename it, then try again.", "conflict");
-                PathPolicy.RejectLink(folder);
-                if (File.Exists(folder))
-                    throw new LibraryException(
-                        $"There’s a file called “{Path.GetFileName(folder)}” where this note’s pictures go. Move or rename it, then try again.",
-                        "conflict");
+                // The note may have been deleted or renamed, or an earlier attempt may have finished.
+                await CheckDestination();
+                if (ExistingPicture() is { } kept) return Result(kept);
                 if (!Directory.Exists(folder))
                 {
                     Directory.CreateDirectory(folder);
                     made = folder;
                 }
-                else if (!CanKeepPicturesIn(page, read.Html, folder))
-                    throw new LibraryException(
-                        $"“{Path.GetFileName(folder)}” contains other notes. Move or rename it before adding pictures to this note.",
-                        "conflict");
                 var placed = Place(arrived, folder, called, isDirectory: false, copy: false);
                 made = null;
-                return new NotePicture(Join(folder, placed),
-                    $"{Uri.EscapeDataString(Path.GetFileName(folder))}/{Uri.EscapeDataString(placed)}");
+                if (uploadId is { } id)
+                {
+                    if (_pictures.Count >= TrailsKept) _pictures.Clear();
+                    _pictures[(Relative(page), id)] = placed;
+                }
+                return Result(placed);
             }
             finally
             {
@@ -525,6 +544,37 @@ public sealed partial class LibraryService
                 // Cleared away with other abandoned uploads.
             }
         }
+
+        async Task CheckDestination()
+        {
+            PathPolicy.Resolve(root, path);
+            if (!File.Exists(page)) throw new LibraryException("This note is no longer here.", "not_found");
+            AwayFromImport([], parent, "added");
+            var read = PageSource.Read(await ReadPage(page, cancellationToken));
+            if (!read.Editable)
+                throw new LibraryException(
+                    "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
+            PathPolicy.RejectLink(folder);
+            if (File.Exists(folder))
+                throw new LibraryException(
+                    $"There’s a file called “{Path.GetFileName(folder)}” where this note’s pictures go. Move or rename it, then try again.",
+                    "conflict");
+            if (Directory.Exists(folder) && !CanKeepPicturesIn(page, read.Html, folder))
+                throw new LibraryException(
+                    $"“{Path.GetFileName(folder)}” contains other notes. Move or rename it before adding pictures to this note.",
+                    "conflict");
+        }
+
+        string? ExistingPicture()
+        {
+            if (uploadId is not { } id || !_pictures.TryGetValue((Relative(page), id), out var placed)) return null;
+            var target = Path.Combine(folder, placed);
+            PathPolicy.RejectLink(target);
+            return File.Exists(target) ? placed : null;
+        }
+
+        NotePicture Result(string placed) => new(Join(folder, placed),
+            $"{Uri.EscapeDataString(Path.GetFileName(folder))}/{Uri.EscapeDataString(placed)}");
 
         static LibraryException TooLarge() =>
             new($"A picture in a note can be up to {Storage.Describe(LargestPicture)}.", "too_large");

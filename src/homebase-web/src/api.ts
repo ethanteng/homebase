@@ -695,6 +695,23 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+let asking: string | null = null;
+
+/** Who this window is signed in as. */
+export function askAs(id: string | null) {
+  asking = id;
+}
+
+/**
+ * Who a request is for, for the host to refuse it if somebody else is signed in by the time it arrives. The
+ * cookie that says who's asking is the whole browser's, and another tab can change it under this one while
+ * something typed here is still waiting to be saved.
+ */
+const whose = (): Record<string, string> => (asking === null ? {} : { "X-Homebase-User": asking });
+
+/** As api(), for what's somebody's own and can wait to be sent. */
+export const ownApi = <T>(path: string, init?: RequestInit) => api<T>(path, { ...init, headers: { ...whose(), ...init?.headers } });
+
 export function formatSize(size: number | null): string {
   if (size === null) return "—";
   if (size < 1024) return `${size} B`;
@@ -801,7 +818,7 @@ export class StalePageError extends Error {
   }
 }
 
-async function problem(response: Response): Promise<string> {
+async function problemIn(response: Response): Promise<string> {
   const body = (await response.json().catch(() => null)) as { detail?: string } | null;
   return body?.detail ?? `Something went wrong (error ${response.status}). Try again.`;
 }
@@ -823,25 +840,93 @@ export function sharedPageFileUrl(token: string, page: string, src: string, down
   return `/api/shared/${encodeURIComponent(token)}/page-file?${query}`;
 }
 
-export async function loadPage(url: string): Promise<PageData> {
-  const response = await fetch(url, { credentials: "same-origin" });
+/** A version as it's compared: a proxy that squeezed an answer on its way marks it weak, and it's the same page. */
+const version = (etag: string | null) => (etag ?? "").replace(/^W\//, "");
+
+export async function loadPage(url: string): Promise<PageData>;
+/** Looks again at a page that's open: null when it's still the version named. */
+export async function loadPage(url: string, known?: string): Promise<PageData | null>;
+export async function loadPage(url: string, known?: string): Promise<PageData | null> {
+  // Asked for from the host each time, rather than from what the browser kept of it.
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { ...whose(), ...(known && { "If-None-Match": known }) },
+  });
+  if (response.status === 304) return null;
   if (!response.ok) {
-    const detail = await problem(response);
+    const detail = await problemIn(response);
     if (response.status === 401) throw new SignedOutError(detail);
     throw new ProblemError(detail, response.status);
   }
   const page = (await response.json()) as Omit<PageData, "etag">;
-  return { ...page, etag: response.headers.get("ETag") ?? "" };
+  return { ...page, etag: version(response.headers.get("ETag")) };
+}
+
+/**
+ * One of the saves of an open editor, which sends a page as it's typed (docs/notes.md, Saving as it's
+ * typed): whose it is, and which of that editor's it is, each more than the last, so one that arrives
+ * late undoes nothing.
+ */
+export interface PageSave {
+  sitting: string;
+  number: number;
+  signal?: AbortSignal;
+}
+
+/** What became of a page saved: the version it is now, and whether lines ticked elsewhere were ticked in it too. */
+export interface SavedPage {
+  etag: string;
+  merged: boolean;
+}
+
+/**
+ * The most that's sent so as to arrive even if the page is closed on it. Browsers hold everything sent
+ * that way at once to 64 KB, and one save can be on its way as the page closes on another.
+ */
+const OUTLIVES_THE_PAGE = 30_000;
+
+/** A file sent as it is, as the body of a request. */
+export async function sendFile(url: string, file: File, signal?: AbortSignal): Promise<Response> {
+  const response = await fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/octet-stream", "X-Homebase-Request": "1", ...whose() },
+    body: file,
+    signal,
+  });
+  if (response.ok) return response;
+  const detail = await problemIn(response);
+  if (response.status === 401) throw new SignedOutError(detail);
+  throw new ProblemError(detail, response.status);
+}
+
+/** A request with a page in it, which a closed tab doesn't take with it when it's short enough. */
+export async function sendPage(url: string, method: "PUT" | "POST", body: object, save: PageSave, etag?: string): Promise<Response> {
+  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number });
+  const response = await fetch(url, {
+    method,
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Homebase-Request": "1", ...whose(), ...(etag && { "If-Match": etag }) },
+    body: sent,
+    signal: save.signal,
+    keepalive: sent.length <= OUTLIVES_THE_PAGE && new TextEncoder().encode(sent).length <= OUTLIVES_THE_PAGE,
+  });
+  if (response.ok) return response;
+  const detail = await problemIn(response);
+  if (response.status === 412) throw new StalePageError(detail);
+  if (response.status === 401) throw new SignedOutError(detail);
+  throw new ProblemError(detail, response.status);
 }
 
 /** Saves a page over the version it was opened as, and says which version it is now. */
-export function savePage(path: string, content: string, etag: string): Promise<string> {
-  return putPage(pageUrl(path), content, etag);
+export function savePage(path: string, content: string, etag: string, save: PageSave): Promise<SavedPage> {
+  return putPage(pageUrl(path), content, etag, save);
 }
 
 /** Saves a page in a link that lets people edit, the same way. */
-export function saveSharedPage(token: string, path: string, content: string, etag: string): Promise<string> {
-  return putPage(sharedPageUrl(token, path), content, etag);
+export function saveSharedPage(token: string, path: string, content: string, etag: string, save: PageSave): Promise<SavedPage> {
+  return putPage(sharedPageUrl(token, path), content, etag, save);
 }
 
 /**
@@ -854,35 +939,27 @@ export interface SharedPageCopy {
   inLink: boolean;
 }
 
-export async function saveSharedPageCopy(token: string, path: string, content: string): Promise<SharedPageCopy> {
+export async function saveSharedPageCopy(token: string, path: string, content: string, sitting: string): Promise<SharedPageCopy> {
   const saved = await api<{ path: string | null; name: string }>(
     `/shared/${encodeURIComponent(token)}/page/copy?${new URLSearchParams({ path })}`,
-    { method: "POST", body: JSON.stringify({ content }) },
+    { method: "POST", body: JSON.stringify({ content, sitting }) },
   );
   return { name: saved.name, inLink: saved.path != null };
 }
 
-async function putPage(url: string, content: string, etag: string): Promise<string> {
-  const response = await fetch(url, {
-    method: "PUT",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-Homebase-Request": "1", "If-Match": etag },
-    body: JSON.stringify({ content }),
-  });
-  if (response.status === 412) throw new StalePageError(await problem(response));
-  if (!response.ok) {
-    const detail = await problem(response);
-    if (response.status === 401) throw new SignedOutError(detail);
-    throw new ProblemError(detail, response.status);
-  }
-  return response.headers.get("ETag") ?? ((await response.json()) as { etag: string }).etag;
+async function putPage(url: string, content: string, etag: string, save: PageSave): Promise<SavedPage> {
+  const answer = (await (await sendPage(url, "PUT", { content }, save, etag)).json()) as SavedPage;
+  return { etag: answer.etag, merged: answer.merged === true };
 }
 
-/** Saves a page as a new one beside it, leaving it as it is, and says where the new one is. */
-export async function savePageCopy(path: string, content: string): Promise<string> {
-  const saved = await api<{ path: string }>(`/files/page/copy?${new URLSearchParams({ path })}`, {
+/**
+ * Saves a page as a new one beside it, leaving it as it is, and says where the new one is. Asked again by the
+ * same open editor to keep the same thing, it's the same one.
+ */
+export async function savePageCopy(path: string, content: string, sitting: string): Promise<string> {
+  const saved = await ownApi<{ path: string }>(`/files/page/copy?${new URLSearchParams({ path })}`, {
     method: "POST",
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, sitting }),
   });
   return saved.path;
 }

@@ -650,6 +650,17 @@ app.Use(async (context, next) =>
         // The stored expiry moved, so the browser is handed the same token with the new one;
         // otherwise it would discard a session it has been using all along.
         if (resolved.RenewedUntil is { } until) IssueSession(context, new AuthSession(token!, until));
+
+        // Another tab can sign somebody else in on this browser, and what's still being saved here would then be
+        // theirs. A page that says who it's for is told that they're signed out. One that doesn't is asked nothing,
+        // as older apps aren't.
+        if (context.Request.Headers.TryGetValue("X-Homebase-User", out var meant)
+            && (meant.Count != 1 || !string.Equals(meant[0], resolved.Account.Id, StringComparison.Ordinal)))
+        {
+            await Results.Problem("Somebody else has signed in to Uncloud in this browser. Sign in again to go on.",
+                statusCode: 401).ExecuteAsync(context);
+            return;
+        }
     }
 
     // A guest's own cookie, read for Chat and nothing else, and only when nobody is signed in with an
@@ -936,7 +947,7 @@ app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext 
 app.MapPost("/api/files/page/copy", async (string path, SavePage request, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
 {
     var workspace = workspaces.For(user.Account);
-    var saved = await workspace.Library.SavePageCopyAsync(path, request.Content ?? "", cancellationToken);
+    var saved = await workspace.Library.SavePageCopyAsync(path, request.Content ?? "", cancellationToken, request.Sitting);
     usage.Invalidate(workspace.Root);
     return Results.Ok(new { path = saved });
 });
@@ -1283,6 +1294,7 @@ app.MapGet("/api/shared/{token}/file", (string token, string? path, HttpContext 
 });
 
 const string EditableSharedPageSuffix = "-edit\"";
+static string SharedPageTag(string tag, bool editable) => tag[..^1] + (editable ? EditableSharedPageSuffix : "-read\"");
 
 // A shared web page, as text for the app to show, the same as one of your own. It can be changed
 // through the link only when the link lets people edit, and only if its owner could change it.
@@ -1293,7 +1305,7 @@ app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpCo
     var page = await library.ReadPageAsync(inside, cancellationToken);
     var editable = link.CanEdit && page.Editable;
     // Access can change without changing the page bytes.
-    var tag = page.Tag[..^1] + (editable ? EditableSharedPageSuffix : "-read\"");
+    var tag = SharedPageTag(page.Tag, editable);
     context.Response.Headers.CacheControl = "private, no-cache";
     context.Response.Headers.ETag = tag;
     if (AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
@@ -1314,8 +1326,10 @@ app.MapPut("/api/shared/{token}/page", async (string token, string? path, SavePa
         expected = expected[..^EditableSharedPageSuffix.Length] + '"';
     var saved = await library.SavePageAsync(inside, request.Content ?? "", expected, request.Sitting, request.Number, cancellationToken);
     usage.Invalidate(workspaces.For(owner).Root);
-    context.Response.Headers.ETag = saved.Tag;
-    return Results.Ok(new { etag = saved.Tag, saved.Merged });
+    // The version as GET names it, so an editor left open can ask whether it's still that.
+    var tag = SharedPageTag(saved.Tag, editable: true);
+    context.Response.Headers.ETag = tag;
+    return Results.Ok(new { etag = tag, saved.Merged });
 });
 
 // A page saved as a new one beside it, for when it changed while it was being edited. Beside a page
@@ -1326,7 +1340,7 @@ app.MapPost("/api/shared/{token}/page/copy", async (string token, string? path, 
     var (link, owner, library) = Shared(token, links, users, workspaces);
     if (!link.CanEdit) throw NotToChange();
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
-    var saved = await library.SavePageCopyAsync(inside, request.Content ?? "", cancellationToken);
+    var saved = await library.SavePageCopyAsync(inside, request.Content ?? "", cancellationToken, request.Sitting, link.Id);
     usage.Invalidate(workspaces.For(owner).Root);
     var name = saved[(saved.LastIndexOf('/') + 1)..];
     var at = path!.Trim('/');

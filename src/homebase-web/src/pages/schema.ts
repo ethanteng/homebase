@@ -10,6 +10,35 @@ import { allowedLink, allowedPicture } from "./urls";
 // page gave them, checked first, so a saved page says what it said before; where the app shows a
 // picture from, or sends a click, is worked out apart from this (PageView).
 
+/** A day as a checklist line keeps it, "2026-12-18", or null for anything that isn't one. */
+export function allowedDay(value: string | null): string | null {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? "");
+  if (!parts) return null;
+  const [year, month, date] = parts.slice(1).map(Number);
+  const day = new Date(Date.UTC(year, month - 1, date));
+  // The 31st of a month without one would be another day; the host takes no such thing, nor the year 0.
+  return year > 0 && day.getUTCMonth() === month - 1 && day.getUTCDate() === date ? value : null;
+}
+
+/** When a checklist line was ticked, a moment in UTC, or null for anything that isn't one. */
+export function allowedMoment(value: string | null): string | null {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?Z$/.test(value ?? "") && !Number.isNaN(Date.parse(value!)) ? value : null;
+}
+
+/** What a list item says of itself, as the editor sends it and as it's copied: its box, its day and when it was ticked. */
+export function taskAttributes(item: PageNode): Record<string, string> {
+  const { checked, day, done } = item.attrs as { checked: boolean | null; day: string | null; done: string | null };
+  if (checked === null) return {};
+  return {
+    "data-checked": String(checked),
+    ...(day !== null && { "data-day": day }),
+    ...(checked && done !== null && { "data-done": done }),
+  };
+}
+
+/** This moment, as a checklist line says it was ticked: to the second, as the host writes it. */
+export const momentNow = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+
 const headingLevel = (level: number) => ({ tag: `h${level}`, attrs: { level: Math.min(level, 3) } });
 
 export const pageSchema = new Schema({
@@ -72,22 +101,28 @@ export const pageSchema = new Schema({
       toDOM: (node): DOMOutputSpec =>
         node.attrs.start === 1 ? ["ol", 0] : ["ol", { start: String(node.attrs.start) }, 0],
     },
-    // A checklist item is a list item with a box: checked true or false. Null is an ordinary item.
+    // A checklist item is a list item with a box: checked true or false. Null is an ordinary item. One on a
+    // checklist can have a day, and one that's ticked says when it was (docs/notes.md, To-dos). Neither
+    // means anything on any other line, so neither is read from one or written to one.
     list_item: {
       content: "paragraph block*",
-      attrs: { checked: { default: null } },
+      attrs: { checked: { default: null }, day: { default: null }, done: { default: null } },
       defining: true,
       parseDOM: [
         {
           tag: "li",
           getAttrs: (dom) => {
-            const checked = dom.getAttribute("data-checked");
-            return { checked: checked === "true" ? true : checked === "false" ? false : null };
+            const said = dom.getAttribute("data-checked");
+            const checked = said === "true" ? true : said === "false" ? false : null;
+            return {
+              checked,
+              day: checked === null ? null : allowedDay(dom.getAttribute("data-day")),
+              done: checked ? allowedMoment(dom.getAttribute("data-done")) : null,
+            };
           },
         },
       ],
-      toDOM: (node): DOMOutputSpec =>
-        node.attrs.checked === null ? ["li", 0] : ["li", { "data-checked": String(node.attrs.checked) }, 0],
+      toDOM: (node): DOMOutputSpec => ["li", taskAttributes(node), 0],
     },
     ...tableNodes({ tableGroup: "block", cellContent: "block+", cellAttributes: {} }),
     image: {
@@ -104,8 +139,7 @@ export const pageSchema = new Schema({
           },
         },
       ],
-      // Shown by the page's own view of a picture. Written out — when text is copied — without its
-      // address, so nothing is fetched from it.
+      // Shown by the page's own view of a picture. Written out without its address, so nothing is fetched from it.
       toDOM: (node): DOMOutputSpec => ["img", { alt: node.attrs.alt as string }],
     },
     hard_break: {

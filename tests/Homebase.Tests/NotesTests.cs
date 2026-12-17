@@ -1177,6 +1177,33 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_picture_retry_returns_its_existing_placement_without_reading_the_body()
+    {
+        var note = await _notes.CreateAsync(null, Trip, null, 0, None);
+        var id = Guid.NewGuid();
+        Task<NotePicture> Add(byte[] bytes) =>
+            _notes.AddPictureAsync(note.Path, "tram.jpg", new MemoryStream(bytes), bytes.LongLength, None, id);
+
+        var duplicates = await Task.WhenAll(Add(Jpeg), Add(Jpeg));
+        Assert.Equal(duplicates[0], duplicates[1]);
+        Assert.Equal(duplicates[0], await Add([]));
+        Assert.Equal("Notes/Lisbon in March files/tram.jpg", duplicates[0].Path);
+        Assert.Equal(Local(duplicates[0].Path), Assert.Single(Directory.GetFiles(Local("Notes/Lisbon in March files"))));
+        Assert.Equal(Jpeg, File.ReadAllBytes(Local(duplicates[0].Path)));
+
+        // Another called the same is another, and the same id for another note is that note's.
+        var another = await _notes.AddPictureAsync(note.Path, "tram.jpg", new MemoryStream(Jpeg), Jpeg.Length, None, Guid.NewGuid());
+        Assert.Equal("Notes/Lisbon in March files/tram 2.jpg", another.Path);
+        var other = await _notes.CreateAsync(null, "<h1>Porto</h1>", null, 0, None);
+        Assert.Equal("Notes/Porto files/tram.jpg",
+            (await _notes.AddPictureAsync(other.Path, "tram.jpg", new MemoryStream(Jpeg), Jpeg.Length, None, id)).Path);
+        // One that's been deleted since is added again.
+        File.Delete(Local(duplicates[0].Path));
+        Assert.Equal(duplicates[0], await Add(Jpeg));
+        Assert.Equal(2, Directory.GetFiles(Local("Notes/Lisbon in March files")).Length);
+    }
+
+    [Fact]
     public async Task A_picture_that_cannot_be_kept_leaves_no_folder_behind()
     {
         var note = await _notes.CreateAsync(null, Trip, null, 0, None);
