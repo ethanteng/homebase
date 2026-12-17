@@ -167,9 +167,10 @@ describe("a page in the viewer", () => {
     await click(late);
     const days = within(viewer).getByRole("dialog", { name: "Day" });
     await click(within(days).getByRole("button", { name: "Tomorrow" }));
-    fireEvent.change(within(days).getByRole("combobox", { name: "Time" }), { target: { value: "15:00" } });
     fireEvent.change(within(days).getByRole("combobox", { name: "Repeat" }), { target: { value: "day" } });
-    // Its own button shuts it, with everything that's been chosen.
+    fireEvent.change(within(days).getByRole("textbox", { name: "Time" }), { target: { value: "3p" } });
+    // Its own button shuts it, with everything that's been chosen, and a time that's still being typed: pressing it
+    // leaves the cursor where it was.
     await click(late);
     expect(within(viewer).queryByRole("dialog", { name: "Day" })).toBeNull();
     const now = within(viewer).getByRole("button", { name: "Change the day, Tomorrow, 3 PM, every day: Buy leeks" });
