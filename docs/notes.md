@@ -9,8 +9,9 @@ A note is a web page in the person's own folder, and so is a list. A notebook is
 database: notes sync to computers, go in the backup, come back from Trash and are shared by link because
 they're files, and they open in any browser without Uncloud.
 
-This document is the design. Built so far is the engine (phase 1), in `src/Homebase.Core/Notes`, with
-[`/api/notes`](#the-api). No screens use it yet: the web app's come next, then the iPhone app's.
+This document is the design. Built so far are the engine (phase 1), in `src/Homebase.Core/Notes`, with
+[`/api/notes`](#the-api), and the web app's Notes page and editor (the first half of phase 2), in
+`src/homebase-web/src/Notes.tsx` and `src/homebase-web/src/pages`. The To-dos page is next, then the iPhone app.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the
 order it's built in. What pages already do, such as how they're shown and what a save keeps, is in
 [technical.md](technical.md#notes-and-pages); this builds on it.
@@ -20,8 +21,9 @@ order it's built in. What pages already do, such as how they're shown and what a
 - [Notes](#notes): [notebooks](#notebooks), [making one](#making-a-note), [its name](#a-notes-name), [notes
   from Evernote and Notion](#notes-from-evernote-and-notion) and [moving and deleting](#moving-and-deleting)
 - [Saving as it's typed](#saving-as-its-typed): [Trash](#what-goes-to-trash),
-  [a save whose answer was lost](#a-save-whose-answer-was-lost) and
-  [a note that changed meanwhile](#a-note-that-changed-meanwhile)
+  [a save whose answer was lost](#a-save-whose-answer-was-lost),
+  [a note that changed meanwhile](#a-note-that-changed-meanwhile) and
+  [in the web app](#in-the-web-app)
 - [Pictures](#pictures)
 - [To-dos](#to-dos): [lists](#lists), [days](#days), [done](#done), [from the To-dos
   page](#from-the-to-dos-page) and [while the note is open elsewhere](#while-the-note-is-open-elsewhere)
@@ -130,7 +132,8 @@ called `Tax files`, a note titled "Tax" is `Tax 2.html`.
 
 The title is typed after the note is made, and changed later. Renaming the file with every letter would have
 every computer it syncs to renaming it too, and shared links and open tabs chasing it. So saving never
-renames. The apps ask for it (`POST /api/notes/name`) when somebody leaves the note, and then the host:
+renames. The apps ask for it (`POST /api/notes/name`) when somebody leaves a note they've changed, and then
+the host:
 
 1. reads the title from the page as it is now;
 2. renames the page and its pictures' folder together, writes the pictures' new addresses into the page, and
@@ -140,15 +143,18 @@ Only names Uncloud chose are changed. A page it names says so in its head (`file
 given). Once somebody renames the file in My files the two differ, and the name is theirs from then on.
 Notes from Evernote and Notion don't have it, so they keep the names they arrived with.
 
-If the app is closed before it asks, the file keeps its old name until the next time the note is left. The
-list shows the title, not the file's name, so this only shows in My files.
+Not when they leave one they only looked at: it may be open somewhere else, with a new title being typed, and
+would be renamed under that editor.
+
+If the app is closed before it asks, the file keeps its old name until the next time the note is changed and
+left. The list shows the title, not the file's name, so this only shows in My files.
 
 ### Notes from Evernote and Notion
 
 They're listed as they are, from the folders their imports land in. Nothing is moved or converted.
 
-They open to read, with **Edit**. Their first save makes them pages in Uncloud's own layout and says first
-what won't be kept, as today. From then on they're notes like any other, and typing in them saves. Until
+They open to read, with **Edit**, which says what won't be kept. The first change after that makes them pages
+in Uncloud's own layout. From then on they're notes like any other, and typing in them saves. Until
 then, their checklists can't hold days, so nothing in them is in To-dos.
 
 ### Moving and deleting
@@ -218,6 +224,34 @@ changed. If it has changed and nothing is waiting to be saved, the editor shows 
 
 The exception is a to-do ticked elsewhere, which [isn't a conflict](#while-the-note-is-open-elsewhere).
 
+Nor is a page that's a different version and says the same. A save that's refused has the editor read the page
+again, and if it says what the editor started from, or something the editor sent, nobody else has changed it:
+Uncloud restarted, say, and forgot whose the last save was. The editor goes on from that version without asking.
+
+### In the web app
+
+`pages/sitting.ts` is the sitting, apart from anything that draws it, since what's typed has to be saved whether
+or not anybody is still looking.
+
+- It saves 0.8 seconds after the last key, and every 4 while somebody goes on typing. A save that fails is tried
+  again after 2 seconds, then less and less often, up to every 30, and as soon as the browser says there's a
+  connection. After the second try the note says it isn't saved, and why.
+- The version it goes on from changes only with an answer. When a save's answer is lost, or says `merged` and the
+  page can't be read again, the next save is from the version before, with the next number, and the host sorts out
+  the rest as above.
+- What was changed elsewhere is brought into the page line by line (`pages/merge.ts`), so the cursor stays where it
+  is and what was typed while it was being read stays too.
+- **Going to another note, or another page**, saves what isn't and goes on trying. Coming back before it's saved
+  finds it as it was typed.
+- **Closing the tab** with something unsaved asks first, and sends it. Short notes are sent so that they arrive
+  even if the tab is gone.
+- **Signing out** saves everything first, and asks if it can't. When a session ends by itself, what was typed stays
+  in the window, in memory only, and is saved once the same person signs in there again. Nobody else who does sees
+  it. Another tab can sign somebody else in under this one, since they share a cookie, so each request says who
+  it's for (`X-Homebase-User`), and the host answers `401` if that isn't who's signed in.
+- **Left without choosing**, a note that changed elsewhere is kept as a copy beside it, and one that was deleted or
+  renamed as a new note. It goes on trying until it is.
+
 ## Pictures
 
 A note's pictures are in a folder beside it named for it, `Lisbon in March files/`, which is where Evernote's
@@ -230,6 +264,8 @@ imports put theirs and what a shared page is already allowed to show from (`Page
 - It arrives as an upload does, out of sight in `.homebase/uploads`, with the same limit on how many arrive
   at once and the same checks on the drive's room as it fills. It's moved beside the note only once it's
   whole, and the answer comes after that.
+- The app shows it where it's going while it arrives, beside the page rather than in it, so a save meanwhile never
+  names a picture that isn't there. One that can't be added says why there, with **Try again**.
 - The answer is the address to put in the page, such as `Lisbon%20in%20March%20files/tram.jpg`. The picture
   is in the note once the editor saves it.
 - A picture from an iPhone (HEIC) is kept as it is and shown as a JPEG where the browser can't draw it, as
@@ -410,7 +446,8 @@ the people with it can do.
 
 Under `/api/notes`, with the same rules as the rest: `X-Homebase-Request` on every change, problems in words
 in `detail`, and nothing that isn't the caller's own. Paths are in the caller's folder, as `/api/files` has
-them.
+them. Any request to the API can say whose it is meant to be in `X-Homebase-User`, by their account's id, and is
+answered `401` when somebody else is signed in.
 
 | | |
 | --- | --- |
@@ -444,9 +481,14 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   beside it. Each note shows its title, when, and its first words. The note is on the right.
 - **The note**: the page editor, always editing for a note made here, with no Edit, Save or Cancel. Its bar
   gains a button for pictures, **Share**, and **More**: **Share…**, **Move to…**, **Download**, **Show in My
-  files** and **Delete**.
+  files** and **Delete**. Each of those first saves the note, names its file and lets go of it, and the note is
+  opened again wherever it is then. A link in it opens from a button beside it, or with ⌘ or Ctrl.
+- **Everywhere a page opens**, it's the same editor: over My files and through a link too, a page saved here is
+  always being edited and saves as it's typed. My files leaves the file's name alone. People with a link can comment
+  on words in a page while they edit it.
 - **A day on a checklist line**: a small calendar button on the line offers Today, Tomorrow, the end of the
-  week and a month to pick from, and the day is shown as a chip after its words.
+  week and a month to pick from, and the day is shown as a chip after its words, in red once it's gone by. With a
+  day, it offers **No day** too. From Thursday the end of the week is as good as here, so it offers Monday instead.
 - **Pictures**: pasted, dropped or chosen, shown while they upload.
 - **Before there are any**: **New note**, **Add from Evernote** and **Add from Notion**.
 - **To-dos** (2A): a line to add one, with its day and its list, above the days; the lists' cards beside
@@ -454,8 +496,8 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   and **New list** are at the top.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
-The editor has to learn `data-day` and `data-done` in the same change that first shows days (`schema.ts`,
-`clean.ts`, `serialize.ts`). Until it does, editing a page drops them.
+The editor keeps `data-day` and `data-done` (`schema.ts`, `serialize.ts`). Any other that's made, such as the
+iPhone app's, has to before it can save a page, or editing one drops them.
 
 ## The iPhone app
 
@@ -508,7 +550,9 @@ The editor has to learn `data-day` and `data-done` in the same change that first
    and after it's thrown away; that a tick and a half-typed note are both kept, whichever is saved first;
    that a late save never undoes a newer one; that a failed rename leaves everything as it was; and that
    nobody reaches anybody else's notes.
-2. **The web app**: Notes and To-dos in the sidebar, the editor with autosave, pictures and days, and the
-   same editor through Editor links.
+2. **The web app**: Notes in the sidebar, the editor with autosave, pictures and days, and the same editor
+   through Editor links: built, December 2026. Tested in `sitting.test.tsx`, `notes.test.tsx` and
+   `pageView.test.tsx`, against a host that keeps versions, sittings and numbers as the real one does. Then
+   To-dos under it, which is next.
 3. **The iPhone app**: the tabs, Notes and To-Dos, and the editor.
 4. **Later**: what's [still open](#still-open).

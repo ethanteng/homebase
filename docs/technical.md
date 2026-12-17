@@ -1242,7 +1242,8 @@ after another, bookmarks and links to pages made links, and equations shown as t
 lines (a `div` each) made paragraphs, its to-dos (a box ahead of a line) checklist items, its code
 blocks code, and its players dropped beside the link that's kept. What goes — colours, columns,
 toggles, callouts, embedded media, equations — is counted, and **Edit** says so before anything is
-saved.
+changed. Only a page from Evernote or Notion has an **Edit**: one saved here opens to be changed, and is
+saved as it's typed in ([notes.md](notes.md#saving-as-its-typed)).
 
 **Which pages can be changed.** Where a page came from is read from its head, and decides only
 whether it may be changed, never what's shown (`PageSource`): a note Uncloud wrote from Evernote
@@ -1278,12 +1279,13 @@ the page gives it, when that's inside the page's own folder (“Title files” f
 Notion) or inside what the link shares, and nothing else; it's shown under the same rules as
 `/file`, and downloaded only when the link allows downloads.
 
-**Notes and to-dos** ([notes.md](notes.md)) are pages too, and add to all this in the engine, with no screens
-yet: new pages, pictures added to one, checklist lines with a day (`data-day`) and when they were done
+**Notes and to-dos** ([notes.md](notes.md)) are pages too, and add to all this, with a Notes page in the web app
+and To-dos still to come: new pages, pictures added to one, checklist lines with a day (`data-day`) and when they were done
 (`data-done`), and saving as it's typed. A save that names its `sitting` puts one version an hour in the bin
 rather than one every ten minutes, isn't refused for that same editor's own saves, and has any line ticked
 elsewhere meanwhile ticked in it too. `GET` on either page route answers `304` to an `If-None-Match` that
-names the version there now.
+names the version there now; through a link, both that and a save's answer say in the tag whether the link lets
+people edit, since that can change without the page changing.
 
 **Not yet:** attachments other than pictures, tables of one's own, and editing together at once. Notion's Markdown export opens as plain text.
 

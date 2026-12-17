@@ -60,8 +60,9 @@ plugged into it.
   sorted into a folder for each year.
 - Add notebooks exported from Evernote. Each note becomes a page you can open in a web browser.
 - Add pages exported from Notion, a whole workspace at once, with their folders and links.
-- Read notes from Evernote and pages from Notion in Uncloud, follow the links between them, and
-  change them: text, headings, lists and checklists. See [Notes and pages](#notes-and-pages).
+- Write notes, with headings, lists, checklists and pictures, keep them in notebooks, and search them all.
+  They save as you type. Notes from Evernote and pages from Notion are beside them, to read and change. See
+  [Notes](#notes).
 - Share files and folders with anyone by link, as a Viewer, a Commenter or an Editor, and turn a link
   off whenever you like. Nobody needs an account to open one.
 - See how much room is left on the host at a glance, on every page.
@@ -91,8 +92,8 @@ plugged into it.
   or use the folder their app keeps on the host. For Evernote, export your notebooks: see
   [Notes from Evernote](#notes-from-evernote). For Notion, export your pages: see
   [Pages from Notion](#pages-from-notion).
-- **Notes and pages can be changed, not made.** Nothing new can be added to a page yet, such as a
-  picture, and there are no tables or databases of your own, and no editing a page together at once.
+- **Notes are simple.** There are no attachments other than pictures, no tables or databases of your own, and
+  no editing a note together at once. They're in the browser for now, and in the iPhone app later.
 - Syncing a Windows or Linux computer needs a free app called Syncthing, set up by hand.
 - Windows can't be the host yet, though Windows computers can use Uncloud in a browser.
 
@@ -285,31 +286,41 @@ then it still takes up room, so **Delete forever** or **Empty Trash** when you n
 A file you delete that syncs with your laptop is deleted there too, and comes back there when you
 put it back.
 
-### Notes and pages
+### Notes
 
-Notes from Evernote and pages from Notion open in Uncloud as pages, including ones added before
-Uncloud could do this. Click one in **My files**, then **Open**. Its pictures show where they were,
-and a link to another page opens that page; **Back** returns. A link to a website opens in a new
-tab.
+**Notes** has everything you've written, with the one that's open beside the list. Click **New note** and
+start typing: the first line is its title, and it saves as you type, so there's no Save button. The
+buttons above it make text bold or italic, a heading, a list, a checklist, a link, a quote or code, and
+add pictures, which you can also paste or drop in.
 
-To change a note or page, open it and click **Edit**. You can type, and make text bold or italic, a
-link, a heading, a list, a checklist, a quote or code, and tick things off. Tables keep their rows and
-columns, and you can change what's in them. Click **Save** when you're done, or **Cancel**.
+- **Notebooks** are in the menu over the list, with **New notebook** at the end. A new note goes in the one
+  that's open. To move a note, choose **Move to…** under **⋯**.
+- **Search notes** looks through everything they say.
+- **Give a checklist line a day** with the calendar button at its end.
+- **⋯** also has **Share…**, **Download**, **Show in My files** and **Delete**, which moves the note and its
+  pictures to the Trash for 30 days.
+
+Notes are files in a **Notes** folder in **My files**, a web page each, so they sync to your computers, go in
+the backup and open in any browser.
+
+Notes from Evernote and pages from Notion are in the same list, with their notebooks in the same menu,
+including ones added before Uncloud could do this. They open to read. Click **Edit** to change one.
 
 Good to know:
 
-- The first time you save one, it's kept in Uncloud's simpler layout from then on. Colours,
-  columns, callout boxes and Notion's toggles don't carry over: their text does, as ordinary text or
-  a quote. Opening it says what yours will lose before you save.
-- The page as it was before you saved goes to the **Trash**, so you can get it back for 30 days. If
-  you save the same page again within ten minutes, only the first version goes to the Trash. Putting
-  one back puts it beside the page, as `Name 2.html`.
-- Pictures from other websites aren't shown in Uncloud, so websites can't tell when a page is
-  opened. They're kept in the page, and show when you download it and open it in a browser.
-- You can't add pictures or attachments yet, or make a new page.
-- If a page changed somewhere else while you were editing it, such as on a laptop it syncs with,
-  Uncloud doesn't save over it. It offers to save yours as a copy beside it instead.
-- Other web pages in your folder open too, to read but not to change.
+- The first time you change a note from Evernote or Notion, it's kept in Uncloud's simpler layout from then
+  on. Colours, columns, callout boxes and Notion's toggles don't carry over: their text does, as ordinary text
+  or a quote. **Edit** says what yours will lose before you change anything.
+- The note as it was before you started on it goes to the **Trash**, so you can get it back for 30 days.
+  Putting one back puts it beside the note, as `Name 2.html`.
+- If a note changed somewhere else while you were typing in it, such as on a laptop it syncs with, Uncloud
+  doesn't save over it. It offers to save yours as a copy beside it instead.
+- If Uncloud can't be reached, the note says it isn't saved and goes on trying. Keep the page open until it
+  stops saying so.
+- Pictures from other websites aren't shown in Uncloud, so websites can't tell when a note is opened. They're
+  kept in it, and show when you download it and open it in a browser.
+- A link to another page opens that page. A link to a website opens in a new tab.
+- Pages open from **My files** too, the same way. Other web pages in your folder open to read but not to change.
 
 ### Share files by link
 
@@ -494,7 +505,7 @@ Uncloud can't sign in to Evernote, but it can add notebooks you export from the 
 When they've uploaded, Uncloud adds the notes to a folder called **Evernote** in **My files**:
 
 - Each notebook becomes a folder, with a page for each note. The pages open in Uncloud, where you
-  can change them (see [Notes and pages](#notes-and-pages)), and in any web browser.
+  can change them (see [Notes](#notes)), and in any web browser.
 - A note's attachments go in a folder next to its page.
 - The exported files are kept too, in case you want to import them into another notes app.
 
@@ -525,7 +536,7 @@ workspace.
 Everything goes into a folder called **Notion** in **My files**:
 
 - Each page is a file you can open in Uncloud, where you can change it (see
-  [Notes and pages](#notes-and-pages)), or in any web browser, in the folders it had in Notion. A
+  [Notes](#notes)), or in any web browser, in the folders it had in Notion. A
   page's pictures and attachments, and the pages inside it, go in a folder next to it with the same
   name.
 - Names read the way they did in Notion, without the string of letters and numbers Notion adds to
