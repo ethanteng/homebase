@@ -1282,6 +1282,8 @@ app.MapGet("/api/shared/{token}/file", (string token, string? path, HttpContext 
     return ShowAsync(context, library, inside, previews, cancellationToken);
 });
 
+const string EditableSharedPageSuffix = "-edit\"";
+
 // A shared web page, as text for the app to show, the same as one of your own. It can be changed
 // through the link only when the link lets people edit, and only if its owner could change it.
 app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpContext context, ShareLinks links, UserStore users, UserWorkspaces workspaces, CancellationToken cancellationToken) =>
@@ -1289,11 +1291,13 @@ app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpCo
     var (link, _, library) = Shared(token, links, users, workspaces);
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
     var page = await library.ReadPageAsync(inside, cancellationToken);
-    // Access can change without changing the page bytes. Return the current permissions on every read,
-    // and keep the content tag for the editor's If-Match.
-    context.Response.Headers.CacheControl = "private, no-store";
-    context.Response.Headers.ETag = page.Tag;
-    return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), editable = link.CanEdit && page.Editable });
+    var editable = link.CanEdit && page.Editable;
+    // Access can change without changing the page bytes.
+    var tag = page.Tag[..^1] + (editable ? EditableSharedPageSuffix : "-read\"");
+    context.Response.Headers.CacheControl = "private, no-cache";
+    context.Response.Headers.ETag = tag;
+    if (AlreadyHas(context, tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
+    return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), editable });
 });
 
 // A page saved by somebody with a link that lets people edit, exactly as its owner saves one: in
@@ -1304,8 +1308,11 @@ app.MapPut("/api/shared/{token}/page", async (string token, string? path, SavePa
     var (link, owner, library) = Shared(token, links, users, workspaces);
     if (!link.CanEdit) throw NotToChange();
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
-    var saved = await library.SavePageAsync(inside, request.Content ?? "", context.Request.Headers.IfMatch.ToString(),
-        request.Sitting, request.Number, cancellationToken);
+    // Editors can send what they opened (a shared representation tag) or the content tag from a prior save.
+    var expected = context.Request.Headers.IfMatch.ToString();
+    if (expected.EndsWith(EditableSharedPageSuffix, StringComparison.Ordinal))
+        expected = expected[..^EditableSharedPageSuffix.Length] + '"';
+    var saved = await library.SavePageAsync(inside, request.Content ?? "", expected, request.Sitting, request.Number, cancellationToken);
     usage.Invalidate(workspaces.For(owner).Root);
     context.Response.Headers.ETag = saved.Tag;
     return Results.Ok(new { etag = saved.Tag, saved.Merged });

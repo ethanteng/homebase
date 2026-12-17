@@ -250,9 +250,12 @@ public sealed class ShareLevelTests : IDisposable
         using var response = await visitor.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("editable").GetBoolean());
-        Assert.True(response.Headers.CacheControl!.NoStore);
-        Assert.Equal(tag, response.Headers.ETag!.ToString());
-        Assert.Equal(HttpStatusCode.OK, (await visitor.SendAsync(SavePage(token, path, "<p>Changed</p>", tag))).StatusCode);
+        var editorTag = response.Headers.ETag!.ToString();
+        Assert.NotEqual(tag, editorTag);
+        using var unchanged = new HttpRequestMessage(HttpMethod.Get, request.RequestUri);
+        unchanged.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(editorTag));
+        Assert.Equal(HttpStatusCode.NotModified, (await visitor.SendAsync(unchanged)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await visitor.SendAsync(SavePage(token, path, "<p>Changed</p>", editorTag))).StatusCode);
     }
 
     [Fact]
