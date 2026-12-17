@@ -19,8 +19,10 @@ public sealed record BookingAnswer(string Question, string Answer);
 /// <param name="Phone">The booker's phone number, for a call to them.</param>
 /// <param name="Before">Minutes kept free before it, and after.</param>
 /// <param name="Others">Everybody the booker invited besides themself, by their addresses; null for nobody.</param>
+/// <param name="Emailed">From which of the person's addresses whoever booked it was emailed, booked into their own calendar,
+/// which has no provider to: what becomes of it is emailed from there too.</param>
 internal sealed record BookingDetails(string Type, string About, string Where, string? Address, string? Video, string? Phone, string Zone,
-    int Before, int After, IReadOnlyList<BookingAnswer> Answers, IReadOnlyList<string>? Others = null);
+    int Before, int After, IReadOnlyList<BookingAnswer> Answers, IReadOnlyList<string>? Others = null, string? Emailed = null);
 
 /// <summary>A booking, as it's kept.</summary>
 internal sealed record StoredBooking(string Id, string Type, string Request, string State, DateTimeOffset Start, DateTimeOffset End,

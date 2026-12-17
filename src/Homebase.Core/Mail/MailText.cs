@@ -5,7 +5,9 @@ using MimeKit;
 namespace Homebase.Core.Mail;
 
 /// <summary>A kept message read from its file: its details as the index keeps them, its words, and what it answers.</summary>
-internal sealed record MailRead(MessageDetails? Details, string Body, string Attachments, IReadOnlyList<string> References);
+/// <param name="Answer">An answer to an invitation in it, as a calendar writes one (iTIP's REPLY), and the address it's from.</param>
+internal sealed record MailRead(MessageDetails? Details, string Body, string Attachments, IReadOnlyList<string> References,
+    (string Calendar, string? From)? Answer = null);
 
 /// <summary>A kept message read from its file for somebody to read: who, when, its words, and what's attached.</summary>
 internal sealed record MailView(
@@ -44,13 +46,32 @@ internal static partial class MailText
             var details = new MessageDetails(0, message.MessageId, message.InReplyTo, null, null, message.Subject,
                 Join(message.From), Join(message.To), sent, sent ?? File.GetLastWriteTimeUtc(path), stream.Length,
                 MailKit.MessageFlags.None, null, null, Join(message.Cc));
-            return new MailRead(details, body.Length > Longest ? body[..Longest] : body, attachments, [.. message.References]);
+            return new MailRead(details, body.Length > Longest ? body[..Longest] : body, attachments, [.. message.References], AnswerIn(message));
         }
         catch (FormatException)
         {
             // A message MimeKit can't read is kept as it came all the same; only its words aren't searchable.
             return new MailRead(null, "", "", []);
         }
+    }
+
+    /// <summary>
+    /// An answer to an invitation, as a mail app sends one when somebody presses Yes, Maybe or No: a calendar part that
+    /// says it's a REPLY. Null for any other message, invitations included.
+    /// </summary>
+    private static (string Calendar, string? From)? AnswerIn(MimeMessage message)
+    {
+        foreach (var part in message.BodyParts.OfType<TextPart>())
+        {
+            if (!part.ContentType.IsMimeType("text", "calendar") && !part.ContentType.IsMimeType("application", "ics")) continue;
+            var text = part.Text;
+            if (text is null || text.Length > 1_000_000) continue;
+            var method = part.ContentType.Parameters["method"];
+            if (string.Equals(method, "REPLY", StringComparison.OrdinalIgnoreCase)
+                || (method is null && text.Contains("METHOD:REPLY", StringComparison.OrdinalIgnoreCase)))
+                return (text, message.From.Mailboxes.FirstOrDefault()?.Address);
+        }
+        return null;
     }
 
     /// <summary>A kept message for somebody to read, or null when MimeKit can't read it.</summary>

@@ -85,6 +85,8 @@ internal sealed class MailCopy : IAsyncDisposable
     private readonly Action _changed;
     /// <summary>Told when new mail has come into the inbox, so the person's phones can be (docs/mail.md, Notifications).</summary>
     private readonly Action _arrived;
+    /// <summary>Told of each answer to an invitation in a message as it's downloaded.</summary>
+    private readonly Action<string, string?> _answered;
     /// <summary>
     /// Messages first recorded during this look. A message that lives in two folders, as Proton keeps the same one in
     /// All Mail and the inbox, is new to the copy from whichever folder is read first. It is still new mail when the
@@ -118,8 +120,9 @@ internal sealed class MailCopy : IAsyncDisposable
     private bool _rebuilt;
 
     public MailCopy(MailAccount account, MailAccountStore accounts, Func<MailStore> store, MailOptions options, ILogger logger,
-        Func<string, StorageReport?>? space = null, Action? changed = null, Action? arrived = null)
+        Func<string, StorageReport?>? space = null, Action? changed = null, Action? arrived = null, Action<string, string?>? answered = null)
     {
+        _answered = answered ?? ((_, _) => { });
         _space = space ?? Storage.For;
         _changed = changed ?? (() => { });
         _arrived = arrived ?? (() => { });
@@ -1281,6 +1284,14 @@ internal sealed class MailCopy : IAsyncDisposable
         return false;
     }
 
+    private void Answered(MailRead read)
+    {
+        if (read.Answer is not { } answer) return;
+        try { _answered(answer.Calendar, answer.From); }
+        // Whatever becomes of it, the message is kept as it came.
+        catch (Exception error) when (error is not OperationCanceledException) { _logger.LogWarning(error, "Couldn't hear an answer to an invitation"); }
+    }
+
     /// <returns>The ids of the messages now whole, or null when Gmail refused for its allowance and copying is paused.</returns>
     private async Task<HashSet<long>?> FetchAsync(MailStore store, MailIndex index, IMailFolder folder, List<WaitingMessage> messages,
         bool gmail, CancellationToken stop)
@@ -1295,6 +1306,7 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 var read = await MailText.ReadAsync(path, stop);
                 index.Downloaded(message.Id, read.Body, read.Attachments, new FileInfo(path).Length, read.References);
+                Answered(read);
                 given.Add(message.Id);
             }
             else
@@ -1327,6 +1339,7 @@ internal sealed class MailCopy : IAsyncDisposable
                     File.Move(partial, path, overwrite: true);
                     var read = await MailText.ReadAsync(path, cancellation);
                     index.Downloaded(message.Id, read.Body, read.Attachments, length, read.References);
+                    Answered(read);
                     given.Add(message.Id);
                     if (gmail) index.Spent(_account.Id, Today, length);
                 }, stop);

@@ -115,7 +115,18 @@ export default function MeetingTypeForm({
     () => groups.flatMap((group) => group.calendars.filter((calendar) => calendar.writable).map((calendar) => ({ calendar, group }))),
     [groups],
   );
-  const uninvited = (calendar: number) => into.some((each) => each.calendar.id === calendar && isOwn(each.group));
+  // Bookers of Uncloud's own calendar are emailed from the person's Mail, when they have it.
+  const [emailing, setEmailing] = useState<boolean | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<unknown>("/calendar/senders", { signal: controller.signal })
+      .then((senders) => setEmailing(Array.isArray(senders) && senders.length > 0))
+      .catch(() => {
+        // Said as it would be without Mail.
+      });
+    return () => controller.abort();
+  }, []);
+  const uninvited = (calendar: number) => emailing !== true && into.some((each) => each.calendar.id === calendar && isOwn(each.group));
   const google = (calendar: number) => into.find((each) => each.calendar.id === calendar)?.group.provider === "google";
   const [settings, setSettings] = useState<MeetingSettings>(() => {
     if (type) return type;

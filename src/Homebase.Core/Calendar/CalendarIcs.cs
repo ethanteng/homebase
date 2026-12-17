@@ -39,7 +39,26 @@ internal static class CalendarIcs
     /// An event of the person's own calendar, whole, with every time of it that was changed beside it. Nothing but Uncloud
     /// has written to one, so it's written afresh each time rather than changed by its lines.
     /// </summary>
-    public static string Own(string id, ReadSeries series, DateTimeOffset now) => File(null, [.. series.All.Select(each => (IEnumerable<string>)
+    public static string Own(string id, ReadSeries series, DateTimeOffset now) => File(null, [.. series.All.Select(each => Lines(id, each, now, false))]);
+
+    /// <summary>
+    /// An event of the person's own calendar as its guests are sent it: invited to (<c>REQUEST</c>), or told it's off
+    /// (<c>CANCEL</c>). It's what's in the calendar, but for anything that's only the person's own: their reminders, and
+    /// what Uncloud keeps in it for itself. Its times' zones go with it, so a calendar that doesn't know them by name can
+    /// still put each time of a repeating one where it is.
+    /// </summary>
+    public static string Invitation(string id, ReadSeries series, string method, DateTimeOffset now)
+    {
+        var zones = series.All.SelectMany(each => (string?[])[each.Start.Zone, each.End.Zone, each.Original?.Zone])
+            .OfType<string>().Where(zone => zone != CalendarZones.Utc).Distinct(StringComparer.Ordinal).ToList();
+        return File(method, [.. series.All.Select(each => Lines(id, each, now, true))], zones);
+    }
+
+    /// <summary>One event of a file, or one time of it, as the person's calendar keeps it or as its guests are sent it.</summary>
+    private static IEnumerable<string> Lines(string id, ReadEvent each, DateTimeOffset now, bool sent) => sent
+        ? Lines(id, each with { Reminders = [], Inviter = null, Guests = [.. each.Guests.Select(guest => guest with { Self = false, User = null, Answered = 0 })] }, now, false)
+            .Where(line => !line.StartsWith("X-UNCLOUD-", StringComparison.Ordinal))
+        : (IEnumerable<string>)
     [
         $"UID:{id}",
         $"DTSTAMP:{Utc(now)}",
@@ -51,9 +70,13 @@ internal static class CalendarIcs
         .. each.Notes is { } notes ? [$"DESCRIPTION:{Escape(notes)}"] : (string[])[],
         .. each.Link is { } link ? [$"URL:{link}"] : (string[])[],
         .. each.Video is { } video ? [$"CONFERENCE;VALUE=URI;FEATURE=VIDEO:{video}"] : (string[])[],
-        .. each.Guests.Where(guest => guest.Organizer).Take(1).Select(guest => $"ORGANIZER{Named(guest.Name)}:{Who(guest)}"),
+        .. each.Guests.Where(guest => guest.Organizer).Take(1).Select(guest => $"ORGANIZER{Named(guest.Name)}{Whose(guest)}:{Who(guest)}"),
         .. each.Guests.Select(guest => $"ATTENDEE{Named(guest.Name)};ROLE={(guest.Optional ? "OPT" : "REQ")}-PARTICIPANT;PARTSTAT=" +
-            $"{(guest.Answer == CalendarAnswers.None ? "NEEDS-ACTION" : guest.Answer.ToUpperInvariant())}{(guest.Self ? $";{Self}=TRUE" : "")}:{Who(guest)}"),
+            $"{(guest.Answer == CalendarAnswers.None ? "NEEDS-ACTION" : guest.Answer.ToUpperInvariant())}" +
+            $"{(guest.Answer == CalendarAnswers.None && !guest.Organizer ? ";RSVP=TRUE" : "")}{Whose(guest)}" +
+            $"{(guest.Answered > 0 ? FormattableString.Invariant($";{AnsweredAt}={guest.Answered}") : "")}{(guest.Self ? $";{Self}=TRUE" : "")}:{Who(guest)}"),
+        .. each.Sequence > 0 ? [FormattableString.Invariant($"SEQUENCE:{each.Sequence}")] : (string[])[],
+        .. each.Inviter is { } inviter ? [$"{Inviter}:{inviter}"] : (string[])[],
         .. each.Rules.Select(rule => $"RRULE:{rule}"),
         .. each.Also.Select(time => Timed("RDATE", time)),
         .. each.Except.Select(time => Timed("EXDATE", time)),
@@ -61,7 +84,7 @@ internal static class CalendarIcs
         each.Busy ? "TRANSP:OPAQUE" : "TRANSP:TRANSPARENT",
         .. each.Reminders.Count > 0 ? [$"{Since}:{Utc(Instant.FromUnixTimeSeconds(each.Saved))}"] : (string[])[],
         .. Alarms(each.Reminders, each.Title),
-    ])]);
+    ];
 
     /// <summary>An event's reminders, each an alarm inside it, as every calendar has them.</summary>
     private static IEnumerable<string> Alarms(IReadOnlyList<int> reminders, string? title) => reminders.SelectMany(minutes => (string[])
@@ -76,12 +99,32 @@ internal static class CalendarIcs
     /// <summary>What says which guest is the person, in an event of their own calendar that had guests where it was before.</summary>
     internal const string Self = "X-UNCLOUD-SELF";
 
+    /// <summary>Who somebody at home is here, beside them among an event's guests.</summary>
+    internal const string User = "X-UNCLOUD-USER";
+
+    /// <summary>When a guest's answer was had, beside them.</summary>
+    internal const string AnsweredAt = "X-UNCLOUD-ANSWERED";
+
+    /// <summary>Who at home an invitation kept in the person's own calendar is from.</summary>
+    internal const string Inviter = "X-UNCLOUD-INVITER";
+
+    /// <summary>Who at home a guest or the organizer is, written beside them.</summary>
+    private static string Whose(CalendarGuest guest) => guest.User is { } user && CalendarAccount.IsId(user) ? $";{User}={user}" : "";
+
     /// <summary>What says since when an event of the person's own calendar has reminded them as it does (<see cref="ReadEvent.Saved"/>).</summary>
     internal const string Since = "X-UNCLOUD-REMINDS-SINCE";
 
     /// <summary>A guest's address, or for one whose calendar didn't say, that there's none.</summary>
+    /// <remarks>
+    /// Always an address, as calendars read nothing else of a guest: one on a domain that can never be anybody's, for
+    /// somebody with none (and for somebody at home, who they are here), which is read back as none.
+    /// </remarks>
     private static string Who(CalendarGuest guest) =>
-        guest.Email is { } email && !email.Any(letter => char.IsControl(letter) || char.IsWhiteSpace(letter)) ? $"mailto:{email}" : "invalid:nomail";
+        guest.Email is { } email && !email.Any(letter => char.IsControl(letter) || char.IsWhiteSpace(letter)) ? $"mailto:{email}"
+        : guest.User is { } user && CalendarAccount.IsId(user) ? $"mailto:{user}@{Nowhere}" : $"mailto:nobody@{Nowhere}";
+
+    /// <summary>The domain of the addresses of guests who have none: <c>.invalid</c> is never anybody's (RFC 2606).</summary>
+    internal const string Nowhere = "uncloud.invalid";
 
     /// <summary>A line with a time: a day, a moment in UTC, or a time on somewhere's clock, or on everybody's.</summary>
     private static string Timed(string name, EventTime time) =>
@@ -136,10 +179,11 @@ internal static class CalendarIcs
 
     private static string File(string? method, IEnumerable<string> lines) => File(method, [lines]);
 
-    private static string File(string? method, IReadOnlyList<IEnumerable<string>> events)
+    private static string File(string? method, IReadOnlyList<IEnumerable<string>> events, IReadOnlyList<string>? zones = null)
     {
         var file = new StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Uncloud//Calendar//EN\r\nCALSCALE:GREGORIAN\r\n");
         if (method is not null) file.Append("METHOD:").Append(method).Append("\r\n");
+        foreach (var zone in zones ?? []) file.Append(Zone(zone));
         foreach (var lines in events)
         {
             file.Append("BEGIN:VEVENT\r\n");
@@ -147,6 +191,21 @@ internal static class CalendarIcs
             file.Append("END:VEVENT\r\n");
         }
         return file.Append("END:VCALENDAR\r\n").ToString();
+    }
+
+    /// <summary>
+    /// A time zone as a file says what its clocks do: what they do now, which is what a calendar that doesn't know it by its
+    /// name needs. Nothing, for one that isn't known.
+    /// </summary>
+    private static string Zone(string zone)
+    {
+        if (CalendarZones.Find(zone) is null) return "";
+        var calendar = new Ical.Net.Calendar();
+        try { calendar.AddTimeZone(Ical.Net.CalendarComponents.VTimeZone.FromDateTimeZone(zone, DateTime.UtcNow.AddYears(-1), false)); }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException) { return ""; }
+        var text = new Ical.Net.Serialization.CalendarSerializer().SerializeToString(calendar) ?? "";
+        var (from, to) = (text.IndexOf("BEGIN:VTIMEZONE", StringComparison.Ordinal), text.IndexOf("END:VTIMEZONE", StringComparison.Ordinal));
+        return from < 0 || to < 0 ? "" : text[from..(to + "END:VTIMEZONE".Length)].ReplaceLineEndings("\r\n") + "\r\n";
     }
 
     /// <summary>

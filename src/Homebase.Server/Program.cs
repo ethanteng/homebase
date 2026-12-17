@@ -133,6 +133,7 @@ builder.Services.AddSingleton(provider => new Homebase.Core.Mail.MailPush(
     provider.GetRequiredService<Homebase.Core.Mail.MailDevices>(), provider.GetRequiredService<HttpClient>(),
     PushRelay(provider), provider.GetRequiredService<Homebase.Core.Mail.MailOptions>(),
     provider.GetRequiredService<ILogger<Homebase.Core.Mail.MailPush>>()));
+builder.Services.AddSingleton<Homebase.Core.Mail.MailAnswers>();
 builder.Services.AddSingleton<Homebase.Core.Mail.MailEngine>();
 builder.Services.AddHostedService<MailHost>();
 // Calendars (docs/calendar.md): each person's own, copied from Google, CalDAV and calendars' links. Uncloud's Google apps
@@ -161,6 +162,8 @@ builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarEngine>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarWriter>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarInvitations>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.OwnCalendar>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarPost>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.OwnGuests>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingNames>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingLimits>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingDevices>();
@@ -2338,12 +2341,14 @@ app.MapPut("/api/users/{id}/mail", async (string id, TurnPersonMail request, Use
 // they've connected; or off, which stops them and keeps what's copied, and the accounts.
 app.MapPut("/api/users/{id}/calendar", async (string id, TurnPersonCalendar request, UserStore users,
     Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Calendar.CalendarAccountStore calendarAccounts,
-    Homebase.Core.Calendar.CalendarEngine calendar) =>
+    Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Calendar.OwnGuests guests) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     calendarPeople.Turn(id, request.On);
     if (request.On) calendar.StartFor(id);
     else await calendar.StopForAsync(id);
+    // Copies of their events in other people's calendars go with it; and theirs of others' that went meanwhile.
+    guests.TidySoon();
     return Results.Ok(new { on = request.On, accounts = calendarAccounts.For(id).Count });
 });
 
@@ -2381,7 +2386,7 @@ void StopReadingFoldersOf(IEnumerable<ImportPlace> theirs, UserWorkspaces worksp
     foreach (var place in theirs) workspaces.CancelImportsFrom(place.Id);
 }
 
-app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
+app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, Homebase.Core.Calendar.OwnGuests guests, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     if (request.DisplayName is not null) users.SetDisplayName(id, request.DisplayName);
@@ -2421,10 +2426,11 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
     if (request.Disabled is not null || request.IsAdmin is not null) await vaultPeople.ChangedAsync(cancellationToken);
     // A new name, or somebody who can or can't be written to now, in everybody's Chat.
     if (request.DisplayName is not null || request.Disabled is not null) chat.PeopleChanged();
+    if (request.Disabled is not null) guests.TidySoon();
     return Results.Ok(Describe(users.Find(id)!));
 });
 
-app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, CancellationToken cancellationToken) =>
+app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, HostService host, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, Homebase.Core.Calendar.OwnGuests guests, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is not { } leaving) throw new LibraryException("There’s no such account.", "not_found");
     // The last administrator can't be deleted. Said before anything else, so a no doesn't start
@@ -2461,6 +2467,8 @@ app.MapDelete("/api/users/{id}", async (string id, string? vault, UserStore user
     workspaces.Forget(id);
     StopReadingFoldersOf(theirs, workspaces);
     flow.Forget(id);
+    // Copies of their events in other people's calendars go with them.
+    guests.TidySoon();
     // Google can take a while to answer. The local deletion is committed and Syncthing's gate is free.
     if (tellGoogle is not null) await tellGoogle();
     // Their files are not Uncloud's to throw away. Say where they are instead.

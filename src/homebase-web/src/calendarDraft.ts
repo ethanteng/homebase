@@ -1,4 +1,5 @@
-import type { CalendarEventWhole } from "./calendarApi";
+import type { CalendarEventWhole, GuestChoice } from "./calendarApi";
+import { guestKey } from "./CalendarGuests";
 import { inOrder, sameReminders } from "./reminding";
 import { addDays, dayOf, daysBetween, elsewhereWords, zoneHere, zoneWords } from "./calendarTime";
 import { followDay } from "./repeats";
@@ -24,6 +25,10 @@ export interface Draft {
   busy: boolean;
   /** How many minutes before it starts to be reminded of it (reminding.ts): none for not at all, and null for as new events usually are, which the host knows. */
   reminders: readonly number[] | null;
+  /** Who's invited, but for the person (CalendarGuests.tsx). */
+  guests: readonly GuestChoice[];
+  /** Where their invitations go from, or null for where they went from before, or the first there is. */
+  from: string | null;
 }
 
 /** How an event from another calendar repeats, when there are no words for it here: it's left as it is, or said afresh. */
@@ -45,7 +50,7 @@ function from(day: string, minutes: number) {
 /** A new event, an hour long, so many minutes into a day, with the reminders new ones usually have. */
 export function draftAt(day: string, minutes: number, reminders: Draft["reminders"] = []): Draft {
   const end = from(day, minutes + 60);
-  return { title: "", allDay: false, day, time: timeAt(minutes), endDay: end.day, endTime: end.time, zone: zoneHere(), repeat: null, location: "", notes: "", busy: true, reminders };
+  return { title: "", allDay: false, day, time: timeAt(minutes), endDay: end.day, endTime: end.time, zone: zoneHere(), repeat: null, location: "", notes: "", busy: true, reminders, guests: [], from: null };
 }
 
 /** A new event on the day being looked at: at the next hour if that's today, or else in the morning. */
@@ -90,6 +95,8 @@ export function draftOf(event: CalendarEventWhole): Draft {
     notes: event.notes?.text ?? "",
     busy: event.busy,
     reminders: event.reminders ?? [],
+    guests: event.guests.filter((guest) => !guest.organizer && !guest.self).map((guest) => ({ email: guest.email, user: guest.user ?? null, name: guest.name })),
+    from: event.guests.find((guest) => guest.organizer)?.email ?? null,
   };
   if (event.allDay) {
     const morning = draftAt(event.start, 9 * 60);
@@ -135,8 +142,29 @@ export const draftBody = (id: string, draft: Draft) => ({
   busy: draft.busy,
   repeat: draft.repeat ?? "",
   ...(draft.reminders && { reminders: inOrder(draft.reminders) }),
+  ...(draft.guests.length > 0 && { guests: draft.guests, ...(draft.from && { from: draft.from }) }),
   ...when(draft),
 });
+
+/**
+ * Whether its guests are Uncloud's to tell, having been invited from here: not those of one kept from another calendar,
+ * who were asked from there.
+ */
+export const invitedHere = (event: CalendarEventWhole) =>
+  !event.guests.some((guest) => !guest.self) || event.guests.some((guest) => guest.organizer && guest.self && guest.user);
+
+/** Whether two lists have the same people in them. */
+export const sameGuests = (one: readonly GuestChoice[], other: readonly GuestChoice[]) =>
+  one.map(guestKey).sort().join() === other.map(guestKey).sort().join();
+
+/** Those invited now who weren't, who are sent an invitation. */
+export const newGuests = (draft: Draft, was: Draft | null) => draft.guests.filter((guest) => !was?.guests.some((each) => guestKey(each) === guestKey(guest)));
+
+/** What guests would see that's changed: when it is and how it repeats, what it's called, where, and its notes. */
+export function seenChanges(draft: Draft, was: Draft) {
+  const changes = draftChanges(draft, was);
+  return ["title", "location", "notes", "start", "repeat"].some((key) => key in changes);
+}
 
 /** Whether somebody has changed how it repeats, rather than only the day it goes by. */
 export const repeatsOtherwise = (draft: Draft, was: Draft) => draft.repeat !== followDay(was.repeat, was.day, draft.day);
@@ -157,6 +185,8 @@ export function draftChanges(draft: Draft, was: Draft) {
     ...(changed("busy") && { busy: draft.busy }),
     // All day, or no longer, the same minutes mean something else.
     ...(draft.reminders && (changed("allDay") || !sameReminders(draft.reminders, was.reminders)) && { reminders: inOrder(draft.reminders) }),
+    ...(!sameGuests(draft.guests, was.guests) && { guests: draft.guests }),
+    ...(draft.from !== was.from && draft.from && { from: draft.from }),
     ...(often && { repeat: draft.repeat ?? "" }),
     ...(moved && when(draft)),
   };
@@ -167,9 +197,10 @@ export function retryDraftChanges(draft: Draft, submitted: Draft, current: Draft
   const changes: Partial<ReturnType<typeof draftBody>> = draftChanges(draft, submitted);
   const line = (value: string) => value.replace(/\p{Cc}/gu, " ").split(" ").filter(Boolean).join(" ");
   const notes = (value: string) => value.replace(/\r\n?/g, "\n").replace(/\p{Cc}/gu, (char) => char === "\n" || char === "\t" ? char : "").trim();
-  for (const key of ["title", "location", "notes", "busy", "reminders"] as const) {
+  for (const key of ["title", "location", "notes", "busy", "reminders", "guests"] as const) {
     if (!(key in changes)) continue;
-    const value = (of: Draft) => key === "busy" ? of.busy : key === "reminders" ? `${of.allDay} ${inOrder(of.reminders ?? []).join()}` : (key === "notes" ? notes : line)(of[key]);
+    const value = (of: Draft) => key === "busy" ? of.busy : key === "reminders" ? `${of.allDay} ${inOrder(of.reminders ?? []).join()}`
+      : key === "guests" ? of.guests.map(guestKey).sort().join() : (key === "notes" ? notes : line)(of[key]);
     if (value(current) === value(draft)) delete changes[key];
     // Sent as new events usually are, whatever it has is the host's doing and nobody's change.
     else if (key === "reminders" && submitted.reminders === null) continue;
