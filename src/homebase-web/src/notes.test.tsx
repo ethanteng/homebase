@@ -399,6 +399,26 @@ describe("a note", () => {
     expect([...server.pages.keys()]).not.toContain("Notes/Kitchen.html");
   });
 
+  it("uses the same picture upload ID when its first response is lost", async () => {
+    some();
+    const ids: (string | null)[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname !== "/api/notes/pictures") return serve(input, init);
+      ids.push(url.searchParams.get("uploadId"));
+      if (ids.length === 1) throw new TypeError("Failed to fetch");
+      return json({ src: "Lisbon%20in%20March%20files/tram.jpg" });
+    });
+    await openNotes();
+    await editor();
+    const sitting = openSittings("own").find((one) => one.attached)!;
+    await act(async () => sitting.addPictures([new File(["…"], "tram.jpg", { type: "image/jpeg" })], sitting.state!.doc.content.size));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sitting.pictures).toEqual([]));
+    expect(ids[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(ids).toEqual([ids[0], ids[0]]);
+  });
+
   it("isn't moved or shared while what's typed can't be saved, and says so", async () => {
     some();
     await openNotes();

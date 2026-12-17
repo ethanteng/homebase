@@ -51,7 +51,7 @@ export interface NoteHost {
   /** Whether a page is a note. */
   has: (path: string) => boolean;
   make: (notebook: string | null, content: string, save: PageSave) => Promise<SavedPage & { path: string }>;
-  addPicture: (path: string, picture: File, signal: AbortSignal) => Promise<string>;
+  addPicture: (path: string, picture: File, id: string, signal: AbortSignal) => Promise<string>;
   /** Names the note's file for its title once the note is left, and says where it is then. */
   name?: (path: string) => Promise<{ path: string }>;
 }
@@ -765,7 +765,7 @@ export class Sitting {
       if (this.stuck && this.trouble?.kind !== "changed") throw new ProblemError("This picture hasn’t been added.", 409);
       const path = this.path;
       if (!waiting()) return;
-      const src = await this.ask(file.size, (signal) => this.host.notes!.addPicture(path, file, signal));
+      const src = await this.ask(file.size, (signal) => this.host.notes!.addPicture(path, file, id, signal));
       const tr = waiting() && this.state ? putPicture(this.state, id, src) : null;
       this.pictures = this.pictures.filter((one) => one.id !== id);
       if (tr) this.change(tr);

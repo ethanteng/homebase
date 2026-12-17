@@ -1177,6 +1177,29 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_picture_retry_returns_its_existing_placement_without_reading_the_body()
+    {
+        var note = await _notes.CreateAsync(null, Trip, null, 0, None);
+        var id = Guid.NewGuid();
+        Task<NotePicture> Add(byte[] bytes) =>
+            _notes.AddPictureAsync(note.Path, "tram.jpg", new MemoryStream(bytes), bytes.LongLength, None, id);
+
+        var duplicates = await Task.WhenAll(Add(Jpeg), Add(Jpeg));
+        Assert.Equal(duplicates[0], duplicates[1]);
+        Assert.Equal(duplicates[0], await Add([]));
+        Assert.Equal(Local(duplicates[0].Path), Assert.Single(Directory.GetFiles(Local("Notes/Lisbon in March files"))));
+        Assert.Equal(Jpeg, File.ReadAllBytes(Local(duplicates[0].Path)));
+
+        // The result is in the filesystem and can be recovered by a new service instance.
+        using var reopened = new LibraryService(_root, new MetadataIndex());
+        Assert.Equal(duplicates[0],
+            await reopened.AddPictureAsync(note.Path, "tram.jpg", Stream.Null, 0, None, id));
+        var another = await _notes.AddPictureAsync(note.Path, "tram.jpg", new MemoryStream(Jpeg), Jpeg.Length, None, Guid.NewGuid());
+        Assert.NotEqual(duplicates[0].Path, another.Path);
+        Assert.Equal(2, Directory.GetFiles(Local("Notes/Lisbon in March files")).Length);
+    }
+
+    [Fact]
     public async Task A_picture_that_cannot_be_kept_leaves_no_folder_behind()
     {
         var note = await _notes.CreateAsync(null, Trip, null, 0, None);

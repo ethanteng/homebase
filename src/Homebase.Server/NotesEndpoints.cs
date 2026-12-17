@@ -72,13 +72,13 @@ internal static class NotesEndpoints
                 workspaces.For(user.Account).Notes.MoveAsync(path ?? "", request.Notebook, Synced(ownership, user), cancellationToken)));
 
         // A picture, as the request's body. It's beside the note when this answers, and in it once the note is saved with src.
-        app.MapPost("/api/notes/pictures", async (string? path, string? name, HttpContext context, CurrentUser user, UserWorkspaces workspaces,
+        app.MapPost("/api/notes/pictures", async (string? path, string? name, Guid? uploadId, HttpContext context, CurrentUser user, UserWorkspaces workspaces,
             UsageService usage, CancellationToken cancellationToken) =>
         {
             // A photo can be larger than the default limit on a request. The library holds it to its own.
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = null;
             var workspace = workspaces.For(user.Account);
-            var picture = await workspace.Notes.AddPictureAsync(path ?? "", name, context.Request.Body, context.Request.ContentLength, cancellationToken);
+            var picture = await workspace.Notes.AddPictureAsync(path ?? "", name, context.Request.Body, context.Request.ContentLength, cancellationToken, uploadId);
             usage.Invalidate(workspace.Root);
             return Results.Ok(picture);
         });
