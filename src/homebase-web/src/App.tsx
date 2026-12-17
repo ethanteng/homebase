@@ -11,6 +11,7 @@ import {
   KeyRound,
   Laptop,
   Link2,
+  ListTodo,
   LoaderCircle,
   LogOut,
   Mail as MailIcon,
@@ -66,10 +67,13 @@ const Chat = lazy(() => import("./Chat"));
 const Calendar = lazy(() => import("./Calendar"));
 // And Notes (docs/notes.md), with the page editor.
 const Notes = lazy(() => import("./Notes"));
+// And To-dos, which is under it.
+const Todos = lazy(() => import("./Todos"));
 
 type View =
   | "files"
   | "notes"
+  | "todos"
   | "shares"
   | "bin"
   | "backups"
@@ -85,11 +89,12 @@ type View =
   | "settings"
   | "account";
 
-/** Pages that belong to another, under it in the sidebar: what's done to files, Mail's accounts, and Calendar's booking links and accounts. */
+/** Pages that belong to another, under it in the sidebar: what's done to files, what's to be done in notes, Mail's accounts, and Calendar's booking links and accounts. */
 const UNDER: Partial<Record<View, View>> = {
   shares: "files",
   sync: "files",
   backups: "files",
+  todos: "notes",
   mailAccounts: "mail",
   calendarBooking: "calendar",
   calendarAccounts: "calendar",
@@ -482,8 +487,11 @@ export default function App() {
   // A file to open in My files once its folder is listed, from a comment on it.
   const [opening, setOpening] = useState<string | null>(null);
   const opened = useCallback(() => setOpening(null), []);
-  // Or only to show there, from Notes.
+  // Or only to show there, from Notes and To-dos.
   const [onlyShow, setOnlyShow] = useState(false);
+  // A note to open in Notes, from a to-do that's in it.
+  const [openingNote, setOpeningNote] = useState<string | null>(null);
+  const openedNote = useCallback(() => setOpeningNote(null), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -596,6 +604,13 @@ export default function App() {
     navigate(folder);
   }
 
+  /** A file shown where it is in My files, with its details. */
+  function showFile(file: string) {
+    browse(file.slice(0, file.lastIndexOf("/")));
+    setOnlyShow(true);
+    setOpening(file);
+  }
+
   function navigate(nextPath: string) {
     window.location.hash = encodeURIComponent(nextPath);
     setPath(nextPath);
@@ -628,7 +643,7 @@ export default function App() {
   async function signOut(keepAsking = false) {
     // What's just been typed in a note is saved first, or somebody says to leave it.
     if (!(await unsavedWork.finish())) {
-      if (!window.confirm("Your latest changes to a page aren’t saved. Sign out and lose them?")) return;
+      if (!window.confirm("Your latest changes aren’t saved. Sign out and lose them?")) return;
       unsavedWork.abandon();
     }
     calendarSettings.cancel();
@@ -894,6 +909,7 @@ export default function App() {
             {navItem("sync", <Laptop size={18} />, "Computers", { disabled: !hasFolder })}
             {backupsAvailable && navItem("backups", <History size={18} />, "Backups", { disabled: !hasFolder })}
             {navItem("notes", <NotebookPen size={20} />, "Notes", { disabled: !hasFolder })}
+            {navItem("todos", <ListTodo size={18} />, "To-dos", { disabled: !hasFolder })}
             {(mailOn || view === "mail" || view === "mailAccounts") && (
               <>
                 {navItem("mail", <MailIcon size={20} />, "Mail", { disabled: !hasFolder, unread: mailUnread })}
@@ -1049,18 +1065,37 @@ export default function App() {
                     setAddFrom(from);
                     setDialog("add");
                   }}
-                  onShowFile={(file) => {
-                    setView("files");
-                    navigate(file.slice(0, file.lastIndexOf("/")));
-                    setOnlyShow(true);
-                    setOpening(file);
-                  }}
+                  opening={openingNote}
+                  onOpened={openedNote}
+                  onShowFile={showFile}
                   isAdmin={me.isAdmin}
                   onShowLinks={() => show("shares")}
                   onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
                   onChanged={filesChanged}
                   revision={revision}
                   status={arrivals}
+                />
+              </Suspense>
+            ) : hasFolder && view === "todos" ? (
+              <Suspense
+                fallback={
+                  <div className="file-loading" role="status">
+                    <LoaderCircle className="spin" size={24} />
+                    Opening To-dos…
+                  </div>
+                }
+              >
+                <Todos
+                  userId={me.id}
+                  onSignedOut={signedOut}
+                  onOpenNote={(note) => {
+                    setOpeningNote(note);
+                    show("notes");
+                  }}
+                  onShowFile={showFile}
+                  isAdmin={me.isAdmin}
+                  onShowLinks={() => show("shares")}
+                  onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
                 />
               </Suspense>
             ) : view === "passwords" ? (

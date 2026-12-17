@@ -1056,6 +1056,36 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_to_do_asked_for_again_by_somebody_who_never_heard_is_added_once()
+    {
+        var list = await _notes.CreateListAsync("Groceries", None);
+        Task<Todo> Rice(string? adding) => _notes.AddAsync("Rice", null, list.Path, None, adding);
+        async Task<int> Rices() => (await Todos()).Count(todo => todo.Text == "Rice");
+
+        // At the same moment too, which is what giving up on a slow one and trying again can be.
+        var first = await Task.WhenAll(Rice("one"), Rice("one"));
+        Assert.Equal(first[0], first[1]);
+        Assert.Equal(1, await Rices());
+        // Saying the same is another, and so is one that doesn't say what it's asked for as.
+        await Rice("two");
+        await Rice(null);
+        await Rice(null);
+        Assert.Equal(4, await Rices());
+
+        // It isn't added again for having been taken out since, nor for its list having gone.
+        await _notes.AddAsync("Salt", null, list.Path, None, "salt");
+        await _notes.RemoveAsync((await Todos()).Single(todo => todo.Text == "Salt").Id, None);
+        Assert.Equal("Salt", (await _notes.AddAsync("Salt", null, list.Path, None, "salt")).Text);
+        Assert.DoesNotContain(await Todos(), todo => todo.Text == "Salt");
+        await _notes.DeleteListAsync(list.Path, [], _ => { }, None);
+        Assert.Equal(first[0], await Rice("one"));
+        // One that couldn't be added isn't remembered as though it had been.
+        Assert.Equal("not_found", await Refused(() => Rice("three")));
+        Assert.Equal("not_found", await Refused(() => Rice("three")));
+        Assert.Equal("invalid_path", await Refused(() => Rice(new string('x', 65))));
+    }
+
+    [Fact]
     public async Task Two_to_dos_added_at_once_before_there_is_a_list_are_both_in_it()
     {
         await Task.WhenAll(Enumerable.Range(0, 8).Select(number => _notes.AddAsync($"Job {number}", null, null, None)));
