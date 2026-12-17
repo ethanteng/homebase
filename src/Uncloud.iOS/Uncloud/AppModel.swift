@@ -301,6 +301,7 @@ final class AppModel {
         chat = nil
         try? FileManager.default.removeItem(at: beside(account, named: "Chat"))
         if let cache = notes?.cache { Task { await cache.removeAll() } }
+        notes?.close()
         notes = nil
         defaults.removeObject(forKey: Key.user)
         defaults.removeObject(forKey: Key.mail)

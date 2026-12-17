@@ -72,6 +72,12 @@ final class NotesModel {
         return editor
     }
 
+    /// Lets go of the editor, once whoever was signed in no longer is.
+    func close() {
+        made?.close()
+        made = nil
+    }
+
     /// Whether anything typed isn't saved, as far as anybody here knows.
     var unsaved: Bool { made.map { $0.unsaved > 0 } ?? !drafts.isEmpty }
 

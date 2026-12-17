@@ -124,6 +124,24 @@ final class NoteEditor: NSObject {
         view.load(URLRequest(url: Self.address))
     }
 
+    /// Stops for good, as whoever was signed in no longer is. What's typed and isn't saved is as it was last handed
+    /// over: the page isn't heard again, so nothing it does on its way out counts.
+    func close() {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "note")
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+        view.bar = nil
+        view.endEditing(true)
+        view.removeFromSuperview()
+        view.stopLoading()
+        view.loadHTMLString("", baseURL: nil)
+        (holder, state, unsaved) = (nil, nil, 0)
+        endBackground()
+        ready = true
+        for one in waiting { one.resume() }
+        waiting = []
+    }
+
     // MARK: What the app asks of it
 
     /// Opens a note on a screen.
