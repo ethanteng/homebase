@@ -29,13 +29,15 @@ public sealed class BookingPushTests : IAsyncDisposable
     {
         private readonly Lock _lock = new();
         private readonly List<string> _told = [];
-        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        /// <summary>The phone Apple says is gone, if any.</summary>
+        public string? Gone { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
             lock (_lock) _told.Add(body);
-            return new HttpResponseMessage(Status) { Content = new StringContent("{}") };
+            var gone = Gone is { } phone && body.Contains(phone, StringComparison.Ordinal);
+            return new HttpResponseMessage(gone ? HttpStatusCode.Gone : HttpStatusCode.OK) { Content = new StringContent("{}") };
         }
 
         /// <summary>What it's been sent since this was last asked, once whatever was sent has had time to arrive.</summary>
@@ -137,19 +139,26 @@ public sealed class BookingPushTests : IAsyncDisposable
         await using var host = _home.Host(push: _relay);
         var (owner, booker, times) = await ReadyAsync(host);
         await Ok(await owner.PutAsJsonAsync("/api/calendar/device", new { token = Phone }));
-        _relay.Status = HttpStatusCode.Gone;
-        await Ok(await BookAsync(booker, times[0]));
-        Assert.Single(await _relay.ToldAsync(1));
-        _relay.Status = HttpStatusCode.OK;
-        await Ok(await BookAsync(booker, times[1]));
-        Assert.Empty(await _relay.ToldAsync(0));
+        var other = await host.SignInAsync("owner");
+        await Ok(await other.PutAsJsonAsync("/api/calendar/device", new { token = Other }));
 
-        var phone = await host.SignInAsync("owner");
-        await Ok(await phone.PutAsJsonAsync("/api/calendar/device", new { token = Other }));
+        // Each time, a phone that's still told shows the booking has been told of. Only waiting for nothing to be sent,
+        // one told of late would be told to a phone that came after it. They're told one after another, the first to
+        // have come first, so the gone one is forgotten before the other is told.
+        _relay.Gone = Phone;
+        await Ok(await BookAsync(booker, times[0]));
+        Assert.Equal([Phone, Other], await PhonesAsync(2));
+        _relay.Gone = null;
+        await Ok(await BookAsync(booker, times[1]));
+        Assert.Equal([Other], await PhonesAsync(1));
+
+        await Ok(await owner.PutAsJsonAsync("/api/calendar/device", new { token = Phone }));
+        await Ok(await other.DeleteAsync("/api/session"));
         await Ok(await BookAsync(booker, times[2]));
-        Assert.Single(await _relay.ToldAsync(1));
-        await Ok(await phone.DeleteAsync("/api/session"));
-        await Ok(await BookAsync(booker, times[3]));
-        Assert.Empty(await _relay.ToldAsync(0));
+        Assert.Equal([Phone], await PhonesAsync(1));
     }
+
+    /// <summary>The phones told, in the order they were.</summary>
+    private async Task<string[]> PhonesAsync(int expected) =>
+        [.. (await _relay.ToldAsync(expected)).Select(body => JsonSerializer.Deserialize<JsonElement>(body).GetProperty("token").GetString()!)];
 }
