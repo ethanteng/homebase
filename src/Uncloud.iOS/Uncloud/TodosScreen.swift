@@ -105,6 +105,7 @@ struct TodoRowView: View {
     var body: some View {
         HStack(spacing: 13) {
             TickBox(done: todo.done, title: todo.text) { todos.tick(row) }
+                .disabled(todos.isChanging(row))
             Button {
                 if todo.note != nil { open(.note(.note(todo.path))) } else { editing = true }
             } label: {
@@ -137,18 +138,23 @@ struct TodoRowView: View {
         }
         .swipeActions(edge: .trailing) {
             // A line of a note is deleted in the note.
-            if todo.list != nil { Button("Delete", systemImage: "trash", role: .destructive) { todos.delete(row) } }
-            Button("Day", systemImage: "calendar") { pickingDay = true }.tint(.orange)
+            if todo.list != nil { deleteButton }
+            Button("Day", systemImage: "calendar") { pickingDay = true }.tint(.orange).disabled(todos.isChanging(row))
         }
         .contextMenu {
-            Button("Day…", systemImage: "calendar") { pickingDay = true }
+            Button("Day…", systemImage: "calendar") { pickingDay = true }.disabled(todos.isChanging(row))
             if todo.list != nil {
                 Button("Edit…", systemImage: "pencil") { editing = true }
-                Button("Delete", systemImage: "trash", role: .destructive) { todos.delete(row) }
+                deleteButton
             }
         }
         .sheet(isPresented: $editing) { TodoSheet(row: row) }
         .sheet(isPresented: $pickingDay) { DaySheet(day: todo.day) { todos.setDay(row, to: $0) } }
+    }
+
+    private var deleteButton: some View {
+        Button("Delete", systemImage: "trash", role: .destructive) { todos.delete(row) }
+            .disabled(todos.isChanging(row))
     }
 }
 
@@ -343,15 +349,19 @@ struct TodoSheet: View {
                             dismiss()
                         }
                         .frame(maxWidth: .infinity)
+                        .disabled(todos.isChanging(row))
                     }
                 }
             }
             .listSectionSpacing(12)
             .contentMargins(.top, 8, for: .scrollContent)
+            .disabled(busy)
             .navigationTitle(row == nil ? "New To-Do" : "To-Do")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }.disabled(busy)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else { Button("Done", systemImage: "checkmark") { Task { await save() } }.disabled(words.isEmpty) }
                 }
@@ -370,6 +380,7 @@ struct TodoSheet: View {
     private func save() async {
         guard !words.isEmpty, !busy else { return }
         busy = true
+        typing = false
         defer { busy = false }
         do {
             if let row {
