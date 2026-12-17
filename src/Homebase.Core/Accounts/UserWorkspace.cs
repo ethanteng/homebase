@@ -1,3 +1,4 @@
+using Homebase.Core.Notes;
 using Homebase.Core.Providers;
 using Microsoft.Extensions.Logging;
 
@@ -13,6 +14,8 @@ public sealed class UserWorkspace
     public string UserId { get; }
     public string Root { get; }
     public LibraryService Library { get; }
+    /// <summary>The notes and to-do lists among this account's files.</summary>
+    public NotesService Notes { get; }
     public IDropboxConnection Dropbox { get; }
     public ImportService Imports { get; }
     public ImportJobs Jobs { get; }
@@ -43,6 +46,7 @@ public sealed class UserWorkspace
         space ??= Storage.For;
         Library = new LibraryService(root, index) { Space = space };
         Library.Initialize();
+        Notes = new NotesService(Library);
         Imports = new ImportService(Library, log, loggers.CreateLogger<ImportService>()) { Space = space };
         // One import at a time per account, rather than one for the whole host: somebody else
         // bringing a folder home is no reason to be told to wait.

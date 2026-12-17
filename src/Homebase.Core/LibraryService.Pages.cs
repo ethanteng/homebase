@@ -1,4 +1,5 @@
 using System.Text;
+using Homebase.Core.Notes;
 using Homebase.Core.Pages;
 
 namespace Homebase.Core;
@@ -31,17 +32,40 @@ public sealed partial class LibraryService
     }
 
     /// <summary>
+    /// How long a sitting goes on between one version of it that's kept and the next. Saved as it's typed, a page is
+    /// replaced every few seconds by what the same person just wrote, and Trash isn't for that.
+    /// </summary>
+    public static readonly TimeSpan KeepOneOfASittingPer = TimeSpan.FromHours(1);
+
+    /// <summary>Saves a page that isn't being saved as it's typed, and says which version it is now.</summary>
+    public async Task<string> SavePageAsync(string path, string content, string? expected, CancellationToken cancellationToken) =>
+        (await SavePageAsync(path, content, expected, sitting: null, number: 0, cancellationToken)).Tag;
+
+    /// <summary>
     /// Saves what the editor sent as the page at <paramref name="path"/>, if the page is still the
     /// version tagged <paramref name="expected"/>: changed since — on a laptop it syncs with, say —
     /// it's left as it is, and the editor is told. Only pages Uncloud brought in or saved can be
-    /// changed. Returns the new version's tag.
+    /// changed.
     /// </summary>
-    public async Task<string> SavePageAsync(string path, string content, string? expected, CancellationToken cancellationToken)
+    /// <param name="sitting">
+    /// Which open editor this is, for one that saves as it's typed (docs/notes.md, Saving as it's typed). A page changed
+    /// since only by that editor's own saves, or by Uncloud ticking a line of it, is still saved: the first is a save
+    /// whose answer was lost, and the second is made again to what arrived.
+    /// </param>
+    /// <param name="number">Which of that editor's saves this is, each more than the last, so one that arrives late undoes nothing.</param>
+    /// <param name="making">
+    /// Whether the editor is asking to have its note made, not having heard that it was. What it expects is then the version
+    /// it was made as, and one that arrives after a later try is refused as a conflict, and not as a page that has changed.
+    /// </param>
+    public async Task<SavedPage> SavePageAsync(
+        string path, string content, string? expected, string? sitting, long number, CancellationToken cancellationToken,
+        bool making = false)
     {
         if (string.IsNullOrEmpty(expected))
             throw new LibraryException("Open the page again, then make your change.", "stale");
         if (Encoding.UTF8.GetByteCount(content) > PageSource.Largest)
             throw new LibraryException("This page is too long to save here.", "too_large");
+        sitting = Sitting(sitting);
         // Read before taking a turn: it touches nothing on the disk.
         var body = PageMarkup.Render(content);
 
@@ -60,27 +84,36 @@ public sealed partial class LibraryService
             if (!before.Editable)
                 throw new LibraryException(
                     "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
-            if (before.Tag != expected)
-                throw new LibraryException("This page changed since you opened it.", "stale");
+            var trail = Trail(item.Relative, before.Tag);
+            var sent = PageSource.Tag(Encoding.UTF8.GetBytes(content));
+            if (making && sitting is not null && trail.Late(sitting, number, sent))
+                throw SavedAlready();
+            var changes = trail.Since(expected, sitting, number, sent)
+                ?? throw new LibraryException("This page changed since you opened it.", "stale");
+            var merged = changes.Aggregate(body, (page, change) => TaskLines.Apply(page, change, loosely: true));
 
-            var bytes = new UTF8Encoding(false).GetBytes(PageDocument.Write(body, before.Html, item.Name, DateTimeOffset.UtcNow));
-            var bin = BinFolder();
-            Purge(bin);
-            var keepBefore = !BinnedLately(bin, item.Relative);
+            var now = Clock.GetUtcNow();
+            var bytes = Openable(PageDocument.Write(merged, before.Html, item.Name, now));
+            var keepBefore = trail.Keeps(sitting, now);
+            var bin = keepBefore ? BinFolder() : null;
+            if (bin is not null)
+            {
+                Purge(bin);
+                keepBefore = !BinnedLately(bin, item.Relative);
+            }
             NeedRoomFor(bytes.LongLength + (keepBefore ? new FileInfo(fullPath).Length : 0), "remove something from the page");
 
-            PathPolicy.RejectLink(temporary);
-            await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, File.GetUnixFileMode(fullPath));
-
-            // Looked at again just before: a laptop may have sent a newer one while this was written.
-            PathPolicy.RejectLink(fullPath);
-            if (!File.Exists(fullPath) || PageSource.Tag(await ReadPage(fullPath, cancellationToken)) != expected)
+            if (!await ReplaceAsync(temporary, fullPath, bytes, before.Tag, () =>
+                {
+                    if (keepBefore) CopyToBin(bin!, item);
+                }, cancellationToken))
                 throw new LibraryException("This page changed since you opened it.", "stale");
-            if (keepBefore) CopyToBin(bin, item);
-            // Replaced in one step, so the page is never missing: whatever syncs it sees it change.
-            File.Move(temporary, fullPath, overwrite: true);
-            return PageSource.Tag(bytes);
+            var tag = PageSource.Tag(bytes);
+            trail.Saved(tag, sitting, number, sent, now, kept: bin is not null);
+            // One that saves its note by name knows what it is, so it won't ask for it to be made again.
+            if (sitting is not null && _madeBy.TryGetValue(sitting, out var made))
+                _madeBy[sitting] = made with { Number = Math.Max(made.Number, number), Done = made.Done || !making };
+            return new SavedPage(tag, merged != body);
         }
         finally
         {
@@ -90,6 +123,25 @@ public sealed partial class LibraryService
             }
             finally { _edits.Release(); }
         }
+    }
+
+    /// <summary>
+    /// Writes a page out of sight and puts it in place of the one there in one step, so the page is never missing:
+    /// whatever syncs it sees it change. False, with nothing changed, when the page isn't the version expected any more:
+    /// a laptop may have sent a newer one while this was written.
+    /// </summary>
+    /// <param name="before">Done once it's certain, just before the page is replaced.</param>
+    private static async Task<bool> ReplaceAsync(
+        string temporary, string fullPath, byte[] bytes, string expected, Action? before, CancellationToken cancellationToken)
+    {
+        PathPolicy.RejectLink(temporary);
+        await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
+        PathPolicy.RejectLink(fullPath);
+        if (!File.Exists(fullPath) || PageSource.Tag(await ReadPage(fullPath, cancellationToken)) != expected) return false;
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, File.GetUnixFileMode(fullPath));
+        before?.Invoke();
+        File.Move(temporary, fullPath, overwrite: true);
+        return true;
     }
 
     /// <summary>
@@ -118,7 +170,7 @@ public sealed partial class LibraryService
                     "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
 
             var name = Path.GetFileName(fullPath);
-            var bytes = new UTF8Encoding(false).GetBytes(PageDocument.Write(body, before.Html, name, DateTimeOffset.UtcNow));
+            var bytes = Openable(PageDocument.Write(body, before.Html, name, DateTimeOffset.UtcNow));
             NeedRoomFor(bytes.LongLength, "remove something from the page");
             PathPolicy.RejectLink(temporary);
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
@@ -134,6 +186,18 @@ public sealed partial class LibraryService
             }
             finally { _edits.Release(); }
         }
+    }
+
+    /// <summary>
+    /// A page as it's written, refused when it's longer than one that can be opened again. What's written is longer than
+    /// what was sent, so a page that only just fitted could otherwise be saved once and never after.
+    /// </summary>
+    private static byte[] Openable(string page)
+    {
+        var bytes = new UTF8Encoding(false).GetBytes(page);
+        return bytes.LongLength <= PageSource.Largest
+            ? bytes
+            : throw new LibraryException("This page is too long to save here.", "too_large");
     }
 
     /// <summary>Where a page is written before it's put in place: out of sight, on the same drive.</summary>

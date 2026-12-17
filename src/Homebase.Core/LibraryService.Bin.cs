@@ -120,23 +120,23 @@ public sealed partial class LibraryService
         return bin;
     }
 
-    private static void ToBin(string bin, Item item) => IntoBin(bin, item, copy: false);
+    private void ToBin(string bin, Item item) => IntoBin(bin, item, copy: false);
 
     /// <summary>
     /// Puts a copy of a file in the bin and leaves the file where it is: the version of a page from
     /// before it was saved, which the saved one then replaces in a single step.
     /// </summary>
-    private static void CopyToBin(string bin, Item item) => IntoBin(bin, item, copy: true);
+    private void CopyToBin(string bin, Item item) => IntoBin(bin, item, copy: true);
 
     /// <summary>Whether something from this path went to the bin within <see cref="KeepOneVersionPer"/>.</summary>
-    private static bool BinnedLately(string bin, string relative)
+    private bool BinnedLately(string bin, string relative)
     {
-        var since = DateTimeOffset.UtcNow - KeepOneVersionPer;
+        var since = Clock.GetUtcNow() - KeepOneVersionPer;
         return Records(bin).Any(entry => entry.Record.DeletedAt > since
             && entry.Record.Path.Equals(relative, StringComparison.Ordinal) && Held(bin, entry.Id, entry.Record) is not null);
     }
 
-    private static void IntoBin(string bin, Item item, bool copy)
+    private void IntoBin(string bin, Item item, bool copy)
     {
         var id = Guid.NewGuid().ToString("N");
         var size = item.IsDirectory ? UsageService.Walk(item.FullPath) : new FileInfo(item.FullPath).Length;
@@ -144,7 +144,7 @@ public sealed partial class LibraryService
         var recordFile = Path.Combine(bin, $"{id}.json");
         PathPolicy.RejectLink(recordFile);
         File.WriteAllText(recordFile, JsonSerializer.Serialize(
-            new Deleted(item.Relative, item.IsDirectory, size, DateTimeOffset.UtcNow), RecordFormat));
+            new Deleted(item.Relative, item.IsDirectory, size, Clock.GetUtcNow()), RecordFormat));
         try
         {
             var holder = Directory.CreateDirectory(Path.Combine(bin, id)).FullName;
@@ -194,9 +194,9 @@ public sealed partial class LibraryService
             .ToArray();
     }
 
-    private static void Purge(string bin)
+    private void Purge(string bin)
     {
-        var cutoff = DateTimeOffset.UtcNow - KeepDeletedFor;
+        var cutoff = Clock.GetUtcNow() - KeepDeletedFor;
         foreach (var (id, record) in Records(bin).ToArray())
             if (record.DeletedAt < cutoff) Discard(bin, id);
     }

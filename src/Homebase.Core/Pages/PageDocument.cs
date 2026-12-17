@@ -13,13 +13,25 @@ namespace Homebase.Core.Pages;
 /// </summary>
 public static partial class PageDocument
 {
-    /// <summary>What Evernote's notes look like, with a checklist item's box set in front of its text.</summary>
-    private static readonly string Css = EvernotePage.Css + "li.task{list-style:none}li.task>input{margin:0 .45em 0 -1.35em}";
+    /// <summary>
+    /// What Evernote's notes look like, with a checklist item's box set in front of its text, on the same line, and its
+    /// day at the end of it: made from the line, which is what says it.
+    /// </summary>
+    private static readonly string Css = EvernotePage.Css
+        + "li.task{list-style:none}li.task>input{margin:0 .45em 0 -1.35em}li.task>input+p{display:inline}"
+        + "li.task[data-day]::before{content:attr(data-day);float:right;margin:.15em 0 0 .75em;padding:.05em .6em;border-radius:1em;"
+        + "background:#eaeef3;color:#4f5766;font-size:.8em;white-space:nowrap}";
 
     /// <param name="body">The page's content, from <see cref="PageMarkup.Render"/>.</param>
     /// <param name="before">The page as it was, whose dates and tags it keeps.</param>
     /// <param name="name">The page's file name, its title when it has no heading.</param>
-    public static string Write(string body, string before, string name, DateTimeOffset now)
+    /// <param name="created">When it was made, for a page that wasn't there before.</param>
+    /// <param name="named">
+    /// The name Uncloud gave its file after its title, kept in the page so that a name somebody chose since is never
+    /// taken for one of Uncloud's. Not said, the page keeps what it had.
+    /// </param>
+    public static string Write(
+        string body, string before, string name, DateTimeOffset now, DateTimeOffset? created = null, string? named = null)
     {
         var head = PageSource.Head(before);
         var page = new StringBuilder(body.Length + 2048)
@@ -28,16 +40,36 @@ public static partial class PageDocument
             .Append("<meta http-equiv=\"Content-Security-Policy\" content=\"").Append(PageSource.Policy).Append("\">\n")
             .Append("<meta name=\"referrer\" content=\"no-referrer\">\n")
             .Append("<meta name=\"generator\" content=\"").Append(PageSource.Generator).Append("\">\n");
-        if (Meta(head, "created") is { } created) page.Append("<meta name=\"created\" content=\"").Append(created).Append("\">\n");
-        page.Append("<meta name=\"updated\" content=\"")
-            .Append(now.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)).Append("\">\n");
+        if ((created is { } made ? Moment(made) : Meta(head, "created")) is { } since)
+            page.Append("<meta name=\"created\" content=\"").Append(since).Append("\">\n");
+        page.Append("<meta name=\"updated\" content=\"").Append(Moment(now)).Append("\">\n");
         if (Meta(head, "keywords") is { } keywords) page.Append("<meta name=\"keywords\" content=\"").Append(keywords).Append("\">\n");
+        if ((named is null ? Meta(head, "filename") : PageMarkup.Escape(named)) is { } filename)
+            page.Append("<meta name=\"filename\" content=\"").Append(filename).Append("\">\n");
         page.Append("<title>").Append(PageMarkup.Escape(Title(body) ?? Path.GetFileNameWithoutExtension(name))).Append("</title>\n")
             .Append("<style>").Append(Css).Append("</style>\n</head>\n<body>\n<article class=\"page\">\n")
             .Append(body)
             .Append("\n</article>\n</body>\n</html>\n");
         return page.ToString();
     }
+
+    /// <summary>What a meta tag in a page's head says, or null when it has none of that name.</summary>
+    internal static string? Said(string head, string name) =>
+        Meta(head, name) is { } content ? WebUtility.HtmlDecode(content) : null;
+
+    /// <summary>A page with the name Uncloud has given its file said in its head, in place of the one it had.</summary>
+    internal static string Renamed(string page, string named)
+    {
+        var head = PageSource.Head(page);
+        foreach (Match tag in MetaTag().Matches(head))
+            if (tag.Groups[1].Value.Equals("filename", StringComparison.OrdinalIgnoreCase))
+                return string.Concat(page.AsSpan(0, tag.Groups[2].Index), PageMarkup.Escape(named),
+                    page.AsSpan(tag.Groups[2].Index + tag.Groups[2].Length));
+        return page;
+    }
+
+    private static string Moment(DateTimeOffset time) =>
+        time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// A meta tag the page had, as written, when it can be carried over: written as it was by Uncloud,

@@ -9,8 +9,9 @@ A note is a web page in the person's own folder, and so is a list. A notebook is
 database: notes sync to computers, go in the backup, come back from Trash and are shared by link because
 they're files, and they open in any browser without Uncloud.
 
-This document is the design. The engine (phase 1) comes first, then the web app's screens, then the iPhone
-app's. Nothing is built yet. [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the
+This document is the design. Built so far is the engine (phase 1), in `src/Homebase.Core/Notes`, with
+[`/api/notes`](#the-api). No screens use it yet: the web app's come next, then the iPhone app's.
+[Still open](#still-open) lists what's left to settle, and [Phases](#phases) the
 order it's built in. What pages already do, such as how they're shown and what a save keeps, is in
 [technical.md](technical.md#notes-and-pages); this builds on it.
 
@@ -104,7 +105,8 @@ A notebook is a folder directly in `Notes`, `Evernote` or `Notion`:
 
 A folder holding only files, such as a note's pictures, isn't one. Notes directly in `Notes`, in no
 notebook, are under **All notes**. Those directly in `Evernote` or `Notion` are under a notebook of that
-name.
+name. A web page that was attached to an Evernote note is the note's, and isn't one itself, wherever the note
+is moved to ([Moving and deleting](#moving-and-deleting)).
 
 Renaming and deleting a notebook is renaming and deleting a folder, in My files. New notes can go into any
 notebook, Evernote's and Notion's too: an import never overwrites what's there.
@@ -121,9 +123,10 @@ changing one's mind leaves nothing behind.
 ### A note's name
 
 A note's file is named for its title, made safe for every computer it may sync to and at most 180 bytes
-long, as Evernote's are. A name already taken gets a number (`Lisbon 2.html`). So does one whose pictures'
-folder would be somebody else's: with a notebook called `Tax files`, a note titled "Tax" is
-`Tax 2.html`.
+long, as Evernote's are. A name already taken gets a number (`Lisbon 2.html`).
+Two kinds of name count as taken that aren't quite: one that differs only in capitals, since it would be the
+same file on a Mac it syncs to, and one whose pictures' folder would be somebody else's. With a notebook
+called `Tax files`, a note titled "Tax" is `Tax 2.html`.
 
 The title is typed after the note is made, and changed later. Renaming the file with every letter would have
 every computer it syncs to renaming it too, and shared links and open tabs chasing it. So saving never
@@ -153,6 +156,12 @@ then, their checklists can't hold days, so nothing in them is in To-dos.
 - **Moving a note** to another notebook takes its pictures' folder with it. A name taken there becomes the
   next free one, for both.
 - **Deleting** puts the note and its pictures in Trash, where they can be put back for 30 days.
+- **What was attached in Evernote** is in the same folder, and can be anything, web pages included. It goes
+  along too, however often the note is moved and once it's been changed here. A folder with web pages in it
+  could also be a notebook somebody called `Tax files`, beside a note called `Tax`. It's the note's only if
+  the note links into it, nothing in it is a note Uncloud brought in or saved, and the note wasn't made here,
+  since only pictures can be added to one. Otherwise it stays where it is, its pages are listed, and adding a
+  picture to the note is refused until one of the two is renamed.
 - A page from Notion keeps its pictures in a folder that holds the pages inside it too. Moving the page
   takes that folder along, pages and all. Deleting it leaves the folder when there are pages in it: somebody
   deleting one note hasn't asked to delete others.
@@ -188,7 +197,13 @@ still has the old version's tag, so its next save would be refused for a change 
 sitting, the host can see that the only versions since are that sitting's own, and takes it.
 
 A late save is refused, though. If the editor gave up on a save and sent another, and the first then
-arrives, its number is lower than one already written, so it doesn't undo what came after it.
+arrives, its number is lower than one already written, so it doesn't undo what came after it. The very same
+save sent again, as a phone can do by itself, is taken.
+
+Making a note has the same problem, and the same answer: an editor that asks again for its sitting's note,
+because it never heard that it was made, gets that one and not a second. What it sends is saved as any save
+from the version the note was made as: one that arrives after a later try is refused (409), and a line
+ticked in the meantime stays ticked.
 
 ### A note that changed meanwhile
 
@@ -238,11 +253,12 @@ and once it's done:
 
 It's the line a checklist has today, with two more attributes. They're attributes, not words, so the day
 can't be typed over or left behind by a bad edit, and a reader that doesn't know of them shows the line as
-before. The page's own stylesheet shows the day after the line, so it's there in any browser.
+before. The page's own stylesheet shows the day at the end of the line, in any browser.
 
 The editor sends the same two on its `<li>`, beside `data-checked`. The host checks them as it checks
-everything (`PageMarkup`): a day is a real date, `data-done` a moment in UTC and only on a line that's
-ticked. Anything else is refused. On a line that isn't a checklist's they mean nothing, and are left out.
+everything (`PageMarkup`): a day is a real date and `data-done` a moment in UTC, or the save is refused.
+Where they mean nothing they're left out: `data-done` on a line that isn't ticked, and either on a line that
+isn't a checklist's.
 
 ### Lists
 
@@ -254,7 +270,7 @@ Where a page is says what its lines are. In `To-dos` every line is a to-do, with
 only a line with a day is (3B). A list moved into `Notes` becomes a note, and its undated lines leave
 To-dos.
 
-A to-do added with no list, before there are any, goes into one called `To-dos`, made for it.
+A to-do added without saying which list goes into one called `To-dos`, made if it isn't there.
 
 ### Days
 
@@ -279,6 +295,8 @@ Nothing clears ticked lines away. They stay in the list's page, as they do in a 
 | Give it a day, change it | Yes | Yes |
 | Take its day away | Goes to the list's card | Leaves To-dos, and stays in the note |
 | Change its words, move it to another list, delete it | Yes | No: it opens the note |
+
+Lines under a to-do stay where they are when it's moved or deleted.
 
 Each changes that one line of the file and nothing else, byte for byte. If the file changed under it, such
 as by a laptop sending a newer one, the host reads it again and makes the change there.
@@ -308,9 +326,11 @@ change or the same sitting's own saves, the host makes those changes to what arr
 answer says it did (`merged`), and the editor reads the note again before its next save, to show the tick
 and to have it in what it sends.
 
-- The line is found by its words, as an id finds it. If it was being reworded at that moment, it's the line
-  in the same place, as long as neither side added or removed any.
-- If the line is gone from what was typed, the typing wins.
+- The line is found by its words, as an id finds it, and by its day where several say the same. If it was
+  being reworded at that moment, a tick or a day still reaches it, by its place, but only where every other
+  line says what it did. Otherwise it could be another line that took its place.
+- If the line is gone from what was typed, the typing wins. So it does when a line was deleted or reworded in
+  To-dos while somebody was typing in it.
 - A to-do added to a list from To-dos while the list is open somewhere is merged the same way, at the end.
 - Anything else since, and the save is refused as before.
 
@@ -329,28 +349,39 @@ import and from My files. So the index is checked against the folder each time i
    gone is dropped.
 3. The answer comes from the index.
 
-Any difference counts, not only a later time, so an older version put back from a backup is read again.
+Any difference counts, not only a later time, so an older version put back from a backup is read again. A page
+changed less than a second before it was read is read once more, since a drive may not tell two changes that
+close apart.
 
 The first time, everything is new. The host reads for about a second and a half, answers with what it has,
 and reads on in the background. Notes it hasn't reached are in the list by their file's name and date, and
 the answer says how many are left (`reading`), for the app to ask again.
+
+Measured in December 2026 on a Mac, with 5,000 made-up Evernote notes (176 MB): the first answer came in 1.6
+seconds and everything had been read in 9 or 10. From then on a list, a search, the to-dos or a tick each
+took about 25 milliseconds. The index was 107 MB, which counts towards the person's storage, as the rest of
+`index.db` does.
 
 It's in `.homebase/index.db`, the account's rebuildable cache, which is left out of backups and of synced
 folders:
 
 ```sql
 note_pages(id, path, area, notebook, size, changed,    -- the file, as it was when last seen
-           read_by, title, words, dated, kind)         -- read_by: the version of the reader that read it,
-                                                       -- 0 for not yet; a newer Uncloud reads again
-note_todos(page, line, id, words, done, done_at, day)  -- every checklist line of a list, and a note's with a day
-note_search(title, words)                              -- full text, as Mail's
+           conflict, read_by, read_at,                 -- read_by: the version of the reader that read it,
+           title, words, dated, kind,                  -- 0 for not yet; a newer Uncloud reads again
+           attached)                                   -- a web page attached to a note, so no note itself
+note_todos(page, line, id, words, done, done_at, day)  -- every checklist line of a list, and those of a
+                                                       -- note that have a day
+note_search(title, words)                              -- what to find a note by, with no copy of its words
 ```
 
 Throwing it away costs the time to read everything again, and loses nothing.
 
-A page over 8 MB, which can't be opened here, is listed by its file's name. A copy Syncthing made of a file
-changed in two places (`Soup.sync-conflict-….html`) is listed, marked as one, so nobody's words are out of
-sight. Its dated lines aren't gathered, or each would be in To-dos twice.
+A page that can't be opened just then, such as on a drive that's slow to wake, keeps what was known of it
+and is tried again after half a minute. A page over 8 MB, which can't be opened here, is listed by its
+file's name. A copy Syncthing made of a file changed in two places (`Soup.sync-conflict-….html`) is listed,
+marked as one, so nobody's words are out of sight. Its dated lines aren't gathered, or each would be in
+To-dos twice.
 
 ## Sharing
 
@@ -383,18 +414,18 @@ them.
 
 | | |
 | --- | --- |
-| `GET /?notebook=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind`, `editable`, `shared`, and `conflict` for Syncthing's copies. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
-| `POST /` | `{ notebook, content, sitting }`: a new note, with what's typed so far. Answers with `path` and `etag`. |
+| `GET /?notebook=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind` (`uncloud`, `evernote`, `notion` or `other`), `editable`, `shared`, and `conflict` for Syncthing's copies. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
+| `POST /` | `{ notebook, content, sitting, number }`: a new note, with what's typed so far. Answers with `path`, `etag` and `merged`. |
 | `DELETE /?path=` | To Trash, with its pictures. |
 | `POST /name?path=` | Names the file for its title ([A note's name](#a-notes-name)), answering with where it is now, changed or not, and its `etag`. |
 | `POST /move?path=` | `{ notebook }`: to another notebook, or to none. |
 | `POST /pictures?path=&name=` | A picture, as the request body, kept beside the note. Answers with its `src` for the page, and its `path`. |
-| `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`; and making one, `{ name }`. |
+| `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. |
 | `GET /todos?since=` | Every to-do still to do, and those ticked since that moment, by day, with the undated last; and the `lists`, each with `path`, `name`, `shared` and how many are `open`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, the `path` of its page, and `list` or `note` with that page's name. |
 | `GET /todos/done?before=&limit=` | What's been done, the last first, at most 500. |
 | `POST /todos` | `{ text, day, list }`: at the end of a list. |
 | `PATCH /todos/{id}` | `{ done, day, text, list }`. What's said is changed, `day: null` included, and the rest stays. Answers with it as it is now, whose id may be new. |
-| `DELETE /todos/{id}` | Out of its list. |
+| `DELETE /todos/{id}` | Out of its list, leaving any lines under it there. |
 | `POST /lists`, `PATCH`, `DELETE /lists?path=` | `{ name }`: making a list and renaming one; and deleting one, to Trash. |
 
 And on the routes pages already have, `/api/files/page` and `/api/shared/{token}/page`:
@@ -471,11 +502,12 @@ The editor has to learn `data-day` and `data-done` in the same change that first
 
 ## Phases
 
-1. **The engine and API**: `src/Homebase.Core/Notes` and `/api/notes`, with the two attributes, sittings,
-   merged saves and 304s on the page routes. Tested in `Homebase.Tests`, including that the index is right
-   after files change, move and vanish from outside and after it's thrown away; that a tick and a half-typed
-   note are both kept, whichever is saved first; that a late save never undoes a newer one; that a failed
-   rename leaves everything as it was; and that nobody reaches anybody else's notes.
+1. **The engine and API**: built, December 2026 (`src/Homebase.Core/Notes`, `LibraryService.Notes.cs`,
+   `NotesEndpoints.cs`), with the two attributes, sittings, merged saves and 304s on the page routes. Tested
+   in `Homebase.Tests`, including that the index is right after files change, move and vanish from outside
+   and after it's thrown away; that a tick and a half-typed note are both kept, whichever is saved first;
+   that a late save never undoes a newer one; that a failed rename leaves everything as it was; and that
+   nobody reaches anybody else's notes.
 2. **The web app**: Notes and To-dos in the sidebar, the editor with autosave, pictures and days, and the
    same editor through Editor links.
 3. **The iPhone app**: the tabs, Notes and To-Dos, and the editor.
