@@ -72,7 +72,7 @@ export function readTime(typed: string): string | null {
   const said = typed.toLowerCase().replace(/\s/g, "");
   if (said === "noon") return "12:00";
   if (said === "midnight") return "00:00";
-  const found = /^(\d{1,2})[:.h]?(\d{2})?(?:([ap])\.?m?\.?)?$/.exec(said);
+  const found = /^(\d{1,2})(?:[:.h]?(\d{2}))?(?:([ap])\.?m?\.?)?$/.exec(said);
   if (!found) return null;
   const [, hours, minutes = "00", half] = found;
   let hour = Number(hours);

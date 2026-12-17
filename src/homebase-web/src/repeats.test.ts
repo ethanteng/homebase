@@ -92,7 +92,10 @@ describe("a time", () => {
   });
 
   it("isn't wrong before it's all there", () => {
-    expect(["", "10:", "10:1", "n", "noo", "mid"].map(startsTime)).toEqual(Array(6).fill(true));
+    const unfinished = ["", "10:", "10.", "10h", "10:1", "n", "noo", "mid"];
+    expect(unfinished.map(readTime)).toEqual(Array(unfinished.length).fill(null));
+    expect(unfinished.map(startsTime)).toEqual(Array(unfinished.length).fill(true));
+    expect(["10:pm", "10.h", "PM", "Today", "To-dos"].map(readTime)).toEqual(Array(5).fill(null));
     expect(["25:", "10:7", "banana", "10:15x"].map(startsTime)).toEqual(Array(4).fill(false));
   });
 

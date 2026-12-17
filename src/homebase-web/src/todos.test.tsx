@@ -383,6 +383,11 @@ describe("To-dos", () => {
     act(() => time().focus());
     act(() => time().blur());
     expect(time()).toHaveValue("2 PM");
+    act(() => time().focus());
+    type("10:");
+    expect(reads()).toBe("");
+    fireEvent.keyDown(time(), { key: "Enter" });
+    expect(time()).toHaveValue("2 PM");
 
     // Escape is the way to think better of it.
     type("4");
