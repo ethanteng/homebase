@@ -31,6 +31,59 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which of the two apps the change reaches, so only those are built and shipped. The checks below always
+  # run. A run started by hand builds both.
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mac: ${{ steps.apps.outputs.mac }}
+      ios: ${{ steps.apps.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # A pull request is compared with what it merges into. A push to main is compared with the commit
+      # each app was last shipped from, not with the push before: that one's run may have failed, or been
+      # cancelled while it waited, and its changes have still to go out. Anything that can't be told
+      # leaves its commit empty, and that app is built.
+      - name: Compare with what was last shipped
+        id: apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mac='' ios=''
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            mac="$(git rev-parse HEAD^1)"
+            ios="$mac"
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # version.json goes up last, so it names a build that's all there.
+            build="$(gh release download mac-latest --pattern version.json --output - | jq -r .build || true)"
+            mac="$(git rev-parse --verify --quiet "$build^{commit}" || true)"
+            # The newest run on main whose TestFlight job sent a build, in whichever attempt.
+            while read -r run sha; do
+              sent="$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?filter=all&per_page=100" \
+                --jq 'any(.jobs[]; .name == "TestFlight" and .conclusion == "success")' || true)"
+              if [[ "$sent" == true ]]; then
+                ios="$(git rev-parse --verify --quiet "$sha^{commit}" || true)"
+                break
+              fi
+            done < <(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&per_page=50" \
+              --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+            # A TestFlight build stops opening after 90 days, so one getting on for that is replaced.
+            if [[ -n "$ios" ]] && (( $(date +%s) - $(git log -1 --format=%ct "$ios") > 60 * 24 * 60 * 60 )); then
+              echo "The last TestFlight build is over 60 days old."
+              ios=''
+            fi
+          fi
+          node scripts/changed-apps.mjs "$mac" "$ios" >> "$GITHUB_OUTPUT"
+
   check:
     name: check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -85,6 +138,8 @@ jobs:
   # TestFlight.
   ios:
     name: iOS app
+    needs: [changes]
+    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -148,6 +203,8 @@ jobs:
   # Apple Silicon and Intel. Built on a Mac because only a Mac can make the icon and sign it.
   app:
     name: app (${{ matrix.runtime }})
+    needs: [changes]
+    if: needs.changes.outputs.mac == 'true'
     runs-on: macos-latest
     # Signing takes under a minute; notarizing is Apple's queue, which took 24 and 40 minutes for
     # the first two submissions. Timing out only means main keeps the previous download, but a
@@ -276,7 +333,7 @@ jobs:
 
   # What the README links to: every build of main, published as the "mac-latest" release so the
   # download address never changes. Only after the checks and both apps pass, and never from a
-  # pull request.
+  # pull request. With nothing new for the Mac app, there's no build and this is skipped with it.
   publish:
     name: publish Mac app
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -337,7 +394,8 @@ jobs:
           gh release upload mac-latest dist/version.json --clobber
 
   # Every build of main, to TestFlight for the household, and runs started by hand, which is how a
-  # change to signing gets tried on a branch. Off until the app exists in App Store Connect and the
+  # change to signing gets tried on a branch. Skipped with the iOS job when nothing in the app changed.
+  # The job's name is how the first job finds the last one sent. Off until the app exists in App Store Connect and the
   # repository says so with the IOS_TESTFLIGHT variable (see docs/ios.md), so that nothing fails
   # for want of an app nobody has made yet. Never from a pull request.
   testflight:

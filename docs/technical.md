@@ -1575,8 +1575,8 @@ the Mac that built it and has to be allowed in System Settings on any other. For
 `notarytool` keychain profile or `UNCLOUD_NOTARY_KEY`, `UNCLOUD_NOTARY_KEY_ID` and `UNCLOUD_NOTARY_ISSUER` to
 an App Store Connect API key, to notarize and staple the disk image too. Notarized, the script also asks
 Gatekeeper (`spctl`) whether it would open the app, and fails if not. CI builds the app for Apple silicon and
-Intel on every run and keeps both as the run's **Artifacts**; see [Signing the app](#signing-the-app) for
-which of those are signed. Every push to `main` that passes also
+Intel on every run that changes something in it ([Check](#check)) and keeps both as the run's **Artifacts**; see [Signing the app](#signing-the-app) for
+which of those are signed. Every such push to `main` that passes also
 updates the `mac-latest` release with them (never deleting it, and without being cancelled part way), so
 `https://github.com/ethanteng/homebase/releases/download/mac-latest/Uncloud-osx-arm64.dmg` (and
 `…-osx-x64.dmg`) always serve the latest build; the README links there. A push that changed only the website runs no CI,
@@ -1613,7 +1613,7 @@ further, but trimmed copies differ, so they couldn't share. The app logs to
 ### Signing the app
 
 CI signs the app with the project's Developer ID and has Apple notarize it on every push to
-`main`, and on any run started by hand from the **Actions** tab, which is how to try a change to
+`main` that changes the app, and on any run started by hand from the **Actions** tab, which is how to try a change to
 signing on a branch before it reaches `main`. Pull request builds stay signed ad hoc: they never
 publish, and notarizing each push would only slow them down. A run that should sign and can't find
 the secrets fails, rather than publishing an app macOS stops.
@@ -1712,7 +1712,11 @@ The front-end tests also cover reading pages from Evernote and Notion into the e
 
 The front-end tests cover the return path: what the app does when a browser comes back from Dropbox carrying how the sign-in went. Every bug found there has been in React's lifecycle rather than in a function worth calling directly — an effect that did not run again when the element it wanted appeared, a browser call whose answer was discarded, a value that outlived the dialog it belonged to — so they render the app and arrive at it the way a browser does, standing in for what the host answers and nothing else.
 
-GitHub Actions runs this same script on every pull request and push to `main`, on both macOS and Linux. A change to nothing but the website (`landing/`, `vercel.json` and `src/homebase-web/vite.landing.config.ts`) runs `.github/workflows/website.yml` instead: the site's tests and the build Vercel runs, on Linux, in a minute or two. None of those files is in the app: CI would only build and test the same app again and, on `main`, notarize and publish it under a higher version number that tells every Mac there's an update. A change to those and anything else runs both. The tests cover filesystem, indexing, and request-boundary behavior; the native macOS folder chooser isn't automatable and still needs a manual pass, as does completing a real Dropbox sign-in.
+GitHub Actions runs this same script on every pull request and push to `main`, on both macOS and Linux. A change to nothing but the website (`landing/`, `vercel.json` and `src/homebase-web/vite.landing.config.ts`) runs `.github/workflows/website.yml` instead: the site's tests and the build Vercel runs, on Linux, in a minute or two. None of those files is in the app: CI would only build and test the same app again and, on `main`, notarize and publish it under a higher version number that tells every Mac there's an update. A change to those and anything else runs both.
+
+CI always runs the script, but builds only the apps a change reaches, which `scripts/changed-apps.mjs` works out. Everything counts towards the Mac app except what's known not to be in it, such as `docs/`, `tests/`, `services/` and `src/Uncloud.iOS/`. The iPhone app is `src/Uncloud.iOS/` and the note editor it carries: the files that editor imports from the web app, and the rules in `styles.css` that can apply to it. A change to `ci.yml` builds both. A pull request is compared with what it merges into. A push to `main` is compared with the commit each app was last shipped from (`version.json` in `mac-latest`, and the last run whose TestFlight job succeeded), so what a failed or cancelled run left behind goes out with the next push. To build and sign both whatever changed, run **CI** by hand from the **Actions** tab; that sends the iPhone app to TestFlight but doesn't publish the Mac app.
+
+The tests cover filesystem, indexing, and request-boundary behavior; the native macOS folder chooser isn't automatable and still needs a manual pass, as does completing a real Dropbox sign-in.
 
 ## Landing page
 
