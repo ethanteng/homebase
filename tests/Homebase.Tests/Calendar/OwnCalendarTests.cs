@@ -156,6 +156,60 @@ public sealed class OwnCalendarTests : IAsyncDisposable
         Assert.Equal(["2027-03-31 Rent", "2027-05-31 Rent", "2027-07-31 Rent"], await ScheduleAsync(owner, "2027-03-01", "2027-08-01"));
     }
 
+    [Fact]
+    public async Task An_edit_from_the_second_occurrence_cannot_restore_the_deleted_first()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var made = await Ok(await AddAsync(owner, Dentist(repeat: "FREQ=WEEKLY;BYDAY=TU")));
+        await Ok(await DeleteAsync(owner, Text(made, "id"), "&which=one"));
+        var second = (await GetAsync(owner, "events?from=2027-03-09&to=2027-03-10")).GetProperty("events")[0];
+        var changed = await Ok(await ChangeAsync(owner, Text(second, "id"), new { which = "later", repeat = "FREQ=DAILY" }));
+
+        Assert.Equal("2027-03-09T16:30:00Z", Text(changed, "start"));
+        Assert.Empty(await ScheduleAsync(owner, "2027-03-02", "2027-03-09"));
+        Assert.Equal(["2027-03-09T16:30:00Z Dentist", "2027-03-10T16:30:00Z Dentist"], await ScheduleAsync(owner, "2027-03-09", "2027-03-11"));
+    }
+
+    [Fact]
+    public async Task Changing_the_whole_series_returns_the_remaining_override()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var made = await Ok(await AddAsync(owner, Dentist(repeat: "FREQ=DAILY;UNTIL=20270304")));
+        var events = (await GetAsync(owner, "events?from=2027-03-02&to=2027-03-05")).GetProperty("events");
+        var middle = Text(events[1], "id");
+        await Ok(await ChangeAsync(owner, middle, new { which = "one", title = "Check-up" }));
+        await Ok(await DeleteAsync(owner, Text(made, "id"), "&which=one"));
+        await Ok(await DeleteAsync(owner, Text(events[2], "id"), "&which=one"));
+
+        var changed = await Ok(await ChangeAsync(owner, middle, new { which = "all", title = "Follow-up" }));
+        Assert.Equal((middle, "Follow-up"), (Text(changed, "id"), Text(changed, "title")));
+        Assert.Equal(["2027-03-03T16:30:00Z Follow-up"], await ScheduleAsync(owner, "2027-03-02", "2027-03-05"));
+    }
+
+    [Fact]
+    public async Task Busy_event_writes_wait_for_the_booking_turn()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var made = await Ok(await AddAsync(owner, Dentist()));
+        var userId = Text((await owner.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("user"), "id");
+        var booking = host.Services.GetRequiredService<BookingService>();
+        var calendar = host.Services.GetRequiredService<OwnCalendar>();
+        Task<CalendarEventWhole> adding, changing;
+        using (await booking.TurnAsync(userId, CancellationToken.None))
+        {
+            adding = calendar.AddAsync(userId, new EventDraft(Title: "Appointment", AllDay: true, Start: "2027-03-05", End: "2027-03-06"), Here, CancellationToken.None);
+            changing = calendar.ChangeAsync(userId, Text(made, "id"), new EventDraft(Title: "Check-up"), Here, CancellationToken.None);
+            Assert.False(adding.IsCompleted);
+            Assert.False(changing.IsCompleted);
+            Assert.Equal(["2027-03-02T16:30:00Z Dentist"], await ScheduleAsync(owner, "2027-03-01", "2027-03-08"));
+        }
+        Assert.Equal("Appointment", (await adding).Title);
+        Assert.Equal("Check-up", (await changing).Title);
+    }
+
     public static TheoryData<string, object> Wrong => new()
     {
         { "when it starts", new { title = "Nothing said" } },

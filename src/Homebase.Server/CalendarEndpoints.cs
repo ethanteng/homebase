@@ -130,10 +130,10 @@ internal static class CalendarEndpoints
 
         // Events of the person's own calendar. A new one says when it is; a change says only what's changing, and for one that
         // repeats, which of them: one, later for it and every one after it, or all.
-        app.MapPost("/api/calendar/events", (EventDraft request, string? zone, CurrentUser user, OwnCalendar own) =>
-            Results.Ok(own.Add(user.Id, request, zone)));
-        app.MapPatch("/api/calendar/events/{id}", (string id, EventDraft request, string? zone, CurrentUser user, OwnCalendar own) =>
-            Results.Ok(own.Change(user.Id, id, request, zone)));
+        app.MapPost("/api/calendar/events", async (EventDraft request, string? zone, CurrentUser user, OwnCalendar own, CancellationToken cancellationToken) =>
+            Results.Ok(await own.AddAsync(user.Id, request, zone, cancellationToken)));
+        app.MapPatch("/api/calendar/events/{id}", async (string id, EventDraft request, string? zone, CurrentUser user, OwnCalendar own, CancellationToken cancellationToken) =>
+            Results.Ok(await own.ChangeAsync(user.Id, id, request, zone, cancellationToken)));
         app.MapDelete("/api/calendar/events/{id}", (string id, string? which, string? version, string? zone, CurrentUser user, OwnCalendar own) =>
         {
             own.Remove(user.Id, id, which, version, zone);

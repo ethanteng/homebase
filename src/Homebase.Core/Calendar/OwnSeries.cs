@@ -35,8 +35,7 @@ internal static class OwnSeries
             edit = edit with { Start = On(start, series.Main!.Start), End = On(end, series.Main.Start) };
         if (seen.Original is not { } original || which == Which.All) return (All(series, seen, edit), null);
         if (which == Which.One) return (One(series, seen, original, edit), null);
-        // From its first on is all of it.
-        return Before(series, original) is { } before ? (All(From(series, original), seen, edit), before) : (All(series, seen, edit), null);
+        return (All(From(series, original), seen, edit), Before(series, original));
     }
 
     /// <summary>What's left of it without one time, or that and every later one. Null when there's nothing left, or it's all to go.</summary>

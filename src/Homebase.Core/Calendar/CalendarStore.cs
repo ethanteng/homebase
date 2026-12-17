@@ -29,7 +29,7 @@ internal sealed record StoredAccount(IReadOnlyList<string> Addresses, IReadOnlyL
 
 /// <summary>An event in the copy, as it was read.</summary>
 /// <param name="Series">For one time of a repeating event that Google keeps apart from it, which event.</param>
-internal sealed record StoredEvent(long Id, long Calendar, string Remote, string? Series, ReadSeries Read);
+internal sealed record StoredEvent(long Id, long Calendar, string Remote, string? Series, ReadSeries Read, string? Tag);
 
 /// <summary>
 /// One person's copy of their calendars, beside their files: <c>.calendar/calendar.db</c> (docs/calendar.md, Where it's
@@ -543,7 +543,7 @@ internal sealed partial class CalendarIndex : IDisposable
         }
     }
 
-    private const string EventColumns = "e.id, e.calendar, e.remote, e.series, e.read";
+    private const string EventColumns = "e.id, e.calendar, e.remote, e.series, e.read, e.tag";
 
     /// <summary>Events of shown calendars that might be at some time between these, in milliseconds since 1970.</summary>
     public IReadOnlyList<StoredEvent> Touching(long from, long to) => Events("""
@@ -575,7 +575,7 @@ internal sealed partial class CalendarIndex : IDisposable
         var events = new List<StoredEvent>();
         while (reader.Read())
             events.Add(new StoredEvent(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3), JsonSerializer.Deserialize<ReadSeries>(reader.GetString(4), Json)!));
+                reader.IsDBNull(3) ? null : reader.GetString(3), JsonSerializer.Deserialize<ReadSeries>(reader.GetString(4), Json)!, reader.IsDBNull(5) ? null : reader.GetString(5)));
         return events;
     }
 

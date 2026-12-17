@@ -141,7 +141,12 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
     public CalendarEventWhole Event(string id, string? zone)
     {
         using var index = store.Open();
-        var (row, series, happening) = Find(index, id, Viewer(zone));
+        return Event(index, id, Viewer(zone));
+    }
+
+    internal CalendarEventWhole Event(CalendarIndex index, string id, DateTimeZone viewer)
+    {
+        var (row, series, happening) = Find(index, id, viewer);
         var booking = index.BookingOf(row.Remote);
         var view = View(row, series, happening, booking is not null);
         var calendar = index.Calendar(row.Calendar);
@@ -155,22 +160,22 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
             calendar is not null && CanAnswer(calendar, happening.Event),
             booking is null ? null : BookingView.Of(index, BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)),
             series.Main is { Rules: [var rule], Also.Count: 0 } main ? CalendarRepeats.Plain(rule, main.Start)?.Text : null,
-            canEdit, canEdit ? index.Raw(row.Calendar, row.Remote)?.Tag : null);
+            canEdit, canEdit ? row.Tag : null);
     }
 
     /// <summary>What the schedule knows an event by: for one that repeats, at one of its times, or its first when that isn't said.</summary>
-    internal static string IdOf(StoredEvent row, EventTime? at) =>
-        row.Read.Main is { Repeats: true } main && (at ?? First(main)) is { } time
-            ? $"{row.Id}-{Name(time)}" : row.Id.ToString(CultureInfo.InvariantCulture);
+    internal static string IdOf(StoredEvent row, EventTime? at, DateTimeZone viewer) =>
+        row.Read.Main is { Repeats: true }
+            ? $"{row.Id}-{Name(at ?? First(row.Read, viewer) ?? throw Missing())}" : row.Id.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The first time a repeating event is still at, which needn't be the one it was made for.</summary>
-    private static EventTime? First(ReadEvent main)
+    /// <summary>A visible time of a repeating event, even if every unmodified occurrence has been deleted.</summary>
+    private static EventTime? First(ReadSeries series, DateTimeZone viewer)
     {
-        var from = main.Start.ToInstant(DateTimeZone.Utc) - NodaTime.Duration.FromDays(1);
+        var from = series.Main!.Start.ToInstant(viewer) - NodaTime.Duration.FromDays(1);
         for (var days = 32; days <= 32 * 400; days *= 4)
-            if (CalendarRepeats.Between(new ReadSeries(main, []), from, from + NodaTime.Duration.FromDays(days), DateTimeZone.Utc).Select(each => each.Original).FirstOrDefault() is { } first)
+            if (CalendarRepeats.Between(series, from, from + NodaTime.Duration.FromDays(days), viewer).FirstOrDefault()?.Original is { } first)
                 return first;
-        return main.Start;
+        return series.Changed.FirstOrDefault(each => !each.Cancelled)?.Original;
     }
 
     /// <summary>The event an id is of, and which time of it, or that there's none any more.</summary>

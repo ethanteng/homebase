@@ -23,26 +23,28 @@ public sealed record EventDraft(string? Id = null, string? Title = null, bool? A
 /// and kept nowhere else. They're in the same database as the copies of their other calendars, so the schedule, free times
 /// and bookings read them as they do any.
 /// </summary>
-public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, StorageAllotment? allotment = null)
+public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, BookingService bookings, StorageAllotment? allotment = null)
 {
     private const int LongestTitle = 500, LongestLocation = 1000, LongestNotes = 20_000;
 
     /// <summary>Adds an event.</summary>
     /// <param name="zone">Where the person is, for the answer.</param>
-    public CalendarEventWhole Add(string userId, EventDraft draft, string? zone)
+    public async Task<CalendarEventWhole> AddAsync(string userId, EventDraft draft, string? zone, CancellationToken cancellationToken)
     {
         var edit = Read(draft);
         if (edit is not { Start: { } start, End: { } end }) throw Invalid("Say when it starts and ends.");
         if (draft.Id is not null && !CalendarAccount.IsId(draft.Id)) throw Invalid("Give it an id of 32 lower-case hex digits, or none.");
         var store = engine.StoreFor(userId);
         CheckRoom(store);
+        var viewer = CalendarReader.Viewer(zone);
+        using var turn = await bookings.TurnAsync(userId, cancellationToken);
         using var index = store.Open();
         var calendar = index.Own();
         var remote = draft.Id ?? Guid.NewGuid().ToString("N");
-        index.Together(() =>
+        var shown = index.Together(() =>
         {
             // Sent again because the answer was lost, it's there already, as it was made or as it has been changed since.
-            if (index.Holds(calendar.Id, remote)) return;
+            if (index.Holds(calendar.Id, remote)) return Shown(userId, index, calendar, remote, null, viewer);
             var made = new ReadEvent
             {
                 Title = edit.Title is { Length: > 0 } title ? title : null,
@@ -54,22 +56,25 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
                 Rules = edit.Repeat is { } repeat ? [repeat.Text] : [],
             };
             Keep(index, calendar, remote, new ReadSeries(made, []));
+            return Shown(userId, index, calendar, remote, null, viewer);
         });
         engine.Changed(userId);
-        return Shown(userId, index, calendar, remote, null, zone);
+        return shown;
     }
 
     /// <summary>Changes an event, or of one that repeats, one time of it, or that and the rest.</summary>
     /// <param name="id">The event as the schedule has it, which for a repeating one says which time.</param>
-    public CalendarEventWhole Change(string userId, string id, EventDraft draft, string? zone)
+    public async Task<CalendarEventWhole> ChangeAsync(string userId, string id, EventDraft draft, string? zone, CancellationToken cancellationToken)
     {
         var edit = Read(draft);
         var store = engine.StoreFor(userId);
         CheckRoom(store);
+        var viewer = CalendarReader.Viewer(zone);
+        using var turn = await bookings.TurnAsync(userId, cancellationToken);
         using var index = store.Open();
-        var (calendar, remote, at) = index.Together(() =>
+        var shown = index.Together(() =>
         {
-            var (own, row, series, seen) = Opened(index, id, draft.Version, zone);
+            var (own, row, series, seen) = Opened(index, id, draft.Version, viewer);
             var which = Asked(seen, draft.Which);
             if (edit.Repeat?.Until is { } last && last < DateOnly.FromDateTime((edit.Start ?? seen.Start).At)) throw Invalid("It can’t stop repeating before it starts.");
             var (now, before) = OwnSeries.Change(series, seen, which, edit);
@@ -77,16 +82,16 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
             if (before is null)
             {
                 Keep(index, own, row.Remote, now);
-                return (own, row.Remote, which == Which.One ? seen.Original : null);
+                return Shown(userId, index, own, row.Remote, which == Which.One ? seen.Original : null, viewer);
             }
             // What was before it stays the event it was, and the rest is another.
             Keep(index, own, row.Remote, before);
             var rest = Guid.NewGuid().ToString("N");
             Keep(index, own, rest, now);
-            return (own, rest, null);
+            return Shown(userId, index, own, rest, null, viewer);
         });
         engine.Changed(userId);
-        return Shown(userId, index, calendar, remote, at, zone);
+        return shown;
     }
 
     /// <summary>Deletes an event, or of one that repeats, one time of it, or that and the rest.</summary>
@@ -95,7 +100,7 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
         using var index = engine.StoreFor(userId).Open();
         index.Together(() =>
         {
-            var (own, row, series, seen) = Opened(index, id, version, zone);
+            var (own, row, series, seen) = Opened(index, id, version, CalendarReader.Viewer(zone));
             if (OwnSeries.Without(series, seen, Asked(seen, which)) is { } left) Keep(index, own, row.Remote, left);
             else index.Drop(own.Id, row.Remote);
         });
@@ -109,12 +114,12 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
     internal static bool CanEdit(CalendarIndex index, StoredCalendar calendar, StoredEvent row) =>
         calendar.Account == CalendarAccount.OwnId && index.BookingOf(row.Remote) is null;
 
-    private static (StoredCalendar Own, StoredEvent Row, ReadSeries Series, Happening Seen) Opened(CalendarIndex index, string id, string? version, string? zone)
+    private static (StoredCalendar Own, StoredEvent Row, ReadSeries Series, Happening Seen) Opened(CalendarIndex index, string id, string? version, DateTimeZone viewer)
     {
-        var (row, series, seen) = CalendarReader.Find(index, id, CalendarReader.Viewer(zone));
+        var (row, series, seen) = CalendarReader.Find(index, id, viewer);
         var calendar = index.Calendar(row.Calendar) ?? throw CalendarReader.Missing();
         if (!CanEdit(index, calendar, row)) throw Invalid("This event can’t be changed from here.");
-        if (version is not null && version != index.Raw(calendar.Id, row.Remote)?.Tag) throw new LibraryException("This event has changed. Look at it again, then make your change.", "stale");
+        if (version is not null && version != row.Tag) throw new LibraryException("This event has changed. Look at it again, then make your change.", "stale");
         return (calendar, row, series, seen);
     }
 
@@ -136,10 +141,10 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
     }
 
     /// <summary>An event just written, at the time that was asked for, or its first.</summary>
-    private CalendarEventWhole Shown(string userId, CalendarIndex index, StoredCalendar calendar, string remote, EventTime? at, string? zone)
+    private CalendarEventWhole Shown(string userId, CalendarIndex index, StoredCalendar calendar, string remote, EventTime? at, DateTimeZone viewer)
     {
         var row = index.Event(calendar.Id, remote) ?? throw CalendarReader.Missing();
-        return engine.ReaderFor(userId).Event(CalendarReader.IdOf(row, at), zone);
+        return engine.ReaderFor(userId).Event(index, CalendarReader.IdOf(row, at, viewer), viewer);
     }
 
     private static EventEdit Read(EventDraft draft)

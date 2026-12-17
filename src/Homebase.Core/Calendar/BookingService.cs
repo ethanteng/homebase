@@ -60,7 +60,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     internal const string ManageWords = "Cancel or reschedule:";
 
     private readonly Lock _lock = new();
-    /// <summary>One booking at a time for each person, so two people can't take the same time at once.</summary>
+    /// <summary>Serializes bookings with local event writes so availability stays valid until the booking is reserved.</summary>
     private readonly Dictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
 
     private DateTimeOffset Now => options.Clock.GetUtcNow();
@@ -780,11 +780,11 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         return lines.Length > most ? lines[..most] : lines;
     }
 
-    private async Task<IDisposable> TurnAsync(string userId, CancellationToken cancellationToken)
+    internal async Task<IDisposable> TurnAsync(string userId, CancellationToken cancellationToken)
     {
         SemaphoreSlim turns;
         lock (_lock) turns = _turns.TryGetValue(userId, out var known) ? known : _turns[userId] = new SemaphoreSlim(1, 1);
-        if (!await turns.WaitAsync(TimeSpan.FromMinutes(1), cancellationToken)) throw new LibraryException("Uncloud is busy with other bookings. Try again in a moment.", "calendar_unreachable");
+        if (!await turns.WaitAsync(TimeSpan.FromMinutes(1), cancellationToken)) throw new LibraryException("Uncloud is busy updating the calendar. Try again in a moment.", "calendar_unreachable");
         // Turned off or deleted while this waited, nothing more is written for them.
         try { Active(userId); }
         catch
