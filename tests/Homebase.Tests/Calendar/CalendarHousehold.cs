@@ -20,6 +20,8 @@ internal sealed class CalendarHousehold : IAsyncDisposable
     public TestLinks Links { get; } = new();
     public TestInternet Internet { get; }
     public TestClock Clock { get; } = new();
+    /// <summary>The host's backups, as deleting past events asks about them: off, until a test says otherwise.</summary>
+    public Homebase.Core.Mail.MailBackups Backups { get; set; } = new(false, null);
 
     public string Config => Path.Combine(_temporary, "Config");
     public string Files => Directory.CreateDirectory(Path.Combine(_temporary, "Files")).FullName;
@@ -27,7 +29,7 @@ internal sealed class CalendarHousehold : IAsyncDisposable
     /// <summary>A host that looks only when it's asked to, so each test says when.</summary>
     public TestHost Host(GoogleApps? apps = null, IDictionary<string, string?>? settings = null, Homebase.Core.Sync.ISyncthingApi? syncthing = null,
         TimeSpan? retryAtMost = null, HttpMessageHandler? push = null, TimeSpan? revokeEvery = null,
-        TimeSpan? blocksEvery = null) => new(Config,
+        TimeSpan? blocksEvery = null, int deleteAtOnce = 250) => new(Config,
         settings: settings, syncthing: syncthing, mailPush: push,
         calendar: new CalendarOptions
         {
@@ -39,6 +41,8 @@ internal sealed class CalendarHousehold : IAsyncDisposable
             RetryAtMost = retryAtMost ?? TimeSpan.FromMilliseconds(200),
             RevokeEvery = revokeEvery ?? TimeSpan.FromMinutes(10),
             BlocksEvery = blocksEvery ?? TimeSpan.FromMinutes(10),
+            Backups = () => Backups,
+            DeleteAtOnce = deleteAtOnce,
             Clock = Clock,
             Internet = Internet,
         });

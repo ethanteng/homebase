@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, MapPin, Pencil, Repeat, TriangleAlert, Video } from "lucide-react";
+import { ExternalLink, History, MapPin, Pencil, Repeat, TriangleAlert, Video } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import CalendarSheet from "./CalendarSheet";
 import { calendarMark, webAddress } from "./calendarApi";
@@ -255,6 +255,13 @@ export default function CalendarEventSheet({
         <p className="calendar-event-line muted">
           <Repeat size={17} aria-hidden="true" />
           {whole?.repeat ? repeatWords(whole.repeat) : "Repeats"}
+        </p>
+      )}
+      {whole?.from && (
+        <p className="calendar-event-line muted">
+          <History size={17} aria-hidden="true" />
+          Was in {whole.from.calendar}
+          {whole.from.provider && `, on ${whole.from.provider}`}
         </p>
       )}
       {whole?.canAnswer && (

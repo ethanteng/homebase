@@ -484,18 +484,18 @@ describe("its accounts", () => {
   });
 
   it("disconnect one, once somebody's sure", async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
     await openAccounts();
     const disconnect = await main().findByRole("button", { name: "Disconnect ada@icloud.com" });
     fireEvent.click(disconnect);
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Nothing is deleted from iCloud Calendar."));
+    const ask = () => within(screen.getByRole("dialog", { name: "Disconnect ada@icloud.com?" }));
+    expect(ask().getByText("Its calendars go from Uncloud. Nothing is deleted from iCloud Calendar.")).toBeInTheDocument();
+    fireEvent.click(ask().getByRole("button", { name: "Cancel" }));
     expect(asked("DELETE", "/calendar")).toEqual([]);
 
-    confirm.mockReturnValue(true);
     accounts = accounts.slice(1);
     groups = groups.slice(1);
     fireEvent.click(disconnect);
+    fireEvent.click(ask().getByRole("button", { name: "Disconnect" }));
     await waitFor(() => expect(main().queryByRole("region", { name: "ada@icloud.com" })).toBeNull());
     expect(asked("DELETE", "/calendar").map((each) => each.path)).toEqual(["/calendar/accounts/a1"]);
   });

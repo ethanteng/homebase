@@ -27,7 +27,9 @@ internal static class CalendarRepeats
     /// <summary>
     /// Every time this is at that touches the range, its changed times as they are now, its cancelled ones left out.
     /// </summary>
-    public static IEnumerable<Happening> Between(ReadSeries series, Instant from, Instant to, DateTimeZone viewer, Action? limitReached = null)
+    /// <param name="unsure">Told when a rule can't be followed, or can't be to its end, so there may be times that aren't given.</param>
+    public static IEnumerable<Happening> Between(ReadSeries series, Instant from, Instant to, DateTimeZone viewer, Action? limitReached = null,
+        Action? unsure = null)
     {
         if (series.Main is { } main)
         {
@@ -39,7 +41,7 @@ internal static class CalendarRepeats
             if (!main.Cancelled)
             {
                 var changed = new Times(series.Changed.Select(change => change.Original).OfType<EventTime>(), viewer);
-                foreach (var happening in Unchanged(main, from, to, viewer, limitReached))
+                foreach (var happening in Unchanged(main, from, to, viewer, limitReached, unsure))
                     if (!changed.Has(happening.Start)) yield return happening;
             }
         }
@@ -124,6 +126,39 @@ internal static class CalendarRepeats
             : null;
     }
 
+    /// <summary>Whether a rule says when it ends, by a day or by how many times it gives.</summary>
+    public static bool Ends(string rule) => Parts(rule).Any(part => IsEnd(part) && part[(part.IndexOf('=') + 1)..].Length > 0);
+
+    /// <summary>A rule that gives no time after a day, nor any after it ended before.</summary>
+    public static string NoLaterThan(string rule, DateOnly last) => Parts(rule).FirstOrDefault(part => part.StartsWith("UNTIL=", StringComparison.OrdinalIgnoreCase)) is { Length: >= 14 } until
+        && DateOnly.TryParseExact(until[6..14], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var ended) && ended < last ? rule : EndingOn(rule, last);
+
+    /// <summary>A rule that ends on a day, wherever it ended before.</summary>
+    private static string EndingOn(string rule, DateOnly last) =>
+        string.Join(';', Parts(rule).Where(part => !IsEnd(part)).Append($"UNTIL={last.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}"));
+
+    /// <summary>
+    /// A rule that gives the same times, and ends on a day: that of its last, for one that ended after so many times or at a
+    /// moment. One that gives too many to count is as it was.
+    /// </summary>
+    public static string ToADay(string rule, EventTime start)
+    {
+        if (!Ends(rule) || Rule(rule, start) is not { } read) return rule;
+        if (read.Until is { } until)
+        {
+            var last = DateOnly.FromDateTime(until.Value);
+            // Before the time of day it's at, that day has none.
+            return EndingOn(rule, !start.Day && until.HasTime && until.Value.TimeOfDay < start.At.TimeOfDay ? last.AddDays(-1) : last);
+        }
+        var times = Given(rule, start, start.At, new DateTime(LastYear, 1, 1), out var more);
+        return more || times.Count == 0 ? rule : EndingOn(rule, DateOnly.FromDateTime(times[^1]));
+    }
+
+    private static string[] Parts(string rule) => rule.Split(';', StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool IsEnd(string part) =>
+        part.StartsWith("UNTIL=", StringComparison.OrdinalIgnoreCase) || part.StartsWith("COUNT=", StringComparison.OrdinalIgnoreCase);
+
     private static bool Touches(Happening happening, Instant from, Instant to) =>
         happening.From < to && (happening.To > from || (happening.To == happening.From && happening.From >= from));
 
@@ -144,7 +179,8 @@ internal static class CalendarRepeats
     private static int Days(ReadEvent read) => Math.Max(1, (read.End.At.Date - read.Start.At.Date).Days);
 
     /// <summary>The times the event's own rules give, less those it isn't at. Its first is one, whether or not its rules say so.</summary>
-    private static IEnumerable<Happening> Unchanged(ReadEvent main, Instant from, Instant to, DateTimeZone viewer, Action? limitReached = null)
+    private static IEnumerable<Happening> Unchanged(ReadEvent main, Instant from, Instant to, DateTimeZone viewer, Action? limitReached = null,
+        Action? unsure = null)
     {
         var except = new Times(main.Except, viewer);
         // On the event's own clock, with a day either side for where that is and how long it lasts.
@@ -156,9 +192,13 @@ internal static class CalendarRepeats
         var starts = new SortedSet<DateTime> { main.Start.At };
         foreach (var rule in main.Rules)
         {
-            var times = Given(rule, main.Start, early, late, out var truncated);
+            var times = Given(rule, main.Start, early, late, out var truncated, unsure);
             foreach (var at in times) starts.Add(at);
-            if (truncated) limitReached?.Invoke();
+            if (truncated)
+            {
+                limitReached?.Invoke();
+                unsure?.Invoke();
+            }
         }
 
         // Two rules, or a rule and a time added by hand, can give the same one.
@@ -180,11 +220,15 @@ internal static class CalendarRepeats
     }
 
     /// <summary>The times on the clock a rule gives from <paramref name="early"/> to <paramref name="late"/>, in order.</summary>
-    private static IReadOnlyList<DateTime> Given(string text, EventTime start, DateTime early, DateTime late, out bool truncated)
+    private static IReadOnlyList<DateTime> Given(string text, EventTime start, DateTime early, DateTime late, out bool truncated, Action? unsure = null)
     {
         truncated = false;
         var times = new List<DateTime>();
-        if (Rule(text, start) is not { } rule) return times;
+        if (Rule(text, start) is not { } rule)
+        {
+            unsure?.Invoke();
+            return times;
+        }
         try
         {
             var repeating = new CalendarEvent { Start = Plain(start.At, start.Day), RecurrenceRule = rule };
@@ -201,7 +245,7 @@ internal static class CalendarRepeats
             }
         }
         // It has no more however long it's looked for, or only past the last date there is: those it gave are its times.
-        catch (Exception error) when (error is EvaluationException or ArgumentException or InvalidOperationException or OverflowException) { }
+        catch (Exception error) when (error is EvaluationException or ArgumentException or InvalidOperationException or OverflowException) { unsure?.Invoke(); }
         return times;
     }
 

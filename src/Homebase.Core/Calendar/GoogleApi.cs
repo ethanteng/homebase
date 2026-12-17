@@ -8,7 +8,8 @@ namespace Homebase.Core.Calendar;
 /// <summary>An event as Google lists it.</summary>
 /// <param name="Series">For one time of a repeating event that was changed or called off, which event.</param>
 /// <param name="Gone">Whether the event was deleted: all there is to keep of it is nothing.</param>
-internal sealed record GoogleEvent(string Id, string? Tag, string? Series, bool Gone, string Body);
+/// <param name="CalledOff">Whether it's one time of a repeating event that isn't happening.</param>
+internal sealed record GoogleEvent(string Id, string? Tag, string? Series, bool Gone, string Body, bool CalledOff = false);
 
 /// <summary>A page of a calendar's events, or of what changed in it.</summary>
 /// <param name="Next">The next page, or null on the last.</param>
@@ -31,7 +32,8 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
     }
 
     /// <summary>Every calendar in the account with events to read. Ones that only say when somebody's busy have none.</summary>
-    public async Task<IReadOnlyList<FoundCalendar>> CalendarsAsync(bool canWrite, CancellationToken cancellationToken)
+    /// <param name="address">The address of the Google account.</param>
+    public async Task<IReadOnlyList<FoundCalendar>> CalendarsAsync(string address, bool canWrite, CancellationToken cancellationToken)
     {
         var calendars = new List<FoundCalendar>();
         string? page = null;
@@ -47,7 +49,13 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
                     CalendarReading.Text(item, "summaryOverride") ?? CalendarReading.Text(item, "summary") ?? "Calendar",
                     CalendarZones.Named(CalendarReading.Text(item, "timeZone")), role == "owner", canWrite && role is "owner" or "writer", main,
                     // One the person has unticked in Google Calendar starts out unticked here too.
-                    Shown: main || CalendarReading.Flag(item, "selected")));
+                    Shown: main || CalendarReading.Flag(item, "selected"),
+                    // Several people can have the owner's role in one, which Google says isn't the same as its being theirs: a
+                    // calendar other than somebody's first has one owner, whom it names.
+                    Whose: role != "owner" ? Whose.Others : main ? Whose.Theirs
+                        : CalendarReading.Text(item, "dataOwner") is { } owner ? owner.Equals(address, StringComparison.OrdinalIgnoreCase) ? Whose.Theirs : Whose.Others
+                        // Somebody's first calendar goes by their address, and this isn't this person's.
+                        : id.EndsWith("@group.calendar.google.com", StringComparison.OrdinalIgnoreCase) ? Whose.Seems : Whose.Others));
             }
             page = CalendarReading.Text(json, "nextPageToken");
         }
@@ -75,8 +83,8 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
         if (CalendarReading.Text(item, "id") is not { Length: > 0 } id) return null;
         var series = CalendarReading.Text(item, "recurringEventId");
         // One time of a repeating event called off is kept, as what says so.
-        return new GoogleEvent(id, CalendarReading.Text(item, "etag"), series,
-            series is null && CalendarReading.Text(item, "status") == "cancelled", item.GetRawText());
+        var cancelled = CalendarReading.Text(item, "status") == "cancelled";
+        return new GoogleEvent(id, CalendarReading.Text(item, "etag"), series, series is null && cancelled, item.GetRawText(), series is not null && cancelled);
     }
 
     /// <summary>One event as it is now, or null when it isn't there. Google goes on answering for a deleted one, as gone.</summary>
@@ -108,10 +116,11 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
         return answer.Status is HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound or HttpStatusCode.Gone ? null : Event(Written(answer));
     }
 
-    /// <summary>Deletes an event, if it's still the one with this tag, its guests told by Google. One that's gone already is as good; false when it's changed.</summary>
-    public async Task<bool> DeleteAsync(string calendar, string id, string tag, CancellationToken cancellationToken)
+    /// <summary>Deletes an event, if it's still the one with this tag. One that's gone already is as good; false when it's changed.</summary>
+    /// <param name="tell">Whether Google tells its guests.</param>
+    public async Task<bool> DeleteAsync(string calendar, string id, string tag, CancellationToken cancellationToken, bool tell = true)
     {
-        var answer = await SendAsync(HttpMethod.Delete, $"{Place(calendar, id)}?sendUpdates=all", null, tag, cancellationToken);
+        var answer = await SendAsync(HttpMethod.Delete, $"{Place(calendar, id)}?sendUpdates={(tell ? "all" : "none")}", null, tag, cancellationToken);
         if (answer.Status == HttpStatusCode.PreconditionFailed) return false;
         if (!answer.Ok && answer.Status is not (HttpStatusCode.NotFound or HttpStatusCode.Gone)) Written(answer);
         return true;

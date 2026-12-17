@@ -6,7 +6,8 @@ using System.Text;
 namespace Homebase.Tests.Calendar;
 
 /// <summary>What a test asked for, as a server would see it.</summary>
-internal sealed record TestRequest(string Method, Uri Url, string? SignIn, string Body, string? Depth, string? IfNoneMatch, string? IfMatch = null)
+internal sealed record TestRequest(string Method, Uri Url, string? SignIn, string Body, string? Depth, string? IfNoneMatch, string? IfMatch = null,
+    string? ScheduleReply = null)
 {
     public string Path => Url.AbsolutePath;
 }
@@ -37,7 +38,8 @@ internal sealed class TestInternet(params ITestSite[] sites) : HttpMessageHandle
             message.Content is null ? "" : await message.Content.ReadAsStringAsync(cancellationToken),
             message.Headers.TryGetValues("Depth", out var depth) ? depth.Single() : null,
             message.Headers.TryGetValues("If-None-Match", out var tag) ? tag.Single() : null,
-            message.Headers.TryGetValues("If-Match", out var over) ? over.Single() : null);
+            message.Headers.TryGetValues("If-Match", out var over) ? over.Single() : null,
+            message.Headers.TryGetValues("Schedule-Reply", out var reply) ? reply.Single() : null);
         Requests.Enqueue(request);
         if (InsteadAsync is { } instead && await instead(request, cancellationToken) is { } response) return response;
         var site = sites.FirstOrDefault(site => site.Serves(request.Url.Host));

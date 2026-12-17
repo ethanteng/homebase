@@ -18,6 +18,27 @@ export interface CalendarProvider {
   apps: string[] | null;
 }
 
+/** How long after they end an account's past events are deleted from its provider. */
+export interface CalendarDeleting {
+  unit: "never" | "hours" | "days" | "weeks" | "months" | "years";
+  /** None for as soon as they're over. */
+  amount: number;
+}
+
+/** What becomes of a connected account's events. */
+export interface CalendarKeeping {
+  /** Whether they're added to Uncloud: they stay there once they've gone from where they are. */
+  adding: boolean;
+  deleting: CalendarDeleting;
+  /** How many there are to add, and how many of this account's are only in Uncloud now. */
+  events: number;
+  kept: number;
+  /** Whether any of its calendars can be changed from here. */
+  canDelete: boolean;
+  /** Whether the host's backups are on, which deleting ones that are kept needs. */
+  backups: boolean;
+}
+
 export interface CalendarAccount {
   id: string;
   address: string;
@@ -36,6 +57,9 @@ export interface CalendarAccount {
     problem: string | null;
     checkedAt: string | null;
   };
+  /** What to call where its events are, beside them: Google. Nothing for a calendar's link. Missing from an older host, as what becomes of them is. */
+  service?: string;
+  keeping?: CalendarKeeping;
 }
 
 export interface CalendarView {
@@ -107,6 +131,8 @@ export interface CalendarEventWhole extends CalendarEvent {
   canEdit?: boolean;
   /** Which one it was when it was read, to send with a change to it. */
   version?: string | null;
+  /** The calendar one that's only in Uncloud was in before, and its service; null for one made here. */
+  from?: { calendar: string; provider: string } | null;
 }
 
 export interface CalendarSchedule {

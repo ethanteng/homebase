@@ -52,6 +52,9 @@ internal sealed record ReadEvent
     /// <summary>For one time of a repeating event that was changed, when that time was before.</summary>
     public EventTime? Original { get; init; }
 
+    /// <summary>Whether it repeats in a way that couldn't be read, so that all that's known of when it is is its first time.</summary>
+    public bool Unclear { get; init; }
+
     public bool Repeats => Rules.Count > 0 || Also.Count > 0;
 }
 

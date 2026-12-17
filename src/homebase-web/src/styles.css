@@ -9067,6 +9067,108 @@ dialog.side-sheet.mail-compose {
   height: auto;
   padding-bottom: 0;
 }
+/* What's to become of an account's events, under its calendars, and as the step after it's connected. */
+.calendar-keep-row,
+.calendar-keep-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+}
+.calendar-keep-row {
+  min-height: 58px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.calendar-keep-choice + .calendar-keep-choice {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.calendar-keep .calendar-keep-choice > div > span:first-child {
+  font-weight: 700;
+}
+.calendar-keep-row > div:first-child,
+.calendar-keep-choice > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.calendar-keep-row .muted,
+.calendar-keep-choice .muted {
+  font-size: 14px;
+}
+.calendar-keep .side-sheet-body {
+  gap: 18px;
+}
+.calendar-keep-done {
+  margin-top: 14px;
+}
+.calendar-keep-choice .calendar-after,
+.calendar-keep-choice .calendar-lost,
+.calendar-keep-row .calendar-lost {
+  grid-column: 1 / -1;
+}
+.calendar-after {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.calendar-keep-row .calendar-after > select {
+  width: 184px;
+  align-self: flex-end;
+}
+.calendar-after-own {
+  display: flex;
+  gap: 8px;
+}
+.calendar-after-own input {
+  width: 76px;
+}
+.calendar-after-own select {
+  flex: 1;
+  min-width: 0;
+}
+.calendar-lost {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--danger-line);
+  border-radius: 12px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 15px;
+}
+.calendar-lost svg {
+  flex: none;
+  margin-top: 2px;
+}
+.calendar-lost .link-button {
+  margin-top: 6px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.calendar-ask h2 {
+  font-size: 21px;
+  line-height: 1.3;
+}
+.calendar-ask p {
+  margin-top: 10px;
+  color: var(--muted);
+}
+.calendar-ask-actions,
+.calendar-ask-choices {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+}
+.calendar-ask-actions {
+  justify-content: flex-end;
+}
+.calendar-ask-choices {
+  flex-direction: column;
+}
 .calendar-preference {
   display: flex;
   flex-wrap: wrap;
@@ -9199,6 +9301,12 @@ dialog.side-sheet.mail-compose {
   }
   .calendar-account {
     padding: 12px 14px 4px;
+  }
+  .calendar-keep-row .calendar-after {
+    grid-column: 1 / -1;
+  }
+  .calendar-keep-row .calendar-after > select {
+    width: 100%;
   }
   /* The account on a line of its own, above what its columns are and the way to disconnect it. Other tables drop
      their second column here, which this one needs. */

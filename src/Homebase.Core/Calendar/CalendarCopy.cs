@@ -49,7 +49,8 @@ public sealed class CalendarCopyStatus
 /// Copies one calendar account and keeps the copy current (docs/calendar.md, Keeping a copy). Each look finds the
 /// account's calendars, then what changed in each: from Google and CalDAV servers that say, only that; from the rest,
 /// what's different. Everything comes in before anything is written, a calendar at a time, so a look that stops partway
-/// leaves each calendar as it was or as it is. It never writes to a provider: <see cref="CalendarWriter"/> does that.
+/// leaves each calendar as it was or as it is. All it ever does to a provider is delete past events from it, between
+/// looks, for somebody who has asked for that: <see cref="CalendarWriter"/> does the rest.
 /// </summary>
 internal sealed class CalendarCopy : IAsyncDisposable
 {
@@ -74,6 +75,13 @@ internal sealed class CalendarCopy : IAsyncDisposable
     private volatile bool _resting;
     private Task? _running;
     private Task? _stopping;
+    /// <summary>Deletes an event from the account's calendars, where that can be done. False when it isn't as it was copied.</summary>
+    private delegate Task<bool> Deleting(LeavingEvent leaving, CancellationToken cancellationToken);
+    /// <summary>Events that had changed at the provider since they were copied, as they were here.</summary>
+    private readonly HashSet<(long, string, string)> _differing = [];
+    private static (long, string, string) Version(LeavingEvent each) => (each.Calendar.Id, each.Remote, each.Tag!);
+    /// <summary>How many times running deleting past events has gone wrong, and when to try again.</summary>
+    private (int Times, DateTimeOffset Until) _deleting;
     /// <summary>Google's token for now, and when to ask for another.</summary>
     private (GoogleTokens Tokens, DateTimeOffset Until)? _access;
 
@@ -162,6 +170,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             var soon = true;
             try
             {
+                Deleting? delete;
                 // What unlocks it now, read each time: nothing that does is kept longer than it's used.
                 var secret = _accounts.Secret(_account) ?? throw new LibraryException(
                     "Uncloud can no longer read what it saved for this account. Disconnect it and connect it again.", "host_key");
@@ -170,7 +179,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
                     using var look = CancellationTokenSource.CreateLinkedTokenSource(stop);
                     look.CancelAfter(_options.LookLimit);
                     if (Status.Passes == 0) Status.State = CalendarCopyState.Copying;
-                    await LookAsync(secret, forBooking: asked.Count > 0, look.Token);
+                    delete = await LookAsync(secret, forBooking: asked.Count > 0, look.Token);
                 }
                 catch (CalendarRefusedException refused)
                 {
@@ -186,6 +195,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
                 looked = true;
                 foreach (var each in asked) each.TrySetResult(true);
                 (retry, refusals) = (_options.RetryAfter, 0);
+                if (delete is not null) await DeletePastAsync(delete, stop);
                 await WaitAsync(_account.Kind == CalendarKind.Feed ? _options.FeedEvery : _options.AskEvery, stop);
                 continue;
             }
@@ -254,24 +264,112 @@ internal sealed class CalendarCopy : IAsyncDisposable
         if (poked.IsCompleted) _poked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private async Task LookAsync(string secret, bool forBooking, CancellationToken stop)
+    /// <summary>
+    /// Deletes past events from the provider, for an account whose person has asked for that (docs/calendar.md, Deleting
+    /// past events): so many, oldest first, each only as it was copied. It's never in the way of a booking, which waits for
+    /// the next look, nor does its going wrong say anything about the copy, which is as good as it was.
+    /// </summary>
+    private async Task DeletePastAsync(Deleting delete, CancellationToken stop)
+    {
+        if (Now < _deleting.Until) return;
+        var changed = new HashSet<long>();
+        using var index = _store().Open();
+        try
+        {
+            var keeping = index.Keeping(_account.Id);
+            if (!keeping.Deleting.On) return;
+            DateTimeOffset? backedUp = null;
+            if (keeping.Adding)
+            {
+                // What's only in Uncloud, and in no backup, would have one copy.
+                index.Note(_account.Id, Now);
+                var backups = _options.BackupsNow();
+                if (!backups.On || backups.LastComplete is not { } at || keeping.Deleting.Since >= at) return;
+                backedUp = at;
+            }
+            var going = index.Deletable(_account.Id, keeping.Deleting.Cutoff(Now), backedUp).Where(each => !_differing.Contains(Version(each)))
+                .Take(_options.DeleteAtOnce).ToList();
+            foreach (var each in going)
+            {
+                lock (_asking)
+                    if (_asked.Count > 0) return;
+                // Changed while this was going on, it's as they say now.
+                if (index.Keeping(_account.Id) != keeping) return;
+                if (!await DeleteAsync(index, delete, each, stop)) continue;
+                index.Deleted(each, keeping.Adding, Now);
+                changed.Add(each.Calendar.Id);
+            }
+            _deleting = default;
+            // The rest go after another look, straight away.
+            if (going.Count == _options.DeleteAtOnce && changed.Count > 0) Poke();
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            var wait = Shorter(_options.RetryAfter * Math.Pow(2, Math.Min(_deleting.Times, 10)), _options.RetryAtMost);
+            if (error is CalendarBusyException { After: { } after } && after > wait) wait = Shorter(after, TimeSpan.FromHours(6));
+            _deleting = (_deleting.Times + 1, Now + wait);
+            _logger.LogWarning(error, "Couldn't delete past events of calendar account {Account} from its provider", _account.Id);
+        }
+        finally
+        {
+            // Told once, rather than for each: there can be thousands.
+            if (changed.Count > 0) Tell(index, () => index.Together(() => { foreach (var calendar in changed) index.Touch(calendar); }));
+        }
+    }
+
+    /// <summary>Deletes one from the provider. False for one that has changed there since, which the next look has as it is, or that can't be.</summary>
+    private async Task<bool> DeleteAsync(CalendarIndex index, Deleting delete, LeavingEvent each, CancellationToken stop)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(_options.WriteLimit);
+        try
+        {
+            if (await delete(each, limit.Token)) return true;
+            // Not asked for again as it was here: a server that goes on saying it has changed has others to get to.
+            _differing.Add(Version(each));
+            return false;
+        }
+        catch (LibraryException refused) when (refused.Code == "calendar_refused")
+        {
+            _logger.LogWarning(refused, "An event of calendar account {Account} can't be deleted from its provider", _account.Id);
+            index.Spare(_account.Id, each.Uid!);
+            return false;
+        }
+    }
+
+    private async Task<Deleting?> LookAsync(string secret, bool forBooking, CancellationToken stop)
     {
         var store = _store();
         if (Storage.Room(_space(Path.GetDirectoryName(store.Root)!)?.FreeBytes) is <= 0)
             throw new LibraryException("There isn’t room on your Uncloud’s drive to copy your calendars. Make some room and it will carry on.", "insufficient_storage");
         using var index = store.Open();
+        index.SetProvider(_account.Id, _account.Service);
         switch (_account.Kind)
         {
             case CalendarKind.Google:
-                await GoogleAsync(index, secret, forBooking, stop);
-                break;
+                return await GoogleAsync(index, secret, forBooking, stop);
             case CalendarKind.CalDav:
-                await CalDavAsync(index, secret, stop);
-                break;
+                return await CalDavAsync(index, secret, stop);
             default:
                 await LinkAsync(index, secret, stop);
-                break;
+                return null;
         }
+    }
+
+    /// <summary>
+    /// Takes out events that have gone from their calendar. Past ones stay in Uncloud, in the person's own calendar, when
+    /// that's what they've asked for: one that was still to come isn't happening.
+    /// </summary>
+    /// <param name="leaving">Those of them that stay, when they were worked out before anything else was written.</param>
+    private bool Take(CalendarIndex index, StoredCalendar calendar, IReadOnlyCollection<string> remotes, IReadOnlyList<LeavingEvent>? leaving = null)
+    {
+        if (remotes.Count == 0) return false;
+        leaving ??= index.Leaving(calendar, remotes, Now);
+        var changed = false;
+        foreach (var remote in remotes) changed |= index.Delete(calendar.Id, remote);
+        index.Adopt(leaving, Now);
+        return changed;
     }
 
     /// <summary>
@@ -302,7 +400,13 @@ internal sealed class CalendarCopy : IAsyncDisposable
         if (calendars.Count == 0)
             // Not taken as every calendar having been deleted, which would throw away what was chosen for each.
             throw new LibraryException($"{_account.Provider.Name} says there aren’t any calendars in this account.", "calendar_server");
-        Tell(index, () => index.SetCalendars(_account.Id, calendars, unsure));
+        Tell(index, () => index.Together(() =>
+        {
+            // A calendar that's gone takes its events along, but for the past ones that stay.
+            var leaving = new List<LeavingEvent>();
+            index.SetCalendars(_account.Id, calendars, unsure, gone => leaving.AddRange(index.Leaving(gone, null, Now)));
+            index.Adopt(leaving, Now);
+        }));
     }
 
     /// <summary>Does some writing, and tells whoever's waiting when it changed anything.</summary>
@@ -315,7 +419,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
 
     // Google
 
-    private async Task GoogleAsync(CalendarIndex index, string secret, bool forBooking, CancellationToken stop)
+    private async Task<Deleting> GoogleAsync(CalendarIndex index, string secret, bool forBooking, CancellationToken stop)
     {
         async Task<string> Access(bool another, CancellationToken cancellationToken)
         {
@@ -328,8 +432,9 @@ internal sealed class CalendarCopy : IAsyncDisposable
         var google = new GoogleApi(_http, Access);
         await Access(false, stop);
         index.SetAccount(_account.Id, new StoredAccount([_account.Address], []));
-        Found(index, await google.CalendarsAsync(_access!.Value.Tokens.Scopes.Contains(GoogleSignIn.Write), stop));
+        Found(index, await google.CalendarsAsync(_account.Address, _access!.Value.Tokens.Scopes.Contains(GoogleSignIn.Write), stop));
         await EachAsync(index, calendar => GoogleCalendarAsync(index, google, calendar, forBooking, stop));
+        return (each, limit) => google.DeleteAsync(each.Calendar.Remote, each.Remote, each.Tag!, limit, tell: false);
     }
 
     /// <summary>
@@ -367,19 +472,25 @@ internal sealed class CalendarCopy : IAsyncDisposable
             Tell(index, () => index.Together(() =>
             {
                 var changed = false;
-                foreach (var each in events)
-                    changed |= each.Gone
-                        ? index.Delete(calendar.Id, each.Id)
-                        : index.Put(calendar, own, each.Id, each.Tag, CalendarReading.Google, each.Body, each.Series);
+                // Deleted whole, a repeating event takes the times of it that were changed along. Those can be called off in the
+                // same answer, so what there was of it is known first.
+                // And one time of somebody else's series, which is all the person was asked to, is gone when it's called off.
+                var series = events.Where(each => each is { Gone: false, Series: null }).Select(each => each.Id).ToHashSet(StringComparer.Ordinal);
+                bool IsGone(GoogleEvent each) => each.Gone
+                    || (each is { CalledOff: true, Series: { } of } && !series.Contains(of) && !index.Holds(calendar.Id, of));
+                var gone = events.Where(IsGone).Select(each => each.Id).ToHashSet(StringComparer.Ordinal);
+                var leaving = index.Leaving(calendar, gone, Now);
+                // In order: one that changed while its pages were being read can be in two, and is as the last has it.
+                foreach (var each in events.Where(each => !gone.Contains(each.Id)))
+                    changed |= index.Put(calendar, own, each.Id, each.Tag, CalendarReading.Google, each.Body, each.Series);
+                changed |= Take(index, calendar, [.. gone, .. gone.SelectMany(id => index.ChangedTimes(calendar.Id, id)).Select(time => time.Remote)], leaving);
                 if (token is null)
                 {
                     // All there is: whatever else is here has gone from there.
                     var there = events.Where(each => !each.Gone).Select(each => each.Id).ToHashSet(StringComparer.Ordinal);
-                    foreach (var remote in index.Tags(calendar.Id).Keys.Where(remote => !there.Contains(remote))) changed |= index.Delete(calendar.Id, remote);
+                    changed |= Take(index, calendar, [.. index.Tags(calendar.Id).Keys.Where(remote => !there.Contains(remote))]);
                 }
-                // Deleted whole, a repeating event takes the times of it that were changed along.
-                foreach (var each in events.Where(each => each.Gone))
-                    foreach (var time in index.ChangedTimes(calendar.Id, each.Id)) changed |= index.Delete(calendar.Id, time.Remote);
+                if (changed) index.Return(calendar);
                 // Once a token has worked, the calendar is one Google says changes for after all. One it gives no token for
                 // is as one whose token it refuses.
                 index.Looked(calendar.Id, Now, next, null, refusals: token is not null ? 0 : next is null ? refusals + 1 : refusals);
@@ -391,7 +502,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
 
     // CalDAV
 
-    private async Task CalDavAsync(CalendarIndex index, string secret, CancellationToken stop)
+    private async Task<Deleting> CalDavAsync(CalendarIndex index, string secret, CancellationToken stop)
     {
         var dav = new CalDav(_http, _account.Provider, _account.Server!, _account.Username ?? _account.Address, secret);
         var account = index.Account(_account.Id);
@@ -411,6 +522,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             ? CalDavCalendarAsync(index, dav, calendar, now, account!.Addresses, stop)
             : throw new LibraryException($"{_account.Provider.Name} couldn’t say anything about this calendar just now. What was copied " +
                                          "is still here, and it will ask again.", "calendar_unreachable"));
+        return (each, limit) => dav.DeleteAsync(each.Calendar.Remote, each.Remote, each.Tag!, limit, tell: false);
     }
 
     /// <summary>
@@ -464,16 +576,17 @@ internal sealed class CalendarCopy : IAsyncDisposable
                     // A calendar can have things to do in it too, which aren't events.
                     changed |= body.Contains("BEGIN:VEVENT", StringComparison.OrdinalIgnoreCase)
                         ? index.Put(calendar, own, key, tag, CalendarReading.Ics, body)
-                        : index.Delete(calendar.Id, key);
+                        : Take(index, calendar, [key]);
                 // Gone between being listed and being asked for.
-                foreach (var key in left) changed |= index.Delete(calendar.Id, key);
-                if (changed) index.Touch(calendar.Id);
+                changed |= Take(index, calendar, left);
+                if (!changed) return;
+                index.Return(calendar);
+                index.Touch(calendar.Id);
             }));
         }
         Tell(index, () => index.Together(() =>
         {
-            var changed = false;
-            foreach (var key in gone) changed |= index.Delete(calendar.Id, key);
+            var changed = Take(index, calendar, gone);
             if (missed == 0) index.Looked(calendar.Id, Now, token, found.Tag);
             else
                 index.Failed(calendar.Id, $"{_account.Provider.Name} couldn’t give Uncloud {missed} of this calendar’s events. " +
@@ -504,7 +617,8 @@ internal sealed class CalendarCopy : IAsyncDisposable
             var changed = false;
             foreach (var each in feed.Events) changed |= index.Put(calendar, [], each.Key, null, CalendarReading.Ics, each.Text);
             var there = feed.Events.Select(each => each.Key).ToHashSet(StringComparer.Ordinal);
-            foreach (var key in index.Tags(calendar.Id).Keys.Where(key => !there.Contains(key))) changed |= index.Delete(calendar.Id, key);
+            changed |= Take(index, calendar, [.. index.Tags(calendar.Id).Keys.Where(key => !there.Contains(key))]);
+            if (changed) index.Return(calendar);
             index.Looked(calendar.Id, Now, null, got.Tag, got.Modified);
             if (changed) index.Touch(calendar.Id);
         }));

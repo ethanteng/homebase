@@ -15,7 +15,7 @@ namespace Homebase.Core.Calendar;
 internal static partial class CalendarReading
 {
     /// <summary>Raised when events are read differently, so copies from before are read again from what was sent.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     public const string Ics = "ics";
     public const string Google = "google";
@@ -35,12 +35,48 @@ internal static partial class CalendarReading
         }
     }
 
+    /// <summary>What every calendar that has an event calls it, or nothing when it isn't said.</summary>
+    public static string Uid(string format, string body)
+    {
+        if (format == Google)
+            // Every time of a repeating event has its name, so one that's kept on its own goes by the id that's only its.
+            return GoogleApi.Json(body) is { ValueKind: JsonValueKind.Object } json
+                ? (Text(json, "recurringEventId") is null ? Text(json, "iCalUID") : null) ?? Text(json, "id") ?? ""
+                : "";
+        string? name = null, time = null, first = null;
+        var depth = 0;
+        foreach (var (line, _) in CalendarText.Unfolded(body))
+        {
+            if (CalendarText.Is(line, "BEGIN", "VEVENT")) (depth, time) = (1, null);
+            else if (depth > 0 && line.StartsWith("BEGIN:", StringComparison.OrdinalIgnoreCase)) depth++;
+            else if (depth > 0 && line.StartsWith("END:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (--depth > 0) continue;
+                // The event itself, which every changed time of it here is part of.
+                if (time is null) return name ?? "";
+                first ??= time;
+            }
+            else if (depth == 1)
+            {
+                name ??= CalendarText.Value(line, "UID")?.Trim();
+                time ??= CalendarText.Value(line, "RECURRENCE-ID")?.Trim();
+            }
+        }
+        // Only some times of somebody else's series, which goes by the same name: it's those that this is.
+        return name is null ? "" : first is null ? name : $"{name}#{first}";
+    }
+
     private static ReadSeries? FromIcs(string body, IReadOnlyCollection<string> own, string? zone)
     {
         Ical.Net.Calendar? calendar;
+        var unclear = false;
         try { calendar = Ical.Net.Calendar.Load(body); }
         // A rule that isn't one, which Ical.Net won't have the rest of the file for: the event is still when it starts.
-        catch (Exception error) when (error is not OutOfMemoryException && Rules().IsMatch(body)) { calendar = Ical.Net.Calendar.Load(Rules().Replace(body, "")); }
+        catch (Exception error) when (error is not OutOfMemoryException && Rules().IsMatch(body))
+        {
+            calendar = Ical.Net.Calendar.Load(Rules().Replace(body, ""));
+            unclear = true;
+        }
         if (calendar is null) return null;
         var zones = new Zones(calendar, zone);
         ReadEvent? main = null;
@@ -49,7 +85,7 @@ internal static partial class CalendarReading
         {
             if (Event(each, own, zones) is not { } read) continue;
             if (read.Original is not null) changed.Add(read);
-            else main ??= read;
+            else main ??= read with { Unclear = unclear || read.Unclear };
         }
         return main is null && changed.Count == 0 ? null : new ReadSeries(main, changed);
     }
@@ -78,7 +114,9 @@ internal static partial class CalendarReading
             var email = Address(guest.Value, guest);
             return new CalendarGuest(Blank(guest.CommonName) is { } name && !name.Equals(email, StringComparison.OrdinalIgnoreCase) ? name : null,
                 email, CalendarAnswers.Of(guest.ParticipationStatus),
-                organizer is not null && organizer.Equals(email, StringComparison.OrdinalIgnoreCase), IsOwn(email),
+                organizer is not null && organizer.Equals(email, StringComparison.OrdinalIgnoreCase),
+                // In the person's own calendar, which has no address of theirs to go by, it's said.
+                IsOwn(email) || guest.Parameters.Get(CalendarIcs.Self) is not null,
                 string.Equals(guest.Role, "OPT-PARTICIPANT", StringComparison.OrdinalIgnoreCase));
         }).ToList();
         if (organizer is not null && guests.Count > 0 && !guests.Any(guest => guest.Organizer))
@@ -88,6 +126,7 @@ internal static partial class CalendarReading
         var location = Blank(each.Location);
         string? Extra(string name) => Blank(each.Properties.FirstOrDefault(property => property.Name == name)?.Value?.ToString());
         var link = Web(each.Url?.ToString());
+        var also = each.RecurrenceDates.GetAllDates().Concat(each.RecurrenceDates.GetAllPeriods().Select(period => period.StartTime)).Select(zones.Time).ToList();
         var shown = string.Equals(each.Transparency, "OPAQUE", StringComparison.OrdinalIgnoreCase);
         var free = string.Equals(each.Transparency, "TRANSPARENT", StringComparison.OrdinalIgnoreCase);
         return new ReadEvent
@@ -107,8 +146,9 @@ internal static partial class CalendarReading
                 location, link, notes),
             Guests = guests,
             Rules = [.. each.Properties.AllOf("RRULE").Select(rule => rule.Value?.ToString()).OfType<string>()],
-            Also = [.. each.RecurrenceDates.GetAllDates().Concat(each.RecurrenceDates.GetAllPeriods().Select(period => period.StartTime))
-                .Select(zones.Time).OfType<EventTime>().Where(time => time.Day == start.Day)],
+            Also = [.. also.OfType<EventTime>().Where(time => time.Day == start.Day)],
+            // A day, for an event at a time, doesn't say when that day it is.
+            Unclear = also.Any(time => time?.Day != start.Day),
             Except = [.. each.ExceptionDates.GetAllDates().Select(zones.Time).OfType<EventTime>()],
             Original = zones.Time(each.RecurrenceIdentifier?.StartTime),
         };
@@ -189,6 +229,7 @@ internal static partial class CalendarReading
                     // Days for a whole-day event, whichever way they were written.
                     Also = [.. repeats.Also.Select(time => Whole(time, start))],
                     Except = [.. repeats.Except.Select(time => Whole(time, start))],
+                    Unclear = repeats.Unclear,
                 };
         }
         return new ReadSeries(read, []);

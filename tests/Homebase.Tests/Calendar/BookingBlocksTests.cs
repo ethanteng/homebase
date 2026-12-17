@@ -421,7 +421,12 @@ public sealed class BookingBlocksTests : IAsyncDisposable
         }.ToString());
         direct.Open();
         using var command = direct.CreateCommand();
-        command.CommandText = "ALTER TABLE blocks DROP COLUMN calendar_name; PRAGMA user_version = 3";
+        command.CommandText = """
+            ALTER TABLE blocks DROP COLUMN calendar_name;
+            DROP INDEX ix_events_uid;
+            ALTER TABLE events DROP COLUMN uid; ALTER TABLE events DROP COLUMN noted; ALTER TABLE events DROP COLUMN noted_at; ALTER TABLE calendars DROP COLUMN whose;
+            PRAGMA user_version = 3
+            """;
         command.ExecuteNonQuery();
 
         using var upgraded = store.Open();

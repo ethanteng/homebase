@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import { X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import type { CalendarEventWhole } from "./calendarApi";
-import { draftBody, draftChanges, draftOf, draftPlace, draftProblem, repeatsOtherwise, retryDraftChanges, startingAt } from "./calendarDraft";
+import { draftBody, draftChanges, draftOf, draftPlace, draftProblem, repeatsOtherwise, retryDraftChanges, startingAt, UNSAID } from "./calendarDraft";
 import type { Draft, Which } from "./calendarDraft";
 import { addDays, dayWords, zoneHere } from "./calendarTime";
 import CalendarSheet from "./CalendarSheet";
@@ -197,7 +197,8 @@ export function QuickEvent({
 /** How it repeats: never, one of those with a name, or a schedule of somebody's own, which opens under it. */
 function RepeatField({ id, draft, onChange }: { id: string; draft: Draft; onChange: (repeat: string | null) => void }) {
   const { repeat, day } = draft;
-  const kind = kindOf(repeat, day);
+  const kind = repeat === UNSAID ? UNSAID : kindOf(repeat, day);
+  const [unsaid] = useState(kind === UNSAID);
   // Chosen, it's one of somebody's own though what it starts from has a name.
   const [own, setOwn] = useState(kind === "custom");
   return (
@@ -209,12 +210,14 @@ function RepeatField({ id, draft, onChange }: { id: string; draft: Draft; onChan
           className="path-input"
           value={own ? "custom" : kind}
           onChange={(event) => {
-            const next = event.target.value as Kind;
+            const next = event.target.value as Kind | typeof UNSAID;
             setOwn(next === "custom");
-            if (next !== "custom") onChange(repeatOf(next, day));
-            else if (repeat === null) onChange(writeRepeat(repeatFrom(day, "WEEKLY")));
+            if (next === UNSAID) onChange(UNSAID);
+            else if (next !== "custom") onChange(repeatOf(next, day));
+            else if (repeat === null || repeat === UNSAID) onChange(writeRepeat(repeatFrom(day, "WEEKLY")));
           }}
         >
+          {unsaid && <option value={UNSAID}>As it does now</option>}
           <option value="never">Never</option>
           {(["day", "weekday", "week", "month", "year"] as const).map((each) => (
             <option key={each} value={each}>

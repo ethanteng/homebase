@@ -122,7 +122,8 @@ struct CalendarAccountView: View {
                     .confirmationDialog("Disconnect \(account.title(calendar.calendars(of: id)))?", isPresented: $confirming, titleVisibility: .visible) {
                         Button("Disconnect", role: .destructive) { disconnect(account, calendar) }
                     } message: {
-                        Text("Its calendars are taken out of Uncloud. Nothing is deleted from \(account.providerName).")
+                        let stay = account.keeping?.adding == true ? "Its events stay in Uncloud." : "Its calendars are taken out of Uncloud."
+                        Text("\(stay) Nothing is deleted from \(account.providerName).")
                     }
                 } footer: {
                     if let failure { Text(failure).foregroundStyle(.red) }

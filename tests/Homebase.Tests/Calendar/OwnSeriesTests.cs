@@ -256,6 +256,37 @@ public sealed class OwnSeriesTests
         Assert.Equal(["03-15 10:00 Piano", "03-22 10:00 Piano", "03-29 10:00 Piano"], Times(now, "2027-04-01"));
     }
 
+    /// <summary>One from another calendar can repeat in ways there are no words for here, which it goes on doing.</summary>
+    [Fact]
+    public void One_that_repeats_in_a_way_there_are_no_words_for_goes_on_as_it_did()
+    {
+        var first = Kept(new ReadSeries(Piano("FREQ=MONTHLY;BYDAY=1MO").Main! with { Also = [At("2026-12-23T16:30")], Video = "https://meet.google.com/abc-defg-hij",
+            Guests = [new CalendarGuest("Kim", "kim@example.com", CalendarAnswers.Accepted, true, false, false), new CalendarGuest(null, "me@example.com", CalendarAnswers.Declined, false, true, true)] }, []));
+        Assert.Equal((CalendarAnswers.Declined, "https://meet.google.com/abc-defg-hij"), (first.Main!.Answer, first.Main.Video));
+        Assert.Equal([("Kim", "kim@example.com", true, false), (null, "me@example.com", false, true)], first.Main.Guests.Select(guest => (guest.Name, guest.Email!, guest.Organizer, guest.Self)));
+        Assert.Equal(["12-07 16:30 Piano", "12-23 16:30 Piano", "01-04 16:30 Piano", "02-01 16:30 Piano"], Times(first, "2027-03-01"));
+
+        Assert.Equal(["12-07 18:00 Piano", "12-23 18:00 Piano", "01-04 18:00 Piano", "02-01 18:00 Piano"], Times(Change(first, "2026-12-07T16:30", Which.All, To("2026-12-07T18:00", "2026-12-07T19:00")).Now, "2027-03-01"));
+        var (now, before) = Change(first, "2027-01-04T16:30", Which.Later, new EventEdit(Title: "Lesson"));
+        Assert.Equal((["12-07 16:30 Piano", "12-23 16:30 Piano"], ["01-04 16:30 Lesson", "02-01 16:30 Lesson"]), (Times(before, "2027-03-01"), Times(now, "2027-03-01")), Both);
+        Assert.Equal(["12-07 16:30 Piano", "12-23 16:30 Piano"], Times(OwnSeries.Without(first, Seen(first, "2027-01-04T16:30"), Which.Later), "2027-03-01"));
+        Assert.Equal(["12-07 16:30 Piano", "01-04 16:30 Piano"], Times(Kept(OwnSeries.Without(first, Seen(first, "2026-12-23T16:30"), Which.One)!)));
+    }
+
+    [Theory]
+    [InlineData("FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO")]
+    [InlineData("FREQ=WEEKLY;COUNT=3", "FREQ=WEEKLY;UNTIL=20261221")]
+    [InlineData("FREQ=WEEKLY;UNTIL=20261222T003000Z;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261221")]
+    [InlineData("FREQ=WEEKLY;UNTIL=20261222T002959Z;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261220")]
+    [InlineData("FREQ=WEEKLY;UNTIL=20261222", "FREQ=WEEKLY;UNTIL=20261222")]
+    [InlineData("FREQ=DAILY;COUNT=99999", "FREQ=DAILY;COUNT=99999")]
+    public void However_a_rule_says_it_ends_it_is_by_a_day(string rule, string day)
+    {
+        var start = At("2026-12-07T16:30");
+        Assert.Equal(day, CalendarRepeats.ToADay(rule, start));
+        Assert.Equal(Times(Piano(rule)), Times(Piano(day)));
+    }
+
     [Theory]
     [InlineData("FREQ=WEEKLY", "FREQ=WEEKLY;BYDAY=MO")]
     [InlineData("FREQ=WEEKLY;WKST=SU;INTERVAL=1;BYDAY=WE,MO", "FREQ=WEEKLY;BYDAY=MO,WE")]

@@ -74,7 +74,7 @@ internal static class OwnSeries
         var same = after is null || moving.Rule?.Pattern == after.Pattern;
         var start = same ? moving.Begins() : moving.Begins(after!);
         var now = Words(main, edit) with { Start = start, End = same && edit.Start is null ? main.End : moving.End(start), Rules = after is null ? main.Rules : [after.Text] };
-        if (!same) return new ReadSeries(now with { Except = [] }, []);
+        if (!same) return new ReadSeries(now with { Also = [], Except = [] }, []);
 
         bool Is(EventTime time) => after?.Until is not { } last || Date(time) <= last;
         var changed = new List<ReadEvent>();
@@ -99,7 +99,11 @@ internal static class OwnSeries
         // Sent to a day the rest don't follow it to, such as a weekday's to a Saturday, it's there on its own.
         if (edit.Start is { } said && !series.Changed.Any(each => Same(original, each.Original!)) && moving.Start(original) is { } its && !Same(its, said))
             changed.Add(now with { Original = its, Start = said, End = edit.End!, Rules = [], Also = [], Except = [] });
-        return new ReadSeries(now with { Except = [.. main.Except.Select(moving.Start).OfType<EventTime>().Where(Is)] }, changed);
+        return new ReadSeries(now with
+        {
+            Also = [.. main.Also.Select(moving.Start).OfType<EventTime>()],
+            Except = [.. main.Except.Select(moving.Start).OfType<EventTime>().Where(Is)],
+        }, changed);
     }
 
     /// <summary>It, up to the day before this time of it. Null when there's nothing before it.</summary>
@@ -110,7 +114,10 @@ internal static class OwnSeries
         if (last < DateOnly.FromDateTime(main.Start.At)) return null;
         var before = new ReadSeries(main with
         {
-            Rules = [.. main.Rules.Select(rule => CalendarRepeats.Plain(rule, main.Start) is { } plain ? plain.EndingOn(plain.Until < last ? plain.Until : last).Text : rule)],
+            Rules = [.. main.Rules.Select(rule => CalendarRepeats.Plain(rule, main.Start) is { } plain
+                ? plain.EndingOn(plain.Until < last ? plain.Until : last).Text
+                : CalendarRepeats.NoLaterThan(rule, last))],
+            Also = [.. main.Also.Where(time => Earlier(time, original))],
             Except = [.. main.Except.Where(time => Earlier(time, original))],
         }, [.. series.Changed.Where(each => Earlier(each.Original!, original))]);
         return Any(before) ? before : null;
@@ -125,6 +132,7 @@ internal static class OwnSeries
         {
             Start = first,
             End = first with { At = first.At + (main.End.At - main.Start.At), OffsetSeconds = null, Zone = main.End.Zone },
+            Also = [.. main.Also.Where(time => !Earlier(time, original))],
             Except = [.. main.Except.Where(time => !Earlier(time, original))],
         }, [.. series.Changed.Where(each => !Earlier(each.Original!, original))]);
     }

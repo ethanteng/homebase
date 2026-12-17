@@ -14,6 +14,8 @@ internal sealed class TestGoogleCalendar(string id, string name)
     public string Name { get; set; } = name;
     public string Role { get; init; } = "owner";
     public bool Primary { get; init; }
+    /// <summary>Whom Google says it belongs to, for a calendar that isn't somebody's first.</summary>
+    public string? DataOwner { get; set; }
     public bool Selected { get; init; } = true;
     /// <summary>As Google's own calendars do: the token just given is refused (410).</summary>
     public bool RefusesTokens { get; set; }
@@ -78,7 +80,10 @@ internal sealed class TestGoogle : ITestSite
     public Func<TestRequest, HttpResponseMessage?>? Instead { get; set; }
 
     public TestGoogleCalendar Add(string id, string name, string role = "owner", bool primary = false, bool selected = true, bool refusesTokens = false) =>
-        Calendars[id] = new TestGoogleCalendar(id, name) { Role = role, Primary = primary, Selected = selected, RefusesTokens = refusesTokens };
+        Calendars[id] = new TestGoogleCalendar(id, name)
+        {
+            Role = role, Primary = primary, Selected = selected, RefusesTokens = refusesTokens, DataOwner = primary ? null : role == "owner" ? Address : "somebody@gmail.com",
+        };
 
     /// <summary>The person approving, on Google's page: the address the browser is then sent to.</summary>
     public string Approve(string page, string? scope = null)
@@ -130,7 +135,7 @@ internal sealed class TestGoogle : ITestSite
                 items = Calendars.Values.Select(calendar => new JsonObject
                 {
                     ["id"] = calendar.Id, ["summary"] = calendar.Name, ["timeZone"] = "America/Los_Angeles", ["accessRole"] = calendar.Role,
-                    ["primary"] = calendar.Primary ? true : null, ["selected"] = calendar.Selected ? true : null,
+                    ["primary"] = calendar.Primary ? true : null, ["selected"] = calendar.Selected ? true : null, ["dataOwner"] = calendar.DataOwner,
                 }),
             });
         var parts = path.Split('/');
@@ -181,6 +186,8 @@ internal sealed class TestGoogle : ITestSite
         if (request.Method == "DELETE")
         {
             calendar.Delete(id);
+            // The times of a repeating event go with it.
+            foreach (var time in calendar.Events.Where(each => (string?)each.Value.Event["recurringEventId"] == id).Select(each => each.Key).ToList()) calendar.Events.Remove(time);
             if (Tells(found, query)) Told.Add($"DELETE {id}");
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }

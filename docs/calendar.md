@@ -18,7 +18,7 @@ events, with [`/api/calendar`](#the-api) to read it all; the web app's screens (
 the Uncloud app on a computer catching a sign-in to Google; and [booking links](#booking-links) (phase 4), with
 the pages people book from, and [answering invitations](#answering-invitations); and what becomes of it all when
 somebody is turned off or deleted ([Everybody's own](#everybodys-own), phase 5); and [the iPhone app](#the-iphone-app)
-(phase 6); and [Uncloud's own calendar](#unclouds-own-calendar) on the web (the first part of phase 8). Reading has been tested
+(phase 6); and [Uncloud's own calendar](#unclouds-own-calendar) on the web and [keeping events](#keeping-events) from connected calendars in it (the first two parts of phase 8). Reading has been tested
 against stand-ins for Google and CalDAV, and with one person's real Google and iCloud accounts. Booking and
 answering, which write to calendars, have been tried only with the stand-ins so far. Fastmail,
 Zoho and Proton haven't been tried yet ([What's left to try](#whats-left-to-try)). The spike of signing in to Google from a computer that
@@ -31,7 +31,8 @@ Uncloud's app comes last.
   and [Proton](#proton)
 - [Keeping a copy](#keeping-a-copy), [where it's kept](#where-its-kept) and
   [what's left to try](#whats-left-to-try)
-- [Uncloud's own calendar](#unclouds-own-calendar)
+- [Uncloud's own calendar](#unclouds-own-calendar), and [keeping events](#keeping-events) from the rest in it, with
+  [deleting past ones](#deleting-past-events) from where they were
 - [The schedule](#the-schedule) and [answering invitations](#answering-invitations)
 - [Booking links](#booking-links): [meeting types](#meeting-types), [free times](#free-times),
   [the booking page](#the-booking-page), [booking](#booking),
@@ -47,7 +48,7 @@ Uncloud's app comes last.
 | --- | --- |
 | What it is | A calendar of Uncloud's own, and one schedule of it and the calendars people already have, with a copy of those kept at home, and booking links that book into any of them. Not a calendar server. |
 | Uncloud's own calendar | One for each person, there without connecting anything ([Uncloud's own calendar](#unclouds-own-calendar)). A click on the schedule makes an event in a small card where it was clicked (1B), and **More options** opens the rest in the panel at the side. Decided December 2026. |
-| Events from connected calendars | Connecting one will offer, as a step after signing in with the real numbers on it (2A), to add its events to Uncloud's own (on to start with) and to delete past ones from the provider (off), and say what would be lost when the second is on without the first. One choice for each account, under **Accounts** (3A). Both go on being done. Never deleted: what the person invited others to, and what repeats and hasn't ended. Decided December 2026, and not built yet. |
+| Events from connected calendars | Connecting one asks, as a step after signing in with the real numbers on it (2A), whether to add its events to Uncloud's own (on to start with) and whether to delete past ones from the provider (off), and says what would be lost when the second is on without the first. One choice for each account, under **Accounts** (3A). Both go on being done. Never deleted: what the person invited others to, and what repeats and hasn't ended ([Keeping events](#keeping-events)). Decided December 2026. |
 | Guests and reminders | An event of Uncloud's own will be able to remind, and to ask guests, who are emailed from the person's own Mail account, as bookers are when a meeting is booked into it (4B). Decided December 2026, and not built yet. |
 | Whose calendars | Each person's own. Every Uncloud account connects its own calendars, and nobody else can see them, as with Mail. |
 | Which calendars, first | Google, signed in to through Google. iCloud, Fastmail and Zoho over CalDAV, with app passwords. Proton through its share link, read only. Outlook and Microsoft 365 later. Decided December 2026. |
@@ -342,10 +343,10 @@ Built. How often is in `CalendarOptions`.
   that says it has no calendars isn't believed. A calendar the server can't describe just now stays as
   it was and says so, while the account's others go on being kept current. When iCloud moves an account to another of its servers,
   its calendars are the same ones, with what was chosen for them.
-- **What's deleted at the provider** is gone from the copy at the next look. A calendar's past is in
-  the backups, not in a Trash of its own. Nothing is ever deleted from a provider but a booking that's cancelled,
-  and what blocked out its time.
-- **Disconnecting an account** stops it and deletes its copy, and gives back the room that took: SQLite would
+- **What's deleted at the provider** is gone from the copy at the next look, but for past events, which stay in Uncloud
+  unless the person has said otherwise ([Keeping events](#keeping-events)). Nothing is ever deleted from a provider but a booking
+  that's cancelled, what blocked out its time, and [past events](#deleting-past-events), for somebody who has asked for that.
+- **Disconnecting an account** stops it and deletes its copy, but for its events when they're [kept](#keeping-events), and gives back the room that took: SQLite would
   otherwise keep it, with the events still in the file. Bookings already made stay in the
   calendar they went into.
 
@@ -391,7 +392,8 @@ google_leaving(id, sealed, created_at)               -- a Google sign-in still t
                                                      -- Google, and the token. Forgotten within a week
 ```
 
-In `calendar.db` are the person's `meeting_types`, each with its settings as JSON (`MeetingSettings`); their
+In `calendar.db` are what becomes of each account's events, in `keeping`; which of the own calendar's were somewhere else, with what that sent,
+in `kept`; those never to be deleted from their provider, in `spared`; the person's `meeting_types`, each with its settings as JSON (`MeetingSettings`); their
 parts of the address, with the ones they had before, in `meeting_paths`; `bookings`, each as it was when it was
 made; and `blocks`, where else each one's time is blocked out. All of it built.
 
@@ -411,6 +413,9 @@ Before Calendar is turned on for anybody who isn't helping to try it, each of th
 
 - **Fastmail and Zoho over CalDAV**: that the calendars are found from an address and an app password.
   Zoho's CalDAV address, `calendar.zoho.com/caldav/`, is the least certain.
+- **Deleting past events, with a real Google account and a real CalDAV one**, on an account that doesn't matter first: that they go and stay in
+  Uncloud; that nobody is emailed; what whoever asked the person to one sees; that one changed a moment before isn't deleted; and
+  that iCloud, Fastmail and Zoho take `Schedule-Reply`.
 - **What's easy to miss**, with any of them: that a change made at the provider shows here within a few minutes,
   and repeating events with exceptions across a change of clocks.
 - **Pasting Google's address in each browser**: Safari and Chrome on a Mac, and Edge on Windows. It has worked
@@ -469,6 +474,66 @@ database is opened, if it isn't there. **It's never thrown away as a copy would 
 are gone, which an older version put back on the host would take this to be, so the database itself refuses to let that one row go
 (the trigger `keep_own`). That older version would find this calendar never copied, and so offer no times on booking links that check
 it, which is most: none rather than times that may be taken, until the newer version is back.
+
+## Keeping events
+
+A connected account's events can stay in Uncloud once they've gone from where they were, and past ones can be deleted there by
+Uncloud itself. Both are choices for each account, asked once it's connected and changed under **Accounts**. Built for the web, as the user
+chose from drawn options in December 2026 (`CalendarKeeping`, `PastEvents`).
+
+**Add events to Uncloud** is on unless somebody turns it off, for accounts connected before there was a choice too. An event is in Uncloud
+once, wherever else it is:
+
+- **While its provider has it**, it's shown in that calendar, with that calendar's color, and follows it. The copy is what's kept: there isn't a second one.
+- **Once it has gone from there**, it's in Uncloud's own calendar if it was over. It's the person's own from then on, to change or
+  delete, and says where it was: *Was in Work, on Google*. One that was still to come goes as it did at the provider, since it isn't
+  happening; so does one that repeats and hadn't ended. It's the same whoever deleted it, and when a whole calendar goes.
+- **Disconnecting** keeps all of them, those still to come as well.
+- **Connected again**, or put back at the provider, it's where it was, and Uncloud's own lets go of it, unless it has been changed
+  here since: then it's the person's, and both are shown.
+- **Only the person's own calendars' events**, so not holidays, or a colleague's calendar that's shared with them, nor a partner's they have
+  every right to: Google gives several people the owner's role in a calendar, and says separately whose it is (`Whose`). Nor
+  [time blocked out](#blocking-out-the-time) for a meeting, which the meeting itself says.
+- **From a calendar that doesn't count as busy**, an event doesn't start to. One from a calendar that's hidden is shown, since Uncloud's own is.
+
+What's kept of one is what Uncloud reads: when, how it repeats, with every time that was changed or called off, who was there and what each
+answered, the place, the call and the notes as words. What its provider sent is kept beside it, whole (`kept`).
+
+**Which is the same event** goes by the name every calendar that has it gives it (iCalendar's `UID`), what it's called and when it is, so one moved
+to another calendar of the same account isn't taken to have gone. Some calendars' links give every event a new name each time they're
+read; there it's only the other two. What another account has, or somebody else's calendar, makes no difference: an event is kept for the
+account it was in, since the other's is its own to lose. The exception is disconnecting one of two accounts with the same events, as
+somebody moving from one service to another does: what the other has, and adds, isn't added again.
+
+### Deleting past events
+
+**Delete past events from Google** (or iCloud, and so on) is off until somebody turns it on: **As soon as they're over**, **After 7
+days**, **After 30 days**, **After a year**, or **After…** as many hours, days, weeks, months or years as they say. It counts from when an event
+ended; one that repeats, from its last time; a whole day, from when that day is over everywhere.
+
+- **Asked first**, with how many go now: *Delete 2,716 past events from Google?* And when they aren't being added to Uncloud, that
+  they're lost: as it's chosen, as it's saved, and on **Accounts** for as long as it's so, with a way to have them added each time. The host
+  doesn't take that setting without `lose` either.
+- **Only from calendars the provider says are the person's**: the first calendar of their Google account, and others whose owner Google says they
+  are; over CalDAV, those whose owner is who signed in. Where it doesn't say, nothing is deleted.
+- **What stays at the provider**: meetings the person asked other people to, since deleting one takes it off their calendars too,
+  however long ago it was; anything that repeats and hasn't ended, whose past can't be deleted alone, or repeats in a way Uncloud can't follow to its end; and anything whose guests
+  the provider doesn't say enough about to tell. One somebody else asked the person to is theirs to delete. Nobody is emailed: Google
+  is told not to, and a CalDAV server not to send their answer (`Schedule-Reply: F`). Google may still show whoever asked them that they
+  declined.
+- **Calendars the person shares** lose them for everybody they're shared with, which the question says.
+- **Only once a backup has it**, for events that stay in Uncloud, as for [mail](mail.md#removing-mail-from-the-provider): one that started
+  after the event was last seen to be here as it is, and after the setting was last changed, and that read everything. The apps don't offer it while
+  backups are off, and nothing goes while they are.
+- **Only as it was copied** (`If-Match`). One changed at the provider since stays until the next look has it, and a backup has that.
+- **Never the same one twice.** One that's there again was put back by somebody, and is left alone from then on (`spared`). So is one its
+  provider won't have deleted.
+- **Between looks**, at most 250 at a time, oldest first, and it makes way for a booking that's waiting to know whether the person is free. Its
+  going wrong is tried again later, and says nothing about the copy, which is as good as it was.
+- **Not for a calendar kept by a link**, Proton's among them, which can't be written to.
+
+A host put back from a backup made before some were deleted has them in the copy of their calendar. The next look finds them gone, and over, and so
+they're kept, as any are.
 
 ## The schedule
 
@@ -790,13 +855,15 @@ in words in `detail`, and nothing that isn't the caller's own.
 | --- | --- |
 | `GET /providers` | The services Uncloud knows how to reach: how (`kind`: `google`, `caldav` or `feed`), what each wants (`hint`), and for Google whether this copy of Uncloud can (`ready`) and as which `apps`. Built. |
 | `GET`, `POST /accounts`, `DELETE /accounts/{id}` | The person's calendar accounts: connect (checked before keeping) with `{ address, password, provider, server, username }`, or `{ link, name }` for a calendar's link; list, with what it was connected with but for its password (`server`, `username`) and how far each copy has got (`copy.state`: `starting`, `copying`, `current`, `failed`, `signin` when it has to be connected again, `stopped`; and `copy.problem` in words); disconnect, which deletes the copy and nothing at the provider. Built. |
+| `PATCH /accounts/{id}` | What becomes of its events: `{ adding, deleting: { unit, amount }, lose }`, `unit` being `never`, `hours`, `days`, `weeks`, `months` or `years`. 409 when past ones would be deleted and not kept, without `lose`; and when deleting is turned on or changed while backups are off. In `/accounts`, each has `keeping`: those, how many `events` there are to add, how many of its are only in Uncloud (`kept`), whether any can be deleted there (`canDelete`) and whether `backups` are on; and its `service`, what to call where they are. Built. |
+| `GET /accounts/{id}/past?unit=&amount=` | How many `events` that would delete now. Built. |
 | `POST /accounts/google`, `POST /accounts/google/finish` | Start signing in through Google, as `{ app }`, `desktop` or `ios`, answering where to send the browser (`url`), the `state`, and where Google sends it afterwards (`redirect`), for an app to listen there; finish it with the address the browser came back to, `{ address }`, pasted or caught, or only the code with `{ state }`. Built. |
 | `GET /accounts/google/{state}` | Whether a sign-in the person started has been finished, here or somewhere else: `{ account }`, null until it has. 404 for one that has run out or isn't theirs. Built. |
 | `GET /accounts/google/return` | Where Google sends a browser that's on the host's own computer. It ends at `/?calendar=connected`, or `denied`, `expired` or `failed`, for the web app to say. Built. |
 | `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account, Uncloud's own first (`uncloud`, which isn't among `/accounts`); `{ shown, busy, color }`. Each says whether it's the person's own (`owned`), can be written to (`writable`), and why it couldn't be read, if it couldn't (`problem`). Built. |
 | `GET`, `PUT /settings` | How the person likes it shown: `{ weekStart }`, `sunday` or `monday`, null until they've chosen. With the `X-Homebase-Calendar-User` header, answered only if that's who is signed in (409 if not), so a tab left open can't read or change the next person's. Built. |
 | `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking. `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. `truncated` is true when recurrence expansion reaches a limit and the range may be incomplete. Request shorter ranges for the rest. Built. |
-| `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. `canAnswer` is whether it can be answered here, `canEdit` whether it can be changed and deleted here, `repeat` how one that can be comes back, `version` what to send with a change, and `booked` who booked it. Built. |
+| `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. `canAnswer` is whether it can be answered here, `canEdit` whether it can be changed and deleted here, `repeat` how one that can be comes back, `version` what to send with a change, `from` the `calendar` and `provider` it was in before it was only here, and `booked` who booked it. Built. |
 | `POST /events?zone=` | `{ id, title, allDay, start, end, zone, repeat, location, notes, busy }`: a new event in Uncloud's own calendar. `start` and `end` are on the clock in `zone` (`2026-12-16T14:00`), or days, the end the day after the last. `repeat` is a rule as a to-do has (`FREQ=WEEKLY;BYDAY=WE`), of days on that clock. `id` is 32 hex digits of the page's own, the same each time it's sent. Answers with the event. Built. |
 | `PATCH`, `DELETE /events/{id}?zone=` | Change one, with only what's changing: empty text is none, and an empty `repeat` is once. `allDay`, `start` and `end` go together. For one that repeats, `which` is `one`, `later` (it and every one after it) or `all`. One that repeats stays in its own time zone (`timeZone`), which `start` and `end` are taken to and `repeat` is about. `version` is the one it was read with: 412 when it has changed since. Deleting takes `which` and `version` in the address. Built. |
 | `POST /events/{id}/answer?zone=` | `{ answer, all, start, end }`: `accepted`, `tentative` or `declined`, for that one time or `all` of a repeating event. `start` and `end` are when it was as the person saw it: 412 when it has moved since. Answers with the event as it is now. Built. |
@@ -832,7 +899,8 @@ And for bookers, needing no session, under `/api/book`, all built:
   its calendars, their colors, whether each is shown and whether it counts as busy. **Connect** starts with
   the service, then asks for what that one needs; an address starts from Mail's account at the same service,
   where there is one. One its provider stopped taking what Uncloud had for says so, here and on the schedule,
-  with a way to connect it again. The day weeks start on is chosen here too. Built.
+  with a way to connect it again. Under its calendars is what [becomes of its events](#keeping-events), which is also the step after connecting one
+  (`CalendarKeeping`). The day weeks start on is chosen here too. Built.
 - **Back from Google on the host's own computer**, at `/?calendar=…`, it opens on **Accounts** and says how it
   went, after signing in to Uncloud if that's needed. Built.
 - **Booking links**, beside **Accounts**: the person's address, the meeting types, each with its link to copy and its
@@ -844,7 +912,8 @@ And for bookers, needing no session, under `/api/book`, all built:
 
 Built, as the user chose from drawn options in December 2026. **Calendar** is a tab between Mail and Chat for whoever
 has it on. [Uncloud's own calendar](#unclouds-own-calendar) is in its schedule for whoever has connected another, to look at.
-Making and changing events there, and seeing it with nothing connected, are [still to come](#phases).
+Making and changing events there, seeing it with nothing connected, and choosing what becomes of an account's events are [still to come](#phases):
+one connected there has them added, and none deleted.
 
 - **The schedule** opens on the day, hour by hour, with the week across the top, each day marked for what's on it.
   The list and the month are a tap away, and the phone remembers which was last used. A week side by side has no
@@ -938,14 +1007,8 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
 8. **Uncloud's own calendar**, in five parts, as the user chose from drawn options in December 2026:
    1. **The calendar**: making and changing events on the web, and booking into it. Built
       ([Uncloud's own calendar](#unclouds-own-calendar)).
-   2. **Connecting**: adding a connected calendar's events to it and keeping them in step, and deleting past ones from the provider.
-      - *Deleting can tell other people.* Google takes an event the person invited others to off everybody's calendar, however long ago it
-        was, so those stay. One they were only asked to can go, though its organiser may be told they declined.
-      - *A repeating event is one thing at the provider*, whose past can't be taken off alone, so it stays until it has ended.
-      - *The copy follows the provider*, so what Uncloud keeps has to be its own, and what's deleted there for this reason told
-        from what the person deleted.
-      - *Only once it's safe*: past an age the person chooses, after a backup that started since has finished, and how many it
-        would take said first. Not for Proton or any calendar kept by a link, which can't be written to.
+   2. **Connecting**: keeping connected calendars' events in it, and deleting past ones from the provider. Built
+      ([Keeping events](#keeping-events)). Deleting has been tried only with the stand-ins ([What's left to try](#whats-left-to-try)).
    3. **Reminders**, in the browser first, and on the iPhone with the fifth part.
    4. **Guests**: inviting people to an event, and hearing what they answer, through the person's Mail account; and emailing whoever
       books a meeting into it, which ends what the booker's page says about there being no email.

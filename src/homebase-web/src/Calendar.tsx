@@ -3,12 +3,13 @@ import { ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, Plus } from "luci
 import { api, ProblemError, SignedOutError } from "./api";
 import BookingLinksPage from "./BookingLinks";
 import type { Booking } from "./bookingApi";
-import { CalendarAccountsPage, ConnectCalendar } from "./CalendarAccounts";
+import { CalendarAccountsPage, ConnectCalendar, SERVICES } from "./CalendarAccounts";
 import type { Connecting } from "./CalendarAccounts";
 import CalendarEventSheet from "./CalendarEvent";
 import CalendarEventForm, { QuickEvent } from "./CalendarEventForm";
 import type { EventCreation } from "./CalendarEventForm";
 import { MonthGrid, ScheduleList, TimeGrid } from "./CalendarGrid";
+import { KeepStep } from "./CalendarKeeping";
 import { accountTitle, calendarMark, isOwn, scheduleBetween } from "./calendarApi";
 import type { CalendarAccount, CalendarChanges, CalendarEvent, CalendarEventWhole, CalendarGroup, CalendarView, WeekStart } from "./calendarApi";
 import { draftAt, draftOn, draftSlot } from "./calendarDraft";
@@ -57,6 +58,9 @@ function rangeOf(view: ViewName, day: string, listed: number, first: number) {
 
 /** What came back with a browser from Google, on the host's own computer. */
 export type GoogleOutcome = "connected" | "denied" | "expired" | "failed";
+
+/** How long ago an account can have been connected for a browser that has just come back from Google to be back from connecting it. */
+const NEW_FOR = 5 * 60_000;
 
 const OUTCOMES: Record<GoogleOutcome, string> = {
   connected: "Google is connected.",
@@ -122,6 +126,10 @@ export default function Calendar({
   // And whenever anything does, for what's been booked.
   const [changed, setChanged] = useState(0);
   const [connecting, setConnecting] = useState<Connecting | null>(null);
+  // One just connected, whose person is being asked what's to become of its events, as it was then.
+  const [keeping, setKeeping] = useState<CalendarAccount | null>(null);
+  // Google has just sent this browser back, having connected one the page hasn't heard of yet.
+  const [arrived, setArrived] = useState(false);
   // A new event while it's being made: beside where it was clicked, or with all there is to one, in the panel.
   const [making, setMaking] = useState<{ creation: EventCreation; draft: Draft; whole: boolean } | null>(null);
   const [editing, setEditing] = useState<CalendarEventWhole | null>(null);
@@ -139,8 +147,10 @@ export default function Calendar({
 
   useEffect(() => {
     if (!outcome) return;
-    if (outcome === "connected") setNotice(OUTCOMES.connected);
-    else setError(OUTCOMES[outcome]);
+    if (outcome === "connected") {
+      setNotice(OUTCOMES.connected);
+      setArrived(true);
+    } else setError(OUTCOMES[outcome]);
     onOutcome?.();
   }, [outcome, onOutcome]);
 
@@ -163,9 +173,17 @@ export default function Calendar({
     void load().catch(fail);
   }, [load, fail]);
   useEffect(() => {
-    const timer = window.setInterval(() => void load().catch(() => {}), filling ? 3000 : 30000);
+    const timer = window.setInterval(() => void load().catch(() => {}), filling ? (keeping ? 1000 : 3000) : 30000);
     return () => window.clearInterval(timer);
-  }, [load, filling]);
+  }, [load, filling, keeping]);
+  useEffect(() => {
+    if (!arrived || !accounts) return;
+    setArrived(false);
+    // Connected again, it's been here a while, and what's to become of its events has been said.
+    const newest = accounts.filter((account) => account.kind === "google").sort((one, other) => other.addedAt.localeCompare(one.addedAt))[0];
+    if (newest?.keeping && Date.now() - Date.parse(newest.addedAt) < NEW_FOR) setKeeping(newest);
+  }, [arrived, accounts]);
+  const asked = keeping && (accounts?.find((account) => account.id === keeping.id) ?? keeping);
 
   const zone = zoneHere();
   const range = useMemo(() => rangeOf(view, day, listed, first), [view, day, listed, first]);
@@ -376,7 +394,9 @@ export default function Calendar({
     (form: Connecting, account: CalendarAccount) => {
       setConnecting((current) => (current === form ? null : current));
       setError("");
-      setNotice(`${account.kind === "feed" ? (account.name ?? account.providerName) : account.address} is connected.`);
+      // One connected again is as it was. The step says that the rest are connected.
+      if (form.again || !account.keeping) setNotice(`${account.kind === "feed" ? (account.name ?? account.providerName) : account.address} is connected.`);
+      else setKeeping(account);
       void load().catch(fail);
       void refresh();
     },
@@ -429,6 +449,20 @@ export default function Calendar({
           onSignedOut={onSignedOut}
         />
       )}
+      {asked?.keeping && (
+        <KeepStep
+          key={asked.id}
+          account={{ ...asked, keeping: asked.keeping }}
+          title={accountTitle(asked, groups?.find((group) => group.id === asked.id)?.calendars ?? [])}
+          heading={SERVICES[asked.provider] ?? asked.providerName}
+          onDone={() => {
+            setKeeping(null);
+            void load().catch(fail);
+            void refresh();
+          }}
+          onSignedOut={onSignedOut}
+        />
+      )}
       {opened && (
         <CalendarEventSheet
           event={opened}
@@ -478,6 +512,10 @@ export default function Calendar({
           onConnect={setConnecting}
           first={first}
           onWeekStart={onWeekStart}
+          onKept={(account) => {
+            epoch.current += 1;
+            setAccounts((current) => current && current.map((each) => (each.id === account.id ? account : each)));
+          }}
           onDisconnected={(said) => {
             setNotice(said);
             void load().catch(fail);

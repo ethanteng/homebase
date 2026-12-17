@@ -40,6 +40,14 @@ public sealed record CalendarAccount(
 
     public CalendarKind Kind => Provider.Kind;
 
+    /// <summary>What to call where its events are: Google, say, or a server's own name for one nobody knows. Nothing for a link.</summary>
+    public string Service => ProviderId switch
+    {
+        CalendarProviders.Feed => "",
+        CalendarProviders.Custom => Server?.Host ?? "",
+        _ => Provider.Short,
+    };
+
     /// <summary>Whether this could be the id of a calendar account: 32 lower-case hex digits.</summary>
     public static bool IsId(string? id) =>
         id is { Length: 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');

@@ -88,6 +88,17 @@ public sealed class CalendarOptions
     /// </summary>
     public TimeSpan RevokeFor { get; init; } = TimeSpan.FromDays(7);
 
+    /// <summary>
+    /// The host's backups, as deleting past events from a provider needs them (docs/calendar.md, Deleting past events).
+    /// Without it, backups are taken to be off.
+    /// </summary>
+    public Func<Mail.MailBackups>? Backups { get; init; }
+
+    internal Mail.MailBackups BackupsNow() => Backups?.Invoke() ?? new Mail.MailBackups(false, null);
+
+    /// <summary>The most events deleted from a provider between one look at an account and the next.</summary>
+    public int DeleteAtOnce { get; init; } = 250;
+
     /// <summary>How many events a CalDAV server is asked for in one request.</summary>
     public int Batch { get; init; } = 50;
 

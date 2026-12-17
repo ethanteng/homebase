@@ -1,5 +1,6 @@
 using Homebase.Core;
 using Homebase.Core.Calendar;
+using Homebase.Core.Mail;
 
 namespace Homebase.Server;
 
@@ -74,11 +75,25 @@ internal static class CalendarEndpoints
 
         app.MapGet(ReturnPath, ReturnAsync);
 
-        // Disconnecting stops the account, forgets what unlocks it and deletes its copy. Nothing is deleted at its provider.
+        // What becomes of an account's events: whether they're added to the person's own calendar, and how long after they
+        // end past ones are deleted from the provider. lose is said when they'd be deleted and not added, by whoever has
+        // been told that they're then gone for good.
+        app.MapPatch("/api/calendar/accounts/{id}", (string id, UpdateCalendarAccount request, CurrentUser user, CalendarAccountStore accounts, CalendarEngine engine) =>
+        {
+            var account = Connected(accounts, user, id);
+            engine.Keep(account, request.Adding, request.Deleting is { } deleting ? MailRemoval.Choose(deleting.Unit, deleting.Amount) : null, request.Lose);
+            return Results.Ok(Describe(account, engine));
+        });
+
+        // How many past events a setting would delete from the provider now, asked before it's saved.
+        app.MapGet("/api/calendar/accounts/{id}/past", (string id, string? unit, int? amount, CurrentUser user, CalendarAccountStore accounts, CalendarEngine engine) =>
+            Results.Ok(new { events = engine.CountPast(Connected(accounts, user, id), MailRemoval.Choose(unit, amount)) }));
+
+        // Disconnecting stops the account, forgets what unlocks it and deletes its copy, but for events that are added to the
+        // person's own calendar, which stay in that. Nothing is deleted at its provider.
         app.MapDelete("/api/calendar/accounts/{id}", async (string id, CurrentUser user, CalendarAccountStore accounts, CalendarEngine engine) =>
         {
-            await engine.DisconnectAsync(accounts.Find(user.Id, id)
-                ?? throw new LibraryException("There’s no such calendar account.", "not_found"));
+            await engine.DisconnectAsync(Connected(accounts, user, id));
             return Results.Ok(new { disconnected = true });
         });
 
@@ -209,9 +224,13 @@ internal static class CalendarEndpoints
             : Back(null, "failed");
     }
 
+    private static CalendarAccount Connected(CalendarAccountStore accounts, CurrentUser user, string id) =>
+        accounts.Find(user.Id, id) is { Kind: not CalendarKind.Own } account ? account : throw new LibraryException("There’s no such calendar account.", "not_found");
+
     private static object Describe(CalendarAccount account, CalendarEngine engine)
     {
         var progress = engine.Progress(account);
+        var keeping = engine.Keeping(account);
         return new
         {
             account.Id,
@@ -231,6 +250,17 @@ internal static class CalendarEndpoints
                 progress.Events,
                 progress.Problem,
                 progress.CheckedAt,
+            },
+            // What to call where its events are, beside them: Google.
+            account.Service,
+            keeping = new
+            {
+                keeping.Keeping.Adding,
+                deleting = new { keeping.Keeping.Deleting.Unit, keeping.Keeping.Deleting.Amount },
+                keeping.Events,
+                keeping.Kept,
+                keeping.CanDelete,
+                backups = engine.BackupsOn,
             },
         };
     }
@@ -253,6 +283,13 @@ public sealed record CalendarSettings(string? WeekStart = null);
 
 /// <summary>The push address Apple gave the app on a phone, and whether Apple's sandbox reaches it.</summary>
 public sealed record CalendarDeviceRequest(string? Token, bool? Sandbox = null);
+
+/// <summary>Changes to what becomes of an account's events. What's left out stays as it is.</summary>
+/// <param name="Lose">That past events deleted from the provider are to be lost, when they aren't added to Uncloud.</param>
+public sealed record UpdateCalendarAccount(bool? Adding = null, CalendarDeleting? Deleting = null, bool Lose = false);
+
+/// <summary>How long after they end past events are deleted from the provider: never, or so many hours, days, weeks, months or years.</summary>
+public sealed record CalendarDeleting(string? Unit = null, int? Amount = null);
 
 /// <summary>Changes to a calendar's settings. What's left out stays as it is.</summary>
 public sealed record UpdateCalendar(bool? Shown = null, bool? Busy = null, string? Color = null);
