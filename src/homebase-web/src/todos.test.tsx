@@ -416,6 +416,26 @@ describe("one that couldn't be added", () => {
     expect(onSignedOut).not.toHaveBeenCalled();
   });
 
+  it("isn't added as somebody else who signs in while it's being looked for", async () => {
+    open();
+    await box("Oat milk");
+    before = (what) => (what.startsWith("POST") ? unreachable() : undefined);
+    await add("Rice");
+    const again = await screen.findByRole("button", { name: "Try again" });
+    let arrive = () => {};
+    before = null;
+    after = (what) => (what === "GET /notes/todos" ? new Promise((resolve) => (arrive = resolve)) : undefined);
+    const sent = changes().length;
+    fireEvent.click(again);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+    unsavedWork.signedInAs("somebody else");
+    after = null;
+    await act(async () => arrive());
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    expect(changes()).toHaveLength(sent);
+    expect(todos.filter((todo) => todo.text === "Rice")).toHaveLength(0);
+  });
+
   it("is added as many times as it was asked for, when some got there and some didn't", async () => {
     open();
     await box("Oat milk");

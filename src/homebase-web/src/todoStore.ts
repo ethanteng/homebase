@@ -229,6 +229,8 @@ export class TodoStore {
             return this.set(key, null);
           }
         } else this.known.set(key, this.alike((this.rows ?? []).filter((one) => !one.adding), row));
+        // Somebody else can have signed in while that was looked at.
+        this.mine();
         const made = await addTodo(row.text, row.day, row.path || null);
         this.known.delete(key);
         this.set(key, { ...made, adding: undefined });
