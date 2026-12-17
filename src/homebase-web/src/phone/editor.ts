@@ -3,12 +3,14 @@ import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import type { Node as PageNode } from "prosemirror-model";
 import { liftListItem, sinkListItem, wrapInList } from "prosemirror-schema-list";
 import type { Command, EditorState } from "prosemirror-state";
+import { chosenOver } from "../days";
 import type { When } from "../days";
 import { noteWords } from "../noteWords";
 import { bullets, checklist, itemAround, within } from "../pages/commands";
 import { pageSchema } from "../pages/schema";
 import type { Sitting } from "../pages/sitting";
 import { allowedLink } from "../pages/urls";
+import { whenOf } from "../pages/views";
 
 // What the iPhone app's own buttons do in a note, and what it's told about one to draw them by.
 
@@ -113,13 +115,13 @@ export function linkTo(address: string | null): Command {
   };
 }
 
-/** Says when a checklist line is for. With no day, it's for no time and has nothing to come back after. */
-export const setWhen = (at: number, { day, time, repeat }: When): Command => (state, dispatch) => {
+/** Says when a checklist line is for, as somebody has chosen from what they were shown. */
+export const setWhen = (at: number, shown: When, chosen: When): Command => (state, dispatch) => {
   const line: PageNode | null = state.doc.nodeAt(at);
   if (line?.type !== nodes.list_item || line.attrs.checked === null) return false;
-  const when = day === null ? { day, time: null, repeat: null } : { day, time, repeat };
+  const when = chosenOver(whenOf(line), shown, chosen);
   // Where it was among one day's says nothing of where it is among another's.
-  const order = day !== null && line.attrs.day === day ? (line.attrs.order as string | null) : null;
+  const order = line.attrs.day === when.day ? (line.attrs.order as string | null) : null;
   dispatch?.(state.tr.setNodeMarkup(at, undefined, { ...line.attrs, ...when, order }));
   return true;
 };

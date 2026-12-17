@@ -128,8 +128,10 @@ export default function Todos({
 
   const now = today();
   const archivedPaths = new Set(store.archived.map((list) => list.path));
-  // Archived rows stay in the store so earlier queued writes can still find them.
-  const allRows = (store.rows ?? []).filter((row) => !archivedPaths.has(row.path) || row.adding || row.unsaved !== undefined);
+  // Keep archived rows available to edits queued before the archive. Drafts still need to be shown.
+  const allRows = (store.rows ?? []).filter((row) =>
+    !archivedPaths.has(row.path) || row.adding || row.unsaved !== undefined,
+  );
   const rows = allRows.filter((row) => !row.detached && (!row.done || row.justDone));
   // Where what's in no list goes is always there to add to, before there's anything in it and a page for it.
   const lists = store.lists.some((list) => list.noList) ? store.lists : [NO_LIST, ...store.lists];
@@ -482,7 +484,7 @@ function WhenButton({
   when: When;
   onChange?: (when: When) => void;
   /** Told what it's come to once that's everything. */
-  onClose?: (when: When) => void;
+  onClose?: (when: When, initial: When) => void;
   className: string;
   label: string;
   children: ReactNode;
@@ -493,15 +495,16 @@ function WhenButton({
   const button = useRef<HTMLButtonElement>(null);
   // What's been chosen since it was opened, for when it's shut by its own button.
   const latest = useRef(when);
+  const initial = useRef(when);
   useLayoutEffect(() => {
-    if (open) latest.current = when;
+    if (open) initial.current = latest.current = when;
     // Only as it opens: after that it's what's been chosen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const shut = (chosen: When) => {
     setOpen(false);
     onChange?.(chosen);
-    onClose?.(chosen);
+    onClose?.(chosen, initial.current);
   };
   // Over the button rather than under it, near the foot of the window.
   const [over, setOver] = useState(false);
@@ -683,11 +686,11 @@ function TodoRow({
   const change = (what: TodoChange) => store.change(row.key, what);
   const late = row.day !== null && overdue(row.day) && !row.done;
   // Its own line has gone by the time it's shut, if it's for another day.
-  const given = ({ day, time, repeat }: When) => {
+  const given = ({ day, time, repeat }: When, initial: When) => {
     const what: TodoChange = {
-      ...(day !== row.day && { day }),
-      ...(day !== null && time !== row.time && { time }),
-      ...(day !== null && repeat !== row.repeat && { repeat }),
+      ...(day !== initial.day && { day }),
+      ...(day !== null && time !== initial.time && { time }),
+      ...(day !== null && repeat !== initial.repeat && { repeat }),
     };
     if (Object.keys(what).length > 0) change(what);
   };

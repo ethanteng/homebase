@@ -99,6 +99,15 @@ public struct TodoWhen: Hashable, Sendable {
         self.repeats = repeats
     }
 
+    /// What it is once somebody has chosen: only what they've chosen that's different from what they were shown, over what
+    /// this is by now. The rest of it can have been changed somewhere else while they were choosing.
+    public func choosing(_ chosen: TodoWhen, shown: TodoWhen) -> TodoWhen {
+        let day = chosen.day == shown.day ? self.day : chosen.day
+        guard day != nil else { return TodoWhen() }
+        return TodoWhen(day: day, time: chosen.time == shown.time ? time : chosen.time,
+                        repeats: chosen.repeats == shown.repeats ? repeats : chosen.repeats)
+    }
+
     /// The same on another day, or on none, which has no time and nothing to come back after.
     public func on(_ day: CalendarDay?) -> TodoWhen {
         guard let day else { return TodoWhen() }

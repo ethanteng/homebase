@@ -74,6 +74,16 @@ struct TodoPlansTests {
         #expect(TodoWhen(day: wednesday, time: "19:00", repeats: "FREQ=DAILY").on(nil) == TodoWhen())
     }
 
+    @Test func leavesWhatWasChangedElsewhereWhileChoosing() {
+        let shown = TodoWhen(day: wednesday, time: "09:00"), now = TodoWhen(day: wednesday, time: "10:00", repeats: "FREQ=DAILY")
+        #expect(now.choosing(shown, shown: shown) == now)
+        #expect(now.choosing(TodoWhen(day: friday, time: "09:00"), shown: shown) == TodoWhen(day: friday, time: "10:00", repeats: "FREQ=DAILY"))
+        #expect(now.choosing(TodoWhen(day: wednesday, time: "11:00"), shown: shown).time == "11:00")
+        #expect(now.choosing(TodoWhen(), shown: shown) == TodoWhen())
+        // Its day was taken away meanwhile, and nobody has chosen another.
+        #expect(TodoWhen().choosing(shown, shown: shown) == TodoWhen())
+    }
+
     // MARK: Times
 
     @Test func saysATimeAsShortAsItCan() {

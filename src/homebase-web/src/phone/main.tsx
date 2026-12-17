@@ -166,9 +166,10 @@ const phone = {
     return done;
   },
   when(day: string | null, time: string | null, repeat: string | null) {
-    const at = picking?.at();
+    const line = picking;
+    const at = line?.at();
     picking = null;
-    if (editor && at !== undefined) setWhen(at, { day, time, repeat })(editor.state, editor.dispatch);
+    if (editor && line && at !== undefined) setWhen(at, line.when, { day, time, repeat })(editor.state, editor.dispatch);
   },
   /** Whether a note that's open is a favorite, which the app has told the host. */
   favorite: (path: string, favorite: boolean) => {

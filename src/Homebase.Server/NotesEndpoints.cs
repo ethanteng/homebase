@@ -49,7 +49,8 @@ internal static class NotesEndpoints
             UsageService usage, CancellationToken cancellationToken) =>
         {
             var workspace = workspaces.For(user.Account);
-            var made = await workspace.Notes.CreateAsync(request.Notebook, request.Content, request.Sitting, request.Number, cancellationToken);
+            var made = await workspace.Notes.CreateAsync(request.Notebook, request.Content, request.Sitting, request.Number,
+                cancellationToken, supportsTaskPlans: request.SupportsTaskPlans);
             usage.Invalidate(workspace.Root);
             context.Response.Headers.ETag = made.Tag;
             return Results.Ok(new { made.Path, etag = made.Tag, made.Merged });
@@ -286,7 +287,8 @@ internal static class NotesEndpoints
 /// <param name="Notebook">The notebook's folder, or nothing for a note in none.</param>
 /// <param name="Content">What's typed so far, as a page is saved.</param>
 /// <param name="Sitting">The editor it's open in, which goes on to save it.</param>
-public sealed record NewNote(string? Notebook, string? Content, string? Sitting = null, long Number = 0);
+public sealed record NewNote(
+    string? Notebook, string? Content, string? Sitting = null, long Number = 0, bool SupportsTaskPlans = false);
 public sealed record MoveNote(string? Notebook);
 public sealed record NameIt(string? Name);
 /// <param name="Day">A day, as 2026-12-18, or nothing.</param>

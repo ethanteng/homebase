@@ -235,16 +235,18 @@ extension Repeat {
 
 /// When something is for, chosen on its own: for a line of a note, or a to-do where it is.
 struct WhenSheet: View {
-    let was: TodoWhen
     let plans: Bool
-    let pick: (TodoWhen) -> Void
+    /// Told what's been chosen, and what it was chosen from.
+    let pick: (TodoWhen, TodoWhen) -> Void
+    /// As it was when this was opened, whatever has become of it since.
+    @State private var was: TodoWhen
     @State private var when: TodoWhen
     @Environment(\.dismiss) private var dismiss
 
-    init(when: TodoWhen, plans: Bool, pick: @escaping (TodoWhen) -> Void) {
-        was = when
+    init(when: TodoWhen, plans: Bool, pick: @escaping (TodoWhen, TodoWhen) -> Void) {
         self.plans = plans
         self.pick = pick
+        _was = State(initialValue: when)
         _when = State(initialValue: when)
     }
 
@@ -259,7 +261,7 @@ struct WhenSheet: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done", systemImage: "checkmark") {
-                            if when != was { pick(when) }
+                            if when != was { pick(when, was) }
                             dismiss()
                         }
                     }

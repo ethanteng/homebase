@@ -200,14 +200,14 @@ struct TodoRowView: View {
         .swipeActions(edge: .leading) {
             if let next = todo.next, !todo.done {
                 Button("Skip to \(todos.days.name(next))", systemImage: "forward.end") {
-                    todos.setWhen(row, to: TodoWhen(day: next, time: todo.time, repeats: todo.repeats))
+                    todos.setWhen(row, to: TodoWhen(day: next, time: todo.time, repeats: todo.repeats), from: todo.when)
                 }
                 .tint(.indigo)
                 .disabled(todos.isChanging(row))
             }
         }
         .sheet(isPresented: $editing) { TodoSheet(row: row) }
-        .sheet(isPresented: $pickingDay) { WhenSheet(when: todo.when, plans: todos.plans) { todos.setWhen(row, to: $0) } }
+        .sheet(isPresented: $pickingDay) { WhenSheet(when: todo.when, plans: todos.plans) { todos.setWhen(row, to: $0, from: $1) } }
     }
 
     private var deleteButton: some View {
@@ -287,6 +287,8 @@ struct TodoListScreen: View {
                 .onMove { todos.move(rows, $0, $1, in: path) }
             ForEach(todos.quickAdds(in: path)) { draft in
                 HStack(spacing: 13) {
+                    // Where its box will be.
+                    Color.clear.frame(width: 28, height: 44)
                     Text(draft.sending.text)
                     Spacer()
                     if draft.failed {
@@ -403,9 +405,12 @@ struct TodoSheet: View {
     @Environment(TodosModel.self) private var todos
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
-    /// The list's page, or empty for none.
+    /// The list's page, or empty for none, and the one it was in.
     @State private var list = ""
+    @State private var home = ""
     @State private var when: TodoWhen
+    /// The one changed as it was when this was opened. It can have been changed somewhere else since, which stays.
+    @State private var was: Todo?
     @State private var sent: Sending?
     @State private var busy = false
     @State private var failure: String?
@@ -416,6 +421,7 @@ struct TodoSheet: View {
     init(row: TodosModel.Row?) {
         self.row = row
         _when = State(initialValue: row?.todo.when ?? TodoWhen(day: .today()))
+        _was = State(initialValue: row?.todo)
     }
 
     var body: some View {
@@ -473,18 +479,19 @@ struct TodoSheet: View {
             }
         }
         // Swiped away by accident, what's typed would be gone.
-        .interactiveDismissDisabled(busy || words != (row?.todo.text ?? ""))
+        .interactiveDismissDisabled(busy || words != (was?.text ?? ""))
         .onAppear {
-            text = row?.todo.text ?? ""
+            text = was?.text ?? ""
+            home = startsIn
             list = home
             typing = row == nil
         }
     }
 
     /// The list it's in, or a new one starts in.
-    private var home: String {
-        guard let row else { return todos.plans ? "" : todos.lists.first?.path ?? "" }
-        return todos.isNoList(row.todo.path) ? "" : row.todo.path
+    private var startsIn: String {
+        guard let was else { return todos.plans ? "" : todos.lists.first?.path ?? "" }
+        return todos.isNoList(was.path) ? "" : was.path
     }
 
     private func save() async {
@@ -493,9 +500,9 @@ struct TodoSheet: View {
         typing = false
         defer { busy = false }
         do {
-            if let row {
-                var change = TodoChange(from: row.todo.when, to: when)
-                if words != row.todo.text { change.text = words }
+            if let row, let was {
+                var change = TodoChange(from: was.when, to: when)
+                if words != was.text { change.text = words }
                 if list != home { change.list = list }
                 if change != TodoChange() { try await todos.save(row, change) }
             } else {

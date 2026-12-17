@@ -10,6 +10,21 @@ export interface When {
 }
 
 /**
+ * When something is for once somebody has chosen: only what they've chosen that's different from what they were shown, over
+ * what it is by now. The rest of it can have been changed somewhere else while they were choosing.
+ */
+export function chosenOver(now: When, shown: When, chosen: When): When {
+  const day = chosen.day === shown.day ? now.day : chosen.day;
+  // With no day there's nothing for a time to be on, or to come back after.
+  if (day === null) return { day, time: null, repeat: null };
+  return {
+    day,
+    time: chosen.time === shown.time ? now.time : chosen.time,
+    repeat: chosen.repeat === shown.repeat ? now.repeat : chosen.repeat,
+  };
+}
+
+/**
  * A to-do's day, in words (docs/notes.md, Days). A day is its name, "2026-12-18", with no time and no
  * time zone; what's today, tomorrow or overdue is worked out here, where the person is.
  */

@@ -193,7 +193,8 @@ public sealed class NotesService : IDisposable
     /// refused, and a line ticked meanwhile stays ticked.
     /// </param>
     public async Task<PlacedPage> CreateAsync(
-        string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken)
+        string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken,
+        bool supportsTaskPlans = true)
     {
         // Keep the sitting lookup, retry and first creation together. The notebook lookup can use the index
         // without holding the library's edit lock.
@@ -203,7 +204,8 @@ public sealed class NotesService : IDisposable
             if (await _library.MadeByAsync(sitting, number, cancellationToken) is { } made)
                 try
                 {
-                    var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken, making: true);
+                    var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken,
+                        making: true, supportsTaskPlans: supportsTaskPlans);
                     return new PlacedPage(made.Path, saved.Tag, [], saved.Merged);
                 }
                 catch (LibraryException error) when (error.Code is "stale" or "not_found")
@@ -365,8 +367,14 @@ public sealed class NotesService : IDisposable
             throw new LibraryException("This to-do is in a note. Open the note to change what it says.", "conflict");
         NeedDay(change.ChangesDay ? change.Day : todo.Day, change.Time, change.Repeat);
 
-        if (change.List is not null && await ListAsync(change.List, cancellationToken) is var to && to != todo.Path)
-            return Upcoming(await MoveTodoAsync(todo, to, change with { Text = words }, cancellationToken), change.Today);
+        if (change.List is not null)
+        {
+            var to = string.IsNullOrWhiteSpace(change.List)
+                ? await DefaultListAsync(cancellationToken)
+                : await OpenListAsync(change.List, cancellationToken);
+            if (to != todo.Path)
+                return Upcoming(await MoveTodoAsync(todo, to, change with { Text = words }, cancellationToken), change.Today);
+        }
 
         TaskLine? line = null;
         var page = await _library.ChangeLineAsync(todo.Path, lines =>
@@ -559,16 +567,18 @@ public sealed class NotesService : IDisposable
             .ThenBy(one => one.Path, StringComparer.Ordinal).ToList();
     }
 
+    private async Task<string?> DefaultListAsync(CancellationToken cancellationToken) =>
+        (await TodosAsync(null, cancellationToken)).Lists.FirstOrDefault(one => one.NoList)?.Path;
+
     private async Task<string> ListAsync(string? list, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(list)) return await OpenListAsync(list, cancellationToken);
-        async Task<string?> First() => (await TodosAsync(null, cancellationToken)).Lists.FirstOrDefault(one => one.NoList)?.Path;
-        if (await First() is { } there) return there;
+        if (await DefaultListAsync(cancellationToken) is { } there) return there;
         try { return (await _library.CreatePageAsync(ListsFolder, null, FirstList, null, null, 0, cancellationToken)).Path; }
         // Two to-dos added at once, with no list yet: the other one made it.
         catch (LibraryException error) when (error.Code == "conflict")
         {
-            if (await First() is { } made) return made;
+            if (await DefaultListAsync(cancellationToken) is { } made) return made;
             throw;
         }
     }
@@ -595,14 +605,18 @@ public sealed class NotesService : IDisposable
     /// Takes a to-do from one list to another, formatting and all. It's put in the new one first and taken out of the
     /// old one after, so whatever stops it partway it's still in one; and if it can't be taken out it isn't left in both.
     /// </summary>
-    private async Task<Todo> MoveTodoAsync(Todo todo, string to, TodoChange change, CancellationToken cancellationToken)
+    private async Task<Todo> MoveTodoAsync(Todo todo, string? to, TodoChange change, CancellationToken cancellationToken)
     {
         var html = (await _library.ReadPageAsync(todo.Path, cancellationToken)).Html;
         var lines = TaskLines.Read(html);
         var line = Line(lines, todo);
+        var edit = Changed(line, lines, change);
+        // Moving only transfers one line. Completing it afterward keeps its next occurrence in the new list.
+        if (edit.Next is not null)
+            throw new LibraryException("Move this repeating to-do first, then mark it complete.", "conflict");
+        to ??= await ListAsync(null, cancellationToken);
         // As it's to be, with everything it holds but the lines under it, which stay.
-        var completion = Changed(line, lines, change);
-        var changed = TaskLines.Apply(html, completion with { Next = null }, loosely: false);
+        var changed = TaskLines.Apply(html, edit, loosely: false);
         var now = TaskLines.Read(changed)[line.Number];
         var added = await AddAsync(to, new LineChange(Line: null)
         {
@@ -614,8 +628,7 @@ public sealed class NotesService : IDisposable
             Repeat = now.Marks.Repeat,
             Order = now.Marks.Order
         }, cancellationToken);
-        // The next occurrence belongs to the original list. Save it with the removal so a failed move can't create it twice.
-        try { await RemoveLineAsync(todo, keep: false, cancellationToken, read: line, completion: completion); }
+        try { await RemoveLineAsync(todo, keep: false, cancellationToken, read: line); }
         catch
         {
             await RemoveLineAsync(added, keep: false, CancellationToken.None);
@@ -626,17 +639,14 @@ public sealed class NotesService : IDisposable
 
     /// <param name="read">The line as it was read, to take out only if it's still that: ticked since, say, it would be lost.</param>
     private Task<string> RemoveLineAsync(Todo todo, bool keep, CancellationToken cancellationToken, TaskLine? read = null,
-        Action<IReadOnlyList<TaskLine>, TaskLine>? removing = null, LineChange? completion = null) =>
+        Action<IReadOnlyList<TaskLine>, TaskLine>? removing = null) =>
         _library.ChangeLineAsync(todo.Path, lines =>
         {
             var line = Line(lines, todo);
             if (read is not null && line.Marks with { Order = null } != read.Marks with { Order = null })
                 throw new LibraryException("This to-do is being changed somewhere else. Try again in a moment.", "busy");
             removing?.Invoke(lines, line);
-            var key = line.Key(lines);
-            return completion?.Next is not null
-                ? completion with { Line = key, Removes = true }
-                : new LineChange(key) { Removes = true };
+            return new LineChange(line.Key(lines)) { Removes = true };
         }, keep, cancellationToken);
 
     /// <summary>What's to be done to a line for this, and when it was done if that's what it is.</summary>

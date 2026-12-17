@@ -75,23 +75,6 @@ public sealed class TodoPlansTests : IDisposable
 
     // ───────────────────────────── How it comes back ─────────────────────────────
 
-    [Fact]
-    public async Task Completing_and_moving_a_repeat_keeps_its_next_occurrence_in_the_original_list()
-    {
-        var source = (await _notes.CreateListAsync("House", None)).Path;
-        var destination = (await _notes.CreateListAsync("Filed", None)).Path;
-        var task = await Add("Bins", 16, source, "19:00", Wednesdays);
-
-        var done = await _notes.ChangeAsync(task.Id, new TodoChange(true, false, null, null, destination) { Today = Today }, None);
-
-        Assert.Equal((destination, true, Day(16), null), (done.Path, done.Done, done.Day, done.Repeat));
-        var kept = Assert.Single(TaskLines.Read(Text(source)));
-        Assert.Equal(("Bins", false, Day(23), "19:00", Wednesdays),
-            (kept.Words, kept.Done, kept.Day, kept.Marks.Time, kept.Marks.Repeat));
-        var moved = Assert.Single(TaskLines.Read(Text(destination)));
-        Assert.Equal(("Bins", true, Day(16), null), (moved.Words, moved.Done, moved.Day, moved.Marks.Repeat));
-    }
-
     [Theory]
     [InlineData("FREQ=DAILY", "2026-12-16", "2026-12-16", "2026-12-17")]
     [InlineData("FREQ=DAILY;INTERVAL=3", "2026-12-17", "2026-12-16", "2026-12-20")]
@@ -187,6 +170,54 @@ public sealed class TodoPlansTests : IDisposable
         await Tick(await One("Bins and boxes"));
         Assert.Contains($"<ul><li class=\"task\"><input type=\"checkbox\" disabled> <p>Rinse</p></li></ul></li><li class=\"task\" data-day=\"2026-12-23\" data-repeat=\"{Wednesdays}\">"
             + "<input type=\"checkbox\" disabled> <p><strong>Bins</strong> and <a href=\"https://example.com/\" rel=\"noopener noreferrer\">boxes</a></p></li></ul>", Text(made.Path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_repeating_to_do_is_moved_and_completed_in_separate_requests(bool useDefaultList)
+    {
+        var house = await _notes.CreateListAsync("House", None);
+        var destination = useDefaultList ? null : await _notes.CreateListAsync("Garden", None);
+        var todo = await Add("Bins", 16, house.Path, repeat: Wednesdays);
+        var sourceBefore = Text(house.Path);
+        var destinationBefore = destination is null ? null : Text(destination.Path);
+        var move = new TodoChange(null, false, null, null, destination?.Path ?? "") { Today = Today };
+
+        Assert.Equal("conflict", (await Refused(() => _notes.ChangeAsync(todo.Id, move with { Done = true }, None))).Code);
+        Assert.Equal(sourceBefore, Text(house.Path));
+        if (destination is not null) Assert.Equal(destinationBefore, Text(destination.Path));
+        else Assert.DoesNotContain((await Page()).Lists, list => list.NoList);
+
+        var moved = await _notes.ChangeAsync(todo.Id, move, None);
+        await Tick(moved);
+        var next = await One("Bins");
+        Assert.Equal((moved.Path, Day(23), Wednesdays), (next.Path, next.Day!.Value, next.Repeat));
+    }
+
+    [Theory]
+    [InlineData(" data-time=\"09:00\"")]
+    [InlineData(" data-repeat=\"FREQ=DAILY\"")]
+    [InlineData(" data-order=\"2026-12-16/1\"")]
+    public async Task An_older_editor_cannot_strip_task_plans_on_a_full_save(string plan)
+    {
+        var oldLine = Line("Bins", " data-day=\"2026-12-16\"");
+        var plannedLine = Line("Bins", $" data-day=\"2026-12-16\"{plan}");
+        var made = await _notes.CreateAsync(null, $"<h1>House</h1><ul>{plannedLine}</ul>", null, 0, None);
+        var before = Text(made.Path);
+        var content = $"<h1>House</h1><ul>{oldLine}</ul><p>Other edit</p>";
+
+        var refused = await Refused(() =>
+            _library.SavePageAsync(made.Path, content, made.Tag, "phone", 1, None, supportsTaskPlans: false));
+        Assert.Equal("conflict", refused.Code);
+        Assert.Equal(before, Text(made.Path));
+
+        var saved = await _library.SavePageAsync(made.Path, content, made.Tag, "web", 1, None, supportsTaskPlans: true);
+        Assert.Contains("Other edit", Text(made.Path));
+        // It has no newer activity to preserve, so an older editor can save it now.
+        await _library.SavePageAsync(made.Path, content.Replace("Other edit", "Phone edit"), saved.Tag, "phone", 2, None,
+            supportsTaskPlans: false);
+        Assert.Contains("Phone edit", Text(made.Path));
     }
 
     [Fact]

@@ -353,15 +353,19 @@ describe("the app's buttons", () => {
   it("say when a checklist line is for, and no other", async () => {
     const line = 'data-day="2026-12-18" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=FR" data-order="2026-12-18/1024"';
     const { sitting } = await editing(`<ul><li data-checked="false" ${line}><p>Bins</p></li><li><p>Rest</p></li></ul>`, "Bins");
-    const set = (at: number, day: string | null, time: string | null = null, repeat: string | null = null) =>
-      setWhen(at, { day, time, repeat })(sitting.state!, (tr) => sitting.dispatch(tr));
     const attrs = () => sitting.state!.doc.nodeAt(1)!.attrs;
+    const shown = () => ({ day: attrs().day as string | null, time: attrs().time as string | null, repeat: attrs().repeat as string | null });
+    const set = (at: number, day: string | null, time: string | null = null, repeat: string | null = null, from = shown()) =>
+      setWhen(at, from, { day, time, repeat })(sitting.state!, (tr) => sitting.dispatch(tr));
     // It has its place among a day's for as long as it's for that day.
     expect(set(1, "2026-12-18", "20:00", "FREQ=DAILY")).toBe(true);
     expect(attrs()).toMatchObject({ day: "2026-12-18", time: "20:00", repeat: "FREQ=DAILY", order: "2026-12-18/1024" });
     set(1, "2026-12-25", "20:00");
     expect(attrs()).toMatchObject({ day: "2026-12-25", time: "20:00", repeat: null, order: null });
     expect(said(sitting)).toContain('data-time="20:00"');
+    // What's been changed about it since the sheet was opened stays, but for what was chosen there.
+    set(1, "2026-12-26", "09:00", null, { day: "2026-12-25", time: "09:00", repeat: null });
+    expect(attrs()).toMatchObject({ day: "2026-12-26", time: "20:00", repeat: null });
     // With no day there's nothing for a time to be on.
     set(1, null, "20:00", "FREQ=DAILY");
     expect(attrs()).toMatchObject({ checked: false, day: null, time: null, repeat: null, order: null });

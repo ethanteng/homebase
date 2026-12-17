@@ -623,8 +623,9 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   are there too, to copy.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
-The editor keeps all that a line says of itself (`taskAttributes` in `schema.ts`). Any other that's made has to before
-it can save a page, or editing one drops them. The iPhone app's is this one.
+The editor keeps all that a line says of itself (`taskAttributes` in `schema.ts`). Any other that's made has to as
+well, and says so with each save (`supportsTaskPlans`). One that doesn't, such as a page left open since before there were
+times, can't save a page whose lines have a time, a repeat or an order, as that would drop them. The iPhone app's is this one.
 
 ## The iPhone app
 

@@ -125,8 +125,12 @@ final class TodosModel {
         var id: CalendarDay { day }
     }
 
-    /// What's still to do, and what's been ticked just now. The rest of what's done is shown only when it's asked for.
-    private var shown: [Row] { (rows ?? []).filter { !$0.todo.done || $0.justDone } }
+    /// What's still to do, and what's been ticked just now. The rest of what's done is shown only when it's asked for. What's
+    /// in a list that's just been archived is here until they're read again, for anything still to be sent of it.
+    private var shown: [Row] {
+        let away = Set(archived.map(\.path))
+        return (rows ?? []).filter { (!$0.todo.done || $0.justDone) && !away.contains($0.todo.path) }
+    }
 
     /// Those with a day, by day, with what's overdue under today.
     var byDay: [Day] {
@@ -198,9 +202,11 @@ final class TodosModel {
         }
     }
 
-    func setWhen(_ row: Row, to when: TodoWhen) {
-        guard let previous = now(row.id)?.when, when != previous else { return }
-        change(row, TodoChange(from: previous, to: when)) { $0.when = when } back: { $0.when = previous }
+    /// - Parameter shown: When it was for as somebody chose, which can be something else by now.
+    func setWhen(_ row: Row, to chosen: TodoWhen, from shown: TodoWhen) {
+        guard let previous = now(row.id)?.when, chosen != shown else { return }
+        let when = previous.choosing(chosen, shown: shown)
+        change(row, TodoChange(from: shown, to: chosen)) { $0.when = when } back: { $0.when = previous }
         if when.day != nil { slot(row.id) }
     }
 
@@ -450,15 +456,11 @@ final class TodosModel {
         changes += 1
         lists.removeAll { $0.path == list.path }
         archived.removeAll { $0.path == list.path }
-        let within = rows ?? []
-        if away { rows?.removeAll { $0.todo.path == list.path } }
         if away { archived.append(list) } else { lists.append(list) }
         arrange { try await self.client.archiveList(self.whereNow(list.path), away) } then: {
             if away { self.notice = String(localized: "\(list.name) archived.") }
         } back: {
             (self.lists, self.archived) = before
-            let here = Set((self.rows ?? []).map(\.id))
-            self.rows?.append(contentsOf: within.filter { $0.todo.path == list.path && !here.contains($0.id) })
         }
     }
 

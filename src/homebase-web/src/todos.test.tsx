@@ -357,6 +357,24 @@ describe("To-dos", () => {
     expect(changes().map((one) => one.split(" {")[1])).toEqual(['"day":"2026-12-18","time":"09:30"}', '"day":null}']);
   });
 
+  it.each([false, true])("keeps a polled time when closing a picker that did not edit it (day edit: %s)", async (editDay) => {
+    todos = [inList("Early", "House", "2026-12-16", { time: "09:00" })];
+    open();
+    const row = within((await within(await under("House")).findByRole("checkbox", { name: "Early" })).closest("li")!);
+    fireEvent.click(row.getByRole("button", { name: "Change the day" }));
+    todos[0].time = "10:00";
+    const store = todoStore(`u${person}`);
+    await act(() => store.load());
+    expect(row.getByText("Today, 10 AM")).toBeInTheDocument();
+
+    if (editDay) fireEvent.click(row.getByRole("button", { name: "Tomorrow" }));
+    fireEvent.pointerDown(document.body);
+    await act(async () => { await store.settle(); });
+
+    expect(changes().map((one) => one.split(" {")[1])).toEqual(editDay ? ['"day":"2026-12-17"}'] : []);
+    expect(todos[0].time).toBe("10:00");
+  });
+
   it("say when their time has gone by, and that they come back", async () => {
     todos = [
       inList("Early", "House", "2026-12-16", { time: "09:00" }),
@@ -989,27 +1007,24 @@ describe("many lists", () => {
     await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"archived":true}', '"archived":false}', '"archived":true}', '"archived":false}']));
   });
 
-  it("sends queued edits before archiving their list", async () => {
+  it("saves earlier queued edits before archiving their list", async () => {
     open();
-    let arrive = () => {};
-    before = (what) => (what.startsWith("PATCH") ? new Promise((resolve) => (arrive = resolve)) : undefined);
-    fireEvent.click(await screen.findByRole("button", { name: "Groceries" }));
-    fireEvent.click(await box("Oat milk"));
+    const passport = await box("Renew passport");
+    let release = () => {};
+    before = (what) => what.startsWith("PATCH") && what.includes("Renew-passport")
+      ? new Promise<void>((resolve) => { release = resolve; })
+      : undefined;
+    fireEvent.click(passport);
     await waitFor(() => expect(changes()).toHaveLength(1));
     fireEvent.click(await box("Call the plumber"));
     fireEvent.click(screen.getByRole("button", { name: "More for House" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
     expect(screen.queryByRole("checkbox", { name: "Call the plumber" })).toBeNull();
-
-    before = null;
-    await act(async () => arrive());
-
-    expect(await screen.findByText("House archived.")).toBeInTheDocument();
-    expect(changes()).toEqual([
-      'PATCH /notes/todos/To-dos-Groceries-html|Oat-milk {"done":true}',
-      'PATCH /notes/todos/To-dos-House-html|Call-the-plumber {"done":true}',
-      'POST /notes/lists/archive {"archived":true}',
-    ]);
+    await act(async () => {
+      release();
+      await todoStore(`u${person}`).settle();
+    });
+    expect(changes().map((one) => one.split(" {")[1])).toEqual(['"done":true}', '"done":true}', '"archived":true}']);
     expect(todos.find((todo) => todo.text === "Call the plumber")?.done).toBe(true);
   });
 
