@@ -163,6 +163,12 @@ public sealed class NotesApiTests : IAsyncLifetime
         }
         Assert.Equal(HttpStatusCode.NotFound, (await priya.PatchAsJsonAsync($"/api/notes/todos/{todo}", new { done = true })).StatusCode);
 
+        // Signed in as somebody else since by another tab, a page still saving as the one before is told so.
+        var late = new HttpRequestMessage(HttpMethod.Post, "/api/notes") { Content = JsonContent.Create(new { content = "<h1>Sam’s</h1>" }) };
+        late.Headers.Add("X-Homebase-User", "sam");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await priya.SendAsync(late)).StatusCode);
+        Assert.Empty((await Read(await priya.GetAsync("/api/notes"))).GetProperty("notes").EnumerateArray());
+
         var nobody = _host.Anonymous();
         foreach (var address in new[] { "/api/notes", "/api/notes/notebooks", "/api/notes/todos", "/api/notes/todos/done" })
             Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync(address)).StatusCode);
@@ -197,6 +203,10 @@ public sealed class NotesApiTests : IAsyncLifetime
             $"<h1>Trip</h1><p>Typed by a guest <img src=\"{picture.GetProperty("src").GetString()}\"/></p><ul>{Line("Renew passport", "2026-12-15")}</ul>",
             tag, "guest", 1));
         Assert.True(saved.GetProperty("merged").GetBoolean());
+        // What a save says the page is now is what it's asked about by, as for its owner.
+        var since = new HttpRequestMessage(HttpMethod.Get, address);
+        since.Headers.TryAddWithoutValidation("If-None-Match", saved.GetProperty("etag").GetString());
+        Assert.Equal(HttpStatusCode.NotModified, (await guest.SendAsync(since)).StatusCode);
         var html = (await Read(await _sam.GetAsync($"/api/files/page?path={Query(path)}"))).GetProperty("html").GetString()!;
         Assert.Contains("Typed by a guest", html);
         Assert.Contains("disabled checked", html);
@@ -204,7 +214,8 @@ public sealed class NotesApiTests : IAsyncLifetime
         Assert.True((await Read(await _sam.GetAsync("/api/notes"))).GetProperty("notes")[0].GetProperty("shared").GetBoolean());
 
         // The link goes where the note goes, and lets its visitors do no more than type.
-        await Save(_sam, $"/api/files/page?path={Query(path)}", "<h1>Lisbon</h1>", saved.GetProperty("etag").GetString()!, "laptop", 1);
+        var mine = (await _sam.GetAsync($"/api/files/page?path={Query(path)}")).Headers.ETag!.ToString();
+        await Read(await Save(_sam, $"/api/files/page?path={Query(path)}", "<h1>Lisbon</h1>", mine, "laptop", 1));
         await Read(await _sam.PostAsync($"/api/notes/name?path={Query(path)}", null));
         Assert.Equal(HttpStatusCode.OK, (await guest.GetAsync($"/api/shared/{editor}/page?path=Lisbon.html")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsync("/api/notes/pictures?path=Notes%2FLisbon.html&name=a.jpg", Picture())).StatusCode);
