@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- The iPhone app's note editor (docs/notes.md, The iPhone app): built into the app by vite.phone.config.ts, and
+     shown in a web view there. It's never served by a host. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Nothing but the app's own files and, through the app, its own Uncloud. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Note</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/phone/main.tsx"></script>
+  </body>
+</html>

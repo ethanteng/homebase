@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 
 @main
@@ -28,15 +29,15 @@ struct RootView: View {
     }
 }
 
-/// Files, Mail, Calendar and Chat for whoever has each turned on, and Settings (docs/ios.md, Settings). On iPad the tabs can
-/// become a sidebar.
+/// Files and Notes; and Mail, Calendar and Chat for whoever has each turned on. Settings is behind a gear on Files
+/// (docs/ios.md, Settings). On iPad the tabs can become a sidebar.
 struct SignedInView: View {
     enum Shown: Hashable {
         case files
+        case notes
         case mail
         case calendar
         case chat
-        case settings
     }
 
     let account: AppModel.Account
@@ -45,9 +46,15 @@ struct SignedInView: View {
     @State private var shown = Shown.files
 
     var body: some View {
+        @Bindable var model = model
         TabView(selection: $shown) {
             Tab("Files", systemImage: "folder", value: Shown.files) {
-                FilesView()
+                FilesView(account: account)
+            }
+            if let notes = model.notes {
+                Tab("Notes", systemImage: "note.text", value: Shown.notes) {
+                    NotesScreen(notes: notes)
+                }
             }
             if let mail = model.mail {
                 Tab("Mail", systemImage: "envelope", value: Shown.mail) {
@@ -66,11 +73,15 @@ struct SignedInView: View {
                 // New direct messages, and mentions in channels.
                 .badge(chat.overview?.attention ?? 0)
             }
-            Tab("Settings", systemImage: "gear", value: Shown.settings) {
-                SettingsView(account: account)
-            }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // A file opened from Files, or from a link in a note.
+        .quickLookPreview($model.preview)
+        .alert("Can’t Open This File", isPresented: $model.showingOpeningFailure, presenting: model.openingFailure) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { failure in
+            Text(failure)
+        }
         // Mail, Calendar or Chat turned off under People while its tab was showing: Files, rather than nothing.
         .onChange(of: model.mail == nil && shown == .mail || model.calendar == nil && shown == .calendar
             || model.chat == nil && shown == .chat) { _, gone in

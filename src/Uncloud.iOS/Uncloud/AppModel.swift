@@ -39,6 +39,8 @@ final class AppModel {
     private(set) var chat: ChatModel?
     /// The person's calendars, when they're turned on for them here (docs/calendar.md, The iPhone app).
     private(set) var calendar: CalendarModel?
+    /// The person's notes and to-dos, which everybody has (docs/notes.md, The iPhone app).
+    private(set) var notes: NotesModel?
 
     var showingOpeningFailure: Bool {
         get { openingFailure != nil }
@@ -73,6 +75,7 @@ final class AppModel {
             let account = Account(address: address, user: user)
             self.client = client
             phase = .files(account)
+            notes = makeNotes(for: account, client: client)
             // Shown at once as it was last time; the host says again when the app comes to the front.
             if defaults.bool(forKey: Key.mail) { mail = makeMail(for: account, client: client) }
             if defaults.bool(forKey: Key.chat) { chat = makeChat(for: account, client: client) }
@@ -111,10 +114,13 @@ final class AppModel {
         try tokens.setToken(token, for: address)
         defaults.set(user.username, forKey: Key.username)
         defaults.set(try? JSONEncoder().encode(user), forKey: Key.user)
-        client = UncloudClient(address: address, token: token)
+        let client = UncloudClient(address: address, token: token)
+        let account = Account(address: address, user: user)
+        self.client = client
         listings = [:]
         signInNotice = nil
-        phase = .files(Account(address: address, user: user))
+        notes = makeNotes(for: account, client: client)
+        phase = .files(account)
         await refreshSession()
     }
 
@@ -211,6 +217,20 @@ final class AppModel {
         }
     }
 
+    private func makeNotes(for account: Account, client: UncloudClient) -> NotesModel {
+        NotesModel(client: client, account: account.user.id, cache: MailCache(root: beside(account, named: "Notes")), drafts: drafts(for: account)) { [weak self] message in
+            guard let self, self.client?.token == client.token else { return }
+            self.sessionEnded(message)
+        }
+    }
+
+    /// What the account has typed in notes that isn't saved. Not in Caches, which iOS empties when it needs the room.
+    private func drafts(for account: Account) -> NoteDrafts {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let place = beside(account, named: "Notes").pathComponents.suffix(3)
+        return NoteDrafts(root: place.reduce(support) { $0.appendingPathComponent($1, isDirectory: true) })
+    }
+
     /// A folder in Caches beside the account's files (Name/host/user for Files/host/user).
     private func beside(_ account: Account, named name: String) -> URL {
         let files = cache(for: account).root
@@ -227,12 +247,20 @@ final class AppModel {
         phase = .connect
     }
 
+    /// Whether something typed in a note would go with signing out. What can be saved first is.
+    func losesNotes() async -> Bool {
+        await notes?.settle(for: .seconds(5)) == false
+    }
+
     func signOut() async {
         guard case .files(let account) = phase else { return }
+        await notes?.todos.settle()
         // Ended on the host too where it can be, so the token is no use to anybody afterwards. Not
         // being able to reach the host to say so doesn't keep anybody signed in here.
         try? await client?.signOut()
         end(account, notice: nil)
+        // Somebody signing out knows it goes. A session that ends by itself leaves it for when they're back.
+        drafts(for: account).removeAll()
     }
 
     /// Changes the password. The host signs out everywhere else; this iPhone stays signed in.
@@ -272,6 +300,8 @@ final class AppModel {
         chat?.forget()
         chat = nil
         try? FileManager.default.removeItem(at: beside(account, named: "Chat"))
+        if let cache = notes?.cache { Task { await cache.removeAll() } }
+        notes = nil
         defaults.removeObject(forKey: Key.user)
         defaults.removeObject(forKey: Key.mail)
         defaults.removeObject(forKey: Key.chat)
@@ -345,6 +375,20 @@ final class AppModel {
                 opening = nil
                 openingFailure = error.localizedDescription
             }
+        }
+    }
+
+    /// Opens a file by where it is, as a link in a note names one.
+    func open(fileAt path: String) async {
+        let folder = path.split(separator: "/").dropLast().joined(separator: "/")
+        do {
+            guard let entry = try await listing(of: folder).entries.first(where: { $0.path == path }) else {
+                throw Refusal("This file is no longer here.")
+            }
+            open(entry)
+        } catch is CancellationError {
+        } catch {
+            openingFailure = error.localizedDescription
         }
     }
 

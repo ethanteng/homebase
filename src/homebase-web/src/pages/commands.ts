@@ -1,11 +1,11 @@
 import { TextSelection } from "prosemirror-state";
-import type { Command, EditorState, Plugin } from "prosemirror-state";
+import type { Command, EditorState, Plugin, Transaction } from "prosemirror-state";
 import type { Node as PageNode, NodeType } from "prosemirror-model";
 import { baseKeymap, chainCommands, toggleMark } from "prosemirror-commands";
 import { gapCursor } from "prosemirror-gapcursor";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
-import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-list";
+import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { goToNextCell, tableEditing } from "prosemirror-tables";
 import { pageSchema } from "./schema";
 
@@ -61,6 +61,27 @@ export const toggleChecklist: Command = (state, dispatch) => {
     dispatch(tr);
   }
   return true;
+};
+
+/** Starts a checklist at the cursor, or takes the items there on and off it. */
+export const checklist: Command = (state, dispatch) => {
+  if (itemAround(state)) return toggleChecklist(state, dispatch);
+  let tr: Transaction | null = null;
+  wrapInList(nodes.bullet_list)(state, (made) => (tr = made));
+  if (!tr) return false;
+  // Both as one thing done, and one to undo.
+  toggleChecklist(state.apply(tr), (then) => {
+    for (const step of then.steps) tr!.step(step);
+  });
+  dispatch?.(tr);
+  return true;
+};
+
+/** Starts a bulleted list at the cursor, makes a checklist there one, or takes the item out of its list. */
+export const bullets: Command = (state, dispatch) => {
+  const item = itemAround(state);
+  if (!item) return wrapInList(nodes.bullet_list)(state, dispatch);
+  return (item.attrs.checked === null ? liftListItem(nodes.list_item) : toggleChecklist)(state, dispatch);
 };
 
 /** Every key the editor has, and undoing. */

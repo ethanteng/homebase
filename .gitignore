@@ -16,4 +16,6 @@ artifacts/
 **/xcuserdata/
 **/.swiftpm/
 src/Uncloud.iOS/UncloudKit/.build/
+# The note editor the iPhone app carries: `npm run build:phone` in src/homebase-web.
+src/Uncloud.iOS/Uncloud/Editor/
 .login

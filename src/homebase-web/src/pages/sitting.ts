@@ -13,7 +13,7 @@ import { pageDrafts } from "./drafts";
 import { bring } from "./merge";
 import { arrivingPictures, dropArriving, previewOf, putPicture, showArriving } from "./pictures";
 import type { Arriving } from "./pictures";
-import { readPage, says } from "./read";
+import { readPage, readWritten, says } from "./read";
 import { pageSchema } from "./schema";
 import { toXhtml } from "./serialize";
 
@@ -26,6 +26,8 @@ export interface PageHost {
   id: string;
   /** A page as it is now; or, given the version already here, null when it's still that. */
   load: (path: string, known?: string) => Promise<PageData | null>;
+  /** A page as it was last seen here, to show while the host can't be reached. Null when it's not been. */
+  kept?: (path: string) => Promise<PageData | null>;
   /** Where a picture beside the page is shown from. */
   picture: (page: string, src: string, resolved: string) => string;
   /** Where a link to a file beside the page opens, or null when it can't be. */
@@ -53,6 +55,8 @@ export interface NoteHost {
   has: (path: string) => boolean;
   make: (notebook: string | null, content: string, save: PageSave) => Promise<SavedPage & { path: string }>;
   addPicture: (path: string, picture: File, id: string, signal: AbortSignal) => Promise<string>;
+  /** A picture to show while it's added, as an address of its own, where that isn't just the file. */
+  preview?: (picture: File) => Promise<string | null>;
   /** Names the note's file for its title once the note is left, and says where it is then. */
   name?: (path: string) => Promise<{ path: string }>;
 }
@@ -67,6 +71,22 @@ export type Trouble =
   | { kind: "gone" }
   /** The session has ended. */
   | { kind: "ended" };
+
+/**
+ * What's typed in a page and isn't known to be saved, with all it takes to go on saving it. Whatever keeps it can
+ * outlast this window, as the iPhone app does: iOS closes an app that's in the background whenever it likes.
+ */
+export interface Draft {
+  path: string | null;
+  notebook: string | null;
+  sitting: string;
+  number: number;
+  etag: string | null;
+  kind: PageKind;
+  /** The page the host has, as far as anybody here knew, and the page as it's typed. */
+  base: string;
+  content: string;
+}
 
 /** How long after the last key a page is saved, and how long somebody can go on typing before it is anyway. */
 const PAUSE = 800;
@@ -176,19 +196,51 @@ export class Sitting {
   /**
    * @param notebook The notebook a new note goes in, or null for none.
    * @param before Where the page will be once whoever had it open before has finished with it.
+   * @param draft What was typed in it before, which goes on being saved from here.
    */
   constructor(
     public host: PageHost,
     path: string | null,
     public notebook: string | null = null,
     private before: Promise<string | null> | null = null,
+    draft: Draft | null = null,
   ) {
     this.path = path;
     sittings.add(this);
-    if (path === null && before === null) {
+    if (draft) this.restore(draft);
+    else if (path === null && before === null) {
       this.editable = true;
       this.start(blank(), true);
     }
+  }
+
+  /** Goes on from what was typed before. It's as though its last save had been sent and never answered. */
+  private restore(draft: Draft) {
+    this.id = draft.sitting;
+    this.number = draft.number;
+    this.etag = draft.etag;
+    this.kind = draft.kind;
+    this.editable = true;
+    this.length = draft.content.length;
+    const doc = readWritten(draft.content);
+    this.start(doc, true);
+    this.base = readWritten(draft.base);
+    this.maybe = [doc];
+    this.uncertain = true;
+    this.leaving = true;
+    this.schedule();
+  }
+
+  /** What's typed here and not known to be saved, or null when nothing is. */
+  draft(): Draft | null {
+    if (!this.state || !this.base || !this.ahead || this.closed) return null;
+    const { path, notebook, id: sitting, number, etag, kind } = this;
+    return { path, notebook, sitting, number, etag, kind, base: toXhtml(this.base), content: toXhtml(this.state.doc) };
+  }
+
+  /** Whether a save is on its way. */
+  get saving(): boolean {
+    return this.sending !== null;
   }
 
   subscribe = (listener: () => void) => {
@@ -245,9 +297,20 @@ export class Sitting {
     } catch (error) {
       // Nothing has been changed yet, so a session that's ended goes back to signing in, as elsewhere.
       if (error instanceof SignedOutError && this.account === account && this.host.signedOut) this.host.signedOut();
-      else this.failure = error instanceof ProblemError ? error.message : "Uncloud can’t be reached.";
+      else if (!(error instanceof ProblemError || error instanceof SignedOutError) && (await this.readKept())) {
+        // Shown as it was last seen here, and looked at again once the host can be reached.
+      } else this.failure = error instanceof ProblemError ? error.message : "Uncloud can’t be reached.";
     }
     this.emit();
+  }
+
+  /** The page as it was last seen here, if it has been. Says whether it was. */
+  private async readKept(): Promise<boolean> {
+    const { path } = this;
+    if (path === null || !this.host.kept) return false;
+    const data = await this.ask(0, () => this.host.kept!(path)).catch(() => null);
+    if (data) this.take(data);
+    return data !== null;
   }
 
   private take(data: PageData) {
@@ -702,7 +765,7 @@ export class Sitting {
       this.pictures = [...this.pictures, picture];
       this.change(showArriving(this.state.tr, picture, at));
       this.queue(picture);
-      void previewOf(file).then((preview) => {
+      void (this.host.notes!.preview ?? previewOf)(file).then((preview) => {
         if (preview !== null) this.redraw(picture.id, { preview });
       });
     }
@@ -899,6 +962,9 @@ export function openPage(host: PageHost, path: string): Sitting {
 
 /** A new note, which isn't made until something is typed in it. */
 export const newNote = (host: PageHost, notebook: string | null) => new Sitting(host, null, notebook);
+
+/** What was typed in a page before this window was opened, which goes on being saved. */
+export const resumeDraft = (host: PageHost, draft: Draft) => new Sitting(host, draft.path, draft.notebook, null, draft);
 
 /** Who's signed in now. What they typed before their session ended is saved once they're back. */
 export function signedInAs(id: string | null) {

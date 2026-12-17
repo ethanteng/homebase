@@ -1,4 +1,3 @@
-import QuickLook
 import SwiftUI
 import UncloudKit
 
@@ -10,15 +9,17 @@ struct Folder: Hashable {
     static let top = Folder(path: "", name: "My files")
 }
 
-/// My files: a folder per screen, and a file opened in Quick Look.
+/// My files: a folder per screen, and a file opened in Quick Look. Settings is behind a gear at the top.
 struct FilesView: View {
+    let account: AppModel.Account
     @Environment(AppModel.self) private var model
     @State private var folders: [Folder] = []
+    @State private var showingSettings = false
 
     var body: some View {
-        @Bindable var model = model
         NavigationStack(path: $folders) {
-            FolderView(folder: .top)
+            FolderView(folder: .top) { showingSettings = true }
+
                 .navigationDestination(for: Folder.self) { folder in
                     FolderView(folder: folder)
                 }
@@ -28,17 +29,14 @@ struct FilesView: View {
                 DownloadBanner(opening: opening) { model.cancelOpening() }
             }
         }
-        .quickLookPreview($model.preview)
-        .alert("Can’t Open This File", isPresented: $model.showingOpeningFailure, presenting: model.openingFailure) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { failure in
-            Text(failure)
-        }
+        .sheet(isPresented: $showingSettings) { SettingsView(account: account) }
     }
 }
 
 struct FolderView: View {
     let folder: Folder
+    /// Opens Settings, from the folder at the top.
+    var settings: (() -> Void)?
     @Environment(AppModel.self) private var model
     @State private var listing: DirectoryListing?
     @State private var failure: String?
@@ -114,6 +112,9 @@ struct FolderView: View {
                 } label: {
                     Label("Sort", systemImage: "arrow.up.arrow.down")
                 }
+            }
+            if let settings {
+                ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gear", action: settings) }
             }
         }
         .overlay { placeholder }

@@ -1,0 +1,520 @@
+import ImageIO
+import Observation
+import SwiftUI
+import UIKit
+import UncloudKit
+import UniformTypeIdentifiers
+import WebKit
+
+/// An open note, as the editor says it is, for the app to draw its bars by.
+struct NoteState: Decodable, Equatable {
+    enum Trouble: String, Decodable { case failing, changed, gone, ended }
+
+    let key: String?
+    let path: String?
+    /// Whether it's been read.
+    let ready: Bool
+    /// Why it couldn't be.
+    let failure: String?
+    let editable: Bool
+    let editing: Bool
+    let locked: Bool
+    /// Something typed has been waiting a while to be saved.
+    let late: Bool
+    let trouble: Trouble?
+    /// Whether pictures can be added to it.
+    let pictures: Bool
+    /// Which of the buttons are on where the cursor is, and which of those that come and go have something to do.
+    let on: Set<String>
+    let can: Set<String>
+    let title: String
+    let words: String
+}
+
+/// The note editor (docs/notes.md, The iPhone app): the web app's own, carried in the app and shown in a web view, so
+/// that one piece of code decides how a note is read and saved. There's one for the account, kept for as long as it's
+/// signed in: a note that's been left goes on being saved in it whatever else is on the screen.
+///
+/// Its page comes from the app (`uncloud-note://app/`), and everything it asks for goes through `NoteParts`, as the
+/// app's session. It never has the session itself, and it can load nothing else. What's typed and isn't saved is handed
+/// over as it's typed and kept on this phone, since iOS closes apps in the background.
+@MainActor
+@Observable
+final class NoteEditor: NSObject {
+    /// The note that's open; nil while there's none.
+    private(set) var state: NoteState?
+    /// How many notes have something in them that isn't saved.
+    private(set) var unsaved = 0
+    /// A checklist line whose day is being picked, and the day it has.
+    var picking: Picking?
+    /// What somebody asked to add a picture from.
+    var adding: Adding?
+
+    struct Picking: Identifiable, Equatable {
+        let id = UUID()
+        let day: CalendarDay?
+    }
+
+    enum Adding: Int, Identifiable {
+        case camera, library
+        var id: Int { rawValue }
+    }
+
+    /// Where a link in a note leads.
+    enum Target: Equatable {
+        case web(URL)
+        case file(String)
+    }
+
+    /// What happened to a note here that the list should know.
+    enum Happened {
+        case saved(path: String, title: String, words: String)
+        /// Left, saved and named: where it is now.
+        case closed(path: String)
+        case moved(from: String, to: String)
+    }
+
+    @ObservationIgnored let view: NoteWebView
+    @ObservationIgnored var happened: (Happened) -> Void = { _ in }
+    @ObservationIgnored var follow: (Target) -> Void = { _ in }
+    @ObservationIgnored private let account: String
+    @ObservationIgnored private let drafts: NoteDrafts
+    @ObservationIgnored private let parts: NoteParts
+    @ObservationIgnored private var ready = false
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
+    /// The screen that has the editor, so that one going away doesn't close what another has opened.
+    @ObservationIgnored private var holder: UUID?
+    @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
+
+    static let scheme = "uncloud-note"
+    private static let address = URL(string: "\(scheme)://app/note-editor.html")!
+
+    init(client: UncloudClient, account: String, cache: MailCache, drafts: NoteDrafts, signedOut: @escaping (String) -> Void) {
+        self.account = account
+        self.drafts = drafts
+        parts = NoteParts(client: client, cache: cache, signedOut: signedOut)
+        let configuration = WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(parts, forURLScheme: Self.scheme)
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.dataDetectorTypes = []
+        // A note that's been left is still being saved while its view isn't on the screen.
+        configuration.preferences.inactiveSchedulingPolicy = .none
+        view = NoteWebView(frame: .zero, configuration: configuration)
+        super.init()
+        configuration.userContentController.add(Listener(self), name: "note")
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.isOpaque = false
+        view.backgroundColor = .systemBackground
+        view.scrollView.backgroundColor = .systemBackground
+        view.scrollView.keyboardDismissMode = .interactive
+        view.allowsLinkPreview = false
+        #if DEBUG
+        view.isInspectable = true
+        #endif
+        view.bar = NoteBar.accessory(self)
+        NotificationCenter.default.addObserver(self, selector: #selector(wentAway), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        load()
+    }
+
+    private func load() {
+        ready = false
+        view.load(URLRequest(url: Self.address))
+    }
+
+    // MARK: What the app asks of it
+
+    /// Opens a note on a screen.
+    func open(_ path: String, on screen: UUID) {
+        if holder != screen { state = nil }
+        holder = screen
+        tell("open", path)
+    }
+
+    /// Starts a note, which isn't made until something is typed in it.
+    func create(in notebook: String?, on screen: UUID) {
+        state = nil
+        holder = screen
+        view.becomeFirstResponder()
+        tell("create", notebook ?? NSNull())
+    }
+
+    /// The screen has gone. The note goes on being saved, and is named for its title once it has been.
+    func leave(_ screen: UUID) {
+        guard holder == screen else { return }
+        holder = nil
+        state = nil
+        view.endEditing(true)
+        tell("leave")
+    }
+
+    func tryAgain() { tell("again") }
+    func edit() { tell("edit") }
+    func run(_ tool: String) { tell("run", tool) }
+    func setDay(_ day: CalendarDay?) { tell("day", day?.description ?? NSNull()) }
+
+    /// Links what's picked, or takes its link off. Says whether the address is one a link can have.
+    func link(to address: String?) async -> Bool {
+        await ask("link", address ?? NSNull()) as? Bool ?? false
+    }
+
+    /// Saves the note, names it and lets go of it, for moving it or sharing it. Where it is then; nil when it can't all
+    /// be saved, and it's still open.
+    func end() async -> String? { await ask("end") as? String }
+
+    /// Lets go of a note that's been deleted.
+    func abandon() {
+        holder = nil
+        state = nil
+        tell("abandon")
+    }
+
+    /// Saves everything that isn't, if it can in this long, and says whether it could.
+    func settle(for most: Duration) async -> Bool {
+        guard unsaved > 0 || !drafts.isEmpty else { return true }
+        return await ask("settle", Int(most.components.seconds) * 1000) as? Bool ?? false
+    }
+
+    /// Adds pictures from files on this phone, where the cursor is.
+    func add(_ files: [URL]) {
+        let pictures = files.compactMap { file -> [String: Any]? in
+            guard let held = parts.hold(file) else { return nil }
+            return ["token": held.token, "name": held.name, "type": held.type, "size": held.size, "preview": held.preview ?? NSNull()]
+        }
+        if !pictures.isEmpty { tell("pictures", pictures) }
+    }
+
+    private func tell(_ name: String, _ argument: Any? = nil) {
+        Task { _ = await ask(name, argument) }
+    }
+
+    /// Calls one of the page's own functions (`window.phone`), once it's there to be called.
+    private func ask(_ name: String, _ argument: Any? = nil) async -> Any? {
+        if !ready { await withCheckedContinuation { waiting.append($0) } }
+        return await call(name, argument.map { [$0] } ?? [])
+    }
+
+    private func call(_ name: String, _ arguments: [Any]) async -> Any? {
+        let answer = try? await view.callAsyncJavaScript("return await window.phone[name](...given)", arguments: ["name": name, "given": arguments], contentWorld: .page)
+        return answer.flatMap { $0 is NSNull ? nil : $0 }
+    }
+
+    // MARK: What it says
+
+    private struct Said: Decodable {
+        let kind: String
+        let key: String?
+        let draft: String?
+        let path: String?
+        let title: String?
+        let words: String?
+        let from: String?
+        let to: String?
+        let count: Int?
+        let day: CalendarDay?
+        let target: Place?
+
+        struct Place: Decodable {
+            let kind: String
+            let href: String?
+            let path: String?
+        }
+    }
+
+    fileprivate func heard(_ text: String) {
+        let data = Data(text.utf8)
+        guard let said = try? JSONDecoder().decode(Said.self, from: data) else { return }
+        switch said.kind {
+        case "ready":
+            Task { await begin() }
+        case "state":
+            guard holder != nil, let now = try? JSONDecoder().decode(NoteState.self, from: data) else { return }
+            if now.ready, state?.ready != true { view.showTop() }
+            state = now
+        case "draft":
+            guard let key = said.key else { return }
+            if let draft = said.draft { drafts.keep(draft, as: key) } else { drafts.forget(key) }
+        case "unsaved":
+            unsaved = said.count ?? 0
+            if unsaved == 0 { endBackground() }
+        case "saved":
+            if let path = said.path { happened(.saved(path: path, title: said.title ?? "", words: said.words ?? "")) }
+        case "closed":
+            guard let path = said.path else { return }
+            happened(.closed(path: path))
+            // As it is now, for when the host can't be reached.
+            parts.keep(page: path)
+        case "moved":
+            if let from = said.from, let to = said.to { happened(.moved(from: from, to: to)) }
+        case "pickDay":
+            view.endEditing(true)
+            picking = Picking(day: said.day)
+        case "follow":
+            if said.target?.kind == "web", let href = said.target?.href, let url = URL(string: href) {
+                follow(.web(url))
+            } else if said.target?.kind == "path", let path = said.target?.path {
+                follow(.file(path))
+            }
+        default:
+            break
+        }
+    }
+
+    /// The page is there: it's told who this is and what they'd typed, and shown what was open, if it had to start again.
+    private func begin() async {
+        let kept = drafts.all
+        _ = await call("signedIn", [account, kept.map { ["key": $0.key, "draft": $0.draft] }])
+        ready = true
+        let were = state
+        for one in waiting { one.resume() }
+        waiting = []
+        guard holder != nil, let were else { return }
+        if let key = were.key, await call("show", [key]) as? Bool == true { return }
+        if let path = were.path { _ = await call("open", [path]) }
+    }
+
+    // MARK: In the background
+
+    /// iOS lets an app go on for a little while once it's not on the screen, if it asks: long enough for a save.
+    @objc private func wentAway() {
+        guard unsaved > 0, background == .invalid else { return }
+        background = UIApplication.shared.beginBackgroundTask(withName: "Saving notes") { [weak self] in
+            MainActor.assumeIsolated { self?.endBackground() }
+        }
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
+    }
+}
+
+extension NoteEditor: WKNavigationDelegate, WKUIDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        action.request.url == Self.address ? .allow : .cancel
+    }
+
+    /// iOS takes a web view's memory back when it needs it. What was typed is on this phone, and is gone on from.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        load()
+    }
+
+    /// A question the editor asks, such as before it lets go of what's typed for a newer version.
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        guard let screen = webView.window?.rootViewController?.topmost else { return false }
+        return await withCheckedContinuation { answer in
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in answer.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { _ in answer.resume(returning: true) })
+            screen.present(alert, animated: true)
+        }
+    }
+}
+
+extension UIViewController {
+    /// What's on top of everything, to show something over.
+    var topmost: UIViewController { presentedViewController?.topmost ?? self }
+}
+
+/// Hears the page without keeping the editor, which a web view's configuration otherwise would for good.
+@MainActor
+private final class Listener: NSObject, WKScriptMessageHandler {
+    private weak var editor: NoteEditor?
+    init(_ editor: NoteEditor) { self.editor = editor }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let text = message.body as? String else { return }
+        editor?.heard(text)
+    }
+}
+
+/// A web view with the app's own bar over the keyboard, in place of the system's arrows.
+final class NoteWebView: WKWebView {
+    var bar: UIView?
+    override var inputAccessoryView: UIView? { bar }
+
+    /// Shows the page from its top, just under the buttons above it, wherever the last note was left.
+    func showTop() {
+        scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: false)
+    }
+}
+
+// MARK: - What the editor asks for
+
+/// Answers everything the editor's page asks for: its own files from the app, and pages, pictures and notes from the
+/// host, as this session and nothing else (`UncloudClient.noteMayAsk`). Pages and pictures are kept as they're read, to
+/// show when the host can't be reached.
+@MainActor
+final class NoteParts: NSObject, WKURLSchemeHandler {
+    private let client: UncloudClient
+    private let cache: MailCache
+    private let signedOut: (String) -> Void
+    private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
+    /// Pictures on this phone on their way into a note, by what the page knows each as.
+    private var held: [String: Held] = [:]
+
+    struct Held {
+        let token: String
+        let file: URL
+        let name: String
+        let type: String
+        let size: Int
+        /// Something to show while it's sent, as an address with the picture in it.
+        var preview: String?
+    }
+
+    init(client: UncloudClient, cache: MailCache, signedOut: @escaping (String) -> Void) {
+        self.client = client
+        self.cache = cache
+        self.signedOut = signedOut
+    }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        let id = ObjectIdentifier(task)
+        running[id] = Task {
+            defer { running[id] = nil }
+            do {
+                let (data, response) = try await answer(task.request)
+                // Answering one that's been called off is a crash.
+                guard !Task.isCancelled else { return }
+                task.didReceive(response)
+                task.didReceive(data)
+                task.didFinish()
+            } catch {
+                guard !Task.isCancelled else { return }
+                task.didFailWithError(error)
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
+        running.removeValue(forKey: ObjectIdentifier(task))?.cancel()
+    }
+
+    private func answer(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        guard let url = request.url, url.host() == "app" else { throw URLError(.badURL) }
+        let path = url.path(percentEncoded: true)
+        let method = request.httpMethod ?? "GET"
+        let query = url.query(percentEncoded: true)
+        func given(_ name: String) -> String? { UncloudClient.given(name, in: query) }
+
+        switch (method, path) {
+        case ("GET", "/note-editor.html"), ("GET", "/note-editor.js"), ("GET", "/note-editor.css"):
+            let name = url.deletingPathExtension().lastPathComponent
+            guard let file = Bundle.main.url(forResource: name, withExtension: url.pathExtension) else { throw URLError(.fileDoesNotExist) }
+            let type = ["html": "text/html", "js": "text/javascript", "css": "text/css"][url.pathExtension]!
+            return (try Data(contentsOf: file), Self.response(url, ["Content-Type": "\(type); charset=utf-8"]))
+
+        case ("GET", "/kept"):
+            guard let page = given("path"), let kept = await cache.kept(MailKeptPart.self, named: Self.page(page))?.value
+            else { return (Data("{}".utf8), Self.response(url, status: 404, [:])) }
+            return (kept.body, Self.response(url, kept.headers))
+
+        case ("POST", "/picked"):
+            // One pasted into the page, as base64.
+            guard let body = Self.body(of: request), let picture = Data(base64Encoded: body, options: .ignoreUnknownCharacters) else { throw URLError(.cannotDecodeContentData) }
+            let file = try Self.room().appendingPathComponent(UUID().uuidString)
+            try picture.write(to: file)
+            guard let held = hold(file) else { throw URLError(.cannotDecodeContentData) }
+            return (try JSONEncoder().encode(["token": held.token]), Self.response(url, ["Content-Type": "application/json"]))
+
+        case ("POST", "/api/notes/pictures"):
+            guard let token = request.value(forHTTPHeaderField: "X-Picked"), let picture = held[token], let note = given("path"), let id = given("uploadId")
+            else { throw URLError(.fileDoesNotExist) }
+            let (data, response) = try await client.addNotePicture(picture.file, named: given("name") ?? picture.name, to: note, id: id)
+            if response.statusCode == 200 { release(token) }
+            return passOn(url, data, response)
+
+        default:
+            do {
+                let (data, response) = try await client.notePart(method, path, query: query,
+                                                                 headers: request.allHTTPHeaderFields ?? [:], body: Self.body(of: request))
+                if method == "GET", response.statusCode == 200, let of = given("path") {
+                    let name = path == "/api/files/page" ? Self.page(of) : Self.picture(of)
+                    await cache.keep(MailKeptPart(headers: Self.headers(response), body: data), as: name)
+                }
+                return passOn(url, data, response)
+            } catch UncloudError.unreachable(_, _) where method == "GET" && path == "/api/files/file" {
+                guard let of = given("path"), let kept = await cache.kept(MailKeptPart.self, named: Self.picture(of))?.value else { throw URLError(.notConnectedToInternet) }
+                return (kept.body, Self.response(url, kept.headers))
+            }
+        }
+    }
+
+    /// What the host said, as it said it. A session that's ended is for the app to act on: what's typed is kept.
+    private func passOn(_ url: URL, _ data: Data, _ response: HTTPURLResponse) -> (Data, URLResponse) {
+        if response.statusCode == 401 {
+            let words = (try? JSONDecoder().decode([String: String?].self, from: data))?["detail"] ?? nil
+            signedOut(words ?? "Your session has ended. Sign in again.")
+        }
+        return (data, Self.response(url, status: response.statusCode, Self.headers(response)))
+    }
+
+    /// Reads a page to keep it as it is now, after it was changed here.
+    func keep(page path: String) {
+        Task {
+            guard let (data, response) = try? await client.notePart("GET", "/api/files/page", query: "path=\(UncloudClient.encoded(path))", headers: [:], body: nil),
+                  response.statusCode == 200 else { return }
+            await cache.keep(MailKeptPart(headers: Self.headers(response), body: data), as: Self.page(path))
+        }
+    }
+
+    // MARK: Pictures
+
+    /// Takes a picture file to send when the page asks, or nil when it isn't one.
+    func hold(_ file: URL) -> Held? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), CGImageSourceGetCount(source) > 0,
+              let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }),
+              let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue
+        else { return nil }
+        let name = file.pathExtension.isEmpty ? "Picture.\(type.preferredFilenameExtension ?? "jpg")" : file.lastPathComponent
+        let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1000,
+        ] as CFDictionary)
+        let preview = small.flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.7) }.map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
+        let one = Held(token: UUID().uuidString, file: file, name: name, type: type.preferredMIMEType ?? "image/jpeg", size: size, preview: preview)
+        held[one.token] = one
+        return one
+    }
+
+    private func release(_ token: String) {
+        if let picture = held.removeValue(forKey: token) { try? FileManager.default.removeItem(at: picture.file) }
+    }
+
+    /// Somewhere for pictures on their way.
+    static func room() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Note pictures", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    // MARK: Answers
+
+    private static func page(_ path: String) -> String { "pages/\(path)" }
+    private static func picture(_ path: String) -> String { "pictures/\(path)" }
+
+    private static func headers(_ response: HTTPURLResponse) -> [String: String] {
+        var kept: [String: String] = [:]
+        for name in ["Content-Type", "ETag"] { if let value = response.value(forHTTPHeaderField: name) { kept[name] = value } }
+        return kept
+    }
+
+    private static func response(_ url: URL, status: Int = 200, _ headers: [String: String]) -> URLResponse {
+        HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+    }
+
+    private static func body(of request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var body = Data()
+        var part = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let read = stream.read(&part, maxLength: part.count)
+            guard read > 0 else { return read == 0 ? body : nil }
+            body.append(contentsOf: part[0..<read])
+        }
+    }
+}

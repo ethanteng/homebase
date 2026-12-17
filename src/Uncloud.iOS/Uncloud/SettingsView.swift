@@ -1,13 +1,14 @@
 import SwiftUI
 import UncloudKit
 
-/// The Settings tab (docs/ios.md, Settings): who is signed in, as a card that opens their profile; their mail accounts,
+/// Settings, behind the gear on Files (docs/ios.md, Settings): who is signed in, as a card that opens their profile; their mail accounts,
 /// each opening to its signatures and when its mail leaves the provider; their calendar accounts, each opening to its
 /// calendars, and adding one; notifications; and the host in Safari.
 struct SettingsView: View {
     let account: AppModel.Account
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     /// Whether the host has been asked for the mail accounts since Settings opened, so an empty list can say why.
     @State private var accountsAsked = false
@@ -92,6 +93,7 @@ struct SettingsView: View {
             }
             .readableWidth(largeTitle: true)
             .navigationTitle("Settings")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }
             // Changed in iOS Settings meanwhile, or a mail account connected in the web app: asked again each time
             // the app is in front. What's kept of the accounts shows at once if the host can't be reached.
             .task(id: scenePhase == .active) {
@@ -150,6 +152,9 @@ struct ProfileView: View {
     let account: AppModel.Account
     @Environment(AppModel.self) private var model
     @State private var confirmingSignOut = false
+    /// Something typed in a note can't be saved, and would go with signing out.
+    @State private var losingNotes = false
+    @State private var signingOut = false
     @State private var notice: String?
 
     var body: some View {
@@ -181,13 +186,22 @@ struct ProfileView: View {
             Section {
                 Button("Sign Out", role: .destructive) { confirmingSignOut = true }
                     .frame(maxWidth: .infinity)
+                    .disabled(signingOut)
                     .confirmationDialog("Sign out of Uncloud on this device?", isPresented: $confirmingSignOut,
                                         titleVisibility: .visible) {
                         Button("Sign Out", role: .destructive) {
-                            Task { await model.signOut() }
+                            signingOut = true
+                            Task {
+                                if await model.losesNotes() { losingNotes = true } else { await model.signOut() }
+                                signingOut = false
+                            }
                         }
                     } message: {
                         Text(signingOutDeletes)
+                    }
+                    .alert("Your latest changes to a note aren’t saved. Sign out and lose them?", isPresented: $losingNotes) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
                     }
             }
         }
@@ -204,10 +218,10 @@ struct ProfileView: View {
     /// What signing out takes off the device: everything it kept for this sign-in.
     private var signingOutDeletes: String {
         let kept = switch (model.mail != nil, model.chat != nil) {
-        case (false, false): "Files downloaded to this device"
-        case (true, false): "Files and mail saved on this device"
-        case (false, true): "Files and chat attachments saved on this device"
-        case (true, true): "Files, mail and chat attachments saved on this device"
+        case (false, false): "Files and notes saved on this device"
+        case (true, false): "Files, notes and mail saved on this device"
+        case (false, true): "Files, notes and chat attachments saved on this device"
+        case (true, true): "Files, notes, mail and chat attachments saved on this device"
         }
         return "\(kept) will be deleted from it. Nothing changes in Uncloud."
     }
