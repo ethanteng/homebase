@@ -108,11 +108,14 @@ export default function Notes({
   const [notebooks, setNotebooks] = useState<NotebookList | null>(null);
   const [notebook, setNotebook] = useState<string | null>(place.notebook);
   const [notes, setNotes] = useState<Note[] | null>(null);
-  const [next, setNext] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<{ list: string; next: string | null } | null>(null);
   const [unread, setUnread] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState("");
   const [term, setTerm] = useState("");
+  const which = JSON.stringify([notebook, term]);
+  const next = cursor?.list === which && query.trim() === term ? cursor.next : null;
+  const paging = useRef<AbortController | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -126,8 +129,8 @@ export default function Notes({
   const changes = useRef(0);
   const opened = useRef(open);
   opened.current = open;
-  const shown = useRef({ notes, next });
-  shown.current = { notes, next };
+  const shown = useRef({ notes, cursor });
+  shown.current = { notes, cursor };
   useSitting(open);
   const dismiss = useCallback(() => setNotice(""), []);
 
@@ -148,8 +151,20 @@ export default function Notes({
   }, [query]);
 
   // Another notebook or another search is another list. The same one read again takes the place of itself.
-  const which = `${notebook ?? ""}\n${term}`;
   const listed = useRef("");
+  const stopMore = useCallback(() => {
+    if (!paging.current) return;
+    paging.current.abort();
+    paging.current = null;
+    setLoadingMore(false);
+  }, []);
+  useEffect(() => {
+    setLoadingMore(false);
+    return () => {
+      paging.current?.abort();
+      paging.current = null;
+    };
+  }, [which]);
   useEffect(() => {
     const controller = new AbortController();
     const asked = changes.current;
@@ -163,6 +178,7 @@ export default function Notes({
       .then(([page, books]) => {
         if (controller.signal.aborted) return;
         if (asked !== changes.current) return again();
+        stopMore();
         listed.current = which;
         const last = page.notes.at(-1);
         const here = new Set(page.notes.map((note) => note.path));
@@ -172,7 +188,7 @@ export default function Notes({
             ? (shown.current.notes ?? []).filter((note) => !here.has(note.path) && Date.parse(note.changed) < Date.parse(last.changed))
             : [];
         setNotes([...page.notes, ...below]);
-        setNext(below.length > 0 ? shown.current.next : page.next);
+        setCursor({ list: which, next: below.length > 0 ? shown.current.cursor?.next ?? null : page.next });
         setUnread(page.reading);
         setNotebooks(books);
         setError("");
@@ -192,7 +208,7 @@ export default function Notes({
       controller.abort();
       window.clearTimeout(soon);
     };
-  }, [which, notebook, term, refresh, revision, again, failed]);
+  }, [which, notebook, term, refresh, revision, again, failed, stopMore]);
 
   useEffect(() => {
     const look = () => {
@@ -207,21 +223,26 @@ export default function Notes({
   }, [again]);
 
   async function more() {
-    if (next === null || loadingMore) return;
+    if (next === null || paging.current) return;
+    const request = new AbortController();
+    const asked = changes.current;
+    paging.current = request;
     setLoadingMore(true);
-    const asked = which;
     try {
-      const page = await listNotes({ notebook, q: term, before: next });
-      if (asked !== listed.current) return;
+      const page = await listNotes({ notebook, q: term, before: next }, request.signal);
+      if (request.signal.aborted || asked !== changes.current || shown.current.cursor !== cursor) return;
       setNotes((before) => {
         const here = new Set((before ?? []).map((note) => note.path));
         return [...(before ?? []), ...page.notes.filter((note) => !here.has(note.path))];
       });
-      setNext(page.next);
+      setCursor({ list: which, next: page.next });
     } catch (failure) {
-      failed(failure);
+      if (!request.signal.aborted && asked === changes.current) failed(failure);
     } finally {
-      setLoadingMore(false);
+      if (paging.current === request) {
+        paging.current = null;
+        setLoadingMore(false);
+      }
     }
   }
 

@@ -227,6 +227,37 @@ describe("Notes", () => {
     await waitFor(() => expect(rows()).toHaveLength(3));
   });
 
+  it("waits for the first page of a new search and ignores a pending page of the old list", async () => {
+    for (let index = 1; index <= 5; index++) server.put(`Notes/Match ${index}.html`, `<h1>Match ${index}</h1>`);
+    for (let index = 1; index <= 3; index++) server.put(`Notes/Other ${index}.html`, `<h1>Other ${index}</h1>`);
+    let oldPage: (() => void) | undefined;
+    let firstMatch: (() => void) | undefined;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/notes") {
+        if (url.searchParams.has("before") && !url.searchParams.has("q"))
+          await new Promise<void>((resolve) => (oldPage = resolve));
+        if (url.searchParams.get("q") === "Match" && !url.searchParams.has("before"))
+          await new Promise<void>((resolve) => (firstMatch = resolve));
+      }
+      return serve(input, init);
+    });
+
+    await openNotes();
+    fireEvent.click(await screen.findByRole("button", { name: "More notes" }));
+    await waitFor(() => expect(oldPage).toBeDefined());
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search notes" }), { target: { value: "Match" } });
+    await waitFor(() => expect(firstMatch).toBeDefined());
+    expect(document.querySelector(".notes-more")).toBeNull();
+    await act(async () => firstMatch!());
+    expect(rows()).toEqual(["Match 5", "Match 4", "Match 3"]);
+
+    await act(async () => oldPage!());
+    expect(rows()).toEqual(["Match 5", "Match 4", "Match 3"]);
+    fireEvent.click(screen.getByRole("button", { name: "More notes" }));
+    await waitFor(() => expect(rows()).toEqual(["Match 5", "Match 4", "Match 3", "Match 2", "Match 1"]));
+  });
+
   it("asks again while the host is still reading notes, and gets more of a long list", async () => {
     for (let index = 1; index <= 5; index++) server.put(`Notes/Note ${index}.html`, `<h1>Note ${index}</h1>`);
     reading = 1200;
