@@ -63,6 +63,8 @@ plugged into it.
 - Write notes, with headings, lists, checklists and pictures, keep them in notebooks, and search them all.
   They save as you type. Notes from Evernote and pages from Notion are beside them, to read and change. See
   [Notes](#notes).
+- Keep to-do lists, and see on one page what's to be done on which day, whether it's in a list or in a
+  checklist in the middle of a note. See [To-dos](#to-dos).
 - Share files and folders with anyone by link, as a Viewer, a Commenter or an Editor, and turn a link
   off whenever you like. Nobody needs an account to open one.
 - See how much room is left on the host at a glance, on every page.
@@ -296,7 +298,7 @@ add pictures, which you can also paste or drop in.
 - **Notebooks** are in the menu over the list, with **New notebook** at the end. A new note goes in the one
   that's open. To move a note, choose **Move to…** under **⋯**.
 - **Search notes** looks through everything they say.
-- **Give a checklist line a day** with the calendar button at its end.
+- **Give a checklist line a day** with the calendar button at its end, and it's in [To-dos](#to-dos) too.
 - **⋯** also has **Share…**, **Download**, **Show in My files** and **Delete**, which moves the note and its
   pictures to the Trash for 30 days.
 
@@ -321,6 +323,26 @@ Good to know:
   kept in it, and show when you download it and open it in a browser.
 - A link to another page opens that page. A link to a website opens in a new tab.
 - Pages open from **My files** too, the same way. Other web pages in your folder open to read but not to change.
+
+### To-dos
+
+**To-dos**, under **Notes**, has everything there is to do, by day: what's in your lists, and any checklist
+line in a note that you've given a day. Anything overdue is under **Today**, marked with the day it was for.
+To-dos with no day are in a card for each list beside them.
+
+- Type in **Add a to-do**, choose its day and its list, and press Enter. Or type at the foot of a list's card
+  to add one with no day.
+- Tick one when it's done. It stays in sight until the end of the day, in case that was a mistake. After that
+  it's in **Done**, where you can untick it.
+- Click a to-do in a list to change what it says. Point at it for its day, and **⋯** to move or delete it. On a
+  phone, they're all under **⋯**.
+- A to-do from a note has the note's name beside it. Click that to open the note, where you can change what it
+  says. Taking its day away takes it off this page, and leaves it in the note.
+- **New list** makes another list. **⋯** on its card shares, renames or deletes it. Share Groceries as an
+  **Editor**, and somebody with no account can tick things off in the shop.
+
+A list is a file in a **To-dos** folder in **My files**, as a note is. There are no times, reminders or repeats
+yet, and no giving a to-do to somebody.
 
 ### Share files by link
 

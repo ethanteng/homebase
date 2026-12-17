@@ -10,8 +10,8 @@ database: notes sync to computers, go in the backup, come back from Trash and ar
 they're files, and they open in any browser without Uncloud.
 
 This document is the design. Built so far are the engine (phase 1), in `src/Homebase.Core/Notes`, with
-[`/api/notes`](#the-api), and the web app's Notes page and editor (the first half of phase 2), in
-`src/homebase-web/src/Notes.tsx` and `src/homebase-web/src/pages`. The To-dos page is next, then the iPhone app.
+[`/api/notes`](#the-api), and the web app's Notes and To-dos (phase 2), in `src/homebase-web/src` (`Notes.tsx`,
+`Todos.tsx` and the editor in `pages`). The iPhone app is next.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the
 order it's built in. What pages already do, such as how they're shown and what a save keeps, is in
 [technical.md](technical.md#notes-and-pages); this builds on it.
@@ -493,7 +493,13 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
 - **Before there are any**: **New note**, **Add from Evernote** and **Add from Notion**.
 - **To-dos** (2A): a line to add one, with its day and its list, above the days; the lists' cards beside
   them, each with a line to add to it. A to-do from a note shows the note's name, which opens it. **Done**
-  and **New list** are at the top.
+  and **New list** are at the top. A list's own menu has **Share…**, **Rename…**, **Show in My files** and
+  **Delete**. A to-do in a list is reworded by clicking it. Its menu moves and deletes it, and gives it a day
+  where there's no pointer to hover with.
+- **Changing to-dos** shows at once, and is sent one thing at a time in the order it was done, by the id each has
+  by then (`todoStore.ts`), whatever page is open by the time it's sent. What can't be done goes back to how it
+  was and says why. New words that couldn't be saved are back in the field, and a to-do that couldn't be added
+  stays with **Try again**, which looks first for one that got there unheard.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
 The editor keeps `data-day` and `data-done` (`schema.ts`, `serialize.ts`). Any other that's made, such as the
@@ -551,8 +557,8 @@ iPhone app's, has to before it can save a page, or editing one drops them.
    that a late save never undoes a newer one; that a failed rename leaves everything as it was; and that
    nobody reaches anybody else's notes.
 2. **The web app**: Notes in the sidebar, the editor with autosave, pictures and days, and the same editor
-   through Editor links: built, December 2026. Tested in `sitting.test.tsx`, `notes.test.tsx` and
-   `pageView.test.tsx`, against a host that keeps versions, sittings and numbers as the real one does. Then
-   To-dos under it, which is next.
+   through Editor links, and To-dos under it: built, December 2026. Tested in `sitting.test.tsx`,
+   `notes.test.tsx` and `pageView.test.tsx`, against a host that keeps versions, sittings and numbers as the
+   real one does, and `todos.test.tsx`.
 3. **The iPhone app**: the tabs, Notes and To-Dos, and the editor.
 4. **Later**: what's [still open](#still-open).

@@ -1279,8 +1279,8 @@ the page gives it, when that's inside the page's own folder (“Title files” f
 Notion) or inside what the link shares, and nothing else; it's shown under the same rules as
 `/file`, and downloaded only when the link allows downloads.
 
-**Notes and to-dos** ([notes.md](notes.md)) are pages too, and add to all this, with a Notes page in the web app
-and To-dos still to come: new pages, pictures added to one, checklist lines with a day (`data-day`) and when they were done
+**Notes and to-dos** ([notes.md](notes.md)) are pages too, and add to all this, with Notes and To-dos in the web
+app: new pages, pictures added to one, checklist lines with a day (`data-day`) and when they were done
 (`data-done`), and saving as it's typed. A save that names its `sitting` puts one version an hour in the bin
 rather than one every ten minutes, isn't refused for that same editor's own saves, and has any line ticked
 elsewhere meanwhile ticked in it too. `GET` on either page route answers `304` to an `If-None-Match` that
