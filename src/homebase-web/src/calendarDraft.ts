@@ -152,6 +152,31 @@ export function draftChanges(draft: Draft, was: Draft) {
   };
 }
 
+/** Changes made after a create was sent. Null means the same part changed on the server. */
+export function retryDraftChanges(draft: Draft, submitted: Draft, current: Draft) {
+  const changes: Partial<ReturnType<typeof draftBody>> = draftChanges(draft, submitted);
+  const line = (value: string) => value.replace(/\p{Cc}/gu, " ").split(" ").filter(Boolean).join(" ");
+  const notes = (value: string) => value.replace(/\r\n?/g, "\n").replace(/\p{Cc}/gu, (char) => char === "\n" || char === "\t" ? char : "").trim();
+  for (const key of ["title", "location", "notes", "busy"] as const) {
+    if (!(key in changes)) continue;
+    const value = (of: Draft) => key === "busy" ? of.busy : (key === "notes" ? notes : line)(of[key]);
+    if (value(current) === value(draft)) delete changes[key];
+    else if (value(current) !== value(submitted)) return null;
+  }
+  if ("start" in changes || "repeat" in changes) {
+    // A rule and its dates are changed together so a retry can't apply a rule to somebody else's new start date.
+    const schedule = (of: Draft) => JSON.stringify([of.repeat, when(of)]);
+    if (schedule(current) === schedule(draft)) {
+      delete changes.repeat;
+      delete changes.allDay;
+      delete changes.start;
+      delete changes.end;
+      delete changes.zone;
+    } else if (schedule(current) !== schedule(submitted)) return null;
+  }
+  return changes;
+}
+
 /** How many minutes into its day one starts, and ends, for drawing it: cut off at midnight when it goes on past it. */
 export function draftSlot(draft: Draft) {
   const starts = minutesOf(draft.time);

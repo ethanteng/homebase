@@ -176,6 +176,65 @@ describe("a new event", () => {
     expect(sent[2].body).toEqual({ title: "Recital", allDay: false, start: "2026-12-16T10:00", end: "2026-12-16T11:00", zone: "America/Los_Angeles", which: "all", version: "v1" });
   });
 
+  it.each([
+    { revised: false, explanation: "keeps another tab’s edit when the draft stayed the same" },
+    { revised: true, explanation: "reports another tab’s edit when the same field was changed" },
+  ])("$explanation after a lost create response", async ({ revised }) => {
+    await open();
+    clickAt("Wednesday, December 16", 9);
+    type(quick().getByLabelText("Title"), "Recital");
+    lost = true;
+    fireEvent.click(quick().getByRole("button", { name: "Save" }));
+    await quick().findByRole("alert");
+
+    lost = false;
+    const id = sent[0].body!.id;
+    made.set(id, { ...made.get(id)!, title: "Concert", version: "v2" });
+    if (revised) type(quick().getByLabelText("Title"), "Rehearsal");
+    fireEvent.click(quick().getByRole("button", { name: "Save" }));
+
+    if (revised) {
+      expect(await quick().findByRole("alert")).toHaveTextContent("This event has changed");
+      expect(quick().getByLabelText("Title")).toHaveValue("Rehearsal");
+    } else {
+      await waitFor(() => expect(screen.queryByRole("form", { name: "New event" })).toBeNull());
+    }
+    expect(sent.map(({ method }) => method)).toEqual(["POST", "POST"]);
+    expect(sent[1].body).toEqual(sent[0].body);
+  });
+
+  it.each([false, true])("blocks changes and dismissal during a slow save (full form: %s)", async (full) => {
+    let release!: () => void;
+    const response = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST" && String(input).startsWith("/api/calendar/events?")) await response;
+      return serve(input, init);
+    }));
+
+    await open();
+    clickAt("Wednesday, December 16", 9);
+    if (full) fireEvent.click(quick().getByRole("button", { name: "More options" }));
+    const child = full ? panel : quick;
+    type(child().getByLabelText("Title"), "Recital");
+    fireEvent.click(child().getByRole("button", { name: "Save" }));
+
+    expect(child().getByLabelText("Title")).toBeDisabled();
+    expect(child().getByRole("button", { name: "Close" })).toBeDisabled();
+    if (full) {
+      expect(fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }))).toBe(false);
+    } else {
+      fireEvent.keyDown(document, { key: "Escape" });
+      clickAt("Thursday, December 17", 10);
+      expect(quick().getByText("Wednesday, December 16")).toBeInTheDocument();
+      fireEvent.click(main().getByRole("button", { name: "New event" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    expect(child().getByLabelText("Title")).toHaveValue("Recital");
+    release();
+    await waitFor(() => expect(screen.queryByRole(full ? "dialog" : "form")).toBeNull());
+    expect(sent[0].body).toMatchObject({ title: "Recital", start: "2026-12-16T09:00" });
+  });
+
   it("leaves somebody typing a time where they are, and is ready for its title wherever it's put", async () => {
     await open();
     clickAt("Wednesday, December 16", 9);

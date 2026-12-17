@@ -7,6 +7,7 @@ import { CalendarAccountsPage, ConnectCalendar } from "./CalendarAccounts";
 import type { Connecting } from "./CalendarAccounts";
 import CalendarEventSheet from "./CalendarEvent";
 import CalendarEventForm, { QuickEvent } from "./CalendarEventForm";
+import type { EventCreation } from "./CalendarEventForm";
 import { MonthGrid, ScheduleList, TimeGrid } from "./CalendarGrid";
 import { accountTitle, calendarMark, isOwn, scheduleBetween } from "./calendarApi";
 import type { CalendarAccount, CalendarChanges, CalendarEvent, CalendarEventWhole, CalendarGroup, CalendarView, WeekStart } from "./calendarApi";
@@ -122,7 +123,7 @@ export default function Calendar({
   const [changed, setChanged] = useState(0);
   const [connecting, setConnecting] = useState<Connecting | null>(null);
   // A new event while it's being made: beside where it was clicked, or with all there is to one, in the panel.
-  const [making, setMaking] = useState<{ id: string; draft: Draft; whole: boolean } | null>(null);
+  const [making, setMaking] = useState<{ creation: EventCreation; draft: Draft; whole: boolean } | null>(null);
   const [editing, setEditing] = useState<CalendarEventWhole | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -393,11 +394,21 @@ export default function Calendar({
 
   /** An event of the person's own is made or changed. One made in a calendar that's hidden would seem to have come to nothing. */
   const kept = () => {
-    setMaking(null);
-    setEditing(null);
     if (own && !own.shown) setNotice(`It’s in ${own.name}, which isn’t shown in the schedule.`);
     setChanged((value) => value + 1);
     void refresh();
+  };
+
+  const closeMaking = () => setMaking((current) => current?.creation.saving ? current : null);
+  const updateDraft = (draft: Draft) => setMaking((current) =>
+    current && current.creation === making?.creation && !current.creation.saving ? { ...current, draft } : current);
+  const made = () => {
+    setMaking((current) => current?.creation === making?.creation ? null : current);
+    kept();
+  };
+  const edited = () => {
+    setEditing((current) => current === editing ? null : current);
+    kept();
   };
 
   const signin = accounts?.filter((account) => account.copy.state === "signin") ?? [];
@@ -440,16 +451,17 @@ export default function Calendar({
       {making?.whole && (
         <CalendarEventForm
           event={null}
-          newEvent={making.id}
+          key={making.creation.id}
+          creation={making.creation}
           draft={making.draft}
-          onDraft={(draft) => setMaking({ ...making, draft })}
-          onClose={() => setMaking(null)}
-          onSaved={kept}
+          onDraft={updateDraft}
+          onClose={closeMaking}
+          onSaved={made}
           onSignedOut={onSignedOut}
         />
       )}
       {editing && (
-        <CalendarEventForm key={editing.id} event={editing} onClose={() => setEditing(null)} onSaved={kept} onSignedOut={onSignedOut} />
+        <CalendarEventForm key={editing.id} event={editing} onClose={() => setEditing(null)} onSaved={edited} onSignedOut={onSignedOut} />
       )}
       {notice && <Notice text={notice} onDismiss={dismissNotice} />}
     </>
@@ -507,14 +519,17 @@ export default function Calendar({
   const isToday = view === "month" ? addMonths(day, 0) === addMonths(today(), 0) : view === "week" ? weekOf(today(), first) === range.from : day === today();
   const steps = view === "day" ? "day" : view === "week" ? "week" : "month";
   const open = (event: CalendarEvent) => {
-    setMaking(null);
+    if (making?.creation.saving) return;
+    closeMaking();
     setOpened(event);
   };
   const drawn = { placed, colors, onOpen: open, onDay: (at: string) => look("day", at) };
   // Clicked somewhere else, it's the same event there.
   const makeAt = (at: string, minutes: number) => setMaking((current) => {
-    const { day: on, time, endDay, endTime } = draftAt(at, minutes);
-    return { id: current?.id ?? newId(), draft: current ? { ...current.draft, day: on, time, endDay, endTime } : draftAt(at, minutes), whole: false };
+    if (current?.creation.saving) return current;
+    const next = draftAt(at, minutes);
+    const { day: on, time, endDay, endTime } = next;
+    return { creation: current?.creation ?? { id: newId() }, draft: current ? { ...current.draft, day: on, time, endDay, endTime } : next, whole: false };
   });
   return (
     <>
@@ -562,7 +577,7 @@ export default function Calendar({
               type="button"
               className="button primary calendar-new"
               aria-label="New event"
-              onClick={() => setMaking({ id: newId(), draft: draftOn(days.includes(today()) ? today() : day), whole: true })}
+              onClick={() => setMaking((current) => current?.creation.saving ? current : { creation: { id: newId() }, draft: draftOn(days.includes(today()) ? today() : day), whole: true })}
             >
               <Plus size={18} aria-hidden="true" />
               <span>New event</span>
@@ -607,12 +622,13 @@ export default function Calendar({
                   color: own.color,
                   card: !making.whole && (
                     <QuickEvent
-                      id={making.id}
+                      key={making.creation.id}
+                      creation={making.creation}
                       draft={making.draft}
-                      onChange={(draft) => setMaking({ ...making, draft })}
-                      onMore={() => setMaking({ ...making, whole: true })}
-                      onClose={() => setMaking(null)}
-                      onSaved={kept}
+                      onChange={updateDraft}
+                      onMore={() => setMaking((current) => current && !current.creation.saving ? { ...current, whole: true } : current)}
+                      onClose={closeMaking}
+                      onSaved={made}
                       onSignedOut={onSignedOut}
                     />
                   ),
