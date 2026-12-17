@@ -55,7 +55,7 @@ public sealed partial class LibraryService
     private readonly Dictionary<string, Made> _madeBy = new(StringComparer.Ordinal);
 
     /// <summary>The copies kept lately beside pages that had changed, by the sitting that asked and what it said.</summary>
-    private readonly Dictionary<string, string> _copies = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Source, string? ShareId, string? Sitting, string? ContentTag), string> _copies = new();
 
     /// <summary>
     /// What a folder at the top of My files is really called, or null when there isn't one. On a drive that ignores
