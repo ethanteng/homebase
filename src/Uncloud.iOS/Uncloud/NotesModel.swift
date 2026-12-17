@@ -49,8 +49,7 @@ final class NotesModel {
     /// The editor, once there's been something to do with it.
     private var made: NoteEditor?
 
-    /// As many as the host gives at once, and as it gives unless it's asked for more.
-    private static let most = 500
+    /// As many as the host gives unless it's asked for more.
     private static let page = 200
 
     init(client: UncloudClient, account: String, cache: MailCache, drafts: NoteDrafts, signedOut: @escaping (String) -> Void) {
@@ -112,8 +111,8 @@ final class NotesModel {
         }
         if books == nil { books = await cache.kept(NotebookList.self, named: "notebooks")?.value }
         do {
-            let limit = listed == asked ? min(max(notes?.count ?? 0, Self.page), Self.most) : Self.page
-            async let reading = client.notes(in: asked.notebook, saying: asked.query.isEmpty ? nil : asked.query, limit: limit)
+            let count = listed == asked ? max(notes?.count ?? 0, Self.page) : Self.page
+            async let reading = client.notes(in: asked.notebook, saying: asked.query.isEmpty ? nil : asked.query, keeping: count)
             async let shelves = client.notebooks()
             let (page, shelf) = try await (reading, shelves)
             try Task.checkCancellation()
@@ -136,14 +135,8 @@ final class NotesModel {
     }
 
     private func take(_ page: NotesPage, as asked: Listing) {
-        var below: [Note] = []
-        // What was further down stays there, when there's more of the list than is read again at once.
-        if listed == asked, page.next != nil, let last = page.notes.last, let notes {
-            let here = Set(page.notes.map(\.path))
-            below = notes.filter { !here.contains($0.path) && $0.changed < last.changed }
-        }
-        notes = page.notes + below
-        if below.isEmpty { next = page.next }
+        notes = page.notes
+        next = page.next
         listed = asked
     }
 

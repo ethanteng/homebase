@@ -230,6 +230,23 @@ extension UncloudClient {
         ]))
     }
 
+    /// Refreshes as many notes as were visible by following the host's cursor across pages.
+    public func notes(in notebook: String?, saying query: String?, keeping count: Int) async throws -> NotesPage {
+        let most = 500
+        var page = try await notes(in: notebook, saying: query, limit: min(max(1, count), most))
+        var read = page.notes.count
+        var result = page.notes
+        var seen = Set(result.map(\.path))
+        var cursors = Set<String>()
+        while read < count, !page.notes.isEmpty, let cursor = page.next, cursors.insert(cursor).inserted {
+            try Task.checkCancellation()
+            page = try await notes(in: notebook, saying: query, before: cursor, limit: min(count - read, most))
+            read += page.notes.count
+            result.append(contentsOf: page.notes.filter { seen.insert($0.path).inserted })
+        }
+        return NotesPage(notes: result, next: page.next, reading: page.reading)
+    }
+
     public func notebooks() async throws -> NotebookList { try await get("/api/notes/notebooks") }
 
     public func makeNotebook(_ name: String) async throws -> Notebook {

@@ -35,6 +35,29 @@ struct NotesTests {
         #expect(try JSONDecoder().decode(NotesPage.self, from: JSONEncoder().encode(page)) == page)
     }
 
+    @Test func refreshingAPagedListKeepsNotesTiedAtThePageBoundary() async throws {
+        func note(_ number: Int) -> String {
+            #"{"path":"Notes/\#(number).html","title":"Note","words":"","changed":"2026-12-16T18:00:00Z","kind":"uncloud","editable":true,"shared":false}"#
+        }
+        let first = (1...500).map(note).joined(separator: ",")
+        let second = note(501)
+        let host = StubHost { request in
+            let cursor = request.url!.query?.contains("before=after-500") == true
+            return cursor
+                ? .json(#"{"notes":[\#(second)],"next":"after-501","reading":0}"#)
+                : .json(#"{"notes":[\#(first)],"next":"after-500","reading":0}"#)
+        }
+        let page = try await host.client().notes(in: "Notes/Trip", saying: "note", keeping: 501)
+        try #require(page.notes.count == 501)
+        #expect(page.notes.suffix(2).map(\.path) == ["Notes/500.html", "Notes/501.html"])
+        #expect(page.notes[499].changed == page.notes[500].changed)
+        #expect(page.next == "after-501")
+        #expect(host.requests.map(query) == [
+            ["notebook": "Notes/Trip", "q": "note", "limit": "500"],
+            ["notebook": "Notes/Trip", "q": "note", "before": "after-500", "limit": "1"],
+        ])
+    }
+
     @Test func movesAndDeletesANote() async throws {
         let host = StubHost { _ in .json(#"{"path":"Notes/Tea.html","etag":"\"1\"","deleted":true}"#) }
         let client = host.client(token: "t")
