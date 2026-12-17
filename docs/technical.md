@@ -1279,7 +1279,8 @@ Notion) or inside what the link shares, and nothing else; it's shown under the s
 `/file`, and downloaded only when the link allows downloads.
 
 **Not yet:** adding pictures or attachments, new pages, tables of one's own, and editing together at
-once. Notion's Markdown export opens as plain text.
+once. Notion's Markdown export opens as plain text. New pages and pictures come with Notes and
+To-Dos, whose design is in [notes.md](notes.md).
 
 ## Your own computers
 

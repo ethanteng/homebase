@@ -1,0 +1,479 @@
+# Uncloud's notes and to-dos
+
+Everybody writes notes, keeps them in notebooks, and sees the notes they brought from Evernote and Notion
+beside them, in the browser and in the iPhone app. Everybody also keeps to-do lists, such as groceries or
+jobs around the house, and sees on one page what's to be done on which day, whether it's in a list or in a
+checklist in the middle of a note.
+
+A note is a web page in the person's own folder, and so is a list. A notebook is a folder. There is no notes
+database: notes sync to computers, go in the backup, come back from Trash and are shared by link because
+they're files, and they open in any browser without Uncloud.
+
+This document is the design. The engine (phase 1) comes first, then the web app's screens, then the iPhone
+app's. Nothing is built yet. [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the
+order it's built in. What pages already do, such as how they're shown and what a save keeps, is in
+[technical.md](technical.md#notes-and-pages); this builds on it.
+
+- [Decisions](#decisions)
+- [The shape of it](#the-shape-of-it)
+- [Notes](#notes): [notebooks](#notebooks), [making one](#making-a-note), [its name](#a-notes-name), [notes
+  from Evernote and Notion](#notes-from-evernote-and-notion) and [moving and deleting](#moving-and-deleting)
+- [Saving as it's typed](#saving-as-its-typed): [Trash](#what-goes-to-trash),
+  [a save whose answer was lost](#a-save-whose-answer-was-lost) and
+  [a note that changed meanwhile](#a-note-that-changed-meanwhile)
+- [Pictures](#pictures)
+- [To-dos](#to-dos): [lists](#lists), [days](#days), [done](#done), [from the To-dos
+  page](#from-the-to-dos-page) and [while the note is open elsewhere](#while-the-note-is-open-elsewhere)
+- [The index](#the-index)
+- [Sharing](#sharing) and [everybody's own](#everybodys-own)
+- [The API](#the-api), [the web app](#the-web-app) and [the iPhone app](#the-iphone-app)
+- [What changes elsewhere](#what-changes-elsewhere), [Still open](#still-open) and [Phases](#phases)
+
+## Decisions
+
+| | Decided |
+| --- | --- |
+| What a note is | A page (an HTML file) in a **Notes** folder in My files. A notebook is a folder in it. Decided December 2026. |
+| Saving | As it's typed, with no Save button. Decided December 2026. |
+| Pictures | Notes can hold them, kept in a folder beside the note, as Evernote's imports keep theirs. Decided December 2026. |
+| Evernote's and Notion's notes | Listed with the rest, their notebooks in the same menu. They keep an **Edit** button, because the first save changes their layout. Decided December 2026. |
+| The Notes page | Layout 1B: a list beside the open note, with notebooks in a menu on the list's heading. Decided December 2026. |
+| The To-dos page | Layout 2A: one page. To-dos with a day are by day, overdue ones under **Today** and marked with the day they were for; to-dos without one are in a card for each list beside them. It's under Notes in the sidebar. Decided December 2026. |
+| Checklists in notes | 3B: a line in a note's checklist is in To-dos only once it's given a day. Decided December 2026. |
+| On the iPhone | 4C: the tabs are Files, Notes, Mail, Calendar and Chat, with Settings behind a gear on Files. The Notes tab switches between Notes and To-Dos at the top. Decided December 2026. |
+| What a to-do has | Its words, a day and a list. No times, reminders, repeats or assigning to people in the first version. Decided December 2026. |
+| What a to-do list is | A page too, in a **To-dos** folder in My files, so a list is shared, synced and backed up as a note is. |
+| Where the work is done | On the host: finding notes, reading them, searching them, gathering to-dos and changing one line of a page. Both apps draw their screens from one API. |
+| Who has it | Everybody. There's nothing to connect and nobody else's server involved, so there's no switch under **People**. |
+| Libraries | None new. |
+
+The layouts, named as they were drawn, were chosen from drawn options on 2026-12-16.
+
+## The shape of it
+
+```text
+My files (users/<id>/)
+  Notes/                                 notes with no notebook
+    Boiler service.html
+    Travel/                              a notebook
+      Lisbon in March.html               a note
+      Lisbon in March files/tram.jpg     its pictures
+  To-dos/
+    Groceries.html                       a list
+  Evernote/Recipes/Pad thai.html         a notebook from Evernote
+  Notion/Home/Trip.html                  and one from Notion
+  .homebase/index.db                     what's in them all, made again from them whenever it's missing
+         │
+         ▼
+  the notes engine (Homebase.Core/Notes)  ──▶  /api/notes  ──▶  the web app, the iPhone app
+```
+
+- **The files are what's kept.** The index only says what's in them, so that a list of thousands opens without
+  reading thousands of files. Nothing is in it that isn't in a file.
+- **A page is opened and saved where it is today**, through `/api/files/page`, or through a shared link's
+  own routes. `/api/notes` adds what a page alone can't do: list, search, make, name, move, add a picture,
+  and gather and change to-dos.
+
+## Notes
+
+Every page in `Notes`, `Evernote` and `Notion` at the top of My files is a note, however deep it is. Pages
+elsewhere are files like any other, and one becomes a note by being moved into one of the three. A page
+Uncloud didn't write, such as one saved from the web, is listed too, to read: what can be changed is decided
+as it is now, by where a page came from (`PageSource`).
+
+A note is listed with its title, its first words, its notebook and its date:
+
+- **Its title** is its first heading. A note with none goes by its first line, and one with nothing in it is
+  **Untitled note**.
+- **Its first words** are the text after the title, the first 200 characters or so. The lines Uncloud wrote
+  at the top of an Evernote note, about its notebook, dates and tags, are left out.
+- **Its date** is when it was last changed, which every page Uncloud wrote says in its head (`updated`, or
+  `created`). The file's own date won't do: an Evernote note's is the day it was imported. A page that says
+  nothing, as Notion's do, goes by its file's date.
+
+Newest first, 200 at a time, for all notes or for one notebook. Searching looks through titles and everything
+notes say, each word as typed or as the start of a longer one, as Mail's search does.
+
+### Notebooks
+
+A notebook is a folder directly in `Notes`, `Evernote` or `Notion`:
+
+- with a note somewhere in it. Notes deeper down belong to the notebook at the top, so Notion's pages inside
+  pages are in one notebook rather than a hundred;
+- or, in `Notes`, with nothing in it yet, which is what **New notebook** makes.
+
+A folder holding only files, such as a note's pictures, isn't one. Notes directly in `Notes`, in no
+notebook, are under **All notes**. Those directly in `Evernote` or `Notion` are under a notebook of that
+name.
+
+Renaming and deleting a notebook is renaming and deleting a folder, in My files. New notes can go into any
+notebook, Evernote's and Notion's too: an import never overwrites what's there.
+
+### Making a note
+
+Uncloud can save over a page today but not make one. `POST /api/notes` writes a new page into a notebook,
+with the same head, style and policy a saved page has, and never over anything. The `Notes` folder is made
+with the first one.
+
+The apps call it when somebody types the first character, not when they press **New note**, so pressing it and
+changing one's mind leaves nothing behind.
+
+### A note's name
+
+A note's file is named for its title, made safe for every computer it may sync to and at most 180 bytes
+long, as Evernote's are. A name already taken gets a number (`Lisbon 2.html`). So does one whose pictures'
+folder would be somebody else's: with a notebook called `Tax files`, a note titled "Tax" is
+`Tax 2.html`.
+
+The title is typed after the note is made, and changed later. Renaming the file with every letter would have
+every computer it syncs to renaming it too, and shared links and open tabs chasing it. So saving never
+renames. The apps ask for it (`POST /api/notes/name`) when somebody leaves the note, and then the host:
+
+1. reads the title from the page as it is now;
+2. renames the page and its pictures' folder together, writes the pictures' new addresses into the page, and
+   has shared links and comments follow. If any step fails, the ones before it are undone.
+
+Only names Uncloud chose are changed. A page it names says so in its head (`filename`, the name it was
+given). Once somebody renames the file in My files the two differ, and the name is theirs from then on.
+Notes from Evernote and Notion don't have it, so they keep the names they arrived with.
+
+If the app is closed before it asks, the file keeps its old name until the next time the note is left. The
+list shows the title, not the file's name, so this only shows in My files.
+
+### Notes from Evernote and Notion
+
+They're listed as they are, from the folders their imports land in. Nothing is moved or converted.
+
+They open to read, with **Edit**. Their first save makes them pages in Uncloud's own layout and says first
+what won't be kept, as today. From then on they're notes like any other, and typing in them saves. Until
+then, their checklists can't hold days, so nothing in them is in To-dos.
+
+### Moving and deleting
+
+- **Moving a note** to another notebook takes its pictures' folder with it. A name taken there becomes the
+  next free one, for both.
+- **Deleting** puts the note and its pictures in Trash, where they can be put back for 30 days.
+- A page from Notion keeps its pictures in a folder that holds the pages inside it too. Moving the page
+  takes that folder along, pages and all. Deleting it leaves the folder when there are pages in it: somebody
+  deleting one note hasn't asked to delete others.
+- Shared links and comments follow a move and go with a delete, as for any file.
+
+## Saving as it's typed
+
+The editor sends the whole note a moment after somebody stops typing, and at least every few seconds while
+they don't. It sends one save at a time and starts the next from the version the last one answered with. Two
+rules of today's saves have to fit with that: every save puts the version before it in Trash, at most once
+every ten minutes, and a save from a version that's since changed is refused.
+
+What makes them fit is the **sitting**: one editor, open on one note, from opening it to leaving it. The
+editor makes up an id for it and sends it with each save, and numbers its saves. The host remembers, for
+each page saved lately, the versions it wrote and who for. That's kept in memory only. When it's lost, as
+when Uncloud restarts, a save is treated as the first of a new sitting, and nothing worse.
+
+### What goes to Trash
+
+Ten minutes apart, an afternoon's writing would be two dozen copies of one note in Trash. Instead:
+
+- The version from before a sitting goes to Trash with the sitting's first save: what the note said before
+  somebody started on it, whether that came from them, from a laptop or from an import.
+- During a sitting, the version being replaced is one the same typing made moments ago. One an hour is kept.
+- Never more than one in ten minutes, as now.
+
+A save without a sitting, such as from the page editor as it is today, keeps the rule it has.
+
+### A save whose answer was lost
+
+A phone sends a save, the host writes it, and the connection goes before the answer arrives. The editor
+still has the old version's tag, so its next save would be refused for a change it made itself. With the
+sitting, the host can see that the only versions since are that sitting's own, and takes it.
+
+A late save is refused, though. If the editor gave up on a save and sent another, and the first then
+arrives, its number is lower than one already written, so it doesn't undo what came after it.
+
+### A note that changed meanwhile
+
+Anything else is as it is today. A note changed by a laptop, by somebody else, or by the same person on
+their phone isn't written over: the save is refused (412, `StalePageError`), and the editor offers to keep
+what was typed as a copy beside it. With autosave, the editor meets this seconds after it happened rather
+than an hour later, so less is at stake.
+
+To meet it less often, an editor looks again at the note when its window comes back to the front, and every
+so often while it's open. `GET /api/files/page` takes `If-None-Match` and answers 304 when nothing has
+changed. If it has changed and nothing is waiting to be saved, the editor shows the new version.
+
+The exception is a to-do ticked elsewhere, which [isn't a conflict](#while-the-note-is-open-elsewhere).
+
+## Pictures
+
+A note's pictures are in a folder beside it named for it, `Lisbon in March files/`, which is where Evernote's
+imports put theirs and what a shared page is already allowed to show from (`PageSource.Companions`).
+
+`POST /api/notes/pictures` takes one picture as the request's body, up to 50 MB:
+
+- **JPEG, PNG, GIF, WebP, AVIF and HEIC.** What it is is read from the file itself, not from its name or
+  what the browser says. Anything else is refused, SVG included, which can carry scripts.
+- It arrives as an upload does, out of sight in `.homebase/uploads`, with the same limit on how many arrive
+  at once and the same checks on the drive's room as it fills. It's moved beside the note only once it's
+  whole, and the answer comes after that.
+- The answer is the address to put in the page, such as `Lisbon%20in%20March%20files/tram.jpg`. The picture
+  is in the note once the editor saves it.
+- A picture from an iPhone (HEIC) is kept as it is and shown as a JPEG where the browser can't draw it, as
+  in My files.
+
+Taking a picture out of a note leaves its file, so undoing brings it back ([Still open](#still-open)).
+
+## To-dos
+
+A to-do is a checklist line in a page. In the file, with its day:
+
+```html
+<li class="task" data-day="2026-12-18"><input type="checkbox" disabled> <p>Book flights</p></li>
+```
+
+and once it's done:
+
+```html
+<li class="task" data-day="2026-12-18" data-done="2026-12-16T17:42:05Z"><input type="checkbox" disabled checked> <p>Book flights</p></li>
+```
+
+It's the line a checklist has today, with two more attributes. They're attributes, not words, so the day
+can't be typed over or left behind by a bad edit, and a reader that doesn't know of them shows the line as
+before. The page's own stylesheet shows the day after the line, so it's there in any browser.
+
+The editor sends the same two on its `<li>`, beside `data-checked`. The host checks them as it checks
+everything (`PageMarkup`): a day is a real date, `data-done` a moment in UTC and only on a line that's
+ticked. Anything else is refused. On a line that isn't a checklist's they mean nothing, and are left out.
+
+### Lists
+
+A list is a page in `To-dos`, holding a checklist. Its name is its file's name, so renaming a list is
+renaming the file and the two can't disagree. `To-dos` is a folder of its own, beside `Notes` rather than in
+it, so a list is never mistaken for a note or a notebook.
+
+Where a page is says what its lines are. In `To-dos` every line is a to-do, with a day or without. In a note
+only a line with a day is (3B). A list moved into `Notes` becomes a note, and its undated lines leave
+To-dos.
+
+A to-do added with no list, before there are any, goes into one called `To-dos`, made for it.
+
+### Days
+
+A day is a date with no time and no time zone: the 18th is the 18th wherever its owner is. The host only
+stores and sorts them. What's today, tomorrow or overdue is worked out by the app, which knows where the
+person is.
+
+### Done
+
+Ticking a to-do in To-dos writes when it was done (`data-done`). Ticking one in the editor does too. The
+page shows what's still to do, and whatever was ticked since its day began, so a mistake can be undone where
+it was made. **Done** lists the rest, the last done first. One ticked with no time, such as in a page
+written before this, is at the end.
+
+Nothing clears ticked lines away. They stay in the list's page, as they do in a note.
+
+### From the To-dos page
+
+| | In a list | In a note |
+| --- | --- | --- |
+| Tick, untick | Yes | Yes |
+| Give it a day, change it | Yes | Yes |
+| Take its day away | Goes to the list's card | Leaves To-dos, and stays in the note |
+| Change its words, move it to another list, delete it | Yes | No: it opens the note |
+
+Each changes that one line of the file and nothing else, byte for byte. If the file changed under it, such
+as by a laptop sending a newer one, the host reads it again and makes the change there.
+
+These aren't kept in Trash, being one line and easily put back, except deleting a to-do or changing its
+words, which keeps the page from before by the ten-minute rule. They don't change the note's date either:
+ticking **Renew passport** doesn't bring "Lisbon in March" to the top of the notes.
+
+**Which line.** A to-do's id is made from its page, its words and which of the lines with those words it is.
+So it survives lines being added and moved around it, being ticked and being given another day, and isn't
+written into the page, where copying a line would copy it. Changing its words changes its id, so a tick for
+a line that has since been reworded is *not found*, and the app reads the list again, rather than ticking
+something else.
+
+### While the note is open elsewhere
+
+"Lisbon in March" is open on a laptop, half a sentence typed, and **Renew passport** is ticked on a phone.
+The tick changes the file, so by today's rule the laptop's next save would be refused, for something nobody
+would call a conflict.
+
+The host remembers the changes it made to single lines, beside the versions in [a
+sitting](#saving-as-its-typed). When a save arrives from a version and everything since is either such a
+change or the same sitting's own saves, the host makes those changes to what arrived and saves that. The
+answer says it did (`merged`), and the editor reads the note again before its next save, to show the tick
+and to have it in what it sends.
+
+- The line is found by its words, as an id finds it. If it was being reworded at that moment, it's the line
+  in the same place, as long as neither side added or removed any.
+- If the line is gone from what was typed, the typing wins.
+- A to-do added to a list from To-dos while the list is open somewhere is merged the same way, at the end.
+- Anything else since, and the save is refused as before.
+
+It's only for saves that name a sitting. An editor that doesn't know to read `merged` would go on from a
+page without the tick, and take it off again with its next save.
+
+## The index
+
+Opening Notes can't mean reading every note: several thousand from Evernote are hundreds of megabytes. And
+nobody tells Uncloud when a file changes, since files also arrive from Syncthing, from a restore, from an
+import and from My files. So the index is checked against the folder each time it's used:
+
+1. The four folders are walked, looking at each file's size and time and opening none. Hidden names and
+   links are left out, as in browsing, and a folder that goes missing partway is passed over.
+2. A page that's new, or whose size or time isn't what it was when it was last read, is read. One that's
+   gone is dropped.
+3. The answer comes from the index.
+
+Any difference counts, not only a later time, so an older version put back from a backup is read again.
+
+The first time, everything is new. The host reads for about a second and a half, answers with what it has,
+and reads on in the background. Notes it hasn't reached are in the list by their file's name and date, and
+the answer says how many are left (`reading`), for the app to ask again.
+
+It's in `.homebase/index.db`, the account's rebuildable cache, which is left out of backups and of synced
+folders:
+
+```sql
+note_pages(id, path, area, notebook, size, changed,    -- the file, as it was when last seen
+           read_by, title, words, dated, kind)         -- read_by: the version of the reader that read it,
+                                                       -- 0 for not yet; a newer Uncloud reads again
+note_todos(page, line, id, words, done, done_at, day)  -- every checklist line of a list, and a note's with a day
+note_search(title, words)                              -- full text, as Mail's
+```
+
+Throwing it away costs the time to read everything again, and loses nothing.
+
+A page over 8 MB, which can't be opened here, is listed by its file's name. A copy Syncthing made of a file
+changed in two places (`Soup.sync-conflict-….html`) is listed, marked as one, so nobody's words are out of
+sight. Its dated lines aren't gathered, or each would be in To-dos twice.
+
+## Sharing
+
+Nothing new: a note, a notebook or a list is shared as any file or folder is, and the link's level says what
+the people with it can do.
+
+- **Editor** types in a note or a list through the link, and it saves as it's typed, as its owner's does,
+  with [sittings](#saving-as-its-typed) and merged ticks. So Groceries can be shared with somebody who has
+  no account, who ticks things off in the shop while its owner sees them go in To-dos.
+- **Viewer** and **Commenter** see it, with its days and pictures, and change nothing.
+- **Making notes, adding pictures, naming, moving and deleting** are the owner's, and aren't there through a
+  link. Editors "edit pages only", as decided for links.
+- The lists and notes the API gives say whether a link reaches them (`shared`), for the mark on Groceries'
+  card.
+
+## Everybody's own
+
+- Each person's notes are in their own folder, and every route works from the session's account, as My files
+  does.
+- Pictures and notes count towards the person's storage, being files.
+- Backups take them, and restore them, one at a time or all together. Computers sync them if the folder
+  they're in is synced.
+- Turning somebody off or deleting them does to their notes what it does to their files.
+
+## The API
+
+Under `/api/notes`, with the same rules as the rest: `X-Homebase-Request` on every change, problems in words
+in `detail`, and nothing that isn't the caller's own. Paths are in the caller's folder, as `/api/files` has
+them.
+
+| | |
+| --- | --- |
+| `GET /?notebook=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind`, `editable`, `shared`, and `conflict` for Syncthing's copies. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
+| `POST /` | `{ notebook, content, sitting }`: a new note, with what's typed so far. Answers with `path` and `etag`. |
+| `DELETE /?path=` | To Trash, with its pictures. |
+| `POST /name?path=` | Names the file for its title ([A note's name](#a-notes-name)), answering with where it is now, changed or not, and its `etag`. |
+| `POST /move?path=` | `{ notebook }`: to another notebook, or to none. |
+| `POST /pictures?path=&name=` | A picture, as the request body, kept beside the note. Answers with its `src` for the page, and its `path`. |
+| `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`; and making one, `{ name }`. |
+| `GET /todos?since=` | Every to-do still to do, and those ticked since that moment, by day, with the undated last; and the `lists`, each with `path`, `name`, `shared` and how many are `open`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, the `path` of its page, and `list` or `note` with that page's name. |
+| `GET /todos/done?before=&limit=` | What's been done, the last first, at most 500. |
+| `POST /todos` | `{ text, day, list }`: at the end of a list. |
+| `PATCH /todos/{id}` | `{ done, day, text, list }`. What's said is changed, `day: null` included, and the rest stays. Answers with it as it is now, whose id may be new. |
+| `DELETE /todos/{id}` | Out of its list. |
+| `POST /lists`, `PATCH`, `DELETE /lists?path=` | `{ name }`: making a list and renaming one; and deleting one, to Trash. |
+
+And on the routes pages already have, `/api/files/page` and `/api/shared/{token}/page`:
+
+| | |
+| --- | --- |
+| `GET` with `If-None-Match` | 304 when the page is the version named. |
+| `PUT` with `{ content, sitting, number }` | A save [as it's typed](#saving-as-its-typed). Answers with `etag`, and `merged` when changes to single lines were made to it. Without a sitting, as it is today. |
+
+## The web app
+
+**Notes** and **To-dos** are in the sidebar between the files and Mail, for everybody.
+
+- **Notes** (1B): the list on the left, with its heading a menu: **All notes**, the person's notebooks, then
+  Evernote's and Notion's under their names, and **New notebook**. **Search notes** and **New note** are
+  beside it. Each note shows its title, when, and its first words. The note is on the right.
+- **The note**: the page editor, always editing for a note made here, with no Edit, Save or Cancel. Its bar
+  gains a button for pictures, **Share**, and **More**: **Share…**, **Move to…**, **Download**, **Show in My
+  files** and **Delete**.
+- **A day on a checklist line**: a small calendar button on the line offers Today, Tomorrow, the end of the
+  week and a month to pick from, and the day is shown as a chip after its words.
+- **Pictures**: pasted, dropped or chosen, shown while they upload.
+- **Before there are any**: **New note**, **Add from Evernote** and **Add from Notion**.
+- **To-dos** (2A): a line to add one, with its day and its list, above the days; the lists' cards beside
+  them, each with a line to add to it. A to-do from a note shows the note's name, which opens it. **Done**
+  and **New list** are at the top.
+- **On a narrow window**, the list or the note, with a way back, as Chat has.
+
+The editor has to learn `data-day` and `data-done` in the same change that first shows days (`schema.ts`,
+`clean.ts`, `serialize.ts`). Until it does, editing a page drops them.
+
+## The iPhone app
+
+- **Tabs**: Files, Notes, Mail, Calendar and Chat. Settings is behind a gear on Files (4C).
+- **Notes** switches between **Notes** and **To-Dos** at the top. The notebook is chosen from the title, as
+  on the web.
+- **A new to-do** opens as a sheet: its words, its list, and Today, Tomorrow, Friday, No Day or a month.
+- **The editor** is the first page editor on the iPhone, which only previews pages today. The plan is to
+  carry the web app's editor in the app and show it in a web view with the app's own bar, so that one piece
+  of code decides how a note is read and written. To be settled, with a spike, when that phase starts.
+- **Away from the host** it shows what it had, and says so. Writing offline is [still open](#still-open).
+
+## What changes elsewhere
+
+- **[technical.md](technical.md#notes-and-pages)**: pages can be made, hold pictures and carry days;
+  sittings and merged saves.
+- **`PageMarkup` and `PageDocument`**: the two attributes on a checklist line, and `filename` in the head.
+- **The page routes**, a person's own and a shared link's: `If-None-Match`, `sitting` and `number`.
+- **The bin**: nothing. A version from a sitting is kept as any version of a page is.
+- **Backups and synced folders**: nothing. Notes are files, and the index is in `.homebase`, which both
+  leave out.
+
+## Still open
+
+1. **Pictures through an Editor link.** Somebody typing in a shared note can't add one, since links edit
+   pages only. Allowing it would let anybody with the link put files in its owner's folder.
+2. **Pictures no note shows any more.** They stay in the note's folder. They could go to Trash when the note
+   is next left, once nothing in it or in its kept versions shows them.
+3. **Earlier versions.** They're in Trash, under the note's name, among everything else deleted. A note's
+   own **Earlier versions** would be easier to find, and would let Trash leave them out.
+4. **A switch under People**, if an administrator should be able to turn Notes off for somebody, as Chat can
+   be.
+5. **Text and Markdown files** in `Notes`, which aren't listed. Notion's Markdown export is such files.
+6. **The order of lists and to-dos.** Lists are by name and to-dos in the order they were added. Dragging
+   them would need the order kept in the pages.
+7. **Hearing of changes at once.** An open note or To-dos page looks again when it comes to the front and
+   every so often, not the moment something changes, as Mail, Chat and Calendar do with `/changes`.
+8. **Writing offline** on the iPhone, and what happens when it's back.
+9. **Deleting a note puts two things in Trash**, the note and its pictures' folder, which are put back
+   separately.
+10. **The lines at the top of an Evernote note**, about its notebook, dates and tags, become ordinary text
+    with its first save. They could be left out then, since the page's head keeps the dates and tags.
+11. **Later**: times, reminders, repeats, and giving a to-do to somebody.
+
+## Phases
+
+1. **The engine and API**: `src/Homebase.Core/Notes` and `/api/notes`, with the two attributes, sittings,
+   merged saves and 304s on the page routes. Tested in `Homebase.Tests`, including that the index is right
+   after files change, move and vanish from outside and after it's thrown away; that a tick and a half-typed
+   note are both kept, whichever is saved first; that a late save never undoes a newer one; that a failed
+   rename leaves everything as it was; and that nobody reaches anybody else's notes.
+2. **The web app**: Notes and To-dos in the sidebar, the editor with autosave, pictures and days, and the
+   same editor through Editor links.
+3. **The iPhone app**: the tabs, Notes and To-Dos, and the editor.
+4. **Later**: what's [still open](#still-open).
