@@ -79,7 +79,9 @@ internal sealed class CalendarCopy : IAsyncDisposable
     private delegate Task<bool> Deleting(LeavingEvent leaving, CancellationToken cancellationToken);
     /// <summary>Events that had changed at the provider since they were copied, as they were here.</summary>
     private readonly HashSet<(long, string, string)> _differing = [];
-    private static (long, string, string) Version(LeavingEvent each) => (each.Calendar.Id, each.Remote, each.Tag!);
+    /// <summary>An event as it was copied: for one that repeats, with each time of it that's kept apart, and how far its calendar's changes had got.</summary>
+    private static (long, string, string) Version(LeavingEvent each) => (each.Calendar.Id, each.Remote,
+        each.Series.Main is { Repeats: true } ? string.Join('\n', each.Sent.Select(sent => $"{sent.Remote} {sent.Tag}").Append(each.Calendar.Token)) : each.Tag!);
     /// <summary>How many times running deleting past events has gone wrong, and when to try again.</summary>
     private (int Times, DateTimeOffset Until) _deleting;
     /// <summary>Google's token for now, and when to ask for another.</summary>
@@ -434,7 +436,27 @@ internal sealed class CalendarCopy : IAsyncDisposable
         index.SetAccount(_account.Id, new StoredAccount([_account.Address], []));
         Found(index, await google.CalendarsAsync(_account.Address, _access!.Value.Tokens.Scopes.Contains(GoogleSignIn.Write), stop));
         await EachAsync(index, calendar => GoogleCalendarAsync(index, google, calendar, forBooking, stop));
-        return (each, limit) => google.DeleteAsync(each.Calendar.Remote, each.Remote, each.Tag!, limit, tell: false);
+        return async (each, limit) => (each.Series.Main is not { Repeats: true } || await IsAsCopiedAsync(google, each, limit))
+            && await google.DeleteAsync(each.Calendar.Remote, each.Remote, each.Tag!, limit, tell: false);
+    }
+
+    /// <summary>
+    /// Whether nothing of a repeating event has changed at Google since it was copied. Each time of it that has been changed
+    /// is an event of its own there, with a tag of its own, so one that's just been put off to next week wouldn't stop the
+    /// rest being deleted, and it with them. It's asked as the last thing before that. When Google won't say, it isn't known.
+    /// </summary>
+    private static async Task<bool> IsAsCopiedAsync(GoogleApi google, LeavingEvent each, CancellationToken limit)
+    {
+        if (each.Calendar.Token is not { } token) return false;
+        string? page = null;
+        do
+        {
+            if (await google.EventsAsync(each.Calendar.Remote, token, page, limit) is not { } changes
+                || changes.Events.Any(change => change.Id == each.Remote || change.Series == each.Remote)) return false;
+            page = changes.Next;
+        }
+        while (page is not null);
+        return true;
     }
 
     /// <summary>

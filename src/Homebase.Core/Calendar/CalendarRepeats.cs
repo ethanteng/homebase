@@ -134,24 +134,34 @@ internal static class CalendarRepeats
         && DateOnly.TryParseExact(until[6..14], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var ended) && ended < last ? rule : EndingOn(rule, last);
 
     /// <summary>A rule that ends on a day, wherever it ended before.</summary>
-    private static string EndingOn(string rule, DateOnly last) =>
-        string.Join(';', Parts(rule).Where(part => !IsEnd(part)).Append($"UNTIL={last.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}"));
+    private static string EndingOn(string rule, DateOnly last) => EndingBy(rule, last.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+
+    /// <summary>A rule that ends at a moment, said as it is in UTC, or on the clock for one that's the same on everybody's.</summary>
+    private static string EndingAt(string rule, EventTime last) => EndingBy(rule, last.Zone is null
+        ? last.At.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture)
+        : last.ToInstant(DateTimeZone.Utc).ToDateTimeUtc().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture));
+
+    private static string EndingBy(string rule, string until) => string.Join(';', Parts(rule).Where(part => !IsEnd(part)).Append($"UNTIL={until}"));
 
     /// <summary>
     /// A rule that gives the same times, and ends on a day: that of its last, for one that ended after so many times or at a
-    /// moment. One that gives too many to count is as it was.
+    /// moment. One that gives several a day ends at the last of them instead, since the rest of that day's would come back;
+    /// and one that gives too many to count is as it was.
     /// </summary>
     public static string ToADay(string rule, EventTime start)
     {
         if (!Ends(rule) || Rule(rule, start) is not { } read) return rule;
+        var several = !start.Day && (read.Frequency == FrequencyType.Hourly || read.ByHour.Count > 1 || read.ByMinute.Count > 1 || read.BySecond.Count > 1);
         if (read.Until is { } until)
         {
+            if (several) return rule;
             var last = DateOnly.FromDateTime(until.Value);
             // Before the time of day it's at, that day has none.
             return EndingOn(rule, !start.Day && until.HasTime && until.Value.TimeOfDay < start.At.TimeOfDay ? last.AddDays(-1) : last);
         }
         var times = Given(rule, start, start.At, new DateTime(LastYear, 1, 1), out var more);
-        return more || times.Count == 0 ? rule : EndingOn(rule, DateOnly.FromDateTime(times[^1]));
+        if (more || times.Count == 0) return rule;
+        return several ? EndingAt(rule, start with { At = times[^1], OffsetSeconds = null }) : EndingOn(rule, DateOnly.FromDateTime(times[^1]));
     }
 
     private static string[] Parts(string rule) => rule.Split(';', StringSplitOptions.RemoveEmptyEntries);

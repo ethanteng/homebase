@@ -280,6 +280,10 @@ public sealed class OwnSeriesTests
     [InlineData("FREQ=WEEKLY;UNTIL=20261222T002959Z;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261220")]
     [InlineData("FREQ=WEEKLY;UNTIL=20261222", "FREQ=WEEKLY;UNTIL=20261222")]
     [InlineData("FREQ=DAILY;COUNT=99999", "FREQ=DAILY;COUNT=99999")]
+    // Several a day, ending partway through one: that day's others aren't to come back.
+    [InlineData("FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30;COUNT=3", "FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30;UNTIL=20261209T003000Z")]
+    [InlineData("FREQ=HOURLY;INTERVAL=3;COUNT=2", "FREQ=HOURLY;INTERVAL=3;UNTIL=20261208T033000Z")]
+    [InlineData("FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30;UNTIL=20261209T003000Z", "FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30;UNTIL=20261209T003000Z")]
     public void However_a_rule_says_it_ends_it_is_by_a_day(string rule, string day)
     {
         var start = At("2026-12-07T16:30");

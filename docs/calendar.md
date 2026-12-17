@@ -526,6 +526,9 @@ ended; one that repeats, from its last time; a whole day, from when that day is 
   after the event was last seen to be here as it is, and after the setting was last changed, and that read everything. The apps don't offer it while
   backups are off, and nothing goes while they are.
 - **Only as it was copied** (`If-Match`). One changed at the provider since stays until the next look has it, and a backup has that.
+  Google keeps each changed time of a repeating event apart, with a tag of its own, so for one of those it's asked what has changed in the
+  calendar as the last thing before the event is deleted. A time put off in the moment between the two would still go with it: Google has
+  no way to ask for both at once.
 - **Never the same one twice.** One that's there again was put back by somebody, and is left alone from then on (`spared`). So is one its
   provider won't have deleted.
 - **Between looks**, at most 250 at a time, oldest first, and it makes way for a booking that's waiting to know whether the person is free. Its

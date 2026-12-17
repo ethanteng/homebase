@@ -487,6 +487,43 @@ public sealed class KeepingTests : IAsyncDisposable
         Assert.Equal(5, (await ScheduleAsync(owner)).Length);
     }
 
+    /// <summary>Google keeps a time of a repeating event that has been changed as an event of its own, whose changing is nothing to the rest.</summary>
+    [Fact]
+    public async Task One_time_of_a_series_put_off_at_that_very_moment_stops_the_rest_being_deleted()
+    {
+        Event(_work, "first", "2026-11-01", "First");
+        foreach (var (id, title) in new[] { ("lessons", "Lesson"), ("walks", "Walk") })
+        {
+            Event(_work, id, "2026-11-02", title, new { recurrence = new[] { "RRULE:FREQ=WEEKLY;COUNT=3" } });
+            Event(_work, $"{id}_20261109T180000Z", "2026-11-09", title, new { recurringEventId = id, originalStartTime = At("2026-11-09T10:00:00") });
+        }
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var account = await _home.ConnectGoogleAsync(host, owner);
+        _home.Backups = new MailBackups(true, null);
+        await Ok(await KeepAsync(owner, account, new { deleting = After30Days }));
+        var changed = false;
+        _home.Google.Instead = request =>
+        {
+            if (request.Method != "DELETE" || changed) return null;
+            changed = true;
+            // One put off until next week, and the other only called something else.
+            Event(_work, "lessons_20261109T180000Z", "2027-03-09", "Lesson", new { recurringEventId = "lessons", originalStartTime = At("2026-11-09T10:00:00") });
+            Event(_work, "walks_20261109T180000Z", "2026-11-09", "Long walk", new { recurringEventId = "walks", originalStartTime = At("2026-11-09T10:00:00") });
+            return null;
+        };
+        await BackUpAsync(host, account);
+        Assert.True(changed);
+        Assert.Equal(["lessons", "lessons_20261109T180000Z", "walks", "walks_20261109T180000Z"], There(_work));
+        Assert.Equal(["First"], await OwnAsync(owner));
+
+        // The one that's over goes once a backup has it as it is now, and the other isn't over.
+        await BackUpAsync(host, account);
+        Assert.Equal(["lessons", "lessons_20261109T180000Z"], There(_work));
+        Assert.Equal(["First", "Walk", "Long walk", "Walk"], await OwnAsync(owner));
+        Assert.Contains("2027-03-09T18:00:00Z Lesson", await ScheduleAsync(owner));
+    }
+
     [Fact]
     public async Task Not_added_to_Uncloud_past_events_are_lost_and_only_when_that_has_been_said()
     {
