@@ -172,6 +172,49 @@ public sealed class GuestsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_answer_to_one_time_is_that_times_and_the_same_answer_again_is_newer_than_one_from_between()
+    {
+        await using var host = Host();
+        var owner = await OwnerWithMailAsync(host);
+        await AddAsync(owner, new { title = "Lesson", allDay = false, start = "2027-03-08T09:00", end = "2027-03-08T10:00", zone = Here, repeat = "FREQ=WEEKLY;BYDAY=MO",
+            guests = new[] { new { email = "dana@parkfamily.net" }, new { email = "jo@lindqvist.co" } } });
+        var uid = (await SentAsync(2))[0].Ics.ReplaceLineEndings("\n").Split('\n').First(line => line.StartsWith("UID:", StringComparison.Ordinal))[4..];
+        // One time of it moved, so it's a part of its own to be answered.
+        await Ok(await ChangeAsync(owner, await OnAsync(owner, "Lesson", "2027-03-15"),
+            new { allDay = false, start = "2027-03-15T10:00", end = "2027-03-15T11:00", zone = Here, which = "one", tell = false }));
+
+        MimeMessage Reply(string from, string answer, string stamp, string? time = null)
+        {
+            var calendar = new TextPart("calendar")
+            {
+                Text = $"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//iPhone OS 27//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:{uid}\r\n" +
+                       (time is null ? "" : $"RECURRENCE-ID;TZID=America/Los_Angeles:{time}\r\n") +
+                       $"DTSTAMP:{stamp}\r\nDTSTART;TZID=America/Los_Angeles:20270308T090000\r\nORGANIZER:mailto:{_mail.Address}\r\nATTENDEE;PARTSTAT={answer}:mailto:{from}\r\n" +
+                       "END:VEVENT\r\nEND:VCALENDAR\r\n",
+            };
+            calendar.ContentType.Parameters.Add("method", "REPLY");
+            var message = new MimeMessage { Subject = "Re: Lesson", Date = DateTimeOffset.UtcNow };
+            message.From.Add(MailboxAddress.Parse(from));
+            message.To.Add(MailboxAddress.Parse(_mail.Address));
+            message.Body = new MultipartAlternative { new TextPart("plain") { Text = answer }, calendar };
+            return message;
+        }
+        _mail.Deliver("INBOX", Reply("dana@parkfamily.net", "DECLINED", "20270301T120000Z", time: "20270315T090000"));
+        // Accepted, accepted again, and a decline from between the two that comes last.
+        _mail.Deliver("INBOX", Reply("jo@lindqvist.co", "ACCEPTED", "20270301T120000Z"));
+        _mail.Deliver("INBOX", Reply("jo@lindqvist.co", "ACCEPTED", "20270301T120200Z"));
+        _mail.Deliver("INBOX", Reply("jo@lindqvist.co", "DECLINED", "20270301T120100Z"));
+        var moved = await OnAsync(owner, "Lesson", "2027-03-15");
+        await Until(() => Answers(EventAsync(owner, moved).Result).Contains("dana@parkfamily.net declined"), () => string.Join(", ", Answers(EventAsync(owner, moved).Result)));
+        await Until(() => Answers(EventAsync(owner, moved).Result).Contains("jo@lindqvist.co accepted"), () => string.Join(", ", Answers(EventAsync(owner, moved).Result)));
+        // Whatever's to be read of them has been, by the time a last one is.
+        _mail.Deliver("INBOX", Reply("dana@parkfamily.net", "TENTATIVE", "20270301T120300Z"));
+        await Until(() => Answers(EventAsync(owner, moved).Result).Contains("dana@parkfamily.net tentative"), () => string.Join(", ", Answers(EventAsync(owner, moved).Result)));
+        Assert.Equal(["owner accepted", "dana@parkfamily.net tentative", "jo@lindqvist.co accepted"], Answers(await EventAsync(owner, moved)));
+        Assert.Equal(["owner accepted", "dana@parkfamily.net tentative", "jo@lindqvist.co accepted"], Answers(await EventAsync(owner, await OnAsync(owner, "Lesson", "2027-03-22"))));
+    }
+
+    [Fact]
     public async Task Somebody_at_home_has_it_in_their_own_calendar_to_answer_there()
     {
         await using var host = Host();

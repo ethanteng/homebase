@@ -487,14 +487,18 @@ public sealed class OwnGuests(UserStore users, CalendarPeople people, MailPeople
                         var changed = false;
                         ReadEvent Answered(ReadEvent part)
                         {
-                            var said = group.Where(each => each.Original is null || (part.Original is { } original && Same(original, each.Original))).MaxBy(each => each.At);
+                            // None for this part, such as all of it when only one time of it was answered: nothing.
+                            var said = group.Where(each => each.Original is null || (part.Original is { } original && Same(original, each.Original)))
+                                .OrderByDescending(each => each.At).FirstOrDefault();
                             if (said.Uid is null || (part.Original is null && said.Original is not null)) return part;
                             return part with
                             {
                                 Guests = [.. part.Guests.Select(guest =>
                                 {
                                     if (guest.Organizer || guest.User is not null || !string.Equals(guest.Email, from, StringComparison.OrdinalIgnoreCase)
-                                        || said.At.ToUnixTimeSeconds() < guest.Answered || guest.Answer == said.Answer) return guest;
+                                        || said.At.ToUnixTimeSeconds() < guest.Answered) return guest;
+                                    // The same again is newer all the same, so one from before it that comes later doesn't change it back.
+                                    if (guest.Answer == said.Answer && guest.Answered == said.At.ToUnixTimeSeconds()) return guest;
                                     changed = true;
                                     return guest with { Answer = said.Answer, Answered = said.At.ToUnixTimeSeconds() };
                                 })],
