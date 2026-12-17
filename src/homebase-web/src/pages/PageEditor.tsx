@@ -34,6 +34,7 @@ import { cleanPage, unstyled } from "./clean";
 import type { Simplified } from "./clean";
 import { atTitle, itemAround, toggleChecklist, within } from "./commands";
 import { afterBlock, isPicture, PICTURES } from "./pictures";
+import { downloadDraft } from "./PageDrafts";
 import { pageSchema } from "./schema";
 import type { Sitting } from "./sitting";
 import { allowedLink, isPage, linkTarget } from "./urls";
@@ -584,6 +585,11 @@ export function PageEditor({
                 Save mine as a copy
               </button>
             )}
+            {sitting.needsDraftRecovery && (
+              <button className="button primary" onClick={() => downloadDraft(sitting)} disabled={locked}>
+                Download draft
+              </button>
+            )}
             <button className="button secondary" onClick={takeTheirs} disabled={locked}>
               Show the newer version
             </button>
@@ -594,13 +600,19 @@ export function PageEditor({
         <div className="page-notice page-warning" role="alert">
           <p>
             This page isn’t here any more. It’s been deleted, moved or renamed.
-            {sitting.unsaved && !host.notes && " Copy what you typed if you want to keep it."}
+            {sitting.needsDraftRecovery && " Your unsaved changes are still in this window."}
           </p>
-          {sitting.unsaved && host.notes && (
+          {sitting.unsaved && (
             <div className="page-notice-actions">
-              <button className="button primary" onClick={() => void sitting.keepAsNew()}>
-                Save as a new note
-              </button>
+              {sitting.canKeepAsNew ? (
+                <button className="button primary" onClick={() => void sitting.keepAsNew()}>
+                  Save as a new note
+                </button>
+              ) : (
+                <button className="button primary" onClick={() => downloadDraft(sitting)}>
+                  Download draft
+                </button>
+              )}
             </div>
           )}
         </div>

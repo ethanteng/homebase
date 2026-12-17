@@ -429,6 +429,31 @@ describe("a page changed somewhere else", () => {
     expect(server.says("Notes/Other.html")).toBe("<h1>Other</h1><p>Pack a coat</p>");
   });
 
+  it.each(["regular file", "shared page"])("retains a detached draft after a %s disappears", async (kind) => {
+    const path = "Projects/Trip.html";
+    server.put(path, "<h1>Trip</h1><p>Pack</p>");
+    const own = server.host();
+    const host: PageHost = {
+      ...own,
+      notes: kind === "shared page" ? undefined : { ...own.notes!, has: () => false },
+    };
+    const { sitting, leave } = await open(path, host);
+    let finish!: () => void;
+    server.before = (what) => what.startsWith("save") ? new Promise((resolve) => (finish = resolve)) : undefined;
+    type(sitting, "Pack", " a hat");
+    await pass(1000);
+    leave();
+    await pass(10);
+    server.pages.delete(path);
+    finish();
+    await pass(10_000);
+
+    expect(sitting).toMatchObject({ attached: false, closed: false, needsDraftRecovery: true });
+    expect(openSittings(host.id)).toContain(sitting);
+    expect(openPage(host, path)).toBe(sitting);
+    expect(said(sitting)).toContain("<p>Pack a hat</p>");
+  });
+
   it("is kept as one copy, even if it's left while that's being made", async () => {
     server.put("Notes/Trip.html", "<h1>Trip</h1><p>Pack</p>");
     const { sitting, leave } = await open("Notes/Trip.html");

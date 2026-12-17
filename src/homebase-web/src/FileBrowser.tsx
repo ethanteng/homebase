@@ -43,6 +43,7 @@ import type { Edit } from "./FileEdits";
 import { useFolderSizes } from "./folderSizes";
 import { Viewer } from "./Preview";
 import { ownPages } from "./pages/hosts";
+import { PageDrafts } from "./pages/PageDrafts";
 import { ownComments } from "./comments";
 import ShareDialog from "./ShareDialog";
 import { pickedFromDrop } from "./Uploads";
@@ -558,6 +559,7 @@ export default function FileBrowser({
 
   return (
     <>
+      <PageDrafts host={pages.id} />
       <div className="page-heading">
         <div className="page-title">
           <h1>{path ? path.split("/").at(-1) : "My files"}</h1>

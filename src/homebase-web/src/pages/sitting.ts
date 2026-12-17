@@ -365,7 +365,7 @@ export class Sitting {
     }, LATE);
     if (this.sending) return;
     if (this.stuck) {
-      if (this.leaving && !this.locked && this.account === account && this.trouble?.kind !== "ended")
+      if (this.leaving && !this.locked && this.account === account && this.trouble?.kind !== "ended" && !this.needsDraftRecovery)
         this.timer = window.setTimeout(() => void this.rescue(), Math.max(0, this.retryAt - now));
       return;
     }
@@ -661,6 +661,16 @@ export class Sitting {
     this.take(data);
   }
 
+  get canKeepAsNew(): boolean {
+    return this.path !== null && this.host.notes?.has(this.path) === true;
+  }
+
+  /** A draft the editor can no longer save to the host on its own. */
+  get needsDraftRecovery(): boolean {
+    return this.unsaved && !this.canKeepAsNew &&
+      (this.trouble?.kind === "gone" || (this.trouble?.kind === "changed" && !this.host.saveCopy));
+  }
+
   /** Makes a note of what's here, when the one it was has gone. */
   async keepAsNew(): Promise<void> {
     const { path } = this;
@@ -681,7 +691,7 @@ export class Sitting {
   private async rescue() {
     if (!this.leaving || this.locked || this.closed || !this.ahead || this.account !== account) return;
     const gone = this.trouble?.kind === "gone" || !this.host.saveCopy;
-    if (gone && !(this.path !== null && this.host.notes?.has(this.path))) return this.abandon();
+    if (gone && !this.canKeepAsNew) return;
     try {
       if (gone) await this.keepAsNew();
       else await this.keepCopy();
@@ -791,6 +801,7 @@ export class Sitting {
       this.lookTimer = window.setInterval(() => {
         if (!document.hidden) void this.look();
       }, LOOK);
+    this.emit();
     let here = true;
     return () => {
       if (!here) return;
@@ -803,6 +814,7 @@ export class Sitting {
         this.leaving = true;
         this.retryAt = Math.min(this.retryAt, Date.now());
         this.schedule();
+        this.emit();
       }, 0);
     };
   }
