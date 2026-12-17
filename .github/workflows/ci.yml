@@ -124,6 +124,19 @@ jobs:
             -destination "id=${{ steps.simulators.outputs.iphone }}" \
             -destination "id=${{ steps.simulators.outputs.ipad }}"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/homebase-web/package-lock.json
+
+      # The note editor the app carries, which is the web app's. It isn't checked in, and the project takes whatever
+      # is in its folder.
+      - name: Build the note editor
+        run: |
+          npm --prefix src/homebase-web ci
+          npm --prefix src/homebase-web run build:phone
+
       - name: Build the app for the simulator and for a device
         run: |
           for destination in 'generic/platform=iOS Simulator' 'generic/platform=iOS'; do
@@ -338,6 +351,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/homebase-web/package-lock.json
+
+      # The note editor the app carries, which is the web app's. It isn't checked in, and the project takes whatever
+      # is in its folder.
+      - name: Build the note editor
+        run: |
+          npm --prefix src/homebase-web ci
+          npm --prefix src/homebase-web run build:phone
+
       # Signed with an App Store Connect API key, which lets Xcode make the distribution certificate
       # and profile it needs, so there is no certificate to export and keep. The build number is
       # this run's, so each upload is newer than the last.
@@ -399,6 +425,13 @@ jobs:
           unzip -q "$RUNNER_TEMP/signed/"*.ipa -d "$RUNNER_TEMP/ipa"
           app="$(echo "$RUNNER_TEMP"/ipa/Payload/*.app)"
           codesign --verify --strict "$app"
+          # Built without it, the app has a Notes tab that can't open a note.
+          for part in note-editor.html note-editor.js note-editor.css note-editor-licences.txt; do
+            if [[ ! -s "$app/$part" ]]; then
+              echo "::error::The app was built without its note editor ($part), so nothing was uploaded."
+              exit 1
+            fi
+          done
           codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist" 2>/dev/null
           echo "Signed with these entitlements:"
           plutil -p "$RUNNER_TEMP/entitlements.plist"

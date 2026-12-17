@@ -119,6 +119,8 @@ final class NoteEditor: NSObject {
 
     private func load() {
         ready = false
+        assert(Bundle.main.url(forResource: "note-editor", withExtension: "js") != nil,
+               "The app was built without its note editor. Run `npm --prefix src/homebase-web run build:phone`, then build it again.")
         view.load(URLRequest(url: Self.address))
     }
 

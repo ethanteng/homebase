@@ -93,8 +93,9 @@ const PAUSE = 800;
 const MOST = 4000;
 /** How long before a save that failed is tried again: longer each time, up to the last. */
 const AGAIN = [2000, 4000, 8000, 15_000, 30_000];
-/** How often an open page is looked at again. */
+/** How often an open page is looked at again, and how long after somebody comes back to it. */
 const LOOK = 20_000;
+const SETTLE = 600;
 /** How long something typed can go unsaved before the page says it's still saving. */
 const LATE = 8000;
 
@@ -1004,9 +1005,15 @@ if (typeof window !== "undefined") {
     if ([...sittings].some((one) => one.unsaved)) event.preventDefault();
   });
   window.addEventListener("pagehide", hurry);
+  let looking: number | undefined;
   const back = () => {
+    window.clearTimeout(looking);
     if (document.hidden) return hurry();
-    for (const one of sittings) if (one.attached) void one.look();
+    // Not at once: what brought somebody back is often a tap in the page, and a newer one arriving before the
+    // cursor has got to where they tapped would leave it where it was.
+    looking = window.setTimeout(() => {
+      for (const one of sittings) if (one.attached) void one.look();
+    }, SETTLE);
   };
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);

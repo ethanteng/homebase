@@ -495,6 +495,17 @@ describe("a page changed somewhere else", () => {
     expect(sitting.closed).toBe(true);
   });
 
+  it("isn't read again the moment its window is, while the cursor is on its way to where somebody tapped", async () => {
+    server.put("Notes/Trip.html", "<h1>Trip</h1><p>Pack</p>");
+    const { sitting } = await open("Notes/Trip.html");
+    server.put("Notes/Trip.html", "<h1>Trip</h1><p>Pack</p><p>Passport</p>");
+    window.dispatchEvent(new Event("focus"));
+    await pass(300);
+    expect(said(sitting)).not.toContain("Passport");
+    await pass(400);
+    expect(said(sitting)).toContain("Passport");
+  });
+
   it("is looked at again when it's come back to", async () => {
     server.put("Notes/Trip.html", "<p>Pack</p>");
     const host = server.host();

@@ -85,6 +85,7 @@ struct SettingsView: View {
                     Link(destination: account.address.url) {
                         Label("Open Uncloud in Safari", systemImage: "safari")
                     }
+                    NavigationLink { LicensesView() } label: { Label("Licenses", systemImage: "doc.text") }
                 } footer: {
                     Text("Uncloud \(Self.version)")
                         .frame(maxWidth: .infinity)
@@ -132,6 +133,26 @@ struct SettingsView: View {
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "\(short) (\(build))"
+    }
+}
+
+/// The licences of what the app carries that others wrote: everything in the note editor.
+private struct LicensesView: View {
+    @State private var text = ""
+
+    var body: some View {
+        ScrollView {
+            Text(text)
+                .font(.footnote)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+        }
+        .navigationTitle("Licenses")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            text = Bundle.main.url(forResource: "note-editor-licences", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        }
     }
 }
 
