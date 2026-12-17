@@ -146,8 +146,15 @@ internal static class CalendarRepeats
                 if (prior.Count == read.Count) return rule;
             }
         }
-        return start.Day ? EndingOn(rule, DateOnly.FromDateTime(last.At)) : EndingAt(rule, last);
+        if (IsSeveralADay(rule, start)) return EndingAt(rule, last);
+        // By the day, so its times can still go anywhere in theirs: the split's own is out, unless what it's split at is later in it.
+        var day = DateOnly.FromDateTime(first.At);
+        return EndingOn(rule, first.Day || first.At.TimeOfDay <= start.At.TimeOfDay ? day.AddDays(-1) : day);
     }
+
+    /// <summary>Whether a rule can give more than one time in a day.</summary>
+    private static bool IsSeveralADay(string rule, EventTime start) => !start.Day && Rule(rule, start) is { } read
+        && (read.Frequency == FrequencyType.Hourly || read.ByHour.Count > 1 || read.ByMinute.Count > 1 || read.BySecond.Count > 1);
 
     /// <summary>A rule that ends on a day, wherever it ended before.</summary>
     private static string EndingOn(string rule, DateOnly last) => EndingBy(rule, last.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
@@ -167,7 +174,7 @@ internal static class CalendarRepeats
     public static string ToADay(string rule, EventTime start)
     {
         if (!Ends(rule) || Rule(rule, start) is not { } read) return rule;
-        var several = !start.Day && (read.Frequency == FrequencyType.Hourly || read.ByHour.Count > 1 || read.ByMinute.Count > 1 || read.BySecond.Count > 1);
+        var several = IsSeveralADay(rule, start);
         if (read.Until is { } until)
         {
             if (several) return rule;

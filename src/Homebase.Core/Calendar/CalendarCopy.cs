@@ -79,6 +79,8 @@ internal sealed class CalendarCopy : IAsyncDisposable
     private delegate Task<bool> Deleting(LeavingEvent leaving, Func<bool> spare, CancellationToken cancellationToken);
     /// <summary>Events that had changed at the provider since they were copied, as they were here.</summary>
     private readonly HashSet<(long, string, string)> _differing = [];
+    /// <summary>Events whose deleting was never answered, and when: it may have been done or not, which the next look at their calendar says.</summary>
+    private readonly List<(LeavingEvent Event, DateTimeOffset At)> _unanswered = [];
     /// <summary>An event as it was copied: for one that repeats, with each time of it that's kept apart, and how far its calendar's changes had got.</summary>
     private static (long, string, string) Version(LeavingEvent each) => (each.Calendar.Id, each.Remote,
         each.Series.Main is { Repeats: true } ? string.Join('\n', each.Sent.Select(sent => $"{sent.Remote} {sent.Tag}").Append(each.Calendar.Token)) : each.Tag!);
@@ -280,6 +282,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
         {
             var keeping = index.Keeping(_account.Id);
             if (!keeping.Deleting.On) return;
+            Settle(index);
             DateTimeOffset? backedUp = null;
             if (keeping.Adding)
             {
@@ -355,7 +358,26 @@ internal sealed class CalendarCopy : IAsyncDisposable
             _logger.LogWarning(refused, "An event of calendar account {Account} can't be deleted from its provider", _account.Id);
             return false;
         }
+        catch (Exception) when (spared)
+        {
+            _unanswered.Add((each, Now));
+            throw;
+        }
     }
+
+    /// <summary>
+    /// Lets events be deleted after all whose deleting went unanswered, and that are still where they were: it never got
+    /// there, or wasn't done, and they'd otherwise stay for good. One that's gone, or has changed since, stays spared.
+    /// </summary>
+    private void Settle(CalendarIndex index) => _unanswered.RemoveAll(each =>
+    {
+        var (asked, at) = each;
+        if (index.Calendar(asked.Calendar.Id) is not { } calendar) return true;
+        // It's only as it is now once it's been looked at since.
+        if (calendar.Problem is not null || !(calendar.CheckedAt > at)) return false;
+        if (index.Raw(calendar.Id, asked.Remote) is { } there && there.Tag == asked.Tag) index.AllowDeletion(_account.Id, asked.Uid!);
+        return true;
+    });
 
     private async Task<Deleting?> LookAsync(string secret, bool forBooking, CancellationToken stop)
     {

@@ -519,6 +519,30 @@ public sealed class KeepingTests : IAsyncDisposable
         Assert.Equal(["Another"], await OwnAsync(owner));
     }
 
+    /// <summary>What went wrong on the way was never heard of at the other end, so it's not a reason to leave an event there for good.</summary>
+    [Fact]
+    public async Task One_whose_deleting_never_got_there_is_deleted_later()
+    {
+        Event(_work, "old", "2026-11-10", "Old");
+        Event(_work, "older", "2026-11-09", "Older");
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var account = await _home.ConnectGoogleAsync(host, owner);
+        _home.Backups = new MailBackups(true, null);
+        await Ok(await KeepAsync(owner, account, new { deleting = After30Days }));
+        var tries = 0;
+        _home.Google.Instead = request => request.Method != "DELETE" ? null : ++tries switch
+        {
+            1 => throw new HttpRequestException("There’s no network."),
+            2 => TestGoogle.Error(HttpStatusCode.ServiceUnavailable, "backendError", "Try again"),
+            _ => null,
+        };
+        await BackUpAsync(host, account);
+        for (var look = 0; look < 12 && There(_work).Length > 0; look++) await BackUpAsync(host, account);
+        Assert.Empty(There(_work));
+        Assert.Equal(["Older", "Old"], await OwnAsync(owner));
+    }
+
     /// <summary>Google keeps a time of a repeating event that has been changed as an event of its own, whose changing is nothing to the rest.</summary>
     [Fact]
     public async Task One_time_of_a_series_put_off_at_that_very_moment_stops_the_rest_being_deleted()

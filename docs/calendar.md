@@ -529,6 +529,8 @@ ended; one that repeats, from its last time; a whole day, from when that day is 
   Google keeps each changed time of a repeating event apart, with a tag of its own, so for one of those it's asked what has changed in the
   calendar as the last thing before the event is deleted. A time put off in the moment between the two would still go with it: Google has
   no way to ask for both at once.
+- **Once.** It's written down before it's asked for, so one that's put back at the provider is never deleted again, even when the answer
+  that it was deleted got lost. When the next look finds it still there as it was, it never went, and it's asked for again.
 - **Never the same one twice.** One that's there again was put back by somebody, and is left alone from then on (`spared`). So is one its
   provider won't have deleted.
 - **Between looks**, at most 250 at a time, oldest first, and it makes way for a booking that's waiting to know whether the person is free. Its

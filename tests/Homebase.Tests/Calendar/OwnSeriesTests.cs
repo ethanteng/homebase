@@ -210,6 +210,17 @@ public sealed class OwnSeriesTests
         Assert.Equal(at[5..10] + " 19:30 Lesson", Times(now)[0]);
     }
 
+    /// <summary>Its times can go anywhere in their days, so where a rule ends is a day, unless it has more than one in each.</summary>
+    [Theory]
+    [InlineData("FREQ=MONTHLY;BYDAY=1MO", "2027-01-04T16:30", "12-07")]
+    [InlineData("FREQ=WEEKLY;BYDAY=MO;BYMONTH=12,1", "2026-12-14T16:30", "12-07")]
+    public void What_is_left_before_a_split_does_not_gain_a_day_by_moving(string rule, string at, string only)
+    {
+        var before = Kept(OwnSeries.Without(Piano(rule), Seen(Piano(rule), at), Which.Later)!);
+        Assert.Equal([$"{only} 16:30 Piano"], Times(before));
+        Assert.Equal([$"{only} 10:00 Piano"], Times(Change(before, "2026-12-07T16:30", Which.All, To("2026-12-07T10:00", "2026-12-07T11:00")).Now));
+    }
+
     [Fact]
     public void The_cutoff_does_not_move_forward_on_the_day_clocks_skip_an_hour()
     {
