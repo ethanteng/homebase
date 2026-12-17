@@ -10,6 +10,8 @@ import WebKit
 struct NoteState: Decodable, Equatable {
     enum Trouble: String, Decodable { case failing, changed, gone, ended }
 
+    /// The screen it's on, and what the editor knows it by.
+    let screen: String?
     let key: String?
     let path: String?
     /// Whether it's been read.
@@ -27,6 +29,8 @@ struct NoteState: Decodable, Equatable {
     /// Which of the buttons are on where the cursor is, and which of those that come and go have something to do.
     let on: Set<String>
     let can: Set<String>
+    /// Where the link the cursor is in leads.
+    let link: String?
     let title: String
     let words: String
 }
@@ -82,9 +86,19 @@ final class NoteEditor: NSObject {
     @ObservationIgnored private let parts: NoteParts
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
-    /// The screen that has the editor, so that one going away doesn't close what another has opened.
-    @ObservationIgnored private var holder: UUID?
+    /// The screen that has the editor. Another one can be under it, where a link in a note was followed to the next.
+    private(set) var holder: UUID?
+    @ObservationIgnored private var places: [UUID: Place] = [:]
     @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
+
+    /// What a screen has open, so that going back to the screen shows that note, wherever it is by then.
+    private struct Place {
+        /// Nil for a new one that isn't made yet, which is in `notebook` if it's in any.
+        var path: String?
+        var notebook: String?
+        /// What the page knows it by, for as long as it's open there.
+        var key: String?
+    }
 
     static let scheme = "uncloud-note"
     private static let address = URL(string: "\(scheme)://app/note-editor.html")!
@@ -135,7 +149,7 @@ final class NoteEditor: NSObject {
         view.removeFromSuperview()
         view.stopLoading()
         view.loadHTMLString("", baseURL: nil)
-        (holder, state, unsaved) = (nil, nil, 0)
+        (holder, state, unsaved, places) = (nil, nil, 0, [:])
         endBackground()
         ready = true
         for one in waiting { one.resume() }
@@ -144,19 +158,38 @@ final class NoteEditor: NSObject {
 
     // MARK: What the app asks of it
 
-    /// Opens a note on a screen.
-    func open(_ path: String, on screen: UUID) {
+    /// Shows a screen's note, as it comes onto the screen for the first time or is gone back to. A new one isn't made
+    /// until something is typed in it.
+    func show(_ route: NoteRoute, on screen: UUID) {
+        if places[screen] == nil {
+            switch route {
+            case .note(let path): places[screen] = Place(path: path)
+            case .new(let notebook): places[screen] = Place(notebook: notebook)
+            }
+        }
         if holder != screen { state = nil }
         holder = screen
-        tell("open", path)
+        if places[screen]?.path == nil { view.becomeFirstResponder() }
+        Task { await put(on: screen) }
     }
 
-    /// Starts a note, which isn't made until something is typed in it.
-    func create(in notebook: String?, on screen: UUID) {
-        state = nil
-        holder = screen
-        view.becomeFirstResponder()
-        tell("create", notebook ?? NSNull())
+    /// Opens the note on a screen again, after it was let go of to do something to it.
+    func open(_ path: String, on screen: UUID) {
+        places[screen] = Place(path: path)
+        guard holder == screen else { return }
+        Task { await put(on: screen) }
+    }
+
+    private func put(on screen: UUID) async {
+        await isReady()
+        if holder == screen, let key = places[screen]?.key, await call("show", [key, screen.uuidString]) as? Bool == true { return }
+        // It's been saved and closed, and may have been named or moved as it was.
+        guard holder == screen, let place = places[screen] else { return }
+        if let path = place.path {
+            _ = await call("open", [path, screen.uuidString])
+        } else {
+            _ = await call("create", [place.notebook ?? NSNull(), screen.uuidString])
+        }
     }
 
     /// The screen has gone. The note goes on being saved, and is named for its title once it has been.
@@ -210,8 +243,12 @@ final class NoteEditor: NSObject {
 
     /// Calls one of the page's own functions (`window.phone`), once it's there to be called.
     private func ask(_ name: String, _ argument: Any? = nil) async -> Any? {
-        if !ready { await withCheckedContinuation { waiting.append($0) } }
+        await isReady()
         return await call(name, argument.map { [$0] } ?? [])
+    }
+
+    private func isReady() async {
+        if !ready { await withCheckedContinuation { waiting.append($0) } }
     }
 
     private func call(_ name: String, _ arguments: [Any]) async -> Any? {
@@ -248,9 +285,11 @@ final class NoteEditor: NSObject {
         case "ready":
             Task { await begin() }
         case "state":
-            guard holder != nil, let now = try? JSONDecoder().decode(NoteState.self, from: data) else { return }
+            guard let holder, let now = try? JSONDecoder().decode(NoteState.self, from: data), now.screen == holder.uuidString else { return }
             if now.ready, state?.ready != true { view.showTop() }
             state = now
+            places[holder]?.key = now.key
+            if let path = now.path { places[holder]?.path = path }
         case "draft":
             guard let key = said.key else { return }
             if let draft = said.draft { drafts.keep(draft, as: key) } else { drafts.forget(key) }
@@ -258,14 +297,18 @@ final class NoteEditor: NSObject {
             unsaved = said.count ?? 0
             if unsaved == 0 { endBackground() }
         case "saved":
+            placed(said)
             if let path = said.path { happened(.saved(path: path, title: said.title ?? "", words: said.words ?? "")) }
         case "closed":
             guard let path = said.path else { return }
+            placed(said)
             happened(.closed(path: path))
             // As it is now, for when the host can't be reached.
             parts.keep(page: path)
         case "moved":
-            if let from = said.from, let to = said.to { happened(.moved(from: from, to: to)) }
+            guard let from = said.from, let to = said.to else { return }
+            for (screen, place) in places where place.path == from { places[screen]?.path = to }
+            happened(.moved(from: from, to: to))
         case "pickDay":
             view.endEditing(true)
             picking = Picking(day: said.day)
@@ -280,17 +323,20 @@ final class NoteEditor: NSObject {
         }
     }
 
+    /// A note was saved where it says, which is the first that's known of where a new one is if it's been left.
+    private func placed(_ said: Said) {
+        for (screen, place) in places where said.key != nil && place.key == said.key { places[screen]?.path = said.path }
+    }
+
     /// The page is there: it's told who this is and what they'd typed, and shown what was open, if it had to start again.
     private func begin() async {
         let kept = drafts.all
         _ = await call("signedIn", [account, kept.map { ["key": $0.key, "draft": $0.draft] }])
         ready = true
-        let were = state
+        let again = state != nil
         for one in waiting { one.resume() }
         waiting = []
-        guard holder != nil, let were else { return }
-        if let key = were.key, await call("show", [key]) as? Bool == true { return }
-        if let path = were.path { _ = await call("open", [path]) }
+        if again, let holder { await put(on: holder) }
     }
 
     // MARK: In the background

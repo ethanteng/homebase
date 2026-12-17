@@ -200,10 +200,23 @@ describe("handing it to the app", () => {
     leave();
     await pass(100);
     expect(told.filter((one) => one.kind === "saved" || one.kind === "closed")).toEqual([
-      { kind: "saved", path: "Notes/Trip.html", title: "Trip", words: "Pack a hat" },
-      { kind: "closed", path: "Notes/Trip.html" },
+      { kind: "saved", key: drafts()[0].key, path: "Notes/Trip.html", title: "Trip", words: "Pack a hat" },
+      { kind: "closed", key: drafts()[0].key, path: "Notes/Trip.html" },
     ]);
     expect(told.filter((one) => one.kind === "unsaved").map((one) => one.count)).toEqual([1, 0]);
+  });
+
+  it("says where a new note is, for the screen it was left on before it had a place", async () => {
+    const sitting = newNote(server.host(), null);
+    const leave = sitting.attach();
+    sitting.dispatch(sitting.state!.tr.insertText("Trip", 1));
+    const key = keyOf(sitting);
+    expect(sitting.path).toBeNull();
+    leave();
+    await pass(1500);
+    expect(sitting.closed).toBe(true);
+    expect(withKey(key!)).toBeNull();
+    expect(told.filter((one) => one.kind === "closed")).toEqual([{ kind: "closed", key, path: "Notes/Trip.html" }]);
   });
 
   it("never waits long for somebody who doesn't stop typing", async () => {
@@ -303,6 +316,19 @@ describe("the app's buttons", () => {
     expect(link(" ")).toBe(false);
     expect(link(null)).toBe(true);
     expect(said(sitting)).toBe("<p>Try the museum</p>");
+  });
+
+  it("change or take off the whole of the link the cursor is in, and say which it is", async () => {
+    const { sitting } = await editing('<p>Try <a href="https://example.com/a">the <strong>tile</strong> museum</a> or <a href="https://example.com/b">this</a></p>', "tile");
+    const link = (address: string | null) => linkTo(address)(sitting.state!, (tr) => sitting.dispatch(tr));
+    expect(reported(sitting).link).toBe("https://example.com/a");
+    expect(link("example.com/c")).toBe(true);
+    expect(said(sitting).match(/example\.com\/c/g)).toHaveLength(said(sitting).match(/<a /g)!.length - 1);
+    expect(said(sitting)).not.toContain("example.com/a");
+    expect(link(null)).toBe(true);
+    expect(said(sitting)).toBe('<p>Try the <strong>tile</strong> museum or <a href="https://example.com/b">this</a></p>');
+    expect(reported(sitting).link).toBeNull();
+    expect(sitting.state!.selection.empty).toBe(true);
   });
 
   it("give a checklist line a day, and no other", async () => {

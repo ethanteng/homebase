@@ -277,8 +277,8 @@ extension UncloudClient {
         try await done(request("POST", "/api/notes/lists", body: try JSONEncoder().encode(["name": name])))
     }
 
-    public func renameList(_ path: String, to name: String) async throws {
-        try await done(request("PATCH", "/api/notes/lists", items: [("path", path)], body: try JSONEncoder().encode(["name": name])))
+    public func renameList(_ path: String, to name: String) async throws -> PlacedNote {
+        try await get(request("PATCH", "/api/notes/lists", items: [("path", path)], body: try JSONEncoder().encode(["name": name])))
     }
 
     /// To Trash, with what's in it.

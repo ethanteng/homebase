@@ -18,9 +18,9 @@ export type Told =
   /** What's typed in a page and isn't saved, for the app to keep as it is, or that it's saved now. */
   | { kind: "draft"; key: string; draft: string | null }
   /** A note was saved, as the list shows it. */
-  | { kind: "saved"; path: string; title: string; words: string }
+  | { kind: "saved"; key: string; path: string; title: string; words: string }
   /** A note that was left has been saved and named, and this is where it is. */
-  | { kind: "closed"; path: string }
+  | { kind: "closed"; key: string; path: string }
   /** How many pages have something in them that isn't saved. */
   | { kind: "unsaved"; count: number };
 
@@ -56,7 +56,7 @@ export function keepDrafts(tell: (told: Told) => void) {
     entry.saving = one.saving;
     if (one.savedAt !== null && one.savedAt !== entry.savedAt && one.path !== null && one.state) {
       entry.savedAt = one.savedAt;
-      tell({ kind: "saved", path: one.path, ...noteWords(one.state.doc) });
+      tell({ kind: "saved", key: entry.key, path: one.path, ...noteWords(one.state.doc) });
     }
     // As it's sent, and not a moment later: what's kept has to know of every save that may have arrived.
     if (starting || one.closed) hand(one, entry);
@@ -69,7 +69,7 @@ export function keepDrafts(tell: (told: Told) => void) {
     }
     if (one.closed) {
       entries.delete(one);
-      if (one.savedAt !== null && one.path !== null) tell({ kind: "closed", path: one.path });
+      if (one.savedAt !== null && one.path !== null) tell({ kind: "closed", key: entry.key, path: one.path });
     }
     const unsaved = [...entries.keys()].filter((each) => each.unsaved).length;
     if (unsaved !== count) {

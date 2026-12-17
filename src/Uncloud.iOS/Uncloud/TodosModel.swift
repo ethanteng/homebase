@@ -222,7 +222,21 @@ final class TodosModel {
     // MARK: Lists
 
     func makeList(_ name: String) async throws { try await asking { try await self.client.makeList(name) } }
-    func renameList(_ path: String, to name: String) async throws { try await asking { try await self.client.renameList(path, to: name) } }
+
+    /// Says where it is now, which is how it's known.
+    func renameList(_ path: String, to name: String) async throws -> String {
+        var placed = path
+        try await asking {
+            placed = try await self.client.renameList(path, to: name).path
+            self.changes += 1
+            self.lists = self.lists.map { $0.path == path ? TodoList(path: placed, name: name, shared: $0.shared, open: $0.open) : $0 }
+            for at in (self.rows ?? []).indices where self.rows![at].todo.path == path {
+                self.rows![at].todo.path = placed
+                self.rows![at].todo.list = name
+            }
+        }
+        return placed
+    }
 
     func deleteList(_ path: String) async throws {
         try await asking { try await self.client.deleteList(path) }

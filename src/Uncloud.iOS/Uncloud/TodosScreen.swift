@@ -194,7 +194,8 @@ struct DayChip: View {
 // MARK: - A list
 
 struct TodoListScreen: View {
-    let path: String
+    /// Where it is, which changes with its name.
+    @State var path: String
     let open: (NotesRoute) -> Void
     @Environment(TodosModel.self) private var todos
     @Environment(\.dismiss) private var dismiss
@@ -236,6 +237,16 @@ struct TodoListScreen: View {
                     }
                     Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                 }
+                .confirmationDialog("Delete “\(list?.name ?? "")”?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                    Button("Delete", role: .destructive) {
+                        todos.named("delete") { _ in
+                            try await todos.deleteList(path)
+                            dismiss()
+                        }
+                    }
+                } message: {
+                    Text("It moves to Trash with everything in it.")
+                }
             }
         }
         .sheet(isPresented: $sharing) { ShareSheet(path: path, title: list?.name ?? "") }
@@ -243,22 +254,8 @@ struct TodoListScreen: View {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
             Button("Rename") {
-                todos.named(name) { name in
-                    try await todos.renameList(path, to: name)
-                    // It's somewhere else now, and is opened again from the list of them.
-                    dismiss()
-                }
+                todos.named(name) { path = try await todos.renameList(path, to: $0) }
             }
-        }
-        .confirmationDialog("Delete “\(list?.name ?? "")”?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                todos.named("delete") { _ in
-                    try await todos.deleteList(path)
-                    dismiss()
-                }
-            }
-        } message: {
-            Text("It moves to Trash with everything in it.")
         }
     }
 

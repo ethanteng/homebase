@@ -74,6 +74,8 @@ const host: PageHost = {
 interface Shown {
   sitting: Sitting;
   fresh: boolean;
+  /** Which of the app's screens it's on, so that what's said of it is never taken to be of the one after. */
+  screen: string;
 }
 
 let show: (shown: Shown | null) => void = () => undefined;
@@ -82,12 +84,12 @@ let editor: EditorView | null = null;
 let picking: Picking | null = null;
 let last = "";
 
-function Note({ sitting, fresh }: Shown) {
+function Note({ sitting, fresh, screen }: Shown) {
   useSitting(sitting);
   useEffect(() => sitting.attach(), [sitting]);
   // The app draws its bars by this, so it's told only when something in it is different.
   useEffect(() => {
-    const said = { kind: "state", key: keyOf(sitting), ...reported(sitting) };
+    const said = { kind: "state", screen, key: keyOf(sitting), ...reported(sitting) };
     const text = JSON.stringify(said);
     if (text === last) return;
     last = text;
@@ -135,18 +137,18 @@ const phone = {
     unsavedWork.signedInAs(account);
     resumeDrafts(host, drafts);
   },
-  open(path: string) {
+  open(path: string, screen: string) {
     const sitting = openPage(host, path);
-    put({ sitting, fresh: false });
+    put({ sitting, fresh: false, screen });
     void sitting.open();
   },
-  /** Shows a page by its key: one that was open when this window had to be started again. Says whether it could. */
-  show(key: string): boolean {
+  /** Shows a page by its key: one that's been gone back to while it's still open here. Says whether it is. */
+  show(key: string, screen: string): boolean {
     const sitting = withKey(key);
-    if (sitting) put({ sitting, fresh: false });
+    if (sitting) put({ sitting, fresh: false, screen });
     return sitting !== null;
   },
-  create: (notebook: string | null) => put({ sitting: newNote(host, notebook), fresh: true }),
+  create: (notebook: string | null, screen: string) => put({ sitting: newNote(host, notebook), fresh: true, screen }),
   /** The note is left. It goes on being saved, and is named for its title once it has been. */
   leave: () => put(null),
   again: () => void shown?.sitting.open(),

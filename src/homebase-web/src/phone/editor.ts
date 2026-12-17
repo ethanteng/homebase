@@ -61,10 +61,43 @@ export const TOOLS: Record<string, Tool> = {
   redo: { run: redo, can: (state) => redoDepth(state) > 0 },
 };
 
-/** Links what's picked to an address, or puts the address in as a link. Null takes a link off. */
+interface Linked {
+  from: number;
+  to: number;
+  href: string;
+}
+
+/** The link in what's picked, or the whole of the one the cursor is in or beside, as it's put on a phone. */
+function linkHere(state: EditorState): Linked | null {
+  const { from, to, empty, $from } = state.selection;
+  const of = (node: PageNode | null | undefined) => (node ? marks.link.isInSet(node.marks) : undefined);
+  if (!empty) {
+    let href: string | null = null;
+    state.doc.nodesBetween(from, to, (node) => {
+      href ??= (of(node)?.attrs.href as string | undefined) ?? null;
+    });
+    return href === null ? null : { from, to, href };
+  }
+  const mark = of($from.nodeBefore) ?? of($from.nodeAfter);
+  if (!mark) return null;
+  // Part of one can be bold, say, which makes it more than one piece of text.
+  const { parent } = $from;
+  const pieces: { start: number; end: number; its: boolean }[] = [];
+  parent.forEach((node, offset) => pieces.push({ start: offset, end: offset + node.nodeSize, its: mark.isInSet(node.marks) }));
+  const at = pieces.findIndex((piece) => piece.its && piece.start <= $from.parentOffset && piece.end >= $from.parentOffset);
+  let first = at;
+  let last = at;
+  while (pieces[first - 1]?.its) first--;
+  while (pieces[last + 1]?.its) last++;
+  return { from: $from.start() + pieces[first].start, to: $from.start() + pieces[last].end, href: mark.attrs.href as string };
+}
+
+/** Links what's picked to an address, changes the link the cursor is in, or puts the address in as one. Null takes a link off. */
 export function linkTo(address: string | null): Command {
   return (state, dispatch) => {
-    const { from, to, empty } = state.selection;
+    const { empty } = state.selection;
+    const here = linkHere(state);
+    const { from, to } = (empty && here) || state.selection;
     if (address === null) {
       dispatch?.(state.tr.removeMark(from, to, marks.link));
       return true;
@@ -74,7 +107,7 @@ export function linkTo(address: string | null): Command {
     const href = allowedLink(/^(https?:|mailto:|tel:)/i.test(typed) ? typed : typed.includes("@") ? `mailto:${typed}` : `https://${typed}`);
     if (!typed || href === null) return false;
     const mark = marks.link.create({ href });
-    dispatch?.(empty ? state.tr.insert(from, pageSchema.text(typed, [mark])) : state.tr.addMark(from, to, mark));
+    dispatch?.(empty && !here ? state.tr.insert(from, pageSchema.text(typed, [mark])) : state.tr.addMark(from, to, mark));
     return true;
   };
 }
@@ -110,6 +143,7 @@ export function reported(sitting: Sitting) {
     pictures: sitting.holdsPictures,
     on,
     can,
+    link: (state && sitting.editing && linkHere(state)?.href) || null,
     ...(state ? noteWords(state.doc) : { title: "", words: "" }),
   };
 }

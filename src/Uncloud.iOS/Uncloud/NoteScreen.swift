@@ -20,8 +20,6 @@ struct NoteScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var id = UUID()
-    /// Where it is, which changes as it's named and moved.
-    @State private var path: String?
     @State private var busy = false
     @State private var confirmingDelete = false
     @State private var moving = false
@@ -36,21 +34,22 @@ struct NoteScreen: View {
 
     var body: some View {
         @Bindable var editor = notes.editor
-        let state = editor.state
+        // The editor may be on another note's screen, over this one.
+        let mine = editor.holder == id
+        let state = mine ? editor.state : nil
         NoteWebHost(view: editor.view)
             .ignoresSafeArea()
             .opacity(state?.ready == true ? 1 : 0)
-            .overlay { placeholder(state) }
+            .overlay { if mine { placeholder(state) } }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar(state) }
             .toolbar(.hidden, for: .tabBar)
             .onAppear {
                 editor.follow = follow
-                if let path = path ?? route.path { editor.open(path, on: id) } else { editor.create(in: route.notebook, on: id) }
+                editor.show(route, on: id)
             }
             .onDisappear { editor.leave(id) }
-            .onChange(of: state?.path) { _, now in if let now { path = now } }
-            .sheet(item: $editor.picking) { picking in
+            .sheet(item: mine ? $editor.picking : .constant(nil)) { picking in
                 DaySheet(day: picking.day) { editor.setDay($0) }
             }
             .sheet(isPresented: $moving) {
@@ -66,9 +65,6 @@ struct NoteScreen: View {
             .fullScreenCover(isPresented: adding(.camera)) {
                 CameraView { photo in if let photo { editor.add([photo]) } }
                     .ignoresSafeArea()
-            }
-            .confirmationDialog("Delete this note?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) { delete() }
             }
     }
 
@@ -101,13 +97,16 @@ struct NoteScreen: View {
                         Button("Move to…", systemImage: "folder") { moving = true }
                         Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     }
+                    .confirmationDialog("Delete this note?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) { delete() }
+                    }
                 }
             }
         }
     }
 
     private func adding(_ from: NoteEditor.Adding) -> Binding<Bool> {
-        Binding(get: { notes.editor.adding == from }, set: { if !$0, notes.editor.adding == from { notes.editor.adding = nil } })
+        Binding(get: { notes.editor.adding == from && notes.editor.holder == id }, set: { if !$0, notes.editor.adding == from { notes.editor.adding = nil } })
     }
 
     private func add(_ picked: [PhotosPickerItem]) async {
@@ -134,10 +133,7 @@ struct NoteScreen: View {
         guard !busy else { return }
         busy = true
         Task {
-            if let now = await work() {
-                path = now
-                notes.editor.open(now, on: id)
-            }
+            if let now = await work() { notes.editor.open(now, on: id) }
             busy = false
         }
     }
@@ -152,18 +148,13 @@ struct NoteScreen: View {
     }
 
     private func delete() {
-        guard let path, !busy else { return }
+        guard let path = notes.editor.state?.path, !busy else { return }
         busy = true
         Task {
             if await notes.delete(path) { dismiss() } else { notes.editor.open(path, on: id) }
             busy = false
         }
     }
-}
-
-private extension NoteRoute {
-    var path: String? { if case .note(let path) = self { path } else { nil } }
-    var notebook: String? { if case .new(let notebook) = self { notebook } else { nil } }
 }
 
 /// The one editor, on whichever screen is showing it.
@@ -312,21 +303,29 @@ struct NoteBar: View {
     }
 
     /// Asks for an address to link what's picked to. Presented by hand, over whatever screen the keyboard is on.
-    private func link() {
+    private func link(again typed: String? = nil) {
+        let now = editor.state?.link
         guard let screen = editor.view.window?.rootViewController?.topmost else { return }
         let alert = UIAlertController(title: String(localized: "Link"), message: nil, preferredStyle: .alert)
         alert.addTextField {
+            $0.text = typed ?? now
             $0.placeholder = "example.com"
+            $0.clearButtonMode = .whileEditing
             $0.keyboardType = .URL
             $0.textContentType = .URL
             $0.autocapitalizationType = .none
             $0.autocorrectionType = .no
         }
         alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: String(localized: "Remove Link"), style: .destructive) { [editor] _ in Task { _ = await editor.link(to: nil) } })
+        if now != nil {
+            alert.addAction(UIAlertAction(title: String(localized: "Remove Link"), style: .destructive) { [editor] _ in Task { _ = await editor.link(to: nil) } })
+        }
         alert.addAction(UIAlertAction(title: String(localized: "Link"), style: .default) { [editor, weak alert] _ in
             let address = alert?.textFields?.first?.text ?? ""
-            Task { _ = await editor.link(to: address) }
+            Task {
+                // One that can't be a link is there to be put right.
+                if await !editor.link(to: address), !address.allSatisfy(\.isWhitespace) { link(again: address) }
+            }
         })
         screen.present(alert, animated: true)
     }
