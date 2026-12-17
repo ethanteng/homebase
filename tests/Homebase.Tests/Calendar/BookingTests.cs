@@ -115,7 +115,8 @@ public sealed class BookingTests : IAsyncDisposable
     {
         await using var host = _home.Host();
         var owner = await _home.OwnerAsync(host);
-        Assert.Contains("Connect a calendar", await ProblemAsync(await owner.PostAsJsonAsync("/api/calendar/meeting-types", new { name = "Call" })));
+        // With nothing connected it goes into their own calendar, where there's no Meet to be had, so it has to say where it is.
+        Assert.Contains("where it is", await ProblemAsync(await owner.PostAsJsonAsync("/api/calendar/meeting-types", new { name = "Call" })));
         await _home.ConnectGoogleAsync(host, owner);
         await ConnectAsync(host, owner, _home.ICloud());
         var calendars = await CalendarsAsync(owner);

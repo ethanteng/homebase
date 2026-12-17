@@ -584,7 +584,7 @@ function Manage({ token, just, zone: chosen }: { token: string; just: BookedMeet
             Cancel
           </button>
         )}
-        <a className="button secondary" href={`/api${path}/calendar`} download="meeting.ics">
+        <a className={`button ${meeting.invited === false ? "primary" : "secondary"}`} href={`/api${path}/calendar`} download="meeting.ics">
           <CalendarPlus size={18} aria-hidden="true" />
           Add to calendar
         </a>
@@ -613,6 +613,8 @@ function Manage({ token, just, zone: chosen }: { token: string; just: BookedMeet
         {meeting.state === "cancelled" && meeting.cancelledBy === "person" && <p className="muted">{meeting.with} cancelled this.</p>}
         {meeting.reason && <p className="booking-about">{meeting.reason}</p>}
         {on && !meeting.cancellable && <p className="muted">To change this, ask {meeting.with}.</p>}
+        {/* Nobody is going to email them, and this page is the only place their link is. */}
+        {on && doing === null && meeting.invited === false && <p className="muted">There’s no confirmation email, so add it to your calendar.</p>}
         {actions}
       </div>
       {doing === "move" && <Move path={path} meeting={meeting} zone={zone} onZone={setZone} onDone={done} onBack={() => setDoing(null)} />}

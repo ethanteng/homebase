@@ -100,6 +100,8 @@ internal sealed partial class CalendarIndex : IDisposable
             if (Number("PRAGMA user_version") is < Layout) Upgrade();
             Execute("PRAGMA foreign_keys = ON");
             if (Number("SELECT value FROM meta WHERE key = 'reading'") is not { } read || read < CalendarReading.Version) ReadAgain();
+            // Looked for each time, rather than made once with the rest: an Uncloud from before this one can have been here since.
+            if (Number("SELECT COUNT(*) FROM calendars WHERE account = $own", ("$own", CalendarAccount.OwnId)) is 0) MakeOwn();
         }
         catch
         {
@@ -108,7 +110,7 @@ internal sealed partial class CalendarIndex : IDisposable
         }
     }
 
-    private const int Layout = 4;
+    private const int Layout = 5;
 
     private void Upgrade()
     {
@@ -117,6 +119,7 @@ internal sealed partial class CalendarIndex : IDisposable
         {
             if (Number("PRAGMA user_version") is < 3) Execute(Schema);
             if (Number("PRAGMA user_version") is < 4) Execute(BlockCalendarNames);
+            if (Number("PRAGMA user_version") is < 5) Execute(KeepOwn);
         });
     }
 
@@ -223,6 +226,29 @@ internal sealed partial class CalendarIndex : IDisposable
         PRAGMA user_version = 4;
         """;
 
+    /// <summary>
+    /// The person's own calendar is never thrown away: its events are nowhere else to copy again. An Uncloud from before
+    /// it, put back on the host, throws away the calendars of accounts it doesn't know as it starts, and this stops that too.
+    /// </summary>
+    private const string KeepOwn = $"""
+        CREATE TRIGGER IF NOT EXISTS keep_own BEFORE DELETE ON calendars WHEN OLD.account = '{CalendarAccount.OwnId}'
+        BEGIN SELECT RAISE(IGNORE); END;
+        PRAGMA user_version = 5;
+        """;
+
+    private void MakeOwn() => Together(() =>
+    {
+        if (Calendars(CalendarAccount.OwnId).Count > 0) return;
+        Execute("""
+            INSERT INTO calendars(account, remote, name, owned, writable, main, place, shown, busy, color)
+            VALUES ($own, $own, 'Uncloud', 1, 1, 1, 0, 1, 1, $color)
+            """, ("$own", CalendarAccount.OwnId), ("$color", CalendarColors.Next(Calendars().Select(other => other.Color).ToList())));
+        Touch(Number("SELECT last_insert_rowid()")!.Value);
+    });
+
+    /// <summary>The person's own calendar, which is always here.</summary>
+    public StoredCalendar Own() => Calendars(CalendarAccount.OwnId)[0];
+
     public void Dispose() => _connection.Dispose();
 
     /// <summary>Does this all at once or not at all, with nobody else writing meanwhile.</summary>
@@ -290,7 +316,9 @@ internal sealed partial class CalendarIndex : IDisposable
         while (reader.Read())
         {
             string? Text(int column) => reader.IsDBNull(column) ? null : reader.GetString(column);
-            DateTimeOffset? When(int column) => Text(column) is { } at ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null;
+            // The person's own is the calendar itself rather than a copy of one, so what's here is always how it is now.
+            DateTimeOffset? When(int column) => reader.GetString(1) == CalendarAccount.OwnId ? DateTimeOffset.MaxValue
+                : Text(column) is { } at ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null;
             calendars.Add(new StoredCalendar(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), Text(4),
                 reader.GetBoolean(5), reader.GetBoolean(6), reader.GetBoolean(7), reader.GetBoolean(8), reader.GetBoolean(9),
                 reader.GetString(10), Text(11), Text(12), Text(13), reader.GetInt32(14), When(15), When(16), Text(17)));
@@ -457,6 +485,18 @@ internal sealed partial class CalendarIndex : IDisposable
         return true;
     }
 
+    /// <summary>An event as it's kept, whole, or null when it isn't here.</summary>
+    public RemoteEvent? Raw(long calendar, string remote)
+    {
+        using var command = Command("SELECT tag, format, body, series FROM events WHERE calendar = $calendar AND remote = $remote",
+            ("$calendar", calendar), ("$remote", remote));
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new RemoteEvent(remote, reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3))
+            : null;
+    }
+
     /// <summary>Takes out an event that's gone from its provider. False when it wasn't here.</summary>
     public bool Delete(long calendar, string remote) =>
         Execute("DELETE FROM events WHERE calendar = $calendar AND remote = $remote", ("$calendar", calendar), ("$remote", remote)) > 0;
@@ -562,7 +602,7 @@ internal sealed partial class CalendarIndex : IDisposable
     });
 
     /// <summary>Throws away the copy of an account: its calendars, their events and what was chosen for them.</summary>
-    public bool Forget(string account) => Together(() =>
+    public bool Forget(string account) => account != CalendarAccount.OwnId && Together(() =>
     {
         var calendars = Calendars(account);
         foreach (var calendar in calendars) Remove(calendar.Id);

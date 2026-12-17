@@ -265,7 +265,7 @@ const UNITS: [Unit, string][] = [
 ];
 
 /** Every so many days, weeks on some of their days, months or years, with a last day if there's to be one. */
-function OwnSchedule({
+export function OwnSchedule({
   repeat,
   day,
   onChange,
@@ -274,7 +274,8 @@ function OwnSchedule({
   repeat: Repeat;
   day: string;
   onChange: (repeat: Repeat) => void;
-  onBack: () => void;
+  /** Back to the day it was opened over; without it, it's part of a form, where there's nothing to go back to. */
+  onBack?: () => void;
 }) {
   const { unit, every, days, until } = repeat;
   // As it's typed, which can be nothing for a moment.
@@ -284,12 +285,14 @@ function OwnSchedule({
   useEffect(() => back.current?.focus({ preventScroll: true }), []);
   return (
     <div className="day-own">
-      <div className="day-own-head">
-        <button type="button" className="icon-button" aria-label="Back" title="Back" ref={back} onClick={onBack}>
-          <ArrowLeft size={18} />
-        </button>
-        <strong>Repeat</strong>
-      </div>
+      {onBack && (
+        <div className="day-own-head">
+          <button type="button" className="icon-button" aria-label="Back" title="Back" ref={back} onClick={onBack}>
+            <ArrowLeft size={18} />
+          </button>
+          <strong>Repeat</strong>
+        </div>
+      )}
       <div className="day-own-row">
         <span>Every</span>
         <input

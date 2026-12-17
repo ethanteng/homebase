@@ -158,6 +158,7 @@ builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarConnector>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarEngine>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarWriter>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarInvitations>();
+builder.Services.AddSingleton<Homebase.Core.Calendar.OwnCalendar>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingNames>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingLimits>();
 builder.Services.AddSingleton<Homebase.Core.Calendar.BookingDevices>();

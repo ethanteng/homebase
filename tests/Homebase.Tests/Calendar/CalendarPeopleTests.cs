@@ -559,7 +559,7 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
             // The host stops after committing the deletion and before it can give the space back.
             using var index = store.Open();
             Assert.True(index.Forget(account));
-            Assert.Empty(index.Accounts());
+            Assert.Equal([CalendarAccount.OwnId], index.Accounts());
         }
         var before = new FileInfo(database).Length;
         Assert.True(before >= 100 * notes.Length);

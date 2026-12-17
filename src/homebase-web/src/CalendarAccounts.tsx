@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, LoaderCircle, Plus } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import { accountTitle, CALENDAR_COLORS, calendarMark, COLORS_IN_ORDER, copyWords } from "./calendarApi";
+import { accountTitle, CALENDAR_COLORS, calendarMark, COLORS_IN_ORDER, copyWords, isOwn } from "./calendarApi";
 import type { CalendarAccount, CalendarColor, CalendarGroup, CalendarProvider, CalendarView, GoogleStart, WeekStart } from "./calendarApi";
 import CalendarSheet from "./CalendarSheet";
 import type { MailAccount } from "./mailApi";
@@ -82,9 +82,9 @@ function ColorChoice({ calendar, onChoose }: { calendar: CalendarView; onChoose:
 }
 
 /**
- * Calendar › Accounts (docs/calendar.md, The web app): every account on one page, each with how its copy is
- * getting on and its calendars: their colors, whether they're shown, and whether they count as busy. Under them, the
- * day the person's weeks start on.
+ * Calendar › Accounts (docs/calendar.md, The web app): the person's own Uncloud calendar, then every account they've
+ * connected, each with how its copy is getting on and its calendars: their colors, whether they're shown, and whether
+ * they count as busy. Under them, the day the person's weeks start on.
  */
 export function CalendarAccountsPage({
   accounts,
@@ -109,6 +109,7 @@ export function CalendarAccountsPage({
   onError: (failure: unknown) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const own = groups.find(isOwn)?.calendars[0];
 
   async function disconnect(account: CalendarAccount, title: string) {
     const provider = account.kind === "feed" ? "" : ` Nothing is deleted from ${account.providerName}.`;
@@ -139,6 +140,36 @@ export function CalendarAccountsPage({
           <LoaderCircle className="spin" size={24} />
           Loading…
         </div>
+      )}
+      {accounts !== null && own && (
+        <section className="calendar-account calendar-own" aria-label={own.name}>
+          <table>
+            <thead>
+              <tr>
+                <th />
+                <th scope="col">Shown</th>
+                <th scope="col">Busy</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">
+                  <span className="calendar-name">
+                    <ColorChoice calendar={own} onChoose={(choice) => onChoose(own.id, choice)} />
+                    <h2>{own.name}</h2>
+                  </span>
+                </th>
+                <td>
+                  <Switch on={own.shown} label={`Show ${own.name}`} onChange={() => onChoose(own.id, { shown: !own.shown })} />
+                </td>
+                <td colSpan={2}>
+                  <Switch on={own.busy} label={`${own.name} counts as busy`} onChange={() => onChoose(own.id, { busy: !own.busy })} />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
       )}
       {accounts?.map((account) => {
         const calendars = groups.find((group) => group.id === account.id)?.calendars ?? [];

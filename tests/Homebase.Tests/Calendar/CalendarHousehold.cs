@@ -121,9 +121,9 @@ internal sealed class CalendarHousehold : IAsyncDisposable
         [.. (await GetAsync(client, $"events?from={from}&to={to}&zone={zone}")).GetProperty("events").EnumerateArray()
             .Select(each => $"{each.GetProperty("start").GetString()} {each.GetProperty("title").GetString()}")];
 
-    /// <summary>Every calendar of every account, by its name.</summary>
+    /// <summary>Every calendar of every account they've connected, by its name: not their own Uncloud one, which everybody has.</summary>
     public static async Task<Dictionary<string, JsonElement>> CalendarsAsync(HttpClient client) =>
-        (await GetAsync(client, "calendars")).EnumerateArray().SelectMany(account => account.GetProperty("calendars").EnumerateArray())
+        (await GetAsync(client, "calendars")).EnumerateArray().Where(account => account.GetProperty("id").GetString() != CalendarAccount.OwnId).SelectMany(account => account.GetProperty("calendars").EnumerateArray())
             .ToDictionary(calendar => calendar.GetProperty("name").GetString()!);
 
     public async ValueTask DisposeAsync()

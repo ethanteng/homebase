@@ -33,9 +33,12 @@ public sealed record CalendarNotes(string Html, string Text);
 /// <param name="Link">Where it is at its provider, or the address it names.</param>
 /// <param name="CanAnswer">Whether the person was asked to it, and can answer from here.</param>
 /// <param name="Booked">Who booked it and what they said, when it was booked through one of the person's links.</param>
+/// <param name="Repeat">How it repeats, as a to-do's is said (FREQ=WEEKLY;BYDAY=MO), or null when it doesn't or that can't say it.</param>
+/// <param name="CanEdit">Whether it's the person's own, to change and delete here.</param>
+/// <param name="Version">What to send with a change to one of those, to know that nothing else has changed it meanwhile.</param>
 public sealed record CalendarEventWhole(string Id, long Calendar, string? Title, bool AllDay, string Start, string End, string? TimeZone,
     string? Location, bool Busy, bool Tentative, string? Answer, bool Repeating, bool Booking, string? Video,
-    CalendarNotes? Notes, IReadOnlyList<CalendarGuest> Guests, string? Link, bool CanAnswer, BookingView? Booked)
+    CalendarNotes? Notes, IReadOnlyList<CalendarGuest> Guests, string? Link, bool CanAnswer, BookingView? Booked, string? Repeat, bool CanEdit, string? Version)
     : CalendarEventView(Id, Calendar, Title, AllDay, Start, End, TimeZone, Location, Busy, Tentative, Answer, Repeating, Booking, Video);
 
 /// <summary>What's in a range, and where the changes had got to when it was read.</summary>
@@ -62,7 +65,9 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
     }
 
     internal static CalendarView View(StoredCalendar calendar) => new(calendar.Id, calendar.Account, calendar.Name, calendar.Shown, calendar.Busy,
-        calendar.Color, calendar.Owned, calendar.Writable, calendar.Main, calendar.CheckedAt, calendar.Problem);
+        calendar.Color, calendar.Owned, calendar.Writable, calendar.Main,
+        // The person's own isn't looked at, being here.
+        calendar.Account == CalendarAccount.OwnId ? null : calendar.CheckedAt, calendar.Problem);
 
     /// <summary>
     /// What's in a range, in every calendar that's shown, repeats expanded, in order.
@@ -139,13 +144,33 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         var (row, series, happening) = Find(index, id, Viewer(zone));
         var booking = index.BookingOf(row.Remote);
         var view = View(row, series, happening, booking is not null);
+        var calendar = index.Calendar(row.Calendar);
+        var canEdit = calendar is not null && OwnCalendar.CanEdit(index, calendar, row);
         return new CalendarEventWhole(view.Id, view.Calendar, view.Title, view.AllDay, view.Start, view.End, view.TimeZone, view.Location,
             view.Busy, view.Tentative, view.Answer, view.Repeating, view.Booking, view.Video,
             // The booker's own link is in the invitation for them. The person it's with cancels it here as themself.
-            happening.Event.Notes is { } said && (booking is null ? said : BookersLink().Replace(said, "")) is { Length: > 0 } notes ? Notes(notes) : null,
+            happening.Event.Notes is { } said && (booking is null ? said : BookersLink().Replace(said, "")) is { Length: > 0 } notes
+                ? calendar?.Account == CalendarAccount.OwnId ? Plain(notes) : Notes(notes) : null,
             happening.Event.Guests, happening.Event.Link,
-            index.Calendar(row.Calendar) is { } calendar && CanAnswer(calendar, happening.Event),
-            booking is null ? null : BookingView.Of(index, BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)));
+            calendar is not null && CanAnswer(calendar, happening.Event),
+            booking is null ? null : BookingView.Of(index, BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)),
+            series.Main is { Rules: [var rule], Also.Count: 0 } main ? CalendarRepeats.Plain(rule, main.Start)?.Text : null,
+            canEdit, canEdit ? index.Raw(row.Calendar, row.Remote)?.Tag : null);
+    }
+
+    /// <summary>What the schedule knows an event by: for one that repeats, at one of its times, or its first when that isn't said.</summary>
+    internal static string IdOf(StoredEvent row, EventTime? at) =>
+        row.Read.Main is { Repeats: true } main && (at ?? First(main)) is { } time
+            ? $"{row.Id}-{Name(time)}" : row.Id.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The first time a repeating event is still at, which needn't be the one it was made for.</summary>
+    private static EventTime? First(ReadEvent main)
+    {
+        var from = main.Start.ToInstant(DateTimeZone.Utc) - NodaTime.Duration.FromDays(1);
+        for (var days = 32; days <= 32 * 400; days *= 4)
+            if (CalendarRepeats.Between(new ReadSeries(main, []), from, from + NodaTime.Duration.FromDays(days), DateTimeZone.Utc).Select(each => each.Original).FirstOrDefault() is { } first)
+                return first;
+        return main.Start;
     }
 
     /// <summary>The event an id is of, and which time of it, or that there's none any more.</summary>
@@ -244,13 +269,16 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
     private static readonly string[] Kept =
         ["a", "b", "i", "u", "s", "strong", "em", "br", "p", "div", "span", "ul", "ol", "li", "blockquote", "pre", "code", "h1", "h2", "h3", "h4", "h5", "h6"];
 
+    /// <summary>Notes that are words and nothing else, as they are in the person's own calendar: what looks like HTML there is what they typed.</summary>
+    private static CalendarNotes Plain(string notes) => new(MailHtml.FromText(notes).Replace("\r\n", "\n").Replace("\n", "<br>"), notes);
+
     /// <summary>
     /// An event's notes, which somebody else may have written: as words, and as HTML with nothing in it but words, how
     /// they're set out, and links to the web. Google's can be HTML, or words with a little of it among them.
     /// </summary>
     internal static CalendarNotes Notes(string notes)
     {
-        if (!Markup().IsMatch(notes)) return new CalendarNotes(MailHtml.FromText(notes).Replace("\r\n", "\n").Replace("\n", "<br>"), notes);
+        if (!Markup().IsMatch(notes)) return Plain(notes);
         // Lines in it are lines, unless it says where they end itself.
         var html = LineEnds().IsMatch(notes) ? notes : notes.Replace("\r\n", "\n").Replace("\n", "<br>");
         var sanitizer = new HtmlSanitizer();

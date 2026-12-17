@@ -233,7 +233,7 @@ describe("the schedule", () => {
     fireEvent.click(main().getByRole("button", { name: "Month" }));
     await waitFor(() => expect(asked("GET", "/calendar/events?").at(-1)!.path).toContain("from=2026-11-29&to=2027-01-03"));
     fireEvent.click(await main().findByRole("button", { name: "Tuesday, December 15" }));
-    expect(main().getByRole("heading", { name: "Tuesday, December 15" })).toBeInTheDocument();
+    expect(main().getByRole("heading", { name: "Tue, December 15" })).toBeInTheDocument();
     expect(await main().findByRole("button", { name: /^Planning/ })).toBeInTheDocument();
 
     fireEvent.click(main().getByRole("button", { name: "Today" }));

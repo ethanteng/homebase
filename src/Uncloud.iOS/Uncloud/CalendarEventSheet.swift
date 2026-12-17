@@ -249,6 +249,8 @@ struct CalendarEventSheet: View {
                     }
                 }
                 Button("Keep It", role: .cancel) {}
+            } message: {
+                if booked.invited == false { Text("Uncloud doesn’t email them, so let them know at \(booked.email).") }
             }
         }
     }

@@ -41,8 +41,9 @@ public sealed record BookingRequest(string? Start = null, string? Name = null, s
 /// <param name="Movable">Whether another time can be chosen for it.</param>
 /// <param name="Cancellable">Whether it can be cancelled from here: not one the person has made more of since, or whose calendar is no longer here.</param>
 /// <param name="Manage">What their link to it ends in.</param>
+/// <param name="Invited">Whether the calendar it's in has invited them, by email: not one in the person's own Uncloud calendar.</param>
 public sealed record BookedMeeting(string With, string Type, string About, string Start, string End, BookingPlace Place, string Zone, string Name,
-    string Email, IReadOnlyList<string> Others, string State, string? CancelledBy, string? Reason, bool Movable, bool Cancellable, string? Manage);
+    string Email, IReadOnlyList<string> Others, string State, string? CancelledBy, string? Reason, bool Movable, bool Cancellable, string? Manage, bool Invited);
 
 /// <summary>
 /// Booking (docs/calendar.md, Booking links): each person's meeting types, the pages people outside the house book them
@@ -138,13 +139,17 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         if (!index.SetMeetingType(id, settings, path, Now)) throw new LibraryException("Another of your booking links has that address, or had it.", "invalid");
     }
 
-    /// <summary>The calendar a first meeting type is booked into: the main one that can be, of Google's if there is one, for its Meet.</summary>
+    /// <summary>
+    /// The calendar a first meeting type is booked into: the main one that can be, of Google's if there is one, for its
+    /// Meet, and the person's own only when there's no other, since nobody who books is emailed from that.
+    /// </summary>
     private (StoredCalendar Calendar, CalendarAccount Account)? Usual(CalendarIndex index, string userId)
     {
-        var known = accounts.For(userId).ToDictionary(account => account.Id, StringComparer.Ordinal);
+        var known = accounts.For(userId).Append(CalendarAccount.Own(userId)).ToDictionary(account => account.Id, StringComparer.Ordinal);
         return index.Calendars().Where(calendar => calendar is { Writable: true, Owned: true } && known.ContainsKey(calendar.Account))
             .Select(calendar => ((StoredCalendar, CalendarAccount)?)(calendar, known[calendar.Account]))
-            .OrderByDescending(each => each!.Value.Item2.Kind == CalendarKind.Google).ThenByDescending(each => each!.Value.Item1.Main).FirstOrDefault();
+            .OrderByDescending(each => each!.Value.Item2.Kind == CalendarKind.Google).ThenBy(each => each!.Value.Item2.Kind == CalendarKind.Own)
+            .ThenByDescending(each => each!.Value.Item1.Main).FirstOrDefault();
     }
 
     private MeetingSettings Allowed(CalendarIndex index, string userId, MeetingSettings settings)
@@ -549,8 +554,12 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         return Booked(index, owner, Of(index, booking));
     }
 
-    /// <summary>A booking as a calendar file, for a booker whose provider's invitation doesn't come or isn't wanted.</summary>
-    public string File(string token)
+    /// <summary>
+    /// A booking as a calendar file, for a booker whose provider's invitation doesn't come or isn't wanted. One that wasn't
+    /// invited has nothing else with their link to it, so it's in this.
+    /// </summary>
+    /// <param name="at">Where that link is opened.</param>
+    public string File(string token, string at)
     {
         var (owner, id) = Manager(token);
         using var index = engine.StoreFor(owner.Id).Open();
@@ -558,8 +567,10 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var details = state.Booking.Details;
         var place = Agreed(details, state.Event);
         // The id Google gives what's added with one, so the invitation and this are one event in the booker's calendar.
-        var uid = state.Booking.Remote == id ? $"{id}@google.com" : id;
-        return CalendarIcs.ToKeep(uid, $"{details.Type} – {Shown(owner)}", state.Start, state.End, place.Text, details.About,
+        var invited = Invited(state);
+        var uid = invited && state.Booking.Remote == id ? $"{id}@google.com" : id;
+        return CalendarIcs.ToKeep(uid, $"{details.Type} – {Shown(owner)}", state.Start, state.End, place.Text,
+            invited ? details.About : Notes(details with { Answers = [] }, $"{at}/book/manage/{token}"),
             state.State == StoredBooking.Cancelled, Now);
     }
 
@@ -572,8 +583,11 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             Agreed(booking.Details, state.Event), booking.Details.Zone, booking.Name, booking.Email, booking.Details.Others ?? [],
             !state.On ? StoredBooking.Cancelled : state.End.ToDateTimeOffset() <= Now ? "past" : StoredBooking.Booked,
             state.CancelledBy, state.CancelledBy == BookingState.Booker ? booking.Reason : null, Movable(index, owner.Id, state) is not null,
-            Cancellable(owner.Id, state), protector.Open(booking.Token, Context(owner.Id, booking.Id)));
+            Cancellable(owner.Id, state), protector.Open(booking.Token, Context(owner.Id, booking.Id)), Invited(state));
     }
+
+    /// <summary>Whether whoever booked it hears of it, and of what becomes of it, from the calendar it's in.</summary>
+    internal static bool Invited(BookingState state) => state.Booking.CalendarRemote != CalendarAccount.OwnId;
 
     /// <summary>What to call the person to whoever is booking them. They have a name by the time anybody can.</summary>
     private string Shown(UserAccount owner) => names.Shown(owner) ?? "";

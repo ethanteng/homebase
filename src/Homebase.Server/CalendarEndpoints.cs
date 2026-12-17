@@ -4,7 +4,8 @@ using Homebase.Core.Calendar;
 namespace Homebase.Server;
 
 /// <summary>
-/// /api/calendar (docs/calendar.md): each person's own calendars, to read, and to answer what they've been asked to.
+/// /api/calendar (docs/calendar.md): each person's own calendars, to read, to answer what they've been asked to, and to
+/// make and change events of the one that's Uncloud's own.
 /// Everything here works from the session's account and nobody else's; somebody else's calendar account, calendar or
 /// event answers as one that doesn't exist.
 /// </summary>
@@ -81,11 +82,12 @@ internal static class CalendarEndpoints
             return Results.Ok(new { disconnected = true });
         });
 
-        // Every calendar, by account, in the order each account lists them.
+        // Every calendar, by account, in the order each account lists them: the person's own Uncloud one, which is always
+        // there and isn't among the accounts they've connected, and then those.
         app.MapGet("/api/calendar/calendars", (CurrentUser user, CalendarAccountStore accounts, CalendarEngine engine) =>
         {
             var calendars = engine.ReaderFor(user.Id).Calendars().ToLookup(calendar => calendar.Account, StringComparer.Ordinal);
-            return Results.Ok(accounts.For(user.Id).Select(account => new
+            return Results.Ok(accounts.For(user.Id).Prepend(CalendarAccount.Own(user.Id)).Select(account => new
             {
                 account.Id,
                 account.Address,
@@ -125,6 +127,18 @@ internal static class CalendarEndpoints
 
         app.MapGet("/api/calendar/events/{id}", (string id, string? zone, CurrentUser user, CalendarEngine engine) =>
             Results.Ok(engine.ReaderFor(user.Id).Event(id, zone)));
+
+        // Events of the person's own calendar. A new one says when it is; a change says only what's changing, and for one that
+        // repeats, which of them: one, later for it and every one after it, or all.
+        app.MapPost("/api/calendar/events", (EventDraft request, string? zone, CurrentUser user, OwnCalendar own) =>
+            Results.Ok(own.Add(user.Id, request, zone)));
+        app.MapPatch("/api/calendar/events/{id}", (string id, EventDraft request, string? zone, CurrentUser user, OwnCalendar own) =>
+            Results.Ok(own.Change(user.Id, id, request, zone)));
+        app.MapDelete("/api/calendar/events/{id}", (string id, string? which, string? version, string? zone, CurrentUser user, OwnCalendar own) =>
+        {
+            own.Remove(user.Id, id, which, version, zone);
+            return Results.Ok(new { deleted = true });
+        });
 
         // Answers an event the person was asked to, in their own calendar, whose provider tells whoever asked them. For one
         // that repeats, all says whether it's every time of it or only the one whose id this is.

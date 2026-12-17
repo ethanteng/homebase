@@ -8271,6 +8271,14 @@ dialog.side-sheet.mail-compose {
   flex-wrap: nowrap;
   gap: 4px;
 }
+.calendar-actions {
+  gap: 8px 10px;
+}
+/* Its words are one phrase, part of which a narrow screen leaves out. */
+.calendar-connect-first {
+  gap: 0;
+  white-space: pre;
+}
 .calendar-steps .button {
   margin: 0 8px 0 6px;
 }
@@ -8305,6 +8313,20 @@ dialog.side-sheet.mail-compose {
 }
 .calendar-marks .account-mark + .account-mark {
   margin-left: -6px;
+}
+/* On a smaller laptop it all still fits on one line, which is what the schedule under it leaves room for. */
+@media (min-width: 821px) and (max-width: 1400px) {
+  .calendar-marks,
+  .calendar-connect-first span,
+  .calendar-new span {
+    display: none;
+  }
+  .calendar-new {
+    padding: 10px 12px;
+  }
+  .calendar-views button {
+    padding: 0 11px;
+  }
 }
 .calendar-picker-list {
   position: absolute;
@@ -8871,6 +8893,100 @@ dialog.side-sheet.mail-compose {
   gap: 10px;
 }
 
+/* A new event of the person's own calendar, drawn where it's going to be, with what it's made in beside it; and all
+   there is to one, in the panel. */
+.calendar-making {
+  z-index: 2;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--calendar) 35%, transparent);
+  pointer-events: none;
+}
+.calendar-making-card {
+  position: absolute;
+  z-index: 3;
+  left: calc(100% + 12px);
+}
+.calendar-making-card.left {
+  right: calc(100% + 12px);
+  left: auto;
+}
+/* A day on its own has no room beside it. */
+.calendar-making-card.over {
+  left: 220px;
+}
+.calendar-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 340px;
+  /* Clear of the days' names, which stay over the top of the hours. */
+  scroll-margin: 60px 12px 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 16px 40px var(--shadow-strong);
+  font-size: 16px;
+  cursor: default;
+}
+.calendar-quick-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.calendar-quick-title .path-input {
+  font-weight: 700;
+}
+.calendar-quick-title .icon-button {
+  flex-shrink: 0;
+  margin-right: -10px;
+}
+.calendar-quick-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -6px;
+}
+.calendar-quick-times .path-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+}
+.calendar-quick .button {
+  flex: 1;
+}
+.calendar-when {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.calendar-moment {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.calendar-repeat-own {
+  margin-top: -6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 15px;
+}
+.calendar-which {
+  scroll-margin: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.side-sheet-actions.even .button.secondary,
+.side-sheet-actions.even .button.danger-outline {
+  flex: 1;
+}
+
 /* Calendar › Accounts: every account on the page, its calendars under it. */
 .calendar-accounts {
   display: flex;
@@ -8938,6 +9054,14 @@ dialog.side-sheet.mail-compose {
 }
 .calendar-account .switch {
   display: block;
+}
+/* The person's own calendar is one line: its name is all there is to say of where it's kept. */
+.calendar-own tbody tr {
+  border-top: 0;
+}
+.calendar-account.calendar-own thead th {
+  height: auto;
+  padding-bottom: 0;
 }
 .calendar-preference {
   display: flex;
@@ -9011,7 +9135,8 @@ dialog.side-sheet.mail-compose {
     gap: 10px;
   }
   .calendar-heading h1 {
-    width: 100%;
+    order: -1;
+    flex: 1 1 calc(100% - 54px);
   }
   .calendar-steps {
     margin-left: -10px;
@@ -9024,6 +9149,19 @@ dialog.side-sheet.mail-compose {
   }
   .calendar-views {
     flex: 1 0 100%;
+  }
+  .calendar-connect-first {
+    margin-left: auto;
+  }
+  .calendar-connect-first span,
+  .calendar-new span {
+    display: none;
+  }
+  /* Making one is beside the month, and everything else after it. */
+  .calendar-new {
+    order: -1;
+    width: 44px;
+    padding: 0;
   }
   .calendar-views button {
     flex: 1;
@@ -9262,7 +9400,9 @@ button.booking-coming-line:hover {
   font-family: inherit;
 }
 /* The time itself is typed, and a phone has a picker of its own: the little clock only takes its room. */
-.booking-span input::-webkit-calendar-picker-indicator {
+.booking-span input::-webkit-calendar-picker-indicator,
+.calendar-moment input[type="time"]::-webkit-calendar-picker-indicator,
+.calendar-quick-times input::-webkit-calendar-picker-indicator {
   display: none;
 }
 .booking-pair {

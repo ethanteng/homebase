@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { calendarMark } from "./calendarApi";
 import type { CalendarEvent } from "./calendarApi";
 import {
@@ -81,8 +81,38 @@ function BarButton({ bar, colors, onOpen, row }: { bar: Bar; row: number } & Pic
   );
 }
 
+/** A new event while it's being made, where it's going to be, with what it's made in beside it. */
+export interface Making {
+  day: string;
+  /** When it starts and ends that day, in minutes from midnight. */
+  starts: number;
+  ends: number;
+  title: string;
+  color: string;
+  card: ReactNode;
+}
+
+/** The steps a click in a day is taken to be on, in minutes. */
+const STEP = 30;
+/** How much room what's made beside a new event is given over it, so that it's level with it. */
+const CARD_OVER = 94;
+const CARD_HIGH = 300;
+
 /** A day, or several side by side, by the hour, with whole days along the top. */
-export function TimeGrid({ days, placed, colors, onOpen, onDay: openDay }: Drawn & { days: readonly string[] }) {
+export function TimeGrid({
+  days,
+  placed,
+  colors,
+  onOpen,
+  onDay: openDay,
+  onNew,
+  making,
+}: Drawn & {
+  days: readonly string[];
+  /** Somebody has clicked where there's nothing on: the day, and minutes from its midnight. */
+  onNew?: (day: string, minutes: number) => void;
+  making?: Making | null;
+}) {
   const now = useNow();
   const [unfolded, setUnfolded] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -143,7 +173,21 @@ export function TimeGrid({ days, placed, colors, onOpen, onDay: openDay }: Drawn
           ))}
         </div>
         {days.map((day, index) => (
-          <div key={day} className="calendar-day" role="group" aria-label={dayWords(day)}>
+          <div
+            key={day}
+            className="calendar-day"
+            role="group"
+            aria-label={dayWords(day)}
+            onClick={
+              onNew &&
+              ((event: MouseEvent<HTMLDivElement>) => {
+                // On the day itself, not on something in it.
+                if (event.target !== event.currentTarget) return;
+                const minutes = ((event.clientY - event.currentTarget.getBoundingClientRect().top) / HOUR) * 60;
+                onNew(day, Math.min(24 * 60 - STEP, Math.max(0, Math.floor(minutes / STEP) * STEP)));
+              })
+            }
+          >
             {slots[index].map(({ placed: each, from, to, column, columns: across }) => {
               const height = ((to - from) / 60) * HOUR;
               // Whole lines only: what doesn't fit ends in an ellipsis. Beside others, its name needs what room there is.
@@ -170,6 +214,27 @@ export function TimeGrid({ days, placed, colors, onOpen, onDay: openDay }: Drawn
                 </button>
               );
             })}
+            {making?.day === day && (
+              <>
+                <div
+                  className={`calendar-slot calendar-making c${calendarMark(making.color)}`}
+                  style={{ top: (making.starts / 60) * HOUR + 1, height: ((making.ends - making.starts) / 60) * HOUR - 2, left: 2, right: 3 }}
+                  aria-hidden="true"
+                >
+                  <span className="calendar-slot-title">{making.title || "New event"}</span>
+                  {making.ends - making.starts >= 45 && <span className="calendar-slot-time">{timeWords(new Date(2026, 0, 1, 0, making.starts))}</span>}
+                </div>
+                {making.card && (
+                  <div
+                    // On whichever side has the room, and over the day itself when it's the only one.
+                    className={`calendar-making-card${days.length === 1 ? " over" : index < days.length / 2 ? "" : " left"}`}
+                    style={{ top: Math.min(Math.max(8, (making.starts / 60) * HOUR - CARD_OVER), 24 * HOUR - CARD_HIGH) }}
+                  >
+                    {making.card}
+                  </div>
+                )}
+              </>
+            )}
             {day === current && (
               <span className="calendar-now" style={{ top: ((now.getHours() * 60 + now.getMinutes()) / 60) * HOUR }} aria-hidden="true" />
             )}

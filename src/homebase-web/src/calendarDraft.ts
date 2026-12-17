@@ -1,0 +1,159 @@
+import type { CalendarEventWhole } from "./calendarApi";
+import { addDays, dayOf, daysBetween, elsewhereWords, zoneHere, zoneWords } from "./calendarTime";
+import { followDay } from "./repeats";
+
+/**
+ * An event of the person's own Uncloud calendar while it's being made or changed (docs/calendar.md, Uncloud's own
+ * calendar), by the clock in its zone: days as "2026-12-16" and times as "14:00".
+ */
+export interface Draft {
+  title: string;
+  allDay: boolean;
+  day: string;
+  time: string;
+  /** Its last day, which for one that isn't all day is the day it ends on. */
+  endDay: string;
+  endTime: string;
+  /** Whose clock that's by: the one here, but for an event that repeats and was made elsewhere, whose days are the ones there. */
+  zone: string;
+  /** How it repeats (repeats.ts), or null when it doesn't. */
+  repeat: string | null;
+  location: string;
+  notes: string;
+  busy: boolean;
+}
+
+/** Which of a repeating event's times something is done to: one, that and every later one, or all of them. */
+export type Which = "one" | "later" | "all";
+
+const DAY = 24 * 60;
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const timeAt = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** A day and a time so many minutes on from midnight at the start of another day. */
+function from(day: string, minutes: number) {
+  const days = Math.floor(minutes / DAY);
+  return { day: addDays(day, days), time: timeAt(minutes - days * DAY) };
+}
+
+/** A new event, an hour long, so many minutes into a day. */
+export function draftAt(day: string, minutes: number): Draft {
+  const end = from(day, minutes + 60);
+  return { title: "", allDay: false, day, time: timeAt(minutes), endDay: end.day, endTime: end.time, zone: zoneHere(), repeat: null, location: "", notes: "", busy: true };
+}
+
+/** A new event on the day being looked at: at the next hour if that's today, or else in the morning. */
+export function draftOn(day: string, now = new Date()): Draft {
+  if (day !== dayOf(now)) return draftAt(day, 9 * 60);
+  return draftAt(day, Math.min(now.getHours() + 1, 23) * 60);
+}
+
+const clockHere = (moment: string) => {
+  const date = new Date(moment);
+  return { day: dayOf(date), time: timeAt(date.getHours() * 60 + date.getMinutes()) };
+};
+
+/** What the clock in a zone says at a moment, or null for a zone this browser doesn't know. */
+function clockIn(zone: string) {
+  if (zone === zoneHere()) return null;
+  try {
+    const format = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone, calendar: "gregory", numberingSystem: "latn", hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+    });
+    return (moment: string) => {
+      const parts = Object.fromEntries(format.formatToParts(new Date(moment)).map(({ type, value }) => [type, value]));
+      return { day: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Whose clock it's by, to say beside its times, when that isn't the one here: "Los Angeles". */
+export function draftPlace(draft: Draft, event: CalendarEventWhole | null): string | null {
+  return !draft.allDay && draft.zone !== zoneHere() && event && elsewhereWords(event) ? zoneWords(draft.zone) : null;
+}
+
+/** An event that's there, to change. */
+export function draftOf(event: CalendarEventWhole): Draft {
+  const words = {
+    title: event.title ?? "",
+    repeat: event.repeat ?? null,
+    location: event.location ?? "",
+    notes: event.notes?.text ?? "",
+    busy: event.busy,
+  };
+  if (event.allDay) {
+    const morning = draftAt(event.start, 9 * 60);
+    return { ...morning, ...words, allDay: true, endDay: addDays(event.end, -1), endTime: morning.endTime };
+  }
+  const there = event.repeating && event.timeZone ? clockIn(event.timeZone) : null;
+  const [start, end] = [event.start, event.end].map(there ?? clockHere);
+  return { ...words, allDay: false, day: start.day, time: start.time, endDay: end.day, endTime: end.time, zone: there ? event.timeZone! : zoneHere() };
+}
+
+/** It, starting at another time: it's as long as it was, and goes by its new day where it went by the old one. */
+export function startingAt(draft: Draft, day: string, time = draft.time): Draft {
+  const length = daysBetween(draft.day, draft.endDay) * DAY + minutesOf(draft.endTime) - minutesOf(draft.time);
+  const end = from(day, minutesOf(time) + length);
+  return {
+    ...draft,
+    day,
+    time,
+    endDay: draft.allDay ? addDays(day, daysBetween(draft.day, draft.endDay)) : end.day,
+    endTime: end.time,
+    repeat: followDay(draft.repeat, draft.day, day),
+  };
+}
+
+/** Why it can't be kept as it is, or null when it can. */
+export function draftProblem(draft: Draft): string | null {
+  const ends = draft.allDay ? draft.endDay >= draft.day : draft.endDay > draft.day || (draft.endDay === draft.day && draft.endTime > draft.time);
+  return ends ? null : "It has to end after it starts.";
+}
+
+/** When it is, as the host takes it. */
+const when = (draft: Draft) =>
+  draft.allDay
+    ? { allDay: true, start: draft.day, end: addDays(draft.endDay, 1) }
+    : { allDay: false, start: `${draft.day}T${draft.time}`, end: `${draft.endDay}T${draft.endTime}`, zone: draft.zone };
+
+/** All of a new one. */
+export const draftBody = (id: string, draft: Draft) => ({
+  id,
+  title: draft.title,
+  location: draft.location,
+  notes: draft.notes,
+  busy: draft.busy,
+  repeat: draft.repeat ?? "",
+  ...when(draft),
+});
+
+/** Whether somebody has changed how it repeats, rather than only the day it goes by. */
+export const repeatsOtherwise = (draft: Draft, was: Draft) => draft.repeat !== followDay(was.repeat, was.day, draft.day);
+
+/**
+ * Only what's been changed of one that's there. When it is stays in its own time zone unless that's what changed, so a
+ * repeating event made in another one isn't moved to this one's clock by being given a new name.
+ */
+export function draftChanges(draft: Draft, was: Draft) {
+  const changed = (key: keyof Draft) => draft[key] !== was[key];
+  const often = repeatsOtherwise(draft, was);
+  // How it repeats is by the days its times are on, so one that's starting to goes with them.
+  const moved = changed("allDay") || changed("day") || changed("endDay") || (!draft.allDay && (changed("time") || changed("endTime") || (often && was.repeat === null)));
+  return {
+    ...(changed("title") && { title: draft.title }),
+    ...(changed("location") && { location: draft.location }),
+    ...(changed("notes") && { notes: draft.notes }),
+    ...(changed("busy") && { busy: draft.busy }),
+    ...(often && { repeat: draft.repeat ?? "" }),
+    ...(moved && when(draft)),
+  };
+}
+
+/** How many minutes into its day one starts, and ends, for drawing it: cut off at midnight when it goes on past it. */
+export function draftSlot(draft: Draft) {
+  const starts = minutesOf(draft.time);
+  return { starts, ends: draft.endDay > draft.day ? DAY : Math.max(minutesOf(draft.endTime), starts + 30) };
+}

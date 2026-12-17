@@ -114,7 +114,7 @@ public sealed class BackupTests : IDisposable
         Assert.False(File.Exists(Back(Path.Combine(alice, ".calendar", "calendar.db"))));
         Assert.False(File.Exists(Back(Path.Combine(alice, ".calendar", "calendar.db-wal"))));
         using (var copy = new CalendarIndex(Back(Path.Combine(Config, "backup", "host", "calendars", Path.GetFileName(alice) + ".db"))))
-            Assert.Equal("Home", Assert.Single(copy.Calendars()).Name);
+            Assert.Equal(["Uncloud", "Home"], copy.Calendars().Select(calendar => calendar.Name));
         Assert.False(File.Exists(Back(Path.Combine(Config, "backup", "host", "calendars", Path.GetFileName(bob) + ".db"))));
         // What a new host needs to be this one again.
         var host = Back(Path.Combine(Config, "backup", "host"));

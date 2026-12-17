@@ -371,10 +371,10 @@ public sealed class CalendarCopyTests : IAsyncDisposable
                 // Opened and read while the other is in the middle of a long write: at once, and as it was before.
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 using var reading = store.Open();
-                Assert.Empty(reading.Calendars());
+                Assert.Empty(reading.Calendars("account"));
                 Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"It took {watch.Elapsed}.");
             });
-            Assert.Single(store.Open().Calendars());
+            Assert.Single(store.Open().Calendars("account"));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
