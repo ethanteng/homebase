@@ -947,7 +947,7 @@ app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext 
 app.MapPost("/api/files/page/copy", async (string path, SavePage request, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
 {
     var workspace = workspaces.For(user.Account);
-    var saved = await workspace.Library.SavePageCopyAsync(path, request.Content ?? "", cancellationToken);
+    var saved = await workspace.Library.SavePageCopyAsync(path, request.Content ?? "", cancellationToken, request.Sitting);
     usage.Invalidate(workspace.Root);
     return Results.Ok(new { path = saved });
 });
@@ -1340,7 +1340,7 @@ app.MapPost("/api/shared/{token}/page/copy", async (string token, string? path, 
     var (link, owner, library) = Shared(token, links, users, workspaces);
     if (!link.CanEdit) throw NotToChange();
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
-    var saved = await library.SavePageCopyAsync(inside, request.Content ?? "", cancellationToken);
+    var saved = await library.SavePageCopyAsync(inside, request.Content ?? "", cancellationToken, request.Sitting);
     usage.Invalidate(workspaces.For(owner).Root);
     var name = saved[(saved.LastIndexOf('/') + 1)..];
     var at = path!.Trim('/');

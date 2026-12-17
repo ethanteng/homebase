@@ -216,7 +216,7 @@ describe("a page in the viewer", () => {
     expect(warning).toHaveTextContent("This page changed on another computer or in another window");
     expect(within(viewer).getAllByRole("checkbox", { name: "Done" })[0]).toBeChecked();
     await click(within(warning).getByRole("button", { name: "Save mine as a copy" }));
-    expect(host.saveCopy).toHaveBeenCalledWith("Recipes/Soup.html", expect.stringContaining("<p>Buy leeks</p>"));
+    expect(host.saveCopy).toHaveBeenCalledWith("Recipes/Soup.html", expect.stringContaining("<p>Buy leeks</p>"), expect.any(String));
     expect(await within(viewer).findByText(/saved as “Soup copy.html”, beside this one/)).toBeInTheDocument();
     expect(within(viewer).getByText("Buy onions")).toBeInTheDocument();
   });

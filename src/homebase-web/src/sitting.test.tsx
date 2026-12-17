@@ -449,6 +449,22 @@ describe("a page changed somewhere else", () => {
     expect(sitting.closed).toBe(true);
   });
 
+  it("is kept as one copy when nobody heard that it was, however often it's asked for again", async () => {
+    server.put("Notes/Trip.html", "<h1>Trip</h1><p>Pack</p>");
+    const { sitting, leave } = await open("Notes/Trip.html");
+    type(sitting, "Pack", " a hat");
+    server.put("Notes/Trip.html", "<h1>Trip</h1><p>Pack a coat</p>");
+    await pass(1000);
+    server.after = (what) => (what.startsWith("copy") ? Promise.reject(new TypeError("Failed to fetch")) : undefined);
+    leave();
+    await pass(20_000);
+    expect(server.asked.filter((what) => what.startsWith("copy")).length).toBeGreaterThan(2);
+    server.after = null;
+    await pass(31_000);
+    expect([...server.pages.keys()]).toEqual(["Notes/Trip.html", "Notes/Trip copy.html"]);
+    expect(sitting.closed).toBe(true);
+  });
+
   it("is looked at again when it's come back to", async () => {
     server.put("Notes/Trip.html", "<p>Pack</p>");
     const host = server.host();
@@ -694,6 +710,33 @@ describe("a session that ends", () => {
     await pass(60_000);
     expect(server.asked).toEqual(["make"]);
     expect(server.pages.size).toBe(0);
+  });
+
+  it("asks for nothing more as another, when an answer comes after they've signed in", async () => {
+    signedInAs("ada");
+    server.put("Notes/Trip.html", LIST);
+    const { sitting, leave } = await open("Notes/Trip.html");
+    let arrive = () => {};
+    server.after = (what) => (what.startsWith("save") ? new Promise((resolve) => (arrive = resolve)) : undefined);
+    type(sitting, "Pack", " a hat");
+    // A merged answer, which has the page read again.
+    server.line("Notes/Trip.html", ticked("Renew passport"));
+    await pass(1000);
+    leave();
+    signedInAs(null);
+    signedInAs("bo");
+    const asked = server.asked.length;
+    server.after = null;
+    arrive();
+    await pass(60_000);
+    expect(server.asked).toHaveLength(asked);
+
+    // Hers again, it's certain once more, and nothing's lost.
+    signedInAs("ada");
+    await pass(5000);
+    expect(server.says("Notes/Trip.html")).toContain("<p>Pack a hat</p>");
+    expect(server.says("Notes/Trip.html")).toContain("checked> <p>Renew passport</p>");
+    expect(sitting.closed).toBe(true);
   });
 
   it("is let go of when somebody says to, and doesn't wait for an answer that comes after", async () => {

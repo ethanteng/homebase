@@ -320,7 +320,8 @@ export default function Notes({
   useEffect(() => {
     const saved = seen.current;
     const stop = watchSittings((one) => {
-      if (one.host.id !== host.id) return;
+      // Nor somebody else's, whose last save can be answered after they've signed out.
+      if (one.host.id !== host.id || one.account !== userId) return;
       const { path, savedAt, state } = one;
       if (path !== null && state && savedAt !== null && saved.get(one) !== savedAt) {
         const isNew = !saved.has(one) && !(shown.current.notes ?? []).some((note) => note.path === path);
@@ -363,7 +364,7 @@ export default function Notes({
       stop();
       unmove();
     };
-  }, [host, term, notebook, again, onChanged]);
+  }, [host, userId, term, notebook, again, onChanged]);
 
   const live = openSittings(host.id);
   const rows = (notes ?? []).map((note) => {

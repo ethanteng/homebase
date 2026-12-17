@@ -40,6 +40,7 @@ export class FakeHost {
   after: ((what: string) => Promise<void> | void) | null = null;
   private versions = 0;
   private made = new Map<string, string>();
+  private copies = new Map<string, string>();
 
   put(path: string, content: string, kind: PageKind = "uncloud") {
     const page: Page = { html: kind === "uncloud" ? written(content) : content, etag: this.tag(), kind, steps: [], last: null };
@@ -115,11 +116,16 @@ export class FakeHost {
           this.saves.push({ path, content, etag, sitting: save.sitting, number: save.number });
           return this.save(path, content, etag, save);
         }),
-      saveCopy: (path, content) =>
+      saveCopy: (path, content, sitting) =>
         this.through(`copy ${path}`, () => {
+          const asked = `${sitting} ${content}`;
+          const kept = this.copies.get(asked);
+          if (kept !== undefined) return kept;
           this.page(path);
-          const copy = path.replace(/\.html$/, " copy.html");
+          let copy = path.replace(/\.html$/, " copy.html");
+          for (let number = 2; this.pages.has(copy); number++) copy = path.replace(/\.html$/, ` copy ${number}.html`);
           this.put(copy, content);
+          this.copies.set(asked, copy);
           return copy;
         }),
       days: () => true,

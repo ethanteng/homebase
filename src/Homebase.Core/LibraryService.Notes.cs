@@ -54,6 +54,9 @@ public sealed partial class LibraryService
 
     private readonly Dictionary<string, Made> _madeBy = new(StringComparer.Ordinal);
 
+    /// <summary>The copies kept lately beside pages that had changed, by the sitting that asked and what it said.</summary>
+    private readonly Dictionary<string, string> _copies = new(StringComparer.Ordinal);
+
     /// <summary>
     /// What a folder at the top of My files is really called, or null when there isn't one. On a drive that ignores
     /// capitals “notes” is the Notes folder, and everything in it is then listed as being in “notes”.
