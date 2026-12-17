@@ -232,6 +232,30 @@ public sealed class ShareLevelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_conditional_page_read_reports_current_link_access_and_keeps_the_save_tag()
+    {
+        var (app, owner, _) = await StartAsync();
+        using var _app = app;
+        const string path = "Recipes/Soup.html";
+        var token = await ShareAsync(owner, "view", "Recipes");
+        using var visitor = Visitor(app);
+        var (before, tag) = await PageAsync(visitor, token, path);
+        Assert.False(before.GetProperty("editable").GetBoolean());
+
+        var link = (await owner.GetFromJsonAsync<JsonElement>("/api/shares")).GetProperty("links").EnumerateArray().Single();
+        (await owner.PatchAsJsonAsync($"/api/shares/{link.GetProperty("id").GetString()}", new { access = "edit" })).EnsureSuccessStatusCode();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/shared/{token}/page?path={Q(path)}");
+        request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(tag));
+        using var response = await visitor.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("editable").GetBoolean());
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        Assert.Equal(tag, response.Headers.ETag!.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await visitor.SendAsync(SavePage(token, path, "<p>Changed</p>", tag))).StatusCode);
+    }
+
+    [Fact]
     public async Task An_editor_link_changes_the_pages_its_owner_could_and_downloads()
     {
         var (app, owner, root) = await StartAsync();

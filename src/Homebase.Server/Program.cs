@@ -1289,8 +1289,10 @@ app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpCo
     var (link, _, library) = Shared(token, links, users, workspaces);
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
     var page = await library.ReadPageAsync(inside, cancellationToken);
+    // Access can change without changing the page bytes. Return the current permissions on every read,
+    // and keep the content tag for the editor's If-Match.
+    context.Response.Headers.CacheControl = "private, no-store";
     context.Response.Headers.ETag = page.Tag;
-    if (AlreadyHas(context, page.Tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
     return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), editable = link.CanEdit && page.Editable });
 });
 
