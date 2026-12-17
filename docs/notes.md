@@ -9,8 +9,9 @@ A note is a web page in the person's own folder, and so is a list. A notebook is
 database: notes sync to computers, go in the backup, come back from Trash and are shared by link because
 they're files, and they open in any browser without Uncloud.
 
-This document is the design. The engine (phase 1) comes first, then the web app's screens, then the iPhone
-app's. Nothing is built yet. [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the
+This document is the design. Built so far is the engine (phase 1), in `src/Homebase.Core/Notes`, with
+[`/api/notes`](#the-api). No screens use it yet: the web app's come next, then the iPhone app's.
+[Still open](#still-open) lists what's left to settle, and [Phases](#phases) the
 order it's built in. What pages already do, such as how they're shown and what a save keeps, is in
 [technical.md](technical.md#notes-and-pages); this builds on it.
 
@@ -104,7 +105,7 @@ A notebook is a folder directly in `Notes`, `Evernote` or `Notion`:
 
 A folder holding only files, such as a note's pictures, isn't one. Notes directly in `Notes`, in no
 notebook, are under **All notes**. Those directly in `Evernote` or `Notion` are under a notebook of that
-name.
+name. A web page that was attached to an Evernote note is the note's, and isn't one itself.
 
 Renaming and deleting a notebook is renaming and deleting a folder, in My files. New notes can go into any
 notebook, Evernote's and Notion's too: an import never overwrites what's there.
@@ -238,11 +239,12 @@ and once it's done:
 
 It's the line a checklist has today, with two more attributes. They're attributes, not words, so the day
 can't be typed over or left behind by a bad edit, and a reader that doesn't know of them shows the line as
-before. The page's own stylesheet shows the day after the line, so it's there in any browser.
+before. The page's own stylesheet shows the day at the end of the line, in any browser.
 
 The editor sends the same two on its `<li>`, beside `data-checked`. The host checks them as it checks
-everything (`PageMarkup`): a day is a real date, `data-done` a moment in UTC and only on a line that's
-ticked. Anything else is refused. On a line that isn't a checklist's they mean nothing, and are left out.
+everything (`PageMarkup`): a day is a real date and `data-done` a moment in UTC, or the save is refused.
+Where they mean nothing they're left out: `data-done` on a line that isn't ticked, and either on a line that
+isn't a checklist's.
 
 ### Lists
 
@@ -254,7 +256,7 @@ Where a page is says what its lines are. In `To-dos` every line is a to-do, with
 only a line with a day is (3B). A list moved into `Notes` becomes a note, and its undated lines leave
 To-dos.
 
-A to-do added with no list, before there are any, goes into one called `To-dos`, made for it.
+A to-do added without saying which list goes into one called `To-dos`, made if it isn't there.
 
 ### Days
 
@@ -326,21 +328,29 @@ import and from My files. So the index is checked against the folder each time i
    gone is dropped.
 3. The answer comes from the index.
 
-Any difference counts, not only a later time, so an older version put back from a backup is read again.
+Any difference counts, not only a later time, so an older version put back from a backup is read again. A page
+changed less than a second before it was read is read once more, since a drive may not tell two changes that
+close apart.
 
 The first time, everything is new. The host reads for about a second and a half, answers with what it has,
 and reads on in the background. Notes it hasn't reached are in the list by their file's name and date, and
 the answer says how many are left (`reading`), for the app to ask again.
+
+Measured in December 2026 on a Mac, with 5,000 made-up Evernote notes (176 MB): the first answer came in 1.6
+seconds and everything had been read in 9 or 10. From then on a list, a search, the to-dos or a tick each
+took about 25 milliseconds. The index was 107 MB, which counts towards the person's storage, as the rest of
+`index.db` does.
 
 It's in `.homebase/index.db`, the account's rebuildable cache, which is left out of backups and of synced
 folders:
 
 ```sql
 note_pages(id, path, area, notebook, size, changed,    -- the file, as it was when last seen
-           read_by, title, words, dated, kind)         -- read_by: the version of the reader that read it,
-                                                       -- 0 for not yet; a newer Uncloud reads again
-note_todos(page, line, id, words, done, done_at, day)  -- every checklist line of a list, and a note's with a day
-note_search(title, words)                              -- full text, as Mail's
+           conflict, read_by, read_at,                 -- read_by: the version of the reader that read it,
+           title, words, dated, kind)                  -- 0 for not yet; a newer Uncloud reads again
+note_todos(page, line, id, words, nth, done, done_at,  -- every checklist line of a list, and those of a
+           day)                                        -- note that have a day
+note_search(title, words)                              -- what to find a note by, with no copy of its words
 ```
 
 Throwing it away costs the time to read everything again, and loses nothing.
@@ -380,18 +390,18 @@ them.
 
 | | |
 | --- | --- |
-| `GET /?notebook=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind`, `editable`, `shared`, and `conflict` for Syncthing's copies. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
-| `POST /` | `{ notebook, content, sitting }`: a new note, with what's typed so far. Answers with `path` and `etag`. |
+| `GET /?notebook=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind` (`uncloud`, `evernote`, `notion` or `other`), `editable`, `shared`, and `conflict` for Syncthing's copies. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
+| `POST /` | `{ notebook, content, sitting, number }`: a new note, with what's typed so far. Answers with `path` and `etag`. |
 | `DELETE /?path=` | To Trash, with its pictures. |
 | `POST /name?path=` | Names the file for its title ([A note's name](#a-notes-name)), answering with where it is now, changed or not, and its `etag`. |
 | `POST /move?path=` | `{ notebook }`: to another notebook, or to none. |
 | `POST /pictures?path=&name=` | A picture, as the request body, kept beside the note. Answers with its `src` for the page, and its `path`. |
-| `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`; and making one, `{ name }`. |
+| `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. |
 | `GET /todos?since=` | Every to-do still to do, and those ticked since that moment, by day, with the undated last; and the `lists`, each with `path`, `name`, `shared` and how many are `open`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, the `path` of its page, and `list` or `note` with that page's name. |
 | `GET /todos/done?before=&limit=` | What's been done, the last first, at most 500. |
 | `POST /todos` | `{ text, day, list }`: at the end of a list. |
 | `PATCH /todos/{id}` | `{ done, day, text, list }`. What's said is changed, `day: null` included, and the rest stays. Answers with it as it is now, whose id may be new. |
-| `DELETE /todos/{id}` | Out of its list. |
+| `DELETE /todos/{id}` | Out of its list, leaving any lines under it there. |
 | `POST /lists`, `PATCH`, `DELETE /lists?path=` | `{ name }`: making a list and renaming one; and deleting one, to Trash. |
 
 And on the routes pages already have, `/api/files/page` and `/api/shared/{token}/page`:
@@ -468,11 +478,12 @@ The editor has to learn `data-day` and `data-done` in the same change that first
 
 ## Phases
 
-1. **The engine and API**: `src/Homebase.Core/Notes` and `/api/notes`, with the two attributes, sittings,
-   merged saves and 304s on the page routes. Tested in `Homebase.Tests`, including that the index is right
-   after files change, move and vanish from outside and after it's thrown away; that a tick and a half-typed
-   note are both kept, whichever is saved first; that a late save never undoes a newer one; that a failed
-   rename leaves everything as it was; and that nobody reaches anybody else's notes.
+1. **The engine and API**: built, December 2026 (`src/Homebase.Core/Notes`, `LibraryService.Notes.cs`,
+   `NotesEndpoints.cs`), with the two attributes, sittings, merged saves and 304s on the page routes. Tested
+   in `Homebase.Tests`, including that the index is right after files change, move and vanish from outside
+   and after it's thrown away; that a tick and a half-typed note are both kept, whichever is saved first;
+   that a late save never undoes a newer one; that a failed rename leaves everything as it was; and that
+   nobody reaches anybody else's notes.
 2. **The web app**: Notes and To-dos in the sidebar, the editor with autosave, pictures and days, and the
    same editor through Editor links.
 3. **The iPhone app**: the tabs, Notes and To-Dos, and the editor.
