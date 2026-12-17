@@ -58,9 +58,10 @@ public sealed partial class LibraryService
     /// it was made as, and one that arrives after a later try is refused as a conflict, and not as a page that has changed.
     /// </param>
     /// <param name="today">The day it is where the editor is, for what repeats and was ticked in it to come back after.</param>
+    /// <param name="supportsTaskPlans">Whether the editor preserves task times, repeats and ordering on a full-page save.</param>
     public async Task<SavedPage> SavePageAsync(
         string path, string content, string? expected, string? sitting, long number, CancellationToken cancellationToken,
-        bool making = false, DateOnly? today = null)
+        bool making = false, DateOnly? today = null, bool supportsTaskPlans = true)
     {
         if (string.IsNullOrEmpty(expected))
             throw new LibraryException("Open the page again, then make your change.", "stale");
@@ -93,6 +94,9 @@ public sealed partial class LibraryService
                 throw SavedAlready();
             var changes = trail.Since(expected, sitting, number, sent)
                 ?? throw new LibraryException("This page changed since you opened it.", "stale");
+            if (!supportsTaskPlans && TaskLines.Read(before.Html).Any(line =>
+                line.Marks is { Time: not null } or { Repeat: not null } or { Order: not null }))
+                throw new LibraryException("Update Uncloud or open this note in a browser to edit its scheduled to-dos.", "conflict");
             var merged = changes.Aggregate(settled, (page, change) => TaskLines.Apply(page, change, loosely: true));
 
             var now = Clock.GetUtcNow();

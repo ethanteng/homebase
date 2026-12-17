@@ -172,6 +172,31 @@ public sealed class TodoPlansTests : IDisposable
             + "<input type=\"checkbox\" disabled> <p><strong>Bins</strong> and <a href=\"https://example.com/\" rel=\"noopener noreferrer\">boxes</a></p></li></ul>", Text(made.Path));
     }
 
+    [Theory]
+    [InlineData(" data-time=\"09:00\"")]
+    [InlineData(" data-repeat=\"FREQ=DAILY\"")]
+    [InlineData(" data-order=\"2026-12-16/1\"")]
+    public async Task An_older_editor_cannot_strip_task_plans_on_a_full_save(string plan)
+    {
+        var oldLine = Line("Bins", " data-day=\"2026-12-16\"");
+        var plannedLine = Line("Bins", $" data-day=\"2026-12-16\"{plan}");
+        var made = await _notes.CreateAsync(null, $"<h1>House</h1><ul>{plannedLine}</ul>", null, 0, None);
+        var before = Text(made.Path);
+        var content = $"<h1>House</h1><ul>{oldLine}</ul><p>Other edit</p>";
+
+        var refused = await Refused(() =>
+            _library.SavePageAsync(made.Path, content, made.Tag, "phone", 1, None, supportsTaskPlans: false));
+        Assert.Equal("conflict", refused.Code);
+        Assert.Equal(before, Text(made.Path));
+
+        var saved = await _library.SavePageAsync(made.Path, content, made.Tag, "web", 1, None, supportsTaskPlans: true);
+        Assert.Contains("Other edit", Text(made.Path));
+        // It has no newer activity to preserve, so an older editor can save it now.
+        await _library.SavePageAsync(made.Path, content.Replace("Other edit", "Phone edit"), saved.Tag, "phone", 2, None,
+            supportsTaskPlans: false);
+        Assert.Contains("Phone edit", Text(made.Path));
+    }
+
     [Fact]
     public async Task One_ticked_in_an_editor_comes_back_once_however_often_the_save_is_sent()
     {

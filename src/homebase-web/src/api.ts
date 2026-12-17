@@ -906,7 +906,7 @@ export async function sendFile(url: string, file: File, signal?: AbortSignal): P
 /** A request with a page in it, which a closed tab doesn't take with it when it's short enough. */
 export async function sendPage(url: string, method: "PUT" | "POST", body: object, save: PageSave, etag?: string): Promise<Response> {
   // With the day it is here, for a to-do that repeats and was ticked in the page to come back after.
-  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number, today: today() });
+  const sent = JSON.stringify({ ...body, sitting: save.sitting, number: save.number, today: today(), supportsTaskPlans: true });
   const response = await fetch(url, {
     method,
     credentials: "same-origin",

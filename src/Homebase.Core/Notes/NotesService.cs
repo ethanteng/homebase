@@ -193,7 +193,8 @@ public sealed class NotesService : IDisposable
     /// refused, and a line ticked meanwhile stays ticked.
     /// </param>
     public async Task<PlacedPage> CreateAsync(
-        string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken)
+        string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken,
+        bool supportsTaskPlans = true)
     {
         // Keep the sitting lookup, retry and first creation together. The notebook lookup can use the index
         // without holding the library's edit lock.
@@ -203,7 +204,8 @@ public sealed class NotesService : IDisposable
             if (await _library.MadeByAsync(sitting, number, cancellationToken) is { } made)
                 try
                 {
-                    var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken, making: true);
+                    var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken,
+                        making: true, supportsTaskPlans: supportsTaskPlans);
                     return new PlacedPage(made.Path, saved.Tag, [], saved.Merged);
                 }
                 catch (LibraryException error) when (error.Code is "stale" or "not_found")

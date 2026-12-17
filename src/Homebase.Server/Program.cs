@@ -937,7 +937,8 @@ app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext 
 {
     var workspace = workspaces.For(user.Account);
     var saved = await workspace.Library.SavePageAsync(path, request.Content ?? "", context.Request.Headers.IfMatch.ToString(),
-        request.Sitting, request.Number, cancellationToken, today: Homebase.Core.Notes.NotesService.Day(request.Today));
+        request.Sitting, request.Number, cancellationToken, today: Homebase.Core.Notes.NotesService.Day(request.Today),
+        supportsTaskPlans: request.SupportsTaskPlans);
     usage.Invalidate(workspace.Root);
     context.Response.Headers.ETag = saved.Tag;
     return Results.Ok(new { etag = saved.Tag, saved.Merged });
@@ -1325,7 +1326,7 @@ app.MapPut("/api/shared/{token}/page", async (string token, string? path, SavePa
     if (expected.EndsWith(EditableSharedPageSuffix, StringComparison.Ordinal))
         expected = expected[..^EditableSharedPageSuffix.Length] + '"';
     var saved = await library.SavePageAsync(inside, request.Content ?? "", expected, request.Sitting, request.Number, cancellationToken,
-        today: Homebase.Core.Notes.NotesService.Day(request.Today));
+        today: Homebase.Core.Notes.NotesService.Day(request.Today), supportsTaskPlans: request.SupportsTaskPlans);
     usage.Invalidate(workspaces.For(owner).Root);
     // The version as GET names it, so an editor left open can ask whether it's still that.
     var tag = SharedPageTag(saved.Tag, editable: true);
@@ -2593,7 +2594,8 @@ public sealed record NewFolder(string? Path, string? Name);
 /// <param name="Sitting">Which open editor is saving, for one that saves as it's typed (docs/notes.md).</param>
 /// <param name="Number">Which of its saves this is, each more than the last.</param>
 /// <param name="Today">The day it is where the editor is, as 2026-12-18, for what repeats and was ticked to come back after.</param>
-public sealed record SavePage(string? Content, string? Sitting = null, long Number = 0, string? Today = null);
+public sealed record SavePage(
+    string? Content, string? Sitting = null, long Number = 0, string? Today = null, bool SupportsTaskPlans = false);
 /// <param name="Destination">The folder in My files the upload goes into. Empty is the top of My files.</param>
 /// <param name="Bytes">What the browser is about to send, all of it together, so a drive without room says so first.</param>
 /// <param name="Merge">Whether it's to bring what's there up to date when it's finished.</param>
