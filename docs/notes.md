@@ -623,24 +623,31 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   are there too, to copy.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
-The editor keeps all that a line says of itself (`taskAttributes` in `schema.ts`). Any other that's made has to before
-it can save a page, or editing one drops them. The iPhone app's is this one.
+The editor keeps all that a line says of itself (`taskAttributes` in `schema.ts`). Any other that's made has to as
+well, and says so with each save (`supportsTaskPlans`). One that doesn't, such as a page left open since before there were
+times, can't save a page whose lines have a time, a repeat or an order, as that would drop them. The iPhone app's is this one.
 
 ## The iPhone app
 
 - **Tabs**: Files, Notes, Mail, Calendar and Chat. Settings is behind a gear on Files (4C).
 - **Notes** switches between **Notes** and **To-Dos** at the top. The notebook is chosen from the title, as
-  on the web, which is also where a new one is made.
+  on the web, which is also where **Favorites** are and where a new one is made. A note is made a favorite by
+  swiping it, or with the star over it when it's open.
 - **A note** has **Share** and, under **More**, **Move to…** and **Delete**. Over the keyboard are how the text
-  looks, a checklist, a list, a picture from the camera or from Photos, **Undo** and a button to be done. A day
-  is picked from the calendar button on a checklist line, in the app's own sheet.
-- **A new to-do** opens as a sheet: its words, its list, and Today, Tomorrow, Friday, No Day or a month. Tapping
-  one from a list opens the same sheet, to reword it, move it or delete it. Tapping one from a note opens the
-  note. A list is a screen of its own, with a line to go on adding to it.
+  looks, a checklist, a list, a picture from the camera or from Photos, **Undo** and a button to be done. When a
+  checklist line is for is picked from the calendar button on it, in the app's own sheet. Ticking a line doesn't
+  bring up the keyboard.
+- **To-Dos** has the days, then the lists with **No List** first, then **Archived**. Holding a to-do moves it among
+  those for its day, or of its list, and holding a list moves it among the lists; there's no menu on either, since that
+  would be held for too. Another day is chosen with **Day**, swiped to. One that repeats is skipped by swiping it the
+  other way. A list is archived by swiping it, and put back from **Archived**. **Show Completed** is under **•••**.
+- **A new to-do** opens as a sheet: its words, Today, Tomorrow, Friday, No Day or a month, a time, a repeat and its
+  list, which is none to begin with. Tapping one from a list opens the same sheet, to change any of it or delete it.
+  Tapping one from a note opens the note. A list is a screen of its own, with a line to go on adding to it: what's
+  typed there is added when the line or the screen is left, as on the web.
+- **With a host that's older than all this,** which the app can tell by its not saying what's archived, the app offers
+  only what that one keeps.
 - **A page in My files** still opens in Quick Look.
-- **Still to come** there, as drawn with the second drawings: favorites first in the notebook menu and a swipe to make
-  one; a time and a repeat in the sheet; **No List** first among the lists; holding a to-do or a list to move it;
-  swiping a list to archive it; and **Show Completed**.
 
 **The editor is the web app's**, carried in the app and shown in a web view with the app's own bars around it, so
 that one piece of code decides how a note is read, written and saved. `npm run build:phone` makes it from
@@ -715,6 +722,7 @@ needs the host, and says so. What's still to do is [still open](#still-open).
 3. **The iPhone app**: the Notes tab, with To-Dos, and the web app's editor in it, and Settings behind a gear:
    built, December 2026. Tested in `phone.test.tsx`, for what's kept on the phone and gone on from, and
    `NotesTests.swift`. Tried in the simulator, and not yet on a phone.
-4. **Favorites, times, repeats, order and archiving**: the host and the web app, built December 2026. Tested in
-   `TodoPlansTests`, `todos.test.tsx`, `repeats.test.ts` and `sitting.test.tsx`. The iPhone app's part is next.
+4. **Favorites, times, repeats, order and archiving**: built, December 2026. Tested in `TodoPlansTests`, on the host
+   and in the iPhone app's package, and in `todos.test.tsx`, `repeats.test.ts`, `sitting.test.tsx` and
+   `phone.test.tsx`. The iPhone app's part was tried in the simulator, and not yet on a phone.
 5. **Later**: what's [still open](#still-open).

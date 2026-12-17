@@ -24,6 +24,9 @@ struct NoteState: Decodable, Equatable {
     /// Something typed has been waiting a while to be saved.
     let late: Bool
     let trouble: Trouble?
+    /// What made it, as `Note.kind` says it, and whether it's a favorite.
+    let page: String?
+    let favorite: Bool
     /// Whether pictures can be added to it.
     let pictures: Bool
     /// Which of the buttons are on where the cursor is, and which of those that come and go have something to do.
@@ -49,14 +52,14 @@ final class NoteEditor: NSObject {
     private(set) var state: NoteState?
     /// How many notes have something in them that isn't saved.
     private(set) var unsaved = 0
-    /// A checklist line whose day is being picked, and the day it has.
+    /// A checklist line whose day is being picked, and when it's for.
     var picking: Picking?
     /// What somebody asked to add a picture from.
     var adding: Adding?
 
     struct Picking: Identifiable, Equatable {
         let id = UUID()
-        let day: CalendarDay?
+        let when: TodoWhen
     }
 
     enum Adding: Int, Identifiable {
@@ -211,7 +214,8 @@ final class NoteEditor: NSObject {
     func tryAgain() { tell("again") }
     func edit() { tell("edit") }
     func run(_ tool: String) { tell("run", tool) }
-    func setDay(_ day: CalendarDay?) { tell("day", day?.description ?? NSNull()) }
+    func setWhen(_ when: TodoWhen) { tell("when", when.day?.description ?? NSNull(), when.time ?? NSNull(), when.repeats ?? NSNull()) }
+    func mark(_ path: String, favorite: Bool) { tell("favorite", path, favorite) }
 
     /// Links what's picked, or takes its link off. Says whether the address is one a link can have.
     func link(to address: String?) async -> Bool {
@@ -277,8 +281,11 @@ final class NoteEditor: NSObject {
         finish?()
     }
 
-    private func tell(_ name: String, _ argument: Any? = nil) {
-        Task { _ = await ask(name, argument) }
+    private func tell(_ name: String, _ arguments: Any...) {
+        Task {
+            await isReady()
+            _ = await call(name, arguments)
+        }
     }
 
     /// Calls one of the page's own functions (`window.phone`), once it's there to be called.
@@ -309,6 +316,8 @@ final class NoteEditor: NSObject {
         let to: String?
         let count: Int?
         let day: CalendarDay?
+        let time: String?
+        let `repeat`: String?
         let target: Place?
 
         struct Place: Decodable {
@@ -353,7 +362,7 @@ final class NoteEditor: NSObject {
             happened(.moved(from: from, to: to))
         case "pickDay":
             view.endEditing(true)
-            picking = Picking(day: said.day)
+            picking = Picking(when: TodoWhen(day: said.day, time: said.time, repeats: said.repeat))
         case "follow":
             if said.target?.kind == "web", let href = said.target?.href, let url = URL(string: href) {
                 follow(.web(url))

@@ -37,6 +37,38 @@ public struct NoteDays: Sendable {
         }
     }
 
+    /// A time of day as the clock here says it: "3 PM", "3:30 PM", "15:00".
+    public func time(_ time: String) -> String {
+        guard let minutes = Self.minutes(time) else { return time }
+        let at = Date(timeIntervalSince1970: Double(minutes) * 60)
+        let hours = style.hour(.defaultDigits(amPM: .abbreviated))
+        // On the hour, "3 PM" says it, where there is a PM.
+        let short = minutes % 60 == 0 && [.oneToTwelve, .zeroToEleven].contains(locale.hourCycle)
+        return at.formatted(short ? hours : hours.minute())
+    }
+
+    /// A day and a time beside each other: "Friday, 3 PM".
+    public func name(_ day: CalendarDay, at time: String?) -> String {
+        time.map { "\(name(day)), \(self.time($0))" } ?? name(day)
+    }
+
+    /// Whether the time something was for has gone by, today or before.
+    public func isPast(_ when: TodoWhen, at now: Date = .now, in zone: TimeZone = .current) -> Bool {
+        guard let day = when.day else { return false }
+        guard day == today else { return isOverdue(day) }
+        guard let minutes = when.time.flatMap(Self.minutes) else { return false }
+        // As the clock says it, which some days skips an hour or has one twice.
+        let seconds = Int(now.timeIntervalSince1970.rounded(.down)) + zone.secondsFromGMT(for: now)
+        return minutes < ((seconds % 86_400 + 86_400) % 86_400) / 60
+    }
+
+    /// How far into a day a time is, which is as "15:00". Nil when it isn't one.
+    public static func minutes(_ time: String) -> Int? {
+        let parts = time.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else { return nil }
+        return parts[0] * 60 + parts[1]
+    }
+
     /// When a note was changed, as short as it can be said: the time today, then the day.
     public func changed(_ date: Date, in zone: TimeZone = .current) -> String {
         let day = CalendarDay(date, in: zone)

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import UncloudKit
 
 /// What's to be done, as somebody sees and changes it (docs/notes.md, The iPhone app). A tick, a day or a deletion shows
@@ -12,11 +13,27 @@ final class TodosModel {
     struct Row: Identifiable, Equatable {
         let id: Int
         var todo: Todo
+        /// Ticked or unticked just now, and still where it was whichever it is, for changing one's mind.
+        var justDone = false
     }
+
+    struct QuickAdd: Identifiable {
+        let sending: Sending
+        var failed = false
+        var id: String { sending.id }
+    }
+
+    private var quickAdds: [QuickAdd] = []
 
     /// Nil until they've been read.
     private(set) var rows: [Row]?
+    /// In order, with the one that's no list first.
     private(set) var lists: [TodoList] = []
+    private(set) var archived: [TodoList] = []
+    /// Whether the host keeps a time, a repeat and an order, and lists that have been put away. One that's older doesn't.
+    private(set) var plans = false
+    /// How many times they've been read, for whatever reads something else along with them.
+    private(set) var reads = 0
     private(set) var days = NoteDays()
     private(set) var loadFailure: String?
     private(set) var unreachable = false
@@ -83,10 +100,16 @@ final class TodosModel {
     }
 
     private func take(_ page: TodosPage) {
-        let known = Dictionary((rows ?? []).map { ($0.todo.id, $0.id) }) { first, _ in first }
-        rows = page.todos.map { Row(id: known[$0.id] ?? next(), todo: $0) }
+        let known = Dictionary((rows ?? []).filter { !stale.contains($0.id) }.map { ($0.todo.id, $0) }) { first, _ in first }
+        rows = page.todos.map { todo in
+            let same = known[todo.id]
+            return Row(id: same?.id ?? next(), todo: todo, justDone: todo.done && same?.justDone == true)
+        }
         lists = page.lists
+        archived = page.archived ?? []
+        plans = page.archived != nil
         stale.removeAll()
+        reads += 1
     }
 
     private func next() -> Int {
@@ -102,14 +125,38 @@ final class TodosModel {
         var id: CalendarDay { day }
     }
 
+    /// What's still to do, and what's been ticked just now. The rest of what's done is shown only when it's asked for. What's
+    /// in a list that's just been archived is here until they're read again, for anything still to be sent of it.
+    private var shown: [Row] {
+        let away = Set(archived.map(\.path))
+        return (rows ?? []).filter { (!$0.todo.done || $0.justDone) && !away.contains($0.todo.path) }
+    }
+
     /// Those with a day, by day, with what's overdue under today.
     var byDay: [Day] {
-        let dated = Dictionary(grouping: (rows ?? []).filter { $0.todo.day != nil }) { max($0.todo.day!, days.today) }
+        let dated = Dictionary(grouping: shown.filter { $0.todo.day != nil }) { under($0.todo.day!) }
         return dated.keys.sorted().map { Day(day: $0, rows: dated[$0]!) }
     }
 
-    func rows(in list: String) -> [Row] { (rows ?? []).filter { $0.todo.path == list && $0.todo.list != nil } }
+    /// The day one is shown under: its own, or today once that's gone by.
+    private func under(_ day: CalendarDay) -> CalendarDay { max(day, days.today) }
+
+    /// Everything in a list, as its page has them, whatever day they're for.
+    func rows(in list: String) -> [Row] {
+        shown.filter { $0.todo.path == list && $0.todo.list != nil }.enumerated()
+            .sorted { ($0.element.line, $0.offset) < ($1.element.line, $1.offset) }.map(\.element)
+    }
+
     func list(at path: String) -> TodoList? { lists.first { $0.path == path } }
+    /// Whether what's there is in no list, as far as anybody sees.
+    func isNoList(_ path: String) -> Bool { list(at: path)?.noList == true }
+    /// Those a to-do can be put in by name.
+    var named: [TodoList] { lists.filter { $0.noList != true } }
+
+    /// Lets go of what's been ticked just now, as when its screen is left: it's completed, like the rest of it.
+    func tidy() {
+        for at in (rows ?? []).indices where rows![at].justDone { rows![at].justDone = false }
+    }
 
     // MARK: Changing them
 
@@ -146,33 +193,106 @@ final class TodosModel {
     }
 
     func tick(_ row: Row) {
-        guard let previous = now(row.id) else { return }
+        guard let previous = now(row.id), !changing.contains(row.id) else { return }
         let done = !previous.done
+        // Either way, so that one that can't be unticked after all is still there to see.
+        if let at = rows?.firstIndex(where: { $0.id == row.id }) { rows![at].justDone = true }
         change(row, TodoChange(done: done)) { $0.done = done; $0.doneAt = done ? .now : nil } back: {
             $0.done = previous.done; $0.doneAt = previous.doneAt
         }
     }
 
-    func setDay(_ row: Row, to day: CalendarDay?) {
-        guard let previous = now(row.id), day != previous.day else { return }
-        change(row, TodoChange(day: .some(day))) { $0.day = day } back: { $0.day = previous.day }
+    /// - Parameter shown: When it was for as somebody chose, which can be something else by now.
+    func setWhen(_ row: Row, to chosen: TodoWhen, from shown: TodoWhen) {
+        guard let previous = now(row.id)?.when, chosen != shown else { return }
+        let when = previous.choosing(chosen, shown: shown)
+        change(row, TodoChange(from: shown, to: chosen)) { $0.when = when } back: { $0.when = previous }
+        if when.day != nil { slot(row.id) }
+    }
+
+    /// Puts one where the host puts one that nobody has put anywhere: ahead of the first for its day with a later time, and
+    /// otherwise last.
+    private func slot(_ row: Int) {
+        guard let at = rows?.firstIndex(where: { $0.id == row }), let moved = rows?.remove(at: at) else { return }
+        let later = rows!.firstIndex { one in
+            guard let day = moved.todo.day, let time = moved.todo.time, let its = one.todo.day, let other = one.todo.time else { return false }
+            return under(its) == under(day) && its >= days.today && other > time
+        }
+        rows!.insert(moved, at: later ?? rows!.count)
+    }
+
+    /// Puts one somewhere else among those it's shown with, for a day or of a list, at once.
+    /// - Parameter group: All of them, itself among them, in the order they're now in.
+    func place(_ row: Int, among group: [Row], on day: CalendarDay?, in list: String?) {
+        guard let at = group.firstIndex(where: { $0.id == row }), let previous = now(row), changing.insert(row).inserted else { return }
+        changes += 1
+        let before = (rows ?? []).map(\.id)
+        let (ahead, behind) = (Array(group[..<at].reversed()), Array(group[(at + 1)...]))
+        if day != nil, let from = rows?.firstIndex(where: { $0.id == row }), let moved = rows?.remove(at: from) {
+            let last = ahead.first.flatMap { one in rows!.firstIndex { $0.id == one.id } }
+            let next = behind.first.flatMap { one in rows!.firstIndex { $0.id == one.id } }
+            rows!.insert(moved, at: last.map { $0 + 1 } ?? next ?? rows!.count)
+        } else {
+            // Each has the line of the one that was where it is, until they're read again.
+            for (one, line) in zip(group, group.map(\.line).sorted()) { set(one.id) { $0.line = line } }
+        }
+        Task {
+            defer { changing.remove(row) }
+            do {
+                try await queue { [self] in
+                    let id = try current(row).id
+                    let after = beside(ahead)
+                    let place = TodoPlace(day: day, list: list.map(whereNow), after: after, before: after == nil ? beside(behind) : nil, today: days.today)
+                    took(try await client.placeTodo(id, place), for: row)
+                    if list != nil { unsure(previous.path, previous.text, but: row) }
+                }
+            } catch {
+                changes += 1
+                let order = Dictionary(uniqueKeysWithValues: before.enumerated().map { ($1, $0) })
+                rows?.sort { order[$0.id] ?? .max < order[$1.id] ?? .max }
+                for one in group { set(one.id) { $0.line = one.todo.line } }
+                say(error)
+            }
+        }
+    }
+
+    /// The first of these that the host can put another beside, by the id it has by now. One that's done isn't.
+    private func beside(_ rows: [Row]) -> String? {
+        rows.first { !stale.contains($0.id) && now($0.id)?.done == false }.flatMap { now($0.id)?.id }
+    }
+
+    /// Others in a list that say the same as one that has moved, or doesn't say it any more. They're told apart by their
+    /// order, so any of them can have another's id now, and can't be asked for until they've been read again.
+    private func unsure(_ path: String, _ text: String, but row: Int) {
+        let path = whereNow(path)
+        for other in rows ?? [] where other.id != row && other.todo.path == path && other.todo.text == text { stale.insert(other.id) }
     }
 
     private func change(_ row: Row, _ change: TodoChange, show: (inout Todo) -> Void, back: @escaping (inout Todo) -> Void) {
         guard changing.insert(row.id).inserted else { return }
+        let previous = row.todo
         set(row.id, show)
         Task {
             defer { changing.remove(row.id) }
             do {
                 try await queue { [self] in
                     let id = try current(row.id).id
-                    took(try await client.changeTodo(id, change), for: row.id)
+                    took(try await client.changeTodo(id, dated(change)), for: row.id)
+                    // The next of it is after it on its page.
+                    if change.done == true, previous.repeats != nil { unsure(previous.path, previous.text, but: row.id) }
                 }
             } catch {
                 set(row.id, back)
                 say(error)
             }
         }
+    }
+
+    /// With the day it is here, for one that repeats to come back after. An older host refuses what it doesn't know.
+    private func dated(_ change: TodoChange) -> TodoChange {
+        var change = change
+        if plans { change.today = days.today }
+        return change
     }
 
     /// What the host says of one.
@@ -218,35 +338,77 @@ final class TodosModel {
         }
     }
 
-    /// Adds one, and waits for the host to have it.
-    /// - Parameter id: Which one this is, the same each time the same thing is tried, so that it's added once.
-    func add(_ text: String, day: CalendarDay?, list: String?, id: String) async throws {
-        try await asking {
-            let todo = try await self.client.addTodo(text, day: day, list: list.map(self.place), id: id)
-            self.changes += 1
-            if self.rows?.contains(where: { $0.todo.id == todo.id }) != true { self.rows = (self.rows ?? []) + [Row(id: self.next(), todo: todo)] }
+    func quickAdds(in list: String) -> [QuickAdd] {
+        quickAdds.filter { $0.sending.list.map(whereNow) == whereNow(list) }
+    }
+
+    func quickAdd(_ words: String, to list: String) {
+        let sending = Sending.of(words, when: TodoWhen(), list: list, after: nil)
+        quickAdds.append(QuickAdd(sending: sending))
+        sendQuickAdd(sending)
+    }
+
+    func retryQuickAdd(_ id: String) {
+        guard let at = quickAdds.firstIndex(where: { $0.id == id && $0.failed }) else { return }
+        quickAdds[at].failed = false
+        sendQuickAdd(quickAdds[at].sending)
+    }
+
+    func discardQuickAdd(_ id: String) {
+        quickAdds.removeAll { $0.id == id && $0.failed }
+    }
+
+    private func sendQuickAdd(_ sending: Sending) {
+        Task {
+            do {
+                try await add(sending.text, when: sending.when, list: sending.list, id: sending.id)
+                quickAdds.removeAll { $0.id == sending.id }
+            } catch {
+                if let at = quickAdds.firstIndex(where: { $0.id == sending.id }) { quickAdds[at].failed = true }
+                if !(error is CancellationError) {
+                    failure = String(localized: "“\(sending.text)” wasn’t added. \(error.localizedDescription)")
+                }
+            }
         }
     }
 
-    /// Changes one's words, its day and its list together, and waits for the host to have it.
+    /// Adds one, and waits for the host to have it.
+    /// - Parameter id: Which one this is, the same each time the same thing is tried, so that it's added once.
+    func add(_ text: String, when: TodoWhen, list: String?, id: String) async throws {
+        try await asking {
+            let todo = try await self.client.addTodo(text, when: when, list: list.map(self.whereNow), id: id)
+            self.changes += 1
+            guard self.rows?.contains(where: { $0.todo.id == todo.id }) != true else { return }
+            let row = Row(id: self.next(), todo: todo)
+            self.rows = (self.rows ?? []) + [row]
+            self.slot(row.id)
+        }
+    }
+
+    /// Changes one's words, when it's for and its list together, and waits for the host to have it.
     func save(_ row: Row, _ change: TodoChange) async throws {
         guard changing.insert(row.id).inserted else { throw Refusal(String(localized: "This to-do is still being changed. Try again in a moment.")) }
         defer { changing.remove(row.id) }
         try await asking {
-            let id = try self.current(row.id).id
-            var change = change
-            change.list = change.list.map(self.place)
-            self.took(try await self.client.changeTodo(id, change), for: row.id)
+            let was = try self.current(row.id)
+            var change = self.dated(change)
+            change.list = change.list.map(self.whereNow)
+            let now = try await self.client.changeTodo(was.id, change)
+            self.took(now, for: row.id)
+            if change.day != nil || change.time != nil { self.slot(row.id) }
+            guard change.list != nil || change.text != nil else { return }
+            self.unsure(was.path, was.text, but: row.id)
+            self.unsure(now.path, now.text, but: row.id)
         }
     }
 
     /// Puts back one that's been ticked off and may not be on the page.
     func untick(_ todo: Todo) async throws {
-        try await asking { _ = try await self.client.changeTodo(todo.id, TodoChange(done: false)) }
+        try await asking { _ = try await self.client.changeTodo(todo.id, self.dated(TodoChange(done: false))) }
     }
 
-    func done(before: String? = nil) async throws -> DoneTodos {
-        do { return try await client.doneTodos(before: before) } catch { throw ended(error) }
+    func done(in list: String?, before: String? = nil, limit: Int? = nil) async throws -> DoneTodos {
+        do { return try await client.doneTodos(in: list.map(whereNow), before: before, limit: limit) } catch { throw ended(error) }
     }
 
     // MARK: Lists
@@ -258,7 +420,7 @@ final class TodosModel {
     func renameList(_ path: String, to name: String) async throws -> String {
         var placed = path
         try await asking {
-            let path = self.place(path)
+            let path = self.whereNow(path)
             let since = self.days.today.start(in: .current)
             let before = try await self.client.todos(doneSince: since)
             placed = try await self.client.renameList(path, to: name).path
@@ -266,7 +428,7 @@ final class TodosModel {
             let ids = after.map { before.ids(in: path, after: $0, to: placed) } ?? [:]
             self.changes += 1
             if placed != path { (self.renamed[path], self.renamed[placed]) = (placed, nil) }
-            self.lists = self.lists.map { $0.path == path ? TodoList(path: placed, name: name, shared: $0.shared, open: $0.open) : $0 }
+            self.lists = self.lists.map { $0.path == path ? TodoList(path: placed, name: name, shared: $0.shared, open: $0.open, noList: $0.noList) : $0 }
             for at in (self.rows ?? []).indices where self.rows![at].todo.path == path {
                 // One whose new id isn't known can't be asked for until they've been read again.
                 if let id = ids[self.rows![at].todo.id] { self.rows![at].todo.id = id } else { self.stale.insert(self.rows![at].id) }
@@ -277,15 +439,56 @@ final class TodosModel {
     }
 
     /// Where a list is by now, if it's been renamed here since that was where it was.
-    private func place(_ path: String) -> String {
+    private func whereNow(_ path: String) -> String {
         var path = path
-        while !lists.contains(where: { $0.path == path }), let now = renamed[path] { path = now }
+        while !(lists + archived).contains(where: { $0.path == path }), let now = renamed[path] { path = now }
         return path
     }
 
     func deleteList(_ path: String) async throws {
-        try await asking { try await self.client.deleteList(self.place(path)) }
+        try await asking { try await self.client.deleteList(self.whereNow(path)) }
         notice = String(localized: "Moved to Trash.")
+    }
+
+    /// Puts a list away with everything in it, or has it back, at once.
+    func archive(_ list: TodoList, _ away: Bool = true) {
+        let before = (lists, archived)
+        changes += 1
+        lists.removeAll { $0.path == list.path }
+        archived.removeAll { $0.path == list.path }
+        if away { archived.append(list) } else { lists.append(list) }
+        arrange { try await self.client.archiveList(self.whereNow(list.path), away) } then: {
+            if away { self.notice = String(localized: "\(list.name) archived.") }
+        } back: {
+            (self.lists, self.archived) = before
+        }
+    }
+
+    /// Moves a list among the others, as a list on the screen says it was. The one that's no list stays first.
+    func moveLists(from: IndexSet, to: Int) {
+        guard let moved = from.first else { return }
+        let before = (lists, archived)
+        let list = lists[moved]
+        changes += 1
+        lists.move(fromOffsets: from, toOffset: max(to, lists.count - named.count))
+        guard let at = lists.firstIndex(of: list) else { return }
+        let after = at > 0 && lists[at - 1].noList != true ? lists[at - 1].path : nil
+        arrange { try await self.client.placeList(self.whereNow(list.path), after: after.map(self.whereNow)) } then: {} back: {
+            (self.lists, self.archived) = before
+        }
+    }
+
+    private func arrange(_ work: @escaping @MainActor () async throws -> Void, then done: @escaping () -> Void, back: @escaping () -> Void) {
+        Task {
+            do {
+                try await queue(work)
+                done()
+            } catch {
+                changes += 1
+                back()
+                say(error)
+            }
+        }
     }
 
     // MARK: Failing
@@ -312,4 +515,9 @@ final class TodosModel {
             await Task.yield()
         }
     }
+}
+
+private extension TodosModel.Row {
+    /// One the host hasn't said a line for is after those it has.
+    var line: Int { todo.line ?? .max }
 }

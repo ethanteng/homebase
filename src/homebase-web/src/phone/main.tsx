@@ -15,7 +15,7 @@ import { newNote, openPage, watchMoves } from "../pages/sitting";
 import type { PageHost, Sitting } from "../pages/sitting";
 import type { Picking } from "../pages/views";
 import { unsavedWork } from "../unsaved";
-import { linkTo, reported, setDay, TOOLS } from "./editor";
+import { linkTo, reported, setWhen, TOOLS } from "./editor";
 import { keepDrafts, keyOf, resumeDrafts, withKey } from "./keeping";
 
 /**
@@ -105,7 +105,7 @@ function Note({ sitting, fresh, screen }: Shown) {
         onEditor: (now) => (editor = now),
         onPickDay: (line) => {
           picking = line;
-          tell({ kind: "pickDay", day: line.when.day });
+          tell({ kind: "pickDay", ...line.when });
         },
         onFollow: (target) => tell({ kind: "follow", target }),
       }}
@@ -165,10 +165,15 @@ const phone = {
     editor?.focus();
     return done;
   },
-  day(day: string | null) {
-    const at = picking?.at();
+  when(day: string | null, time: string | null, repeat: string | null) {
+    const line = picking;
+    const at = line?.at();
     picking = null;
-    if (editor && at !== undefined) setDay(at, day)(editor.state, editor.dispatch);
+    if (editor && line && at !== undefined) setWhen(at, line.when, { day, time, repeat })(editor.state, editor.dispatch);
+  },
+  /** Whether a note that's open is a favorite, which the app has told the host. */
+  favorite: (path: string, favorite: boolean) => {
+    if (shown?.sitting.path === path) shown.sitting.mark(favorite);
   },
   /**
    * Adds pictures the app holds to the note on a screen, where the cursor is. Says whether it did: it can't while the
@@ -205,6 +210,15 @@ const phone = {
   settle: (most: number) => unsavedWork.settle(most),
 };
 window.phone = phone;
+// A box in a note isn't somewhere to type, but WebKit takes pressing one for pressing the page around it, which would
+// bring up the keyboard. It's still ticked: that's the click that comes after.
+document.addEventListener(
+  "mousedown",
+  (event) => {
+    if (event.target instanceof HTMLInputElement && event.target.type === "checkbox") event.preventDefault();
+  },
+  true,
+);
 
 const flushDrafts = keepDrafts(tell);
 watchMoves((from, to) => tell({ kind: "moved", from, to }));

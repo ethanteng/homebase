@@ -3,11 +3,14 @@ import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import type { Node as PageNode } from "prosemirror-model";
 import { liftListItem, sinkListItem, wrapInList } from "prosemirror-schema-list";
 import type { Command, EditorState } from "prosemirror-state";
+import { chosenOver } from "../days";
+import type { When } from "../days";
 import { noteWords } from "../noteWords";
 import { bullets, checklist, itemAround, within } from "../pages/commands";
 import { pageSchema } from "../pages/schema";
 import type { Sitting } from "../pages/sitting";
 import { allowedLink } from "../pages/urls";
+import { whenOf } from "../pages/views";
 
 // What the iPhone app's own buttons do in a note, and what it's told about one to draw them by.
 
@@ -112,13 +115,14 @@ export function linkTo(address: string | null): Command {
   };
 }
 
-/** Gives a checklist line a day, with the time and repeat it has, or takes all of it away. */
-export const setDay = (at: number, day: string | null): Command => (state, dispatch) => {
+/** Says when a checklist line is for, as somebody has chosen from what they were shown. */
+export const setWhen = (at: number, shown: When, chosen: When): Command => (state, dispatch) => {
   const line: PageNode | null = state.doc.nodeAt(at);
   if (line?.type !== nodes.list_item || line.attrs.checked === null) return false;
-  const { time, repeat, order } = line.attrs;
-  const kept = day === null ? { time: null, repeat: null, order: null } : { time, repeat, order: day === line.attrs.day ? order : null };
-  dispatch?.(state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day, ...kept }));
+  const when = chosenOver(whenOf(line), shown, chosen);
+  // Where it was among one day's says nothing of where it is among another's.
+  const order = line.attrs.day === when.day ? (line.attrs.order as string | null) : null;
+  dispatch?.(state.tr.setNodeMarkup(at, undefined, { ...line.attrs, ...when, order }));
   return true;
 };
 
@@ -137,6 +141,7 @@ export function reported(sitting: Sitting) {
     ready: state !== null,
     failure: sitting.failure,
     page: sitting.kind,
+    favorite: sitting.favorite,
     editable: sitting.editable,
     editing: sitting.editing,
     locked: sitting.locked,

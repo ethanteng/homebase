@@ -20,11 +20,13 @@ public struct Note: Codable, Sendable, Hashable, Identifiable {
     public var editable: Bool
     /// Whether a link reaches it.
     public var shared: Bool
+    /// Nil from a host that's too old to keep favorites.
+    public var favorite: Bool?
 
     public var id: String { path }
 
     public init(path: String, title: String, words: String, notebook: String?, changed: Date,
-                kind: String = "uncloud", editable: Bool = true, shared: Bool = false) {
+                kind: String = "uncloud", editable: Bool = true, shared: Bool = false, favorite: Bool? = nil) {
         self.path = path
         self.title = title
         self.words = words
@@ -33,6 +35,7 @@ public struct Note: Codable, Sendable, Hashable, Identifiable {
         self.kind = kind
         self.editable = editable
         self.shared = shared
+        self.favorite = favorite
     }
 }
 
@@ -82,6 +85,36 @@ public struct PlacedNote: Decodable, Sendable, Equatable {
     public let path: String
 }
 
+/// When a to-do is for, all of it nil for one that's for no day.
+public struct TodoWhen: Hashable, Sendable {
+    public var day: CalendarDay?
+    /// The time on that day, as "15:00", or nil for any.
+    public var time: String?
+    /// How it comes back, as a page says it (`Repeat`), or nil when it doesn't.
+    public var repeats: String?
+
+    public init(day: CalendarDay? = nil, time: String? = nil, repeats: String? = nil) {
+        self.day = day
+        self.time = time
+        self.repeats = repeats
+    }
+
+    /// What it is once somebody has chosen: only what they've chosen that's different from what they were shown, over what
+    /// this is by now. The rest of it can have been changed somewhere else while they were choosing.
+    public func choosing(_ chosen: TodoWhen, shown: TodoWhen) -> TodoWhen {
+        let day = chosen.day == shown.day ? self.day : chosen.day
+        guard day != nil else { return TodoWhen() }
+        return TodoWhen(day: day, time: chosen.time == shown.time ? time : chosen.time,
+                        repeats: chosen.repeats == shown.repeats ? repeats : chosen.repeats)
+    }
+
+    /// The same on another day, or on none, which has no time and nothing to come back after.
+    public func on(_ day: CalendarDay?) -> TodoWhen {
+        guard let day else { return TodoWhen() }
+        return TodoWhen(day: day, time: time, repeats: Repeat(repeats)?.following(self.day, to: day).text ?? repeats)
+    }
+}
+
 /// A line of a list, or a line with a day in a note.
 public struct Todo: Codable, Sendable, Hashable, Identifiable {
     /// Made from its page and its words, so it's another once those change.
@@ -96,9 +129,25 @@ public struct Todo: Codable, Sendable, Hashable, Identifiable {
     public var list: String?
     /// The note it's in, by title, or nil for one in a list.
     public var note: String?
+    /// The time on its day, and how it comes back after it.
+    public var time: String?
+    public var repeats: String?
+    /// The day it would come back on, done now, or nil when it wouldn't.
+    public var next: CalendarDay?
+    /// Which checklist line of its page it is, which is the order a list has them in. Nil from an older host.
+    public var line: Int?
+
+    public var when: TodoWhen {
+        get { TodoWhen(day: day, time: time, repeats: repeats) }
+        set { (day, time, repeats) = (newValue.day, newValue.time, newValue.repeats) }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, done, doneAt, day, path, list, note, time, repeats = "repeat", next, line
+    }
 
     public init(id: String, text: String, done: Bool = false, doneAt: Date? = nil, day: CalendarDay? = nil,
-                path: String, list: String? = nil, note: String? = nil) {
+                path: String, list: String? = nil, note: String? = nil, time: String? = nil, repeats: String? = nil, next: CalendarDay? = nil, line: Int? = nil) {
         self.id = id
         self.text = text
         self.done = done
@@ -107,6 +156,10 @@ public struct Todo: Codable, Sendable, Hashable, Identifiable {
         self.path = path
         self.list = list
         self.note = note
+        self.time = time
+        self.repeats = repeats
+        self.next = next
+        self.line = line
     }
 }
 
@@ -117,26 +170,35 @@ public struct TodoList: Codable, Sendable, Hashable, Identifiable {
     public let shared: Bool
     /// How many in it are still to do.
     public let open: Int
+    /// Whether it's where to-dos are kept that were put in no list. Nil from an older host, which has no such place.
+    public let noList: Bool?
 
     public var id: String { path }
 
-    public init(path: String, name: String, shared: Bool, open: Int) {
+    public init(path: String, name: String, shared: Bool = false, open: Int = 0, noList: Bool? = nil) {
         self.path = path
         self.name = name
         self.shared = shared
         self.open = open
+        self.noList = noList
     }
 }
 
 public struct TodosPage: Codable, Sendable, Equatable {
+    /// Each day's in order, with what's overdue under today, and those with no day as they are in their lists.
     public let todos: [Todo]
+    /// In order, with the one that's no list first.
     public let lists: [TodoList]
+    /// Those that have been put away. Nothing in them is among the to-dos. Nil from a host that's too old to put one away,
+    /// and to keep a time, a repeat or an order.
+    public let archived: [TodoList]?
     /// How many pages are still to be read.
     public let reading: Int
 
-    public init(todos: [Todo], lists: [TodoList], reading: Int) {
+    public init(todos: [Todo], lists: [TodoList], archived: [TodoList]? = nil, reading: Int) {
         self.todos = todos
         self.lists = lists
+        self.archived = archived
         self.reading = reading
     }
 
@@ -164,30 +226,66 @@ public struct DoneTodos: Decodable, Sendable, Equatable {
     public let next: String?
 }
 
-/// What to change about a to-do. What isn't said stays as it is, and a day can be said to be none.
+/// What to change about a to-do. What isn't said stays as it is, and a day, a time and a repeat can be said to be none.
 public struct TodoChange: Encodable, Sendable, Equatable {
     public var done: Bool?
     public var day: CalendarDay??
+    public var time: String??
+    public var repeats: String??
     public var text: String?
+    /// The list's page, or empty for no list.
     public var list: String?
+    /// The day it is here, for one that repeats to come back after. An older host doesn't know what to make of it.
+    public var today: CalendarDay?
 
-    public init(done: Bool? = nil, day: CalendarDay?? = nil, text: String? = nil, list: String? = nil) {
+    public init(done: Bool? = nil, day: CalendarDay?? = nil, time: String?? = nil, repeats: String?? = nil, text: String? = nil,
+                list: String? = nil, today: CalendarDay? = nil) {
         self.done = done
         self.day = day
+        self.time = time
+        self.repeats = repeats
         self.text = text
         self.list = list
+        self.today = today
     }
 
-    private enum Key: CodingKey { case done, day, text, list }
+    /// What's different about when it's for.
+    public init(from: TodoWhen, to: TodoWhen) {
+        self.init(day: from.day == to.day ? nil : .some(to.day), time: from.time == to.time ? nil : .some(to.time),
+                  repeats: from.repeats == to.repeats ? nil : .some(to.repeats))
+    }
+
+    private enum Key: String, CodingKey { case done, day, time, repeats = "repeat", text, list, today }
 
     public func encode(to encoder: any Encoder) throws {
         var said = encoder.container(keyedBy: Key.self)
         try said.encodeIfPresent(done, forKey: .done)
-        if let day {
-            if let day { try said.encode(day, forKey: .day) } else { try said.encodeNil(forKey: .day) }
-        }
+        // None is said as null, which isn't the same as saying nothing.
+        if let day { try said.encode(day, forKey: .day) }
+        if let time { try said.encode(time, forKey: .time) }
+        if let repeats { try said.encode(repeats, forKey: .repeats) }
         try said.encodeIfPresent(text, forKey: .text)
         try said.encodeIfPresent(list, forKey: .list)
+        try said.encodeIfPresent(today, forKey: .today)
+    }
+}
+
+/// Where a to-do is put among others: on a day, or in a list whatever its day, beside one that's there.
+public struct TodoPlace: Encodable, Sendable, Equatable {
+    public var day: CalendarDay?
+    /// The list's page, or empty for no list.
+    public var list: String?
+    /// The id of the one it goes after, or of the one it goes ahead of.
+    public var after: String?
+    public var before: String?
+    public var today: CalendarDay
+
+    public init(day: CalendarDay? = nil, list: String? = nil, after: String? = nil, before: String? = nil, today: CalendarDay) {
+        self.day = day
+        self.list = list
+        self.after = after
+        self.before = before
+        self.today = today
     }
 }
 
@@ -223,24 +321,25 @@ public struct SharedLinks: Decodable, Sendable, Equatable {
 extension UncloudClient {
     // MARK: Notes
 
-    /// Notes, newest first: all of them, or a notebook's, or those that say something.
-    public func notes(in notebook: String? = nil, saying query: String? = nil, before: String? = nil, limit: Int? = nil) async throws -> NotesPage {
+    /// Notes, newest first: all of them, or a notebook's, or the favorites, or those that say something.
+    public func notes(in notebook: String? = nil, favorites: Bool = false, saying query: String? = nil, before: String? = nil,
+                      limit: Int? = nil) async throws -> NotesPage {
         try await get(request("GET", "/api/notes", items: [
-            ("notebook", notebook), ("q", query), ("before", before), ("limit", limit.map(String.init)),
+            ("notebook", notebook), ("favorites", favorites ? "true" : nil), ("q", query), ("before", before), ("limit", limit.map(String.init)),
         ]))
     }
 
     /// Refreshes as many notes as were visible by following the host's cursor across pages.
-    public func notes(in notebook: String?, saying query: String?, keeping count: Int) async throws -> NotesPage {
+    public func notes(in notebook: String?, favorites: Bool = false, saying query: String?, keeping count: Int) async throws -> NotesPage {
         let most = 500
-        var page = try await notes(in: notebook, saying: query, limit: min(max(1, count), most))
+        var page = try await notes(in: notebook, favorites: favorites, saying: query, limit: min(max(1, count), most))
         var read = page.notes.count
         var result = page.notes
         var seen = Set(result.map(\.path))
         var cursors = Set<String>()
         while read < count, !page.notes.isEmpty, let cursor = page.next, cursors.insert(cursor).inserted {
             try Task.checkCancellation()
-            page = try await notes(in: notebook, saying: query, before: cursor, limit: min(count - read, most))
+            page = try await notes(in: notebook, favorites: favorites, saying: query, before: cursor, limit: min(count - read, most))
             read += page.notes.count
             result.append(contentsOf: page.notes.filter { seen.insert($0.path).inserted })
         }
@@ -266,6 +365,11 @@ extension UncloudClient {
         return try await get(request("POST", "/api/notes/move", items: [("path", path)], body: try JSONEncoder().encode(Move(notebook: notebook))))
     }
 
+    /// Makes a note a favorite, or no longer one. It's no change to the note, which has the date it had.
+    public func favoriteNote(_ path: String, _ favorite: Bool) async throws {
+        try await done(request("POST", "/api/notes/favorite", items: [("path", path)], body: try JSONEncoder().encode(["favorite": favorite])))
+    }
+
     /// To Trash, with its pictures.
     public func deleteNote(_ path: String) async throws {
         try await done(request("DELETE", "/api/notes", items: [("path", path)]))
@@ -283,20 +387,32 @@ extension UncloudClient {
     // MARK: To-dos
 
     /// Everything still to do, what's been ticked since a moment, and every list.
-    public func todos(doneSince since: Date) async throws -> TodosPage {
-        try await get(request("GET", "/api/notes/todos", items: [("since", since.formatted(.iso8601))]))
+    /// - Parameter today: The day it is here, which is when whatever repeats would come back from.
+    public func todos(doneSince since: Date, today: CalendarDay = .today()) async throws -> TodosPage {
+        try await get(request("GET", "/api/notes/todos", items: [("since", since.formatted(.iso8601)), ("today", today.description)]))
     }
 
-    /// What's been done, the last first.
-    public func doneTodos(before: String? = nil) async throws -> DoneTodos {
-        try await get(request("GET", "/api/notes/todos/done", items: [("before", before)]))
+    /// What's been done, the last first: what was in one list, or everywhere what had a day.
+    public func doneTodos(in list: String? = nil, before: String? = nil, limit: Int? = nil) async throws -> DoneTodos {
+        try await get(request("GET", "/api/notes/todos/done", items: [
+            ("list", list), ("dated", list == nil ? "true" : nil), ("before", before), ("limit", limit.map(String.init)),
+        ]))
     }
 
-    /// Adds one at the end of a list, or of the first when none is said.
+    /// Adds one at the end of a list, or in none when none is said.
     /// - Parameter id: Which one this is, the same each time it's sent, so that it's added once.
-    public func addTodo(_ text: String, day: CalendarDay?, list: String?, id: String) async throws -> Todo {
-        struct New: Encodable { let text: String; let day: CalendarDay?; let list: String?; let adding: String }
-        return try await get(request("POST", "/api/notes/todos", body: try JSONEncoder().encode(New(text: text, day: day, list: list, adding: id))))
+    public func addTodo(_ text: String, when: TodoWhen, list: String?, id: String) async throws -> Todo {
+        struct New: Encodable {
+            let text: String, day: CalendarDay?, time: String?, repeats: String?, list: String?, adding: String
+            enum CodingKeys: String, CodingKey { case text, day, time, repeats = "repeat", list, adding }
+        }
+        let new = New(text: text, day: when.day, time: when.time, repeats: when.repeats, list: list, adding: id)
+        return try await get(request("POST", "/api/notes/todos", body: try JSONEncoder().encode(new)))
+    }
+
+    /// Puts one somewhere among others, and says how it is now.
+    public func placeTodo(_ id: String, _ place: TodoPlace) async throws -> Todo {
+        try await get(request("POST", "/api/notes/todos/\(Self.encodeOne(id))/place", body: try JSONEncoder().encode(place)))
     }
 
     /// Changes one, and says how it is now. Its id may be another.
@@ -318,6 +434,16 @@ extension UncloudClient {
 
     public func renameList(_ path: String, to name: String) async throws -> PlacedNote {
         try await get(request("PATCH", "/api/notes/lists", items: [("path", path)], body: try JSONEncoder().encode(["name": name])))
+    }
+
+    /// Puts a list out of sight with everything in it, or has it back.
+    public func archiveList(_ path: String, _ archived: Bool) async throws {
+        try await done(request("POST", "/api/notes/lists/archive", items: [("path", path)], body: try JSONEncoder().encode(["archived": archived])))
+    }
+
+    /// Puts a list after another, or first.
+    public func placeList(_ path: String, after: String?) async throws {
+        try await done(request("POST", "/api/notes/lists/place", items: [("path", path)], body: try JSONEncoder().encode(["after": after])))
     }
 
     /// To Trash, with what's in it.

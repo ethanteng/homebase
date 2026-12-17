@@ -50,7 +50,7 @@ struct NoteScreen: View {
             }
             .onDisappear { editor.leave(id) }
             .sheet(item: mine ? $editor.picking : .constant(nil)) { picking in
-                DaySheet(day: picking.day) { editor.setDay($0) }
+                WhenSheet(when: picking.when, plans: notes.todos.plans) { chosen, _ in editor.setWhen(chosen) }
             }
             .sheet(isPresented: $moving) {
                 MoveNoteSheet(books: notes.books?.notebooks ?? []) { notebook in act { await notes.move(to: notebook) } }
@@ -95,8 +95,15 @@ struct NoteScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("Edit") { notes.editor.edit() } }
             }
             // A note that isn't made yet has nothing to share or move.
-            if state.path != nil {
+            if let path = state.path {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if notes.todos.plans, state.page != "other" {
+                        Button("Favorite", systemImage: state.favorite ? "star.fill" : "star") {
+                            Task { await notes.favorite(path, !state.favorite) }
+                        }
+                        .tint(state.favorite ? .favorite : .primary)
+                        .accessibilityAddTraits(state.favorite ? .isSelected : [])
+                    }
                     Button("Share", systemImage: "square.and.arrow.up", action: share)
                     Menu("More", systemImage: "ellipsis") {
                         Button("Move to…", systemImage: "folder") { moving = true }
