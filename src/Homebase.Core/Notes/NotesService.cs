@@ -234,8 +234,19 @@ public sealed class NotesService : IDisposable
 
     /// <summary>Makes a note a favorite, or stops it being one, which isn't a change to it.</summary>
     public async Task FavoriteAsync(string path, bool favorite, CancellationToken cancellationToken) =>
-        await _library.LabelPageAsync(await PageAsync(path, list: false, cancellationToken), PageDocument.Favorite,
+        await LabelAsync(await PageAsync(path, list: false, cancellationToken), PageDocument.Favorite,
             favorite ? NoteReading.Yes : null, cancellationToken);
+
+    /// <summary>
+    /// Says something of a page in its head, and has it read again: it keeps its date, and can be as long as it was, so
+    /// the index wouldn't know that it's changed.
+    /// </summary>
+    private async Task LabelAsync(string page, string label, string? said, CancellationToken cancellationToken)
+    {
+        await _library.LabelPageAsync(page, label, said, cancellationToken);
+        // It has been written by now, whoever has stopped waiting for it.
+        await _index.ReadAgainAsync(page, CancellationToken.None);
+    }
 
     /// <summary>Keeps a picture beside a note.</summary>
     public async Task<NotePicture> AddPictureAsync(
@@ -417,18 +428,19 @@ public sealed class NotesService : IDisposable
         var beside = (place.After ?? place.Before) is { } other ? await TodoAsync(other, cancellationToken) : null;
         if (to != todo.Path) todo = await ChangeAsync(id, new TodoChange(null, false, null, null, to), cancellationToken);
         if (beside is null || beside.Path != to) return todo;
-        TaskLine? line = null;
+        var number = 0;
         var page = await _library.ChangeLineAsync(to, lines =>
         {
-            line = Line(lines, todo);
-            return lines.FirstOrDefault(one => one.Words == beside.Text && !one.Done && one.Number != line.Number && one.Day == beside.Day) is { } found
-                ? new LineChange(line.Key(lines)) { Beside = found.Key(lines), Below = place.After is not null }
-                : null;
+            var line = Line(lines, todo);
+            number = line.Number;
+            // The one it was, where it was: one that's come from another list is after them all. Failing that, one that says it.
+            var others = lines.Where(one => one.Words == beside.Text && !one.Done && one.Number != line.Number && one.Day == beside.Day).ToArray();
+            if ((others.FirstOrDefault(one => one.Number == beside.Line) ?? others.FirstOrDefault()) is not { } found) return null;
+            number = TaskLines.Moved(lines, line, found, place.After is not null);
+            return new LineChange(line.Key(lines)) { Beside = found.Key(lines), Below = place.After is not null };
         }, keep: false, cancellationToken);
-        // It says what it said, and is somewhere else on the page.
-        return TaskLines.Read(page).FirstOrDefault(one => one.Words == todo.Text && one.Day == todo.Day && one.Done == todo.Done) is { } now
-            ? As(todo, now)
-            : todo;
+        // Others can say the same, so it's known by where it is now.
+        return TaskLines.Read(page) is var now && number < now.Count && now[number].Words == todo.Text ? As(todo, now[number]) : todo;
     }
 
     /// <summary>Where something goes in a run of others: after one, ahead of one, or at the end.</summary>
@@ -477,7 +489,7 @@ public sealed class NotesService : IDisposable
         var page = await PageAsync(path, list: true, cancellationToken);
         if (archived && IsFirst(Path.GetFileNameWithoutExtension(page)))
             throw new LibraryException("To-dos with no list can’t be archived.", "conflict");
-        await _library.LabelPageAsync(page, PageDocument.Archived, archived ? NoteReading.Yes : null, cancellationToken);
+        await LabelAsync(page, PageDocument.Archived, archived ? NoteReading.Yes : null, cancellationToken);
     }
 
     /// <summary>Puts a list after another, or ahead of all of them.</summary>
@@ -494,7 +506,7 @@ public sealed class NotesService : IDisposable
         // There are never so many that each can't simply be numbered, and only those whose number is another are written.
         for (var index = 0; index < lists.Count; index++)
             if (lists[index].Place != index + 1)
-                await _library.LabelPageAsync(lists[index].List.Path, PageDocument.Place, (index + 1).ToString(CultureInfo.InvariantCulture), cancellationToken);
+                await LabelAsync(lists[index].List.Path, PageDocument.Place, (index + 1).ToString(CultureInfo.InvariantCulture), cancellationToken);
     }
 
     /// <summary>Puts a list in Trash.</summary>

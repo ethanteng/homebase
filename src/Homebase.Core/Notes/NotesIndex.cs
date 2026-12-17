@@ -90,6 +90,18 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
         finally { _turn.Release(); }
     }
 
+    /// <summary>Has a page read again the next time anything is asked, whatever its file looks like.</summary>
+    public async Task ReadAgainAsync(string path, CancellationToken cancellationToken)
+    {
+        await _turn.WaitAsync(cancellationToken);
+        try
+        {
+            using var connection = Open();
+            Sql.Run(connection, null, "UPDATE note_pages SET read_by = 0 WHERE path = $path", ("$path", path));
+        }
+        finally { _turn.Release(); }
+    }
+
     /// <summary>
     /// What a to-do is known by: its page and what it says. Where several lines of the page say the same, it's also which
     /// of how many it is and its day, so that when one of them goes, what was asked of it finds nothing rather than another.

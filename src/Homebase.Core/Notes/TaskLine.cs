@@ -365,6 +365,16 @@ internal static partial class TaskLines
         return at > to ? Cut(html.Insert(at, moving), from, to) : Cut(html, from, to).Insert(at, moving);
     }
 
+    /// <summary>Which line of the page one is once it's been put beside another, with any under it.</summary>
+    public static int Moved(IReadOnlyList<TaskLine> lines, TaskLine line, TaskLine beside, bool below)
+    {
+        int With(TaskLine one) => 1 + lines.Count(other =>
+            other.At.Whole.Start.Value > one.At.Whole.Start.Value && other.At.Whole.End.Value < one.At.Whole.End.Value);
+        var at = below ? beside.Number + With(beside) : beside.Number;
+        // What's moved is no longer ahead of what it was ahead of, and where it is already isn't anywhere else.
+        return at <= line.Number ? at : at >= line.Number + With(line) ? at - With(line) : line.Number;
+    }
+
     /// <summary>A line added after the last one of the page's checklist, or a checklist at the end of a page with none.</summary>
     private static string Add(string html, List<TaskLine> lines, string line)
     {

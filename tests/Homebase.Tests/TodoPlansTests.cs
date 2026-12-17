@@ -344,6 +344,37 @@ public sealed class TodoPlansTests : IDisposable
         Assert.Equal(("19:00", 3), ((await One("Beans")).Time, (await One("Beans")).Line));
     }
 
+    /// <summary>Several can say the same, for the same day, and only their times and where they are tell them apart.</summary>
+    [Fact]
+    public async Task One_of_several_that_say_the_same_is_the_one_thats_moved_and_moved_beside()
+    {
+        var list = (await _notes.CreateListAsync("Pills", None)).Path;
+        async Task<Todo> At(string time) => Assert.Single((await Page()).Todos, todo => todo.Time == time);
+        async Task<string[]> Order() => (await Page()).Todos.Where(todo => todo.Path == list).OrderBy(todo => todo.Line).Select(todo => todo.Time ?? todo.Text).ToArray();
+        foreach (var time in new[] { "09:00", "13:00", "17:00" }) await Add("Take one", 18, list, time);
+        await Add("Refill", list: list);
+
+        // Moved, it's the one that was asked for, by the id it has then.
+        var moved = await _notes.PlaceAsync((await At("17:00")).Id, new TodoPlace(null, list, null, (await At("13:00")).Id, Today), None);
+        Assert.Equal(["09:00", "17:00", "13:00", "Refill"], await Order());
+        Assert.Equal(("17:00", (await At("17:00")).Id), (moved.Time, moved.Id));
+        // And going down past the rest of them.
+        moved = await _notes.PlaceAsync((await At("09:00")).Id, new TodoPlace(null, list, (await One("Refill")).Id, null, Today), None);
+        Assert.Equal(("09:00", (await At("09:00")).Id), (moved.Time, moved.Id));
+        // Put beside one of them, it's beside that one.
+        await _notes.PlaceAsync((await One("Refill")).Id, new TodoPlace(null, list, (await At("13:00")).Id, null, Today), None);
+        Assert.Equal(["17:00", "13:00", "Refill", "09:00"], await Order());
+
+        // From another list, where it's one more that says the same.
+        var other = (await _notes.CreateListAsync("Cat", None)).Path;
+        await Add("Take one", 18, other, "08:00");
+        moved = await _notes.PlaceAsync((await At("08:00")).Id, new TodoPlace(null, list, (await At("13:00")).Id, null, Today), None);
+        Assert.Equal(["17:00", "13:00", "08:00", "Refill", "09:00"], await Order());
+        Assert.Equal(("08:00", (await At("08:00")).Id), (moved.Time, moved.Id));
+        await Tick(moved);
+        Assert.Equal("08:00", Assert.Single((await Page()).Todos, todo => todo.Done).Time);
+    }
+
     [Fact]
     public async Task Being_moved_while_the_list_is_open_elsewhere_is_kept_and_so_is_the_typing()
     {
@@ -447,6 +478,23 @@ public sealed class TodoPlansTests : IDisposable
         await _notes.RenameListAsync("To-dos/House.html", "Zoo", [], None);
         Assert.Equal(["To-dos", "Zoo", "Car", "Books", "Films", "Art"], await Names());
         Assert.Equal("not_found", (await Refused(() => _notes.PlaceListAsync("To-dos/Art.html", "To-dos/Gone.html", None))).Code);
+    }
+
+    /// <summary>A list's place is as long to say as the one it had, and it keeps its date, so nothing about the file says it's changed.</summary>
+    [Fact]
+    public async Task Lists_put_in_order_again_stay_where_they_are_put()
+    {
+        var lists = new List<string>();
+        foreach (var name in new[] { "A", "B", "C" }) lists.Add((await _notes.CreateListAsync(name, None)).Path);
+        async Task<string> Order() => string.Concat((await Page()).Lists.Select(list => list.Name));
+        await _notes.PlaceListAsync(lists[2], null, None);
+        // As they'd be a while after.
+        foreach (var path in lists) File.SetLastWriteTimeUtc(Local(path), DateTime.UtcNow.AddHours(-1));
+        Assert.Equal("CAB", await Order());
+        await _notes.PlaceListAsync(lists[0], null, None);
+        Assert.Equal("ACB", await Order());
+        await _notes.PlaceListAsync(lists[1], lists[0], None);
+        Assert.Equal("ABC", await Order());
     }
 
     [Fact]
