@@ -203,10 +203,10 @@ internal static partial class TaskLines
     private static TaskLine? Find(IReadOnlyList<TaskLine> lines, LineKey key)
     {
         var saying = lines.Where(line => line.Words == key.Words).ToArray();
-        if (saying.Length == key.Same && saying.Length > 0)
-            return saying.Length == 1 || saying[key.Nth].Day == key.Day ? saying[key.Nth] : null;
+        if (saying.Length == 1 && key.Same == 1) return saying[0];
         var thatDay = saying.Where(line => line.Day == key.Day).ToArray();
-        return thatDay.Length == 1 ? thatDay[0] : null;
+        if (thatDay.Length == 1) return thatDay[0];
+        return saying.Length == key.Same && saying.Length > 0 && saying[key.Nth].Day == key.Day ? saying[key.Nth] : null;
     }
 
     /// <summary>A fingerprint of what every line but one says, in order.</summary>
@@ -248,7 +248,8 @@ internal static partial class TaskLines
                 ? Add(html, lines, $"{Opening(change.Done == true, change.Day, change.DoneAt)}{holding}</li>")
                 : html;
         var line = Find(lines, key)
-            ?? (loosely && !change.Removes && change.Words is null && key.Number < lines.Count && Others(lines, key.Number) == key.Others
+            ?? (loosely && key.Same == 1 && !change.Removes && change.Words is null
+                && key.Number < lines.Count && Others(lines, key.Number) == key.Others
                 ? lines[key.Number]
                 : null);
         if (line is null) return html;

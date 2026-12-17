@@ -813,6 +813,33 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tick_follows_the_date_when_identical_checklist_lines_are_reordered()
+    {
+        var monday = Line("Buy milk", "2026-12-14");
+        var thursday = Line("Buy milk", "2026-12-17");
+        var note = await _notes.CreateAsync(null, $"<ul>{monday}{thursday}</ul>", "laptop", 0, None);
+        await _notes.ChangeAsync((await Todos()).Single(todo => todo.Day == new DateOnly(2026, 12, 14)).Id,
+            new TodoChange(true, false, null, null, null), None);
+
+        var saved = await Save(note.Path, $"<ul>{thursday}{monday}</ul>", note.Tag);
+        Assert.True(saved.Merged);
+        Assert.Equal([false, true], TaskLines.Read(Text(note.Path)).Select(line => line.Done));
+    }
+
+    [Fact]
+    public async Task A_tick_does_not_follow_the_position_of_a_dated_duplicate_that_was_replaced()
+    {
+        var thursday = Line("Buy milk", "2026-12-17");
+        var note = await _notes.CreateAsync(null, $"<ul>{Line("Buy milk", "2026-12-14")}{thursday}</ul>", "laptop", 0, None);
+        await _notes.ChangeAsync((await Todos()).Single(todo => todo.Day == new DateOnly(2026, 12, 14)).Id,
+            new TodoChange(true, false, null, null, null), None);
+
+        var saved = await Save(note.Path, $"<ul>{Line("Buy eggs", "2026-12-16")}{thursday}</ul>", note.Tag);
+        Assert.False(saved.Merged);
+        Assert.All(TaskLines.Read(Text(note.Path)), line => Assert.False(line.Done));
+    }
+
+    [Fact]
     public async Task A_tick_and_a_note_half_typed_elsewhere_are_both_kept()
     {
         var note = await _notes.CreateAsync(null, $"<h1>Trip</h1><ul>{Line("Renew passport", "2026-12-14")}{Line("Book flights", "2026-12-17")}</ul>", "laptop", 0, None);
