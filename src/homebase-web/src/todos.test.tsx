@@ -989,6 +989,27 @@ describe("many lists", () => {
     await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"archived":true}', '"archived":false}', '"archived":true}', '"archived":false}']));
   });
 
+  it("saves earlier queued edits before archiving their list", async () => {
+    open();
+    const passport = await box("Renew passport");
+    let release = () => {};
+    before = (what) => what.startsWith("PATCH") && what.includes("Renew-passport")
+      ? new Promise<void>((resolve) => { release = resolve; })
+      : undefined;
+    fireEvent.click(passport);
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    fireEvent.click(await box("Call the plumber"));
+    fireEvent.click(screen.getByRole("button", { name: "More for House" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    expect(screen.queryByRole("checkbox", { name: "Call the plumber" })).toBeNull();
+    await act(async () => {
+      release();
+      await todoStore(`u${person}`).settle();
+    });
+    expect(changes().map((one) => one.split(" {")[1])).toEqual(['"done":true}', '"done":true}', '"archived":true}']);
+    expect(todos.find((todo) => todo.text === "Call the plumber")?.done).toBe(true);
+  });
+
   it("are back when they can't be archived", async () => {
     open();
     await box("Call the plumber");

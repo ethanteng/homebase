@@ -127,7 +127,11 @@ export default function Todos({
   }, [store, reading, store.version]);
 
   const now = today();
-  const allRows = store.rows ?? [];
+  const archivedPaths = new Set(store.archived.map((list) => list.path));
+  // Keep archived rows available to edits queued before the archive. Drafts still need to be shown.
+  const allRows = (store.rows ?? []).filter((row) =>
+    !archivedPaths.has(row.path) || row.adding || row.unsaved !== undefined,
+  );
   const rows = allRows.filter((row) => !row.detached && (!row.done || row.justDone));
   // Where what's in no list goes is always there to add to, before there's anything in it and a page for it.
   const lists = store.lists.some((list) => list.noList) ? store.lists : [NO_LIST, ...store.lists];
