@@ -71,6 +71,13 @@ public sealed class NotesService : IDisposable
     private readonly NotesIndex _index;
     private readonly SemaphoreSlim _creating = new(1, 1);
 
+    /// <summary>How many of the to-dos added lately are remembered at once.</summary>
+    private const int AddedKept = 500;
+
+    /// <summary>The to-dos added lately, as they were then, by what each was asked for as. Only with a turn at adding.</summary>
+    private readonly Dictionary<string, Todo> _added = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _adding = new(1, 1);
+
     public NotesService(LibraryService library)
     {
         _library = library;
@@ -238,10 +245,30 @@ public sealed class NotesService : IDisposable
 
     /// <summary>Adds a to-do at the end of a list.</summary>
     /// <param name="list">The list's page, or null for <see cref="FirstList"/>, made if it isn't there.</param>
-    public async Task<Todo> AddAsync(string? text, DateOnly? day, string? list, CancellationToken cancellationToken)
+    /// <param name="adding">
+    /// What this one to-do is asked for as, the same however often it's asked for, so that asking again, having never
+    /// heard the answer, adds one. Whatever else says the same is another.
+    /// </param>
+    public async Task<Todo> AddAsync(
+        string? text, DateOnly? day, string? list, CancellationToken cancellationToken, string? adding = null)
     {
         var words = Words(text);
-        return await AddAsync(await ListAsync(list, cancellationToken), new LineChange(Line: null) { Words = words, Day = day }, cancellationToken);
+        var line = new LineChange(Line: null) { Words = words, Day = day };
+        if (LibraryService.Sitting(adding) is not { } asked)
+            return await AddAsync(await ListAsync(list, cancellationToken), line, cancellationToken);
+
+        // Whoever asks again can be doing it because the first time is taking so long.
+        await _adding.WaitAsync(cancellationToken);
+        try
+        {
+            // Before the list is looked for: it can have been renamed or deleted since.
+            if (_added.TryGetValue(asked, out var there)) return there;
+            // Finished whether or not anybody is still listening, so that what's remembered is what was done.
+            var added = await AddAsync(await ListAsync(list, cancellationToken), line, CancellationToken.None);
+            if (_added.Count >= AddedKept) _added.Clear();
+            return _added[asked] = added;
+        }
+        finally { _adding.Release(); }
     }
 
     /// <summary>Ticks a to-do, gives it a day or takes it away, rewords it, or moves it to another list, and says how it is now.</summary>

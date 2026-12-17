@@ -22,6 +22,8 @@ let todos: Omit<Todo, "id">[];
 let lists: TodoList[];
 let asked: string[];
 let reading: number;
+/** What's been added, by what it was asked for as. */
+let added: Map<string, Todo>;
 let person = 0;
 /** Makes the next requests wait or fail: before the host hears of them, or after it's done them. */
 let before: ((what: string) => Promise<void> | void) | null;
@@ -46,7 +48,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const method = init?.method ?? "GET";
   const body = init?.body ? JSON.parse(String(init.body)) : null;
   const what = `${method} ${decodeURIComponent(path)}`;
-  if (path.startsWith("/notes")) asked.push(body ? `${what} ${JSON.stringify(body)}` : what);
+  if (path.startsWith("/notes")) asked.push(body ? `${what} ${JSON.stringify({ ...body, adding: undefined })}` : what);
   await before?.(what);
   const answer = respond(url, path, method, body);
   await after?.(what);
@@ -63,11 +65,14 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
   if (path === "/notes/todos/done")
     return json({ todos: todos.filter((todo) => todo.done).map(shown).sort((a, b) => (a.doneAt! < b.doneAt! ? 1 : -1)), next: null });
   if (path === "/notes/todos") {
-    const { text, day, list } = body as unknown as { text: string; day: string | null; list: string | null };
+    const { text, day, list, adding } = body as unknown as { text: string; day: string | null; list: string | null; adding: string };
+    const there = added.get(adding);
+    if (there) return json(there);
     if (!list && !lists.some((one) => one.name === "To-dos")) lists.push({ path: "To-dos/To-dos.html", name: "To-dos", shared: false, open: 0 });
     const into = lists.find((one) => one.path === (list ?? "To-dos/To-dos.html"))!;
     const made = inList(text, into.name, day);
     todos.push(made);
+    added.set(adding, shown(made));
     return json(shown(made));
   }
   if (path === "/notes/lists" && method === "POST") {
@@ -128,6 +133,7 @@ beforeEach(() => {
   person++;
   asked = [];
   reading = 0;
+  added = new Map();
   before = after = null;
   lists = [
     { path: "To-dos/Groceries.html", name: "Groceries", shared: true, open: 2 },
@@ -416,26 +422,6 @@ describe("one that couldn't be added", () => {
     expect(onSignedOut).not.toHaveBeenCalled();
   });
 
-  it("isn't added as somebody else who signs in while it's being looked for", async () => {
-    open();
-    await box("Oat milk");
-    before = (what) => (what.startsWith("POST") ? unreachable() : undefined);
-    await add("Rice");
-    const again = await screen.findByRole("button", { name: "Try again" });
-    let arrive = () => {};
-    before = null;
-    after = (what) => (what === "GET /notes/todos" ? new Promise((resolve) => (arrive = resolve)) : undefined);
-    const sent = changes().length;
-    fireEvent.click(again);
-    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
-    unsavedWork.signedInAs("somebody else");
-    after = null;
-    await act(async () => arrive());
-    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
-    expect(changes()).toHaveLength(sent);
-    expect(todos.filter((todo) => todo.text === "Rice")).toHaveLength(0);
-  });
-
   it("is added as many times as it was asked for, when some got there and some didn't", async () => {
     open();
     await box("Oat milk");
@@ -457,6 +443,34 @@ describe("one that couldn't be added", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).toBeNull());
     expect(todos.filter((todo) => todo.text === "Rice")).toHaveLength(2);
+  });
+
+  it("is another than one saying the same that's been added since", async () => {
+    open();
+    await box("Oat milk");
+    before = (what) => (what.startsWith("POST") ? unreachable() : undefined);
+    await add("Rice");
+    const again = await screen.findByRole("button", { name: "Try again" });
+    before = null;
+    await add("Rice");
+    await waitFor(() => expect(todos.filter((todo) => todo.text === "Rice")).toHaveLength(1));
+    fireEvent.click(again);
+    await waitFor(() => expect(screen.queryByText(/Not added/)).toBeNull());
+    await waitFor(() => expect(todos.filter((todo) => todo.text === "Rice")).toHaveLength(2));
+  });
+
+  it("isn't taken for one that says the same for being put back or reworded", async () => {
+    open();
+    await box("Oat milk");
+    before = (what) => (what.startsWith("POST") ? unreachable() : undefined);
+    await add("Coffee");
+    await screen.findByRole("button", { name: "Try again" });
+    before = null;
+    // Another Coffee, which was never this one, is in the list by the time it's tried again.
+    Object.assign(todos.find((todo) => todo.text === "Coffee")!, { done: false, doneAt: null });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/Not added/)).toBeNull());
+    await waitFor(() => expect(todos.filter((todo) => todo.text === "Coffee")).toHaveLength(2));
   });
 
   it("is still being typed after looking at another page", async () => {
@@ -506,6 +520,45 @@ describe("Done", () => {
     expect(todos.find((todo) => todo.text === "Coffee")!.done).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(async () => expect(words(await under("Groceries"))).toEqual(["Oat milk", "Limes", "Coffee"]));
+  });
+});
+
+describe("one put back from Done", () => {
+  const untick = async () => {
+    open();
+    await box("Oat milk");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(await box("Coffee"));
+  };
+
+  it("is waited for by closing the window and by signing out", async () => {
+    let arrive = () => {};
+    before = (what) => (what.startsWith("PATCH") ? new Promise((resolve) => (arrive = resolve)) : undefined);
+    await untick();
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    const closing = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
+    let finished: boolean | null = null;
+    void unsavedWork.finish().then((done) => (finished = done));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    expect(finished).toBeNull();
+    await act(async () => arrive());
+    await waitFor(() => expect(finished).toBe(true));
+    expect(todos.find((todo) => todo.text === "Coffee")!.done).toBe(false);
+  });
+
+  it("is back in Done when it can't be, says so, and signing out meanwhile asks", async () => {
+    let fail = (_: unknown) => {};
+    before = (what) => (what.startsWith("PATCH") ? new Promise((_, reject) => (fail = reject)) : undefined);
+    await untick();
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    expect(screen.queryByRole("checkbox", { name: "Coffee" })).toBeNull();
+    const finishing = unsavedWork.finish();
+    await act(async () => fail(new TypeError("Failed to fetch")));
+    expect(await finishing).toBe(false);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uncloud can’t be reached.");
+    expect(await box("Coffee")).toBeChecked();
   });
 });
 

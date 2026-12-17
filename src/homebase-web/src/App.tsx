@@ -642,7 +642,7 @@ export default function App() {
   async function signOut(keepAsking = false) {
     // What's just been typed in a note is saved first, or somebody says to leave it.
     if (!(await unsavedWork.finish())) {
-      if (!window.confirm("Your latest changes to a page aren’t saved. Sign out and lose them?")) return;
+      if (!window.confirm("Your latest changes aren’t saved. Sign out and lose them?")) return;
       unsavedWork.abandon();
     }
     calendarSettings.cancel();

@@ -461,7 +461,7 @@ answered `401` when somebody else is signed in.
 | `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. |
 | `GET /todos?since=` | Every to-do still to do, and those ticked since that moment, by day, with the undated last; and the `lists`, each with `path`, `name`, `shared` and how many are `open`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, the `path` of its page, and `list` or `note` with that page's name. |
 | `GET /todos/done?before=&limit=` | What's been done, the last first, at most 500. |
-| `POST /todos` | `{ text, day, list }`: at the end of a list. |
+| `POST /todos` | `{ text, day, list, adding }`: at the end of a list. `adding` is an id for this one to-do, the same each time it's sent: asked for again by somebody who never heard, it's answered with the one that was added. Remembered as sittings are. |
 | `PATCH /todos/{id}` | `{ done, day, text, list }`. What's said is changed, `day: null` included, and the rest stays. Answers with it as it is now, whose id may be new. |
 | `DELETE /todos/{id}` | Out of its list, leaving any lines under it there. |
 | `POST /lists`, `PATCH`, `DELETE /lists?path=` | `{ name }`: making a list and renaming one; and deleting one, to Trash. |
@@ -501,7 +501,7 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
 - **Changing to-dos** shows at once, and is sent one thing at a time in the order it was done, by the id each has
   by then (`todoStore.ts`), whatever page is open by the time it's sent. What can't be done goes back to how it
   was and says why. New words that couldn't be saved are back in the field, and a to-do that couldn't be added
-  stays with **Try again**, which looks first for one that got there unheard.
+  stays with **Try again**, which adds it once even if it got there unheard.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
 The editor keeps `data-day` and `data-done` (`schema.ts`, `serialize.ts`). Any other that's made, such as the

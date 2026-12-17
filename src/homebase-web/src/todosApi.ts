@@ -56,9 +56,13 @@ export const listTodos = (since: Date) => ask<TodosPage>(`/notes/todos?${new URL
 export const listDone = (before: string | null) =>
   ask<DonePage>(`/notes/todos/done${before ? `?${new URLSearchParams({ before })}` : ""}`);
 
-/** A new one at the end of a list, or of the first list, made if there isn't one, when none is said. */
-export const addTodo = (text: string, day: string | null, list: string | null) =>
-  ask<Todo>("/notes/todos", { method: "POST", body: JSON.stringify({ text, day, list }) });
+/**
+ * A new one at the end of a list, or of the first list, made if there isn't one, when none is said.
+ *
+ * @param adding An id for this one, the same each time it's sent, so that it's added once.
+ */
+export const addTodo = (text: string, day: string | null, list: string | null, adding: string) =>
+  ask<Todo>("/notes/todos", { method: "POST", body: JSON.stringify({ text, day, list, adding }) });
 
 export const changeTodo = (id: string, change: TodoChange) =>
   ask<Todo>(`/notes/todos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) });

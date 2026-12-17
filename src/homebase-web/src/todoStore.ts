@@ -2,6 +2,7 @@ import { ProblemError, SignedOutError } from "./api";
 import { dateOf, today } from "./calendarTime";
 import { addTodo, changeTodo, deleteTodo, listTodos } from "./todosApi";
 import type { Todo, TodoChange, TodoList } from "./todosApi";
+import { newId } from "./ids";
 import { inTime } from "./patience";
 import { keepWork } from "./unsaved";
 
@@ -16,8 +17,8 @@ import { keepWork } from "./unsaved";
 export interface Row extends Todo {
   /** The same for as long as it's on the page, whatever becomes of its id. */
   key: string;
-  /** Being added, or why it couldn't be. */
-  adding?: { failed: string | null };
+  /** Being added, as which one, or why it couldn't be. */
+  adding?: { id: string; failed: string | null };
   /** Words typed for it that couldn't be saved, for typing again from. */
   unsaved?: string;
 }
@@ -45,6 +46,8 @@ export class TodoStore {
   /** Goes up with every change, so that a list asked for before one isn't shown after it. */
   private changes = 0;
   private loads = 0;
+  /** How many changes couldn't be made. */
+  private failures = 0;
   private keys = 0;
 
   constructor(readonly account: string | null) {}
@@ -174,6 +177,7 @@ export class TodoStore {
   }
 
   private refused(failure: unknown) {
+    this.failures++;
     if (failure instanceof SignedOutError) this.out();
     else this.error = why(failure);
   }
@@ -197,55 +201,39 @@ export class TodoStore {
       path: list?.path ?? "",
       list: list?.name ?? "To-dos",
       note: null,
-      adding: { failed: null },
+      adding: { id: newId(), failed: null },
     };
     this.error = "";
     this.changes++;
     this.rows = [...(this.rows ?? []), row];
     this.emit();
-    this.send(row.key, null);
+    this.send(row.key);
   }
 
-  /** How many a list has that say this for that day: one more than before, and one that may have been added was. */
-  private alike = (rows: readonly Todo[], row: Row) =>
-    rows.filter((one) => one.text === row.text && one.day === row.day && (one.path === row.path || (row.path === "" && one.list === row.list))).length;
-
-  private known = new Map<string, number>();
-
-  /** @param again Whether it's been tried already, and may have got there without anybody hearing. */
-  private send(key: string, again: "again" | null) {
+  /** It's the same one each time it's sent, so one that got there without anybody hearing isn't added again. */
+  private send(key: string) {
     void this.queue(async () => {
       const row = this.row(key);
       if (!row?.adding) return;
       try {
         this.mine();
-        if (again) {
-          const { todos } = await listTodos(dateOf(today()));
-          if (this.alike(todos, row) > (this.known.get(key) ?? 0)) {
-            this.known.delete(key);
-            // That one is this. Another saying the same has to be another.
-            for (const one of this.rows ?? [])
-              if (one.adding && one.key !== key && this.alike([one], row) > 0) this.known.set(one.key, (this.known.get(one.key) ?? 0) + 1);
-            return this.set(key, null);
-          }
-        } else this.known.set(key, this.alike((this.rows ?? []).filter((one) => !one.adding), row));
-        // Somebody else can have signed in while that was looked at.
-        this.mine();
-        const made = await addTodo(row.text, row.day, row.path || null);
-        this.known.delete(key);
-        this.set(key, { ...made, adding: undefined });
+        const made = await addTodo(row.text, row.day, row.path || null, row.adding.id);
+        // It can be on the page already, read since it was added.
+        const there = this.rows?.some((one) => one.key !== key && one.id === made.id);
+        this.set(key, there ? null : { ...made, adding: undefined });
       } catch (failure) {
         if (failure instanceof SignedOutError) this.out();
-        this.set(key, { adding: { failed: why(failure) } });
+        this.set(key, { adding: { ...row.adding, failed: why(failure) } });
       }
     });
   }
 
   /** Adds one again that couldn't be. */
   retry(key: string): void {
-    if (!this.row(key)?.adding?.failed) return;
-    this.set(key, { adding: { failed: null } });
-    this.send(key, "again");
+    const adding = this.row(key)?.adding;
+    if (!adding?.failed) return;
+    this.set(key, { adding: { ...adding, failed: null } });
+    this.send(key);
   }
 
   /** Lets go of one that couldn't be added, or of words that couldn't be saved. */
@@ -288,16 +276,50 @@ export class TodoStore {
   /** Does something to the lists themselves, after everything that's waiting, and says whether it was done. */
   async arrange(work: () => Promise<unknown>): Promise<void> {
     await this.queue(async () => {
-      this.mine();
-      await work();
+      try {
+        this.mine();
+        await work();
+      } catch (failure) {
+        // Counted before the next thing is begun, so that whoever is waiting for it all hears of it.
+        this.failures++;
+        throw failure;
+      }
     });
+  }
+
+  /** Puts back one that's been ticked off and may not be on the page, and says whether it was. */
+  async untick(todo: Todo): Promise<boolean> {
+    this.error = "";
+    this.emit();
+    let back = true;
+    await this.queue(async () => {
+      try {
+        this.mine();
+        await changeTodo(todo.id, { done: false });
+      } catch (failure) {
+        back = false;
+        this.refused(failure);
+        this.emit();
+      }
+    });
+    return back;
   }
 
   /** Waits for everything to have been sent, and says whether it all got there. */
   async settle(): Promise<boolean> {
+    const { failures } = this;
     while (this.waiting > 0) await this.tail;
-    return !this.unsaved;
+    return !this.unsaved && this.failures === failures;
   }
+}
+
+/** Whether everything got there, in the time there is. */
+async function settled(of: TodoStore, most: number): Promise<boolean> {
+  let all = false;
+  const settling = of.settle().then((done) => {
+    all = done;
+  });
+  return (await inTime(settling, most)) && all;
 }
 
 let account: string | null = null;
@@ -314,7 +336,7 @@ keepWork({
   signedInAs: (id) => {
     account = id;
   },
-  settleAll: async (most) => store.account !== account || ((await inTime(store.settle(), most)) && !store.unsaved),
+  settleAll: async (most) => store.account !== account || settled(store, most),
   abandonAll: () => {
     store = new TodoStore(null);
   },

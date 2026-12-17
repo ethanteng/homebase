@@ -121,6 +121,12 @@ public sealed class NotesApiTests : IAsyncLifetime
         Assert.Equal(("2026-12-16", "House", JsonValueKind.Null, false), (plumber.GetProperty("day").GetString(), plumber.GetProperty("list").GetString(),
             plumber.GetProperty("note").ValueKind, plumber.GetProperty("done").GetBoolean()));
         var id = plumber.GetProperty("id").GetString();
+        // Sent twice, having never heard the first time.
+        foreach (var _ in new[] { 1, 2 })
+            await Read(await _sam.PostAsJsonAsync("/api/notes/todos", new { text = "Sand the door", list, adding = "once" }));
+        var door = Assert.Single((await Read(await _sam.GetAsync("/api/notes/todos"))).GetProperty("todos").EnumerateArray(),
+            todo => todo.GetProperty("text").GetString() == "Sand the door");
+        await Read(await _sam.DeleteAsync($"/api/notes/todos/{door.GetProperty("id").GetString()}"));
 
         var changed = await Read(await _sam.PatchAsJsonAsync($"/api/notes/todos/{id}", new { day = (string?)null }));
         Assert.Equal(JsonValueKind.Null, changed.GetProperty("day").ValueKind);

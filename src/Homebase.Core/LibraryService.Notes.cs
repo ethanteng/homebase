@@ -547,7 +547,8 @@ public sealed partial class LibraryService
 
     private static LibraryException SavedAlready() => new("More of this note has been saved already.", "conflict");
 
-    private static string? Sitting(string? id) =>
+    /// <summary>What a request calls itself by, or null when it doesn't.</summary>
+    internal static string? Sitting(string? id) =>
         string.IsNullOrEmpty(id) ? null
         : id.Length <= 64 ? id
         : throw new LibraryException("Open the page again, then make your change.");

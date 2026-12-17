@@ -10,7 +10,7 @@ import Menu, { MenuItem } from "./Menu";
 import Notice from "./Notice";
 import ShareDialog from "./ShareDialog";
 import Sheet from "./Sheet";
-import { changeTodo, deleteList, listDone, makeList, renameList } from "./todosApi";
+import { deleteList, listDone, makeList, renameList } from "./todosApi";
 import type { Todo, TodoChange, TodoList } from "./todosApi";
 import { todoStore } from "./todoStore";
 import type { Row, TodoStore } from "./todoStore";
@@ -661,13 +661,9 @@ function Done({
   const undo = async (todo: Todo) => {
     setProblem("");
     setTodos((before) => before && before.filter((one) => one !== todo));
-    try {
-      await changeTodo(todo.id, { done: false });
-      void store.load();
-    } catch (failure) {
-      failed(failure);
+    // Sent as everything else is, so leaving waits for it. The page says why if it can't be.
+    if (!(await store.untick(todo)))
       setTodos((before) => before && [...before, todo].sort((a, b) => Date.parse(b.doneAt ?? "0") - Date.parse(a.doneAt ?? "0")));
-    }
   };
 
   const days = new Map<string, Todo[]>();

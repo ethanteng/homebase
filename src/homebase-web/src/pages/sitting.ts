@@ -4,6 +4,7 @@ import type { Plugin, Transaction } from "prosemirror-state";
 import { Mapping } from "prosemirror-transform";
 import { ProblemError, SignedOutError, StalePageError } from "../api";
 import type { PageData, PageKind, PageSave, SavedPage } from "../api";
+import { newId } from "../ids";
 import { inTime, within } from "../patience";
 import { keepWork } from "../unsaved";
 import { editing } from "./commands";
@@ -77,8 +78,6 @@ const AGAIN = [2000, 4000, 8000, 15_000, 30_000];
 const LOOK = 20_000;
 /** How long something typed can go unsaved before the page says it's still saving. */
 const LATE = 8000;
-/** An id nobody else has. A page opened over http has no randomUUID. */
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** A page as a new note starts: a title to type, and nothing else. */
 const blank = () => pageSchema.nodes.doc.create(null, pageSchema.nodes.heading.create({ level: 1 }));

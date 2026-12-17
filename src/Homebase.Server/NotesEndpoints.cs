@@ -112,7 +112,7 @@ internal static class NotesEndpoints
             CancellationToken cancellationToken) =>
         {
             var workspace = workspaces.For(user.Account);
-            var made = await workspace.Notes.AddAsync(request.Text, Day(request.Day), request.List, cancellationToken);
+            var made = await workspace.Notes.AddAsync(request.Text, Day(request.Day), request.List, cancellationToken, request.Adding);
             usage.Invalidate(workspace.Root);
             return Results.Ok(made);
         });
@@ -229,4 +229,5 @@ public sealed record MoveNote(string? Notebook);
 public sealed record NameIt(string? Name);
 /// <param name="Day">A day, as 2026-12-18, or nothing.</param>
 /// <param name="List">The list's page.</param>
-public sealed record NewTodo(string? Text, string? Day, string? List);
+/// <param name="Adding">An id for this one to-do, the same each time it's sent, so that it's added once.</param>
+public sealed record NewTodo(string? Text, string? Day, string? List, string? Adding = null);
