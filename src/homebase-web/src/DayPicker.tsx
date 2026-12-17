@@ -53,6 +53,10 @@ export default function DayPicker({
   };
   const opened = useRef(opener);
   opened.current = opener;
+  // Whether there's been a day to take away, or the start of a time, which gives it one. From then on it's offered for as
+  // long as this is open: opened over its button, this grows upward, and would move under whoever is typing or pressing.
+  const hasHadDay = useRef(false);
+  if (day !== null || typed) hasHadDay.current = true;
 
   /** With the time that's typed: what isn't one leaves the time there was. */
   const withTime = (typed: string | null): When => {
@@ -244,8 +248,7 @@ export default function DayPicker({
           )}
         </div>
       </div>
-      {/* A valid time already implies a day. Show this before blur can move a picker that opens above its button. */}
-      {(day !== null || reads !== null) && (
+      {hasHadDay.current && (
         <button type="button" className="day-none" onClick={() => onClose({ day: null, time: null, repeat: null })}>
           No day
         </button>

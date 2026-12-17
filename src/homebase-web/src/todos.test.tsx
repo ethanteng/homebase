@@ -371,8 +371,13 @@ describe("To-dos", () => {
     const time = picker.getByRole("textbox", { name: "Time" });
     expect(picker.queryByRole("button", { name: "No day" })).toBeNull();
     act(() => time.focus());
-    fireEvent.change(time, { target: { value: "930" } });
+    fireEvent.change(time, { target: { value: "9" } });
     const noDay = picker.getByRole("button", { name: "No day" });
+    // Nor does it come and go as a time is typed, between what's one so far and what isn't.
+    for (const typed of ["9:", "9:3", "9:30", "", "930"]) {
+      fireEvent.change(time, { target: { value: typed } });
+      expect(picker.queryByRole("button", { name: "No day" })).toBe(noDay);
+    }
     const tomorrow = picker.getByRole("button", { name: "Tomorrow" });
     fireEvent.pointerDown(tomorrow);
     act(() => tomorrow.focus());

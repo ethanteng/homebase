@@ -600,7 +600,7 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   `noon`, with what it's read as beside it. On a clock with two halves, 1 to 6 alone are in the afternoon. One that
   can't be read is outlined in red and leaves the time there was, and Escape shuts it all without what's half typed.
   A schedule of somebody's own is every so many days, weeks on chosen days, months or years, with a last day if they
-  like. With a day, it offers **No day** too. From Thursday the end of the week is as good as here, so it offers Monday instead.
+  like. With a day, or once a time is typed, it offers **No day** too. From Thursday the end of the week is as good as here, so it offers Monday instead.
 - **Pictures**: pasted, dropped or chosen, shown while they upload.
 - **Before there are any**: **New note**, **Add from Evernote** and **Add from Notion**.
 - **To-dos** (2A): a line to add one, with when it's for and its list, above the days; and the lists beside them in
