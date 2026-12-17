@@ -561,16 +561,27 @@ final class Completed {
     private(set) var todos: [Todo] = []
     private(set) var next: String?
     private(set) var failure: String?
+    private(set) var loading = false
+    private var request = 0
 
     init(list: String?) { self.list = list }
 
     /// As many as are here already, so that what somebody has scrolled to stays.
     func read(_ model: TodosModel) async { await read(model, from: nil) }
-    func more(_ model: TodosModel) async { if let next { await read(model, from: next) } }
+    func more(_ model: TodosModel) async {
+        guard !loading, let next else { return }
+        await read(model, from: next)
+    }
 
     private func read(_ model: TodosModel, from: String?) async {
+        request += 1
+        let (asked, list) = (request, self.list)
+        loading = true
+        defer { if request == asked { loading = false } }
         do {
             let page = try await model.done(in: list, before: from, limit: from == nil && !todos.isEmpty ? min(todos.count, 500) : nil)
+            try Task.checkCancellation()
+            guard request == asked, self.list == list else { return }
             let here = from == nil ? [] : todos
             // A host from before lists had their own says all of it.
             todos = here + page.todos.filter { new in (list == nil || new.path == list) && !here.contains { $0.id == new.id } }
@@ -578,7 +589,7 @@ final class Completed {
             failure = nil
         } catch is CancellationError {
         } catch {
-            failure = error.localizedDescription
+            if request == asked, self.list == list { failure = error.localizedDescription }
         }
     }
 
@@ -632,6 +643,11 @@ private struct CompletedSections: View {
                     .task { if todo.id == shown.last?.id { await done.more(todos) } }
                 }
             }
+        }
+        // An older host's page may have no rows for this list, but still have another page.
+        if done.next != nil {
+            Button("Load More Completed") { Task { await done.more(todos) } }
+                .disabled(done.loading)
         }
         // That the host can't be reached is said already.
         if let failure = done.failure, !todos.unreachable { Text(failure).font(.subheadline).foregroundStyle(.red) }
