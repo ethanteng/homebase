@@ -17,8 +17,8 @@ import { keepWork } from "./unsaved";
 export interface Row extends Todo {
   /** The same for as long as it's on the page, whatever becomes of its id. */
   key: string;
-  /** Being added, as which one, or why it couldn't be. */
-  adding?: { id: string; failed: string | null };
+  /** Being added, as which one, or why it couldn't be; and whether it's for another list than it was first sent to. */
+  adding?: { id: string; failed: string | null; elsewhere?: boolean };
   /** Words typed for it that couldn't be saved, for typing again from. */
   unsaved?: string;
   /** The host no longer returns the row that these unsaved words were for. */
@@ -224,6 +224,11 @@ export class TodoStore {
       try {
         this.mine();
         const made = await addTodo(row.text, row.day, row.path || null, row.adding.id);
+        if (row.adding.elsewhere && made.path !== row.path) {
+          // It had got to the list it was first for, which has gone since and taken it along. This is another.
+          this.set(key, { adding: { id: newId(), failed: null } });
+          return this.send(key);
+        }
         // It can be on the page already, read since it was added.
         const there = this.rows?.some((one) => one.key !== key && one.id === made.id);
         this.set(key, there ? null : { ...made, adding: undefined });
@@ -236,10 +241,12 @@ export class TodoStore {
 
   /** Adds one again that couldn't be, optionally to a different list if its original list is gone. */
   retry(key: string, list?: TodoList): void {
-    const adding = this.row(key)?.adding;
+    const row = this.row(key);
+    const adding = row?.adding;
     if (!adding?.failed) return;
     // The same request may already have succeeded even if its old list has since gone.
-    this.set(key, { adding: { ...adding, failed: null }, ...(list && { path: list.path, list: list.name }) });
+    const elsewhere = adding.elsewhere || (list !== undefined && list.path !== row?.path);
+    this.set(key, { adding: { ...adding, failed: null, elsewhere }, ...(list && { path: list.path, list: list.name }) });
     this.send(key);
   }
 

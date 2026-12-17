@@ -443,6 +443,35 @@ describe("one that couldn't be added", () => {
     expect(requests[1].adding).toBe(requests[0].adding);
   });
 
+  it.each([
+    ["at once", false],
+    ["tried again after that couldn't be reached either", true],
+  ])("is in the list that's chosen, even if it had got to one that's gone since with it in: %s", async (_, failing) => {
+    open();
+    await under("Groceries");
+    after = (what) => {
+      if (!what.startsWith("POST")) return;
+      // It's added, nobody hears, and then the list is deleted somewhere else.
+      lists = lists.filter((list) => list.name !== "Groceries");
+      todos = todos.filter((todo) => todo.path !== "To-dos/Groceries.html");
+      return unreachable();
+    };
+    await add("Rice");
+    const drafts = await under("Unsaved to-dos");
+    after = null;
+    if (failing) before = (what) => (what.startsWith("POST") ? unreachable() : undefined);
+    fireEvent.click(within(drafts).getByRole("button", { name: "Choose list…" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Add “Rice” to a list" })).getByRole("button", { name: "House" }));
+    if (failing) {
+      const again = await screen.findByRole("button", { name: "Try again" });
+      before = null;
+      fireEvent.click(again);
+    }
+    await waitFor(() => expect(todoStore(`u${person}`).unsaved).toBe(false));
+    expect(todos.filter((todo) => todo.text === "Rice").map((todo) => todo.list)).toEqual(["House"]);
+    expect(await within(await under("House")).findByRole("checkbox", { name: "Rice" })).toBeInTheDocument();
+  });
+
   it("isn't added twice when it was only the answer that was lost", async () => {
     open();
     await box("Oat milk");

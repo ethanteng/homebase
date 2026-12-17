@@ -507,7 +507,9 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
 - **Changing to-dos** shows at once, and is sent one thing at a time in the order it was done, by the id each has
   by then (`todoStore.ts`), whatever page is open by the time it's sent. What can't be done goes back to how it
   was and says why. New words that couldn't be saved are back in the field, and a to-do that couldn't be added
-  stays with **Try again**, which adds it once even if it got there unheard.
+  stays with **Try again**, which adds it once even if it got there unheard. When the list it was for has gone, it's
+  under **Unsaved to-dos**, with **Choose list…** to put it in another. New words for a to-do that was changed or
+  deleted somewhere else are there too, to copy.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
 The editor keeps `data-day` and `data-done` (`schema.ts`, `serialize.ts`). Any other that's made, such as the
