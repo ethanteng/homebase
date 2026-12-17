@@ -47,7 +47,8 @@ export interface Picking {
   anchor: HTMLElement;
 }
 
-const whenOf = ({ attrs }: PageNode): When => ({ day: attrs.day as string | null, time: attrs.time as string | null, repeat: attrs.repeat as string | null });
+/** When a checklist line is for. */
+export const whenOf = ({ attrs }: PageNode): When => ({ day: attrs.day as string | null, time: attrs.time as string | null, repeat: attrs.repeat as string | null });
 
 const REPEATS =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +

@@ -96,7 +96,7 @@ public sealed partial class LibraryService
                 ?? throw new LibraryException("This page changed since you opened it.", "stale");
             if (!supportsTaskPlans && TaskLines.Read(before.Html).Any(line =>
                 line.Marks is { Time: not null } or { Repeat: not null } or { Order: not null }))
-                throw new LibraryException("Update Uncloud or open this note in a browser to edit its scheduled to-dos.", "conflict");
+                throw new LibraryException("This version can’t save the to-dos in this note. Reload the page, or update the app.", "conflict");
             var merged = changes.Aggregate(settled, (page, change) => TaskLines.Apply(page, change, loosely: true));
 
             var now = Clock.GetUtcNow();

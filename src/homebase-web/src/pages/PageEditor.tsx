@@ -29,6 +29,7 @@ import { nameTogether } from "../api";
 import { today } from "../calendarTime";
 import type { Passage } from "../comments";
 import DayPicker from "../DayPicker";
+import { chosenOver } from "../days";
 import type { When } from "../days";
 import { findPassage, MAX_QUOTE, pageText, passageBetween } from "./anchors";
 import { cleanPage, unstyled } from "./clean";
@@ -40,7 +41,7 @@ import { pageSchema } from "./schema";
 import type { Sitting } from "./sitting";
 import { allowedLink, isPage, linkTarget } from "./urls";
 import type { LinkTarget } from "./urls";
-import { ItemView, PictureView } from "./views";
+import { ItemView, PictureView, whenOf } from "./views";
 import type { Picking } from "./views";
 
 const { nodes, marks } = pageSchema;
@@ -493,14 +494,17 @@ export function PageEditor({
     editor.focus();
   };
 
-  const pickDay = ({ day, time, repeat }: When) => {
+  const pickDay = (chosen: When) => {
     const editor = view.current;
     const at = picking?.at();
+    const shown = picking?.when;
     choosing.current = null;
     setPicking(null);
     const line = editor && at !== undefined ? editor.state.doc.nodeAt(at) : null;
-    if (!editor || at === undefined || line?.type !== nodes.list_item || line.attrs.checked === null) return;
-    const same = line.attrs.day === day && line.attrs.time === time && line.attrs.repeat === repeat;
+    if (!editor || !shown || at === undefined || line?.type !== nodes.list_item || line.attrs.checked === null) return;
+    const now = whenOf(line);
+    const { day, time, repeat } = chosenOver(now, shown, chosen);
+    const same = now.day === day && now.time === time && now.repeat === repeat;
     // Where it was among one day's says nothing of where it is among another's.
     const order = line.attrs.day === day ? (line.attrs.order as string | null) : null;
     if (!same) editor.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day, time, repeat, order }));
