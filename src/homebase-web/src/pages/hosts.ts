@@ -61,7 +61,7 @@ export function sharedPages(token: string, access: ShareAccess): PageHost {
     days: () => true,
     ...(editor && {
       save: (path, content, etag, save) => saveSharedPage(token, path, content, etag, save),
-      saveCopy: (path, content) => saveSharedPageCopy(token, path, content),
+      saveCopy: (path, content, sitting) => saveSharedPageCopy(token, path, content, sitting),
     }),
   };
 }

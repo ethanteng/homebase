@@ -5,10 +5,11 @@ const SLOWEST = 8;
 /**
  * A request that gives up in the end, so that a connection that died without saying so is tried again.
  *
- * @param size How much is being sent, in characters or bytes.
+ * @param size How much there is to send or read, in characters or bytes. Infinity, when there's no knowing, never gives up.
  */
 export async function within<T>(size: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
+  if (size === Infinity) return work(controller.signal);
   let timer = 0;
   // Given up on here even where whatever is asked doesn't listen for it.
   const enough = new Promise<never>((_, refuse) => {

@@ -163,6 +163,15 @@ public sealed class PageTests : IDisposable
         Assert.Equal("Soup copy.html", await _library.SavePageCopyAsync("Soup.html", Edit, CancellationToken.None));
         Assert.Contains("<title>Leek soup</title>", File.ReadAllText(Local("Soup copy.html")));
         Assert.Equal("Soup copy 2.html", await _library.SavePageCopyAsync("Soup.html", Edit, CancellationToken.None));
+
+        // An editor that never heard its copy was kept asks again, and is told where it is, even once the page has gone.
+        Assert.Equal("Soup copy 3.html", await _library.SavePageCopyAsync("Soup.html", Edit, CancellationToken.None, "laptop"));
+        Assert.Equal("Soup copy 3.html", await _library.SavePageCopyAsync("Soup.html", Edit, CancellationToken.None, "laptop"));
+        // Another editor, or something else to keep, is another copy; and so is one whose copy has been deleted.
+        Assert.Equal("Soup copy 4.html", await _library.SavePageCopyAsync("Soup.html", Edit, CancellationToken.None, "phone"));
+        Assert.Equal("Soup copy 5.html", await _library.SavePageCopyAsync("Soup.html", "<p>More</p>", CancellationToken.None, "laptop"));
+        File.Delete(Path.Combine(_root, "Soup copy 3.html"));
+        Assert.Equal("Soup copy 3.html", await _library.SavePageCopyAsync("Soup.html", Edit, CancellationToken.None, "laptop"));
         Assert.Equal(newer, File.ReadAllText(Local("Soup.html")));
     }
 

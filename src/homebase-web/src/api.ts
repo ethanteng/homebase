@@ -939,10 +939,10 @@ export interface SharedPageCopy {
   inLink: boolean;
 }
 
-export async function saveSharedPageCopy(token: string, path: string, content: string): Promise<SharedPageCopy> {
+export async function saveSharedPageCopy(token: string, path: string, content: string, sitting: string): Promise<SharedPageCopy> {
   const saved = await api<{ path: string | null; name: string }>(
     `/shared/${encodeURIComponent(token)}/page/copy?${new URLSearchParams({ path })}`,
-    { method: "POST", body: JSON.stringify({ content }) },
+    { method: "POST", body: JSON.stringify({ content, sitting }) },
   );
   return { name: saved.name, inLink: saved.path != null };
 }
@@ -952,11 +952,14 @@ async function putPage(url: string, content: string, etag: string, save: PageSav
   return { etag: answer.etag, merged: answer.merged === true };
 }
 
-/** Saves a page as a new one beside it, leaving it as it is, and says where the new one is. */
-export async function savePageCopy(path: string, content: string): Promise<string> {
+/**
+ * Saves a page as a new one beside it, leaving it as it is, and says where the new one is. Asked again by the
+ * same open editor to keep the same thing, it's the same one.
+ */
+export async function savePageCopy(path: string, content: string, sitting: string): Promise<string> {
   const saved = await ownApi<{ path: string }>(`/files/page/copy?${new URLSearchParams({ path })}`, {
     method: "POST",
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, sitting }),
   });
   return saved.path;
 }

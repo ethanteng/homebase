@@ -34,9 +34,10 @@ export interface PageHost {
   save?: (path: string, content: string, etag: string, save: PageSave) => Promise<SavedPage>;
   /**
    * A path, for a page of your own or a copy the link can open, or `{ inLink: false }` when a link
-   * saved the copy into its owner's folder only.
+   * saved the copy into its owner's folder only. The same sitting asking again to keep the same thing gets
+   * the same copy.
    */
-  saveCopy?: (path: string, content: string) => Promise<string | { name: string; inLink: boolean }>;
+  saveCopy?: (path: string, content: string, sitting: string) => Promise<string | { name: string; inLink: boolean }>;
   /** What only your own notes have: making one, naming its file, and pictures. */
   notes?: NoteHost;
   /** Whether a checklist line of this page can have a day, which puts it in To-dos. */
@@ -158,6 +159,8 @@ export class Sitting {
   private lookTimer: number | undefined;
   private looking = false;
   private uploading: Promise<void> = Promise.resolve();
+  /** About how long the page is, which says how long reading it again can take. */
+  private length = 0;
   /** How many places on the screen show it. */
   private shown = 0;
   private leaving = false;
@@ -212,6 +215,20 @@ export class Sitting {
     return this.opening;
   }
 
+  /**
+   * Asks the host for something, as whoever opened this and nobody else. Somebody else can sign in while it's
+   * on its way, and then its answer isn't acted on: that would be asking for more as them.
+   */
+  private async ask<T>(size: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const mine = () => {
+      if (this.account !== account) throw new SignedOutError("Sign in again.");
+    };
+    mine();
+    const answer = await within(size, work);
+    mine();
+    return answer;
+  }
+
   private async read() {
     this.failure = null;
     try {
@@ -219,11 +236,12 @@ export class Sitting {
         this.path = (await this.before) ?? this.path;
         this.before = null;
       }
-      const data = await this.host.load(this.path!);
+      // How long the page is isn't known yet, so there's no saying how long is too long for it.
+      const data = await this.ask(Infinity, () => this.host.load(this.path!));
       if (data) this.take(data);
     } catch (error) {
       // Nothing has been changed yet, so a session that's ended goes back to signing in, as elsewhere.
-      if (error instanceof SignedOutError && this.host.signedOut) this.host.signedOut();
+      if (error instanceof SignedOutError && this.account === account && this.host.signedOut) this.host.signedOut();
       else this.failure = error instanceof ProblemError ? error.message : "Uncloud can’t be reached.";
     }
     this.emit();
@@ -231,6 +249,7 @@ export class Sitting {
 
   private take(data: PageData) {
     const { doc, simplified } = readPage(data.html);
+    this.length = data.html.length;
     this.kind = data.kind;
     this.editable = data.editable && !!this.host.save;
     this.simplified = simplified;
@@ -369,7 +388,8 @@ export class Sitting {
     const latest = () => number === this.number && !this.closed;
     try {
       const content = toXhtml(doc);
-      const answer = await within(content.length, async (signal) => {
+      this.length = content.length;
+      const answer = await this.ask(content.length, async (signal) => {
         const save = { sitting: this.id, number, signal };
         return this.path !== null && this.etag !== null
           ? { ...(await this.host.save!(this.path, content, this.etag, save)), path: this.path }
@@ -415,7 +435,7 @@ export class Sitting {
    */
   private async catchUp(doc: PageNode, answer: SavedPage & { path: string }, latest: () => boolean): Promise<boolean> {
     this.uncertain = true;
-    const data = await within(0, () => this.host.load(answer.path));
+    const data = await this.ask(this.length, () => this.host.load(answer.path));
     if (!latest() || !data) return false;
     // Something else has happened to it since, and more has been typed here: what to do about that is the
     // host's to say, when it's sent what's here from the version before both.
@@ -442,6 +462,8 @@ export class Sitting {
 
   private async failed(error: unknown, doc: PageNode, latest: () => boolean) {
     if (error instanceof SignedOutError) {
+      // Somebody else is signed in by now, and it may have been saved before they were.
+      if (this.account !== account) this.uncertain = true;
       this.trouble = { kind: "ended" };
       return;
     }
@@ -476,7 +498,7 @@ export class Sitting {
   private async refused(doc: PageNode, latest: () => boolean) {
     this.refusals++;
     try {
-      const data = this.refusals > 3 ? null : await within(0, () => this.host.load(this.path!));
+      const data = this.refusals > 3 ? null : await this.ask(this.length, () => this.host.load(this.path!));
       if (!latest()) return;
       const theirs = data && readPage(data.html).doc;
       const ours = theirs && [this.base!, ...this.maybe].reverse().find((one) => says(theirs, one));
@@ -491,7 +513,8 @@ export class Sitting {
 
   /** Finds the page where it's been moved to, if it has been and that can be told. */
   private async follow(): Promise<boolean> {
-    const to = this.path === null ? null : await this.host.moved?.(this.path).catch(() => null);
+    const from = this.path;
+    const to = from === null || !this.host.moved ? null : await this.ask(0, () => this.host.moved!(from)).catch(() => null);
     if (!to || to === this.path) return false;
     this.path = to;
     return true;
@@ -537,7 +560,8 @@ export class Sitting {
     const known = this.etag!;
     this.looking = true;
     try {
-      const data = await this.host.load(this.path, known);
+      const { path } = this;
+      const data = await this.ask(this.length, () => this.host.load(path, known));
       if (!data || data.etag === known || this.unsaved || this.etag !== known || this.closed || this.locked) return;
       this.adopt(this.base!, data);
       this.kind = data.kind;
@@ -550,8 +574,9 @@ export class Sitting {
       this.emit();
     } catch (error) {
       if (this.unsaved || this.closed) return;
-      if (error instanceof SignedOutError) this.host.signedOut?.();
-      else if (error instanceof ProblemError && error.status === 404) {
+      if (error instanceof SignedOutError) {
+        if (this.account === account) this.host.signedOut?.();
+      } else if (error instanceof ProblemError && error.status === 404) {
         // Looked at again where it is now, the next time.
         if (!(await this.follow())) this.trouble = { kind: "gone" };
         this.emit();
@@ -574,7 +599,7 @@ export class Sitting {
       // Once, even if the page couldn't be read again after it.
       if (!this.kept?.doc.eq(doc)) {
         const content = toXhtml(doc);
-        const copy = await within(content.length, () => this.host.saveCopy!(this.path!, content));
+        const copy = await this.ask(content.length, () => this.host.saveCopy!(this.path!, content, this.id));
         this.copies++;
         this.kept = {
           doc,
@@ -598,7 +623,7 @@ export class Sitting {
 
   private async again() {
     const path = this.path!;
-    const data = await within(0, () => this.host.load(path));
+    const data = await this.ask(this.length, () => this.host.load(path));
     if (!data) return;
     // From here on it's another page: read afresh, by an editor that hasn't saved it yet. Until it has been,
     // what's here is still what somebody typed and isn't saved.
@@ -704,7 +729,7 @@ export class Sitting {
       if (this.stuck && this.trouble?.kind !== "changed") throw new ProblemError("This picture hasn’t been added.", 409);
       const path = this.path;
       if (!waiting()) return;
-      const src = await within(file.size, (signal) => this.host.notes!.addPicture(path, file, signal));
+      const src = await this.ask(file.size, (signal) => this.host.notes!.addPicture(path, file, signal));
       const tr = waiting() && this.state ? putPicture(this.state, id, src) : null;
       this.pictures = this.pictures.filter((one) => one.id !== id);
       if (tr) this.change(tr);
@@ -770,7 +795,7 @@ export class Sitting {
       // typed on a phone would otherwise rename it under the phone.
       if (from !== null && this.savedAt !== null && this.trouble === null && this.account === account && this.host.notes?.name && this.host.notes.has(from))
         try {
-          to = (await within(0, () => this.host.notes!.name!(from))).path;
+          to = (await this.ask(0, () => this.host.notes!.name!(from))).path;
         } catch {
           // It keeps the name it has until it's next changed and left.
         }

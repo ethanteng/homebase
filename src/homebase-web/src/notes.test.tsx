@@ -5,8 +5,10 @@ import App from "./App";
 import { ProblemError, SignedOutError, StalePageError } from "./api";
 import { FakeHost } from "./pages/fakeHost";
 import { readPage } from "./pages/read";
-import { abandonAll, openSittings } from "./pages/sitting";
+import { ownNotes } from "./pages/hosts";
+import { abandonAll, openPage, openSittings } from "./pages/sitting";
 import { noteWords } from "./noteWords";
+import { unsavedWork } from "./unsaved";
 
 /**
  * The Notes page (docs/notes.md, The web app): the notes listed, by notebook or by a search, and the one
@@ -397,6 +399,37 @@ describe("signing out with something typed", () => {
     await waitFor(() => expect(confirm).toHaveBeenCalled(), { timeout: 8000 });
     expect(asked).not.toContain("DELETE /session");
     expect(screen.getByText(/Soon: Lisbon/, { selector: ".page-content *" })).toBeInTheDocument();
+  });
+
+  it("never shows in anybody else's list, though its answer comes once they've opened it", async () => {
+    some();
+    unsavedWork.signedInAs("ada");
+    const hers = openPage(ownNotes, "Notes/Travel/Lisbon in March.html");
+    await hers.open();
+    let arrive = () => {};
+    server.after = (what) => (what.startsWith("save") ? new Promise((resolve) => (arrive = resolve)) : undefined);
+    hers.dispatch(hers.state!.tr.insertText("Secret ", 1));
+    await waitFor(() => expect(server.saves).toHaveLength(1), { timeout: 3000 });
+
+    unsavedWork.signedInAs(`u${person}`);
+    server.pages = new Map();
+    server.put("Notes/Bo’s.html", "<h1>Bo’s</h1>");
+    books = [];
+    await openNotes();
+    await waitFor(() => expect(rows()).toEqual(["Bo’s"]));
+    // Not for a moment, either, before the list is next read.
+    const seen = new Set<string | null | undefined>();
+    const watching = new MutationObserver(() => rows().forEach((title) => seen.add(title)));
+    watching.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await act(async () => arrive());
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    // Something else is drawn, so that it's known to have been watching.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search notes" }), { target: { value: "x" } });
+    await screen.findByRole("button", { name: "Clear the search" });
+    watching.disconnect();
+    expect([...seen]).toEqual(["Bo’s"]);
+    unsavedWork.signedInAs("ada");
+    unsavedWork.abandon();
   });
 
   it("is still there after signing in again, when the session ended by itself", async () => {

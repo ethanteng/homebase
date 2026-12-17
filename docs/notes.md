@@ -248,7 +248,8 @@ or not anybody is still looking.
 - **Signing out** saves everything first, and asks if it can't. When a session ends by itself, what was typed stays
   in the window, in memory only, and is saved once the same person signs in there again. Nobody else who does sees
   it. Another tab can sign somebody else in under this one, since they share a cookie, so each request says who
-  it's for (`X-Homebase-User`), and the host answers `401` if that isn't who's signed in.
+  it's for (`X-Homebase-User`), and the host answers `401` if that isn't who's signed in. An answer that comes
+  after somebody else has signed in isn't acted on until whoever it's for is back.
 - **Left without choosing**, a note that changed elsewhere is kept as a copy beside it, and one that was deleted or
   renamed as a new note. It goes on trying until it is.
 
@@ -471,6 +472,7 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
 | --- | --- |
 | `GET` with `If-None-Match` | 304 when the page is the version named. |
 | `PUT` with `{ content, sitting, number }` | A save [as it's typed](#saving-as-its-typed). Answers with `etag`, and `merged` when changes to single lines were made to it. Without a sitting, as it is today. |
+| `POST …/copy` with `{ content, sitting }` | What was typed, kept as a page beside one that changed. The same sitting asking again to keep the same thing is told where it is, rather than given another. |
 
 ## The web app
 
