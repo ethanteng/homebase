@@ -39,7 +39,11 @@ public sealed record CalendarNotes(string Html, string Text);
 public sealed record CalendarEventWhole(string Id, long Calendar, string? Title, bool AllDay, string Start, string End, string? TimeZone,
     string? Location, bool Busy, bool Tentative, string? Answer, bool Repeating, bool Booking, string? Video,
     CalendarNotes? Notes, IReadOnlyList<CalendarGuest> Guests, string? Link, bool CanAnswer, BookingView? Booked, string? Repeat, bool CanEdit, string? Version)
-    : CalendarEventView(Id, Calendar, Title, AllDay, Start, End, TimeZone, Location, Busy, Tentative, Answer, Repeating, Booking, Video);
+    : CalendarEventView(Id, Calendar, Title, AllDay, Start, End, TimeZone, Location, Busy, Tentative, Answer, Repeating, Booking, Video)
+{
+    /// <summary>Where one of the person's own was before it was only there; null for one that was made there, or is somewhere else.</summary>
+    public KeptFrom? From { get; init; }
+}
 
 /// <summary>What's in a range, and where the changes had got to when it was read.</summary>
 public sealed record CalendarSchedule(long Cursor, IReadOnlyList<CalendarEventView> Events)
@@ -85,8 +89,9 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         var blocks = index.Blocks();
         // A meeting is in the schedule itself, unless the calendar it's in now isn't shown, or isn't here.
         var itself = new Dictionary<string, bool>(StringComparer.Ordinal);
-        bool IsShown(string booking) => itself.TryGetValue(booking, out var known) ? known : itself[booking] = index.Booking(booking) is { } meeting
-            && BookingState.Of(index, meeting, options.Clock.GetUtcNow(), options.JustWritten).Calendar is { Shown: true };
+        var kept = blocks.Count > 0 && index.Own().Shown ? index.KeptBookings() : new HashSet<string>();
+        bool IsShown(string booking) => itself.TryGetValue(booking, out var known) ? known : itself[booking] = kept.Contains(booking) || (index.Booking(booking) is { } meeting
+            && BookingState.Of(index, meeting, options.Clock.GetUtcNow(), options.JustWritten).Calendar is { Shown: true });
         var slack = (long)TimeSpan.FromDays(2).TotalMilliseconds;
         var found = new Dictionary<string, (Happening Happening, CalendarEventView View)>(StringComparer.Ordinal);
         var done = new HashSet<long>();
@@ -160,7 +165,10 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
             calendar is not null && CanAnswer(calendar, happening.Event),
             booking is null ? null : BookingView.Of(index, BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)),
             series.Main is { Rules: [var rule], Also.Count: 0 } main ? CalendarRepeats.Plain(rule, main.Start)?.Text : null,
-            canEdit, canEdit ? row.Tag : null);
+            canEdit, canEdit ? row.Tag : null)
+        {
+            From = canEdit ? index.KeptFrom(row.Remote) : null,
+        };
     }
 
     /// <summary>What the schedule knows an event by: for one that repeats, at one of its times, or its first when that isn't said.</summary>
@@ -203,7 +211,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
     /// written to. In somebody else's calendar, shared with them, the answer is that somebody's to give.
     /// </summary>
     internal static bool CanAnswer(StoredCalendar calendar, ReadEvent read) =>
-        calendar is { Owned: true, Writable: true } && read.Guests.Any(guest => guest is { Self: true, Organizer: false });
+        calendar is { Owned: true, Writable: true, Account: not CalendarAccount.OwnId } && read.Guests.Any(guest => guest is { Self: true, Organizer: false });
 
     public CalendarChanges Changes(long? since)
     {

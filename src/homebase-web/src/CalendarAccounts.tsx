@@ -4,6 +4,7 @@ import { Check, ChevronDown, ChevronRight, LoaderCircle, Plus } from "lucide-rea
 import { api, ProblemError, SignedOutError } from "./api";
 import { accountTitle, CALENDAR_COLORS, calendarMark, COLORS_IN_ORDER, copyWords, isOwn } from "./calendarApi";
 import type { CalendarAccount, CalendarColor, CalendarGroup, CalendarProvider, CalendarView, GoogleStart, WeekStart } from "./calendarApi";
+import { AskDisconnect, KeepRows } from "./CalendarKeeping";
 import CalendarSheet from "./CalendarSheet";
 import type { MailAccount } from "./mailApi";
 
@@ -94,6 +95,7 @@ export function CalendarAccountsPage({
   onConnect,
   first,
   onWeekStart,
+  onKept,
   onDisconnected,
   onError,
 }: {
@@ -105,15 +107,17 @@ export function CalendarAccountsPage({
   /** The day weeks start on now, 0 for Sunday, whether chosen or as the browser's language has it. */
   first: number;
   onWeekStart: (day: Exclude<WeekStart, null>) => void;
+  /** What becomes of an account's events has been changed. */
+  onKept: (account: CalendarAccount) => void;
   onDisconnected: (said: string) => void;
   onError: (failure: unknown) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const own = groups.find(isOwn)?.calendars[0];
 
+  const [leaving, setLeaving] = useState<{ account: CalendarAccount; title: string } | null>(null);
   async function disconnect(account: CalendarAccount, title: string) {
-    const provider = account.kind === "feed" ? "" : ` Nothing is deleted from ${account.providerName}.`;
-    if (!window.confirm(`Disconnect ${title}? Its calendars go from Uncloud.${provider}`)) return;
+    setLeaving(null);
     setBusy(account.id);
     try {
       await api(`/calendar/accounts/${account.id}`, { method: "DELETE" });
@@ -200,7 +204,7 @@ export function CalendarAccountsPage({
                       className="row-action danger"
                       disabled={busy === account.id}
                       aria-label={`Disconnect ${title}`}
-                      onClick={() => void disconnect(account, title)}
+                      onClick={() => setLeaving({ account, title })}
                     >
                       Disconnect
                     </button>
@@ -233,9 +237,13 @@ export function CalendarAccountsPage({
                 ))}
               </tbody>
             </table>
+            {account.keeping && state !== "starting" && state !== "copying" && (
+              <KeepRows account={{ ...account, keeping: account.keeping }} onChanged={onKept} onError={onError} />
+            )}
           </section>
         );
       })}
+      {leaving && <AskDisconnect {...leaving} onDisconnect={() => void disconnect(leaving.account, leaving.title)} onClose={() => setLeaving(null)} />}
       {accounts !== null && (
         <section className="calendar-account calendar-preference">
           <h2 id="calendar-week-start">Week starts on</h2>
@@ -254,7 +262,7 @@ export function CalendarAccountsPage({
 }
 
 /** What each service is called where one is chosen, shorter than its whole name. */
-const SERVICES: Record<string, string> = {
+export const SERVICES: Record<string, string> = {
   google: "Google",
   icloud: "iCloud",
   fastmail: "Fastmail",

@@ -496,7 +496,7 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         };
 
         var deleting = owner.DeleteAsync($"/api/users/{id}");
-        Task<CalendarAccount> connecting;
+        Task<GoogleConnection> connecting;
         bool overlapped;
         try
         {
@@ -508,7 +508,7 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         finally { finishRevocation.TrySetResult(); }
 
         await Ok(await deleting);
-        Assert.Equal(_home.Google.Address, (await connecting).Address);
+        Assert.Equal(_home.Google.Address, (await connecting).Account.Address);
         Assert.Single(_home.Google.Revoked);
         Assert.False(overlapped);
     }
@@ -534,6 +534,8 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         Assert.True(Of(people, "member") >= 500 * 4000, $"{Of(people, "member")}");
         Assert.True(Of(people, "owner") < 500 * 4000, $"{Of(people, "owner")}");
 
+        // All of it, for events that aren't added to Uncloud.
+        await Ok(await member.PatchAsJsonAsync($"/api/calendar/accounts/{account}", new { adding = false }));
         await Ok(await member.DeleteAsync($"/api/calendar/accounts/{account}"));
         Assert.InRange(Homebase.Core.Accounts.UsageService.Walk(Path.Combine(root, ".calendar")), 0, 300_000);
         Assert.DoesNotContain("nnnnnnnn", string.Concat(Directory.GetFiles(Path.Combine(root, ".calendar")).Select(file => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file)))));
@@ -558,7 +560,8 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
             Assert.True(host.Services.GetRequiredService<CalendarAccountStore>().Remove(id, account));
             // The host stops after committing the deletion and before it can give the space back.
             using var index = store.Open();
-            Assert.True(index.Forget(account));
+            index.SetKeeping(account, CalendarKeeping.Usual with { Adding = false });
+            Assert.True(index.Forget(account, DateTimeOffset.UtcNow));
             Assert.Equal([CalendarAccount.OwnId], index.Accounts());
         }
         var before = new FileInfo(database).Length;

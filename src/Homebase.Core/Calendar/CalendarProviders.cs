@@ -16,7 +16,11 @@ public enum CalendarKind
 /// <summary>A calendar service people already have, and how Uncloud reaches it.</summary>
 /// <param name="Server">Where its CalDAV starts, for one Uncloud knows; null for one to type in.</param>
 /// <param name="Hint">What it wants to connect, and where that's made, said when it refuses.</param>
-public sealed record CalendarProvider(string Id, string Name, CalendarKind Kind, Uri? Server, string Hint);
+public sealed record CalendarProvider(string Id, string Name, CalendarKind Kind, Uri? Server, string Hint)
+{
+    /// <summary>What it's called beside what's in it: Google, rather than Google Calendar.</summary>
+    public string Short => Name.EndsWith(" Calendar", StringComparison.Ordinal) ? Name[..^" Calendar".Length] : Name;
+}
 
 /// <summary>The services Uncloud knows how to reach (docs/calendar.md, Connecting calendars).</summary>
 public static class CalendarProviders

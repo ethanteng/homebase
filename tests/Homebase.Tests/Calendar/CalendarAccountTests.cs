@@ -370,6 +370,8 @@ public sealed class CalendarAccountTests : IAsyncDisposable
         var id = await ConnectAsync(host, owner, _home.ICloud());
         var cursor = (await GetAsync(owner, "changes")).GetProperty("cursor").GetInt64();
         var calendar = (await CalendarsAsync(owner))["Home"].GetProperty("id").GetInt64();
+        // Its events aren't added to Uncloud, where they'd stay (KeepingTests).
+        await Ok(await owner.PatchAsJsonAsync($"/api/calendar/accounts/{id}", new { adding = false }));
 
         await Ok(await owner.DeleteAsync($"/api/calendar/accounts/{id}"));
 

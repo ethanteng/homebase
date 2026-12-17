@@ -111,7 +111,8 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
                 var mine = !each.Is(Cs + "shared") && (owner is null || me is null || Key(owner.AbsolutePath) == Key(me.AbsolutePath));
                 calendars.Add(new FoundCalendar(Same(place), Text(each, Dav + "displayname") ?? "Calendar",
                     ZoneOf(Text(each, Cal + "calendar-timezone")), mine, Writable(each.Property(Dav + "current-user-privilege-set")),
-                    Token: Text(each, Dav + "sync-token"), Tag: Text(each, Cs + "getctag")));
+                    Token: Text(each, Dav + "sync-token"), Tag: Text(each, Cs + "getctag"),
+                    Whose: !mine ? Whose.Others : owner is null || me is null ? Whose.Seems : Whose.Theirs));
             }
         }
         if (calendars.Count == 0 && unsure.Count > 0)
@@ -224,11 +225,12 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
     }
 
     /// <summary>Deletes an event, if it's still the one with this tag. One that's gone already is as good; false when it's changed.</summary>
-    public async Task<bool> DeleteAsync(string calendar, string key, string tag, CancellationToken cancellationToken)
+    /// <param name="tell">Whether whoever asked the person to it hears that they're not coming, from a server that tells them (RFC 6638).</param>
+    public async Task<bool> DeleteAsync(string calendar, string key, string tag, CancellationToken cancellationToken, bool tell = true)
     {
         var answer = await SendAsync(new CalendarAsk(HttpMethod.Delete, new Uri(new Uri(calendar), key))
         {
-            Headers = [("If-Match", tag)],
+            Headers = tell ? [("If-Match", tag)] : [("If-Match", tag), ("Schedule-Reply", "F")],
         }, cancellationToken);
         if (answer.Status == HttpStatusCode.PreconditionFailed) return false;
         return answer.Ok || answer.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone ? true : throw NotWritten(answer);
@@ -262,7 +264,8 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
         if (answer.Status == HttpStatusCode.Unauthorized)
             throw new CalendarRefusedException($"{Name} didn’t accept that address and password. {provider.Hint}");
         if (answer.Status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
-            throw new CalendarBusyException($"{Name} asked Uncloud to wait before trying again.", answer.RetryAfter);
+            throw new CalendarBusyException($"{Name} asked Uncloud to wait before trying again.", answer.RetryAfter,
+                rejected: answer.Status == HttpStatusCode.TooManyRequests);
         return answer;
     }
 

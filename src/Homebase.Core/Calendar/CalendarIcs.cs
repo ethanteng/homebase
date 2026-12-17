@@ -49,11 +49,24 @@ internal static class CalendarIcs
         .. each.Title is { } title ? [$"SUMMARY:{Escape(title)}"] : (string[])[],
         .. each.Location is { } location ? [$"LOCATION:{Escape(location)}"] : (string[])[],
         .. each.Notes is { } notes ? [$"DESCRIPTION:{Escape(notes)}"] : (string[])[],
+        .. each.Link is { } link ? [$"URL:{link}"] : (string[])[],
+        .. each.Video is { } video ? [$"CONFERENCE;VALUE=URI;FEATURE=VIDEO:{video}"] : (string[])[],
+        .. each.Guests.Where(guest => guest.Organizer).Take(1).Select(guest => $"ORGANIZER{Named(guest.Name)}:{Who(guest)}"),
+        .. each.Guests.Select(guest => $"ATTENDEE{Named(guest.Name)};ROLE={(guest.Optional ? "OPT" : "REQ")}-PARTICIPANT;PARTSTAT=" +
+            $"{(guest.Answer == CalendarAnswers.None ? "NEEDS-ACTION" : guest.Answer.ToUpperInvariant())}{(guest.Self ? $";{Self}=TRUE" : "")}:{Who(guest)}"),
         .. each.Rules.Select(rule => $"RRULE:{rule}"),
+        .. each.Also.Select(time => Timed("RDATE", time)),
         .. each.Except.Select(time => Timed("EXDATE", time)),
-        each.Cancelled ? "STATUS:CANCELLED" : "STATUS:CONFIRMED",
+        each.Cancelled ? "STATUS:CANCELLED" : each.Tentative ? "STATUS:TENTATIVE" : "STATUS:CONFIRMED",
         each.Busy ? "TRANSP:OPAQUE" : "TRANSP:TRANSPARENT",
     ])]);
+
+    /// <summary>What says which guest is the person, in an event of their own calendar that had guests where it was before.</summary>
+    internal const string Self = "X-UNCLOUD-SELF";
+
+    /// <summary>A guest's address, or for one whose calendar didn't say, that there's none.</summary>
+    private static string Who(CalendarGuest guest) =>
+        guest.Email is { } email && !email.Any(letter => char.IsControl(letter) || char.IsWhiteSpace(letter)) ? $"mailto:{email}" : "invalid:nomail";
 
     /// <summary>A line with a time: a day, a moment in UTC, or a time on somewhere's clock, or on everybody's.</summary>
     private static string Timed(string name, EventTime time) =>

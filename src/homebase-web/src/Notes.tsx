@@ -321,7 +321,8 @@ export default function Notes({
     choosing.current = false;
     if (open && (open.path === null || notes.some((note) => note.path === open.path))) return;
     if (open && notebook === null && !favorites) return;
-    setOpen(notes[0] ? openPage(host, notes[0].path) : null);
+    // Unless something else has been opened since this was drawn, such as a new note started the moment the list came.
+    setOpen((now) => (now !== open ? now : notes[0] ? openPage(host, notes[0].path) : null));
   }, [notes, which, open, notebook, favorites, host]);
 
   const pickNotebook = (path: string | null, onlyFavorites = false) => {

@@ -1,4 +1,5 @@
 using Homebase.Core.Accounts;
+using Homebase.Core.Mail;
 using Homebase.Core.Sync;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -94,7 +95,7 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
                 // What's here first, then who's connected: one connected in between is known before anything of it is here.
                 var here = index.Accounts();
                 var connected = accounts.For(person).Select(account => account.Id).Append(CalendarAccount.OwnId).ToHashSet(StringComparer.Ordinal);
-                foreach (var account in here.Where(account => !connected.Contains(account))) index.Forget(account);
+                foreach (var account in here.Where(account => !connected.Contains(account))) index.Forget(account, options.Clock.GetUtcNow());
                 // A previous shutdown or failed compaction can leave space to reclaim even after all rows were removed.
                 index.GiveBack();
             }
@@ -190,8 +191,12 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
         await ConnectedAsync(await connector.ConnectAsync(userId, request, cancellationToken));
 
     /// <summary>Finishes signing in through Google, and starts the account's copy.</summary>
-    public async Task<CalendarAccount> FinishGoogleAsync(string userId, string? address, string? state, CancellationToken cancellationToken) =>
-        await ConnectedAsync(await connector.FinishGoogleAsync(userId, address, state, cancellationToken));
+    public async Task<GoogleConnection> FinishGoogleAsync(string userId, string? address, string? state, CancellationToken cancellationToken)
+    {
+        var connection = await connector.FinishGoogleAsync(userId, address, state, cancellationToken);
+        await ConnectedAsync(connection.Account);
+        return connection;
+    }
 
     private async Task<CalendarAccount> ConnectedAsync(CalendarAccount account)
     {
@@ -204,7 +209,8 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
 
     /// <summary>
     /// Disconnects an account: forgets it and what unlocks it, stops its copy, and deletes that. Forgotten first, so
-    /// nothing can start it again meanwhile; a host stopped before the copy goes deletes it when it next starts.
+    /// nothing can start it again meanwhile; a host stopped before the copy goes deletes it when it next starts. Its events
+    /// stay, in the person's own calendar, when they're added to it.
     /// </summary>
     public async Task DisconnectAsync(CalendarAccount account)
     {
@@ -213,10 +219,60 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
         if (!host.IsConfigured) return;
         using (var index = StoreFor(account.UserId).Open())
         {
-            index.Forget(account.Id);
+            index.Forget(account.Id, options.Clock.GetUtcNow());
             try { index.GiveBack(); }
             catch (SqliteException error) { Logger.LogWarning(error, "Couldn't give back the room a disconnected calendar took"); }
         }
+        Changed(account.UserId);
+    }
+
+    internal const string BackupsFirst =
+        "Uncloud’s backups need to be on first, so there’s always a second copy of what’s deleted. An admin can turn them on in Settings, under Backup.";
+
+    /// <summary>Whether the host's backups are on, which deleting past events that are kept in Uncloud needs.</summary>
+    public bool BackupsOn => options.BackupsNow().On;
+
+    public CalendarKeepingView Keeping(CalendarAccount account)
+    {
+        if (!host.IsConfigured) return new CalendarKeepingView(CalendarKeeping.Usual, 0, 0, false);
+        using var index = StoreFor(account.UserId).Open();
+        return index.KeepingOf(account.Id);
+    }
+
+    /// <summary>How many of an account's events are past, and may be deleted from its provider, by a setting somebody is thinking of.</summary>
+    public int CountPast(CalendarAccount account, MailRemoval deleting)
+    {
+        if (!deleting.On) return 0;
+        using var index = StoreFor(account.UserId).Open();
+        return index.Deletable(account.Id, deleting.Cutoff(options.Clock.GetUtcNow()), null).Count();
+    }
+
+    /// <summary>
+    /// Changes what becomes of an account's events (docs/calendar.md, Keeping events). What's null stays as it is.
+    /// </summary>
+    /// <param name="lose">Whether the person has said that events deleted from the provider are to be lost, as they are when they aren't added to Uncloud.</param>
+    public void Keep(CalendarAccount account, bool? adding, MailRemoval? deleting, bool lose)
+    {
+        using var index = StoreFor(account.UserId).Open();
+        var backups = BackupsOn;
+        index.Together(() =>
+        {
+            var now = index.KeepingOf(account.Id);
+            var (before, next) = (now.Keeping, new CalendarKeeping(adding ?? now.Keeping.Adding, deleting ?? now.Keeping.Deleting));
+            var same = next.Deleting.Same(before.Deleting);
+            if (same && next.Adding == before.Adding) return;
+            if (next.Deleting.On)
+            {
+                if (!now.CanDelete) throw new LibraryException("These calendars can’t be changed from Uncloud, so nothing can be deleted from them.", "invalid");
+                if (!next.Adding && !lose)
+                    throw new LibraryException("Past events would be deleted for good: they’re not being added to Uncloud. Say that they’re to be lost, or add them.", "conflict");
+                // Adding them, while they're being deleted, only ever keeps more.
+                if (next.Adding && !same && !backups) throw new LibraryException(BackupsFirst, "conflict");
+            }
+            // Nothing goes until a backup since the person last said what's to.
+            index.SetKeeping(account.Id, next with { Deleting = next.Deleting with { Since = next.Deleting.On ? options.Clock.GetUtcNow() : null } });
+        });
+        Poke(account.Id);
         Changed(account.UserId);
     }
 

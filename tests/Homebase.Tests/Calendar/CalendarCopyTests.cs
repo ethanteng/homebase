@@ -18,6 +18,9 @@ public sealed class CalendarCopyTests : IAsyncDisposable
 
     private readonly CalendarHousehold _home = new();
 
+    /// <summary>It's the last of November here, with all of these still to come: past ones stay in Uncloud once they've gone (KeepingTests).</summary>
+    public CalendarCopyTests() => _home.Clock.Advance(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero) - DateTimeOffset.UtcNow);
+
     public ValueTask DisposeAsync() => _home.DisposeAsync();
 
     private static Task<string[]> DecemberAsync(HttpClient client) => ScheduleAsync(client, "2026-12-01", "2027-01-01");

@@ -147,7 +147,9 @@ builder.Services.AddSingleton(provider =>
         Google = new Homebase.Core.Calendar.GoogleApps(
             desktop ?? BuiltIn("GoogleDesktopId"),
             desktop is null ? BuiltIn("GoogleDesktopSecret") : configuration["Homebase:Calendar:Google:DesktopSecret"],
-            configuration["Homebase:Calendar:Google:IosId"] ?? BuiltIn("GoogleIosId"))
+            configuration["Homebase:Calendar:Google:IosId"] ?? BuiltIn("GoogleIosId")),
+        // Past events are deleted from a provider only once a backup holds them, as mail is.
+        Backups = () => provider.GetRequiredService<BackupService>().ForMail(),
     };
 });
 builder.Services.AddSingleton<Homebase.Core.Calendar.CalendarAccountStore>();

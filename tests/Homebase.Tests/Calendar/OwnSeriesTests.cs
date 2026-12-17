@@ -196,6 +196,39 @@ public sealed class OwnSeriesTests
         Assert.Equal(["12-14 16:30 Lesson", "12-21 16:30 Lesson"], Times(Change(Piano("FREQ=WEEKLY;BYDAY=MO;UNTIL=20261225"), "2026-12-14T16:30", Which.Later, new EventEdit(Title: "Lesson")).Now));
     }
 
+    [Theory]
+    [InlineData("2026-12-07T19:30", new[] { "12-07 16:30 Piano" })]
+    [InlineData("2026-12-08T19:30", new[] { "12-07 16:30 Piano", "12-07 19:30 Piano", "12-08 16:30 Piano" })]
+    public void A_split_keeps_earlier_times_on_the_same_day(string at, string[] earlier)
+    {
+        var series = Piano("FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30");
+        var seen = Seen(series, at);
+
+        Assert.Equal(earlier, Times(Kept(OwnSeries.Without(series, seen, Which.Later)!)));
+        var (now, before) = Change(series, at, Which.Later, new EventEdit(Title: "Lesson"));
+        Assert.Equal(earlier, Times(before));
+        Assert.Equal(at[5..10] + " 19:30 Lesson", Times(now)[0]);
+    }
+
+    /// <summary>Its times can go anywhere in their days, so where a rule ends is a day, unless it has more than one in each.</summary>
+    [Theory]
+    [InlineData("FREQ=MONTHLY;BYDAY=1MO", "2027-01-04T16:30", "12-07")]
+    [InlineData("FREQ=WEEKLY;BYDAY=MO;BYMONTH=12,1", "2026-12-14T16:30", "12-07")]
+    public void What_is_left_before_a_split_does_not_gain_a_day_by_moving(string rule, string at, string only)
+    {
+        var before = Kept(OwnSeries.Without(Piano(rule), Seen(Piano(rule), at), Which.Later)!);
+        Assert.Equal([$"{only} 16:30 Piano"], Times(before));
+        Assert.Equal([$"{only} 10:00 Piano"], Times(Change(before, "2026-12-07T16:30", Which.All, To("2026-12-07T10:00", "2026-12-07T11:00")).Now));
+    }
+
+    [Fact]
+    public void The_cutoff_does_not_move_forward_on_the_day_clocks_skip_an_hour()
+    {
+        var series = Piano("FREQ=DAILY;BYHOUR=1,3;BYMINUTE=0", "2027-03-13T01:00", "2027-03-13T01:30");
+        var before = Kept(OwnSeries.Without(series, Seen(series, "2027-03-14T03:00"), Which.Later)!);
+        Assert.Equal(["03-13 01:00 Piano", "03-13 03:00 Piano", "03-14 01:00 Piano"], Times(before, "2027-03-16"));
+    }
+
     [Fact]
     public void How_it_repeats_can_change_start_and_stop()
     {
@@ -254,6 +287,41 @@ public sealed class OwnSeriesTests
         var (now, before) = Change(series, "2027-03-15T09:00", Which.Later, To("2027-03-15T10:00", "2027-03-15T11:00"));
         Assert.Equal(["03-01 09:00 Piano", "03-08 09:00 Piano"], Times(before, "2027-04-01"));
         Assert.Equal(["03-15 10:00 Piano", "03-22 10:00 Piano", "03-29 10:00 Piano"], Times(now, "2027-04-01"));
+    }
+
+    /// <summary>One from another calendar can repeat in ways there are no words for here, which it goes on doing.</summary>
+    [Fact]
+    public void One_that_repeats_in_a_way_there_are_no_words_for_goes_on_as_it_did()
+    {
+        var first = Kept(new ReadSeries(Piano("FREQ=MONTHLY;BYDAY=1MO").Main! with { Also = [At("2026-12-23T16:30")], Video = "https://meet.google.com/abc-defg-hij",
+            Guests = [new CalendarGuest("Kim", "kim@example.com", CalendarAnswers.Accepted, true, false, false), new CalendarGuest(null, "me@example.com", CalendarAnswers.Declined, false, true, true)] }, []));
+        Assert.Equal((CalendarAnswers.Declined, "https://meet.google.com/abc-defg-hij"), (first.Main!.Answer, first.Main.Video));
+        Assert.Equal([("Kim", "kim@example.com", true, false), (null, "me@example.com", false, true)], first.Main.Guests.Select(guest => (guest.Name, guest.Email!, guest.Organizer, guest.Self)));
+        Assert.Equal(["12-07 16:30 Piano", "12-23 16:30 Piano", "01-04 16:30 Piano", "02-01 16:30 Piano"], Times(first, "2027-03-01"));
+
+        Assert.Equal(["12-07 18:00 Piano", "12-23 18:00 Piano", "01-04 18:00 Piano", "02-01 18:00 Piano"], Times(Change(first, "2026-12-07T16:30", Which.All, To("2026-12-07T18:00", "2026-12-07T19:00")).Now, "2027-03-01"));
+        var (now, before) = Change(first, "2027-01-04T16:30", Which.Later, new EventEdit(Title: "Lesson"));
+        Assert.Equal((["12-07 16:30 Piano", "12-23 16:30 Piano"], ["01-04 16:30 Lesson", "02-01 16:30 Lesson"]), (Times(before, "2027-03-01"), Times(now, "2027-03-01")), Both);
+        Assert.Equal(["12-07 16:30 Piano", "12-23 16:30 Piano"], Times(OwnSeries.Without(first, Seen(first, "2027-01-04T16:30"), Which.Later), "2027-03-01"));
+        Assert.Equal(["12-07 16:30 Piano", "01-04 16:30 Piano"], Times(Kept(OwnSeries.Without(first, Seen(first, "2026-12-23T16:30"), Which.One)!)));
+    }
+
+    [Theory]
+    [InlineData("FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO")]
+    [InlineData("FREQ=WEEKLY;COUNT=3", "FREQ=WEEKLY;UNTIL=20261221")]
+    [InlineData("FREQ=WEEKLY;UNTIL=20261222T003000Z;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261221")]
+    [InlineData("FREQ=WEEKLY;UNTIL=20261222T002959Z;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261220")]
+    [InlineData("FREQ=WEEKLY;UNTIL=20261222", "FREQ=WEEKLY;UNTIL=20261222")]
+    [InlineData("FREQ=DAILY;COUNT=99999", "FREQ=DAILY;COUNT=99999")]
+    // Several a day, ending partway through one: that day's others aren't to come back.
+    [InlineData("FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30;COUNT=3", "FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30;UNTIL=20261209T003000Z")]
+    [InlineData("FREQ=HOURLY;INTERVAL=3;COUNT=2", "FREQ=HOURLY;INTERVAL=3;UNTIL=20261208T033000Z")]
+    [InlineData("FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30;UNTIL=20261209T003000Z", "FREQ=DAILY;BYHOUR=16,19;BYMINUTE=30;UNTIL=20261209T003000Z")]
+    public void However_a_rule_says_it_ends_it_is_by_a_day(string rule, string day)
+    {
+        var start = At("2026-12-07T16:30");
+        Assert.Equal(day, CalendarRepeats.ToADay(rule, start));
+        Assert.Equal(Times(Piano(rule)), Times(Piano(day)));
     }
 
     [Theory]

@@ -23,6 +23,9 @@ export interface Draft {
   busy: boolean;
 }
 
+/** How an event from another calendar repeats, when there are no words for it here: it's left as it is, or said afresh. */
+export const UNSAID = "UNSAID";
+
 /** Which of a repeating event's times something is done to: one, that and every later one, or all of them. */
 export type Which = "one" | "later" | "all";
 
@@ -79,7 +82,7 @@ export function draftPlace(draft: Draft, event: CalendarEventWhole | null): stri
 export function draftOf(event: CalendarEventWhole): Draft {
   const words = {
     title: event.title ?? "",
-    repeat: event.repeat ?? null,
+    repeat: event.repeat ?? (event.repeating ? UNSAID : null),
     location: event.location ?? "",
     notes: event.notes?.text ?? "",
     busy: event.busy,

@@ -120,8 +120,10 @@ public sealed class SignInCatcherTests : IAsyncDisposable
         // Followed by somebody else's browser, it connects nothing.
         using var stranger = host.NotFollowingRedirects();
         Assert.EndsWith("/?calendar=failed", (await stranger.GetAsync(caught.Headers.Location)).Headers.Location!.ToString());
-        Assert.EndsWith("/?calendar=connected", (await browser.GetAsync(caught.Headers.Location)).Headers.Location!.ToString());
-        Assert.Equal(_home.Google.Address, (await GetAsync(browser, "accounts"))[0].GetProperty("address").GetString());
+        var connected = (await browser.GetAsync(caught.Headers.Location)).Headers.Location;
+        var account = (await GetAsync(browser, "accounts"))[0];
+        Assert.EndsWith($"/?calendar=connected&calendarAccount={account.GetProperty("id").GetString()}", connected!.ToString());
+        Assert.Equal(_home.Google.Address, account.GetProperty("address").GetString());
 
         // Finished, there's nothing to listen for.
         await UntilAsync(answers: false);

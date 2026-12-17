@@ -9,20 +9,37 @@ namespace Homebase.Core.Calendar;
 
 /// <summary>A calendar as a look at its account finds it.</summary>
 /// <param name="Remote">What the provider knows it by: Google's id, or where it is on a CalDAV server; empty for a link's.</param>
-/// <param name="Owned">Whether it's the person's own, rather than one shared with them or subscribed to.</param>
+/// <param name="Owned">Whether it's the person's own, or one they have every right to that its owner does, rather than one shared with them or subscribed to.</param>
 /// <param name="Main">The calendar the account opens with.</param>
 /// <param name="Shown">Whether it starts out shown in the schedule.</param>
 /// <param name="Token">Where its changes have got to at the provider, for one that says as it's listed.</param>
 /// <param name="Tag">A mark that changes when anything in it does, for one that has one.</param>
+/// <param name="Whose">Whose it is, as far as its provider says; as <paramref name="Owned"/> has it when that's all there is to go by.</param>
 internal sealed record FoundCalendar(string Remote, string Name, string? Zone, bool Owned, bool Writable, bool Main = false,
-    bool Shown = true, string? Token = null, string? Tag = null);
+    bool Shown = true, string? Token = null, string? Tag = null, Whose? Whose = null)
+{
+    public Whose Belongs => Whose ?? (Owned ? Calendar.Whose.Seems : Calendar.Whose.Others);
+}
+
+/// <summary>
+/// Whose a calendar is. Having every right to somebody else's, as a partner can be given, isn't its being the person's
+/// own: their events aren't kept for it, and above all aren't deleted.
+/// </summary>
+internal enum Whose
+{
+    Others = 0,
+    /// <summary>The person's, as far as its provider says, which isn't enough to delete anything by.</summary>
+    Seems = 1,
+    /// <summary>The person's, and said to be.</summary>
+    Theirs = 2,
+}
 
 /// <summary>A calendar in the copy, with the person's settings for it and how far its copy has got.</summary>
 /// <param name="Token">Where to ask for changes from, next time.</param>
 /// <param name="Refusals">How many times in a row the provider hasn't said what changed since the token it gave.</param>
 internal sealed record StoredCalendar(long Id, string Account, string Remote, string Name, string? Zone, bool Owned, bool Writable,
     bool Main, bool Shown, bool Busy, string Color, string? Token, string? Tag, string? Modified, int Refusals,
-    DateTimeOffset? CopiedAt, DateTimeOffset? CheckedAt, string? Problem);
+    DateTimeOffset? CopiedAt, DateTimeOffset? CheckedAt, string? Problem, Whose Whose);
 
 /// <summary>What a look found out about an account itself: the person's addresses there, and where its calendars are.</summary>
 internal sealed record StoredAccount(IReadOnlyList<string> Addresses, IReadOnlyList<Uri> Homes);
@@ -100,6 +117,8 @@ internal sealed partial class CalendarIndex : IDisposable
             if (Number("PRAGMA user_version") is < Layout) Upgrade();
             Execute("PRAGMA foreign_keys = ON");
             if (Number("SELECT value FROM meta WHERE key = 'reading'") is not { } read || read < CalendarReading.Version) ReadAgain();
+            // An Uncloud from before they were named can have put some in since.
+            else if (Number("SELECT 1 FROM events WHERE uid IS NULL LIMIT 1") is not null) NameEvents();
             // Looked for each time, rather than made once with the rest: an Uncloud from before this one can have been here since.
             if (Number("SELECT COUNT(*) FROM calendars WHERE account = $own", ("$own", CalendarAccount.OwnId)) is 0) MakeOwn();
         }
@@ -110,7 +129,7 @@ internal sealed partial class CalendarIndex : IDisposable
         }
     }
 
-    private const int Layout = 5;
+    private const int Layout = 6;
 
     private void Upgrade()
     {
@@ -120,6 +139,7 @@ internal sealed partial class CalendarIndex : IDisposable
             if (Number("PRAGMA user_version") is < 3) Execute(Schema);
             if (Number("PRAGMA user_version") is < 4) Execute(BlockCalendarNames);
             if (Number("PRAGMA user_version") is < 5) Execute(KeepOwn);
+            if (Number("PRAGMA user_version") is < 6) Execute(KeepEvents);
         });
     }
 
@@ -300,7 +320,7 @@ internal sealed partial class CalendarIndex : IDisposable
     }
 
     private const string CalendarColumns =
-        "id, account, remote, name, zone, owned, writable, main, shown, busy, color, token, tag, modified, refusals, copied_at, checked_at, problem";
+        "id, account, remote, name, zone, owned, writable, main, shown, busy, color, token, tag, modified, refusals, copied_at, checked_at, problem, whose";
 
     /// <summary>Every calendar, or one account's, in the order their accounts list them.</summary>
     public IReadOnlyList<StoredCalendar> Calendars(string? account = null) =>
@@ -321,7 +341,7 @@ internal sealed partial class CalendarIndex : IDisposable
                 : Text(column) is { } at ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null;
             calendars.Add(new StoredCalendar(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), Text(4),
                 reader.GetBoolean(5), reader.GetBoolean(6), reader.GetBoolean(7), reader.GetBoolean(8), reader.GetBoolean(9),
-                reader.GetString(10), Text(11), Text(12), Text(13), reader.GetInt32(14), When(15), When(16), Text(17)));
+                reader.GetString(10), Text(11), Text(12), Text(13), reader.GetInt32(14), When(15), When(16), Text(17), (Whose)reader.GetInt32(18)));
         }
         return calendars;
     }
@@ -331,7 +351,9 @@ internal sealed partial class CalendarIndex : IDisposable
     /// theirs, and none of those no longer there. What somebody chose for a calendar is never changed by its provider.
     /// </summary>
     /// <param name="unsure">Where there may be calendars the provider couldn't say enough about just now: any here stay as they are.</param>
-    public void SetCalendars(string account, IReadOnlyList<FoundCalendar> found, IReadOnlyCollection<string>? unsure = null) => Together(() =>
+    /// <param name="leaving">Told of each that's no longer there, before it goes.</param>
+    public void SetCalendars(string account, IReadOnlyList<FoundCalendar> found, IReadOnlyCollection<string>? unsure = null,
+        Action<StoredCalendar>? leaving = null) => Together(() =>
     {
         FollowMoved(account, found);
         // By how each ends, as one that moved server while it couldn't be read is known only by that.
@@ -339,22 +361,25 @@ internal sealed partial class CalendarIndex : IDisposable
         var known = Calendars(account).ToDictionary(calendar => calendar.Remote, StringComparer.Ordinal);
         foreach (var gone in known.Values.Where(calendar => found.All(other => other.Remote != calendar.Remote)
                      && !(End(calendar.Remote) is { } end && staying.Contains(end))))
+        {
+            leaving?.Invoke(gone);
             Remove(gone.Id);
+        }
         for (var place = 0; place < found.Count; place++)
         {
             var calendar = found[place];
             if (known.TryGetValue(calendar.Remote, out var kept))
             {
                 if (kept.Name == calendar.Name && kept.Zone == calendar.Zone && kept.Owned == calendar.Owned
-                    && kept.Writable == calendar.Writable && kept.Main == calendar.Main)
+                    && kept.Writable == calendar.Writable && kept.Main == calendar.Main && kept.Whose == calendar.Belongs)
                 {
                     Execute("UPDATE calendars SET place = $place WHERE id = $id", ("$place", place), ("$id", kept.Id));
                     continue;
                 }
                 Execute("""
-                    UPDATE calendars SET name = $name, zone = $zone, owned = $owned, writable = $writable, main = $main, place = $place
+                    UPDATE calendars SET name = $name, zone = $zone, owned = $owned, writable = $writable, main = $main, place = $place, whose = $whose
                     WHERE id = $id
-                    """, ("$name", calendar.Name), ("$zone", calendar.Zone), ("$owned", calendar.Owned), ("$writable", calendar.Writable),
+                    """, ("$whose", (int)calendar.Belongs), ("$name", calendar.Name), ("$zone", calendar.Zone), ("$owned", calendar.Owned), ("$writable", calendar.Writable),
                     ("$main", calendar.Main), ("$place", place), ("$id", kept.Id));
                 // A time whose zone nobody knows is on the calendar's own clock.
                 if (kept.Zone != calendar.Zone) ReadAgain(Calendar(kept.Id)!);
@@ -363,9 +388,9 @@ internal sealed partial class CalendarIndex : IDisposable
             }
             var color = CalendarColors.Next(Calendars().Select(other => other.Color).ToList());
             Execute("""
-                INSERT INTO calendars(account, remote, name, zone, owned, writable, main, place, shown, busy, color)
-                VALUES ($account, $remote, $name, $zone, $owned, $writable, $main, $place, $shown, $busy, $color)
-                """, ("$account", account), ("$remote", calendar.Remote), ("$name", calendar.Name), ("$zone", calendar.Zone),
+                INSERT INTO calendars(account, remote, name, zone, owned, writable, main, place, shown, busy, color, whose)
+                VALUES ($account, $remote, $name, $zone, $owned, $writable, $main, $place, $shown, $busy, $color, $whose)
+                """, ("$whose", (int)calendar.Belongs), ("$account", account), ("$remote", calendar.Remote), ("$name", calendar.Name), ("$zone", calendar.Zone),
                 ("$owned", calendar.Owned), ("$writable", calendar.Writable), ("$main", calendar.Main), ("$place", place),
                 // The person's own calendars count as busy; a holiday or a colleague's meeting isn't theirs to be busy for.
                 ("$shown", calendar.Shown), ("$busy", calendar.Owned), ("$color", color));
@@ -476,14 +501,21 @@ internal sealed partial class CalendarIndex : IDisposable
             }
         var (read, first, last) = Needed(format, body, own, calendar.Zone);
         Execute("""
-            INSERT INTO events(calendar, remote, tag, format, body, mark, series, read, first, last)
-            VALUES ($calendar, $remote, $tag, $format, $body, $mark, $series, $read, $first, $last)
+            INSERT INTO events(calendar, remote, tag, format, body, mark, series, read, first, last, uid)
+            VALUES ($calendar, $remote, $tag, $format, $body, $mark, $series, $read, $first, $last, $uid)
             ON CONFLICT (calendar, remote) DO UPDATE SET tag = excluded.tag, format = excluded.format, body = excluded.body,
-                mark = excluded.mark, series = excluded.series, read = excluded.read, first = excluded.first, last = excluded.last
+                mark = excluded.mark, series = excluded.series, read = excluded.read, first = excluded.first, last = excluded.last, uid = excluded.uid
             """, ("$calendar", calendar.Id), ("$remote", remote), ("$tag", tag), ("$format", format), ("$body", body), ("$mark", mark),
-            ("$series", series), ("$read", read), ("$first", first), ("$last", last));
+            ("$series", series), ("$read", read), ("$first", first), ("$last", last), ("$uid", Named(calendar, remote, format, body)));
         return true;
     }
+
+    /// <summary>
+    /// What every calendar that has an event calls it. In one kept by a link it's what it's known by here, which tells two
+    /// that the link calls the same apart; nothing, for one that only goes by its place among others.
+    /// </summary>
+    private static string Named(StoredCalendar calendar, string remote, string format, string body) =>
+        calendar.Remote.Length > 0 ? CalendarReading.Uid(format, body) : remote.StartsWith('#') ? "" : remote;
 
     /// <summary>An event as it's kept, whole, or null when it isn't here.</summary>
     public RemoteEvent? Raw(long calendar, string remote)
@@ -497,9 +529,14 @@ internal sealed partial class CalendarIndex : IDisposable
             : null;
     }
 
-    /// <summary>Takes out an event that's gone from its provider. False when it wasn't here.</summary>
-    public bool Delete(long calendar, string remote) =>
-        Execute("DELETE FROM events WHERE calendar = $calendar AND remote = $remote", ("$calendar", calendar), ("$remote", remote)) > 0;
+    /// <summary>Takes out an event that's gone from where it was, with where it was before that. False when it wasn't here.</summary>
+    public bool Delete(long calendar, string remote)
+    {
+        if (Execute("DELETE FROM events WHERE calendar = $calendar AND remote = $remote", ("$calendar", calendar), ("$remote", remote)) == 0) return false;
+        // Nothing but the person's own has an id of this kind, so this is nothing to any other.
+        Execute("DELETE FROM kept WHERE remote = $remote", ("$remote", remote));
+        return true;
+    }
 
     /// <summary>What the schedule needs of an event: what was read of it, and when any of it could be.</summary>
     private static (string? Read, long? First, long? Last) Needed(string format, string body, IReadOnlyCollection<string> own, string? zone)
@@ -524,22 +561,36 @@ internal sealed partial class CalendarIndex : IDisposable
         Execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('reading', $version)", ("$version", CalendarReading.Version));
     });
 
+    /// <summary>Names every event that isn't yet.</summary>
+    private void NameEvents() => Together(() =>
+    {
+        foreach (var calendar in Calendars())
+            foreach (var id in Numbers("SELECT id FROM events WHERE calendar = $calendar AND uid IS NULL", ("$calendar", calendar.Id)))
+            {
+                string name;
+                using (var one = Command("SELECT format, body, remote FROM events WHERE id = $id", ("$id", id)))
+                using (var reader = one.ExecuteReader())
+                    name = reader.Read() ? Named(calendar, reader.GetString(2), reader.GetString(0), reader.GetString(1)) : "";
+                Execute("UPDATE events SET uid = $uid WHERE id = $id", ("$uid", name), ("$id", id));
+            }
+    });
+
     private void ReadAgain(StoredCalendar calendar)
     {
         var own = Account(calendar.Account)?.Addresses ?? [];
         // One at a time: a calendar whole can be more than there's any need to hold at once.
         foreach (var id in Numbers("SELECT id FROM events WHERE calendar = $calendar", ("$calendar", calendar.Id)))
         {
-            string format, body;
-            using (var one = Command("SELECT format, body FROM events WHERE id = $id", ("$id", id)))
+            string format, body, remote;
+            using (var one = Command("SELECT format, body, remote FROM events WHERE id = $id", ("$id", id)))
             using (var reader = one.ExecuteReader())
             {
                 if (!reader.Read()) continue;
-                (format, body) = (reader.GetString(0), reader.GetString(1));
+                (format, body, remote) = (reader.GetString(0), reader.GetString(1), reader.GetString(2));
             }
             var (again, first, last) = Needed(format, body, own, calendar.Zone);
-            Execute("UPDATE events SET read = $read, first = $first, last = $last WHERE id = $id",
-                ("$read", again), ("$first", first), ("$last", last), ("$id", id));
+            Execute("UPDATE events SET read = $read, first = $first, last = $last, uid = $uid WHERE id = $id",
+                ("$read", again), ("$first", first), ("$last", last), ("$uid", Named(calendar, remote, format, body)), ("$id", id));
         }
     }
 
@@ -601,12 +652,17 @@ internal sealed partial class CalendarIndex : IDisposable
             ("$calendar", calendar));
     });
 
-    /// <summary>Throws away the copy of an account: its calendars, their events and what was chosen for them.</summary>
-    public bool Forget(string account) => account != CalendarAccount.OwnId && Together(() =>
+    /// <summary>
+    /// Throws away the copy of an account: its calendars, their events and what was chosen for them. Its events are in the
+    /// person's own calendar from then on, when they're ones that are added to it.
+    /// </summary>
+    public bool Forget(string account, DateTimeOffset now) => account != CalendarAccount.OwnId && Together(() =>
     {
         var calendars = Calendars(account);
+        var leaving = calendars.SelectMany(calendar => Leaving(calendar, null, null)).ToList();
         foreach (var calendar in calendars) Remove(calendar.Id);
-        Execute("DELETE FROM accounts WHERE account = $account", ("$account", account));
+        Adopt(leaving, now, disconnected: true);
+        foreach (var table in new[] { "accounts", "keeping", "spared" }) Execute($"DELETE FROM {table} WHERE account = $account", ("$account", account));
         if (calendars.Count > 0)
             Execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('compact', $change)", ("$change", Cursor()));
         return calendars.Count > 0;

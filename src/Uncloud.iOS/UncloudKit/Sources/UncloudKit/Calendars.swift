@@ -209,6 +209,11 @@ public struct CalendarAccount: Decodable, Sendable, Hashable, Identifiable {
         public let problem: String?
     }
 
+    /// What becomes of its events. Only whether they stay in Uncloud once it's disconnected is needed here.
+    public struct Keeping: Decodable, Sendable, Hashable {
+        public let adding: Bool
+    }
+
     public let id: String
     public let address: String
     public let name: String?
@@ -219,6 +224,8 @@ public struct CalendarAccount: Decodable, Sendable, Hashable, Identifiable {
     public let server: String?
     public let username: String?
     public let copy: Copy
+    /// Nil from a host too old to keep them.
+    public let keeping: Keeping?
 
     /// Its address, or for a calendar kept by a link, what it's called: only its site is kept in the clear.
     public func title(_ calendars: [CalendarView] = []) -> String {
