@@ -453,10 +453,15 @@ public sealed class NotesTests : IDisposable
         await _notes.CreateNotebookAsync("Tax files", None);
         await _notes.CreateAsync("Notes/Tax files", "<h1>Receipts</h1>", null, 0, None);
         // Uncloud wouldn't name a note this, but My files lets somebody.
-        Write("Notes/Tax.html", PageDocument.Write("<h1>Tax</h1>", "", "Tax.html", _clock.GetUtcNow()));
+        Write("Notes/Tax.html", PageDocument.Write("<h1>Tax</h1><p><a href=\"Tax%20files/Receipts.html\">Receipts</a></p>",
+            "", "Tax.html", _clock.GetUtcNow()));
         Assert.Equal(["Receipts", "Tax"], (await Notes()).Select(note => note.Title).Order());
         Assert.Equal("Tax files", Assert.Single((await _notes.NotebooksAsync(None)).Notebooks).Name);
-        await _notes.DeleteAsync("Notes/Tax.html", [], _ => { }, None);
+        Assert.Equal("conflict", await Refused(() => AddPicture("Notes/Tax.html", "receipt.jpg")));
+        Assert.False(File.Exists(Local("Notes/Tax files/receipt.jpg")));
+        var trashed = new List<string>();
+        await _notes.DeleteAsync("Notes/Tax.html", [], trashed.Add, None);
+        Assert.Equal(["Notes/Tax.html"], trashed);
         Assert.Equal("Receipts", Assert.Single(await Notes()).Title);
 
         // A web page attached to an Evernote note is the note's, and no note.

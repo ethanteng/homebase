@@ -429,25 +429,28 @@ public sealed partial class LibraryService
         }
     }
 
-    /// <summary>
-    /// A page and what goes to Trash with it: the folders of its own beside it, but for one other pages are in, which
-    /// nobody asked to delete.
-    /// </summary>
-    public async Task<IReadOnlyList<string>> WithItsFoldersAsync(string path, CancellationToken cancellationToken)
+    /// <summary>Trashes a page and its companion folders together, leaving folders that hold other notes in place.</summary>
+    internal async Task DeletePageAsync(
+        string path, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken)
     {
-        var fullPath = PathPolicy.Resolve(root, path);
-        if (!File.Exists(fullPath)) throw new LibraryException("This page is no longer here.", "not_found");
-        var folder = Path.GetDirectoryName(fullPath)!;
-        var stem = Path.GetFileNameWithoutExtension(fullPath);
-        var paths = new List<string> { Relative(fullPath) };
-        string html;
-        // One that can't be read here can still be deleted, with only the folder that's its by name.
-        try { html = PageSource.Read(await ReadPage(fullPath, cancellationToken)).Html; }
-        catch (LibraryException) { html = ""; }
-        foreach (var suffix in Beside(fullPath, html))
-            // A web page among a note's attachments is no note.
-            if (suffix == PicturesSuffix || !HoldsPages(Path.Combine(folder, stem + suffix))) paths.Add(Join(folder, stem + suffix));
-        return paths;
+        await _edits.WaitAsync(cancellationToken);
+        try
+        {
+            var fullPath = PathPolicy.Resolve(root, path);
+            if (!File.Exists(fullPath)) throw new LibraryException("This page is no longer here.", "not_found");
+            var folder = Path.GetDirectoryName(fullPath)!;
+            var stem = Path.GetFileNameWithoutExtension(fullPath);
+            var paths = new List<string> { Relative(fullPath) };
+            string html;
+            // A page that can't be read here can still be deleted.
+            try { html = PageSource.Read(await ReadPage(fullPath, cancellationToken)).Html; }
+            catch (LibraryException) { html = ""; }
+            foreach (var suffix in Beside(fullPath, html))
+                if (suffix == PicturesSuffix || !HoldsPages(Path.Combine(folder, stem + suffix)))
+                    paths.Add(Join(folder, stem + suffix));
+            DeleteLocked(paths, synced, cancellationToken, deleted);
+        }
+        finally { _edits.Release(); }
     }
 
     /// <summary>
@@ -478,7 +481,8 @@ public sealed partial class LibraryService
                 // Looked at again: the note may have been deleted or renamed while its picture arrived.
                 if (!File.Exists(page)) throw new LibraryException("This note is no longer here.", "not_found");
                 AwayFromImport([], Path.GetDirectoryName(page), "added");
-                if (!PageSource.Read(await ReadPage(page, cancellationToken)).Editable)
+                var read = PageSource.Read(await ReadPage(page, cancellationToken));
+                if (!read.Editable)
                     throw new LibraryException(
                         "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
                 var folder = Path.Combine(Path.GetDirectoryName(page)!, Path.GetFileNameWithoutExtension(page) + PicturesSuffix);
@@ -494,6 +498,10 @@ public sealed partial class LibraryService
                     Directory.CreateDirectory(folder);
                     made = folder;
                 }
+                else if (!CanKeepPicturesIn(page, read.Html, folder))
+                    throw new LibraryException(
+                        $"“{Path.GetFileName(folder)}” contains other notes. Move or rename it before adding pictures to this note.",
+                        "conflict");
                 var placed = Place(arrived, folder, called, isDirectory: false, copy: false);
                 made = null;
                 return new NotePicture(Join(folder, placed),
@@ -637,7 +645,7 @@ public sealed partial class LibraryService
         var folder = Path.GetDirectoryName(page)!;
         var stem = Path.GetFileNameWithoutExtension(page);
         var pictures = Path.Combine(folder, stem + PicturesSuffix);
-        if (Directory.Exists(pictures) && !IsLink(pictures) && (!HoldsPages(pictures) || RefersInto(html, stem + PicturesSuffix)))
+        if (Directory.Exists(pictures) && !IsLink(pictures) && CanKeepPicturesIn(page, html, pictures))
             yield return PicturesSuffix;
         var own = Path.Combine(folder, stem);
         if (Directory.Exists(own) && !IsLink(own) && RefersInto(html, stem)
@@ -646,14 +654,27 @@ public sealed partial class LibraryService
             yield return "";
     }
 
+    // The index treats matching folders in the Evernote import area as attachments, which can include HTML.
+    // A reference from a page elsewhere is insufficient to claim a folder that holds other pages.
+    private bool CanKeepPicturesIn(string page, string html, string folder) =>
+        !HoldsPages(folder)
+        || (RefersInto(html, Path.GetFileName(folder))
+            && TopFolder(EvernoteSource.FolderName) is { } evernote
+            && Relative(page).StartsWith(evernote + "/", StringComparison.Ordinal));
+
     private static bool HoldsPages(string folder)
     {
         var folders = new Stack<DirectoryInfo>([new DirectoryInfo(folder)]);
         while (folders.TryPop(out var next))
         {
             FileSystemInfo[] entries;
-            try { entries = next.GetFileSystemInfos("*", Countable); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+            try
+            {
+                if (Unseen(next)) continue;
+                entries = next.GetFileSystemInfos("*", Children);
+            }
+            catch (DirectoryNotFoundException) { continue; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
             foreach (var entry in entries)
             {
                 if (Unseen(entry)) continue;

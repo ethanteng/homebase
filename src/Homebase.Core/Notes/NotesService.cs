@@ -295,11 +295,8 @@ public sealed class NotesService : IDisposable
     // ───────────────────────────── Both ─────────────────────────────
 
     private async Task DeletePageAsync(
-        string path, bool list, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken)
-    {
-        var all = await _library.WithItsFoldersAsync(await PageAsync(path, list, cancellationToken), cancellationToken);
-        await _library.DeleteAsync(all, synced, cancellationToken, deleted);
-    }
+        string path, bool list, IReadOnlyCollection<string> synced, Action<string> deleted, CancellationToken cancellationToken) =>
+        await _library.DeletePageAsync(await PageAsync(path, list, cancellationToken), synced, deleted, cancellationToken);
 
     /// <summary>
     /// A page a request names, once it's known to be a note, or a list. Only one the index has is, by its path exactly

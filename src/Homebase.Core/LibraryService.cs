@@ -273,22 +273,25 @@ public sealed partial class LibraryService(string root, MetadataIndex index) : I
         Action<string>? deleted = null)
     {
         await _edits.WaitAsync(cancellationToken);
-        try
-        {
-            var items = Items(paths);
-            AwayFromImport(items, null, "deleted");
-            foreach (var item in items) KeepSynced(item, synced, "deleted");
-            var bin = BinFolder();
-            Purge(bin);
-            foreach (var item in items)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                ToBin(bin, item);
-                deleted?.Invoke(item.Relative);
-            }
-            return items.Count;
-        }
+        try { return DeleteLocked(paths, synced, cancellationToken, deleted); }
         finally { _edits.Release(); }
+    }
+
+    private int DeleteLocked(
+        IReadOnlyList<string>? paths, IReadOnlyCollection<string> synced, CancellationToken cancellationToken, Action<string>? deleted)
+    {
+        var items = Items(paths);
+        AwayFromImport(items, null, "deleted");
+        foreach (var item in items) KeepSynced(item, synced, "deleted");
+        var bin = BinFolder();
+        Purge(bin);
+        foreach (var item in items)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ToBin(bin, item);
+            deleted?.Invoke(item.Relative);
+        }
+        return items.Count;
     }
 
     /// <summary>
