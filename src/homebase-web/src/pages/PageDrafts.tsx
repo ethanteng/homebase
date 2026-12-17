@@ -7,10 +7,12 @@ const nameOf = (sitting: Sitting) => sitting.path?.split("/").at(-1) ?? "Page";
 function download(sitting: Sitting) {
   const draft = sitting.draftContent();
   if (draft === null) return;
-  // Opened from a disk, it's only to be read: nothing in it runs or is fetched.
+  // Opened from a disk, it's only to be read: nothing in it runs or is fetched. Ticks are in the page's own
+  // terms, which nothing but Uncloud draws.
   const html = [
     '<!doctype html><meta charset="utf-8">',
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'">',
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'">',
+    "<style>li[data-checked]{list-style:'☐ '}li[data-checked=true]{list-style:'☑ '}</style>",
     draft,
   ].join("\n");
   const link = document.createElement("a");
