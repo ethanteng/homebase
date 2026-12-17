@@ -1,0 +1,325 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Homebase.Core.Chat;
+using Homebase.Core.Pages;
+using Microsoft.Data.Sqlite;
+
+namespace Homebase.Core.Notes;
+
+/// <summary>Which of the folders at the top of My files a page is in, which says what it is here.</summary>
+internal static class NoteAreas
+{
+    public const string Notes = "notes";
+    public const string Evernote = "evernote";
+    public const string Notion = "notion";
+    public const string Lists = "lists";
+}
+
+/// <summary>What's in an account's notes and to-do lists, as of now.</summary>
+/// <param name="Folders">What each area's folder is called on the drive, for those that are there.</param>
+/// <param name="Empty">Folders in Notes with no files in them, which are notebooks though no note is in one.</param>
+/// <param name="Reading">How many pages are still to be read, and listed by their names until then.</param>
+internal sealed record NotesSeen(IReadOnlyDictionary<string, string> Folders, IReadOnlyList<string> Empty, int Reading);
+
+/// <summary>
+/// What notes and to-do lists hold, kept in the account's index so that a list of thousands needn't read them all
+/// (docs/notes.md, The index). The files are what's true: each time this is used they're all looked at, though not
+/// opened, and only those that aren't as they were are read. It can be thrown away at any time, and is made again.
+/// </summary>
+internal sealed partial class NotesIndex(LibraryService library) : IDisposable
+{
+    /// <summary>How long a request reads pages for before it answers with what there is and the rest are read after it.</summary>
+    public TimeSpan ReadFor { get; set; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// A page changed this shortly before it was read may have been changed again in the same moment, as a drive
+    /// tells moments apart, so it's read once more.
+    /// </summary>
+    private static readonly TimeSpan SameMoment = TimeSpan.FromSeconds(1);
+
+    private const int AtOnce = 50;
+
+    private static readonly EnumerationOptions Readable = new() { IgnoreInaccessible = true, AttributesToSkip = 0 };
+
+    private readonly SemaphoreSlim _turn = new(1, 1);
+    private readonly CancellationTokenSource _stop = new();
+    private int _readingOn;
+
+    private sealed record Page(string Path, string Area, string? Notebook, long Size, long Changed, bool Conflict);
+
+    private sealed record Kept(long Id, string Area, string? Notebook, long Size, long Changed, long ReadBy, long ReadAt);
+
+    /// <summary>Brings the index up to the files as they are and asks it something, with nothing else changing it meanwhile.</summary>
+    public async Task<T> AskAsync<T>(Func<SqliteConnection, NotesSeen, T> ask, CancellationToken cancellationToken)
+    {
+        await _turn.WaitAsync(cancellationToken);
+        try
+        {
+            var folders = Folders();
+            var (pages, empty) = Walk(folders, cancellationToken);
+            // A drive unplugged partway looks like everything having been deleted.
+            PathPolicy.Resolve(library.Root, "");
+            using var connection = Open();
+            Match(connection, pages, cancellationToken);
+            var until = Environment.TickCount64 + (long)ReadFor.TotalMilliseconds;
+            while (ReadSome(connection, AtOnce, until, cancellationToken) == AtOnce && Environment.TickCount64 < until) { }
+            var reading = (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM note_pages WHERE read_by != $by", ("$by", NoteReading.Version));
+            var answer = ask(connection, new NotesSeen(folders, empty, reading));
+            if (reading > 0) ReadOn();
+            return answer;
+        }
+        finally { _turn.Release(); }
+    }
+
+    /// <summary>What a to-do is known by: its page, what it says, and which of the lines saying that it is.</summary>
+    public static string TodoId(string path, string words, int nth) =>
+        Convert.ToHexStringLower(SHA256.HashData(
+            Encoding.UTF8.GetBytes($"{path}\n{words}\n{nth.ToString(CultureInfo.InvariantCulture)}")).AsSpan(0, 16));
+
+    public void Dispose() => _stop.Cancel();
+
+    private Dictionary<string, string> Folders()
+    {
+        var folders = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (area, name) in NotesService.Areas)
+            if (library.TopFolder(name) is { } called) folders[area] = called;
+        return folders;
+    }
+
+    private static (List<Page> Pages, List<string> Empty) Walk(
+        IReadOnlyDictionary<string, string> areas, string root, CancellationToken cancellationToken)
+    {
+        var pages = new List<Page>();
+        var empty = new List<string>();
+        var pictures = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (area, top) in areas)
+        {
+            // Notes straight in Evernote or Notion are in a notebook of that name; straight in Notes, in none.
+            var folders = new Stack<(string Path, int Depth, string? Notebook)>(
+                [(top, 0, area is NoteAreas.Evernote or NoteAreas.Notion ? top : null)]);
+            while (folders.TryPop(out var folder))
+            {
+                FileSystemInfo[] entries;
+                // Gone, or shut away, since it was found: as if it weren't there.
+                try { entries = new DirectoryInfo(Path.Combine(root, folder.Path)).GetFileSystemInfos("*", Readable); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+                var stems = entries.Where(entry => entry is FileInfo && PageSource.IsPage(entry.Name))
+                    .Select(entry => Path.GetFileNameWithoutExtension(entry.Name)).ToHashSet(StringComparer.Ordinal);
+                var files = false;
+                foreach (var entry in entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        if (entry.Name.StartsWith('.') || entry.LinkTarget is not null || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                        var path = $"{folder.Path}/{entry.Name}";
+                        if (entry is DirectoryInfo)
+                        {
+                            // An Evernote note's attachments, some of which can be web pages that are no note. Anywhere
+                            // else it could be a notebook somebody called that, whose notes are never to go missing.
+                            var kept = entry.Name.EndsWith(" files", StringComparison.Ordinal) && stems.Contains(entry.Name[..^6]);
+                            if (kept && area == NoteAreas.Evernote) continue;
+                            if (kept) pictures.Add(path);
+                            folders.Push((path, folder.Depth + 1, folder.Depth == 0 && area != NoteAreas.Lists ? path : folder.Notebook));
+                            continue;
+                        }
+                        files = true;
+                        if (!PageSource.IsPage(entry.Name)) continue;
+                        pages.Add(new Page(path, area, folder.Notebook, ((FileInfo)entry).Length, entry.LastWriteTimeUtc.Ticks,
+                            SyncConflict().IsMatch(entry.Name)));
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
+                }
+                if (area == NoteAreas.Notes && folder.Depth == 1 && !files && !pictures.Contains(folder.Path)) empty.Add(folder.Path);
+            }
+        }
+        return (pages, empty);
+    }
+
+    private (List<Page> Pages, List<string> Empty) Walk(IReadOnlyDictionary<string, string> areas, CancellationToken cancellationToken) =>
+        Walk(areas, library.Root, cancellationToken);
+
+    /// <summary>Has the index hold these pages and no others, with any that aren't as they were when read to be read again.</summary>
+    private static void Match(SqliteConnection connection, List<Page> pages, CancellationToken cancellationToken)
+    {
+        var kept = new Dictionary<string, Kept>(StringComparer.Ordinal);
+        using (var command = Sql.Command(connection, null, "SELECT path, id, area, notebook, size, changed, read_by, read_at FROM note_pages"))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                kept[reader.GetString(0)] = new Kept(reader.GetInt64(1), reader.GetString(2), reader.Text(3), reader.GetInt64(4),
+                    reader.GetInt64(5), reader.GetInt64(6), reader.GetInt64(7));
+
+        var different = new List<(Page Page, Kept? Was)>();
+        foreach (var page in pages)
+        {
+            kept.Remove(page.Path, out var was);
+            if (was is null || was.Size != page.Size || was.Changed != page.Changed || was.Area != page.Area || was.Notebook != page.Notebook
+                || (was.ReadBy != 0 && Math.Abs(was.ReadAt - page.Changed) < SameMoment.Ticks))
+                different.Add((page, was));
+        }
+        if (different.Count == 0 && kept.Count == 0) return;
+
+        using var transaction = connection.BeginTransaction();
+        foreach (var gone in kept.Values)
+        {
+            Sql.Run(connection, transaction, "DELETE FROM note_todos WHERE page = $id", ("$id", gone.Id));
+            Sql.Run(connection, transaction, "DELETE FROM note_search WHERE rowid = $id", ("$id", gone.Id));
+            Sql.Run(connection, transaction, "DELETE FROM note_pages WHERE id = $id", ("$id", gone.Id));
+        }
+        foreach (var (page, was) in different)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (was is null)
+                // Listed by its file's name and date until it's read. Two names that aren't quite text can come out the
+                // same, and then one of them is listed rather than neither.
+                Sql.Run(connection, transaction, """
+                    INSERT INTO note_pages(path, area, notebook, size, changed, conflict, read_by, read_at, title, words, dated, kind)
+                    VALUES ($path, $area, $notebook, $size, $changed, $conflict, 0, 0, $title, '', $dated, 'other')
+                    ON CONFLICT(path) DO NOTHING
+                    """, ("$path", page.Path), ("$area", page.Area), ("$notebook", page.Notebook), ("$size", page.Size),
+                    ("$changed", page.Changed), ("$conflict", page.Conflict ? 1 : 0),
+                    ("$title", Path.GetFileNameWithoutExtension(page.Path)), ("$dated", Milliseconds(page.Changed)));
+            else
+                Sql.Run(connection, transaction, """
+                    UPDATE note_pages SET area = $area, notebook = $notebook, size = $size, changed = $changed, read_by = 0 WHERE id = $id
+                    """, ("$area", page.Area), ("$notebook", page.Notebook), ("$size", page.Size), ("$changed", page.Changed), ("$id", was.Id));
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>Reads pages the index has yet to, the newest first, and says how many.</summary>
+    /// <param name="until">When to stop, in <see cref="Environment.TickCount64"/>; one is read whatever the time.</param>
+    private int ReadSome(SqliteConnection connection, int most, long until, CancellationToken cancellationToken)
+    {
+        var next = Sql.Rows(connection, null,
+            "SELECT id, path, area, conflict, changed FROM note_pages WHERE read_by != $by ORDER BY dated DESC, id LIMIT $most",
+            row => (Id: row.GetInt64(0), Path: row.GetString(1), Area: row.GetString(2), Conflict: row.GetInt64(3) != 0, Changed: row.GetInt64(4)),
+            ("$by", NoteReading.Version), ("$most", most));
+        if (next.Count == 0) return 0;
+        var read = new List<((long Id, string Path, string Area, bool Conflict, long Changed) Page, long At, NoteReading Reading)>();
+        foreach (var page in next)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (read.Count > 0 && Environment.TickCount64 >= until) break;
+            var at = DateTime.UtcNow.Ticks;
+            read.Add((page, at, Read(page.Path)));
+        }
+
+        // Read first and written after, so the index isn't held from everything else that uses it while pages are read.
+        using var transaction = connection.BeginTransaction();
+        foreach (var (page, at, reading) in read)
+        {
+            var dated = reading.Dated?.ToUnixTimeMilliseconds() ?? Milliseconds(page.Changed);
+            var title = page.Area == NoteAreas.Lists ? Path.GetFileNameWithoutExtension(page.Path) : reading.Title ?? LibraryService.Untitled;
+            Sql.Run(connection, transaction, """
+                UPDATE note_pages SET read_by = $by, read_at = $at, title = $title, words = $words, dated = $dated, kind = $kind WHERE id = $id
+                """, ("$by", NoteReading.Version), ("$at", at), ("$title", title), ("$words", reading.Words), ("$dated", dated),
+                ("$kind", reading.Kind.ToString().ToLowerInvariant()), ("$id", page.Id));
+            Sql.Run(connection, transaction, "DELETE FROM note_todos WHERE page = $id", ("$id", page.Id));
+            foreach (var line in reading.Lines)
+            {
+                if (line.Words.Length == 0) continue;
+                // In a note, only a line with a day is a to-do. In the copy Syncthing keeps of a page changed in two places,
+                // a line with one would be there twice.
+                if (line.Day is null ? page.Area != NoteAreas.Lists : page.Conflict) continue;
+                Sql.Run(connection, transaction, """
+                    INSERT INTO note_todos(page, line, id, words, nth, done, done_at, day) VALUES ($page, $line, $id, $words, $nth, $done, $at, $day)
+                    """, ("$page", page.Id), ("$line", line.Number), ("$id", TodoId(page.Path, line.Words, line.Nth)), ("$words", line.Words),
+                    ("$nth", line.Nth), ("$done", line.Done ? 1 : 0), ("$at", line.DoneAt?.ToUnixTimeMilliseconds()),
+                    ("$day", line.Day is { } day ? TaskLines.Text(day) : null));
+            }
+            Sql.Run(connection, transaction, "DELETE FROM note_search WHERE rowid = $id", ("$id", page.Id));
+            Sql.Run(connection, transaction, "INSERT INTO note_search(rowid, title, words) VALUES ($id, $title, $words)",
+                ("$id", page.Id), ("$title", title), ("$words", reading.Text));
+        }
+        transaction.Commit();
+        return read.Count;
+    }
+
+    /// <summary>A page read, or only its name where it's too long, isn't text, or can't be opened.</summary>
+    private NoteReading Read(string path)
+    {
+        try
+        {
+            var fullPath = PathPolicy.Resolve(library.Root, path);
+            using var file = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+            if (file.Length <= PageSource.Largest)
+            {
+                var bytes = new byte[file.Length];
+                var length = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+                return NoteReading.Of(PageSource.Read(bytes[..length]).Html);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
+        return new NoteReading(PageKind.Other, Path.GetFileNameWithoutExtension(path), "", "", null, []);
+    }
+
+    /// <summary>Reads the rest after a request has been answered, letting other requests in between.</summary>
+    private void ReadOn()
+    {
+        if (_stop.IsCancellationRequested || Interlocked.Exchange(ref _readingOn, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    await _turn.WaitAsync(_stop.Token);
+                    try
+                    {
+                        using var connection = Open();
+                        if (ReadSome(connection, AtOnce, long.MaxValue, _stop.Token) == 0) return;
+                    }
+                    finally { _turn.Release(); }
+                }
+            }
+            catch (Exception error) when (error is OperationCanceledException or IOException or UnauthorizedAccessException
+                                              or LibraryException or SqliteException)
+            {
+                // The next request starts from here again, and says what's wrong if something is.
+            }
+            finally { Volatile.Write(ref _readingOn, 0); }
+        });
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = MetadataIndex.Open(library.Root);
+        try
+        {
+            // Times as ticks or milliseconds in UTC. changed is the file's own; dated is what the page says, or that.
+            Sql.Run(connection, null, """
+                CREATE TABLE IF NOT EXISTS note_pages (
+                    id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, area TEXT NOT NULL, notebook TEXT,
+                    size INTEGER NOT NULL, changed INTEGER NOT NULL, conflict INTEGER NOT NULL,
+                    read_by INTEGER NOT NULL, read_at INTEGER NOT NULL,
+                    title TEXT NOT NULL, words TEXT NOT NULL, dated INTEGER NOT NULL, kind TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_note_pages_dated ON note_pages(dated, id);
+                CREATE TABLE IF NOT EXISTS note_todos (
+                    page INTEGER NOT NULL, line INTEGER NOT NULL, id TEXT NOT NULL, words TEXT NOT NULL, nth INTEGER NOT NULL,
+                    done INTEGER NOT NULL, done_at INTEGER, day TEXT,
+                    PRIMARY KEY (page, line)
+                );
+                CREATE INDEX IF NOT EXISTS ix_note_todos_id ON note_todos(id);
+                -- Only what's needed to find a note by: what it says is in its file, so a second copy isn't kept here.
+                CREATE VIRTUAL TABLE IF NOT EXISTS note_search USING fts5(
+                    title, words, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2'
+                );
+                """);
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private static long Milliseconds(long ticks) => (ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerMillisecond;
+
+    [GeneratedRegex(@"\.sync-conflict-\d{8}-\d{6}(-[A-Z0-9]+)?\.html?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SyncConflict();
+}

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
+using Homebase.Core.Notes;
 
 namespace Homebase.Core.Pages;
 
@@ -97,21 +98,15 @@ public static partial class PageMarkup
                 return "ol";
             case "li":
                 // A checklist item is written the way an Evernote note writes one: a box ahead of its
-                // text, which any browser shows, and which Uncloud reads back as a checklist item.
-                switch (reader.GetAttribute("data-checked"))
+                // text, which any browser shows, and which Uncloud reads back as a checklist item. One
+                // that's a to-do for a day says which, and one that's done, when (docs/notes.md, To-dos).
+                html.Append(reader.GetAttribute("data-checked") switch
                 {
-                    case null:
-                        html.Append("<li>");
-                        break;
-                    case "true":
-                        html.Append("<li class=\"task\"><input type=\"checkbox\" disabled checked> ");
-                        break;
-                    case "false":
-                        html.Append("<li class=\"task\"><input type=\"checkbox\" disabled> ");
-                        break;
-                    default:
-                        throw Refused();
-                }
+                    null => "<li>",
+                    "true" => TaskLines.Opening(true, Day(reader), Moment(reader)),
+                    "false" => TaskLines.Opening(false, Day(reader), null),
+                    _ => throw Refused()
+                });
                 return "li";
             case "td":
             case "th":
@@ -144,6 +139,12 @@ public static partial class PageMarkup
     {
         if (written is { Length: > 0 }) html.Append("</").Append(written).Append('>');
     }
+
+    private static DateOnly? Day(XmlReader reader) =>
+        reader.GetAttribute("data-day") is { } day ? TaskLines.Day(day) ?? throw Refused() : null;
+
+    private static DateTimeOffset? Moment(XmlReader reader) =>
+        reader.GetAttribute("data-done") is { } done ? TaskLines.Moment(done) ?? throw Refused() : null;
 
     /// <summary>A whole number in range, or null for anything else.</summary>
     private static int? Number(string? value, int least, int most) =>

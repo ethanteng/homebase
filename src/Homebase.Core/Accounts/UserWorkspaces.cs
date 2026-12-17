@@ -65,6 +65,7 @@ public sealed class UserWorkspaces(
             _workspaces.Remove(userId, out workspace);
         }
         workspace?.Jobs.Cancel();
+        workspace?.Notes.Dispose();
         dropbox.Forget(userId);
     }
 

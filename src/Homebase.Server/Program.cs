@@ -910,17 +910,26 @@ app.MapGet("/api/files/page", async (string path, HttpContext context, CurrentUs
 {
     var page = await workspaces.For(user.Account).Library.ReadPageAsync(path, cancellationToken);
     context.Response.Headers.ETag = page.Tag;
+    if (AlreadyHas(context, page.Tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
     return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), page.Editable });
 });
 
-// A page saved from the editor, in place of the version it was opened as, named in If-Match.
+// An editor left open asks now and then whether its page is still the version it has (docs/notes.md, Saving as it's typed).
+static bool AlreadyHas(HttpContext context, string tag) =>
+    context.Request.Headers.IfNoneMatch.Any(held => held is not null && held.Split(',', StringSplitOptions.TrimEntries)
+        // Marked weak by a proxy that squeezed it on the way, it's the same page.
+        .Any(one => (one.StartsWith("W/", StringComparison.Ordinal) ? one[2..] : one) == tag));
+
+// A page saved from the editor, in place of the version it was opened as, named in If-Match. One that saves as it's typed
+// says which sitting it is and which of its saves this is.
 app.MapPut("/api/files/page", async (string path, SavePage request, HttpContext context, CurrentUser user, UserWorkspaces workspaces, UsageService usage, CancellationToken cancellationToken) =>
 {
     var workspace = workspaces.For(user.Account);
-    var tag = await workspace.Library.SavePageAsync(path, request.Content ?? "", context.Request.Headers.IfMatch.ToString(), cancellationToken);
+    var saved = await workspace.Library.SavePageAsync(path, request.Content ?? "", context.Request.Headers.IfMatch.ToString(),
+        request.Sitting, request.Number, cancellationToken);
     usage.Invalidate(workspace.Root);
-    context.Response.Headers.ETag = tag;
-    return Results.Ok(new { etag = tag });
+    context.Response.Headers.ETag = saved.Tag;
+    return Results.Ok(new { etag = saved.Tag, saved.Merged });
 });
 
 // A page saved as a new one beside it, for when it changed while it was being edited: neither is lost.
@@ -1281,6 +1290,7 @@ app.MapGet("/api/shared/{token}/page", async (string token, string? path, HttpCo
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
     var page = await library.ReadPageAsync(inside, cancellationToken);
     context.Response.Headers.ETag = page.Tag;
+    if (AlreadyHas(context, page.Tag)) return Results.StatusCode(StatusCodes.Status304NotModified);
     return Results.Ok(new { html = page.Html, kind = PageKindName(page.Kind), editable = link.CanEdit && page.Editable });
 });
 
@@ -1292,10 +1302,11 @@ app.MapPut("/api/shared/{token}/page", async (string token, string? path, SavePa
     var (link, owner, library) = Shared(token, links, users, workspaces);
     if (!link.CanEdit) throw NotToChange();
     var inside = SharedInside(link, library, path, "Choose a page in what was shared.");
-    var tag = await library.SavePageAsync(inside, request.Content ?? "", context.Request.Headers.IfMatch.ToString(), cancellationToken);
+    var saved = await library.SavePageAsync(inside, request.Content ?? "", context.Request.Headers.IfMatch.ToString(),
+        request.Sitting, request.Number, cancellationToken);
     usage.Invalidate(workspaces.For(owner).Root);
-    context.Response.Headers.ETag = tag;
-    return Results.Ok(new { etag = tag });
+    context.Response.Headers.ETag = saved.Tag;
+    return Results.Ok(new { etag = saved.Tag, saved.Merged });
 });
 
 // A page saved as a new one beside it, for when it changed while it was being edited. Beside a page
@@ -2512,6 +2523,9 @@ app.MapDelete("/api/sync/folders/{folderId}", async (string folderId, CurrentUse
     return Results.Ok(await sync.StatusAsync(user.Id, cancellationToken));
 });
 
+// Each person's own notes and to-dos (docs/notes.md).
+app.MapNotes();
+
 // Each person's own mail accounts (docs/mail.md).
 app.MapMail();
 
@@ -2552,7 +2566,9 @@ public sealed record EditFiles(IReadOnlyList<string>? Paths, string? Destination
 public sealed record RenameFile(string? Path, string? Name);
 /// <param name="Path">The folder to make the new one in. Empty is the top of My files.</param>
 public sealed record NewFolder(string? Path, string? Name);
-public sealed record SavePage(string? Content);
+/// <param name="Sitting">Which open editor is saving, for one that saves as it's typed (docs/notes.md).</param>
+/// <param name="Number">Which of its saves this is, each more than the last.</param>
+public sealed record SavePage(string? Content, string? Sitting = null, long Number = 0);
 /// <param name="Destination">The folder in My files the upload goes into. Empty is the top of My files.</param>
 /// <param name="Bytes">What the browser is about to send, all of it together, so a drive without room says so first.</param>
 /// <param name="Merge">Whether it's to bring what's there up to date when it's finished.</param>
