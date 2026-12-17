@@ -53,8 +53,10 @@ public sealed partial class LibraryService
     /// whose answer was lost, and the second is made again to what arrived.
     /// </param>
     /// <param name="number">Which of that editor's saves this is, each more than the last, so one that arrives late undoes nothing.</param>
+    /// <param name="making">Whether it's the note the editor asked to have made, which it hasn't heard it has.</param>
     public async Task<SavedPage> SavePageAsync(
-        string path, string content, string? expected, string? sitting, long number, CancellationToken cancellationToken)
+        string path, string content, string? expected, string? sitting, long number, CancellationToken cancellationToken,
+        bool making = false)
     {
         if (string.IsNullOrEmpty(expected))
             throw new LibraryException("Open the page again, then make your change.", "stale");
@@ -80,12 +82,13 @@ public sealed partial class LibraryService
                 throw new LibraryException(
                     "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
             var trail = Trail(item.Relative, before.Tag);
-            var changes = trail.Since(expected, sitting, number)
+            var sent = PageSource.Tag(Encoding.UTF8.GetBytes(content));
+            var changes = trail.Since(expected, sitting, number, sent)
                 ?? throw new LibraryException("This page changed since you opened it.", "stale");
             var merged = changes.Aggregate(body, (page, change) => TaskLines.Apply(page, change, loosely: true));
 
             var now = Clock.GetUtcNow();
-            var bytes = new UTF8Encoding(false).GetBytes(PageDocument.Write(merged, before.Html, item.Name, now));
+            var bytes = Openable(PageDocument.Write(merged, before.Html, item.Name, now));
             var keepBefore = trail.Keeps(sitting, now);
             var bin = keepBefore ? BinFolder() : null;
             if (bin is not null)
@@ -101,7 +104,9 @@ public sealed partial class LibraryService
                 }, cancellationToken))
                 throw new LibraryException("This page changed since you opened it.", "stale");
             var tag = PageSource.Tag(bytes);
-            trail.Saved(tag, sitting, number, now, kept: bin is not null);
+            trail.Saved(tag, sitting, number, sent, now, kept: bin is not null);
+            // It knows what its note is, so it won't ask for it to be made again.
+            if (sitting is not null && !making) _madeBy.Remove(sitting);
             return new SavedPage(tag, merged != body);
         }
         finally
@@ -159,7 +164,7 @@ public sealed partial class LibraryService
                     "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
 
             var name = Path.GetFileName(fullPath);
-            var bytes = new UTF8Encoding(false).GetBytes(PageDocument.Write(body, before.Html, name, DateTimeOffset.UtcNow));
+            var bytes = Openable(PageDocument.Write(body, before.Html, name, DateTimeOffset.UtcNow));
             NeedRoomFor(bytes.LongLength, "remove something from the page");
             PathPolicy.RejectLink(temporary);
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
@@ -175,6 +180,18 @@ public sealed partial class LibraryService
             }
             finally { _edits.Release(); }
         }
+    }
+
+    /// <summary>
+    /// A page as it's written, refused when it's longer than one that can be opened again. What's written is longer than
+    /// what was sent, so a page that only just fitted could otherwise be saved once and never after.
+    /// </summary>
+    private static byte[] Openable(string page)
+    {
+        var bytes = new UTF8Encoding(false).GetBytes(page);
+        return bytes.LongLength <= PageSource.Largest
+            ? bytes
+            : throw new LibraryException("This page is too long to save here.", "too_large");
     }
 
     /// <summary>Where a page is written before it's put in place: out of sight, on the same drive.</summary>

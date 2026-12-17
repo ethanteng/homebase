@@ -235,9 +235,30 @@ public sealed class NotesTests : IDisposable
         }
         Assert.Equal(["Latin", "Lisbon in March", "Long"], (await Notes()).Select(note => note.Title).Order());
         Assert.DoesNotContain((await _notes.NotebooksAsync(None)).Notebooks, one => one.Name == "Linked");
-        // Markup that never ends, or only seems to, is read once through.
+        // Markup that never ends, or only seems to, is read once through, and so is a tag with no end of attributes.
         Write("Notes/Broken.html", "<h1>Broken</h1><p>a < b <!-- " + string.Concat(Enumerable.Repeat("<script", 20_000)));
-        Assert.Contains(await Notes(), note => note is { Title: "Broken", Words: "a < b" });
+        Write("Notes/Wide.html", PageDocument.Write("<h1>Wide</h1><ul><li " + string.Join(' ', Enumerable.Range(0, 400_000).Select(number => $"a{number}"))
+            + "></li></ul>" + string.Concat(Enumerable.Repeat("<li>", 400_000)), "", "Wide.html", _clock.GetUtcNow()));
+        var read = Notes();
+        Assert.Same(read, await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(20))));
+        Assert.Contains(await read, note => note is { Title: "Broken", Words: "a < b" });
+        Assert.Contains(await read, note => note.Title == "Wide");
+    }
+
+    [Fact]
+    public async Task A_page_that_cannot_be_opened_just_then_keeps_what_was_known_of_it_and_is_tried_again()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var note = await _notes.CreateAsync(null, $"<h1>Trip</h1><ul>{Line("Pack", "2026-12-15")}</ul>", null, 0, None);
+        Assert.Single(await Todos());
+        var later = Text(note.Path).Replace("Trip", "Lisbon");
+        Write(note.Path, later);
+        File.SetUnixFileMode(Local(note.Path), UnixFileMode.None);
+        Assert.Equal("Trip", Assert.Single(await Notes()).Title);
+        Assert.Single(await Todos());
+        File.SetUnixFileMode(Local(note.Path), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        _notes.TryAgainAfter = TimeSpan.Zero;
+        Assert.Equal("Lisbon", Assert.Single(await Notes()).Title);
     }
 
     [Fact]
@@ -318,6 +339,17 @@ public sealed class NotesTests : IDisposable
         await Save(lower.Path, "<h1>Rome</h1>", lower.Tag);
         Assert.Equal("Notes/Rome.html", (await _notes.NameAsync(lower.Path, [], None)).Path);
         Assert.Contains("Rome.html", Directory.GetFiles(Local("Notes")).Select(Path.GetFileName));
+
+        // One that differs only in its capitals would be the same file on a computer it syncs to.
+        Assert.Equal("Notes/ROME 2.html", (await _notes.CreateAsync(null, "<h1>ROME</h1>", null, 0, None)).Path);
+
+        // A name already as long as a drive takes still gets its number, in a folder that has one like it.
+        var long1 = new string('n', 250);
+        Write($"Evernote/Old/{long1}.html", Evernote("Long", "Old", "<div>Old</div>"));
+        Write($"Evernote/Older/{long1}.html", Evernote("Long", "Older", "<div>Older</div>"));
+        var shorter = await _notes.MoveAsync($"Evernote/Older/{long1}.html", "Evernote/Old", [], None);
+        Assert.EndsWith(" 2.html", shorter.Path);
+        Assert.InRange(Path.GetFileName(shorter.Path).Length, 200, 255);
 
         // As long as a title can be, it's still a name a drive takes, with room for its pictures.
         var endless = await _notes.CreateAsync(null, $"<h1>{string.Concat(Enumerable.Repeat("長い名前", 100))}</h1>", null, 0, None);
@@ -546,12 +578,48 @@ public sealed class NotesTests : IDisposable
         Assert.Equal("stale", await Refused(() => Save(note.Path, "<h1>Trip</h1>", note.Tag, number: 1)));
         Assert.Contains("One two", Text(note.Path));
 
+        // The same one again, sent by a phone by itself, is already there.
+        Assert.Equal(second.Tag, (await Save(note.Path, "<h1>Trip</h1><p>One two</p>", note.Tag, number: 2)).Tag);
+        Assert.Equal("stale", await Refused(() => Save(note.Path, "<h1>Trip</h1><p>Other</p>", note.Tag, number: 2)));
+
         // Nobody else's save is taken from a version that's gone, nor one that doesn't say whose it is.
         Assert.Equal("stale", await Refused(() => Save(note.Path, "<h1>Mine</h1>", note.Tag, sitting: "phone", number: 9)));
         Assert.Equal("stale", await Refused(() => Save(note.Path, "<h1>Mine</h1>", note.Tag, sitting: null)));
         await Save(note.Path, "<h1>Trip</h1><p>Phone</p>", second.Tag, sitting: "phone");
         Assert.Equal("stale", await Refused(() => Save(note.Path, "<h1>Trip</h1><p>One two three</p>", second.Tag, number: 3)));
         Assert.Contains("Phone", Text(note.Path));
+    }
+
+    [Fact]
+    public async Task An_editor_that_never_heard_its_note_was_made_gets_that_one_and_not_a_second()
+    {
+        var first = await _notes.CreateAsync(null, "<h1>Trip</h1>", "laptop", 0, None);
+        var again = await _notes.CreateAsync(null, "<h1>Trip</h1><p>More</p>", "laptop", 1, None);
+        Assert.Equal(first.Path, again.Path);
+        Assert.Contains("More", Text(first.Path));
+        Assert.Equal(first.Path, (await _notes.CreateAsync(null, "<h1>Trip</h1><p>More still</p>", "laptop", 2, None)).Path);
+        Assert.Single(await Notes());
+
+        // Once it has saved its note it knows which it is, so another is another.
+        var tag = (await _library.ReadPageAsync(first.Path, None)).Tag;
+        await Save(first.Path, "<h1>Trip</h1><p>Saved</p>", tag, number: 3);
+        Assert.Equal("Notes/Other.html", (await _notes.CreateAsync(null, "<h1>Other</h1>", "laptop", 0, None)).Path);
+        // And one changed by something else since isn't written over.
+        var third = await _notes.CreateAsync(null, "<h1>Third</h1>", "phone", 0, None);
+        Write(third.Path, Text(third.Path).Replace("Third", "Synced"));
+        Assert.Equal("Notes/Third 2.html", (await _notes.CreateAsync(null, "<h1>Third</h1>", "phone", 1, None)).Path);
+        Assert.Contains("Synced", Text(third.Path));
+    }
+
+    [Fact]
+    public async Task A_page_that_would_be_too_long_to_open_again_is_not_saved()
+    {
+        var note = await _notes.CreateAsync(null, "<h1>Long</h1>", "laptop", 0, None);
+        var nearly = "<p>" + new string('x', (int)PageSource.Largest - 500) + "</p>";
+        Assert.Equal("too_large", await Refused(() => Save(note.Path, nearly, note.Tag)));
+        Assert.Equal("too_large", await Refused(() => _notes.CreateAsync(null, nearly, null, 0, None)));
+        Assert.Equal("too_large", await Refused(() => _library.SavePageCopyAsync(note.Path, nearly, None)));
+        await Save(note.Path, "<h1>Short</h1>", note.Tag, number: 2);
     }
 
     [Fact]
@@ -714,6 +782,75 @@ public sealed class NotesTests : IDisposable
         var saved = await Save(note.Path, $"<h1>Trip</h1><ul>{Line("Pack", "2026-12-15")}</ul>", note.Tag, number: 1);
         Assert.False(saved.Merged);
         Assert.Equal(["Pack"], TaskLines.Read(Text(note.Path)).Select(line => line.Words));
+    }
+
+    [Fact]
+    public async Task What_was_done_to_a_line_is_never_done_to_another_that_took_its_place()
+    {
+        var list = await _notes.CreateListAsync("Groceries", None);
+        async Task<(string Tag, IReadOnlyList<Todo> Todos)> Start()
+        {
+            var tag = (await _library.ReadPageAsync(list.Path, None)).Tag;
+            var saved = await Save(list.Path, $"<ul>{Line("Limes")}{Line("Milk")}{Line("Rice")}</ul>", tag, sitting: Guid.NewGuid().ToString("N"));
+            return (saved.Tag, await Todos());
+        }
+        // Milk is gone from what's typed and Eggs is new, so there are as many lines as before.
+        var typed = $"<ul>{Line("Limes")}{Line("Rice")}{Line("Eggs")}</ul>";
+        var reworded = $"<ul>{Line("Limes")}{Line("Oat mil")}{Line("Rice")}</ul>";
+        async Task<string> After(string content, string from)
+        {
+            await Save(list.Path, content, from);
+            return string.Join(", ", TaskLines.Read(Text(list.Path)).Select(line => line.Words + (line.Done ? " done" : "")));
+        }
+
+        var (tag, todos) = await Start();
+        await _notes.ChangeAsync(todos[1].Id, new TodoChange(true, false, null, null, null), None);
+        Assert.Equal("Limes, Rice, Eggs", await After(typed, tag));
+        (tag, todos) = await Start();
+        await _notes.RemoveAsync(todos[1].Id, None);
+        Assert.Equal("Limes, Rice, Eggs", await After(typed, tag));
+        (tag, todos) = await Start();
+        await _notes.ChangeAsync(todos[1].Id, new TodoChange(null, false, null, "Soy milk", null), None);
+        Assert.Equal("Limes, Rice, Eggs", await After(typed, tag));
+
+        // Being reworded, it's still ticked; but what's being typed in it is never deleted or written over.
+        (tag, todos) = await Start();
+        await _notes.ChangeAsync(todos[1].Id, new TodoChange(true, false, null, null, null), None);
+        Assert.Equal("Limes, Oat mil done, Rice", await After(reworded, tag));
+        (tag, todos) = await Start();
+        await _notes.RemoveAsync(todos[1].Id, None);
+        Assert.Equal("Limes, Oat mil, Rice", await After(reworded, tag));
+        (tag, todos) = await Start();
+        await _notes.ChangeAsync(todos[1].Id, new TodoChange(null, false, null, "Soy milk", null), None);
+        Assert.Equal("Limes, Oat mil, Rice", await After(reworded, tag));
+    }
+
+    [Fact]
+    public async Task A_to_do_moved_to_another_list_takes_all_it_holds_but_the_lines_under_it()
+    {
+        var from = await _notes.CreateListAsync("House", None);
+        var to = await _notes.CreateListAsync("Studio", None);
+        var tag = (await _library.ReadPageAsync(from.Path, None)).Tag;
+        await Save(from.Path, $"<ul><li data-checked=\"false\"><p>Order <strong>shelves</strong></p><p>The <a href=\"https://example.com/\">long</a> ones</p>"
+            + $"<ul>{Line("Measure")}</ul><p>Not urgent</p></li></ul>", tag);
+        var shelves = (await Todos()).Single(todo => todo.Text == "Order shelves");
+        await _notes.ChangeAsync(shelves.Id, new TodoChange(null, false, null, null, to.Path), None);
+        Assert.Contains("<li class=\"task\"><input type=\"checkbox\" disabled> <p>Order <strong>shelves</strong></p><p>The <a href=\"https://example.com/\" "
+            + "rel=\"noopener noreferrer\">long</a> ones</p><p>Not urgent</p></li>", Text(to.Path));
+        Assert.Equal("Measure", Assert.Single(TaskLines.Read(Text(from.Path))).Words);
+        // Reworded as it goes, the rest of it goes too.
+        var again = (await Todos()).Single(todo => todo.Text == "Order shelves");
+        await _notes.ChangeAsync(again.Id, new TodoChange(null, false, null, "Buy shelves", from.Path), None);
+        Assert.Contains("<p>Buy shelves</p><p>The ", Text(from.Path));
+        Assert.DoesNotContain("shelves", Text(to.Path));
+    }
+
+    [Fact]
+    public async Task Two_to_dos_added_at_once_before_there_is_a_list_are_both_in_it()
+    {
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(number => _notes.AddAsync($"Job {number}", null, null, None)));
+        Assert.Equal(8, (await Todos()).Count);
+        Assert.Single((await _notes.TodosAsync(null, None)).Lists);
     }
 
     [Fact]

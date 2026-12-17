@@ -26,6 +26,7 @@ internal sealed class PageTrail(string tag)
     private readonly List<Step> _steps = [];
     private string? _sitting;
     private long _number;
+    private string _sent = "";
     private DateTimeOffset _keptAt;
 
     /// <summary>The version the page was when Uncloud last wrote it.</summary>
@@ -38,7 +39,8 @@ internal sealed class PageTrail(string tag)
     /// The changes made to single lines since the version a save started from, for making again to what it sent, or
     /// null when anything else has happened to the page since and the save has to be refused.
     /// </summary>
-    public IReadOnlyList<LineChange>? Since(string expected, string? sitting, long number)
+    /// <param name="sent">A fingerprint of what was sent, by which the same save sent twice is known.</param>
+    public IReadOnlyList<LineChange>? Since(string expected, string? sitting, long number, string sent)
     {
         if (expected == Tag) return [];
         if (sitting is null) return null;
@@ -47,8 +49,9 @@ internal sealed class PageTrail(string tag)
         if (from < 0) return null;
         var since = _steps.Skip(from).ToArray();
         if (since.Any(step => step.Changes is null && step.Sitting != sitting)) return null;
-        // This editor has saved since. Unless this save is a newer one, it's one it gave up on, arriving late.
-        if (since.Any(step => step.Changes is null) && number <= _number) return null;
+        // This editor has saved since. Unless this save is a newer one, it's one it gave up on, arriving late; or its last
+        // one again, sent by a phone that never heard the first had arrived, which says nothing new.
+        if (since.Any(step => step.Changes is null) && number <= _number && (number != _number || sent != _sent)) return null;
         return since.SelectMany(step => step.Changes ?? []).ToArray();
     }
 
@@ -60,13 +63,17 @@ internal sealed class PageTrail(string tag)
         sitting is null || sitting != _sitting || now - _keptAt >= LibraryService.KeepOneOfASittingPer;
 
     /// <param name="kept">Whether the version it replaced was looked at for keeping, from which the next hour counts.</param>
-    public void Saved(string tag, string? sitting, long number, DateTimeOffset now, bool kept)
+    public void Saved(string tag, string? sitting, long number, string sent, DateTimeOffset now, bool kept)
     {
         Add(new Step(Tag, tag, sitting, null));
         if (kept || sitting != _sitting) _keptAt = now;
         _number = sitting is not null && sitting == _sitting ? Math.Max(_number, number) : number;
         _sitting = sitting;
+        _sent = sent;
     }
+
+    /// <summary>Whether the version there is now is one this sitting wrote, or ticked lines of it.</summary>
+    public bool Ends(string sitting) => _sitting == sitting;
 
     public void Changed(string tag, LineChange change) => Add(new Step(Tag, tag, null, [change]));
 

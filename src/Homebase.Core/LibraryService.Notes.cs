@@ -45,6 +45,8 @@ public sealed partial class LibraryService
     // Read and written only with a turn at the edits.
     private readonly Dictionary<string, PageTrail> _trails = new(StringComparer.Ordinal);
     private long _trailUses;
+    // The note each sitting that made one made, so that asking twice, having never heard the answer, makes one note.
+    private readonly Dictionary<string, string> _madeBy = new(StringComparer.Ordinal);
 
     /// <summary>
     /// What a folder at the top of My files is really called, or null when there isn't one. On a drive that ignores
@@ -101,8 +103,7 @@ public sealed partial class LibraryService
                 if (exact is not null && PageTaken(into, stem, [PicturesSuffix], own: null))
                     throw new LibraryException($"There’s already something called “{exact}” here. Choose another name.", "conflict");
                 var now = Clock.GetUtcNow();
-                var bytes = new UTF8Encoding(false).GetBytes(
-                    PageDocument.Write(body, "", file, now, created: now, named: exact is null ? file : null));
+                var bytes = Openable(PageDocument.Write(body, "", file, now, created: now, named: exact is null ? file : null));
                 NeedRoomFor(bytes.LongLength, "remove something from the page");
                 PathPolicy.RejectLink(temporary);
                 await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
@@ -113,7 +114,12 @@ public sealed partial class LibraryService
                 var path = Relative(to);
                 var tag = PageSource.Tag(bytes);
                 _trails.Remove(path);
-                Trail(path, "").Saved(tag, sitting, number, now, kept: false);
+                Trail(path, "").Saved(tag, sitting, number, PageSource.Tag(Encoding.UTF8.GetBytes(content)), now, kept: false);
+                if (sitting is not null)
+                {
+                    if (_madeBy.Count >= TrailsKept) _madeBy.Clear();
+                    _madeBy[sitting] = path;
+                }
                 return new PlacedPage(path, tag, []);
             }
         }
@@ -127,6 +133,24 @@ public sealed partial class LibraryService
             }
             finally { _edits.Release(); }
         }
+    }
+
+    /// <summary>
+    /// The note a sitting has made already and is the last to have saved, with the version it is now, or null. An editor
+    /// asking again for a new note never heard that it has one.
+    /// </summary>
+    public async Task<(string Path, string Tag)?> MadeByAsync(string? sitting, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(sitting)) return null;
+        await _edits.WaitAsync(cancellationToken);
+        try
+        {
+            return _madeBy.GetValueOrDefault(sitting) is { } path && _trails.GetValueOrDefault(path) is { } trail && trail.Ends(sitting)
+                && File.Exists(PathPolicy.Resolve(root, path))
+                    ? (path, trail.Tag)
+                    : null;
+        }
+        finally { _edits.Release(); }
     }
 
     /// <summary>
@@ -321,7 +345,7 @@ public sealed partial class LibraryService
                 if (NamedByUncloud(page, item.Name)) page = PageDocument.Renamed(page, stem + ending);
             }
             // As it is to the byte, if nothing in it has to change.
-            var bytes = page == before.Html ? await ReadPage(fullPath, cancellationToken) : new UTF8Encoding(false).GetBytes(page);
+            var bytes = page == before.Html ? await ReadPage(fullPath, cancellationToken) : Openable(page);
             NeedRoomFor(bytes.LongLength, "delete something you don’t need");
             PathPolicy.RejectLink(temporary);
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
@@ -379,6 +403,8 @@ public sealed partial class LibraryService
             {
                 trail.Renamed(tag);
                 _trails[Relative(to)] = trail;
+                foreach (var sitting in _madeBy.Where(made => made.Value == item.Relative).Select(made => made.Key).ToArray())
+                    _madeBy[sitting] = Relative(to);
             }
             return new PlacedPage(Relative(to), tag, moved);
         }
@@ -445,6 +471,8 @@ public sealed partial class LibraryService
                     throw new LibraryException(
                         "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
                 var folder = Path.Combine(Path.GetDirectoryName(page)!, Path.GetFileNameWithoutExtension(page) + PicturesSuffix);
+                if (Encoding.UTF8.GetByteCount(Path.GetFileName(folder)) > MaxNameBytes)
+                    throw new LibraryException("This note’s name is too long to keep pictures beside it. Rename it, then try again.", "conflict");
                 PathPolicy.RejectLink(folder);
                 if (File.Exists(folder))
                     throw new LibraryException(
@@ -551,23 +579,29 @@ public sealed partial class LibraryService
     {
         for (var attempt = 1; ; attempt++)
         {
-            var candidate = attempt == 1 ? stem : $"{stem} {attempt}";
+            // Cut short where a number would make it, or its pictures' folder, longer than a drive allows.
+            var candidate = attempt == 1 ? stem : Fit(stem, $" {attempt}", PicturesSuffix)[..^PicturesSuffix.Length];
             if (!PageTaken(folder, candidate, suffixes, own, ending)) return candidate;
         }
     }
 
+    /// <summary>
+    /// Whether a page can't be called this here, for there being one already or a folder where one of its own would go.
+    /// A name that differs from another only in capitals, or in how its accents are composed, is taken too, even on a drive
+    /// that tells them apart: the folder may sync to a computer that doesn't.
+    /// </summary>
     private static bool PageTaken(
         string folder, string stem, IReadOnlyCollection<string> suffixes, string? own, string ending = ".html")
     {
-        // Only its capitals are changing. On a drive that ignores them, what's found under the new name is the page itself.
-        var recased = own is not null && stem != own && stem.Equals(own, StringComparison.OrdinalIgnoreCase);
-        return suffixes.Select(suffix => (New: stem + suffix, Own: own + suffix)).Append((New: stem + ending, Own: own + ending))
-            .Any(name => Taken(Path.Combine(folder, name.New)) && !(recased && OnlyItself(folder, name.New, name.Own)));
+        static string Plainly(string name) => name.Normalize(NormalizationForm.FormC);
+        var wanted = suffixes.Select(suffix => Plainly(stem + suffix)).Append(Plainly(stem + ending)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var its = own is null ? [] : suffixes.Select(suffix => own + suffix).Append(own + ending).ToHashSet(StringComparer.Ordinal);
+        var found = new DirectoryInfo(folder).EnumerateFileSystemInfos("*", Countable).Select(entry => entry.Name)
+            .Where(name => wanted.Contains(Plainly(name))).ToArray();
+        return found.Any(name => !its.Contains(name))
+            // Whatever the listing says, a name the drive won't give isn't free.
+            || (found.Length == 0 && suffixes.Select(suffix => stem + suffix).Append(stem + ending).Any(name => Taken(Path.Combine(folder, name))));
     }
-
-    private static bool OnlyItself(string folder, string name, string own) =>
-        new DirectoryInfo(folder).EnumerateFileSystemInfos("*", Countable)
-            .Where(entry => entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).All(entry => entry.Name == own);
 
     /// <summary>The note whose pictures a folder of this name here would be taken for, or null.</summary>
     private static string? PicturesOf(string folder, string name)

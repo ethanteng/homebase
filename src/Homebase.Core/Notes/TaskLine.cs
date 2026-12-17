@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Homebase.Core.Pages;
@@ -15,18 +16,26 @@ internal sealed record TaskLine(
 {
     /// <param name="Item">The line's own tag, and <paramref name="Box"/> the one of the box ahead of its words.</param>
     /// <param name="Words">What's between the tags around its words.</param>
+    /// <param name="InParagraph">Whether its words are in a paragraph of their own, as the editor has them.</param>
     /// <param name="Whole">The line from its first character to its last, with any lines under it.</param>
-    /// <param name="Under">What's inside each list directly under it.</param>
-    internal sealed record Places(Range Item, Range Box, Range Words, Range Whole, IReadOnlyList<Range> Under);
+    /// <param name="End">Where its own end tag starts.</param>
+    /// <param name="Lists">Each list directly under it, with its tags, and <paramref name="Under"/> what's inside them.</param>
+    internal sealed record Places(
+        Range Item, Range Box, Range Words, bool InParagraph, Range Whole, int End, IReadOnlyList<Range> Lists, IReadOnlyList<Range> Under);
 
-    public LineKey Key(int of) => new(Words, Nth, Number, of);
+    /// <param name="all">Every line of its page.</param>
+    public LineKey Key(IReadOnlyList<TaskLine> all) => new(Words, Nth, Number, TaskLines.Others(all, Number));
 }
 
 /// <summary>
 /// Which line of a page something was done to: the one saying exactly this, or, when somebody is rewording it
-/// at that moment, the one in the same place among as many.
+/// at that moment, the one in its place.
 /// </summary>
-internal sealed record LineKey(string Words, int Nth, int Number, int Of);
+/// <param name="Others">
+/// What every other line of the page said, in order, as a fingerprint. Only where they all still say that can the one
+/// line left be this one reworded; as many lines as before could be one deleted and another typed.
+/// </param>
+internal sealed record LineKey(string Words, int Nth, int Number, string Others);
 
 /// <summary>
 /// One thing done to one line of a page from outside its editor, kept so it can be done again to what an open
@@ -40,8 +49,8 @@ internal sealed record LineChange(LineKey? Line)
     public bool ChangesDay { get; init; }
     public DateOnly? Day { get; init; }
     public string? Words { get; init; }
-    /// <summary>A line's words with their formatting, for one brought from another page Uncloud wrote.</summary>
-    public string? Markup { get; init; }
+    /// <summary>All a line holds, as markup, for one brought from another page Uncloud wrote.</summary>
+    public string? Holding { get; init; }
     public bool Removes { get; init; }
 }
 
@@ -95,7 +104,8 @@ internal static partial class TaskLines
     /// <summary>Every checklist line of a page, in the order they're in it.</summary>
     public static List<TaskLine> Read(string html)
     {
-        var open = new Stack<Reading>();
+        // Null for a list item that's no checklist line, which is only counted.
+        var open = new Stack<Reading?>();
         var found = new List<Reading>();
         foreach (var mark in PageMarks.Read(html))
         {
@@ -104,24 +114,26 @@ internal static partial class TaskLines
             {
                 var attributes = PageMarks.Attributes(html, mark);
                 var classes = attributes.Value("class")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
-                open.Push(new Reading
+                open.Push(!classes.Contains("task") ? null : new Reading
                 {
                     Item = mark,
                     Depth = open.Count,
-                    Expects = classes.Contains("task"),
+                    Expects = true,
                     Day = Day(attributes.Value("data-day")),
                     DoneAt = Moment(attributes.Value("data-done"))
                 });
                 continue;
             }
-            if (line is null) continue;
             if (mark.Closes("li"))
             {
-                open.Pop();
+                open.TryPop(out _);
+                if (line is null) continue;
                 line.EndWords(mark.At);
+                line.End = mark.At;
                 line.Whole = line.Item.At..mark.End;
                 continue;
             }
+            if (line is null) continue;
             // The box comes first, or it isn't a checklist line.
             if (line.Expects)
             {
@@ -142,9 +154,13 @@ internal static partial class TaskLines
                 if (mark.Kind == PageMarkKind.Start)
                 {
                     line.EndWords(mark.At);
-                    if (line.Lists++ == 0) line.ListAt = mark.End;
+                    if (line.Nested++ == 0) line.List = mark;
                 }
-                else if (line.Lists > 0 && --line.Lists == 0) line.Under.Add(line.ListAt..mark.At);
+                else if (line.Nested > 0 && --line.Nested == 0)
+                {
+                    line.Lists.Add(line.List.At..mark.End);
+                    line.Under.Add(line.List.End..mark.At);
+                }
                 continue;
             }
             if (line.WordsEnd is not null) continue;
@@ -169,8 +185,8 @@ internal static partial class TaskLines
             var nth = seen.GetValueOrDefault(words);
             seen[words] = nth + 1;
             lines.Add(new TaskLine(lines.Count, words, nth, line.Done, line.Done ? line.DoneAt : null, line.Day, line.Depth,
-                new TaskLine.Places(line.Item.At..line.Item.End, line.Box!.Value, line.WordsAt..line.WordsEnd!.Value,
-                    line.Whole!.Value, line.Under)));
+                new TaskLine.Places(line.Item.At..line.Item.End, line.Box!.Value, line.WordsAt..line.WordsEnd!.Value, line.InParagraph,
+                    line.Whole!.Value, line.End, line.Lists, line.Under)));
         }
         return lines;
     }
@@ -179,19 +195,48 @@ internal static partial class TaskLines
     public static TaskLine? Find(IReadOnlyList<TaskLine> lines, string words, int nth) =>
         lines.FirstOrDefault(line => line.Nth == nth && line.Words == words);
 
+    /// <summary>A fingerprint of what every line but one says, in order.</summary>
+    public static string Others(IReadOnlyList<TaskLine> lines, int but)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        // Nothing a line says has a break in it, so one can't be mistaken for two.
+        foreach (var line in lines)
+            if (line.Number != but) hash.AppendData(Encoding.UTF8.GetBytes(line.Words + "\n"));
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    /// <summary>All a line holds, as markup, but for the lines under it.</summary>
+    public static string Holding(string html, TaskLine line)
+    {
+        var held = new StringBuilder(line.At.InParagraph ? "<p>" : "");
+        var at = line.At.Words.Start.Value;
+        foreach (var list in line.At.Lists)
+        {
+            held.Append(html, at, list.Start.Value - at);
+            at = list.End.Value;
+        }
+        held.Append(html, at, line.At.End - at);
+        return line.At.InParagraph ? held.ToString() : $"<p>{held}</p>";
+    }
+
     /// <summary>
     /// The page with a change made to it, or as it was when the change has nowhere to go: its line isn't there any more.
     /// </summary>
-    /// <param name="loosely">Whether a line being reworded is found by its place, which is right only for what an open editor sent.</param>
+    /// <param name="loosely">
+    /// Whether a line being reworded is found by its place, which is right only for what an open editor sent, and only
+    /// for a tick or a day: taking out a line somebody is typing in, or writing over it, would lose what they typed.
+    /// </param>
     public static string Apply(string html, LineChange change, bool loosely)
     {
         var lines = Read(html);
         if (change.Line is not { } key)
-            return (change.Markup ?? (change.Words is { } added ? PageMarkup.Escape(added) : null)) is { } markup
-                ? Add(html, lines, $"{Opening(change.Done == true, change.Day, change.DoneAt)}<p>{markup}</p></li>")
+            return (change.Holding ?? (change.Words is { } added ? $"<p>{PageMarkup.Escape(added)}</p>" : null)) is { } holding
+                ? Add(html, lines, $"{Opening(change.Done == true, change.Day, change.DoneAt)}{holding}</li>")
                 : html;
         var line = Find(lines, key.Words, key.Nth)
-            ?? (loosely && lines.Count == key.Of && key.Number < lines.Count ? lines[key.Number] : null);
+            ?? (loosely && !change.Removes && change.Words is null && key.Number < lines.Count && Others(lines, key.Number) == key.Others
+                ? lines[key.Number]
+                : null);
         if (line is null) return html;
         if (change.Removes) return Remove(html, line);
 
@@ -248,8 +293,11 @@ internal static partial class TaskLines
         public int WordsAt { get; set; }
         public int? WordsEnd { get; private set; }
         public Range? Whole { get; set; }
-        public int Lists { get; set; }
-        public int ListAt { get; set; }
+        public int End { get; set; }
+        /// <summary>How many lists under it are open, and the outermost of them.</summary>
+        public int Nested { get; set; }
+        public PageMark List { get; set; }
+        public List<Range> Lists { get; } = [];
         public List<Range> Under { get; } = [];
 
         public void EndWords(int at) => WordsEnd ??= at;

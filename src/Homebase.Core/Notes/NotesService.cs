@@ -79,6 +79,9 @@ public sealed class NotesService : IDisposable
     /// <summary>How long a request reads new pages for before answering with the rest still to be read.</summary>
     public TimeSpan ReadFor { get => _index.ReadFor; set => _index.ReadFor = value; }
 
+    /// <summary>How long before a page that couldn't be opened is tried again.</summary>
+    public TimeSpan TryAgainAfter { get => _index.TryAgainAfter; set => _index.TryAgainAfter = value; }
+
     /// <summary>Stops reading what's left to read, for an account that's been turned off or deleted.</summary>
     public void Dispose() => _index.Dispose();
 
@@ -149,10 +152,26 @@ public sealed class NotesService : IDisposable
 
     /// <summary>Makes a note saying what's been typed so far, named for its title.</summary>
     /// <param name="notebook">A notebook's folder, or null for none.</param>
+    /// <param name="sitting">
+    /// The editor it's open in. One that asks again never heard that its note was made, and gets that one, saying what it
+    /// says now, rather than a second.
+    /// </param>
     public async Task<PlacedPage> CreateAsync(
-        string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken) =>
-        await _library.CreatePageAsync(
+        string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken)
+    {
+        if (await _library.MadeByAsync(sitting, cancellationToken) is { } made)
+            try
+            {
+                var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken, making: true);
+                return new PlacedPage(made.Path, saved.Tag, []);
+            }
+            catch (LibraryException error) when (error.Code is "stale" or "not_found")
+            {
+                // It's been changed or deleted since from somewhere else, so what's typed here is a note of its own.
+            }
+        return await _library.CreatePageAsync(
             NotesFolder, await NotebookFolderAsync(notebook, cancellationToken), null, content, sitting, number, cancellationToken);
+    }
 
     /// <summary>Names a note's file for its title, if the name it has is Uncloud's. Says where it is now, moved or not.</summary>
     public async Task<PlacedPage> NameAsync(string path, IReadOnlyCollection<string> synced, CancellationToken cancellationToken) =>
@@ -231,7 +250,7 @@ public sealed class NotesService : IDisposable
         var page = await _library.ChangeLineAsync(todo.Path, lines =>
         {
             line = TaskLines.Find(lines, todo.Text, nth) ?? throw NoSuchTodo();
-            return Changed(line, lines.Count, change with { Text = words });
+            return Changed(line, lines, change with { Text = words });
         }, keep: words is not null && words != todo.Text, cancellationToken);
         // It's in the same place, whatever it says now.
         var now = TaskLines.Read(page)[line!.Number];
@@ -314,10 +333,16 @@ public sealed class NotesService : IDisposable
     private async Task<string> ListAsync(string? list, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(list)) return await PageAsync(list, list: true, cancellationToken);
-        var first = (await TodosAsync(null, cancellationToken)).Lists
-            .FirstOrDefault(one => one.Name.Equals(FirstList, StringComparison.OrdinalIgnoreCase));
-        return first is not null ? first.Path
-            : (await _library.CreatePageAsync(ListsFolder, null, FirstList, null, null, 0, cancellationToken)).Path;
+        async Task<string?> First() => (await TodosAsync(null, cancellationToken)).Lists
+            .FirstOrDefault(one => one.Name.Equals(FirstList, StringComparison.OrdinalIgnoreCase))?.Path;
+        if (await First() is { } there) return there;
+        try { return (await _library.CreatePageAsync(ListsFolder, null, FirstList, null, null, 0, cancellationToken)).Path; }
+        // Two to-dos added at once, with no list yet: the other one made it.
+        catch (LibraryException error) when (error.Code == "conflict")
+        {
+            if (await First() is { } made) return made;
+            throw;
+        }
     }
 
     private async Task<Todo> AddAsync(string list, LineChange line, CancellationToken cancellationToken)
@@ -337,16 +362,17 @@ public sealed class NotesService : IDisposable
         var html = (await _library.ReadPageAsync(todo.Path, cancellationToken)).Html;
         var lines = TaskLines.Read(html);
         var line = TaskLines.Find(lines, todo.Text, nth) ?? throw NoSuchTodo();
-        var changed = Changed(line, lines.Count, change);
+        // As it's to be, with everything it holds but the lines under it, which stay.
+        var changed = TaskLines.Apply(html, Changed(line, lines, change), loosely: false);
+        var now = TaskLines.Read(changed)[line.Number];
         var added = await AddAsync(to, new LineChange(Line: null)
         {
-            Words = change.Text ?? line.Words,
-            Markup = change.Text is null ? html[line.At.Words] : null,
-            Done = changed.Done ?? line.Done,
-            DoneAt = changed.Done is null ? line.DoneAt : changed.DoneAt,
-            Day = changed.ChangesDay ? changed.Day : line.Day
+            Holding = TaskLines.Holding(changed, now),
+            Done = now.Done,
+            DoneAt = now.DoneAt,
+            Day = now.Day
         }, cancellationToken);
-        try { await RemoveLineAsync(todo, nth, keep: false, cancellationToken); }
+        try { await RemoveLineAsync(todo, nth, keep: false, cancellationToken, read: line); }
         catch
         {
             var (_, where) = await TodoAsync(added.Id, CancellationToken.None);
@@ -356,19 +382,22 @@ public sealed class NotesService : IDisposable
         return added;
     }
 
-    private Task RemoveLineAsync(Todo todo, int nth, bool keep, CancellationToken cancellationToken) =>
+    /// <param name="read">The line as it was read, to take out only if it's still that: ticked since, say, it would be lost.</param>
+    private Task RemoveLineAsync(Todo todo, int nth, bool keep, CancellationToken cancellationToken, TaskLine? read = null) =>
         _library.ChangeLineAsync(todo.Path, lines =>
         {
             var line = TaskLines.Find(lines, todo.Text, nth) ?? throw NoSuchTodo();
-            return new LineChange(line.Key(lines.Count)) { Removes = true };
+            if (read is not null && (line.Done, line.DoneAt, line.Day) != (read.Done, read.DoneAt, read.Day))
+                throw new LibraryException("This to-do is being changed somewhere else. Try again in a moment.", "busy");
+            return new LineChange(line.Key(lines)) { Removes = true };
         }, keep, cancellationToken);
 
     /// <summary>What's to be done to a line for this, and when it was done if that's what it is.</summary>
-    private LineChange Changed(TaskLine line, int of, TodoChange change)
+    private LineChange Changed(TaskLine line, IReadOnlyList<TaskLine> lines, TodoChange change)
     {
         // Ticked already, such as on another phone a moment ago: when it was done stays as it was.
         var ticks = change.Done is { } done && done != line.Done;
-        return new LineChange(line.Key(of))
+        return new LineChange(line.Key(lines))
         {
             Done = ticks ? change.Done : null,
             DoneAt = ticks && change.Done == true ? Second(_library.Clock.GetUtcNow()) : null,

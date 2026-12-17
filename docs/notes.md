@@ -122,9 +122,10 @@ changing one's mind leaves nothing behind.
 ### A note's name
 
 A note's file is named for its title, made safe for every computer it may sync to and at most 180 bytes
-long, as Evernote's are. A name already taken gets a number (`Lisbon 2.html`). So does one whose pictures'
-folder would be somebody else's: with a notebook called `Tax files`, a note titled "Tax" is
-`Tax 2.html`.
+long, as Evernote's are. A name already taken gets a number (`Lisbon 2.html`).
+Two kinds of name count as taken that aren't quite: one that differs only in capitals, since it would be the
+same file on a Mac it syncs to, and one whose pictures' folder would be somebody else's. With a notebook
+called `Tax files`, a note titled "Tax" is `Tax 2.html`.
 
 The title is typed after the note is made, and changed later. Renaming the file with every letter would have
 every computer it syncs to renaming it too, and shared links and open tabs chasing it. So saving never
@@ -189,7 +190,11 @@ still has the old version's tag, so its next save would be refused for a change 
 sitting, the host can see that the only versions since are that sitting's own, and takes it.
 
 A late save is refused, though. If the editor gave up on a save and sent another, and the first then
-arrives, its number is lower than one already written, so it doesn't undo what came after it.
+arrives, its number is lower than one already written, so it doesn't undo what came after it. The very same
+save sent again, as a phone can do by itself, is taken.
+
+Making a note has the same problem, and the same answer: an editor that asks again for its sitting's note,
+because it never heard that it was made, gets that one and not a second.
 
 ### A note that changed meanwhile
 
@@ -282,6 +287,8 @@ Nothing clears ticked lines away. They stay in the list's page, as they do in a 
 | Take its day away | Goes to the list's card | Leaves To-dos, and stays in the note |
 | Change its words, move it to another list, delete it | Yes | No: it opens the note |
 
+Lines under a to-do stay where they are when it's moved or deleted.
+
 Each changes that one line of the file and nothing else, byte for byte. If the file changed under it, such
 as by a laptop sending a newer one, the host reads it again and makes the change there.
 
@@ -307,9 +314,11 @@ change or the same sitting's own saves, the host makes those changes to what arr
 answer says it did (`merged`), and the editor reads the note again before its next save, to show the tick
 and to have it in what it sends.
 
-- The line is found by its words, as an id finds it. If it was being reworded at that moment, it's the line
-  in the same place, as long as neither side added or removed any.
-- If the line is gone from what was typed, the typing wins.
+- The line is found by its words, as an id finds it. If it was being reworded at that moment, a tick or a
+  day still reaches it, by its place, but only where every other line says what it did. Otherwise it could be
+  another line that took its place.
+- If the line is gone from what was typed, the typing wins. So it does when a line was deleted or reworded in
+  To-dos while somebody was typing in it.
 - A to-do added to a list from To-dos while the list is open somewhere is merged the same way, at the end.
 - Anything else since, and the save is refused as before.
 
@@ -355,9 +364,11 @@ note_search(title, words)                              -- what to find a note by
 
 Throwing it away costs the time to read everything again, and loses nothing.
 
-A page over 8 MB, which can't be opened here, is listed by its file's name. A copy Syncthing made of a file
-changed in two places (`Soup.sync-conflict-….html`) is listed, marked as one, so nobody's words are out of
-sight. Its dated lines aren't gathered, or each would be in To-dos twice.
+A page that can't be opened just then, such as on a drive that's slow to wake, keeps what was known of it
+and is tried again after half a minute. A page over 8 MB, which can't be opened here, is listed by its
+file's name. A copy Syncthing made of a file changed in two places (`Soup.sync-conflict-….html`) is listed,
+marked as one, so nobody's words are out of sight. Its dated lines aren't gathered, or each would be in
+To-dos twice.
 
 ## Sharing
 

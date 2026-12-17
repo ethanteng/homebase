@@ -77,6 +77,7 @@ internal static class PageMarks
     public static List<PageAttribute> Attributes(string html, PageMark tag)
     {
         var attributes = new List<PageAttribute>();
+        var named = new HashSet<string>(StringComparer.Ordinal);
         var at = tag.At + 1 + tag.Name.Length;
         var end = tag.End - 1;
         while (at < end)
@@ -107,7 +108,7 @@ internal static class PageMarks
                     valueEnd = at;
                 }
             }
-            if (attributes.All(attribute => attribute.Name != name))
+            if (named.Add(name))
                 attributes.Add(new PageAttribute(name, WebUtility.HtmlDecode(html[valueAt..valueEnd]), valueAt, valueEnd));
         }
         return attributes;

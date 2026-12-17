@@ -41,6 +41,15 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
 
     private const int AtOnce = 50;
 
+    /// <summary>
+    /// What read_by says of a page that couldn't be opened just then: a drive that hiccupped, say. What was known of it is
+    /// kept, and it's tried again once <see cref="TryAgainAfter"/> has gone by.
+    /// </summary>
+    private const int NotJustNow = -1;
+
+    /// <summary>How long before a page that couldn't be opened is tried again.</summary>
+    public TimeSpan TryAgainAfter { get; set; } = TimeSpan.FromSeconds(30);
+
     private static readonly EnumerationOptions Readable = new() { IgnoreInaccessible = true, AttributesToSkip = 0 };
 
     private readonly SemaphoreSlim _turn = new(1, 1);
@@ -65,7 +74,8 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             Match(connection, pages, cancellationToken);
             var until = Environment.TickCount64 + (long)ReadFor.TotalMilliseconds;
             while (ReadSome(connection, AtOnce, until, cancellationToken) == AtOnce && Environment.TickCount64 < until) { }
-            var reading = (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM note_pages WHERE read_by != $by", ("$by", NoteReading.Version));
+            var reading = (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM note_pages WHERE read_by NOT IN ($by, $not)",
+                ("$by", NoteReading.Version), ("$not", NotJustNow));
             var answer = ask(connection, new NotesSeen(folders, empty, reading));
             if (reading > 0) ReadOn();
             return answer;
@@ -142,7 +152,7 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
         Walk(areas, library.Root, cancellationToken);
 
     /// <summary>Has the index hold these pages and no others, with any that aren't as they were when read to be read again.</summary>
-    private static void Match(SqliteConnection connection, List<Page> pages, CancellationToken cancellationToken)
+    private void Match(SqliteConnection connection, List<Page> pages, CancellationToken cancellationToken)
     {
         var kept = new Dictionary<string, Kept>(StringComparer.Ordinal);
         using (var command = Sql.Command(connection, null, "SELECT path, id, area, notebook, size, changed, read_by, read_at FROM note_pages"))
@@ -152,11 +162,13 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                     reader.GetInt64(5), reader.GetInt64(6), reader.GetInt64(7));
 
         var different = new List<(Page Page, Kept? Was)>();
+        var now = DateTime.UtcNow.Ticks;
         foreach (var page in pages)
         {
             kept.Remove(page.Path, out var was);
             if (was is null || was.Size != page.Size || was.Changed != page.Changed || was.Area != page.Area || was.Notebook != page.Notebook
-                || (was.ReadBy != 0 && Math.Abs(was.ReadAt - page.Changed) < SameMoment.Ticks))
+                || (was.ReadBy == NotJustNow ? now - was.ReadAt >= TryAgainAfter.Ticks
+                    : was.ReadBy != 0 && Math.Abs(was.ReadAt - page.Changed) < SameMoment.Ticks))
                 different.Add((page, was));
         }
         if (different.Count == 0 && kept.Count == 0) return;
@@ -194,11 +206,11 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
     private int ReadSome(SqliteConnection connection, int most, long until, CancellationToken cancellationToken)
     {
         var next = Sql.Rows(connection, null,
-            "SELECT id, path, area, conflict, changed FROM note_pages WHERE read_by != $by ORDER BY dated DESC, id LIMIT $most",
+            "SELECT id, path, area, conflict, changed FROM note_pages WHERE read_by NOT IN ($by, $not) ORDER BY dated DESC, id LIMIT $most",
             row => (Id: row.GetInt64(0), Path: row.GetString(1), Area: row.GetString(2), Conflict: row.GetInt64(3) != 0, Changed: row.GetInt64(4)),
-            ("$by", NoteReading.Version), ("$most", most));
+            ("$by", NoteReading.Version), ("$not", NotJustNow), ("$most", most));
         if (next.Count == 0) return 0;
-        var read = new List<((long Id, string Path, string Area, bool Conflict, long Changed) Page, long At, NoteReading Reading)>();
+        var read = new List<((long Id, string Path, string Area, bool Conflict, long Changed) Page, long At, NoteReading? Reading)>();
         foreach (var page in next)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -211,6 +223,12 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
         using var transaction = connection.BeginTransaction();
         foreach (var (page, at, reading) in read)
         {
+            if (reading is null)
+            {
+                Sql.Run(connection, transaction, "UPDATE note_pages SET read_by = $not, read_at = $at WHERE id = $id",
+                    ("$not", NotJustNow), ("$at", at), ("$id", page.Id));
+                continue;
+            }
             var dated = reading.Dated?.ToUnixTimeMilliseconds() ?? Milliseconds(page.Changed);
             var title = page.Area == NoteAreas.Lists ? Path.GetFileNameWithoutExtension(page.Path) : reading.Title ?? LibraryService.Untitled;
             Sql.Run(connection, transaction, """
@@ -238,21 +256,29 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
         return read.Count;
     }
 
-    /// <summary>A page read, or only its name where it's too long, isn't text, or can't be opened.</summary>
-    private NoteReading Read(string path)
+    /// <summary>A page read, only its name where it's too long or isn't text, or null when it can't be opened now.</summary>
+    private NoteReading? Read(string path)
     {
+        var bytes = Array.Empty<byte>();
+        var length = 0;
+        var fits = false;
         try
         {
             var fullPath = PathPolicy.Resolve(library.Root, path);
             using var file = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
             if (file.Length <= PageSource.Largest)
             {
-                var bytes = new byte[file.Length];
-                var length = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-                return NoteReading.Of(PageSource.Read(bytes[..length]).Html);
+                bytes = new byte[file.Length];
+                length = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+                fits = true;
             }
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { return null; }
+        try
+        {
+            if (fits) return NoteReading.Of(PageSource.Read(bytes[..length]).Html);
+        }
+        catch (LibraryException) { }
         return new NoteReading(PageKind.Other, Path.GetFileNameWithoutExtension(path), "", "", null, []);
     }
 
