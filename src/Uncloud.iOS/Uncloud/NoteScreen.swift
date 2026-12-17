@@ -37,7 +37,6 @@ struct NoteScreen: View {
         // The editor may be on another note's screen, over this one.
         let mine = editor.holder == id
         let state = mine ? editor.state : nil
-        let key = state?.key
         NoteWebHost(view: editor.view)
             .ignoresSafeArea()
             .opacity(state?.ready == true ? 1 : 0)
@@ -61,13 +60,14 @@ struct NoteScreen: View {
             .onChange(of: photos) { _, picked in
                 guard !picked.isEmpty else { return }
                 photos = []
-                guard let key else { return }
-                Task { await add(picked, to: editor, key: key) }
+                Task { await add(picked, to: editor) }
             }
             .fullScreenCover(isPresented: adding(.camera)) {
                 CameraView { photo in
-                    guard let photo else { return }
-                    Task { await editor.add([photo], on: id, key: key) }
+                    Task {
+                        if let photo, await editor.add([photo], on: id) { return }
+                        notes.failure = String(localized: "The photo couldn’t be added to your note. Try taking it again.")
+                    }
                 }
                     .ignoresSafeArea()
             }
@@ -114,14 +114,14 @@ struct NoteScreen: View {
         Binding(get: { notes.editor.adding == from && notes.editor.holder == id }, set: { if !$0, notes.editor.adding == from { notes.editor.adding = nil } })
     }
 
-    private func add(_ picked: [PhotosPickerItem], to editor: NoteEditor, key: String) async {
+    private func add(_ picked: [PhotosPickerItem], to editor: NoteEditor) async {
         var files: [URL] = []
         for item in picked {
             if let picture = try? await item.loadTransferable(type: PickedPicture.self) { files.append(picture.file) }
         }
-        await editor.add(files, on: id, key: key)
-        if editor.holder == id, editor.state?.key == key, files.count < picked.count {
-            notes.failure = String(localized: "A picture couldn’t be read from this iPhone. Try choosing it again.")
+        let added = await editor.add(files, on: id)
+        if !added || files.count < picked.count {
+            notes.failure = String(localized: "A picture couldn’t be added to your note. Try choosing it again.")
         }
     }
 
@@ -162,7 +162,8 @@ struct NoteScreen: View {
             defer { busy = false }
             let deleted = await notes.delete(path, key: key)
             guard editor.holder == id else { return }
-            if deleted { dismiss() } else { editor.open(path, on: id) }
+            // It can have been named for its title on the way, and is wherever it is by now.
+            if deleted { dismiss() } else { editor.show(route, on: id) }
         }
     }
 }

@@ -170,9 +170,14 @@ const phone = {
     picking = null;
     if (editor && at !== undefined) setDay(at, day)(editor.state, editor.dispatch);
   },
-  /** Adds pictures the app holds, where the cursor is. */
-  pictures(key: string, screen: string, pictures: { token: string; name: string; type: string; size: number; preview: string | null }[]) {
-    if (!editor || !shown || shown.screen !== screen || keyOf(shown.sitting) !== key) return false;
+  /**
+   * Adds pictures the app holds to the note on a screen, where the cursor is. Says whether it did: it can't while the
+   * note is still being read, or once another screen's is shown.
+   */
+  pictures(screen: string, pictures: { token: string; name: string; type: string; size: number; preview: string | null }[]) {
+    if (!editor || shown?.screen !== screen) return false;
+    const { editing, locked, holdsPictures } = shown.sitting;
+    if (!editing || locked || !holdsPictures) return false;
     const files = pictures.map(({ token, name, type, size, preview }) => {
       const file = new File([], name, { type });
       // How long it may take to send goes by how large it is.

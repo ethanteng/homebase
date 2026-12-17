@@ -268,8 +268,9 @@ final class TodosModel {
             if placed != path { (self.renamed[path], self.renamed[placed]) = (placed, nil) }
             self.lists = self.lists.map { $0.path == path ? TodoList(path: placed, name: name, shared: $0.shared, open: $0.open) : $0 }
             for at in (self.rows ?? []).indices where self.rows![at].todo.path == path {
-                let id = self.rows![at].todo.id
-                (self.rows![at].todo.id, self.rows![at].todo.path, self.rows![at].todo.list) = (ids[id] ?? id, placed, name)
+                // One whose new id isn't known can't be asked for until they've been read again.
+                if let id = ids[self.rows![at].todo.id] { self.rows![at].todo.id = id } else { self.stale.insert(self.rows![at].id) }
+                (self.rows![at].todo.path, self.rows![at].todo.list) = (placed, name)
             }
         }
         return placed
@@ -304,6 +305,11 @@ final class TodosModel {
         if !(error is CancellationError) { failure = error.localizedDescription }
     }
 
-    /// Waits for what's on its way.
-    func settle() async { while waiting > 0, let tail { await tail.value; await Task.yield() } }
+    /// Waits for what's on its way, and for what's only just been asked.
+    func settle() async {
+        while waiting > 0 || !changing.isEmpty {
+            await tail?.value
+            await Task.yield()
+        }
+    }
 }

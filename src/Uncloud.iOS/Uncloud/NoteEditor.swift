@@ -234,24 +234,26 @@ final class NoteEditor: NSObject {
         return await call("settle", [Int(most.components.seconds) * 1000]) as? Bool ?? false
     }
 
-    /// Takes ownership of staged files and adds them only to the screen and sitting that picked them.
-    func add(_ files: [URL], on screen: UUID, key: String?) async {
-        guard ready, holder == screen, let key, state?.key == key else {
-            for file in files { try? FileManager.default.removeItem(at: file) }
-            return
-        }
+    /// Takes picture files that were picked on a screen, and adds them to the note that's on it and to no other. The note
+    /// can be on its way back there: iOS takes a web view's memory for the camera or for Photos, and a photo just taken is
+    /// nowhere else. Says whether they were all added.
+    func add(_ files: [URL], on screen: UUID) async -> Bool {
         let pictures = files.compactMap { file -> NoteParts.Held? in
             if let held = parts.hold(file) { return held }
             try? FileManager.default.removeItem(at: file)
             return nil
         }
-        guard !pictures.isEmpty else { return }
+        guard !pictures.isEmpty else { return files.isEmpty }
         let payload = pictures.map { held -> [String: Any] in
             ["token": held.token, "name": held.name, "type": held.type, "size": held.size, "preview": held.preview ?? NSNull()]
         }
-        if await call("pictures", [key, screen.uuidString, payload]) as? Bool != true {
-            for picture in pictures { parts.release(picture.token) }
+        let most = ContinuousClock.now + .seconds(30)
+        while holder == screen, ContinuousClock.now < most {
+            if ready, await call("pictures", [screen.uuidString, payload]) as? Bool == true { return pictures.count == files.count }
+            try? await Task.sleep(for: .milliseconds(200))
         }
+        for picture in pictures { parts.release(picture.token) }
+        return false
     }
 
     /// Waits for the WebView to hand over pending draft messages before the expired session closes it.

@@ -281,7 +281,8 @@ final class AppModel {
         guard let notes else { end(account, notice: message); return }
         endingSession = true
         notes.flushDrafts { [weak self] in
-            guard let self, self.client?.token == token else { return }
+            // As they are by now, which can have been read again meanwhile.
+            guard let self, self.client?.token == token, case .files(let account) = self.phase else { return }
             self.end(account, notice: message)
         }
     }
