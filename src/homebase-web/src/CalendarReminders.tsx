@@ -15,13 +15,19 @@ const SAY_EVERY = 15_000;
 const OTHERS_FIRST = 700;
 
 const keyOf = ({ event, at }: Pick<Reminder, "event" | "at">) => `${event.id} ${at}`;
+/**
+ * One time of an event as it is now. What's been seen of it is of that: moved, by somebody who booked it say, it's to be
+ * told of again, as the host has forgotten it was.
+ */
+const timeOf = (event: Pick<CalendarEvent, "id" | "start">) => `${event.id} ${event.start}`;
 
 /** What one tab tells the rest of this browser's: a reminder that somebody has in front of them, or has seen. */
 interface Word {
   /** Who it's signed in as: another tab can still be somebody else's. */
   who: string;
   shown?: string;
-  seen?: { event: string; at: number };
+  /** Every reminder up to a moment, of an event at a time (timeOf). */
+  seen?: { time: string; at: number };
 }
 
 /**
@@ -62,14 +68,14 @@ export default function CalendarReminders({
   // What the time is at the host, which is what says when they're due, whatever this computer's clock does.
   const ahead = useRef(0);
   const [now, setNow] = useState(() => Date.now());
-  /** Seen in this browser, by event: every one up to a moment, whether or not the host has heard yet. */
+  /** Seen in this browser, by event and when it is (timeOf): every one up to a moment, whether or not the host has heard yet. */
   const seen = useRef(new Map<string, number>());
   const latest = useRef({ onOpen, onSignedOut });
   latest.current = { onOpen, onSignedOut };
 
-  const isSeen = (reminder: Reminder) => Date.parse(reminder.at) <= (seen.current.get(reminder.event.id) ?? -Infinity);
-  const take = useCallback((event: string, at: number) => {
-    seen.current.set(event, Math.max(at, seen.current.get(event) ?? 0));
+  const isSeen = (reminder: Reminder) => Date.parse(reminder.at) <= (seen.current.get(timeOf(reminder.event)) ?? -Infinity);
+  const take = useCallback((time: string, at: number) => {
+    seen.current.set(time, Math.max(at, seen.current.get(time) ?? 0));
     setReminders((current) => current.filter((each) => !isSeen(each)));
   }, []);
   // Both say who's asking: events are numbered for each person, so one's could be taken for another's who has signed in since.
@@ -137,7 +143,7 @@ export default function CalendarReminders({
     channel.onmessage = ({ data }: MessageEvent<Word>) => {
       if (data?.who !== who) return;
       if (data.shown) elsewhere.current.add(data.shown);
-      if (data.seen) take(data.seen.event, data.seen.at);
+      if (data.seen) take(data.seen.time, data.seen.at);
     };
     tabs.current = channel;
     return () => {
@@ -154,8 +160,8 @@ export default function CalendarReminders({
       const card = document.activeElement?.closest(".reminder");
       const beside = card?.nextElementSibling ?? card?.previousElementSibling;
       if (card) (beside?.querySelector<HTMLElement>("button:last-of-type") ?? (from.current?.isConnected ? (from.current as HTMLElement) : null))?.focus();
-      take(reminder.event.id, Date.parse(reminder.at));
-      say({ seen: { event: reminder.event.id, at: Date.parse(reminder.at) } });
+      take(timeOf(reminder.event), Date.parse(reminder.at));
+      say({ seen: { time: timeOf(reminder.event), at: Date.parse(reminder.at) } });
       void tell(reminder);
     },
     [take, say, tell],

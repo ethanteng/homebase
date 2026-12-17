@@ -492,7 +492,8 @@ the user chose from drawn options in December 2026.
 - **Days before are the clock's.** A day before something at 9 is 9, though the clocks changed between.
 - **In the web app**, a card comes up over whatever page is open, with **Open** and **Dismiss**, and stays until one of them is pressed
   or the event is over. Opening Uncloud later than that shows it then. Only the last of an event's is shown. One seen on one
-  computer is gone from the rest, within a minute or when they're next looked at, and from the browser's other tabs at once. An all-day
+  computer is gone from the rest, within a minute or when they're next looked at, and from the browser's other tabs at once. What's been
+  seen is of an event at its time: a meeting moved by whoever booked it is told of again. An all-day
   one's are by the clock, so nine in the morning seen in New York has been seen in Los Angeles.
 - **Over an open panel**, such as an event being written, it's on top of that, beside a panel at the side or over its top where there's no
   room, clear of its buttons, with only **Dismiss** until the panel is shut, so what's being typed there isn't lost. Clicking the browser's notification then only brings Uncloud to the front.

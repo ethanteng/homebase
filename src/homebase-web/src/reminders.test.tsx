@@ -189,6 +189,21 @@ describe("a reminder that has come", () => {
     expect(await card()).toBeInTheDocument();
   });
 
+  it("comes again when the meeting it was of has been moved sooner by whoever booked it", async () => {
+    const booked = { booking: true, title: "Coffee – Lee Park", start: "2026-12-15T18:00:00Z", end: "2026-12-15T19:00:00Z" };
+    reminders = [reminder("2026-12-15T16:00:00Z", booked, 120)];
+    await open();
+    away = true;
+    fireEvent.click(within(await card("Coffee – Lee Park")).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(asked("/calendar/reminders/seen")).toHaveLength(1));
+    away = false;
+    // An hour sooner: the host has forgotten that the other was seen, as it's of another time.
+    reminders = [reminder("2026-12-15T15:00:00Z", { ...booked, start: "2026-12-15T17:00:00Z", end: "2026-12-15T18:00:00Z" }, 120)];
+    await back();
+    expect(within(await card("Coffee – Lee Park")).getByText("9:00 AM, in 1 hour")).toBeInTheDocument();
+    expect(asked("/calendar/reminders/seen")).toHaveLength(1);
+  });
+
   it("goes when it's been seen somewhere else", async () => {
     reminders = [reminder("2026-12-15T16:00:00Z"), reminder("2026-12-15T16:00:00Z", { id: "11", title: "Plumber" })];
     await open();
@@ -309,16 +324,16 @@ describe("a reminder that has come", () => {
       // One in front has the first. Somebody else's tab says nothing to this one.
       other.postMessage({ who: "u", shown: "10 2026-12-15T16:00:00Z" });
       other.postMessage({ who: "b", shown: "11 2026-12-15T16:00:00Z" });
-      other.postMessage({ who: "b", seen: { event: "10", at: Date.parse("2026-12-15T16:00:00Z") } });
+      other.postMessage({ who: "b", seen: { time: "10 2026-12-15T16:30:00Z", at: Date.parse("2026-12-15T16:00:00Z") } });
       await waitFor(() => expect(FakeNotification.all.map(({ title }) => title)).toEqual(["Plumber"]));
       await card();
-      other.postMessage({ who: "u", seen: { event: "11", at: Date.parse("2026-12-15T16:00:00Z") } });
+      other.postMessage({ who: "u", seen: { time: "11 2026-12-15T16:30:00Z", at: Date.parse("2026-12-15T16:00:00Z") } });
       await waitFor(() => expect(screen.queryByRole("region", { name: "Reminder: Plumber" })).toBeNull());
       expect(FakeNotification.all[0].closed).toBe(true);
       // The tab it was seen in tells the host.
       expect(sent).toEqual([]);
       fireEvent.click(within(await card()).getByRole("button", { name: "Dismiss" }));
-      await waitFor(() => expect(heard).toEqual([{ who: "u", seen: { event: "10", at: Date.parse("2026-12-15T16:00:00Z") } }]));
+      await waitFor(() => expect(heard).toEqual([{ who: "u", seen: { time: "10 2026-12-15T16:30:00Z", at: Date.parse("2026-12-15T16:00:00Z") } }]));
     } finally {
       other.close();
     }
