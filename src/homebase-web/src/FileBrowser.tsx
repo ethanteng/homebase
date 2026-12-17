@@ -74,6 +74,8 @@ interface Props {
   opening?: string | null;
   /** Once that file is open, or isn't there to open. */
   onOpened?: () => void;
+  /** Whether that file is only shown in the list, with its details, as somebody coming from Notes asks. */
+  onlyShow?: boolean;
 }
 type Sort = "name" | "modified" | "size";
 /** A folder something held over the list would go into: a folder's row, or one in the path above. */
@@ -134,6 +136,7 @@ export default function FileBrowser({
   onSignedOut,
   opening = null,
   onOpened,
+  onlyShow = false,
 }: Props) {
   // Your own pages, which go back to signing in when the session has ended.
   const pages = useMemo(() => ({ ...ownPages, signedOut: onSignedOut }), [onSignedOut]);
@@ -268,10 +271,10 @@ export default function FileBrowser({
     const entry = listing.entries.find((item) => item.path === opening && !item.isDirectory);
     if (entry) {
       setSelected(entry);
-      setViewing(entry.path);
+      if (!onlyShow) setViewing(entry.path);
     }
     onOpened?.();
-  }, [opening, listing, onOpened]);
+  }, [opening, listing, onOpened, onlyShow]);
   useEffect(() => {
     setQuery("");
     setNotice("");

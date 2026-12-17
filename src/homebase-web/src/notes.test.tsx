@@ -1,0 +1,420 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import App from "./App";
+import { ProblemError, SignedOutError, StalePageError } from "./api";
+import { FakeHost } from "./pages/fakeHost";
+import { readPage } from "./pages/read";
+import { abandonAll, openSittings } from "./pages/sitting";
+import { noteWords } from "./noteWords";
+
+/**
+ * The Notes page (docs/notes.md, The web app): the notes listed, by notebook or by a search, and the one
+ * that's open, which is saved as it's typed. What the host answers is stood in for by one that keeps pages
+ * as it does; what the app does with the answers is not.
+ */
+
+const ME = { id: "u1", username: "ada", displayName: "Ada", isAdmin: false, createdAt: "2026-01-01T00:00:00Z", disabledAt: null };
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
+
+let server: FakeHost;
+// Somebody else each time, since where somebody was in Notes is remembered for as long as the window's open.
+let person = 0;
+let asked: string[];
+let signedIn: boolean;
+let reading: number;
+let books: { path: string; name: string; from: string; notes: number }[];
+
+const evernote = (title: string, body: string) =>
+  `<html><head><meta name="generator" content="Uncloud, from an Evernote export"></head><body><article class="page"><h1>${title}</h1>${body}</article></body></html>`;
+
+/** Every note the host has, as it lists them: the last put there first. */
+function listed(url: URL) {
+  const notebook = url.searchParams.get("notebook");
+  const words = url.searchParams.get("q")?.toLowerCase();
+  const notes = [...server.pages]
+    .map(([path, page], index) => ({
+      path,
+      ...noteWords(readPage(page.html).doc),
+      notebook: path.split("/").length > 2 ? path.split("/").slice(0, 2).join("/") : null,
+      changed: new Date(Date.UTC(2026, 10, 1 + index)).toISOString(),
+      kind: page.kind,
+      editable: true,
+      shared: false,
+      conflict: path.includes("sync-conflict"),
+    }))
+    .reverse()
+    .filter((note) => !notebook || note.notebook === notebook)
+    .filter((note) => !words || `${note.title} ${note.words}`.toLowerCase().includes(words));
+  const from = Number(url.searchParams.get("before") ?? 0);
+  const page = notes.slice(from, from + 3);
+  return { notes: page, next: from + 3 < notes.length ? String(from + 3) : null, reading };
+}
+
+async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = new URL(String(input), "http://localhost");
+  const path = url.pathname.replace(/^\/api/, "");
+  const method = init?.method ?? "GET";
+  const at = url.searchParams.get("path") ?? "";
+  const host = server.host();
+  const body = () => JSON.parse(String(init!.body));
+  asked.push(`${method} ${path}${url.search}`);
+  if (path === "/session" && method === "DELETE") {
+    signedIn = false;
+    return json({});
+  }
+  if (path === "/session" && method === "POST") {
+    signedIn = true;
+    return json({ user: { ...ME, id: `u${person}` } });
+  }
+  if (path === "/session") return json({ setupNeeded: false, hostConfigured: true, user: signedIn ? { ...ME, id: `u${person}` } : null });
+  if (!signedIn) return json({ detail: "Sign in." }, 401);
+  if (path === "/library") return json({ rootPath: "/ada", name: "Uncloud", hostRoot: null, canPickFolder: false });
+  if (path === "/storage") return json({ totalBytes: 1000, freeBytes: 900, usedBytes: 100 });
+  if (path === "/imports/job") return json({ job: null });
+  if (path === "/imports/sources") return json({ accounts: [], places: [], suggestions: [], canAddFolders: false, canPickFolder: false, evernote: { folder: "Evernote" }, exports: [{ id: "notion", folder: "Notion" }] });
+  if (path === "/uploads") return json([]);
+  if (path === "/shares") return json({ reachable: true, links: [] });
+  if (path === "/files") return json({ path: at, entries: [...server.pages.keys()].filter((one) => one.startsWith(`${at}/`)).map((one) => ({ name: one.split("/").at(-1), path: one, isDirectory: false, size: 10, modifiedAt: "2026-01-01T00:00:00Z", preview: "page" })), skippedCount: 0, indexedAt: "" });
+  try {
+    if (path === "/notes" && method === "GET") return json(listed(url));
+    if (path === "/notes/notebooks" && method === "GET") return json({ notebooks: books, notes: server.pages.size, reading });
+    if (path === "/notes/notebooks") {
+      const made = { path: `Notes/${body().name}`, name: body().name, from: "notes", notes: 0 };
+      books.push(made);
+      return json(made);
+    }
+    if (path === "/notes" && method === "POST") return json(await host.notes!.make(body().notebook, body().content, body()));
+    if (path === "/notes" && method === "DELETE") {
+      server.pages.delete(at);
+      return json({ deleted: true });
+    }
+    if (path === "/notes/name") return json({ ...(await host.notes!.name!(at)), etag: "" });
+    if (path === "/notes/move") {
+      const to = `${body().notebook ?? "Notes"}/${at.split("/").at(-1)}`;
+      server.pages.set(to, server.pages.get(at)!);
+      server.pages.delete(at);
+      return json({ path: to, etag: "" });
+    }
+    if (path === "/files/page" && method === "GET") {
+      const page = await host.load(at, new Headers(init?.headers).get("If-None-Match") ?? undefined);
+      if (!page) return new Response(null, { status: 304 });
+      const { etag, ...rest } = page;
+      return json(rest, 200, { ETag: etag });
+    }
+    if (path === "/files/page") return json(await host.save!(at, body().content, new Headers(init!.headers).get("If-Match")!, body()));
+  } catch (error) {
+    if (error instanceof StalePageError) return json({ detail: error.message }, 412);
+    if (error instanceof SignedOutError) return json({ detail: error.message }, 401);
+    if (error instanceof ProblemError) return json({ detail: error.message }, error.status);
+    throw error;
+  }
+  return json({ detail: "Not available here." }, 404);
+}
+
+async function openNotes(app = <App />) {
+  render(app);
+  fireEvent.click(await screen.findByRole("button", { name: "Notes" }));
+  await screen.findByRole("heading", { name: "Notes", level: 1 });
+}
+
+const editor = () => screen.findByRole("textbox", { name: "Page" });
+const rows = () => within(document.querySelector<HTMLElement>(".notes-rows")!).queryAllByRole("button").map((row) => row.querySelector("strong")?.textContent);
+
+/** Types at the cursor, as the browser would have the editor do it. */
+async function type(text: string) {
+  const [open] = openSittings("own").filter((one) => one.attached);
+  await act(async () => open.dispatch(open.state!.tr.insertText(text)));
+}
+
+async function choose(menu: string | RegExp, item: string) {
+  fireEvent.click(await screen.findByRole("button", { name: menu }));
+  fireEvent.click(within(await screen.findByRole("menu")).getByText(item));
+}
+
+beforeEach(() => {
+  server = new FakeHost();
+  person++;
+  asked = [];
+  signedIn = true;
+  reading = 0;
+  books = [];
+  vi.stubGlobal("fetch", vi.fn(serve));
+});
+
+afterEach(async () => {
+  cleanup();
+  await act(async () => abandonAll());
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.location.hash = "";
+});
+
+function some() {
+  books = [
+    { path: "Notes/Travel", name: "Travel", from: "notes", notes: 1 },
+    { path: "Evernote/Recipes", name: "Recipes", from: "evernote", notes: 1 },
+  ];
+  server.put("Evernote/Recipes/Pad thai.html", evernote("Pad thai", "<div>Soak the noodles</div>"), "evernote");
+  server.put("Notes/Boiler service.html", "<h1>Boiler service</h1><p>The model number is inside the front cover.</p>");
+  server.put("Notes/Travel/Lisbon in March.html", "<h1>Lisbon in March</h1><p>March 11 to 16.</p>");
+}
+
+describe("Notes", () => {
+  it("is in the sidebar for everybody, between the files and the rest", async () => {
+    render(<App />);
+    const main = await screen.findByRole("navigation", { name: "Main" });
+    const names = within(main).getAllByRole("button").map((button) => button.textContent);
+    expect(names.slice(0, 4)).toEqual(["My files", "Shared links", "Computers", "Notes"]);
+  });
+
+  it("offers a new note, or Evernote's and Notion's, before there are any", async () => {
+    await openNotes();
+    expect(await screen.findByRole("heading", { name: "No notes yet" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New note" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add from Notion" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add from Evernote" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add files" });
+    expect(await within(dialog).findAllByText(/Evernote/)).not.toHaveLength(0);
+    expect(asked).toContainEqual(expect.stringContaining("GET /imports/sources/evernote/files"));
+  });
+
+  it("lists them, the last changed first, with the first one open beside them", async () => {
+    some();
+    await openNotes();
+    await waitFor(() => expect(rows()).toEqual(["Lisbon in March", "Boiler service", "Pad thai"]));
+    expect(within(await editor()).getByRole("heading", { name: "Lisbon in March" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Boiler service/ }));
+    await waitFor(async () => expect(within(await editor()).getByRole("heading", { name: "Boiler service" })).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Boiler service/ })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("shows one notebook at a time from its menu, and makes another", async () => {
+    some();
+    await openNotes();
+    await choose("All notes", "Recipes");
+    await waitFor(() => expect(rows()).toEqual(["Pad thai"]));
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+
+    await choose("Recipes", "New notebook");
+    const dialog = screen.getByRole("dialog", { name: "New notebook" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Garden" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    expect(await screen.findByRole("button", { name: "Garden" })).toBeInTheDocument();
+    await waitFor(() => expect(rows()).toEqual([]));
+
+    // A new note goes in the notebook that's open.
+    fireEvent.click(screen.getByRole("button", { name: "New note" }));
+    await editor();
+    await type("Beans");
+    await waitFor(() => expect([...server.pages.keys()]).toContain("Notes/Garden/Beans.html"));
+  });
+
+  it("searches as it's typed, and goes back to all of them", async () => {
+    some();
+    await openNotes();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const search = screen.getByRole("searchbox", { name: "Search notes" });
+    fireEvent.change(search, { target: { value: "noodles" } });
+    await waitFor(() => expect(rows()).toEqual(["Pad thai"]));
+    fireEvent.change(search, { target: { value: "nothing at all" } });
+    expect(await screen.findByText("Nothing found")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+    await waitFor(() => expect(rows()).toHaveLength(3));
+  });
+
+  it("asks again while the host is still reading notes, and gets more of a long list", async () => {
+    for (let index = 1; index <= 5; index++) server.put(`Notes/Note ${index}.html`, `<h1>Note ${index}</h1>`);
+    reading = 1200;
+    await openNotes();
+    expect(await screen.findByText("Reading 1,200 more…")).toBeInTheDocument();
+    reading = 0;
+    await waitFor(() => expect(screen.queryByText(/Reading/)).toBeNull());
+    expect(rows().slice(0, 3)).toEqual(["Note 5", "Note 4", "Note 3"]);
+    fireEvent.click(screen.getByRole("button", { name: "More notes" }));
+    await waitFor(() => expect(rows()).toEqual(["Note 5", "Note 4", "Note 3", "Note 2", "Note 1"]));
+  });
+});
+
+describe("a note", () => {
+  it("is made as soon as something's typed, listed as it's typed, and named once it's left", async () => {
+    some();
+    await openNotes();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole("button", { name: "New note" }));
+    await waitFor(() => expect(openSittings("own").some((one) => one.path === null && one.attached)).toBe(true));
+    expect(asked.some((one) => one.startsWith("POST /notes"))).toBe(false);
+
+    await type("K");
+    await waitFor(() => expect(asked).toContain("POST /notes"));
+    await type("itchen");
+    await waitFor(() => expect(rows()[0]).toBe("Kitchen"));
+    expect(rows().filter((title) => title === "Kitchen")).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Boiler service/ }));
+    await waitFor(() => expect([...server.pages.keys()]).toContain("Notes/Kitchen.html"));
+    expect(server.says("Notes/Kitchen.html")).toBe("<h1>Kitchen</h1>");
+    expect(asked).toContain("POST /notes/name?path=Notes%2FK.html");
+    // Opened again where it is now.
+    fireEvent.click(screen.getByRole("button", { name: /Kitchen/ }));
+    await waitFor(async () => expect(within(await editor()).getByRole("heading", { name: "Kitchen" })).toBeInTheDocument());
+  });
+
+  it("is one note however many times the page is drawn", async () => {
+    // As the app is run while it's worked on: every effect done, undone and done again.
+    some();
+    await openNotes(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole("button", { name: "New note" }));
+    await waitFor(() => expect(openSittings("own").filter((one) => one.attached)).toHaveLength(1));
+    await type("Kitchen");
+    await waitFor(() => expect(asked.filter((one) => one === "POST /notes")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: /Boiler service/ }));
+    await waitFor(async () => expect(within(await editor()).getByRole("heading", { name: "Boiler service" })).toBeInTheDocument());
+    await type("The ");
+    await waitFor(() => expect(server.says("Notes/Boiler service.html")).toContain("<h1>The Boiler service</h1>"), { timeout: 3000 });
+    expect([...server.pages.keys()].filter((path) => path.includes("Kitchen"))).toHaveLength(1);
+  });
+
+  it("keeps what was typed when somebody goes to another note before it's saved, and back", async () => {
+    some();
+    await openNotes();
+    await editor();
+    await type("Ana has the keys. ");
+    // Nothing gets through for now.
+    server.before = () => Promise.reject(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByRole("button", { name: /Boiler service/ }));
+    await waitFor(() => expect(screen.queryByText(/Ana has the keys/, { selector: ".page-content *" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /Lisbon in March/ }));
+    expect(await screen.findByText(/Ana has the keys/, { selector: ".page-content *" })).toBeInTheDocument();
+    server.before = null;
+    await waitFor(() => expect(server.says("Notes/Travel/Lisbon in March.html")).toContain("Ana has the keys"), { timeout: 8000 });
+  });
+
+  it("from Evernote opens to read, with its notebook and Edit", async () => {
+    some();
+    await openNotes();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole("button", { name: /Pad thai/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByText(/Your first change switches this page to Uncloud’s simpler layout/)).toBeInTheDocument();
+    expect(asked.some((one) => one.startsWith("PUT"))).toBe(false);
+  });
+
+  it("moves to another notebook, and is deleted to Trash, once everything in it is saved", async () => {
+    some();
+    await openNotes();
+    await editor();
+    await type("Soon: ");
+    await choose("More", "Move to…");
+    const moving = screen.getByRole("dialog", { name: /^Move “Soon: Lisbon in March”/ });
+    expect(within(moving).getByRole("button", { name: "Travel" })).toBeDisabled();
+    fireEvent.click(within(moving).getByRole("button", { name: "Recipes" }));
+    await waitFor(() => expect([...server.pages.keys()]).toContain("Evernote/Recipes/Soon: Lisbon in March.html"));
+    expect(server.says("Evernote/Recipes/Soon: Lisbon in March.html")).toContain("<h1>Soon: Lisbon in March</h1>");
+    await waitFor(() => expect(openSittings("own").find((one) => one.attached)?.path).toBe("Evernote/Recipes/Soon: Lisbon in March.html"));
+    expect(await screen.findByRole("status", { name: "" })).toBeInTheDocument();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "More" })).toBeEnabled());
+    await choose("More", "Delete");
+    const deleting = screen.getByRole("dialog", { name: "Delete “Soon: Lisbon in March”?" });
+    fireEvent.click(within(deleting).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(server.pages.size).toBe(2));
+    await waitFor(() => expect(rows()).toEqual(["Boiler service", "Pad thai"]));
+    expect(await screen.findByText("Moved to Trash.")).toBeInTheDocument();
+  });
+
+  it("gives way to the next one when it's deleted, even just made and not yet named", async () => {
+    some();
+    await openNotes();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole("button", { name: "New note" }));
+    await waitFor(() => expect(openSittings("own").some((one) => one.path === null && one.attached)).toBe(true));
+    await type("K");
+    await waitFor(() => expect([...server.pages.keys()]).toContain("Notes/K.html"));
+    await type("itchen");
+    await waitFor(() => expect(screen.getByRole("button", { name: "More" })).toBeEnabled());
+    await choose("More", "Delete");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete “Kitchen”?" })).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(rows()).toEqual(["Lisbon in March", "Boiler service", "Pad thai"]));
+    expect(within(await editor()).getByRole("heading", { name: "Lisbon in March" })).toBeInTheDocument();
+    expect([...server.pages.keys()]).not.toContain("Notes/Kitchen.html");
+  });
+
+  it("isn't moved or shared while what's typed can't be saved, and says so", async () => {
+    some();
+    await openNotes();
+    await editor();
+    server.before = () => Promise.reject(new TypeError("Failed to fetch"));
+    await type("Soon: ");
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(await screen.findByText(/Your latest changes to this note aren’t saved yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /Share/ })).toBeNull();
+    expect((await editor()).getAttribute("contenteditable")).toBe("true");
+  });
+
+  it("is shown in My files under the name its title gave it", async () => {
+    some();
+    await openNotes();
+    await editor();
+    await type("Two weeks: ");
+    await choose("More", "Show in My files");
+    await waitFor(() => expect(asked).toContain("GET /files?path=Notes%2FTravel"));
+    expect((await screen.findAllByText("Two weeks: Lisbon in March.html")).length).toBeGreaterThan(0);
+    expect(document.querySelector(".viewer-dialog")).not.toHaveAttribute("open");
+  });
+});
+
+describe("signing out with something typed", () => {
+  it("saves it and names it first", async () => {
+    some();
+    await openNotes();
+    await editor();
+    await type("Soon: ");
+    fireEvent.click(screen.getByRole("button", { name: "Account: Ada" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(asked).toContain("DELETE /session"));
+    expect([...server.pages.keys()]).toContain("Notes/Travel/Soon: Lisbon in March.html");
+    const order = asked.filter((one) => /^(PUT|POST|DELETE)/.test(one)).map((one) => one.split("?")[0]);
+    expect(order).toEqual(["PUT /files/page", "POST /notes/name", "DELETE /session"]);
+  });
+
+  it("asks when it can't be saved, and stays if that's the answer", async () => {
+    some();
+    await openNotes();
+    await editor();
+    server.before = () => Promise.reject(new TypeError("Failed to fetch"));
+    await type("Soon: ");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Account: Ada" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled(), { timeout: 8000 });
+    expect(asked).not.toContain("DELETE /session");
+    expect(screen.getByText(/Soon: Lisbon/, { selector: ".page-content *" })).toBeInTheDocument();
+  });
+
+  it("is still there after signing in again, when the session ended by itself", async () => {
+    some();
+    await openNotes();
+    await editor();
+    signedIn = false;
+    await type("Soon: ");
+    const warning = await screen.findByText(/They’re kept in this window until you sign in again/, undefined, { timeout: 5000 });
+    expect(warning).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "ada" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "anything" } });
+    expect(openSittings("own")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    // Saved by then, and left, so it's named for its title too.
+    await waitFor(() => expect([...server.pages.keys()]).toContain("Notes/Travel/Soon: Lisbon in March.html"), { timeout: 5000 });
+    expect(server.says("Notes/Travel/Soon: Lisbon in March.html")).toContain("<h1>Soon: Lisbon in March</h1>");
+  });
+});
+

@@ -9,6 +9,7 @@ import InviteGuests from "./ChatInvite";
 import ChatThreadView from "./ChatThread";
 import ChatThreadsView from "./ChatThreads";
 import Notice from "./Notice";
+import Sheet from "./Sheet";
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -440,27 +441,6 @@ export default function Chat({ onSignedOut, onAttention, guest = false }: Props)
         />
       )}
     </>
-  );
-}
-
-/** A dialog in the middle of the window, as Uncloud's others are. */
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const element = useRef<HTMLDialogElement>(null);
-  const titled = useMemo(() => `chat-dialog-${Math.random().toString(36).slice(2)}`, []);
-  useEffect(() => {
-    const dialog = element.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
-  return (
-    <dialog ref={element} className="settings-dialog chat-dialog" aria-labelledby={titled} onClose={onClose}>
-      <div className="dialog-header">
-        <h2 id={titled}>{title}</h2>
-        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
-          <X size={20} />
-        </button>
-      </div>
-      {children}
-    </dialog>
   );
 }
 

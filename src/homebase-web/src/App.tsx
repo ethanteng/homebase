@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AtSign,
@@ -16,6 +16,7 @@ import {
   Mail as MailIcon,
   MessagesSquare,
   Moon,
+  NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
   Settings2,
@@ -53,6 +54,7 @@ import { useUnseenComments } from "./comments";
 import { useCalendarSettings } from "./calendarSettings";
 import type { GoogleOutcome } from "./Calendar";
 import { useTheme } from "./theme";
+import { unsavedWork } from "./unsaved";
 import { versionLabel } from "./version";
 
 // Mail and what it draws its list with are loaded when it's opened: most people never do.
@@ -61,9 +63,12 @@ const Mail = lazy(() => import("./Mail"));
 const Chat = lazy(() => import("./Chat"));
 // And Calendar (docs/calendar.md), for whoever has it turned on.
 const Calendar = lazy(() => import("./Calendar"));
+// And Notes (docs/notes.md), with the page editor.
+const Notes = lazy(() => import("./Notes"));
 
 type View =
   | "files"
+  | "notes"
   | "shares"
   | "bin"
   | "backups"
@@ -241,6 +246,8 @@ export default function App() {
     return outcome;
   });
   const [dialog, setDialog] = useState<Dialog>(() => (arriving ? "add" : null));
+  // Where to add files from, when that's been said already.
+  const [addFrom, setAddFrom] = useState<"evernote" | "notion" | null>(null);
   // Sent from the Uncloud menu on the host Mac, which opens Settings rather than leaving somebody
   // to find it — after signing in, if they have to. Taken off the address, like the others, so a
   // reload doesn't reopen it.
@@ -323,6 +330,8 @@ export default function App() {
   // page, so it appears once somebody's given Passwords.
   const [passwords, setPasswords] = useState(false);
   const signedIn = me?.id;
+  // Whose the pages open here are: what one person typed is never sent as anybody else.
+  useLayoutEffect(() => unsavedWork.signedInAs(signedIn ?? null), [signedIn]);
   const isAdmin = me?.isAdmin;
   useEffect(() => {
     if (!signedIn) return;
@@ -358,6 +367,7 @@ export default function App() {
     return () => controller.abort();
   }, [signedIn, view]);
   const onImported = useCallback(() => setRevision((value) => value + 1), []);
+  const filesChanged = onImported;
   const imports = useImportJob(me != null && library?.rootPath != null, onImported);
   const uploads = useUpload(me != null, onImported);
   // Why what was uploaded to be read from — Evernote's export files, or the zips iCloud and Google
@@ -471,6 +481,8 @@ export default function App() {
   // A file to open in My files once its folder is listed, from a comment on it.
   const [opening, setOpening] = useState<string | null>(null);
   const opened = useCallback(() => setOpening(null), []);
+  // Or only to show there, from Notes.
+  const [onlyShow, setOnlyShow] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -571,9 +583,16 @@ export default function App() {
 
   function closeDialog() {
     setDialog(null);
+    setAddFrom(null);
     // Spent on the dialog it opened. Kept any longer, opening Add files again later would land on
     // Dropbox and repeat how that sign-in went, as though another had just finished.
     setArriving(null);
+  }
+
+  /** A folder in My files, from a page other than My files too. */
+  function browse(folder: string) {
+    setView("files");
+    navigate(folder);
   }
 
   function navigate(nextPath: string) {
@@ -606,6 +625,11 @@ export default function App() {
   }
 
   async function signOut(keepAsking = false) {
+    // What's just been typed in a note is saved first, or somebody says to leave it.
+    if (!(await unsavedWork.finish())) {
+      if (!window.confirm("Your latest changes to a page aren’t saved. Sign out and lose them?")) return;
+      unsavedWork.abandon();
+    }
     calendarSettings.cancel();
     try {
       await api("/session", { method: "DELETE" });
@@ -776,6 +800,66 @@ export default function App() {
     );
   };
 
+  // What's on its way in, or how it went: over My files, and over Notes, which some of it becomes.
+  const arrivals = (
+    <>
+      {/* Uploads a page went away from before they were in, for the same files added again to pick up. */}
+      {uploads.unfinished.map((upload) => (
+        <UnfinishedStatus
+          key={upload.id}
+          upload={upload}
+          onPlace={async () => {
+            await uploads.place(upload);
+            // Put in place after an import had the folder: the notes still need bringing in.
+            if (upload.destination === EVERNOTE_FOLDER) void bringEvernoteHome();
+            const exported = Object.keys(EXPORT_PLACES).find(
+              (id) => EXPORT_PLACES[id].folder === upload.destination,
+            );
+            if (exported) void bringExportHome(exported);
+          }}
+          onThrowAway={() => uploads.throwAway(upload.id)}
+        />
+      ))}
+      {/* Each upload from this device, in the order they go: on its way, waiting its turn, or how it went. */}
+      {uploads.uploads.map((upload) => (
+        <UploadStatus
+          key={upload.key}
+          upload={upload}
+          onStop={() => uploads.stop(upload.key)}
+          onDismiss={() => uploads.dismiss(upload.key)}
+          onOpen={browse}
+          onDecide={(merge) => uploads.decide(upload.key, merge)}
+        />
+      ))}
+      {bringProblem && (
+        <section className="import-progress import-outcome failed" role="alert">
+          <div className="import-progress-head">
+            <strong>
+              <TriangleAlert size={16} />
+              {bringProblem}
+            </strong>
+            <button
+              className="icon-button"
+              onClick={() => setBringProblem(null)}
+              aria-label="Dismiss"
+              title="Dismiss"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </section>
+      )}
+      {imports.job && (
+        <ImportStatus
+          job={imports.job}
+          onStop={() => void imports.stop()}
+          onDismiss={imports.dismiss}
+          onOpen={browse}
+        />
+      )}
+    </>
+  );
+
   const sidebarLabel = sidebar.compact ? "Expand the sidebar" : "Collapse the sidebar";
 
   return (
@@ -808,6 +892,7 @@ export default function App() {
             })}
             {navItem("sync", <Laptop size={18} />, "Computers", { disabled: !hasFolder })}
             {backupsAvailable && navItem("backups", <History size={18} />, "Backups", { disabled: !hasFolder })}
+            {navItem("notes", <NotebookPen size={20} />, "Notes", { disabled: !hasFolder })}
             {(mailOn || view === "mail" || view === "mailAccounts") && (
               <>
                 {navItem("mail", <MailIcon size={20} />, "Mail", { disabled: !hasFolder, unread: mailUnread })}
@@ -863,7 +948,7 @@ export default function App() {
           </div>
         </aside>
         <main>
-          <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" ? " mail-content chat-content" : ""}`}>
+          <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
             {view === "account" ? (
               <>
                 <div className="page-heading">
@@ -946,6 +1031,36 @@ export default function App() {
               >
                 <Chat onSignedOut={signedOut} onAttention={setChatAttention} />
               </Suspense>
+            ) : hasFolder && view === "notes" ? (
+              <Suspense
+                fallback={
+                  <div className="file-loading" role="status">
+                    <LoaderCircle className="spin" size={24} />
+                    Opening Notes…
+                  </div>
+                }
+              >
+                <Notes
+                  userId={me.id}
+                  onSignedOut={signedOut}
+                  onAdd={(from) => {
+                    setAddFrom(from);
+                    setDialog("add");
+                  }}
+                  onShowFile={(file) => {
+                    setView("files");
+                    navigate(file.slice(0, file.lastIndexOf("/")));
+                    setOnlyShow(true);
+                    setOpening(file);
+                  }}
+                  isAdmin={me.isAdmin}
+                  onShowLinks={() => show("shares")}
+                  onOpenSettings={me.isAdmin ? () => openSettings("access") : undefined}
+                  onChanged={filesChanged}
+                  revision={revision}
+                  status={arrivals}
+                />
+              </Suspense>
             ) : view === "passwords" ? (
               <Passwords me={me} onOpenPeople={me.isAdmin ? () => show("users") : undefined} />
             ) : view === "users" && me.isAdmin ? (
@@ -974,6 +1089,7 @@ export default function App() {
                 }}
                 openFile={(file) => {
                   setView("files");
+                  setOnlyShow(false);
                   navigate(file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "");
                   setOpening(file);
                 }}
@@ -1004,66 +1120,10 @@ export default function App() {
                 onSignedOut={signedOut}
                 opening={opening}
                 onOpened={opened}
+                onlyShow={onlyShow}
                 // The storage meter, too: copying fills the drive and deleting frees it.
                 onChanged={() => setRevision((value) => value + 1)}
-                status={
-                  <>
-                    {/* Uploads a page went away from before they were in, for the same files added again to pick up. */}
-                    {uploads.unfinished.map((upload) => (
-                      <UnfinishedStatus
-                        key={upload.id}
-                        upload={upload}
-                        onPlace={async () => {
-                          await uploads.place(upload);
-                          // Put in place after an import had the folder: the notes still need bringing in.
-                          if (upload.destination === EVERNOTE_FOLDER) void bringEvernoteHome();
-                          const exported = Object.keys(EXPORT_PLACES).find(
-                            (id) => EXPORT_PLACES[id].folder === upload.destination,
-                          );
-                          if (exported) void bringExportHome(exported);
-                        }}
-                        onThrowAway={() => uploads.throwAway(upload.id)}
-                      />
-                    ))}
-                    {/* Each upload from this device, in the order they go: on its way, waiting its turn, or how it went. */}
-                    {uploads.uploads.map((upload) => (
-                      <UploadStatus
-                        key={upload.key}
-                        upload={upload}
-                        onStop={() => uploads.stop(upload.key)}
-                        onDismiss={() => uploads.dismiss(upload.key)}
-                        onOpen={navigate}
-                        onDecide={(merge) => uploads.decide(upload.key, merge)}
-                      />
-                    ))}
-                    {bringProblem && (
-                      <section className="import-progress import-outcome failed" role="alert">
-                        <div className="import-progress-head">
-                          <strong>
-                            <TriangleAlert size={16} />
-                            {bringProblem}
-                          </strong>
-                          <button
-                            className="icon-button"
-                            onClick={() => setBringProblem(null)}
-                            aria-label="Dismiss"
-                            title="Dismiss"
-                          >
-                            <X size={16} />
-                          </button>
-                        </div>
-                      </section>
-                    )}
-                    {imports.job && (
-                      <ImportStatus
-                        job={imports.job}
-                        onStop={() => void imports.stop()}
-                        onDismiss={imports.dismiss}
-                        onOpen={navigate}
-                      />
-                    )}
-                  </>
-                }
+                status={arrivals}
               />
             ) : (
               <div className="empty-state" role="status">
@@ -1097,6 +1157,7 @@ export default function App() {
             folder={path}
             storage={storage}
             arrivedFromDropbox={arriving}
+            from={addFrom}
             onStarted={(job) => {
               imports.start(job);
               closeDialog();

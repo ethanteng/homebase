@@ -1,4 +1,5 @@
 import type { Mark, Node as PageNode } from "prosemirror-model";
+import { taskAttributes } from "./schema";
 
 // A page as it's sent to be saved: XHTML, the only markup the server reads back, written here from
 // the page itself rather than from what's on the screen, so a picture keeps the address the page
@@ -74,10 +75,8 @@ function block(node: PageNode): string {
       const start = node.attrs.start as number;
       return `<ol${attributes({ start: start === 1 ? null : String(start) })}>${children(node)}</ol>`;
     }
-    case "list_item": {
-      const checked = node.attrs.checked as boolean | null;
-      return `<li${attributes({ "data-checked": checked === null ? null : String(checked) })}>${children(node)}</li>`;
-    }
+    case "list_item":
+      return `<li${attributes(taskAttributes(node))}>${children(node)}</li>`;
     case "table":
       return `<table><tbody>${children(node)}</tbody></table>`;
     case "table_row":

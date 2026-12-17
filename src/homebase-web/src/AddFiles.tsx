@@ -97,6 +97,8 @@ interface Props {
    * reads as nothing having happened, which is the one thing a finished sign-in must not look like.
    */
   arrivedFromDropbox: string | null;
+  /** Where somebody asked to add from, rather than starting at the list of places. */
+  from?: "evernote" | "notion" | null;
 }
 
 function PlaceIcon({ kind, size = 19 }: { kind: PlaceKind; size?: number }) {
@@ -181,12 +183,19 @@ export default function AddFiles({
   onUploadEvernote,
   onUploadExport,
   arrivedFromDropbox,
+  from = null,
 }: Props) {
   const [sources, setSources] = useState<ImportSources | null>(null);
   // Straight back to the account they signed in to, rather than the list of places they started
   // from: coming back to the beginning reads as having got nowhere.
   const [where, setWhere] = useState<Where>(() =>
-    arrivedFromDropbox ? { at: "account", id: DROPBOX } : { at: "start" },
+    arrivedFromDropbox
+      ? { at: "account", id: DROPBOX }
+      : from === "evernote"
+        ? { at: "evernote" }
+        : from === "notion"
+          ? { at: "export", id: NOTION }
+          : { at: "start" },
   );
   const [trail, setTrail] = useState<Step[]>([]);
   const [entries, setEntries] = useState<SourceEntry[] | null>(null);

@@ -1,0 +1,947 @@
+import type { Node as PageNode } from "prosemirror-model";
+import { EditorState } from "prosemirror-state";
+import type { Plugin, Transaction } from "prosemirror-state";
+import { Mapping } from "prosemirror-transform";
+import { ProblemError, SignedOutError, StalePageError } from "../api";
+import type { PageData, PageKind, PageSave, SavedPage } from "../api";
+import { keepWork } from "../unsaved";
+import { editing } from "./commands";
+import type { Simplified } from "./clean";
+import { bring } from "./merge";
+import { arrivingPictures, dropArriving, previewOf, putPicture, showArriving } from "./pictures";
+import type { Arriving } from "./pictures";
+import { readPage, says } from "./read";
+import { pageSchema } from "./schema";
+import { toXhtml } from "./serialize";
+
+/**
+ * Where pages come from and go to: your own in My files, or a shared link's. Pictures and files a
+ * page names are given by the address the page has for them, and where that leads.
+ */
+export interface PageHost {
+  /** Tells these pages from another host's of the same path. */
+  id: string;
+  /** A page as it is now; or, given the version already here, null when it's still that. */
+  load: (path: string, known?: string) => Promise<PageData | null>;
+  /** Where a page is now that's no longer where it was, if that can be told. */
+  moved?: (path: string) => Promise<string | null>;
+  /** Where a picture beside the page is shown from. */
+  picture: (page: string, src: string, resolved: string) => string;
+  /** Where a link to a file beside the page opens, or null when it can't be. */
+  file: (page: string, href: string, resolved: string) => string | null;
+  /** Saving: your own pages, and a link's that lets people edit. */
+  save?: (path: string, content: string, etag: string, save: PageSave) => Promise<SavedPage>;
+  /**
+   * A path, for a page of your own or a copy the link can open, or `{ inLink: false }` when a link
+   * saved the copy into its owner's folder only.
+   */
+  saveCopy?: (path: string, content: string) => Promise<string | { name: string; inLink: boolean }>;
+  /** What only your own notes have: making one, naming its file, and pictures. */
+  notes?: NoteHost;
+  /** Whether a checklist line of this page can have a day, which puts it in To-dos. */
+  days?: (path: string) => boolean;
+  /** Back to signing in, when the session has ended. */
+  signedOut?: () => void;
+  /** Whose pages these are, for what's said about where an older version goes: yours, or whoever shared them. */
+  shared?: boolean;
+}
+
+export interface NoteHost {
+  /** Whether a page is a note. */
+  has: (path: string) => boolean;
+  make: (notebook: string | null, content: string, save: PageSave) => Promise<SavedPage & { path: string }>;
+  addPicture: (path: string, picture: File, signal: AbortSignal) => Promise<string>;
+  /** Names the note's file for its title once the note is left, and says where it is then. */
+  name?: (path: string) => Promise<{ path: string }>;
+}
+
+/** Why what's here isn't saved. */
+export type Trouble =
+  /** It couldn't be just now, and is being tried again. */
+  | { kind: "failing"; message: string }
+  /** The page was changed somewhere else, and whoever's typing has to say which to keep. */
+  | { kind: "changed" }
+  /** The page was deleted or moved somewhere else. */
+  | { kind: "gone" }
+  /** The session has ended. */
+  | { kind: "ended" };
+
+/** How long after the last key a page is saved, and how long somebody can go on typing before it is anyway. */
+const PAUSE = 800;
+const MOST = 4000;
+/** How long before a save that failed is tried again: longer each time, up to the last. */
+const AGAIN = [2000, 4000, 8000, 15_000, 30_000];
+/** How often an open page is looked at again. */
+const LOOK = 20_000;
+/** How long something typed can go unsaved before the page says it's still saving. */
+const LATE = 8000;
+/** How long a request has, and how many more of its characters each further second lets through, for a slow connection. */
+const PATIENCE = 30_000;
+const SLOWEST = 8;
+
+/** A request that gives up in the end, so that a connection that died without saying so is tried again. */
+async function within<T>(size: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer = 0;
+  // Given up on here even where whatever is asked doesn't listen for it.
+  const enough = new Promise<never>((_, refuse) => {
+    timer = window.setTimeout(() => {
+      controller.abort();
+      refuse(new Error("Uncloud didn’t answer."));
+    }, PATIENCE + size / SLOWEST);
+  });
+  try {
+    return await Promise.race([work(controller.signal), enough]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/** An id nobody else has. A page opened over http has no randomUUID. */
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/** A page as a new note starts: a title to type, and nothing else. */
+const blank = () => pageSchema.nodes.doc.create(null, pageSchema.nodes.heading.create({ level: 1 }));
+
+/** Whether a page has anything in it worth keeping. */
+function holdsSomething(doc: PageNode): boolean {
+  let found = false;
+  doc.descendants((node) => {
+    if (node.isText ? (node.text ?? "").trim().length > 0 : node.type === pageSchema.nodes.image || node.type === pageSchema.nodes.horizontal_rule)
+      found = true;
+    return !found;
+  });
+  return found;
+}
+
+/** The notebook a note's path says it's in, or null for none. */
+const notebookOf = (path: string) => path.split("/").slice(0, -1).slice(0, 2).join("/") || null;
+
+/**
+ * One page open in one editor, from opening it to leaving it (docs/notes.md, Saving as it's typed): what
+ * it says here, what the host has, and getting the one to the other.
+ *
+ * It's apart from whatever shows it, since what's typed has to be saved whether or not anybody is still
+ * looking: somebody can go to another note, or another page, the moment after the last key.
+ *
+ * One save is on its way at a time, each numbered more than the last and made from the version the last
+ * answer gave. Until an answer is certain the version stays the one before, which is what lets the host
+ * tell this editor's own saves from anybody else's: a save whose answer was lost is simply made again.
+ */
+export class Sitting {
+  /** Where the page is, or null for a note that isn't made yet. */
+  path: string | null;
+  kind: PageKind = "uncloud";
+  /** Whether it can be changed at all, and whether it's being. */
+  editable = false;
+  editing = false;
+  /** What saving it will leave out, of a page from Evernote or Notion. */
+  simplified: Simplified[] = [];
+  state: EditorState | null = null;
+  /** Why it couldn't be opened. */
+  failure: string | null = null;
+  trouble: Trouble | null = null;
+  /** Something typed has been waiting a while to be saved. */
+  late = false;
+  /** Held still while it's renamed, moved or copied, so nothing is typed into what's about to be replaced. */
+  locked = false;
+  /** When this editor last saved it. */
+  savedAt: number | null = null;
+  /** How many copies have been kept beside it. */
+  copies = 0;
+  /** The last of them: what it says, and what it's called. */
+  private kept: { doc: PageNode; name: string; path: string | null } | null = null;
+  /** Pictures that haven't arrived, or couldn't. */
+  pictures: Arriving[] = [];
+  /** Whose it is, so that what one person typed is never sent as somebody else. */
+  readonly account = account;
+
+  private id = newId();
+  private number = 0;
+  /** The page the host has, as far as anybody here knows, and which version that is. */
+  private base: PageNode | null = null;
+  private etag: string | null = null;
+  /** What's been done here since the page last sent. */
+  private since = new Mapping();
+  private sent: PageNode | null = null;
+  /** What's been sent that may or may not have arrived. */
+  private maybe: PageNode[] = [];
+  private sending: Promise<void> | null = null;
+  /** Something sent may or may not have arrived, so what the host has isn't known. */
+  private uncertain = false;
+  private failures = 0;
+  private refusals = 0;
+  private retryAt = 0;
+  private changedAt = 0;
+  private waitingSince = 0;
+  private timer: number | undefined;
+  private lateTimer: number | undefined;
+  private lookTimer: number | undefined;
+  private looking = false;
+  private uploading: Promise<void> = Promise.resolve();
+  /** How many places on the screen show it. */
+  private shown = 0;
+  private leaving = false;
+  private closing: Promise<string | null> | null = null;
+  closed = false;
+  private opening: Promise<void> | null = null;
+  private listeners = new Set<() => void>();
+  /** Goes up with every change, for whatever draws it to know. */
+  version = 0;
+
+  /**
+   * @param notebook The notebook a new note goes in, or null for none.
+   * @param before Where the page will be once whoever had it open before has finished with it.
+   */
+  constructor(
+    public host: PageHost,
+    path: string | null,
+    public notebook: string | null = null,
+    private before: Promise<string | null> | null = null,
+  ) {
+    this.path = path;
+    sittings.add(this);
+    if (path === null && before === null) {
+      this.editable = true;
+      this.start(blank(), true);
+    }
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private emit() {
+    this.version++;
+    for (const listener of [...this.listeners]) listener();
+    for (const listener of [...watching]) listener(this);
+  }
+
+  // ───────────────────────────── Opening it ─────────────────────────────
+
+  /** Reads the page, once. */
+  open(): Promise<void> {
+    if (this.state) return Promise.resolve();
+    if (this.opening) return this.opening;
+    this.opening = this.read().finally(() => {
+      this.opening = null;
+    });
+    this.emit();
+    return this.opening;
+  }
+
+  private async read() {
+    this.failure = null;
+    try {
+      if (this.before) {
+        this.path = (await this.before) ?? this.path;
+        this.before = null;
+      }
+      const data = await this.host.load(this.path!);
+      if (data) this.take(data);
+    } catch (error) {
+      // Nothing has been changed yet, so a session that's ended goes back to signing in, as elsewhere.
+      if (error instanceof SignedOutError && this.host.signedOut) this.host.signedOut();
+      else this.failure = error instanceof ProblemError ? error.message : "Uncloud can’t be reached.";
+    }
+    this.emit();
+  }
+
+  private take(data: PageData) {
+    const { doc, simplified } = readPage(data.html);
+    this.kind = data.kind;
+    this.editable = data.editable && !!this.host.save;
+    this.simplified = simplified;
+    this.etag = data.etag;
+    this.uncertain = false;
+    // A page made here is always being edited. One from Evernote or Notion is once somebody says so, since
+    // the first save changes its layout.
+    this.start(doc, this.editable && data.kind === "uncloud");
+  }
+
+  private start(doc: PageNode, editing: boolean) {
+    this.editing = editing;
+    this.base = doc;
+    this.since = new Mapping();
+    this.state = EditorState.create({ doc, plugins: this.plugins() });
+  }
+
+  private plugins(): Plugin[] {
+    return this.editing ? [arrivingPictures({ retry: this.retryPicture, forget: this.forgetPicture }), ...editing] : [];
+  }
+
+  /** Starts changing a page that opened to read. */
+  edit() {
+    if (!this.state || !this.editable || this.editing) return;
+    this.editing = true;
+    this.state = this.state.reconfigure({ plugins: this.plugins() });
+    this.emit();
+  }
+
+  // ───────────────────────────── Changing it ─────────────────────────────
+
+  /** Something done in the editor. Nothing changes a page that's only being read, or is held still. */
+  dispatch(tr: Transaction) {
+    if (tr.docChanged && (this.locked || !this.editing)) return;
+    this.change(tr);
+  }
+
+  private change(tr: Transaction) {
+    if (!this.state) return;
+    const { state, transactions } = this.state.applyTransaction(tr);
+    const changed = transactions.some((one) => one.docChanged);
+    this.state = state;
+    if (changed) {
+      for (const one of transactions) this.since.appendMapping(one.mapping);
+      this.changedAt = Date.now();
+      this.schedule();
+    }
+    this.emit();
+  }
+
+  /** Whether the host may not have what's here. */
+  private get ahead(): boolean {
+    if (!this.state || !this.base) return false;
+    // A new note is made with the first thing typed in it, so one that's opened and left leaves nothing behind.
+    if (this.path === null && !this.uncertain) return this.pictures.length > 0 || holdsSomething(this.state.doc);
+    return this.uncertain || !this.state.doc.eq(this.base);
+  }
+
+  /** Whether closing the page now could lose something. */
+  get unsaved(): boolean {
+    return this.sending !== null || this.ahead || this.pictures.length > 0;
+  }
+
+  /** Whether it waits for somebody to decide something, or to sign in, rather than for a moment to pass. */
+  private get stuck(): boolean {
+    return (this.trouble !== null && this.trouble.kind !== "failing") || this.account !== account;
+  }
+
+  // ───────────────────────────── Saving it ─────────────────────────────
+
+  private schedule() {
+    window.clearTimeout(this.timer);
+    if (this.closed) return;
+    if (!this.ahead) {
+      this.waitingSince = 0;
+      this.punctual();
+      // Whatever couldn't be saved has been undone, so there's nothing left to say about it.
+      if (this.trouble?.kind === "failing") this.worked();
+      if (this.leaving && !this.unsaved && !this.locked) void this.close();
+      return;
+    }
+    const now = Date.now();
+    this.waitingSince ||= now;
+    this.lateTimer ??= window.setTimeout(() => {
+      this.late = true;
+      this.emit();
+    }, LATE);
+    if (this.sending) return;
+    if (this.stuck) {
+      if (this.leaving && !this.locked && this.account === account && this.trouble?.kind !== "ended")
+        this.timer = window.setTimeout(() => void this.rescue(), Math.max(0, this.retryAt - now));
+      return;
+    }
+    // A new note is made at once, and one being left doesn't wait for more to be typed.
+    const due = (this.path === null && !this.uncertain) || this.leaving ? now : Math.min(this.changedAt + PAUSE, this.waitingSince + MOST);
+    // Never longer than between the last tries, whatever becomes of the clock meanwhile.
+    const wait = Math.min(Math.max(due, this.retryAt) - now, AGAIN[AGAIN.length - 1]);
+    this.timer = window.setTimeout(() => void this.send(), Math.max(0, wait));
+  }
+
+  private punctual() {
+    window.clearTimeout(this.lateTimer);
+    this.lateTimer = undefined;
+    this.late = false;
+  }
+
+  /** Saves what's here now, or waits for the save that's on its way. */
+  private send(): Promise<void> {
+    if (this.sending) return this.sending;
+    if (!this.ahead || this.stuck || this.closed) return Promise.resolve();
+    return this.post();
+  }
+
+  /** Sends what's here now, whatever else is on its way. */
+  private post(): Promise<void> {
+    window.clearTimeout(this.timer);
+    const work = this.attempt().finally(() => {
+      if (this.sending !== work) return;
+      this.sending = null;
+      this.schedule();
+      this.emit();
+    });
+    this.sending = work;
+    this.emit();
+    return work;
+  }
+
+  private async attempt(): Promise<void> {
+    const doc = this.state!.doc;
+    const number = ++this.number;
+    this.sent = doc;
+    this.maybe.push(doc);
+    this.since = new Mapping();
+    this.waitingSince = 0;
+    // Only the last save's answer says anything: one before it was given up on.
+    const latest = () => number === this.number && !this.closed;
+    try {
+      const content = toXhtml(doc);
+      const answer = await within(content.length, async (signal) => {
+        const save = { sitting: this.id, number, signal };
+        return this.path !== null && this.etag !== null
+          ? { ...(await this.host.save!(this.path, content, this.etag, save)), path: this.path }
+          : await this.host.notes!.make(this.notebook, content, save);
+      });
+      if (!latest()) return;
+      this.savedAt = Date.now();
+      this.kind = "uncloud";
+      this.simplified = [];
+      if (answer.merged) {
+        if (!(await this.catchUp(doc, answer, latest))) return;
+      } else {
+        this.path = answer.path;
+        this.known(doc, answer.etag);
+      }
+      this.worked();
+    } catch (error) {
+      if (latest()) await this.failed(error, doc, latest);
+    }
+  }
+
+  /** What the host has is certain again. */
+  private known(doc: PageNode, etag: string) {
+    this.base = doc;
+    this.etag = etag;
+    this.uncertain = false;
+    this.maybe = [];
+  }
+
+  private worked() {
+    this.failures = 0;
+    this.refusals = 0;
+    this.retryAt = 0;
+    this.trouble = null;
+    this.punctual();
+  }
+
+  /**
+   * Lines were ticked elsewhere and the host ticked them in what was sent, so the page it has isn't quite
+   * the one here. It's read again before the next save, which would otherwise take the ticks off. Says
+   * whether it was: until it has been, the version this goes on from is the one before, and the host ticks
+   * the lines again in whatever is sent from that.
+   */
+  private async catchUp(doc: PageNode, answer: SavedPage & { path: string }, latest: () => boolean): Promise<boolean> {
+    this.uncertain = true;
+    const data = await within(0, () => this.host.load(answer.path));
+    if (!latest() || !data) return false;
+    // Something else has happened to it since, and more has been typed here: what to do about that is the
+    // host's to say, when it's sent what's here from the version before both.
+    if (data.etag !== answer.etag && !this.state!.doc.eq(doc)) {
+      this.retryAt = Date.now() + PAUSE;
+      return false;
+    }
+    this.path = answer.path;
+    this.adopt(doc, data);
+    return true;
+  }
+
+  /** Takes in the page as the host has it, given what it was when the two last said the same. */
+  private adopt(before: PageNode, data: PageData) {
+    const theirs = readPage(data.html).doc;
+    const same = this.state!.doc.eq(before);
+    let tr = bring(this.state!, before, theirs, same ? null : this.since);
+    // With nothing typed since, it's shown just as it is.
+    if (same && !tr.doc.eq(theirs)) tr = this.state!.tr.replaceWith(0, this.state!.doc.content.size, theirs.content);
+    if (tr.docChanged) this.state = this.state!.apply(tr.setMeta("addToHistory", false));
+    this.known(theirs, data.etag);
+    this.since = new Mapping();
+  }
+
+  private async failed(error: unknown, doc: PageNode, latest: () => boolean) {
+    if (error instanceof SignedOutError) {
+      this.trouble = { kind: "ended" };
+      return;
+    }
+    if (error instanceof StalePageError) return this.refused(doc, latest);
+    if (error instanceof ProblemError && error.status === 404 && (this.path ?? this.notebook) !== null) {
+      if (await this.follow()) return;
+      if (this.path !== null) this.trouble = { kind: "gone" };
+      // The notebook a new note was going in has gone. The note hasn't.
+      else this.notebook = null;
+      return;
+    }
+    // Uncloud said no, or never answered, in which case what was sent may have arrived all the same.
+    const answered = error instanceof ProblemError && error.status < 500 && error.status !== 408;
+    if (!answered) this.uncertain = true;
+    this.later();
+    // A moment without a connection isn't worth saying anything about.
+    if (answered || this.failures > 1)
+      this.trouble = { kind: "failing", message: error instanceof ProblemError ? error.message : "Uncloud can’t be reached." };
+  }
+
+  /** Puts off the next try, for longer each time. */
+  private later() {
+    this.retryAt = Date.now() + AGAIN[Math.min(this.failures, AGAIN.length - 1)];
+    this.failures++;
+  }
+
+  /**
+   * The page isn't the version this started from. If it says what it did then, or something sent from here,
+   * nobody else has changed it: the host restarted, say, and forgot whose the last save was. There's nothing
+   * to lose by going on from it. Anything else, and somebody has to choose.
+   */
+  private async refused(doc: PageNode, latest: () => boolean) {
+    this.refusals++;
+    try {
+      const data = this.refusals > 3 ? null : await within(0, () => this.host.load(this.path!));
+      if (!latest()) return;
+      const theirs = data && readPage(data.html).doc;
+      const ours = theirs && [this.base!, ...this.maybe].reverse().find((one) => says(theirs, one));
+      if (data && ours) this.known(ours, data.etag);
+      else {
+        this.trouble = { kind: "changed" };
+      }
+    } catch (error) {
+      if (latest()) await this.failed(error, doc, latest);
+    }
+  }
+
+  /** Finds the page where it's been moved to, if it has been and that can be told. */
+  private async follow(): Promise<boolean> {
+    const to = this.path === null ? null : await this.host.moved?.(this.path).catch(() => null);
+    if (!to || to === this.path) return false;
+    this.path = to;
+    return true;
+  }
+
+  /** Sends what isn't on its way yet, at once: the page may be about to go. */
+  hurry() {
+    if (!this.ahead || this.stuck || this.closed || (this.sending && this.state!.doc.eq(this.sent!))) return;
+    void this.post();
+  }
+
+  /** Tries again at once: somebody has signed in again, or there's a connection again. */
+  resume() {
+    if (this.trouble?.kind === "ended" && this.account === account) this.trouble = null;
+    if (this.failure !== null && this.attached) void this.open();
+    this.retryAt = 0;
+    this.schedule();
+    this.emit();
+  }
+
+  /** Waits until everything here is saved, and says whether it is. */
+  async settle(): Promise<boolean> {
+    for (;;) {
+      if (!this.unsaved) return true;
+      // Let go of meanwhile, and nothing will save it now.
+      if (this.closed) return false;
+      if (this.stuck || this.pictures.some((picture) => picture.failed !== null)) return false;
+      if (this.pictures.length > 0) {
+        await this.uploading;
+        continue;
+      }
+      const failures = this.failures;
+      await this.send();
+      if (this.failures > failures) return false;
+    }
+  }
+
+  // ───────────────────────────── When it's changed elsewhere ─────────────────────────────
+
+  /** Looks at the page again, and shows what's changed elsewhere, if nothing here is waiting to be saved. */
+  async look(): Promise<void> {
+    if (!this.state || this.path === null || this.looking || this.locked || this.unsaved || this.trouble || this.closed || this.stuck) return;
+    const known = this.etag!;
+    this.looking = true;
+    try {
+      const data = await this.host.load(this.path, known);
+      if (!data || data.etag === known || this.unsaved || this.etag !== known || this.closed || this.locked) return;
+      this.adopt(this.base!, data);
+      this.kind = data.kind;
+      this.editable = data.editable && !!this.host.save;
+      const editing = this.editable && (this.editing || data.kind === "uncloud");
+      if (editing !== this.editing) {
+        this.editing = editing;
+        this.state = this.state.reconfigure({ plugins: this.plugins() });
+      }
+      this.emit();
+    } catch (error) {
+      if (this.unsaved || this.closed) return;
+      if (error instanceof SignedOutError) this.host.signedOut?.();
+      else if (error instanceof ProblemError && error.status === 404) {
+        // Looked at again where it is now, the next time.
+        if (!(await this.follow())) this.trouble = { kind: "gone" };
+        this.emit();
+      }
+      // Out of reach for a moment: what's here stays, and it's looked at again later.
+    } finally {
+      this.looking = false;
+    }
+  }
+
+  /** Keeps what's here as a page beside the one that changed, and then shows that one. Says what the copy is. */
+  async keepCopy(): Promise<{ name: string; path: string | null }> {
+    return this.held(async () => {
+      // A picture on its way belongs in what's kept. One that can't be added has to be let go of first, or
+      // is when nobody's there to.
+      await this.uploading;
+      if (this.pictures.length > 0 && !this.leaving)
+        throw new ProblemError("A picture couldn’t be added. Try it again, or remove it, first.", 409);
+      const { doc } = this.state!;
+      // Once, even if the page couldn't be read again after it.
+      if (!this.kept?.doc.eq(doc)) {
+        const content = toXhtml(doc);
+        const copy = await within(content.length, () => this.host.saveCopy!(this.path!, content));
+        this.copies++;
+        this.kept = {
+          doc,
+          ...(typeof copy === "string" ? { name: copy.slice(copy.lastIndexOf("/") + 1), path: copy } : { name: copy.name, path: null }),
+        };
+        this.pictures = [];
+        this.base = doc;
+        this.uncertain = false;
+        this.maybe = [];
+      }
+      const { name, path } = this.kept;
+      if (!this.leaving) await this.again();
+      return { name, path };
+    });
+  }
+
+  /** Shows the page as it is elsewhere, in place of what's here. */
+  takeTheirs(): Promise<void> {
+    return this.held(() => this.again());
+  }
+
+  private async again() {
+    const path = this.path!;
+    const data = await within(0, () => this.host.load(path));
+    if (!data) return;
+    // From here on it's another page: read afresh, by an editor that hasn't saved it yet. Until it has been,
+    // what's here is still what somebody typed and isn't saved.
+    this.number++;
+    this.id = newId();
+    this.maybe = [];
+    this.trouble = null;
+    this.pictures = [];
+    this.take(data);
+  }
+
+  /** Makes a note of what's here, when the one it was has gone. */
+  async keepAsNew(): Promise<void> {
+    const { path } = this;
+    if (!this.host.notes || path === null) return;
+    this.id = newId();
+    this.notebook = notebookOf(path);
+    this.path = null;
+    this.etag = null;
+    this.uncertain = true;
+    this.trouble = null;
+    await this.send();
+  }
+
+  /**
+   * It was left without anybody choosing what to do: what was typed is kept beside the page it was typed in,
+   * or as a note of its own when that page has gone. Tried until it is, since nobody's there to ask.
+   */
+  private async rescue() {
+    if (!this.leaving || this.locked || this.closed || !this.ahead || this.account !== account) return;
+    const gone = this.trouble?.kind === "gone" || !this.host.saveCopy;
+    if (gone && !(this.path !== null && this.host.notes?.has(this.path))) return this.abandon();
+    try {
+      if (gone) await this.keepAsNew();
+      else await this.keepCopy();
+    } catch {
+      this.later();
+      this.schedule();
+    }
+  }
+
+  private async held<T>(work: () => Promise<T>): Promise<T> {
+    this.locked = true;
+    this.emit();
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof SignedOutError) this.trouble = { kind: "ended" };
+      else if (error instanceof ProblemError && error.status === 404 && this.trouble?.kind === "changed") this.trouble = { kind: "gone" };
+      throw error;
+    } finally {
+      this.locked = false;
+      this.schedule();
+      this.emit();
+    }
+  }
+
+  // ───────────────────────────── Pictures ─────────────────────────────
+
+  /** Whether pictures can be added to it. */
+  get holdsPictures(): boolean {
+    return !!this.host.notes && (this.path === null || this.host.notes.has(this.path));
+  }
+
+  /** Adds pictures at a place in the page, one after another. */
+  addPictures(files: File[], at: number) {
+    if (!this.state || !this.editing || this.locked || !this.holdsPictures) return;
+    for (const file of files) {
+      const picture: Arriving = { id: newId(), file, preview: null, failed: null };
+      this.pictures = [...this.pictures, picture];
+      this.change(showArriving(this.state.tr, picture, at));
+      this.queue(picture);
+      void previewOf(file).then((preview) => {
+        if (preview !== null) this.redraw(picture.id, { preview });
+      });
+    }
+  }
+
+  /** Shows a picture on its way as it is now, if it still is. */
+  private redraw(id: string, now: Partial<Arriving>): Arriving | null {
+    const picture = this.pictures.find((one) => one.id === id);
+    if (!picture || !this.state) return null;
+    const next = { ...picture, ...now };
+    this.pictures = this.pictures.map((one) => (one.id === id ? next : one));
+    this.change(showArriving(this.state.tr, next));
+    return next;
+  }
+
+  private queue(picture: Arriving) {
+    // One at a time, so that several arrive in the order they were added.
+    this.uploading = this.uploading.then(() => this.upload(picture.id, picture.file));
+  }
+
+  private async upload(id: string, file: File) {
+    const waiting = () => this.pictures.some((one) => one.id === id);
+    try {
+      if (!waiting() || this.closed) return;
+      // It's kept beside the note, so there has to be one.
+      if (this.path === null) {
+        await this.send();
+        if (this.path === null) throw this.trouble?.kind === "failing" ? new ProblemError(this.trouble.message, 409) : new Error();
+      }
+      if (this.stuck && this.trouble?.kind !== "changed") throw new ProblemError("This picture hasn’t been added.", 409);
+      const path = this.path;
+      if (!waiting()) return;
+      const src = await within(file.size, (signal) => this.host.notes!.addPicture(path, file, signal));
+      const tr = waiting() && this.state ? putPicture(this.state, id, src) : null;
+      this.pictures = this.pictures.filter((one) => one.id !== id);
+      if (tr) this.change(tr);
+      else this.emit();
+    } catch (error) {
+      if (error instanceof SignedOutError) this.trouble = { kind: "ended" };
+      const said = error instanceof ProblemError ? error.message : "This picture couldn’t be added. Uncloud can’t be reached.";
+      this.redraw(id, { failed: said });
+    }
+    this.schedule();
+  }
+
+  private retryPicture = (id: string) => {
+    const picture = this.redraw(id, { failed: null });
+    if (picture) this.queue(picture);
+  };
+
+  private forgetPicture = (id: string) => {
+    this.pictures = this.pictures.filter((one) => one.id !== id);
+    if (this.state) this.change(dropArriving(this.state.tr, id));
+    this.schedule();
+  };
+
+  // ───────────────────────────── Leaving it ─────────────────────────────
+
+  /** It's on the screen: looked at again now and then, until it's left. Says how to leave it. */
+  attach(): () => void {
+    this.shown++;
+    this.leaving = false;
+    // Opened a while ago, and come back to.
+    if (this.shown === 1 && this.state) void this.look();
+    if (this.shown === 1)
+      this.lookTimer = window.setInterval(() => {
+        if (!document.hidden) void this.look();
+      }, LOOK);
+    let here = true;
+    return () => {
+      if (!here) return;
+      here = false;
+      if (--this.shown > 0) return;
+      window.clearInterval(this.lookTimer);
+      // A moment later, in case it's only being drawn somewhere else.
+      window.setTimeout(() => {
+        if (this.shown > 0 || this.closed) return;
+        this.leaving = true;
+        this.retryAt = Math.min(this.retryAt, Date.now());
+        this.schedule();
+      }, 0);
+    };
+  }
+
+  /** Whether it's on the screen. */
+  get attached(): boolean {
+    return this.shown > 0;
+  }
+
+  /** Everything is saved and nobody is looking: the file is named for its title, and that's the end of it. */
+  private close(): Promise<string | null> {
+    return (this.closing ??= (async () => {
+      const from = this.path;
+      let to = from;
+      // Asked only by an editor that changed the note. Somebody looking at a note on a laptop that's being
+      // typed on a phone would otherwise rename it under the phone.
+      if (from !== null && this.savedAt !== null && this.trouble === null && this.account === account && this.host.notes?.name && this.host.notes.has(from))
+        try {
+          to = (await within(0, () => this.host.notes!.name!(from))).path;
+        } catch {
+          // It keeps the name it has until it's next changed and left.
+        }
+      this.path = to;
+      this.closed = true;
+      sittings.delete(this);
+      if (from !== null && to !== null && from !== to) for (const listener of [...moves]) listener(from, to);
+      this.emit();
+      return to;
+    })());
+  }
+
+  /** Where the page will be, once it's being closed. */
+  get closingTo(): Promise<string | null> | null {
+    return this.closing;
+  }
+
+  /**
+   * Saves everything, names the file and lets go of it, for moving the note or sharing it. Nothing can be
+   * typed meanwhile. Says where it is now, or null when it couldn't all be saved and it's still open.
+   */
+  async end(): Promise<string | null> {
+    this.locked = true;
+    this.emit();
+    if (!(await this.settle())) {
+      this.locked = false;
+      this.emit();
+      return null;
+    }
+    return this.close();
+  }
+
+  /** Lets go of it, if it was opened to be shown and something else was instead. */
+  unseen() {
+    if (!this.attached && !this.unsaved) this.abandon();
+  }
+
+  /** Lets go of it as it is, for a note that's been deleted. */
+  abandon() {
+    window.clearTimeout(this.timer);
+    window.clearInterval(this.lookTimer);
+    this.punctual();
+    this.pictures = [];
+    this.closed = true;
+    sittings.delete(this);
+    this.emit();
+  }
+}
+
+// ───────────────────────────── Every page that's open ─────────────────────────────
+
+/** Every page open in this window, or left with something still to save. */
+const sittings = new Set<Sitting>();
+const watching = new Set<(sitting: Sitting) => void>();
+const moves = new Set<(from: string, to: string) => void>();
+/** Who's signed in. Nobody, on a shared link. */
+let account: string | null = null;
+
+/** Told whenever anything about an open page changes, and which. */
+export function watchSittings(listener: (sitting: Sitting) => void): () => void {
+  watching.add(listener);
+  return () => {
+    watching.delete(listener);
+  };
+}
+
+/** Told when a page that was left has a new name, as its title gave it. */
+export function watchMoves(listener: (from: string, to: string) => void): () => void {
+  moves.add(listener);
+  return () => {
+    moves.delete(listener);
+  };
+}
+
+/** What's open, or not yet saved, of one host's pages. */
+export const openSittings = (host: string) => [...sittings].filter((one) => one.host.id === host && one.account === account);
+
+/**
+ * A page, opened. One that was left a moment ago and isn't saved yet is the same one, with all that was
+ * typed in it; and one whose file is being renamed is opened once it has been.
+ */
+export function openPage(host: PageHost, path: string): Sitting {
+  for (const one of sittings) {
+    if (one.host.id !== host.id || one.account !== account || one.path !== path) continue;
+    if (one.closingTo) return new Sitting(host, path, null, one.closingTo);
+    one.host = host;
+    return one;
+  }
+  return new Sitting(host, path);
+}
+
+/** A new note, which isn't made until something is typed in it. */
+export const newNote = (host: PageHost, notebook: string | null) => new Sitting(host, null, notebook);
+
+/** Who's signed in now. What they typed before their session ended is saved once they're back. */
+export function signedInAs(id: string | null) {
+  account = id;
+  for (const one of [...sittings]) if (one.account === id) one.resume();
+}
+
+/** Whichever is first: the work, or so long. Says whether it was the work. */
+async function inTime(work: Promise<unknown>, most: number): Promise<boolean> {
+  let timer = 0;
+  const enough = new Promise<boolean>((resolve) => {
+    timer = window.setTimeout(() => resolve(false), most);
+  });
+  const done = await Promise.race([work.then(() => true), enough]);
+  window.clearTimeout(timer);
+  return done;
+}
+
+const mine = () => [...sittings].filter((one) => one.account === account);
+
+/** Saves everything that isn't, and says whether it could in the time there is. */
+export async function settleAll(most: number): Promise<boolean> {
+  let all = true;
+  const settling = mine().map(async (one) => {
+    if (!(await one.settle())) all = false;
+  });
+  return (settling.length === 0 || (await inTime(Promise.all(settling), most))) && all;
+}
+
+/** Names everything for its title and lets go of it, while there's still somebody signed in to ask. */
+export async function closeAll(most: number): Promise<void> {
+  await inTime(Promise.all(mine().map((one) => one.end())), most);
+}
+
+/** Lets go of everything, saved or not: somebody has signed out knowing it. */
+export function abandonAll() {
+  for (const one of mine()) one.abandon();
+}
+
+keepWork({ signedInAs, settleAll, closeAll, abandonAll });
+
+if (typeof window !== "undefined") {
+  const hurry = () => {
+    for (const one of sittings) one.hurry();
+  };
+  window.addEventListener("beforeunload", (event) => {
+    hurry();
+    if ([...sittings].some((one) => one.unsaved)) event.preventDefault();
+  });
+  window.addEventListener("pagehide", hurry);
+  const back = () => {
+    if (document.hidden) return hurry();
+    for (const one of sittings) if (one.attached) void one.look();
+  };
+  document.addEventListener("visibilitychange", back);
+  window.addEventListener("focus", back);
+  window.addEventListener("online", () => {
+    for (const one of sittings) if (one.trouble?.kind !== "ended") one.resume();
+  });
+}
