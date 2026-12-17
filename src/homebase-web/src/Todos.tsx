@@ -10,7 +10,7 @@ import Menu, { MenuItem } from "./Menu";
 import Notice from "./Notice";
 import ShareDialog from "./ShareDialog";
 import Sheet from "./Sheet";
-import { deleteList, listDone, makeList, renameList } from "./todosApi";
+import { deleteList, listDone, makeList } from "./todosApi";
 import type { Todo, TodoChange, TodoList } from "./todosApi";
 import { todoStore } from "./todoStore";
 import type { Row, TodoStore } from "./todoStore";
@@ -253,7 +253,7 @@ export default function Todos({
           does="Rename"
           name={asking.list.name}
           onClose={() => setAsking(null)}
-          onName={(name) => store.arrange(() => renameList(asking.list.path, name))}
+          onName={(name) => store.rename(asking.list, name)}
         />
       )}
       {asking?.what === "delete" && (

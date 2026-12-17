@@ -1,7 +1,7 @@
 import { ProblemError, SignedOutError } from "./api";
 import { dateOf, today } from "./calendarTime";
-import { addTodo, changeTodo, deleteTodo, listTodos } from "./todosApi";
-import type { Todo, TodoChange, TodoList } from "./todosApi";
+import { addTodo, changeTodo, deleteTodo, listTodos, renameList } from "./todosApi";
+import type { Todo, TodoChange, TodoList, TodosPage } from "./todosApi";
 import { newId } from "./ids";
 import { inTime } from "./patience";
 import { keepWork } from "./unsaved";
@@ -13,7 +13,7 @@ import { keepWork } from "./unsaved";
  * with a page that's closed: a to-do that couldn't be added, or new words for one, wait here to be tried again.
  */
 
-/** A to-do on the page. */
+/** A to-do on the page. Its id is "" while it's not known which it has now. */
 export interface Row extends Todo {
   /** The same for as long as it's on the page, whatever becomes of its id. */
   key: string;
@@ -27,6 +27,25 @@ export interface Row extends Todo {
 
 const CANT_REACH = "Uncloud can’t be reached.";
 const why = (failure: unknown) => (failure instanceof ProblemError ? failure.message : CANT_REACH);
+
+const inList = (page: TodosPage, path: string) => page.todos.filter((todo) => todo.path === path && todo.list !== null);
+
+/**
+ * The ids a list's to-dos have once it's been renamed, by those they had: an id is made from where its list is as well
+ * as from its words, and nothing else about them is another. Null for one that can't be told for sure, as the list was
+ * changed somewhere else in that moment.
+ */
+function idsAfter(were: Todo[], are: Todo[]): Map<string, string | null> {
+  const says = (todo: Todo) => JSON.stringify([todo.text, todo.day, todo.done]);
+  // Two can say the same, and then it's their order that tells them apart, which the host keeps.
+  if (were.length === are.length && were.every((todo, at) => says(todo) === says(are[at])))
+    return new Map(were.map((todo, at) => [todo.id, are[at].id]));
+  const only = (todos: Todo[], text: string) => {
+    const same = todos.filter((todo) => todo.text === text);
+    return same.length === 1 ? same[0].id : null;
+  };
+  return new Map(were.map((todo) => [todo.id, only(were, todo.text) && only(are, todo.text)]));
+}
 
 export class TodoStore {
   /** Null until they've been read. */
@@ -116,6 +135,29 @@ export class TodoStore {
   private key = () => `row ${++this.keys}`;
   private row = (key: string) => this.rows?.find((row) => row.key === key);
 
+  /** Where lists that were renamed here have gone, by where they were, for whatever was asked of one meanwhile. */
+  private moved = new Map<string, string>();
+
+  /** Where a list is by now, if it's been renamed here since that was where it was. */
+  private place(path: string): string {
+    while (!this.lists.some((list) => list.path === path) && this.moved.has(path)) path = this.moved.get(path)!;
+    return path;
+  }
+
+  /** What to ask the host for one by. An id it had before isn't one: it'd be taken for gone. */
+  private idOf(row: Row): string {
+    if (!row.id) throw new ProblemError("This to-do has changed. Try again in a moment.", 409);
+    return row.id;
+  }
+
+  /** Gives to-dos the ids they have now, by those they had, or none where that isn't known until they're read again. */
+  private renew(ids: Map<string, string | null>) {
+    const renewed = (row: Row): Row => (ids.has(row.id) ? { ...row, id: ids.get(row.id) ?? "" } : row);
+    this.changes++;
+    this.rows = this.rows?.map(renewed) ?? null;
+    for (const [key, row] of this.gone) this.gone.set(key, renewed(row));
+  }
+
   private set(key: string, now: Partial<Row> | null) {
     this.changes++;
     this.rows = (this.rows ?? []).flatMap((row) => (row.key !== key ? [row] : now === null ? [] : [{ ...row, ...now }]));
@@ -143,7 +185,8 @@ export class TodoStore {
   change(key: string, change: TodoChange): void {
     const before = this.row(key);
     if (!before || before.adding || before.detached) return;
-    const list = change.list === undefined ? undefined : this.lists.find((one) => one.path === change.list);
+    const to = change.list === undefined ? undefined : this.place(change.list);
+    const list = this.lists.find((one) => one.path === to);
     this.error = "";
     this.set(key, {
       ...(change.done !== undefined && { done: change.done, doneAt: change.done ? new Date().toISOString() : null }),
@@ -157,7 +200,7 @@ export class TodoStore {
       try {
         this.mine();
         // By the id it has by now, which an earlier change may have given it.
-        const now = await changeTodo(row.id, change);
+        const now = await changeTodo(this.idOf(row), change.list === undefined ? change : { ...change, list: this.place(change.list) });
         // Taken out of its list here meanwhile, which goes by its id too.
         const gone = this.gone.get(key);
         if (gone) this.gone.set(key, { ...gone, id: now.id });
@@ -166,8 +209,9 @@ export class TodoStore {
       } catch (failure) {
         this.refused(failure);
         const back: Partial<Row> = {};
+        const from = this.place(before.path);
         for (const name of Object.keys(change) as (keyof TodoChange)[])
-          if (name === "list") Object.assign(back, { list: before.list, path: before.path });
+          if (name === "list") Object.assign(back, { list: this.lists.find((one) => one.path === from)?.name ?? before.list, path: from });
           else if (name === "done") Object.assign(back, { done: before.done, doneAt: before.doneAt });
           else Object.assign(back, { [name]: before[name] });
         this.set(key, { ...back, ...(change.text !== undefined && { unsaved: change.text }) });
@@ -204,7 +248,7 @@ export class TodoStore {
       done: false,
       doneAt: null,
       day,
-      path: list?.path ?? "",
+      path: list ? this.place(list.path) : "",
       list: list?.name ?? "To-dos",
       note: null,
       adding: { id: newId(), failed: null },
@@ -270,14 +314,18 @@ export class TodoStore {
     void this.queue(async () => {
       try {
         this.mine();
-        await deleteTodo(this.gone.get(key)?.id ?? row.id);
+        const was = this.gone.get(key) ?? row;
+        const { updatedIds } = await deleteTodo(this.idOf(was));
+        // Others that say the same are told apart by how many there are, and so have another id now.
+        const twins = (this.rows ?? []).filter((one) => one.id && one.path === was.path && one.text === was.text);
+        this.renew(new Map(updatedIds ? Object.entries(updatedIds) : twins.map((one) => [one.id, null])));
       } catch (failure) {
         // One that's gone already is what was asked for.
         if (failure instanceof ProblemError && failure.status === 404) return;
         this.refused(failure);
         this.changes++;
         const rows = this.rows ?? [];
-        this.rows = [...rows.slice(0, at), row, ...rows.slice(at)];
+        this.rows = [...rows.slice(0, at), this.gone.get(key) ?? row, ...rows.slice(at)];
         this.emit();
       } finally {
         this.gone.delete(key);
@@ -298,6 +346,40 @@ export class TodoStore {
         this.failures++;
         throw failure;
       }
+    });
+  }
+
+  /**
+   * Renames a list, after everything that's waiting. Its to-dos are known by other ids from then on, which they're given
+   * before anything that comes after it is done: what's asked of one meanwhile goes by the id it has by then.
+   */
+  async rename(list: TodoList, name: string): Promise<void> {
+    await this.arrange(async () => {
+      const from = this.place(list.path);
+      const since = dateOf(today());
+      const were = inList(await listTodos(since), from);
+      this.mine();
+      const { path: to } = await renameList(from, name);
+      let are: Todo[] = [];
+      try {
+        this.mine();
+        are = inList(await listTodos(since), to);
+      } catch {
+        // It's renamed all the same. Its to-dos have no id here until they've been read again.
+      }
+      this.renew(idsAfter(were, are));
+      const follow = <T extends Todo>(todo: T): T => (todo.path === from ? { ...todo, path: to, list: name } : todo);
+      this.rows = this.rows?.map(follow) ?? null;
+      for (const [key, row] of this.gone) this.gone.set(key, follow(row));
+      this.lists = this.lists.map((one) => (one.path === from ? { ...one, path: to, name } : one));
+      if (to !== from) {
+        this.moved.set(from, to);
+        this.moved.delete(to);
+        const typed = this.drafts.get(from);
+        if (typed !== undefined) this.drafts.set(to, typed);
+        this.drafts.delete(from);
+      }
+      this.emit();
     });
   }
 
