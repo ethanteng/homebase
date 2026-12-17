@@ -201,6 +201,33 @@ public sealed class TodoPlansTests : IDisposable
         Assert.Equal(["23 Bins"], await Shown());
     }
 
+    /// <summary>Each is changed in the middle of the one it's under, which is still to be changed itself.</summary>
+    [Fact]
+    public async Task Ones_under_each_other_ticked_in_one_save_all_come_back_and_nothing_else_is_different()
+    {
+        static string Ticked(string words, string rest, string under = "") =>
+            $"<li data-checked=\"true\" data-done=\"2026-12-17T03:30:00Z\" data-day=\"2026-12-16\"{rest}><p>{words}</p>{under}</li>";
+        const string daily = " data-repeat=\"FREQ=DAILY\"";
+        var deepest = $"<ul>{Ticked("Rinse", daily)}{Ticked("Last", " data-repeat=\"FREQ=DAILY;UNTIL=20261216\"")}</ul>";
+        var content = $"<h1>House</h1><ul>{Ticked("Clean", $" data-time=\"19:00\" data-repeat=\"{Wednesdays}\"", $"<ul>{Ticked("Mop", daily, deepest)}{Line("Dust")}</ul>")}"
+            + $"{Ticked("Bins", daily)}{Line("Post")}</ul><p>After <strong>all</strong> that</p>";
+        var made = await _notes.CreateAsync(null, "<h1>House</h1>", "laptop", 1, None);
+        Assert.True((await _library.SavePageAsync(made.Path, content, made.Tag, "laptop", 2, None, today: Today)).Merged);
+
+        Assert.Equal(
+            [
+                "0 ✓ 16 Clean", "1 ✓ 16 Mop", "2 ✓ 16 Rinse", "2 17 Rinse FREQ=DAILY", "2 ✓ 16 Last", "1 17 Mop FREQ=DAILY", "1 Dust",
+                $"0 23 Clean {Wednesdays}", "0 ✓ 16 Bins", "0 17 Bins FREQ=DAILY", "0 Post"
+            ],
+            TaskLines.Read(Text(made.Path)).Select(line =>
+                $"{line.Depth}{(line.Done ? " ✓" : "")}{(line.Day is { } day ? $" {day.Day}" : "")} {line.Words} {line.Marks.Repeat}".TrimEnd()));
+        Assert.Contains("</ul><p>After <strong>all</strong> that</p>", Text(made.Path), StringComparison.Ordinal);
+        // The same again once it's been read and saved by an editor, so there's nothing in it that isn't a page.
+        var page = await _library.ReadPageAsync(made.Path, None);
+        Assert.Equal(page.Html, TaskLines.Settle(page.Html, Today));
+        Assert.Equal("19:00", Assert.Single(TaskLines.Read(page.Html), line => line is { Words: "Clean", Done: false }).Marks.Time);
+    }
+
     [Fact]
     public async Task One_ticked_on_a_phone_comes_back_in_what_an_open_editor_saves()
     {
