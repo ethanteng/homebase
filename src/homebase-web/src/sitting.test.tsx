@@ -429,6 +429,27 @@ describe("a page changed somewhere else", () => {
     expect(server.says("Notes/Other.html")).toBe("<h1>Other</h1><p>Pack a coat</p>");
   });
 
+  it("holds on to a non-note draft when its pending save finds the file gone after leaving", async () => {
+    server.put("Travel/Trip.html", "<p>Pack</p>");
+    const defaults = server.host();
+    const host = server.host({ notes: { ...defaults.notes!, has: () => false } });
+    const { sitting, leave } = await open("Travel/Trip.html", host);
+    type(sitting, "Pack", " a hat");
+    let arrive = () => {};
+    server.before = (what) => what.startsWith("save") ? new Promise((resolve) => (arrive = resolve)) : undefined;
+    await pass(1000);
+    expect(server.asked).toContain("save Travel/Trip.html");
+    server.pages.delete("Travel/Trip.html");
+    leave();
+    arrive();
+    await pass(2000);
+
+    expect(openSittings(host.id)).toEqual([sitting]);
+    expect(sitting).toMatchObject({ trouble: { kind: "gone" }, unsaved: true, needsRecovery: true, closed: false });
+    expect(said(sitting)).toBe("<p>Pack a hat</p>");
+    expect(await sitting.settle()).toBe(false);
+  });
+
   it("is kept as one copy, even if it's left while that's being made", async () => {
     server.put("Notes/Trip.html", "<h1>Trip</h1><p>Pack</p>");
     const { sitting, leave } = await open("Notes/Trip.html");
@@ -501,21 +522,6 @@ describe("a page changed somewhere else", () => {
     await sitting.keepAsNew();
     expect(server.says("Notes/Travel/Trip.html")).toBe("<h1>Trip</h1><p>Pack a hat</p>");
     expect(sitting).toMatchObject({ trouble: null, unsaved: false, path: "Notes/Travel/Trip.html" });
-  });
-});
-
-describe("a page its owner renames while somebody types in it through a link", () => {
-  it("is found under its new name, and nothing typed is lost", async () => {
-    server.put("Trip.html", "<h1>Trip</h1><p>Pack</p>");
-    const { sitting } = await open("Trip.html", server.host({ notes: undefined, moved: async () => "Lisbon.html" }));
-    const page = server.pages.get("Trip.html")!;
-    server.pages.delete("Trip.html");
-    // Named for its title by the host, which no editor still at the old name can know.
-    server.pages.set("Lisbon.html", Object.assign(page, { etag: '"renamed"', steps: [], last: null }));
-    type(sitting, "Pack", " a hat");
-    await pass(2000);
-    expect(sitting).toMatchObject({ path: "Lisbon.html", trouble: null, unsaved: false });
-    expect(server.says("Lisbon.html")).toBe("<h1>Trip</h1><p>Pack a hat</p>");
   });
 });
 

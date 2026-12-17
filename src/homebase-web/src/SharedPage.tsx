@@ -19,6 +19,7 @@ import { Commented } from "./CommentsPanel";
 import { sharedComments } from "./comments";
 import { useFolderSizes } from "./folderSizes";
 import { EntryIcon, Preview, Viewer } from "./Preview";
+import PageDrafts from "./pages/PageDrafts";
 import { sharedPages } from "./pages/hosts";
 import { useTheme } from "./theme";
 
@@ -63,12 +64,15 @@ function SharedHeader() {
   );
 }
 
-function Frame({ children }: { children: ReactNode }) {
+function Frame({ token, children }: { token: string; children: ReactNode }) {
   return (
     <div className="app-shell shared-shell">
       <SharedHeader />
       <main>
-        <div className="main-content">{children}</div>
+        <div className="main-content">
+          <PageDrafts host={`shared ${token}`} account={null} />
+          {children}
+        </div>
       </main>
     </div>
   );
@@ -119,7 +123,7 @@ export default function SharedPage({ token }: Props) {
 
   if (failure)
     return (
-      <Frame>
+      <Frame token={token}>
         <div className="empty-state connection-error" role="alert">
           <Link2Off size={36} />
           <h1>This link doesn’t work</h1>
@@ -131,7 +135,7 @@ export default function SharedPage({ token }: Props) {
 
   if (!info)
     return (
-      <Frame>
+      <Frame token={token}>
         <div className="file-loading" role="status">
           <LoaderCircle className="spin" size={24} />
           Opening…
@@ -141,7 +145,7 @@ export default function SharedPage({ token }: Props) {
 
   if (info.items.length === 0)
     return (
-      <Frame>
+      <Frame token={token}>
         <div className="empty-state connection-error" role="status">
           <FolderOpen size={36} />
           <h1>Nothing here any more</h1>
@@ -172,7 +176,7 @@ export default function SharedPage({ token }: Props) {
   // One file: it's the page.
   if (only && !only.isDirectory)
     return (
-      <Frame>
+      <Frame token={token}>
         {heading(
           canDownload && (
             <a className="button primary" href={sharedUrl(token, "download", only.path)} download>
@@ -209,7 +213,7 @@ export default function SharedPage({ token }: Props) {
   // A folder, or several things: looked through like My files. A link to one folder starts in it.
   const base = only ? only.path : "";
   return (
-    <Frame>
+    <Frame token={token}>
       <SharedFolder
         token={token}
         info={info}

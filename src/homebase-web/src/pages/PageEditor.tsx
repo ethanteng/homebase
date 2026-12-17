@@ -33,6 +33,7 @@ import { findPassage, MAX_QUOTE, pageText, passageBetween } from "./anchors";
 import { cleanPage, unstyled } from "./clean";
 import type { Simplified } from "./clean";
 import { atTitle, itemAround, toggleChecklist, within } from "./commands";
+import { DownloadPageDraft } from "./PageDrafts";
 import { afterBlock, isPicture, PICTURES } from "./pictures";
 import { pageSchema } from "./schema";
 import type { Sitting } from "./sitting";
@@ -592,15 +593,16 @@ export function PageEditor({
       )}
       {trouble?.kind === "gone" && (
         <div className="page-notice page-warning" role="alert">
-          <p>
-            This page isn’t here any more. It’s been deleted, moved or renamed.
-            {sitting.unsaved && !host.notes && " Copy what you typed if you want to keep it."}
-          </p>
-          {sitting.unsaved && host.notes && (
+          <p>This page isn’t here any more. It’s been deleted, moved or renamed.</p>
+          {sitting.unsaved && (
             <div className="page-notice-actions">
-              <button className="button primary" onClick={() => void sitting.keepAsNew()}>
-                Save as a new note
-              </button>
+              {host.notes ? (
+                <button className="button primary" onClick={() => void sitting.keepAsNew()}>
+                  Save as a new note
+                </button>
+              ) : (
+                <DownloadPageDraft sitting={sitting} />
+              )}
             </div>
           )}
         </div>
