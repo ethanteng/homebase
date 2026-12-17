@@ -625,6 +625,23 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task Overlapping_requests_for_the_same_new_note_create_it_once()
+    {
+        var notebook = await _notes.CreateNotebookAsync("Travel", None);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = Enumerable.Range(0, 8).Select(async _ =>
+        {
+            await start.Task;
+            return await _notes.CreateAsync(notebook.Path, Trip, "laptop", 0, None);
+        }).ToArray();
+
+        start.SetResult();
+        var responses = await Task.WhenAll(requests);
+        Assert.All(responses, note => Assert.Equal("Notes/Travel/Lisbon in March.html", note.Path));
+        Assert.Single(await Notes(notebook.Path));
+    }
+
+    [Fact]
     public async Task Asking_again_for_a_new_note_undoes_nothing_done_to_it_since()
     {
         // A try it gave up on, arriving after the one that followed, whichever of them made the note.

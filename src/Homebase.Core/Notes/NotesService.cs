@@ -69,6 +69,7 @@ public sealed class NotesService : IDisposable
 
     private readonly LibraryService _library;
     private readonly NotesIndex _index;
+    private readonly SemaphoreSlim _creating = new(1, 1);
 
     public NotesService(LibraryService library)
     {
@@ -160,18 +161,25 @@ public sealed class NotesService : IDisposable
     public async Task<PlacedPage> CreateAsync(
         string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken)
     {
-        if (await _library.MadeByAsync(sitting, number, cancellationToken) is { } made)
-            try
-            {
-                var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken, making: true);
-                return new PlacedPage(made.Path, saved.Tag, [], saved.Merged);
-            }
-            catch (LibraryException error) when (error.Code is "stale" or "not_found")
-            {
-                // It's been changed or deleted since from somewhere else, so what's typed here is a note of its own.
-            }
-        return await _library.CreatePageAsync(
-            NotesFolder, await NotebookFolderAsync(notebook, cancellationToken), null, content, sitting, number, cancellationToken);
+        // Keep the sitting lookup, retry and first creation together. The notebook lookup can use the index
+        // without holding the library's edit lock.
+        await _creating.WaitAsync(cancellationToken);
+        try
+        {
+            if (await _library.MadeByAsync(sitting, number, cancellationToken) is { } made)
+                try
+                {
+                    var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken, making: true);
+                    return new PlacedPage(made.Path, saved.Tag, [], saved.Merged);
+                }
+                catch (LibraryException error) when (error.Code is "stale" or "not_found")
+                {
+                    // It's been changed or deleted since from somewhere else, so what's typed here is a note of its own.
+                }
+            return await _library.CreatePageAsync(
+                NotesFolder, await NotebookFolderAsync(notebook, cancellationToken), null, content, sitting, number, cancellationToken);
+        }
+        finally { _creating.Release(); }
     }
 
     /// <summary>Names a note's file for its title, if the name it has is Uncloud's. Says where it is now, moved or not.</summary>
