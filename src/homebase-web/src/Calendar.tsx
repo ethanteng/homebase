@@ -94,6 +94,11 @@ export default function Calendar({
   weekStart,
   weekStartError,
   onWeekStart,
+  reminders,
+  onReminders,
+  opening = null,
+  onOpened,
+  onEvents,
 }: {
   page?: "calendar" | "accounts" | "booking";
   /** How a sign-in through Google went, for a browser that's just back from it. */
@@ -105,6 +110,15 @@ export default function Calendar({
   weekStart: WeekStart | undefined;
   weekStartError: string;
   onWeekStart: (day: Exclude<WeekStart, null>) => void;
+  /** How long before a new event the person is reminded of it, unless they say otherwise for it. Undefined until the host has said, or while it can't. */
+  reminders?: readonly number[];
+  onReminders: (reminders: number[]) => void;
+  /** An event they were reminded of, to open. */
+  opening?: CalendarEvent | null;
+  /** It has been. */
+  onOpened?: () => void;
+  /** Events may have changed, and what there is to remind somebody of with them. */
+  onEvents?: () => void;
 }) {
   const [accounts, setAccounts] = useState<CalendarAccount[] | null>(null);
   const [groups, setGroups] = useState<CalendarGroup[] | null>(null);
@@ -409,6 +423,20 @@ export default function Calendar({
     });
   }, []);
 
+  useEffect(() => {
+    if (changed > 0) onEvents?.();
+  }, [changed, onEvents]);
+  useEffect(() => {
+    if (!opening) return;
+    setMaking((current) => (current?.creation.saving ? current : null));
+    setEditing(null);
+    setOpened(opening);
+    // Its day is behind it, whatever was being looked at.
+    setDay(place(opening).first);
+    setListed(LIST_DAYS);
+    onOpened?.();
+  }, [opening, onOpened]);
+
   /** An event of the person's own is made or changed. One made in a calendar that's hidden would seem to have come to nothing. */
   const kept = () => {
     if (own && !own.shown) setNotice(`It’s in ${own.name}, which isn’t shown in the schedule.`);
@@ -509,6 +537,8 @@ export default function Calendar({
           onConnect={setConnecting}
           first={first}
           onWeekStart={onWeekStart}
+          reminders={reminders}
+          onReminders={onReminders}
           onKept={(account) => {
             epoch.current += 1;
             setAccounts((current) => current && current.map((each) => (each.id === account.id ? account : each)));
@@ -562,7 +592,7 @@ export default function Calendar({
   // Clicked somewhere else, it's the same event there.
   const makeAt = (at: string, minutes: number) => setMaking((current) => {
     if (current?.creation.saving) return current;
-    const next = draftAt(at, minutes);
+    const next = draftAt(at, minutes, reminders ?? null);
     const { day: on, time, endDay, endTime } = next;
     return { creation: current?.creation ?? { id: newId() }, draft: current ? { ...current.draft, day: on, time, endDay, endTime } : next, whole: false };
   });
@@ -612,7 +642,7 @@ export default function Calendar({
               type="button"
               className="button primary calendar-new"
               aria-label="New event"
-              onClick={() => setMaking((current) => current?.creation.saving ? current : { creation: { id: newId() }, draft: draftOn(days.includes(today()) ? today() : day), whole: true })}
+              onClick={() => setMaking((current) => current?.creation.saving ? current : { creation: { id: newId() }, draft: draftOn(days.includes(today()) ? today() : day, new Date(), reminders ?? null), whole: true })}
             >
               <Plus size={18} aria-hidden="true" />
               <span>New event</span>

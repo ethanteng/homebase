@@ -129,7 +129,7 @@ internal sealed partial class CalendarIndex : IDisposable
         }
     }
 
-    private const int Layout = 6;
+    private const int Layout = 7;
 
     private void Upgrade()
     {
@@ -140,6 +140,7 @@ internal sealed partial class CalendarIndex : IDisposable
             if (Number("PRAGMA user_version") is < 4) Execute(BlockCalendarNames);
             if (Number("PRAGMA user_version") is < 5) Execute(KeepOwn);
             if (Number("PRAGMA user_version") is < 6) Execute(KeepEvents);
+            if (Number("PRAGMA user_version") is < 7) Execute(KeepReminded);
         });
     }
 

@@ -117,17 +117,18 @@ internal static class CalendarEndpoints
         app.MapPatch("/api/calendar/calendars/{id:long}", (long id, UpdateCalendar request, CurrentUser user, CalendarEngine engine) =>
             Results.Ok(engine.Choose(user.Id, id, request.Shown, request.Busy, request.Color)));
 
-        // How the person likes it shown, on whatever they open it: the day their weeks start on, null until they've said.
+        // How the person likes it, on whatever they open it: the day their weeks start on, null until they've said, and how
+        // many minutes before a new event they're reminded of it. What a change leaves out stays as it is.
         app.MapGet("/api/calendar/settings", (HttpContext context, CurrentUser user, CalendarPreferences preferences) =>
         {
             CheckSettingsUser(context, user);
-            return Results.Ok(new { weekStart = preferences.WeekStart(user.Id) });
+            return Results.Ok(new { weekStart = preferences.WeekStart(user.Id), reminders = preferences.Reminders(user.Id) });
         });
         app.MapPut("/api/calendar/settings", (CalendarSettings request, HttpContext context, CurrentUser user, CalendarPreferences preferences) =>
         {
             CheckSettingsUser(context, user);
-            preferences.StartWeeksOn(user.Id, request.WeekStart);
-            return Results.Ok(new { weekStart = preferences.WeekStart(user.Id) });
+            preferences.Set(user.Id, request.WeekStart, request.Reminders);
+            return Results.Ok(new { weekStart = preferences.WeekStart(user.Id), reminders = preferences.Reminders(user.Id) });
         });
 
         // What's in a range, repeats expanded, from every calendar that's shown. from and to are days or moments; zone is
@@ -153,6 +154,17 @@ internal static class CalendarEndpoints
         {
             own.Remove(user.Id, id, which, version, zone);
             return Results.Ok(new { deleted = true });
+        });
+
+        // What to remind the person of, of events of their own calendar: those whose time has come and that haven't been seen,
+        // and those coming within the hour, which whatever's open shows on time by now, the host's clock.
+        app.MapGet("/api/calendar/reminders", (string? zone, CurrentUser user, CalendarEngine engine) => Results.Ok(engine.ReaderFor(user.Id).Reminders(zone)));
+
+        // One has been seen, and any before it of the same event, so nothing else shows it again.
+        app.MapPost("/api/calendar/reminders/seen", (SeenReminder request, string? zone, CurrentUser user, CalendarEngine engine) =>
+        {
+            engine.ReaderFor(user.Id).Reminded(request.Event, request.At, zone);
+            return Results.Ok(new { seen = true });
         });
 
         // Answers an event the person was asked to, in their own calendar, whose provider tells whoever asked them. For one
@@ -279,9 +291,13 @@ public sealed record FinishGoogle(string? Address, string? State = null);
 /// <param name="Start">When it starts as the person saw it, and <paramref name="End"/> when it ends: one that has moved since isn't answered.</param>
 public sealed record AnswerEvent(string? Answer = null, bool All = false, string? Start = null, string? End = null);
 
-/// <summary>How somebody likes their calendar shown.</summary>
+/// <summary>How somebody likes their calendar.</summary>
 /// <param name="WeekStart">sunday or monday.</param>
-public sealed record CalendarSettings(string? WeekStart = null);
+/// <param name="Reminders">How many minutes before a new event they're reminded of it; none for not at all.</param>
+public sealed record CalendarSettings(string? WeekStart = null, IReadOnlyList<int>? Reminders = null);
+
+/// <summary>A reminder somebody has seen: the event, and when the reminder was for.</summary>
+public sealed record SeenReminder(string? Event = null, string? At = null);
 
 /// <summary>The push address Apple gave the app on a phone, and whether Apple's sandbox reaches it.</summary>
 public sealed record CalendarDeviceRequest(string? Token, bool? Sandbox = null);

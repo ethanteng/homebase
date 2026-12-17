@@ -98,6 +98,8 @@ internal static partial class PastEvents
             Busy = each.Busy && leaving.Calendar.Busy,
             // Google's link is to where it was.
             Link = leaving.Sent[0].Format == CalendarReading.Google ? null : each.Link,
+            // Where it was reminds them of it as that always has, and may go on to.
+            Reminders = [],
         };
         if (leaving.Series.Main is not { } main)
             return [.. leaving.Series.Changed.Where(each => !each.Cancelled).Select(each => new ReadSeries(Own(each) with { Original = null, Rules = [], Also = [], Except = [] }, []))];

@@ -55,6 +55,14 @@ internal sealed record ReadEvent
     /// <summary>Whether it repeats in a way that couldn't be read, so that all that's known of when it is is its first time.</summary>
     public bool Unclear { get; init; }
 
+    /// <summary>How many minutes before it starts its person is reminded of it (<see cref="Reminding"/>), in their own calendar. What's elsewhere is its provider's to remind of.</summary>
+    public IReadOnlyList<int> Reminders { get; init; } = [];
+    /// <summary>
+    /// When one that has any was last said to be when it is, or to remind as it does, in seconds since 1970. A reminder whose
+    /// time had gone by then has nothing to tell them.
+    /// </summary>
+    public long Saved { get; init; }
+
     public bool Repeats => Rules.Count > 0 || Also.Count > 0;
 }
 

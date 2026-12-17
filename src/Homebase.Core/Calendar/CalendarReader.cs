@@ -43,6 +43,9 @@ public sealed record CalendarEventWhole(string Id, long Calendar, string? Title,
 {
     /// <summary>Where one of the person's own was before it was only there; null for one that was made there, or is somewhere else.</summary>
     public KeptFrom? From { get; init; }
+
+    /// <summary>How many minutes before it starts the person is reminded of one of their own; less than none for an all-day one's own day.</summary>
+    public IReadOnlyList<int> Reminders { get; init; } = [];
 }
 
 /// <summary>What's in a range, and where the changes had got to when it was read.</summary>
@@ -168,6 +171,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
             canEdit, canEdit ? row.Tag : null)
         {
             From = canEdit ? index.KeptFrom(row.Remote) : null,
+            Reminders = calendar?.Account == CalendarAccount.OwnId ? happening.Event.Reminders : [],
         };
     }
 
@@ -249,7 +253,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
         : InstantPattern.ExtendedIso.Format(moment);
 
     /// <summary>When a repeating event's rules put one of its times, as its id has it: a day, a moment in UTC, or a time on any clock.</summary>
-    private static string Name(EventTime original)
+    internal static string Name(EventTime original)
     {
         if (original.Day) return original.At.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         return original.Zone is null

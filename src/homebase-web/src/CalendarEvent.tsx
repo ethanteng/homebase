@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, History, MapPin, Pencil, Repeat, TriangleAlert, Video } from "lucide-react";
+import { Bell, ExternalLink, History, MapPin, Pencil, Repeat, TriangleAlert, Video } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
 import CalendarSheet from "./CalendarSheet";
 import { calendarMark, webAddress } from "./calendarApi";
 import type { Which } from "./calendarDraft";
 import { WhichOnes } from "./CalendarEventForm";
+import { reminderWords } from "./reminding";
 import type { CalendarAccount, CalendarAnswer, CalendarEvent, CalendarEventWhole, CalendarGuest, CalendarView } from "./calendarApi";
 import { elsewhereWords, whenWords, zoneHere } from "./calendarTime";
 import { repeatWords } from "./repeats";
@@ -283,6 +284,16 @@ export default function CalendarEventSheet({
         </a>
       )}
       {shown.location && <Place location={shown.location} video={video} />}
+      {whole?.reminders && whole.reminders.length > 0 && (
+        <div className="calendar-event-line muted">
+          <Bell size={17} aria-hidden="true" />
+          <ul className="calendar-reminders" aria-label="Reminders">
+            {whole.reminders.map((minutes) => (
+              <li key={minutes}>{reminderWords(minutes, whole.allDay)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {whole?.booked && whole.booked.unblocked.length > 0 && new Date(whole.end) > new Date() && (
         <p className="calendar-event-line calendar-unblocked">
           <TriangleAlert size={17} aria-hidden="true" />
