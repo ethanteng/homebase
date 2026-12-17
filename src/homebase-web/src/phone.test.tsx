@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TextSelection } from "prosemirror-state";
-import { ProblemError } from "./api";
+import { ProblemError, SignedOutError } from "./api";
 import { FakeHost, ticked } from "./pages/fakeHost";
 import { abandonAll, newNote, openPage, openSittings, resumeDraft, signedInAs } from "./pages/sitting";
 import type { Draft, PageHost, Sitting } from "./pages/sitting";
@@ -174,7 +174,7 @@ describe("a note while the host can't be reached", () => {
 
 describe("handing it to the app", () => {
   const told: Told[] = [];
-  keepDrafts((one) => told.push(one));
+  const flushDrafts = keepDrafts((one) => told.push(one));
   const drafts = () => told.filter((one) => one.kind === "draft");
   beforeEach(() => void (told.length = 0));
 
@@ -204,6 +204,25 @@ describe("handing it to the app", () => {
       { kind: "closed", key: drafts()[0].key, path: "Notes/Trip.html" },
     ]);
     expect(told.filter((one) => one.kind === "unsaved").map((one) => one.count)).toEqual([1, 0]);
+  });
+
+  it("hands off newer text before a session-ending response closes the editor", async () => {
+    server.put("Notes/Trip.html", "<h1>Trip</h1><p>Pack</p>");
+    const { sitting } = await open("Notes/Trip.html");
+    let expired = () => {};
+    server.before = (what) => what.startsWith("save")
+      ? new Promise((_, reject) => (expired = () => reject(new SignedOutError("Sign in again."))))
+      : undefined;
+    type(sitting, "Pack", " a hat");
+    await pass(900);
+    expect(JSON.parse(drafts().at(-1)!.draft!)).toMatchObject({ number: 1, content: "<h1>Trip</h1><p>Pack a hat</p>" });
+    type(sitting, "a hat", " and gloves");
+    expired();
+    await pass(1);
+    expect(drafts().at(-1)!.draft).not.toContain("gloves");
+
+    flushDrafts();
+    expect(JSON.parse(drafts().at(-1)!.draft!)).toMatchObject({ number: 1, content: "<h1>Trip</h1><p>Pack a hat and gloves</p>" });
   });
 
   it("says where a new note is, for the screen it was left on before it had a place", async () => {

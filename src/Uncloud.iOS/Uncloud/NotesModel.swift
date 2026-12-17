@@ -79,7 +79,11 @@ final class NotesModel {
     }
 
     /// Whether anything typed isn't saved, as far as anybody here knows.
-    var unsaved: Bool { made.map { $0.unsaved > 0 } ?? !drafts.isEmpty }
+    var unsaved: Bool { (made?.unsaved ?? 0) > 0 || !drafts.isEmpty }
+
+    func flushDrafts(then finish: @escaping () -> Void) {
+        if let made { made.flushDrafts(then: finish) } else { finish() }
+    }
 
     /// Saves everything that isn't, if it can in this long.
     func settle(for most: Duration) async -> Bool {
@@ -229,11 +233,12 @@ final class NotesModel {
     func ready() async -> String? { await act { $0 } }
 
     /// Puts the open note in Trash, with what's just been typed in it if that can be saved. Says whether it did.
-    func delete(_ path: String) async -> Bool {
-        let path = await editor.end() ?? path
+    func delete(_ path: String, key: String) async -> Bool {
+        let editor = self.editor
+        let path = await editor.end(key: key) ?? path
         do {
             do { try await client.deleteNote(path) } catch UncloudError.refused(status: 404, _) {} // It's gone already.
-            editor.abandon()
+            await editor.abandon(key: key)
             notes?.removeAll { $0.path == path }
             notice = String(localized: "Moved to Trash.")
             await load()

@@ -48,6 +48,7 @@ final class AppModel {
     }
 
     @ObservationIgnored private var client: UncloudClient?
+    @ObservationIgnored private var endingSession = false
     @ObservationIgnored private var listings: [String: DirectoryListing] = [:]
     @ObservationIgnored private var openTask: Task<Void, Never>?
     private let transfers = Transfers()
@@ -276,12 +277,18 @@ final class AppModel {
 
     /// The host ended this session: it ran out, was signed out elsewhere, or the password changed.
     private func sessionEnded(_ message: String) {
-        guard case .files(let account) = phase else { return }
-        end(account, notice: message)
+        guard !endingSession, case .files(let account) = phase, let token = client?.token else { return }
+        guard let notes else { end(account, notice: message); return }
+        endingSession = true
+        notes.flushDrafts { [weak self] in
+            guard let self, self.client?.token == token else { return }
+            self.end(account, notice: message)
+        }
     }
 
     private func end(_ account: Account, notice: String?) {
         guard phase == .files(account) else { return }
+        endingSession = false
         cancelOpening()
         preview = nil
         openingFailure = nil

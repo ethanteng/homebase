@@ -85,11 +85,14 @@ final class NoteEditor: NSObject {
     @ObservationIgnored private let drafts: NoteDrafts
     @ObservationIgnored private let parts: NoteParts
     @ObservationIgnored private var ready = false
+    @ObservationIgnored private var draftsRestored = false
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// The screen that has the editor. Another one can be under it, where a link in a note was followed to the next.
     private(set) var holder: UUID?
     @ObservationIgnored private var places: [UUID: Place] = [:]
     @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
+    @ObservationIgnored private var afterFlush: (() -> Void)?
+    @ObservationIgnored private var flushTimeout: Task<Void, Never>?
 
     /// What a screen has open, so that going back to the screen shows that note, wherever it is by then.
     private struct Place {
@@ -133,6 +136,7 @@ final class NoteEditor: NSObject {
 
     private func load() {
         ready = false
+        draftsRestored = false
         assert(Bundle.main.url(forResource: "note-editor", withExtension: "js") != nil,
                "The app was built without its note editor. Run `npm --prefix src/homebase-web run build:phone`, then build it again.")
         view.load(URLRequest(url: Self.address))
@@ -141,6 +145,8 @@ final class NoteEditor: NSObject {
     /// Stops for good, as whoever was signed in no longer is. What's typed and isn't saved is as it was last handed
     /// over: the page isn't heard again, so nothing it does on its way out counts.
     func close() {
+        afterFlush = nil
+        flushTimeout?.cancel()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "note")
         view.navigationDelegate = nil
         view.uiDelegate = nil
@@ -214,28 +220,59 @@ final class NoteEditor: NSObject {
 
     /// Saves the note, names it and lets go of it, for moving it or sharing it. Where it is then; nil when it can't all
     /// be saved, and it's still open.
-    func end() async -> String? { await ask("end") as? String }
+    func end(key: String? = nil) async -> String? { await ask("end", key) as? String }
 
-    /// Lets go of a note that's been deleted.
-    func abandon() {
-        holder = nil
-        state = nil
-        tell("abandon")
+    /// Lets go of the deleted note, wherever the editor is now.
+    func abandon(key: String) async {
+        _ = await ask("abandon", key)
     }
 
     /// Saves everything that isn't, if it can in this long, and says whether it could.
     func settle(for most: Duration) async -> Bool {
         guard unsaved > 0 || !drafts.isEmpty else { return true }
-        return await ask("settle", Int(most.components.seconds) * 1000) as? Bool ?? false
+        guard ready, draftsRestored else { return false }
+        return await call("settle", [Int(most.components.seconds) * 1000]) as? Bool ?? false
     }
 
-    /// Adds pictures from files on this phone, where the cursor is.
-    func add(_ files: [URL]) {
-        let pictures = files.compactMap { file -> [String: Any]? in
-            guard let held = parts.hold(file) else { return nil }
-            return ["token": held.token, "name": held.name, "type": held.type, "size": held.size, "preview": held.preview ?? NSNull()]
+    /// Takes ownership of staged files and adds them only to the screen and sitting that picked them.
+    func add(_ files: [URL], on screen: UUID, key: String?) async {
+        guard ready, holder == screen, let key, state?.key == key else {
+            for file in files { try? FileManager.default.removeItem(at: file) }
+            return
         }
-        if !pictures.isEmpty { tell("pictures", pictures) }
+        let pictures = files.compactMap { file -> NoteParts.Held? in
+            if let held = parts.hold(file) { return held }
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
+        guard !pictures.isEmpty else { return }
+        let payload = pictures.map { held -> [String: Any] in
+            ["token": held.token, "name": held.name, "type": held.type, "size": held.size, "preview": held.preview ?? NSNull()]
+        }
+        if await call("pictures", [key, screen.uuidString, payload]) as? Bool != true {
+            for picture in pictures { parts.release(picture.token) }
+        }
+    }
+
+    /// Waits for the WebView to hand over pending draft messages before the expired session closes it.
+    func flushDrafts(then finish: @escaping () -> Void) {
+        guard ready else { finish(); return }
+        view.endEditing(true)
+        view.isUserInteractionEnabled = false
+        afterFlush = finish
+        tell("flushDrafts")
+        flushTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            self?.finishFlush()
+        }
+    }
+
+    private func finishFlush() {
+        flushTimeout?.cancel()
+        flushTimeout = nil
+        let finish = afterFlush
+        afterFlush = nil
+        finish?()
     }
 
     private func tell(_ name: String, _ argument: Any? = nil) {
@@ -294,6 +331,8 @@ final class NoteEditor: NSObject {
         case "draft":
             guard let key = said.key else { return }
             if let draft = said.draft { drafts.keep(draft, as: key) } else { drafts.forget(key) }
+        case "flushed":
+            finishFlush()
         case "unsaved":
             unsaved = said.count ?? 0
             if unsaved == 0 { endBackground() }
@@ -332,7 +371,7 @@ final class NoteEditor: NSObject {
     /// The page is there: it's told who this is and what they'd typed, and shown what was open, if it had to start again.
     private func begin() async {
         let kept = drafts.all
-        _ = await call("signedIn", [account, kept.map { ["key": $0.key, "draft": $0.draft] }])
+        draftsRestored = await call("signedIn", [account, kept.map { ["key": $0.key, "draft": $0.draft] }]) as? Bool == true
         ready = true
         let again = state != nil
         for one in waiting { one.resume() }
@@ -554,7 +593,7 @@ final class NoteParts: NSObject, WKURLSchemeHandler {
         return one
     }
 
-    private func release(_ token: String) {
+    func release(_ token: String) {
         if let picture = held.removeValue(forKey: token) { try? FileManager.default.removeItem(at: picture.file) }
     }
 

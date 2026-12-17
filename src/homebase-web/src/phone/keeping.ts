@@ -77,6 +77,11 @@ export function keepDrafts(tell: (told: Told) => void) {
       tell({ kind: "unsaved", count });
     }
   });
+  return () => {
+    for (const [one, entry] of entries) {
+      if (entry.timer) hand(one, entry);
+    }
+  };
 }
 
 /** What the app knows an open page by, whether it has a path yet or not. */

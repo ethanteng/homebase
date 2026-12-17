@@ -37,6 +37,7 @@ struct NoteScreen: View {
         // The editor may be on another note's screen, over this one.
         let mine = editor.holder == id
         let state = mine ? editor.state : nil
+        let key = state?.key
         NoteWebHost(view: editor.view)
             .ignoresSafeArea()
             .opacity(state?.ready == true ? 1 : 0)
@@ -60,10 +61,14 @@ struct NoteScreen: View {
             .onChange(of: photos) { _, picked in
                 guard !picked.isEmpty else { return }
                 photos = []
-                Task { await add(picked) }
+                guard let key else { return }
+                Task { await add(picked, to: editor, key: key) }
             }
             .fullScreenCover(isPresented: adding(.camera)) {
-                CameraView { photo in if let photo { editor.add([photo]) } }
+                CameraView { photo in
+                    guard let photo else { return }
+                    Task { await editor.add([photo], on: id, key: key) }
+                }
                     .ignoresSafeArea()
             }
     }
@@ -109,13 +114,15 @@ struct NoteScreen: View {
         Binding(get: { notes.editor.adding == from && notes.editor.holder == id }, set: { if !$0, notes.editor.adding == from { notes.editor.adding = nil } })
     }
 
-    private func add(_ picked: [PhotosPickerItem]) async {
+    private func add(_ picked: [PhotosPickerItem], to editor: NoteEditor, key: String) async {
         var files: [URL] = []
         for item in picked {
             if let picture = try? await item.loadTransferable(type: PickedPicture.self) { files.append(picture.file) }
         }
-        notes.editor.add(files)
-        if files.count < picked.count { notes.failure = String(localized: "A picture couldn’t be read from this iPhone. Try choosing it again.") }
+        await editor.add(files, on: id, key: key)
+        if editor.holder == id, editor.state?.key == key, files.count < picked.count {
+            notes.failure = String(localized: "A picture couldn’t be read from this iPhone. Try choosing it again.")
+        }
     }
 
     private func follow(_ target: NoteEditor.Target) {
@@ -148,11 +155,14 @@ struct NoteScreen: View {
     }
 
     private func delete() {
-        guard let path = notes.editor.state?.path, !busy else { return }
+        let editor = notes.editor
+        guard !busy, editor.holder == id, let path = editor.state?.path, let key = editor.state?.key else { return }
         busy = true
         Task {
-            if await notes.delete(path) { dismiss() } else { notes.editor.open(path, on: id) }
-            busy = false
+            defer { busy = false }
+            let deleted = await notes.delete(path, key: key)
+            guard editor.holder == id else { return }
+            if deleted { dismiss() } else { editor.open(path, on: id) }
         }
     }
 }

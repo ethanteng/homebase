@@ -136,6 +136,7 @@ const phone = {
   signedIn(account: string, drafts: { key: string; draft: string }[]) {
     unsavedWork.signedInAs(account);
     resumeDrafts(host, drafts);
+    return true;
   },
   open(path: string, screen: string) {
     const sitting = openPage(host, path);
@@ -170,8 +171,8 @@ const phone = {
     if (editor && at !== undefined) setDay(at, day)(editor.state, editor.dispatch);
   },
   /** Adds pictures the app holds, where the cursor is. */
-  pictures(pictures: { token: string; name: string; type: string; size: number; preview: string | null }[]) {
-    if (!editor || !shown) return;
+  pictures(key: string, screen: string, pictures: { token: string; name: string; type: string; size: number; preview: string | null }[]) {
+    if (!editor || !shown || shown.screen !== screen || keyOf(shown.sitting) !== key) return false;
     const files = pictures.map(({ token, name, type, size, preview }) => {
       const file = new File([], name, { type });
       // How long it may take to send goes by how large it is.
@@ -180,20 +181,27 @@ const phone = {
       return file;
     });
     shown.sitting.addPictures(files, afterBlock(editor.state, editor.state.selection.from));
+    return true;
   },
   /** Saves the note, names it and lets go of it, for moving it or sharing it. Where it is then, or null when it can't be saved. */
-  end: () => shown?.sitting.end() ?? null,
+  end: (key?: string) => (key === undefined ? shown?.sitting : withKey(key))?.end() ?? null,
   /** Lets go of a note that's been deleted. */
-  abandon() {
-    shown?.sitting.abandon();
-    put(null);
+  abandon(key: string) {
+    const sitting = withKey(key);
+    if (!sitting) return;
+    sitting.abandon();
+    if (shown?.sitting === sitting) put(null);
+  },
+  flushDrafts() {
+    flushDrafts();
+    tell({ kind: "flushed" });
   },
   /** Saves everything that isn't, and says whether it could in this long. */
   settle: (most: number) => unsavedWork.settle(most),
 };
 window.phone = phone;
 
-keepDrafts(tell);
+const flushDrafts = keepDrafts(tell);
 watchMoves((from, to) => tell({ kind: "moved", from, to }));
 window.addEventListener("error", (event) => tell({ kind: "broken", said: String(event.message) }));
 
