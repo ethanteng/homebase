@@ -1217,15 +1217,19 @@ public sealed class NotesTests : IDisposable
         var duplicates = await Task.WhenAll(Add(Jpeg), Add(Jpeg));
         Assert.Equal(duplicates[0], duplicates[1]);
         Assert.Equal(duplicates[0], await Add([]));
+        Assert.Equal("Notes/Lisbon in March files/tram.jpg", duplicates[0].Path);
         Assert.Equal(Local(duplicates[0].Path), Assert.Single(Directory.GetFiles(Local("Notes/Lisbon in March files"))));
         Assert.Equal(Jpeg, File.ReadAllBytes(Local(duplicates[0].Path)));
 
-        // The result is in the filesystem and can be recovered by a new service instance.
-        using var reopened = new LibraryService(_root, new MetadataIndex());
-        Assert.Equal(duplicates[0],
-            await reopened.AddPictureAsync(note.Path, "tram.jpg", Stream.Null, 0, None, id));
+        // Another called the same is another, and the same id for another note is that note's.
         var another = await _notes.AddPictureAsync(note.Path, "tram.jpg", new MemoryStream(Jpeg), Jpeg.Length, None, Guid.NewGuid());
-        Assert.NotEqual(duplicates[0].Path, another.Path);
+        Assert.Equal("Notes/Lisbon in March files/tram 2.jpg", another.Path);
+        var other = await _notes.CreateAsync(null, "<h1>Porto</h1>", null, 0, None);
+        Assert.Equal("Notes/Porto files/tram.jpg",
+            (await _notes.AddPictureAsync(other.Path, "tram.jpg", new MemoryStream(Jpeg), Jpeg.Length, None, id)).Path);
+        // One that's been deleted since is added again.
+        File.Delete(Local(duplicates[0].Path));
+        Assert.Equal(duplicates[0], await Add(Jpeg));
         Assert.Equal(2, Directory.GetFiles(Local("Notes/Lisbon in March files")).Length);
     }
 

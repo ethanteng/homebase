@@ -273,8 +273,9 @@ imports put theirs and what a shared page is already allowed to show from (`Page
   names a picture that isn't there. One that can't be added says why there, with **Try again**.
 - The answer is the address to put in the page, such as `Lisbon%20in%20March%20files/tram.jpg`. The picture
   is in the note once the editor saves it.
-- The app gives each picture an id, the same each time it's sent (`uploadId`). The file's name ends with it, so a
-  picture whose answer was lost is found when it's sent again, after the host has restarted too, and not added twice.
+- The app gives each picture an id, the same each time it's sent (`uploadId`), so one whose answer was lost isn't added
+  twice. The host remembers them as it does sittings, in memory, so one sent again after a restart can be. The spare
+  is only a file beside the note.
 - A picture from an iPhone (HEIC) is kept as it is and shown as a JPEG where the browser can't draw it, as
   in My files.
 

@@ -14,9 +14,6 @@ internal static class NotePictures
         [".heic"] = [".heic", ".heif"]
     };
 
-    // The possible values returned by Ending, for finding an existing upload without reading its body again.
-    public static IReadOnlyList<string> AcceptedEndings { get; } = [".jpg", ".png", ".gif", ".webp", ".avif", ".heic"];
-
     public static async Task<byte[]> StartAsync(string path, CancellationToken cancellationToken)
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
