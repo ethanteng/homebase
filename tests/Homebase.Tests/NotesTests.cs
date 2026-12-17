@@ -591,6 +591,17 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_late_save_cannot_undo_a_newer_save_with_the_same_tag()
+    {
+        var note = await _notes.CreateAsync(null, Trip, "laptop", 0, None);
+        var newest = await Save(note.Path, Trip, note.Tag, number: 2);
+        Assert.Equal(note.Tag, newest.Tag);
+        Assert.Equal("stale", await Refused(() => Save(note.Path, "<h1>Earlier draft</h1>", note.Tag, number: 1)));
+        Assert.Equal(newest.Tag, (await Save(note.Path, Trip, note.Tag, number: 2)).Tag);
+        Assert.Contains("Lisbon in March", Text(note.Path));
+    }
+
+    [Fact]
     public async Task An_editor_that_never_heard_its_note_was_made_gets_that_one_and_not_a_second()
     {
         var first = await _notes.CreateAsync(null, "<h1>Trip</h1>", "laptop", 0, None);

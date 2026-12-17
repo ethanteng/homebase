@@ -42,7 +42,7 @@ internal sealed class PageTrail(string tag)
     /// <param name="sent">A fingerprint of what was sent, by which the same save sent twice is known.</param>
     public IReadOnlyList<LineChange>? Since(string expected, string? sitting, long number, string sent)
     {
-        if (expected == Tag) return [];
+        if (expected == Tag) return sitting is not null && Late(sitting, number, sent) ? null : [];
         if (sitting is null) return null;
         // A page ticked and unticked is the same version twice. From the later one there's less to make again.
         var from = _steps.FindLastIndex(step => step.From == expected);
