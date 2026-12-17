@@ -287,11 +287,14 @@ These aren't kept in Trash, being one line and easily put back, except deleting 
 words, which keeps the page from before by the ten-minute rule. They don't change the note's date either:
 ticking **Renew passport** doesn't bring "Lisbon in March" to the top of the notes.
 
-**Which line.** A to-do's id is made from its page, its words and which of the lines with those words it is.
-So it survives lines being added and moved around it, being ticked and being given another day, and isn't
-written into the page, where copying a line would copy it. Changing its words changes its id, so a tick for
-a line that has since been reworded is *not found*, and the app reads the list again, rather than ticking
-something else.
+**Which line.** A to-do's id is made from its page and its words. So it survives lines being added and moved
+around it, being ticked and being given another day, and isn't written into the page, where copying a line
+would copy it. Changing its words changes its id, so a tick for a line that has since been reworded is *not
+found*, and the app reads the list again, rather than ticking something else.
+
+Where several lines of a page say the same, such as two that say "Buy milk", the id is also which of how
+many it is, and its day. When one of them is deleted or moves to another day, the ids of all of them change:
+a tick for one that's gone finds nothing, and never the one that's left.
 
 ### While the note is open elsewhere
 
