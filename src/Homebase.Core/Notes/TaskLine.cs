@@ -340,19 +340,34 @@ internal static partial class TaskLines
     {
         // Nearly every page has none, and then there's nothing to go through.
         if (!html.Contains(" data-repeat=", StringComparison.Ordinal)) return html;
-        foreach (var line in Read(html).AsEnumerable().Reverse())
+        // One can be under another, so all of it is worked out from the page as it was sent, and put in it at once: done
+        // one at a time, each would move where the next is.
+        var changes = new List<(Range Where, string With)>();
+        foreach (var line in Read(html))
             if (line is { Done: true, Day: { } day } && line.Marks.Repeat is { } repeat)
             {
-                html = Again(html, line, line.Marks, RepeatRule.Of(repeat)!.Next(day, today));
-                html = Replace(html, line.At.Item, Tag(line.Marks with { Repeat = null }));
+                changes.Add((line.At.Item, Tag(line.Marks with { Repeat = null })));
+                if (RepeatRule.Of(repeat)!.Next(day, today) is { } next)
+                    changes.Add((line.At.Whole.End..line.At.Whole.End, Coming(html, line, line.Marks, next)));
             }
-        return html;
+        var page = new StringBuilder();
+        var at = 0;
+        // One that comes back goes ahead of the line that starts where it ends, which is after it in the page and so here.
+        foreach (var (where, with) in changes.OrderBy(change => change.Where.Start.Value))
+        {
+            page.Append(html, at, where.Start.Value - at).Append(with);
+            at = where.End.Value;
+        }
+        return page.Append(html, at, html.Length - at).ToString();
     }
 
     /// <summary>The page with a line that's done come back after it, for its next day, if it has one.</summary>
     private static string Again(string html, TaskLine line, LineMarks marks, DateOnly? next) =>
-        next is null ? html : html.Insert(line.At.Whole.End.Value,
-            $"{Opening(marks with { Done = false, Day = next, Order = null })}{Holding(html, line)}</li>");
+        next is { } day ? html.Insert(line.At.Whole.End.Value, Coming(html, line, marks, day)) : html;
+
+    /// <summary>A line as it comes back, for its next day, with all it holds but the lines under it.</summary>
+    private static string Coming(string html, TaskLine line, LineMarks marks, DateOnly next) =>
+        $"{Opening(marks with { Done = false, Day = next, Order = null })}{Holding(html, line)}</li>";
 
     /// <summary>The page with a line, and all that's under it, ahead of another or after it, or as it was when that's where it is.</summary>
     private static string Move(string html, TaskLine line, TaskLine beside, bool below)
