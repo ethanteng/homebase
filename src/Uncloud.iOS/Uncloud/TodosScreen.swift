@@ -349,6 +349,8 @@ struct TodoSheet: View {
                     }
                 }
             }
+            .listSectionSpacing(12)
+            .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle(row == nil ? "New To-Do" : "To-Do")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -362,7 +364,7 @@ struct TodoSheet: View {
         .interactiveDismissDisabled(busy || words != (row?.todo.text ?? ""))
         .onAppear {
             text = row?.todo.text ?? ""
-            day = row?.todo.day
+            day = row.map(\.todo.day) ?? todos.days.today
             list = row?.todo.path ?? (todos.list(at: lastList) != nil ? lastList : todos.lists.first?.path ?? "")
             typing = row == nil
         }
@@ -404,6 +406,8 @@ struct DaySheet: View {
                     dismiss()
                 }))
             }
+            .listSectionSpacing(12)
+            .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle("Day")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
@@ -428,6 +432,7 @@ private struct DayChoice: View {
         }
         Section {
             MultiDatePicker("Day", selection: picked, in: days.today.start(in: .current)...)
+                .tint(.accentColor)
         }
     }
 
