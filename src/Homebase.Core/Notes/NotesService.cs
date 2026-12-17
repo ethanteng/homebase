@@ -367,8 +367,14 @@ public sealed class NotesService : IDisposable
             throw new LibraryException("This to-do is in a note. Open the note to change what it says.", "conflict");
         NeedDay(change.ChangesDay ? change.Day : todo.Day, change.Time, change.Repeat);
 
-        if (change.List is not null && await ListAsync(change.List, cancellationToken) is var to && to != todo.Path)
-            return Upcoming(await MoveTodoAsync(todo, to, change with { Text = words }, cancellationToken), change.Today);
+        if (change.List is not null)
+        {
+            var to = string.IsNullOrWhiteSpace(change.List)
+                ? await DefaultListAsync(cancellationToken)
+                : await OpenListAsync(change.List, cancellationToken);
+            if (to != todo.Path)
+                return Upcoming(await MoveTodoAsync(todo, to, change with { Text = words }, cancellationToken), change.Today);
+        }
 
         TaskLine? line = null;
         var page = await _library.ChangeLineAsync(todo.Path, lines =>
@@ -561,16 +567,18 @@ public sealed class NotesService : IDisposable
             .ThenBy(one => one.Path, StringComparer.Ordinal).ToList();
     }
 
+    private async Task<string?> DefaultListAsync(CancellationToken cancellationToken) =>
+        (await TodosAsync(null, cancellationToken)).Lists.FirstOrDefault(one => one.NoList)?.Path;
+
     private async Task<string> ListAsync(string? list, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(list)) return await OpenListAsync(list, cancellationToken);
-        async Task<string?> First() => (await TodosAsync(null, cancellationToken)).Lists.FirstOrDefault(one => one.NoList)?.Path;
-        if (await First() is { } there) return there;
+        if (await DefaultListAsync(cancellationToken) is { } there) return there;
         try { return (await _library.CreatePageAsync(ListsFolder, null, FirstList, null, null, 0, cancellationToken)).Path; }
         // Two to-dos added at once, with no list yet: the other one made it.
         catch (LibraryException error) when (error.Code == "conflict")
         {
-            if (await First() is { } made) return made;
+            if (await DefaultListAsync(cancellationToken) is { } made) return made;
             throw;
         }
     }
@@ -597,13 +605,18 @@ public sealed class NotesService : IDisposable
     /// Takes a to-do from one list to another, formatting and all. It's put in the new one first and taken out of the
     /// old one after, so whatever stops it partway it's still in one; and if it can't be taken out it isn't left in both.
     /// </summary>
-    private async Task<Todo> MoveTodoAsync(Todo todo, string to, TodoChange change, CancellationToken cancellationToken)
+    private async Task<Todo> MoveTodoAsync(Todo todo, string? to, TodoChange change, CancellationToken cancellationToken)
     {
         var html = (await _library.ReadPageAsync(todo.Path, cancellationToken)).Html;
         var lines = TaskLines.Read(html);
         var line = Line(lines, todo);
+        var edit = Changed(line, lines, change);
+        // Moving only transfers one line. Completing it afterward keeps its next occurrence in the new list.
+        if (edit.Next is not null)
+            throw new LibraryException("Move this repeating to-do first, then mark it complete.", "conflict");
+        to ??= await ListAsync(null, cancellationToken);
         // As it's to be, with everything it holds but the lines under it, which stay.
-        var changed = TaskLines.Apply(html, Changed(line, lines, change), loosely: false);
+        var changed = TaskLines.Apply(html, edit, loosely: false);
         var now = TaskLines.Read(changed)[line.Number];
         var added = await AddAsync(to, new LineChange(Line: null)
         {

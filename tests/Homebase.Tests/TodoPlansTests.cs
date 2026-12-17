@@ -173,6 +173,29 @@ public sealed class TodoPlansTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_repeating_to_do_is_moved_and_completed_in_separate_requests(bool useDefaultList)
+    {
+        var house = await _notes.CreateListAsync("House", None);
+        var destination = useDefaultList ? null : await _notes.CreateListAsync("Garden", None);
+        var todo = await Add("Bins", 16, house.Path, repeat: Wednesdays);
+        var sourceBefore = Text(house.Path);
+        var destinationBefore = destination is null ? null : Text(destination.Path);
+        var move = new TodoChange(null, false, null, null, destination?.Path ?? "") { Today = Today };
+
+        Assert.Equal("conflict", (await Refused(() => _notes.ChangeAsync(todo.Id, move with { Done = true }, None))).Code);
+        Assert.Equal(sourceBefore, Text(house.Path));
+        if (destination is not null) Assert.Equal(destinationBefore, Text(destination.Path));
+        else Assert.DoesNotContain((await Page()).Lists, list => list.NoList);
+
+        var moved = await _notes.ChangeAsync(todo.Id, move, None);
+        await Tick(moved);
+        var next = await One("Bins");
+        Assert.Equal((moved.Path, Day(23), Wednesdays), (next.Path, next.Day!.Value, next.Repeat));
+    }
+
+    [Theory]
     [InlineData(" data-time=\"09:00\"")]
     [InlineData(" data-repeat=\"FREQ=DAILY\"")]
     [InlineData(" data-order=\"2026-12-16/1\"")]
