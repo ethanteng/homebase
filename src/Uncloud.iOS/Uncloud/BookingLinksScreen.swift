@@ -34,7 +34,7 @@ struct BookingLinksScreen: View {
                                             Text("/book/\(Text(name.name ?? "").bold())")
                                         }
                                         Spacer()
-                                        ShareButton(url: url, label: "Share your page")
+                                        LinkMenu(url: url, label: "Your page")
                                     }
                                 }
                             }
@@ -66,24 +66,48 @@ struct BookingLinksScreen: View {
     }
 }
 
-/// The system's way to share an address, big enough to tap beside a switch.
-private struct ShareButton: View {
-    let url: URL
+/// What can be done with a link, behind one button: sharing it, copying it and opening it, and for something to be
+/// booked for, turning it on or off.
+private struct LinkMenu: View {
+    /// Nil while it can't be booked, when there's nothing to share.
+    let url: URL?
+    /// What it's a menu for, to somebody who can't see it.
     let label: String
+    var on = true
+    var turn: ((Bool) -> Void)?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        ShareLink(item: url) {
-            Label(label, systemImage: "square.and.arrow.up")
+        Menu {
+            if let url {
+                Section {
+                    ShareLink(item: url) { Label("Share…", systemImage: "square.and.arrow.up") }
+                    Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.string = url.absoluteString }
+                    Button("Open", systemImage: "safari") { openURL(url) }
+                }
+            }
+            if let turn {
+                Button(on ? "Turn Off" : "Turn On", systemImage: "power", role: on ? .destructive : nil) { turn(!on) }
+            }
+        } label: {
+            Label("\(label), options", systemImage: "ellipsis")
                 .labelStyle(.iconOnly)
-                .font(.title3)
+                .fontWeight(.semibold)
+                .frame(width: 32, height: 32)
+                .background(Color(.tertiarySystemFill), in: .circle)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
+                // The circle, not the room to tap around it, ends where the rest of the list does.
+                .padding(.trailing, -6)
         }
+        // Sharing first, whichever way the menu opens.
+        .menuOrder(.fixed)
+        // Only the button opens it, not the rest of its row.
         .buttonStyle(.borderless)
     }
 }
 
-/// One thing to be booked for: its length and place, sharing its link, and whether it can be booked.
+/// One thing to be booked for: its length and place, whether it's off, and what can be done with its link.
 private struct TypeRow: View {
     let type: MeetingType
     @Environment(CalendarModel.self) private var calendar
@@ -103,11 +127,12 @@ private struct TypeRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if type.on, let link = type.link.flatMap(URL.init(string:)) { ShareButton(url: link, label: "Share \(type.name)") }
+            if !type.on { Text("Off").foregroundStyle(.secondary) }
             // It waits for the host, rather than say what may not be so.
-            Toggle(type.name, isOn: Binding(get: { type.on }, set: { on in Task { await calendar.turn(type, on: on) } }))
-                .labelsHidden()
-                .disabled(calendar.turning.contains(type.id))
+            LinkMenu(url: type.on ? type.link.flatMap(URL.init(string:)) : nil, label: type.name, on: type.on) { on in
+                Task { await calendar.turn(type, on: on) }
+            }
+            .disabled(calendar.turning.contains(type.id))
         }
     }
 }
