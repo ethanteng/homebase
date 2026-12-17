@@ -1,5 +1,9 @@
 import type { Sitting } from "./sitting";
 
+/**
+ * The pages left with something typed that can't be saved. Apart from `sitting.ts`, which has the editor with
+ * it, so that the app can show them without loading that for everybody.
+ */
 let drafts: Sitting[] = [];
 const listeners = new Set<() => void>();
 

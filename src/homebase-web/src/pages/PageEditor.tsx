@@ -585,6 +585,7 @@ export function PageEditor({
                 Save mine as a copy
               </button>
             )}
+            {!host.saveCopy && sitting.unsaved && <DownloadPageDraft sitting={sitting} disabled={locked} />}
             <button className="button secondary" onClick={takeTheirs} disabled={locked}>
               Show the newer version
             </button>
@@ -596,7 +597,7 @@ export function PageEditor({
           <p>This page isn’t here any more. It’s been deleted, moved or renamed.</p>
           {sitting.unsaved && (
             <div className="page-notice-actions">
-              {host.notes ? (
+              {sitting.canKeepAsNote ? (
                 <button className="button primary" onClick={() => void sitting.keepAsNew()}>
                   Save as a new note
                 </button>

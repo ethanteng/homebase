@@ -52,7 +52,7 @@ export interface NoteHost {
   /** Whether a page is a note. */
   has: (path: string) => boolean;
   make: (notebook: string | null, content: string, save: PageSave) => Promise<SavedPage & { path: string }>;
-  addPicture: (path: string, picture: File, signal: AbortSignal) => Promise<string>;
+  addPicture: (path: string, picture: File, id: string, signal: AbortSignal) => Promise<string>;
   /** Names the note's file for its title once the note is left, and says where it is then. */
   name?: (path: string) => Promise<{ path: string }>;
 }
@@ -133,6 +133,10 @@ export class Sitting {
   pictures: Arriving[] = [];
   /** Whose it is, so that what one person typed is never sent as somebody else. */
   readonly account = account;
+
+  get isCurrentAccount(): boolean {
+    return this.account === account;
+  }
 
   private id = newId();
   private number = 0;
@@ -624,16 +628,15 @@ export class Sitting {
     this.take(data);
   }
 
-  private get canKeepAsNote(): boolean {
+  /** Whether it was a note, so that what's typed in it can be one again when it's gone. */
+  get canKeepAsNote(): boolean {
     return this.path !== null && !!this.host.notes?.has(this.path);
   }
 
   /** A draft that needs somebody to recover it after leaving the editor. */
   get needsRecovery(): boolean {
-    return !this.closed && this.leaving && this.ahead && (
-      this.trouble?.kind === "gone" && !this.canKeepAsNote ||
-      this.trouble?.kind === "changed" && !this.host.saveCopy
-    );
+    if (this.closed || !this.leaving || !this.ahead) return false;
+    return this.trouble?.kind === "gone" ? !this.canKeepAsNote : this.trouble?.kind === "changed" && !this.host.saveCopy;
   }
 
   draftContent(): string | null {
@@ -732,7 +735,7 @@ export class Sitting {
       if (this.stuck && this.trouble?.kind !== "changed") throw new ProblemError("This picture hasn’t been added.", 409);
       const path = this.path;
       if (!waiting()) return;
-      const src = await this.ask(file.size, (signal) => this.host.notes!.addPicture(path, file, signal));
+      const src = await this.ask(file.size, (signal) => this.host.notes!.addPicture(path, file, id, signal));
       const tr = waiting() && this.state ? putPicture(this.state, id, src) : null;
       this.pictures = this.pictures.filter((one) => one.id !== id);
       if (tr) this.change(tr);
@@ -770,6 +773,7 @@ export class Sitting {
       this.lookTimer = window.setInterval(() => {
         if (!document.hidden) void this.look();
       }, LOOK);
+    this.emit();
     let here = true;
     return () => {
       if (!here) return;

@@ -176,6 +176,25 @@ public sealed class PageTests : IDisposable
     }
 
     [Fact]
+    public async Task A_copy_retry_is_for_the_same_source_and_edit_link()
+    {
+        Write("Recipes/Soup.html", Note());
+        Write("Trips/Soup.html", Note());
+
+        Assert.Equal("Recipes/Soup copy.html",
+            await _library.SavePageCopyAsync("Recipes/Soup.html", Edit, CancellationToken.None, "laptop", "link1"));
+        Assert.Equal("Trips/Soup copy.html",
+            await _library.SavePageCopyAsync("Trips/Soup.html", Edit, CancellationToken.None, "laptop", "link1"));
+        Assert.Equal("Recipes/Soup copy 2.html",
+            await _library.SavePageCopyAsync("Recipes/Soup.html", Edit, CancellationToken.None, "laptop", "link2"));
+        Assert.Equal("Recipes/Soup copy 3.html",
+            await _library.SavePageCopyAsync("Recipes/Soup.html", Edit, CancellationToken.None, "laptop"));
+        File.Delete(Local("Recipes/Soup.html"));
+        Assert.Equal("Recipes/Soup copy.html",
+            await _library.SavePageCopyAsync("Recipes//Soup.html", Edit, CancellationToken.None, "laptop", "link1"));
+    }
+
+    [Fact]
     public async Task Notes_and_pages_brought_in_before_now_open_and_can_be_changed_as_they_are()
     {
         // The head of every note Uncloud has written from an Evernote export, since its first.

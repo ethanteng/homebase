@@ -429,25 +429,33 @@ describe("a page changed somewhere else", () => {
     expect(server.says("Notes/Other.html")).toBe("<h1>Other</h1><p>Pack a coat</p>");
   });
 
-  it("holds on to a non-note draft when its pending save finds the file gone after leaving", async () => {
-    server.put("Travel/Trip.html", "<p>Pack</p>");
-    const defaults = server.host();
-    const host = server.host({ notes: { ...defaults.notes!, has: () => false } });
-    const { sitting, leave } = await open("Travel/Trip.html", host);
+  it.each(["regular file", "shared page"])("retains a detached draft after a %s disappears", async (kind) => {
+    const path = "Projects/Trip.html";
+    server.put(path, "<h1>Trip</h1><p>Pack</p>");
+    const own = server.host();
+    const host: PageHost = {
+      ...own,
+      notes: kind === "shared page" ? undefined : { ...own.notes!, has: () => false },
+    };
+    const { sitting, leave } = await open(path, host);
+    let finish!: () => void;
+    server.before = (what) => what.startsWith("save") ? new Promise((resolve) => (finish = resolve)) : undefined;
     type(sitting, "Pack", " a hat");
-    let arrive = () => {};
-    server.before = (what) => what.startsWith("save") ? new Promise((resolve) => (arrive = resolve)) : undefined;
     await pass(1000);
-    expect(server.asked).toContain("save Travel/Trip.html");
-    server.pages.delete("Travel/Trip.html");
     leave();
-    arrive();
-    await pass(2000);
+    await pass(10);
+    server.pages.delete(path);
+    finish();
+    await pass(10_000);
 
-    expect(openSittings(host.id)).toEqual([sitting]);
-    expect(sitting).toMatchObject({ trouble: { kind: "gone" }, unsaved: true, needsRecovery: true, closed: false });
-    expect(said(sitting)).toBe("<p>Pack a hat</p>");
+    expect(sitting).toMatchObject({ attached: false, closed: false, needsRecovery: true, unsaved: true });
+    expect(openSittings(host.id)).toContain(sitting);
+    expect(openPage(host, path)).toBe(sitting);
+    expect(said(sitting)).toContain("<p>Pack a hat</p>");
+    // Signing out asks first, and letting go of it is for somebody to choose.
     expect(await sitting.settle()).toBe(false);
+    sitting.abandon();
+    expect(openSittings(host.id)).toEqual([]);
   });
 
   it("is kept as one copy, even if it's left while that's being made", async () => {

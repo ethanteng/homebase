@@ -207,8 +207,8 @@ public sealed class NotesService : IDisposable
 
     /// <summary>Keeps a picture beside a note.</summary>
     public async Task<NotePicture> AddPictureAsync(
-        string path, string? name, Stream content, long? length, CancellationToken cancellationToken) =>
-        await _library.AddPictureAsync(await PageAsync(path, list: false, cancellationToken), name, content, length, cancellationToken);
+        string path, string? name, Stream content, long? length, CancellationToken cancellationToken, Guid? uploadId = null) =>
+        await _library.AddPictureAsync(await PageAsync(path, list: false, cancellationToken), name, content, length, cancellationToken, uploadId);
 
     // ───────────────────────────── To-dos ─────────────────────────────
 

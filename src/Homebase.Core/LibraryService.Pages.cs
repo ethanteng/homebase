@@ -153,24 +153,26 @@ public sealed partial class LibraryService
     /// Which open editor is asking. The same one asking again to keep the same thing never heard that it was, and is told
     /// where it is rather than given another.
     /// </param>
+    /// <param name="shareId">The edit link that authorized the request, or null for the owner.</param>
     public async Task<string> SavePageCopyAsync(
-        string path, string content, CancellationToken cancellationToken, string? sitting = null)
+        string path, string content, CancellationToken cancellationToken, string? sitting = null, string? shareId = null)
     {
         if (Encoding.UTF8.GetByteCount(content) > PageSource.Largest)
             throw new LibraryException("This page is too long to save here.", "too_large");
         sitting = Sitting(sitting);
         var body = PageMarkup.Render(content);
-        var asked = sitting is null ? null : $"{sitting} {PageSource.Tag(Encoding.UTF8.GetBytes(content))}";
+        var contentTag = sitting is null ? null : PageSource.Tag(Encoding.UTF8.GetBytes(content));
 
         await _edits.WaitAsync(cancellationToken);
         string? temporary = null;
         try
         {
-            // Before anything else is looked at: the page it was beside can have gone since.
-            if (asked is not null && _copies.TryGetValue(asked, out var kept) && File.Exists(PathPolicy.Resolve(root, kept)))
+            var fullPath = PathPolicy.Resolve(root, path);
+            // The page it was beside can have gone since, but a retry still belongs to that source and edit link.
+            var asked = (Relative(fullPath), shareId, sitting, contentTag);
+            if (sitting is not null && _copies.TryGetValue(asked, out var kept) && File.Exists(PathPolicy.Resolve(root, kept)))
                 return kept;
             temporary = Temporary();
-            var fullPath = PathPolicy.Resolve(root, path);
             if (!File.Exists(fullPath)) throw new LibraryException("This page is no longer here.", "not_found");
             var folder = Path.GetDirectoryName(fullPath)!;
             AwayFromImport([], folder, "added");
@@ -186,7 +188,7 @@ public sealed partial class LibraryService
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, File.GetUnixFileMode(fullPath));
             var placed = Relative(Path.Combine(folder, Place(temporary, folder, name, isDirectory: false, copy: true)));
-            if (asked is not null)
+            if (sitting is not null)
             {
                 if (_copies.Count >= TrailsKept) _copies.Clear();
                 _copies[asked] = placed;

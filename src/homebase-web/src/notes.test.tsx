@@ -227,6 +227,37 @@ describe("Notes", () => {
     await waitFor(() => expect(rows()).toHaveLength(3));
   });
 
+  it("waits for the first page of a new search and ignores a pending page of the old list", async () => {
+    for (let index = 1; index <= 5; index++) server.put(`Notes/Match ${index}.html`, `<h1>Match ${index}</h1>`);
+    for (let index = 1; index <= 3; index++) server.put(`Notes/Other ${index}.html`, `<h1>Other ${index}</h1>`);
+    let oldPage: (() => void) | undefined;
+    let firstMatch: (() => void) | undefined;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/notes") {
+        if (url.searchParams.has("before") && !url.searchParams.has("q"))
+          await new Promise<void>((resolve) => (oldPage = resolve));
+        if (url.searchParams.get("q") === "Match" && !url.searchParams.has("before"))
+          await new Promise<void>((resolve) => (firstMatch = resolve));
+      }
+      return serve(input, init);
+    });
+
+    await openNotes();
+    fireEvent.click(await screen.findByRole("button", { name: "More notes" }));
+    await waitFor(() => expect(oldPage).toBeDefined());
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search notes" }), { target: { value: "Match" } });
+    await waitFor(() => expect(firstMatch).toBeDefined());
+    expect(document.querySelector(".notes-more")).toBeNull();
+    await act(async () => firstMatch!());
+    expect(rows().filter((row) => row !== undefined)).toEqual(["Match 5", "Match 4", "Match 3"]);
+
+    await act(async () => oldPage!());
+    expect(rows().filter((row) => row !== undefined)).toEqual(["Match 5", "Match 4", "Match 3"]);
+    fireEvent.click(screen.getByRole("button", { name: "More notes" }));
+    await waitFor(() => expect(rows()).toEqual(["Match 5", "Match 4", "Match 3", "Match 2", "Match 1"]));
+  });
+
   it("asks again while the host is still reading notes, and gets more of a long list", async () => {
     for (let index = 1; index <= 5; index++) server.put(`Notes/Note ${index}.html`, `<h1>Note ${index}</h1>`);
     reading = 1200;
@@ -332,6 +363,25 @@ describe("a note", () => {
     expect(await screen.findByText("Moved to Trash.")).toBeInTheDocument();
   });
 
+  it.each(["Move to…", "Delete"])("cancels %s if the account changed while the editor was closing", async (action) => {
+    some();
+    await openNotes();
+    await editor();
+    const sitting = openSittings("own").find((one) => one.attached)!;
+    let finish!: (path: string | null) => void;
+    const ending = vi.spyOn(sitting, "end").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+
+    await choose("More", action);
+    const dialog = screen.getByRole("dialog", { name: action === "Delete" ? /^Delete/ : /^Move/ });
+    fireEvent.click(within(dialog).getByRole("button", { name: action === "Delete" ? "Delete" : "Recipes" }));
+    expect(ending).toHaveBeenCalledOnce();
+
+    unsavedWork.signedInAs("replacement");
+    await act(async () => finish(sitting.path));
+    expect(asked.some((one) => /^(POST \/notes\/move|DELETE \/notes\?)/.test(one))).toBe(false);
+    unsavedWork.signedInAs(`u${person}`);
+  });
+
   it("gives way to the next one when it's deleted, even just made and not yet named", async () => {
     some();
     await openNotes();
@@ -347,6 +397,26 @@ describe("a note", () => {
     await waitFor(() => expect(rows()).toEqual(["Lisbon in March", "Boiler service", "Pad thai"]));
     expect(within(await editor()).getByRole("heading", { name: "Lisbon in March" })).toBeInTheDocument();
     expect([...server.pages.keys()]).not.toContain("Notes/Kitchen.html");
+  });
+
+  it("uses the same picture upload ID when its first response is lost", async () => {
+    some();
+    const ids: (string | null)[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname !== "/api/notes/pictures") return serve(input, init);
+      ids.push(url.searchParams.get("uploadId"));
+      if (ids.length === 1) throw new TypeError("Failed to fetch");
+      return json({ src: "Lisbon%20in%20March%20files/tram.jpg" });
+    });
+    await openNotes();
+    await editor();
+    const sitting = openSittings("own").find((one) => one.attached)!;
+    await act(async () => sitting.addPictures([new File(["…"], "tram.jpg", { type: "image/jpeg" })], sitting.state!.doc.content.size));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sitting.pictures).toEqual([]));
+    expect(ids[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(ids).toEqual([ids[0], ids[0]]);
   });
 
   it("isn't moved or shared while what's typed can't be saved, and says so", async () => {

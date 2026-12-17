@@ -108,11 +108,14 @@ export default function Notes({
   const [notebooks, setNotebooks] = useState<NotebookList | null>(null);
   const [notebook, setNotebook] = useState<string | null>(place.notebook);
   const [notes, setNotes] = useState<Note[] | null>(null);
-  const [next, setNext] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<{ list: string; next: string | null } | null>(null);
   const [unread, setUnread] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState("");
   const [term, setTerm] = useState("");
+  const which = JSON.stringify([notebook, term]);
+  const next = cursor?.list === which && query.trim() === term ? cursor.next : null;
+  const paging = useRef<AbortController | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -126,8 +129,8 @@ export default function Notes({
   const changes = useRef(0);
   const opened = useRef(open);
   opened.current = open;
-  const shown = useRef({ notes, next });
-  shown.current = { notes, next };
+  const shown = useRef({ notes, cursor });
+  shown.current = { notes, cursor };
   useSitting(open);
   const dismiss = useCallback(() => setNotice(""), []);
 
@@ -148,8 +151,20 @@ export default function Notes({
   }, [query]);
 
   // Another notebook or another search is another list. The same one read again takes the place of itself.
-  const which = `${notebook ?? ""}\n${term}`;
   const listed = useRef("");
+  const stopMore = useCallback(() => {
+    if (!paging.current) return;
+    paging.current.abort();
+    paging.current = null;
+    setLoadingMore(false);
+  }, []);
+  useEffect(() => {
+    setLoadingMore(false);
+    return () => {
+      paging.current?.abort();
+      paging.current = null;
+    };
+  }, [which]);
   useEffect(() => {
     const controller = new AbortController();
     const asked = changes.current;
@@ -163,6 +178,7 @@ export default function Notes({
       .then(([page, books]) => {
         if (controller.signal.aborted) return;
         if (asked !== changes.current) return again();
+        stopMore();
         listed.current = which;
         const last = page.notes.at(-1);
         const here = new Set(page.notes.map((note) => note.path));
@@ -172,7 +188,7 @@ export default function Notes({
             ? (shown.current.notes ?? []).filter((note) => !here.has(note.path) && Date.parse(note.changed) < Date.parse(last.changed))
             : [];
         setNotes([...page.notes, ...below]);
-        setNext(below.length > 0 ? shown.current.next : page.next);
+        setCursor({ list: which, next: below.length > 0 ? shown.current.cursor?.next ?? null : page.next });
         setUnread(page.reading);
         setNotebooks(books);
         setError("");
@@ -192,7 +208,7 @@ export default function Notes({
       controller.abort();
       window.clearTimeout(soon);
     };
-  }, [which, notebook, term, refresh, revision, again, failed]);
+  }, [which, notebook, term, refresh, revision, again, failed, stopMore]);
 
   useEffect(() => {
     const look = () => {
@@ -207,21 +223,26 @@ export default function Notes({
   }, [again]);
 
   async function more() {
-    if (next === null || loadingMore) return;
+    if (next === null || paging.current) return;
+    const request = new AbortController();
+    const asked = changes.current;
+    paging.current = request;
     setLoadingMore(true);
-    const asked = which;
     try {
-      const page = await listNotes({ notebook, q: term, before: next });
-      if (asked !== listed.current) return;
+      const page = await listNotes({ notebook, q: term, before: next }, request.signal);
+      if (request.signal.aborted || asked !== changes.current || shown.current.cursor !== cursor) return;
       setNotes((before) => {
         const here = new Set((before ?? []).map((note) => note.path));
         return [...(before ?? []), ...page.notes.filter((note) => !here.has(note.path))];
       });
-      setNext(page.next);
+      setCursor({ list: which, next: page.next });
     } catch (failure) {
-      failed(failure);
+      if (!request.signal.aborted && asked === changes.current) failed(failure);
     } finally {
-      setLoadingMore(false);
+      if (paging.current === request) {
+        paging.current = null;
+        setLoadingMore(false);
+      }
     }
   }
 
@@ -380,27 +401,28 @@ export default function Notes({
    * Saves the open note and lets go of it, so its file is where and what it will be, then does something
    * with that, and opens the note again wherever it is now.
    */
-  async function act(work: (path: string) => Promise<string | null>) {
+  async function act(work: (path: string, sitting: Sitting) => Promise<string | null>) {
     const sitting = open;
-    if (!sitting || busy) return;
+    if (!sitting || busy || sitting.account !== userId || !sitting.isCurrentAccount) return;
     setBusy(true);
     setError("");
     let path: string | null = null;
     try {
       path = await sitting.end();
+      if (!sitting.isCurrentAccount) return;
       if (path === null) return setError(CANT);
-      const now = await work(path);
+      const now = await work(path, sitting);
       if (now === null) return;
       path = now;
     } catch (failure) {
-      failed(failure);
+      if (sitting.isCurrentAccount) failed(failure);
     } finally {
       setBusy(false);
     }
-    if (path === null) return;
+    if (path === null || !sitting.isCurrentAccount) return;
     const reopened = openPage(host, path);
     await reopened.open();
-    if (opened.current === sitting) setOpen(reopened);
+    if (sitting.isCurrentAccount && opened.current === sitting) setOpen(reopened);
     // Another note was opened meanwhile.
     else reopened.unseen();
   }
@@ -426,8 +448,9 @@ export default function Notes({
     });
   const move = (to: string | null) => {
     setDialog(null);
-    void act(async (path) => {
-      const placed = await moveNote(path, to);
+    void act(async (path, sitting) => {
+      const placed = await moveNote(path, to, userId);
+      if (!sitting.isCurrentAccount) return null;
       changes.current++;
       setNotes(
         (before) =>
@@ -444,21 +467,24 @@ export default function Notes({
   async function remove() {
     const sitting = open;
     setDialog(null);
-    if (!sitting || busy) return;
+    if (!sitting || busy || sitting.account !== userId || !sitting.isCurrentAccount) return;
     setBusy(true);
     setError("");
     // Where it is in the list now, before it's named for its title, so the one after it can be opened.
     const was = sitting.path;
     const at = rows.findIndex((note) => note.path === was);
     // What's just been typed goes to Trash with the rest of it, if it can be saved.
-    const path = (await sitting.end()) ?? sitting.path;
-    const left = rows.filter((note) => note.path !== path && note.path !== was);
+    let path: string | null = null;
     try {
+      path = (await sitting.end()) ?? sitting.path;
+      if (!sitting.isCurrentAccount) return;
+      const left = rows.filter((note) => note.path !== path && note.path !== was);
       if (path !== null)
-        await deleteNote(path).catch((failure: unknown) => {
+        await deleteNote(path, userId).catch((failure: unknown) => {
           // It's gone already.
           if (!(failure instanceof ProblemError && failure.status === 404)) throw failure;
         });
+      if (!sitting.isCurrentAccount) return;
       sitting.abandon();
       changes.current++;
       setNotes((before) => before && before.filter((note) => note.path !== path && note.path !== was));
@@ -470,6 +496,7 @@ export default function Notes({
       again();
       onChanged();
     } catch (failure) {
+      if (!sitting.isCurrentAccount) return;
       failed(failure);
       if (path !== null) setOpen(openPage(host, path));
     } finally {

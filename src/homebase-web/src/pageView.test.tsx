@@ -381,7 +381,13 @@ describe("a shared page", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     await click(download);
     expect(await blobs[0].text()).toMatch(/data-checked="true"[^>]*><p>Buy leeks/);
+    expect(await blobs[0].text()).toContain("default-src 'none'");
     expect(saved).toEqual([original.path]);
+    // It's the only copy there is, so letting go of it is asked about.
+    const asking = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(screen.getByRole("button", { name: "Download draft" })).toBeInTheDocument();
+    asking.mockReturnValue(true);
     await click(screen.getByRole("button", { name: "Discard draft" }));
     expect(screen.queryByRole("button", { name: "Download draft" })).toBeNull();
   });
