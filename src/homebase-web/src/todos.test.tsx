@@ -362,6 +362,25 @@ describe("To-dos", () => {
     expect(changes().map((one) => one.split(" {")[1])).toEqual(['"day":"2026-12-18","time":"09:30"}', '"day":null}']);
   });
 
+  it("keep the date choices in place while a time is committed by moving focus", async () => {
+    open();
+    const row = (await box("Fix the gate latch")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Add a day" }));
+    const picker = within(within(row).getByRole("dialog", { name: "Day" }));
+    const time = picker.getByRole("textbox", { name: "Time" });
+    expect(picker.queryByRole("button", { name: "No day" })).toBeNull();
+    act(() => time.focus());
+    fireEvent.change(time, { target: { value: "930" } });
+    const noDay = picker.getByRole("button", { name: "No day" });
+    const tomorrow = picker.getByRole("button", { name: "Tomorrow" });
+    fireEvent.pointerDown(tomorrow);
+    act(() => tomorrow.focus());
+    expect(picker.getByRole("button", { name: "No day" })).toBe(noDay);
+    fireEvent.click(tomorrow);
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"day":"2026-12-17","time":"09:30"}']));
+  });
+
   it("have any time that's typed, and say what it's read as", async () => {
     todos = [inList("Take the pie out", "House", "2026-12-16", { time: "14:00" })];
     open();

@@ -244,7 +244,8 @@ export default function DayPicker({
           )}
         </div>
       </div>
-      {day !== null && (
+      {/* A valid time already implies a day. Show this before blur can move a picker that opens above its button. */}
+      {(day !== null || reads !== null) && (
         <button type="button" className="day-none" onClick={() => onClose({ day: null, time: null, repeat: null })}>
           No day
         </button>
