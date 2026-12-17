@@ -156,6 +156,23 @@ describe("a page in the viewer", () => {
     expect(within(viewer).getByRole("button", { name: now })).toBeInTheDocument();
   });
 
+  it("leaves a line as it was when a time that's half typed is thought better of", async () => {
+    open(made({ days: () => true }));
+    const viewer = screen.getByRole("dialog");
+    const leeks = await within(viewer).findByRole("button", { name: "Change the day, Jan 6, 2020: Buy leeks" });
+    act(() => leeks.focus());
+    await click(leeks);
+    const time = within(viewer).getByRole("textbox", { name: "Time" });
+    act(() => time.focus());
+    fireEvent.change(time, { target: { value: "3p" } });
+    fireEvent.keyDown(time, { key: "Escape" });
+    expect(within(viewer).queryByRole("dialog", { name: "Day" })).toBeNull();
+    // Nor is it kept for the next to be opened.
+    await click(within(viewer).getByRole("button", { name: "Change the day, Jan 6, 2020: Buy leeks" }));
+    expect(within(viewer).getByRole("dialog", { name: "Day" })).toBeInTheDocument();
+    expect(within(viewer).getByRole("textbox", { name: "Time" })).toHaveValue("");
+  });
+
   it("shows each line's day, late ones as late until they're done, and changes it", async () => {
     const host = made({ days: () => true });
     open(host);
@@ -167,9 +184,10 @@ describe("a page in the viewer", () => {
     await click(late);
     const days = within(viewer).getByRole("dialog", { name: "Day" });
     await click(within(days).getByRole("button", { name: "Tomorrow" }));
-    fireEvent.change(within(days).getByRole("combobox", { name: "Time" }), { target: { value: "15:00" } });
     fireEvent.change(within(days).getByRole("combobox", { name: "Repeat" }), { target: { value: "day" } });
-    // Its own button shuts it, with everything that's been chosen.
+    fireEvent.change(within(days).getByRole("textbox", { name: "Time" }), { target: { value: "3p" } });
+    // Its own button shuts it, with everything that's been chosen, and a time that's still being typed: pressing it
+    // leaves the cursor where it was.
     await click(late);
     expect(within(viewer).queryByRole("dialog", { name: "Day" })).toBeNull();
     const now = within(viewer).getByRole("button", { name: "Change the day, Tomorrow, 3 PM, every day: Buy leeks" });

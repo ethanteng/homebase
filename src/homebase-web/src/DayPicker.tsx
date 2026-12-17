@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Clock, Pencil, Repeat as RepeatIcon } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Clock, Pencil, Repeat as RepeatIcon, X } from "lucide-react";
 import { addDays, addMonths, dateOf, dateWords, daysFrom, firstWeekday, monthPage, today } from "./calendarTime";
-import { quickDays, timeName } from "./days";
+import { quickDays, readTime, startsTime, timeInputName, timeName } from "./days";
 import type { When } from "./days";
 import { followDay, kindOf, readRepeat, repeatFrom, repeatOf, repeatWords, weekdayInitial, weekdayName, writeRepeat } from "./repeats";
 import type { Kind, Repeat, Unit } from "./repeats";
@@ -11,17 +11,12 @@ const monthName = new Intl.DateTimeFormat(undefined, { month: "long" });
 const monthYear = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
 const initial = new Intl.DateTimeFormat(undefined, { weekday: "narrow" });
 
-/** The times offered: every half hour, from the morning round to the night. */
-const TIMES = Array.from({ length: 48 }, (_, index) => {
-  const half = (index + 12) % 48;
-  return `${String(Math.floor(half / 2)).padStart(2, "0")}:${half % 2 ? "30" : "00"}`;
-});
 /** The day every so many weeks or months is most likely to end by, to start choosing from. */
 const ENDS_IN = 90;
 
 /**
  * When a to-do is for, in one place: today, tomorrow, the end of the week or a day from a month; then a time
- * on it, and how it comes back. Days gone by can't be picked. It stays open while things are chosen, and a
+ * on it, which is typed, and how it comes back. Days gone by can't be picked. It stays open while things are chosen, and a
  * press anywhere else is the end of it. One that has a day can have it taken away, with all that goes with it.
  */
 export default function DayPicker({
@@ -45,17 +40,43 @@ export default function DayPicker({
   const { day, time, repeat } = chosen;
   const [month, setMonth] = useState(() => addMonths(day !== null && day > now ? day : now, 0));
   const [own, setOwn] = useState(false);
+  // A time as it's being typed, or null when it isn't.
+  const [typed, setTyped] = useState<string | null>(null);
+  const timeField = useId();
+  const field = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const close = useRef(() => {});
-  close.current = () => onClose(chosen);
+  const closed = useRef(false);
+  const close = useRef<(keep: boolean) => void>(() => {});
+  close.current = (keep) => {
+    closed.current = true;
+    onClose(keep ? withTime(typed) : chosen);
+  };
   const opened = useRef(opener);
   opened.current = opener;
+  // Whether there's been a day to take away, or the start of a time, which gives it one. From then on it's offered for as
+  // long as this is open: opened over its button, this grows upward, and would move under whoever is typing or pressing.
+  const hasHadDay = useRef(false);
+  if (day !== null || typed) hasHadDay.current = true;
 
+  /** With the time that's typed: what isn't one leaves the time there was. */
+  const withTime = (typed: string | null): When => {
+    if (typed === null) return chosen;
+    if (!typed.trim()) return { ...chosen, time: null };
+    const read = readTime(typed);
+    return read === null ? chosen : { ...chosen, day: on, time: read };
+  };
   const choose = (what: Partial<When>) => {
-    const next = { ...chosen, ...what };
+    const next = { ...withTime(typed), ...what };
+    setTyped(null);
     setChosen(next);
     onChange?.(next);
   };
+  // Not as it's shut, when the cursor going elsewhere leaves the time too: what it came to has been said.
+  const leaveTime = () => typed !== null && !closed.current && choose({});
+  // Typing over what it's been read as, rather than after it.
+  useLayoutEffect(() => {
+    if (typed === null && document.activeElement === field.current) field.current?.select();
+  }, [typed]);
   const pick = (on: string) => choose({ day: on, repeat: followDay(repeat, day, on) });
   /** A time or a repeat goes with a day, which is today until it's another. */
   const on = day ?? now;
@@ -66,14 +87,15 @@ export default function DayPicker({
     box.current?.scrollIntoView?.({ block: "nearest" });
     const away = (event: Event) => {
       const target = event.target as Node;
-      if (!box.current?.contains(target) && !opened.current?.contains(target)) close.current();
+      if (!box.current?.contains(target) && !opened.current?.contains(target)) close.current(true);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // Only this closes, not a dialog the page is open in.
       event.preventDefault();
       event.stopPropagation();
-      close.current();
+      // The way to think better of a time that's half typed, too.
+      close.current(false);
       if (before instanceof HTMLElement) before.focus({ preventScroll: true });
     };
     document.addEventListener("pointerdown", away);
@@ -96,6 +118,7 @@ export default function DayPicker({
       </div>
     );
 
+  const reads = typed === null ? null : readTime(typed);
   const kind = kindOf(repeat, on);
   const first = firstWeekday();
   const { from, weeks } = monthPage(month, first);
@@ -154,25 +177,44 @@ export default function DayPicker({
         ))}
       </div>
       <div className="day-more">
-        <label>
-          <Clock size={17} aria-hidden="true" />
-          <span>Time</span>
-          <select
-            className={time === null ? "unset" : undefined}
-            value={time ?? ""}
-            onChange={(event) => choose(event.target.value ? { day: on, time: event.target.value } : { time: null })}
-          >
-            <option value="">No time</option>
-            {/* One from elsewhere can be at any minute. */}
-            {time !== null && !TIMES.includes(time) && <option value={time}>{timeName(time)}</option>}
-            {TIMES.map((one) => (
-              <option key={one} value={one}>
-                {timeName(one)}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={15} aria-hidden="true" />
-        </label>
+        <div className="day-time">
+          <label htmlFor={timeField}>
+            <Clock size={17} aria-hidden="true" />
+            <span>Time</span>
+          </label>
+          {/* What it's been read as, when that isn't what it says. */}
+          <output htmlFor={timeField}>{reads !== null && timeName(reads) !== typed?.trim() && timeName(reads)}</output>
+          <input
+            id={timeField}
+            ref={field}
+            placeholder="Add time"
+            value={typed ?? (time === null ? "" : timeInputName(time))}
+            aria-invalid={(!!typed?.trim() && reads === null && !startsTime(typed)) || undefined}
+            autoComplete="off"
+            enterKeyHint="done"
+            maxLength={12}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              // As it's typed, so that what opened this can shut it with it, and already says it when something else is
+              // pressed: a button that moved as the pointer went down on it wouldn't be pressed.
+              onChange?.(withTime(event.target.value));
+            }}
+            // Only left for another window, it's still where somebody is typing.
+            onBlur={(event) => document.activeElement !== event.target && leaveTime()}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              // Not the Enter of a form this is open in.
+              event.preventDefault();
+              leaveTime();
+            }}
+          />
+          {time !== null && typed === null && (
+            <button type="button" className="icon-button" aria-label="No time" title="No time" onClick={() => choose({ time: null })}>
+              <X size={16} />
+            </button>
+          )}
+        </div>
         <div>
           <label>
             <RepeatIcon size={17} aria-hidden="true" />
@@ -206,7 +248,7 @@ export default function DayPicker({
           )}
         </div>
       </div>
-      {day !== null && (
+      {hasHadDay.current && (
         <button type="button" className="day-none" onClick={() => onClose({ day: null, time: null, repeat: null })}>
           No day
         </button>

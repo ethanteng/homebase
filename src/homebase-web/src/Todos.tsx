@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import {
-  Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Calendar, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Clock, Ellipsis, Files,
+  Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Calendar, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Ellipsis, Files,
   FolderInput, GripVertical, Link2, LoaderCircle, NotebookPen, Pencil, Plus, Repeat, SkipForward, Trash2,
 } from "lucide-react";
 import { SignedOutError } from "./api";
@@ -14,7 +14,7 @@ import Menu, { MenuItem } from "./Menu";
 import Notice from "./Notice";
 import ShareDialog from "./ShareDialog";
 import Sheet from "./Sheet";
-import { repeatWords } from "./repeats";
+import { repeatShort, repeatWords } from "./repeats";
 import { deleteList, listDone, makeList, todosIn } from "./todosApi";
 import type { Todo, TodoChange, TodoList } from "./todosApi";
 import { NO_LIST, todoStore, under, why } from "./todoStore";
@@ -278,7 +278,7 @@ export default function Todos({
             )}
             {byDay.map(([day, those]) => (
               <section key={day} aria-label={dayHeading(day, now)}>
-                <h2>{dayHeading(day, now)}</h2>
+                <h2 className={day === now ? "now" : undefined}>{dayHeading(day, now)}</h2>
                 <ul>{those.map((row) => item(row, "day", those))}</ul>
               </section>
             ))}
@@ -587,38 +587,40 @@ function AddLine({ store }: { store: TodoStore }) {
         autoComplete="off"
         enterKeyHint="done"
       />
-      <WhenButton
-        when={when}
-        onChange={setWhen}
-        className="day-chip todos-choice"
-        label={`Day: ${said}${repeat ? `, ${repeatWords(repeat).toLowerCase()}` : ""}`}
-        open={picking}
-        setOpen={setPicking}
-      >
-        <CalendarDays aria-hidden="true" />
-        {said}
-        {repeat && <Repeat aria-hidden="true" />}
-      </WhenButton>
-      {lists.length > 0 && (
-        <select
-          className={`day-chip todos-choice${list ? "" : " unset"}`}
-          aria-label="List"
-          value={list?.path ?? ""}
-          onChange={(event) => setChosen(event.target.value)}
+      <span className="todos-choices">
+        <WhenButton
+          when={when}
+          onChange={setWhen}
+          className="day-chip todos-choice"
+          label={`Day: ${said}${repeat ? `, ${repeatWords(repeat).toLowerCase()}` : ""}`}
+          open={picking}
+          setOpen={setPicking}
         >
-          <option value="">{NO_LIST_NAME}</option>
-          {lists.map((one) => (
-            <option key={one.path} value={one.path}>
-              {one.name}
-            </option>
-          ))}
-        </select>
-      )}
-      {text.trim() && (
-        <button type="submit" className="button primary">
-          Add
-        </button>
-      )}
+          <CalendarDays aria-hidden="true" />
+          {said}
+          {repeat && <Repeat aria-hidden="true" />}
+        </WhenButton>
+        {lists.length > 0 && (
+          // As wide as the list that's chosen, where a menu by itself is as wide as the longest of them.
+          <span className={`day-chip todos-choice${list ? "" : " unset"}`}>
+            <span>{list?.name ?? NO_LIST_NAME}</span>
+            <ChevronDown aria-hidden="true" />
+            <select aria-label="List" value={list?.path ?? ""} onChange={(event) => setChosen(event.target.value)}>
+              <option value="">{NO_LIST_NAME}</option>
+              {lists.map((one) => (
+                <option key={one.path} value={one.path}>
+                  {one.name}
+                </option>
+              ))}
+            </select>
+          </span>
+        )}
+        {text.trim() && (
+          <button type="submit" className="button primary">
+            Add
+          </button>
+        )}
+      </span>
     </form>
   );
 }
@@ -735,6 +737,8 @@ function TodoRow({
     );
 
   const inNote = row.note !== null;
+  // Its day, where it isn't under it, and its time.
+  const when = row.day !== null && (late || where === "card") ? whenName(row.day, row.time) : row.time !== null ? timeName(row.time) : "";
   return (
     <li
       className={`todos-row ${drag.mark(row.key)}${row.done ? " done" : ""}${drag.held(row.key) ? " held" : ""}`.replace(/ +/g, " ")}
@@ -781,84 +785,78 @@ function TodoRow({
           {row.text}
         </button>
       )}
-      {late || (where === "card" && row.day !== null) ? (
-        <span className={`day-chip${past(row) && !row.done ? " overdue" : ""}`}>
-          <Calendar aria-hidden="true" />
-          {whenName(row.day!, row.time)}
-        </span>
-      ) : (
-        row.time !== null && (
-          <span className={`day-chip${past(row) && !row.done ? " overdue" : ""}`}>
-            <Clock aria-hidden="true" />
-            {timeName(row.time)}
-          </span>
-        )
-      )}
-      {row.repeat !== null && (
-        <span className="todos-repeat" role="img" aria-label={repeatWords(row.repeat)} title={repeatWords(row.repeat)}>
-          <Repeat size={15} aria-hidden="true" />
-        </span>
-      )}
-      <span className="todos-end">
-        {!row.adding && (
-          <span className="todos-tools">
-            <WhenButton
-              when={{ day: row.day, time: row.time, repeat: row.repeat }}
-              onClose={given}
-              className="icon-button"
-              label={row.day === null ? "Add a day" : "Change the day"}
-              open={picking}
-              setOpen={setPicking}
-            >
-              <Calendar size={17} aria-hidden="true" />
-            </WhenButton>
-            <Menu label="More" trigger={<Ellipsis size={17} />} className="menu-right">
-              {/* For a finger, which has no line to point at to see the button for it, nor the handle. */}
-              <MenuItem icon={<Calendar size={18} />} onClick={() => setPicking(true)}>
-                Day, time, repeat…
-              </MenuItem>
-              {row.next !== null && !row.done && (
-                <MenuItem icon={<SkipForward size={18} />} onClick={() => change({ day: row.next })}>
-                  Skip to {dayName(row.next)}
-                </MenuItem>
-              )}
-              {byFinger() && !row.done && beside.before !== undefined && (
-                <MenuItem icon={<ArrowUp size={18} />} onClick={() => onNudge(beside.before!, false)}>
-                  Move up
-                </MenuItem>
-              )}
-              {byFinger() && !row.done && beside.after !== undefined && (
-                <MenuItem icon={<ArrowDown size={18} />} onClick={() => onNudge(beside.after!, true)}>
-                  Move down
-                </MenuItem>
-              )}
-              {inNote ? (
-                <MenuItem icon={<NotebookPen size={18} />} onClick={() => onOpenNote(row.path)}>
-                  Open the note
-                </MenuItem>
-              ) : (
-                <>
-                  {onMove && (
-                    <MenuItem icon={<FolderInput size={18} />} onClick={onMove}>
-                      Move to…
-                    </MenuItem>
-                  )}
-                  <MenuItem icon={<Trash2 size={18} />} look="danger" onClick={() => store.remove(row.key)}>
-                    Delete
-                  </MenuItem>
-                </>
-              )}
-            </Menu>
+      <About>
+        {when !== "" && <span className={`todos-when${past(row) && !row.done ? " overdue" : ""}`}>{when}</span>}
+        {row.repeat !== null && (
+          <span className="todos-repeat" role="img" aria-label={repeatWords(row.repeat)} title={repeatWords(row.repeat)}>
+            <Repeat size={14} aria-hidden="true" />
+            {repeatShort(row.repeat)}
           </span>
         )}
-        {where === "day" && <From todo={row} lists={store.lists} onOpenNote={onOpenNote} />}
-      </span>
+        {where === "day" && from(row, store.lists, onOpenNote)}
+      </About>
+      {!row.adding && (
+        <span className="todos-tools">
+          <WhenButton
+            when={{ day: row.day, time: row.time, repeat: row.repeat }}
+            onClose={given}
+            className="icon-button"
+            label={row.day === null ? "Add a day" : "Change the day"}
+            open={picking}
+            setOpen={setPicking}
+          >
+            <Calendar size={17} aria-hidden="true" />
+          </WhenButton>
+          <Menu label="More" trigger={<Ellipsis size={17} />} className="menu-right">
+            {/* For a finger, which has no line to point at to see the button for it, nor the handle. */}
+            <MenuItem icon={<Calendar size={18} />} onClick={() => setPicking(true)}>
+              Day, time, repeat…
+            </MenuItem>
+            {row.next !== null && !row.done && (
+              <MenuItem icon={<SkipForward size={18} />} onClick={() => change({ day: row.next })}>
+                Skip to {dayName(row.next)}
+              </MenuItem>
+            )}
+            {byFinger() && !row.done && beside.before !== undefined && (
+              <MenuItem icon={<ArrowUp size={18} />} onClick={() => onNudge(beside.before!, false)}>
+                Move up
+              </MenuItem>
+            )}
+            {byFinger() && !row.done && beside.after !== undefined && (
+              <MenuItem icon={<ArrowDown size={18} />} onClick={() => onNudge(beside.after!, true)}>
+                Move down
+              </MenuItem>
+            )}
+            {inNote ? (
+              <MenuItem icon={<NotebookPen size={18} />} onClick={() => onOpenNote(row.path)}>
+                Open the note
+              </MenuItem>
+            ) : (
+              <>
+                {onMove && (
+                  <MenuItem icon={<FolderInput size={18} />} onClick={onMove}>
+                    Move to…
+                  </MenuItem>
+                )}
+                <MenuItem icon={<Trash2 size={18} />} look="danger" onClick={() => store.remove(row.key)}>
+                  Delete
+                </MenuItem>
+              </>
+            )}
+          </Menu>
+        </span>
+      )}
     </li>
   );
 }
 
+/** The line under what's to be done: when, how often, and where it's from. There's none with nothing to say. */
+function About({ children }: { children: ReactNode }) {
+  return Children.toArray(children).length > 0 ? <span className="todos-about">{children}</span> : null;
+}
+
 /** Where one is: the note it's in, which opens, or its list. One in no list says nothing. */
-function From({ todo, lists, onOpenNote }: { todo: Todo; lists: TodoList[]; onOpenNote: (path: string) => void }) {
+function from(todo: Todo, lists: TodoList[], onOpenNote: (path: string) => void): ReactNode {
   if (todo.note === null && (todo.path === NO_LIST.path || lists.some((list) => list.noList && list.path === todo.path))) return null;
   return todo.note !== null ? (
     <button type="button" className="todos-note" onClick={() => onOpenNote(todo.path)}>
@@ -960,11 +958,7 @@ function Completed({
     <li key={`${todo.id} ${index}`} className="todos-row done">
       <input type="checkbox" aria-label={todo.text} checked onChange={() => void undo(todo)} />
       <span className="todos-words">{todo.text}</span>
-      {!list && (
-        <span className="todos-end">
-          <From todo={todo} lists={store.lists} onOpenNote={onOpenNote} />
-        </span>
-      )}
+      {!list && <About>{from(todo, store.lists, onOpenNote)}</About>}
     </li>
   );
   return (

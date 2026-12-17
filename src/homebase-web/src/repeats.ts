@@ -138,3 +138,14 @@ export function repeatWords(text: string | null): string {
   }[unit]();
   return until ? `${said} until ${lastDay.format(Date.parse(`${until}T00:00:00Z`))}` : said;
 }
+
+/** How often alone, for beside the day it's next for: "Monthly", "Weekdays", "Every Mon, Wed", "Every 2 weeks". */
+export function repeatShort(text: string): string {
+  const repeat = readRepeat(text);
+  if (!repeat) return "";
+  const { unit, every } = repeat;
+  if (every > 1) return `Every ${every} ${{ DAILY: "days", WEEKLY: "weeks", MONTHLY: "months", YEARLY: "years" }[unit]}`;
+  const days = fromMonday(repeat.days);
+  if (unit === "WEEKLY" && days.length > 1) return days.join() === "1,2,3,4,5" ? "Weekdays" : `Every ${days.map(shortWeekday).join(", ")}`;
+  return { DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly", YEARLY: "Yearly" }[unit];
+}

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
+import * as calendarTime from "./calendarTime";
 import { dayHeading, dayName, quickDays } from "./days";
 import { todoStore } from "./todoStore";
 import Todos from "./Todos";
@@ -240,7 +241,7 @@ describe("To-dos", () => {
     // A list has everything in it, as its page has them, with its day.
     const house = await under("House");
     expect(words(house)).toEqual(["Call the plumber", "Pay the studio rent", "Order firewood", "Fix the gate latch"]);
-    expect(within(house).getAllByRole("listitem").map((line) => line.querySelector(".day-chip")?.textContent ?? "")).toEqual(["Today", "Friday", "Dec 21", ""]);
+    expect(within(house).getAllByRole("listitem").map((line) => line.querySelector(".todos-about")?.textContent ?? "")).toEqual(["Today", "Friday", "Dec 21", ""]);
     expect(within(house).getByLabelText("4 to do")).toBeInTheDocument();
     expect(within(await under("Groceries")).getByRole("img", { name: "Shared by link" })).toBeInTheDocument();
   });
@@ -266,7 +267,12 @@ describe("To-dos", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "List" }), { target: { value: "To-dos/House.html" } });
     fireEvent.click(screen.getByRole("button", { name: "Day: Today" }));
     fireEvent.click(screen.getByRole("button", { name: "Tomorrow" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Time" }), { target: { value: "15:00" } });
+    const time = screen.getByRole("textbox", { name: "Time" });
+    fireEvent.change(time, { target: { value: "3" } });
+    // Said as it's typed, so that nothing beside it moves as it's pressed.
+    expect(screen.getByRole("button", { name: "Day: Tomorrow, 3 PM" })).toBeInTheDocument();
+    // Its Enter is for the time, and not for the line it's over.
+    expect(fireEvent.keyDown(time, { key: "Enter" })).toBe(false);
     fireEvent.change(screen.getByRole("combobox", { name: "Repeat" }), { target: { value: "week" } });
     expect(screen.getByRole("button", { name: "Day: Tomorrow, 3 PM, every thursday" })).toHaveTextContent("Tomorrow, 3 PM");
     fireEvent.change(line, { target: { value: " Sand the  door " } });
@@ -344,8 +350,8 @@ describe("To-dos", () => {
     const gate = (await box("Fix the gate latch")).closest("li")!;
     fireEvent.click(within(gate).getByRole("button", { name: "Add a day" }));
     fireEvent.click(within(gate).getByRole("button", { name: "Friday" }));
-    fireEvent.change(within(gate).getByRole("combobox", { name: "Time" }), { target: { value: "09:30" } });
-    // It's where it was until that's everything.
+    fireEvent.change(within(gate).getByRole("textbox", { name: "Time" }), { target: { value: "930" } });
+    // It's where it was until that's everything, and what's typed counts though nothing but the page was pressed.
     expect(changes()).toEqual([]);
     fireEvent.pointerDown(document.body);
     expect(words(await under("Friday"))).toEqual(["Pay the studio rent", "Fix the gate latch"]);
@@ -355,6 +361,139 @@ describe("To-dos", () => {
     fireEvent.click(within(flights).getByRole("button", { name: "No day" }));
     await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Book flights" })).toBeNull());
     expect(changes().map((one) => one.split(" {")[1])).toEqual(['"day":"2026-12-18","time":"09:30"}', '"day":null}']);
+  });
+
+  it("keep the date choices in place while a time is committed by moving focus", async () => {
+    open();
+    const row = (await box("Fix the gate latch")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Add a day" }));
+    const picker = within(within(row).getByRole("dialog", { name: "Day" }));
+    const time = picker.getByRole("textbox", { name: "Time" });
+    expect(picker.queryByRole("button", { name: "No day" })).toBeNull();
+    act(() => time.focus());
+    fireEvent.change(time, { target: { value: "9" } });
+    const noDay = picker.getByRole("button", { name: "No day" });
+    // Nor does it come and go as a time is typed, between what's one so far and what isn't.
+    for (const typed of ["9:", "9:3", "9:30", "", "930"]) {
+      fireEvent.change(time, { target: { value: typed } });
+      expect(picker.queryByRole("button", { name: "No day" })).toBe(noDay);
+    }
+    const tomorrow = picker.getByRole("button", { name: "Tomorrow" });
+    fireEvent.pointerDown(tomorrow);
+    act(() => tomorrow.focus());
+    expect(picker.getByRole("button", { name: "No day" })).toBe(noDay);
+    fireEvent.click(tomorrow);
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"day":"2026-12-17","time":"09:30"}']));
+  });
+
+  it("have any time that's typed, and say what it's read as", async () => {
+    todos = [inList("Take the pie out", "House", "2026-12-16", { time: "14:00" })];
+    open();
+    const row = (await box("Take the pie out")).closest("li")!;
+    const change = within(row).getByRole("button", { name: "Change the day" });
+    const time = () => within(row).getByRole("textbox", { name: "Time" });
+    const type = (typed: string) => fireEvent.change(time(), { target: { value: typed } });
+    const reads = () => within(row).getByRole("status").textContent;
+    fireEvent.click(change);
+    expect(time()).toHaveValue("2 PM");
+    type("3:4");
+    expect(time()).not.toHaveAttribute("aria-invalid");
+    type("3:47");
+    expect(reads()).toBe("3:47 PM");
+    type("3:87");
+    expect(time()).toHaveAttribute("aria-invalid", "true");
+    expect(reads()).toBe("");
+    // Left like that, it's the time it was.
+    act(() => time().focus());
+    act(() => time().blur());
+    expect(time()).toHaveValue("2 PM");
+    act(() => time().focus());
+    type("10:");
+    expect(reads()).toBe("");
+    fireEvent.keyDown(time(), { key: "Enter" });
+    expect(time()).toHaveValue("2 PM");
+
+    // Escape is the way to think better of it.
+    type("4");
+    fireEvent.keyDown(time(), { key: "Escape" });
+    expect(within(row).queryByRole("dialog")).toBeNull();
+    expect(changes()).toEqual([]);
+
+    // Its own button shuts it, with what was typed.
+    fireEvent.click(change);
+    type("347p");
+    fireEvent.click(change);
+    expect(within(row).queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"time":"15:47"}']));
+    expect(within(await under("Today")).getByText("3:47 PM")).toBeInTheDocument();
+  });
+
+  it("show localized times beside a format that can be edited", async () => {
+    const format = new Intl.DateTimeFormat("zh-TW", { hour: "numeric", minute: "2-digit" });
+    const localTime = vi.spyOn(calendarTime, "timeWords").mockImplementation((date) => format.format(date));
+    try {
+      todos = [inList("Take the pie out", "House", "2026-12-16", { time: "15:40" })];
+      open();
+      const row = within((await box("Take the pie out")).closest("li")!);
+      fireEvent.click(row.getByRole("button", { name: "Change the day" }));
+      const time = row.getByRole("textbox", { name: "Time" }) as HTMLInputElement;
+      expect(time).toHaveValue("3:40 PM");
+      fireEvent.change(time, { target: { value: time.value.replace(":40", ":45") } });
+      expect(row.getByRole("status")).toHaveTextContent("下午3:45");
+      fireEvent.pointerDown(document.body);
+      await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"time":"15:45"}']));
+    } finally {
+      localTime.mockRestore();
+    }
+  });
+
+  it("are added without a time that was thought better of, though Escape puts the cursor back on its button", async () => {
+    open();
+    const day = await screen.findByRole("button", { name: "Day: Today" });
+    act(() => day.focus());
+    fireEvent.click(day);
+    const time = screen.getByRole("textbox", { name: "Time" });
+    act(() => time.focus());
+    fireEvent.change(time, { target: { value: "3p" } });
+    expect(day).toHaveAccessibleName("Day: Today, 3 PM");
+    fireEvent.keyDown(time, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(day).toHaveFocus();
+    expect(day).toHaveAccessibleName("Day: Today");
+  });
+
+  it("have their time taken away with the day left, by its button or by typing nothing", async () => {
+    todos = [inList("Take the pie out", "House", "2026-12-16", { time: "14:00" }), inList("Call Sam", "House", "2026-12-16", { time: "15:00" })];
+    open();
+    const pie = (await box("Take the pie out")).closest("li")!;
+    fireEvent.click(within(pie).getByRole("button", { name: "Change the day" }));
+    fireEvent.click(within(pie).getByRole("button", { name: "No time" }));
+    expect(within(pie).queryByRole("button", { name: "No time" })).toBeNull();
+    fireEvent.pointerDown(document.body);
+    const sam = (await box("Call Sam")).closest("li")!;
+    fireEvent.click(within(sam).getByRole("button", { name: "Change the day" }));
+    fireEvent.change(within(sam).getByRole("textbox", { name: "Time" }), { target: { value: "" } });
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"time":null}', '"time":null}']));
+  });
+
+  it("say how often they come back, and where they're from, under what's to be done", async () => {
+    todos = [
+      inList("Water the ferns", "House", "2026-12-16", { time: "09:00", repeat: "FREQ=WEEKLY;BYDAY=WE", next: "2026-12-23" }),
+      inNote("Book flights", "Lisbon in March", "2026-12-16"),
+      inList("Fix the gate latch", "House"),
+    ];
+    open();
+    const [ferns, flights] = within(await under("Today")).getAllByRole("listitem");
+    expect(ferns.querySelector(".todos-about")).toHaveTextContent(/^9 AM\s?Weekly\s?House$/);
+    expect(within(ferns).getByText("9 AM")).toHaveClass("overdue");
+    expect(within(ferns).getByRole("img", { name: "Every Wednesday" })).toBeInTheDocument();
+    expect(flights.querySelector(".todos-about")).toHaveTextContent(/^Lisbon in March$/);
+    const [inHouse, latch] = within(await under("House")).getAllByRole("listitem");
+    expect(inHouse.querySelector(".todos-about")).toHaveTextContent(/^Today, 9 AM\s?Weekly$/);
+    // With nothing to say there's no line for it.
+    expect(latch.querySelector(".todos-about")).toBeNull();
   });
 
   it.each([false, true])("keeps a polled time when closing a picker that did not edit it (day edit: %s)", async (editDay) => {

@@ -64,6 +64,39 @@ export function timeName(time: string): string {
   return minute === 0 && twelve() ? hourWords(at) : timeWords(at);
 }
 
+/** The time field uses the local hour cycle and the syntax readTime accepts. */
+export function timeInputName(time: string): string {
+  if (!twelve()) return time;
+  const [hours, minutes] = time.split(":");
+  const hour = Number(hours);
+  const minute = minutes === "00" ? "" : `:${minutes}`;
+  return `${hour % 12 || 12}${minute} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * A time as somebody types it, as "15:40", or null for what isn't one: "3:40 pm", "340p", "15:40", "1540", "noon".
+ * With nothing to say which half of the day, 1 to 6 are in the afternoon, where the clock here has two halves.
+ */
+export function readTime(typed: string): string | null {
+  const said = typed.toLowerCase().replace(/\s/g, "");
+  if (said === "noon") return "12:00";
+  if (said === "midnight") return "00:00";
+  const found = /^(\d{1,2})(?:[:.h]?(\d{2}))?(?:([ap])\.?m?\.?)?$/.exec(said);
+  if (!found) return null;
+  const [, hours, minutes = "00", half] = found;
+  let hour = Number(hours);
+  if (hour > 23 || Number(minutes) > 59 || (half && (hour < 1 || hour > 12))) return null;
+  if (half) hour = (hour % 12) + (half === "p" ? 12 : 0);
+  else if (hour >= 1 && hour <= 6 && hours.length === 1 && twelve()) hour += 12;
+  return `${String(hour).padStart(2, "0")}:${minutes}`;
+}
+
+/** Whether what's typed so far could yet be a time, with the rest of it: "10:", "10:1", "no". */
+export const startsTime = (typed: string) => {
+  const said = typed.toLowerCase().replace(/\s/g, "");
+  return /^([01]?\d|2[0-3])[:.h][0-5]?$/.test(said) || "noon".startsWith(said) || "midnight".startsWith(said);
+};
+
 /** A day and a time beside each other: "Friday, 3 PM". */
 export const whenName = (day: string, time: string | null, now = today()) =>
   time === null ? dayName(day, now) : `${dayName(day, now)}, ${timeName(time)}`;

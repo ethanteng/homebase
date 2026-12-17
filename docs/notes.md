@@ -596,20 +596,26 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
 - **A day on a checklist line**: a small calendar button on the line offers Today, Tomorrow, the end of the
   week and a month to pick from, with a time and a repeat under it, and what's chosen is shown as a chip after its
   words, in red once it's gone by. It stays open while things are chosen, and a press anywhere else is the end of it.
+  The time is typed, however somebody writes one (`readTime` in `days.ts`): `10:15`, `1015`, `3:10p`, `15:10` or
+  `noon`, with what it's read as beside it. On a clock with two halves, 1 to 6 alone are in the afternoon. One that
+  can't be read is outlined in red and leaves the time there was, and Escape shuts it all without what's half typed.
   A schedule of somebody's own is every so many days, weeks on chosen days, months or years, with a last day if they
-  like. With a day, it offers **No day** too. From Thursday the end of the week is as good as here, so it offers Monday instead.
+  like. With a day, or once a time is typed, it offers **No day** too. From Thursday the end of the week is as good as here, so it offers Monday instead.
 - **Pictures**: pasted, dropped or chosen, shown while they upload.
 - **Before there are any**: **New note**, **Add from Evernote** and **Add from Notion**.
 - **To-dos** (2A): a line to add one, with when it's for and its list, above the days; and the lists beside them in
-  one box, each a line with how many are in it that opens to them and a line to add to it (5A). One with a day is under
-  its day and in its list, with the day beside it there, and is the same one in both. With three lists or fewer they
+  one box, each a line with how many are in it that opens to them and a line to add to it (5A). What there is to say
+  about one is on a line under it, the same in both: its time, how often it repeats, and the list or note it's from;
+  or, in its list, its day. One with a day is under its day and in its list, and is the same one in both. The lists go
+  under the days where there isn't room for them side by side, which goes by the page and not the window. With three lists or fewer they
   start open, and which are is remembered in the browser. What's typed at the foot of a list is added when it's left,
   as Enter does, since it would look like one that's in the list; Escape is the way to think better of it. The line at
   the top has an **Add** button while there's something in it. A to-do from a note shows the note's name, which
   opens it, and one in no list shows nothing. **Completed** and **New list** are at the top. A list's own menu has
   **Share…**, **Rename…**, **Show in My files**, **Archive** and **Delete**, and **Archived** is under the lists. A
   to-do in a list is reworded by clicking it. Its menu skips one that repeats, moves and deletes it, and gives it a
-  day where there's no pointer to hover with.
+  day where there's no pointer to hover with. The buttons for those show on the to-do that's pointed at, and in a list
+  they're over the end of the line under it, so they take no room from its words.
 - **Dragging** (`useDrag.ts`): a to-do by the handle beside it, under its day to anywhere among the days, or in its list
   to anywhere in the lists, and a list among the lists. The arrow keys on the handle do the same, and Escape lets go. Where there's no pointer,
   **Move up** and **Move down** are in the menu.
