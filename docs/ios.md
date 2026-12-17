@@ -13,7 +13,8 @@ milestones say so.
 
 **Mail** is a tab beside **Files** for whoever has mail turned on: reading, acting, writing, mail
 kept on the phone and new-mail notifications are built. What it does, and why, is in
-[`mail.md`](mail.md#the-iphone-app). **Calendar** and **Chat** are tabs too, described in
+[`mail.md`](mail.md#the-iphone-app). **Notes**, with to-dos, is a tab for everybody, described in
+[`notes.md`](notes.md#the-iphone-app). **Calendar** and **Chat** are tabs too, described in
 [`calendar.md`](calendar.md#the-iphone-app) and [`chat.md`](chat.md).
 
 - [Why an app](#why-an-app)
@@ -163,9 +164,8 @@ in Safari** link for it (and, until uploads ship, for **Add files**).
 
 ## Settings
 
-Files, Mail, Calendar and Chat are tabs, the last three only for whoever has each, and **Settings** is
-always the last. On iPad the tabs can become a sidebar, and Settings keeps its rows to a readable width in
-the middle of the screen, with its title in the tab bar above rather than out at the left edge.
+Files, Notes, Mail, Calendar and Chat are tabs, the last three only for whoever has each. **Settings** is a
+sheet, opened by a gear on Files. On iPad the tabs can become a sidebar.
 
 - **Who's signed in** is a card at the top, which opens **Profile**: name, username, the Uncloud
   it's signed in to, **Admin** for an administrator, **Change Password** and **Sign Out**, which
@@ -181,11 +181,13 @@ the middle of the screen, with its title in the tab bar above rather than out at
   getting on and its calendars, and **Add Account** ([calendar.md](calendar.md#the-iphone-app)).
 - **Notifications:** a switch for Mail, one for Chat and one for bookings. If they're off for Uncloud in iOS Settings,
   a button that opens it takes their place.
-- **Open Uncloud in Safari**, for what the app doesn't do, and the app's version.
+- **Open Uncloud in Safari**, for what the app doesn't do, **Licenses**, for what the note editor is made of, and
+  the app's version.
 
 These used to be an **Account** sheet behind a person button on Files, and the mail accounts a
 sheet behind the same button on Mail. One button meant two things, Chat had neither, and the
-notification switches sat in the profile. A tab keeps who's signed in apart from what's set.
+notification switches sat in the profile. Then Settings was a tab, until Notes needed the room: an iPhone shows
+five, and puts any more under **More**.
 
 ## Browsing
 
@@ -250,7 +252,14 @@ phones. A typed endpoint for media is listed [below](#server-changes-worth-makin
 src/Uncloud.iOS/
   Uncloud.xcodeproj
   Uncloud/            the app: SwiftUI screens, Quick Look, the share sheet
-    SettingsView.swift       the Settings tab, Profile, and changing the password
+    SettingsView.swift       Settings, Profile, changing the password, and licences
+    NotesModel.swift         the Notes tab's state: the list, notebooks, what's done to a note
+    NotesScreen.swift        the tab, its list of notes, moving one and sharing one
+    NoteScreen.swift         an open note, the bar over its keyboard, and the camera
+    NoteEditor.swift         the web app's editor in a web view, and all it may ask of the host
+    TodosModel.swift         to-dos: by day and by list, and changing them in order
+    TodosScreen.swift        To-Dos, a list, what's done, and the sheets for a to-do and its day
+    Editor/                  the note editor, made by `npm run build:phone` and not in the repository
     MailModel.swift          the Mail tab's state: lists, conversations, actions, staying current
     MailView.swift           the tab and the mailboxes
     MailSignatureView.swift  a mail account from Settings: its signatures, and when its mail leaves the provider
@@ -281,6 +290,9 @@ src/Uncloud.iOS/
       CalendarMonths.swift   the schedule as it's been read, and which month to believe when two differ
       Chat.swift             the chat endpoints and their types (docs/chat.md)
       ChatMarkup.swift       a message's formatting and mentions, by the web app's rules
+      Notes.swift            the notes and to-dos endpoints and their types, and what the editor may ask (docs/notes.md)
+      NoteDays.swift         a to-do's day in words, by the web app's rules
+      NoteDrafts.swift       what's typed in notes and isn't saved, kept on this phone until it is
       UncloudError.swift     every refusal, worded for the person holding the device
       Models.swift           User, SessionState, DirectoryListing, LibraryEntry
       Timestamp.swift        the host's dates
@@ -293,10 +305,10 @@ src/Uncloud.iOS/
   Uncloud.entitlements  push notifications (aps-environment)
 ```
 
-`Uncloud/PrivacyInfo.xcprivacy` declares the one API on Apple's required-reason list the app uses,
-`UserDefaults`, for its own settings. App Store Connect refuses an upload that uses one of those
-without declaring it, so anything that starts reading file timestamps, disk space or the time since
-the device started adds it there too.
+`Uncloud/PrivacyInfo.xcprivacy` declares the two APIs on Apple's required-reason list the app uses:
+`UserDefaults`, for its own settings, and the dates and sizes of its own files. App Store Connect refuses an
+upload that uses one of those without declaring it, so anything that starts reading disk space or the time
+since the device started adds it there too.
 
 The project uses Xcode 16's synchronised folders, so a file added under `Uncloud/` is in the app
 without touching `project.pbxproj`.
@@ -307,8 +319,9 @@ run with `swift test`.
 
 - **SwiftUI, iOS 18 and later, Swift 6 with strict concurrency.** `@Observable` for the app's state,
   which is a small machine: *no host* → *host, signed out* → *signed in*.
-- **No third-party packages.** Everything needed is in the SDK, and this repository keeps an
-  inventory and the licence of everything it ships.
+- **No third-party Swift packages.** Everything needed is in the SDK, and this repository keeps an
+  inventory and the licence of everything it ships. The note editor is the web app's, so what that's made of
+  is in the app too, and its licences are under **Licenses** in Settings.
 - **The Keychain item takes an access group** from the start, so the extensions can share the
   session later without moving it.
 - **Words match the web's.** The server's messages are written for people, so the app shows them as
@@ -366,6 +379,15 @@ Five things to get right, each with a test:
   on iPad a share sheet must be anchored to what was tapped, and one shown without an anchor crashes.
 
 ## Building it
+
+First make the note editor, with Node 22.12 or later, and again whenever `src/homebase-web` changes:
+
+```bash
+npm --prefix src/homebase-web ci && npm --prefix src/homebase-web run build:phone
+```
+
+`./scripts/check.sh` makes it too. Without it the app builds, and a debug build stops and says so when a note
+is opened.
 
 Open `src/Uncloud.iOS/Uncloud.xcodeproj` in Xcode 16 or later, choose your team under **Signing &
 Capabilities**, and run. To try it in the simulator against a host on the same Mac, start one with

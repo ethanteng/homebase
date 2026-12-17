@@ -9,9 +9,9 @@ A note is a web page in the person's own folder, and so is a list. A notebook is
 database: notes sync to computers, go in the backup, come back from Trash and are shared by link because
 they're files, and they open in any browser without Uncloud.
 
-This document is the design. Built so far are the engine (phase 1), in `src/Homebase.Core/Notes`, with
-[`/api/notes`](#the-api), and the web app's Notes and To-dos (phase 2), in `src/homebase-web/src` (`Notes.tsx`,
-`Todos.tsx` and the editor in `pages`). The iPhone app is next.
+This document is the design, and all three of its parts are built: the engine, in `src/Homebase.Core/Notes`, with
+[`/api/notes`](#the-api); the web app's Notes and To-dos, in `src/homebase-web/src` (`Notes.tsx`,
+`Todos.tsx` and the editor in `pages`); and the iPhone app's Notes tab, in `src/Uncloud.iOS`.
 [Still open](#still-open) lists what's left to settle, and [Phases](#phases) the
 order it's built in. What pages already do, such as how they're shown and what a save keeps, is in
 [technical.md](technical.md#notes-and-pages); this builds on it.
@@ -513,19 +513,45 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
   deleted somewhere else are there too, to copy.
 - **On a narrow window**, the list or the note, with a way back, as Chat has.
 
-The editor keeps `data-day` and `data-done` (`schema.ts`, `serialize.ts`). Any other that's made, such as the
-iPhone app's, has to before it can save a page, or editing one drops them.
+The editor keeps `data-day` and `data-done` (`schema.ts`, `serialize.ts`). Any other that's made has to before
+it can save a page, or editing one drops them. The iPhone app's is this one.
 
 ## The iPhone app
 
 - **Tabs**: Files, Notes, Mail, Calendar and Chat. Settings is behind a gear on Files (4C).
 - **Notes** switches between **Notes** and **To-Dos** at the top. The notebook is chosen from the title, as
-  on the web.
-- **A new to-do** opens as a sheet: its words, its list, and Today, Tomorrow, Friday, No Day or a month.
-- **The editor** is the first page editor on the iPhone, which only previews pages today. The plan is to
-  carry the web app's editor in the app and show it in a web view with the app's own bar, so that one piece
-  of code decides how a note is read and written. To be settled, with a spike, when that phase starts.
-- **Away from the host** it shows what it had, and says so. Writing offline is [still open](#still-open).
+  on the web, which is also where a new one is made.
+- **A note** has **Share** and, under **More**, **Move to…** and **Delete**. Over the keyboard are how the text
+  looks, a checklist, a list, a picture from the camera or from Photos, **Undo** and a button to be done. A day
+  is picked from the calendar button on a checklist line, in the app's own sheet.
+- **A new to-do** opens as a sheet: its words, its list, and Today, Tomorrow, Friday, No Day or a month. Tapping
+  one from a list opens the same sheet, to reword it, move it or delete it. Tapping one from a note opens the
+  note. A list is a screen of its own, with a line to go on adding to it.
+- **A page in My files** still opens in Quick Look.
+
+**The editor is the web app's**, carried in the app and shown in a web view with the app's own bars around it, so
+that one piece of code decides how a note is read, written and saved. `npm run build:phone` makes it from
+`src/homebase-web/src/phone`, as a page, a script, styles and the licences of what's in them, into
+`src/Uncloud.iOS/Uncloud/Editor`, which isn't in the repository. There's one web view for as long as somebody's
+signed in (`NoteEditor.swift`): a note that's been left goes on being saved in it whatever else is on the screen.
+
+- **It never has the session.** Its page is at an address of the app's own, `uncloud-note://app`, and it can load
+  nothing else. What it asks of the host is asked by the app (`NoteParts`), as the app's session, and only for
+  pages, pictures and notes (`noteMayAsk`). Links are opened by the app: another note in the same tab, a file in
+  Quick Look, and anything on the web in Safari.
+- **Pictures** are sent by the app, from the file. The editor has only a small one to show meanwhile.
+
+**Nothing typed is lost to iOS,** which closes an app in the background whenever it likes. What's typed and isn't
+saved is handed to the app as it's typed (`keeping.ts`), and kept on the phone until it is (`NoteDrafts.swift`),
+with its sitting, the number of its last save and the page it started from. The next time the app is open it's
+gone on from as the same sitting, so a save whose answer never came isn't taken for somebody else's, and a line
+ticked elsewhere meanwhile goes in as [it would have](#while-the-note-is-open-elsewhere). If the note was
+rewritten elsewhere, what was typed is kept as a copy beside it. A session that ends by itself leaves what was
+typed for when they're back. Signing out tries to save it first, and asks before losing it.
+
+**Away from the host** the app shows what it had: the notes listed, those opened before with their pictures, and
+the to-dos. A note can be written in, or started, and is saved once the host is back. Ticking or adding a to-do
+needs the host, and says so. What's still to do is [still open](#still-open).
 
 ## What changes elsewhere
 
@@ -552,7 +578,9 @@ iPhone app's, has to before it can save a page, or editing one drops them.
    them would need the order kept in the pages.
 7. **Hearing of changes at once.** An open note or To-dos page looks again when it comes to the front and
    every so often, not the moment something changes, as Mail, Chat and Calendar do with `/changes`.
-8. **Writing offline** on the iPhone, and what happens when it's back.
+8. **More of it offline** on the iPhone. A note is written in and saved later, but a to-do can't be ticked or
+   added away from the host, and a note that was never opened there can't be read. A picture on its way when iOS
+   closes the app isn't kept with what was typed, so one taken with the camera can be lost.
 9. **Deleting a note puts two things in Trash**, the note and its pictures' folder, which are put back
    separately.
 10. **The lines at the top of an Evernote note**, about its notebook, dates and tags, become ordinary text
@@ -571,5 +599,7 @@ iPhone app's, has to before it can save a page, or editing one drops them.
    through Editor links, and To-dos under it: built, December 2026. Tested in `sitting.test.tsx`,
    `notes.test.tsx` and `pageView.test.tsx`, against a host that keeps versions, sittings and numbers as the
    real one does, and `todos.test.tsx`.
-3. **The iPhone app**: the tabs, Notes and To-Dos, and the editor.
+3. **The iPhone app**: the Notes tab, with To-Dos, and the web app's editor in it, and Settings behind a gear:
+   built, December 2026. Tested in `phone.test.tsx`, for what's kept on the phone and gone on from, and
+   `NotesTests.swift`. Tried in the simulator, and not yet on a phone.
 4. **Later**: what's [still open](#still-open).

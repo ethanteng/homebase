@@ -95,7 +95,7 @@ plugged into it.
   [Notes from Evernote](#notes-from-evernote). For Notion, export your pages: see
   [Pages from Notion](#pages-from-notion).
 - **Notes are simple.** There are no attachments other than pictures, no tables or databases of your own, and
-  no editing a note together at once. They're in the browser for now, and in the iPhone app later.
+  no editing a note together at once.
 - Syncing a Windows or Linux computer needs a free app called Syncthing, set up by hand.
 - Windows can't be the host yet, though Windows computers can use Uncloud in a browser.
 
@@ -307,6 +307,9 @@ the backup and open in any browser.
 
 Notes from Evernote and pages from Notion are in the same list, with their notebooks in the same menu,
 including ones added before Uncloud could do this. They open to read. Click **Edit** to change one.
+
+In the iPhone app, notes and to-dos are both in the **Notes** tab. What you type in a note while Uncloud can't be
+reached is kept on the phone, and saved once it can be.
 
 Good to know:
 

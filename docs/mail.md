@@ -1194,7 +1194,7 @@ there takes the tab away. It has:
 - **Mailboxes:** every inbox together, with Starred, Sent, Drafts, All Mail, Junk and Trash, then each
   account's own folders (and labels, for Gmail), with what's unread. A disconnected account's copy
   is still there to read. Connecting, disconnecting and aliases stay in the web app for now. Each
-  account is listed by its address alone under **Mail Accounts** in the Settings tab
+  account is listed by its address alone under **Mail Accounts** in Settings
   ([ios.md](ios.md#settings)), and opens to how far its copy has got, how many messages are only in
   Uncloud, and when its mail leaves the provider
   ([Removing mail from the provider](#removing-mail-from-the-provider)), asked as the web app asks it.
@@ -1285,7 +1285,7 @@ subject. The host notices the mail, and a relay at uncloud.life asks Apple to te
   signing profile does.
 - Tapping a notification opens Mail on the Inbox, every account's together. While Mail is on screen
   a notification doesn't show, since the list shows the mail itself.
-- The **Mail** switch under Notifications in the Settings tab turns them off, and tells the host to stop at once, or,
+- The **Mail** switch under Notifications in Settings turns them off, and tells the host to stop at once, or,
   if it can't be reached, each time the app comes to the front until it has heard. It turns them
   back on too. If they're off for Uncloud in Settings, a button there opens Settings, and the host
   stops telling the phone until they're allowed again.
