@@ -269,6 +269,25 @@ describe("Notes", () => {
     await waitFor(() => expect([...server.pages.keys()]).toContain("Notes/Garden/Beans.html"));
   });
 
+  it("keeps a new note that's started the moment a notebook's list comes", async () => {
+    some();
+    books.push({ path: "Notes/Garden", name: "Garden", from: "notes", notes: 0 });
+    await openNotes();
+    await choose("All notes", "Recipes");
+    await waitFor(() => expect(rows()).toEqual(["Pad thai"]));
+    const list = document.querySelector(".notes-rows")!;
+    // As soon as the list is drawn, which is before the page has got to choosing what's open beside it.
+    const quick = new MutationObserver(() => {
+      if (rows().length > 0) return;
+      quick.disconnect();
+      screen.getByRole("button", { name: "New note" }).click();
+    });
+    quick.observe(list, { childList: true, subtree: true });
+    await choose("Recipes", "Garden");
+    expect(await editor()).toBeInTheDocument();
+    quick.disconnect();
+  });
+
   it("searches as it's typed, and goes back to all of them", async () => {
     some();
     await openNotes();
