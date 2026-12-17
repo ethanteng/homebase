@@ -21,6 +21,8 @@ export interface Row extends Todo {
   adding?: { id: string; failed: string | null };
   /** Words typed for it that couldn't be saved, for typing again from. */
   unsaved?: string;
+  /** The host no longer returns the row that these unsaved words were for. */
+  detached?: boolean;
 }
 
 const CANT_REACH = "Uncloud can’t be reached.";
@@ -83,13 +85,17 @@ export class TodoStore {
       const page = await listTodos(dateOf(today()));
       if (asked !== this.loads || changes !== this.changes || this.account !== account) return;
       const before = this.rows ?? [];
-      const keys = new Map(before.filter((row) => !row.adding).map((row) => [row.id, row]));
+      const keys = new Map(before.filter((row) => !row.adding && !row.detached).map((row) => [row.id, row]));
+      const returned = new Set(page.todos.map((todo) => todo.id));
       this.rows = [
         ...page.todos.map((todo): Row => {
           const same = keys.get(todo.id);
           return { ...todo, key: same?.key ?? this.key(), ...(same?.unsaved !== undefined && { unsaved: same.unsaved }) };
         }),
-        ...before.filter((row) => row.adding),
+        ...before.flatMap((row) => {
+          if (row.adding || row.detached) return [row];
+          return row.unsaved !== undefined && !returned.has(row.id) ? [{ ...row, detached: true }] : [];
+        }),
       ];
       this.lists = page.lists;
       this.reading = page.reading;
@@ -136,7 +142,7 @@ export class TodoStore {
   /** Changes one, on the page at once, and back again if the host can't. */
   change(key: string, change: TodoChange): void {
     const before = this.row(key);
-    if (!before || before.adding) return;
+    if (!before || before.adding || before.detached) return;
     const list = change.list === undefined ? undefined : this.lists.find((one) => one.path === change.list);
     this.error = "";
     this.set(key, {
@@ -228,18 +234,19 @@ export class TodoStore {
     });
   }
 
-  /** Adds one again that couldn't be. */
-  retry(key: string): void {
+  /** Adds one again that couldn't be, optionally to a different list if its original list is gone. */
+  retry(key: string, list?: TodoList): void {
     const adding = this.row(key)?.adding;
     if (!adding?.failed) return;
-    this.set(key, { adding: { ...adding, failed: null } });
+    // The same request may already have succeeded even if its old list has since gone.
+    this.set(key, { adding: { ...adding, failed: null }, ...(list && { path: list.path, list: list.name }) });
     this.send(key);
   }
 
   /** Lets go of one that couldn't be added, or of words that couldn't be saved. */
   forget(key: string): void {
     const row = this.row(key);
-    if (row?.adding) this.set(key, null);
+    if (row?.adding || row?.detached) this.set(key, null);
     else if (row) this.set(key, { unsaved: undefined });
   }
 
@@ -247,7 +254,7 @@ export class TodoStore {
   remove(key: string): void {
     const before = this.rows ?? [];
     const row = this.row(key);
-    if (!row || row.adding) return;
+    if (!row || row.adding || row.detached) return;
     this.error = "";
     const at = before.indexOf(row);
     // Out of sight, but still here for anything already on its way to find its id by.

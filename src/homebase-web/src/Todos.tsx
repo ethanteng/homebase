@@ -98,7 +98,16 @@ export default function Todos({
   }, [store, reading, store.version]);
 
   const now = today();
-  const rows = store.rows ?? [];
+  const allRows = store.rows ?? [];
+  const rows = allRows.filter((row) => !row.detached);
+  // One being added to the default list can be shown before the list itself exists.
+  const lists = store.lists.length === 0 && rows.some((row) => row.adding && row.path === "")
+    ? [{ path: "", name: "To-dos", shared: false, open: 0 }]
+    : store.lists;
+  const listed = new Set(lists.map((list) => list.path));
+  const drafts = allRows.filter((row) =>
+    row.detached || (row.adding && row.day === null && !listed.has(row.path)),
+  );
   const days = new Map<string, Row[]>();
   for (const row of rows) {
     if (row.day === null) continue;
@@ -106,8 +115,6 @@ export default function Todos({
     days.set(under, [...(days.get(under) ?? []), row]);
   }
   const byDay = [...days].sort(([a], [b]) => (a < b ? -1 : 1));
-  // One being added to a list that isn't there yet is in the card it'll have.
-  const lists = store.lists.length === 0 && rows.some((row) => row.adding) ? [{ path: "", name: "To-dos", shared: false, open: 0 }] : store.lists;
 
   const arrange = async (work: () => Promise<unknown>, said?: string) => {
     try {
@@ -126,7 +133,9 @@ export default function Todos({
       store={store}
       where={where}
       onOpenNote={onOpenNote}
-      onMove={store.lists.length > 1 ? () => setAsking({ what: "move", row }) : undefined}
+      onMove={(row.adding ? !listed.has(row.path) && store.lists.length > 0 : store.lists.length > 1)
+        ? () => setAsking({ what: "move", row })
+        : undefined}
     />
   );
 
@@ -177,6 +186,26 @@ export default function Todos({
             ))}
           </div>
           <div className="todos-lists">
+            {drafts.length > 0 && (
+              <section className="todos-card" aria-label="Unsaved to-dos">
+                <header><h2>Unsaved to-dos</h2></header>
+                <ul>
+                  {drafts.map((row) =>
+                    row.detached ? (
+                      <li key={row.key} className="todos-row todos-failed">
+                        <input className="todos-edit" aria-label="Unsaved wording" value={row.unsaved} readOnly />
+                        <span>The original to-do changed or disappeared.</span>
+                        <button type="button" className="button secondary" onClick={() => store.forget(row.key)}>
+                          Discard wording
+                        </button>
+                      </li>
+                    ) : (
+                      item(row, "card")
+                    ),
+                  )}
+                </ul>
+              </section>
+            )}
             {lists.map((list) => (
               <section key={list.path} className="todos-card" aria-label={list.name}>
                 <header>
@@ -253,7 +282,7 @@ export default function Todos({
         </Sheet>
       )}
       {asking?.what === "move" && (
-        <Sheet title={`Move “${asking.row.text}”`} onClose={() => setAsking(null)}>
+        <Sheet title={asking.row.adding ? `Add “${asking.row.text}” to a list` : `Move “${asking.row.text}”`} onClose={() => setAsking(null)}>
           <ul className="folder-list notes-move" aria-label="Lists">
             {store.lists.map((list) => (
               <li key={list.path}>
@@ -264,7 +293,8 @@ export default function Todos({
                   aria-current={list.path === asking.row.path || undefined}
                   onClick={() => {
                     setAsking(null);
-                    store.change(asking.row.key, { list: list.path });
+                    if (asking.row.adding) store.retry(asking.row.key, list);
+                    else store.change(asking.row.key, { list: list.path });
                   }}
                 >
                   <span>{list.name}</span>
@@ -493,6 +523,11 @@ function TodoRow({
         <button type="button" className="button secondary" onClick={() => store.retry(row.key)}>
           Try again
         </button>
+        {onMove && (
+          <button type="button" className="button secondary" onClick={onMove}>
+            Choose list…
+          </button>
+        )}
         <button type="button" className="button secondary" onClick={() => store.forget(row.key)}>
           Remove
         </button>

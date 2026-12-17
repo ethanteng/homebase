@@ -69,7 +69,8 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
     const there = added.get(adding);
     if (there) return json(there);
     if (!list && !lists.some((one) => one.name === "To-dos")) lists.push({ path: "To-dos/To-dos.html", name: "To-dos", shared: false, open: 0 });
-    const into = lists.find((one) => one.path === (list ?? "To-dos/To-dos.html"))!;
+    const into = lists.find((one) => one.path === (list ?? "To-dos/To-dos.html"));
+    if (!into) return json({ detail: "That list isn’t there any more." }, 404);
     const made = inList(text, into.name, day);
     todos.push(made);
     added.set(adding, shown(made));
@@ -366,6 +367,30 @@ describe("something done to one", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(todos.map((todo) => todo.text)).toContain("Oat milk, two"));
   });
+
+  it("keeps unsent words when the original to-do is reworded in another window", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Oat milk" }));
+    todos.find((todo) => todo.text === "Oat milk")!.text = "Soy milk";
+    const field = screen.getByRole("textbox", { name: "What’s to be done" });
+    fireEvent.change(field, { target: { value: "Oat milk, two" } });
+    fireEvent.blur(field);
+
+    const draft = await under("Unsaved to-dos");
+    expect(within(draft).getByRole("textbox", { name: "Unsaved wording" })).toHaveValue("Oat milk, two");
+    expect(await box("Soy milk")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Oat milk" })).toBeNull();
+    expect(todoStore(`u${person}`).unsaved).toBe(true);
+
+    // Even a new row with the old words is a separate row from the draft.
+    todos.push(inList("Oat milk", "Groceries"));
+    await act(() => todoStore(`u${person}`).load());
+    expect(await box("Oat milk")).toBeInTheDocument();
+    fireEvent.click(within(draft).getByRole("button", { name: "Discard wording" }));
+    expect(screen.queryByRole("region", { name: "Unsaved to-dos" })).toBeNull();
+    expect(changes()).toHaveLength(1);
+    expect(todoStore(`u${person}`).unsaved).toBe(false);
+  });
 });
 
 describe("one that couldn't be added", () => {
@@ -392,6 +417,30 @@ describe("one that couldn't be added", () => {
     await waitFor(() => expect(todos.filter((todo) => todo.text === "Rice")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(/Not added/)).toBeNull());
     expect(todoStore(`u${person}`).unsaved).toBe(false);
+  });
+
+  it("can send a failed undated addition to a different list after its list disappears", async () => {
+    open();
+    await under("Groceries");
+    lists = lists.filter((list) => list.name !== "Groceries");
+    await add("Rice");
+
+    const drafts = await under("Unsaved to-dos");
+    expect(within(drafts).getByText("Rice")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Groceries" })).toBeNull();
+    expect(within(drafts).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(within(drafts).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    fireEvent.click(within(drafts).getByRole("button", { name: "Choose list…" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Add “Rice” to a list" })).getByRole("button", { name: "House" }));
+
+    await waitFor(() => expect(todoStore(`u${person}`).unsaved).toBe(false));
+    expect(within(await under("House")).getByRole("checkbox", { name: "Rice" })).toBeInTheDocument();
+    const requests = vi.mocked(fetch).mock.calls
+      .filter(([, init]) => init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(requests.map((request) => request.list)).toEqual(["To-dos/Groceries.html", "To-dos/House.html"]);
+    expect(requests[0].adding).toBeTruthy();
+    expect(requests[1].adding).toBe(requests[0].adding);
   });
 
   it("isn't added twice when it was only the answer that was lost", async () => {
