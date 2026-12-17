@@ -9923,3 +9923,299 @@ button.booking-coming-line:hover {
     padding: 18px 16px 48px;
   }
 }
+
+/* To-dos (docs/notes.md, The web app): the days on the left, with a line over them to add one, and a card
+   for each list on the right. Under each other on a narrow window. */
+.todos-heading {
+  margin-bottom: 18px;
+}
+.todos-heading ~ .error-message {
+  margin: 0 0 16px;
+}
+.todos-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 664fr) minmax(280px, 423fr);
+  gap: 32px;
+  align-items: start;
+}
+.todos-days {
+  min-width: 0;
+}
+.todos-days ul,
+.todos-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.todos-days h2 {
+  margin: 22px 0 2px;
+  font-size: 19px;
+}
+.todos-done {
+  max-width: 760px;
+}
+.todos-done section:first-child h2 {
+  margin-top: 0;
+}
+.todos-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 8px 9px 8px 17px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--muted);
+}
+.todos-add:focus-within {
+  border-color: var(--accent-text);
+}
+.todos-add > input,
+.todos-add-to > input {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 36px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font-size: 16px;
+}
+.day-chip.todos-choice {
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+}
+select.todos-choice {
+  max-width: 180px;
+}
+.day-button {
+  position: relative;
+  display: inline-flex;
+}
+.day-button .day-picker {
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  cursor: default;
+}
+.day-button.over .day-picker {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.todos-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 47px;
+  font-size: 17px;
+}
+.todos-days .todos-row {
+  border-bottom: 1px solid var(--line);
+}
+.todos-row > input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.todos-words {
+  min-width: 0;
+  padding: 4px 0;
+  font-size: inherit;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.todos-words {
+  cursor: text;
+}
+.todos-row.done .todos-words {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.todos-edit {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  margin: 0 0 0 -7px;
+  padding: 0 6px;
+  border: 1px solid var(--accent-text);
+  border-radius: 6px;
+  outline: none;
+  background: var(--paper);
+  color: var(--text);
+  font-size: inherit;
+}
+.todos-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-left: auto;
+}
+.todos-tools {
+  display: flex;
+  flex-shrink: 0;
+}
+.todos-tools .icon-button {
+  width: 34px;
+  height: 34px;
+}
+/* Out of the way until the to-do is pointed at, or something of its own is open. */
+@media (hover: hover) {
+  .todos-tools {
+    opacity: 0;
+  }
+  .todos-row:hover .todos-tools,
+  .todos-tools:focus-within,
+  .todos-tools:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .todos-tools .day-button > button {
+    display: none;
+  }
+}
+.todos-note,
+.todos-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 260px;
+  font-size: 14px;
+}
+.todos-list {
+  color: var(--muted);
+}
+.todos-note {
+  padding: 0;
+  color: var(--accent-text);
+}
+.todos-note svg {
+  flex-shrink: 0;
+}
+.todos-note span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.todos-note:hover span {
+  text-decoration: underline;
+}
+.todos-failed {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 0;
+  color: var(--danger-text);
+  font-size: 15px;
+}
+.todos-failed .button {
+  min-height: 34px;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+.todos-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.todos-card {
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.todos-card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin-right: -10px;
+}
+.todos-card header h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.todos-card header > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.todos-card header .menu-wrap {
+  margin-left: auto;
+}
+.todos-card .todos-row {
+  min-height: 34px;
+  margin-right: -10px;
+  font-size: 16px;
+}
+.todos-card .todos-row > input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+}
+.todos-add-to {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 40px;
+  padding-left: 1px;
+  color: var(--muted);
+}
+.button[aria-pressed="true"] {
+  border-color: var(--nav-active-bg);
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+@media (max-width: 1000px) {
+  .todos-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+}
+@media (max-width: 820px) {
+  .todos-add > input {
+    flex-basis: calc(100% - 34px);
+  }
+  /* What's to be done has the line to itself, with where it's from under it. */
+  .todos-days .todos-row {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding: 6px 0;
+  }
+  .todos-days .todos-words,
+  .todos-days .todos-edit {
+    flex: 1 1 0;
+    min-width: calc(100% - 92px);
+  }
+  .todos-days .todos-row .day-chip,
+  .todos-days .todos-note,
+  .todos-days .todos-list {
+    order: 1;
+    margin-left: 32px;
+  }
+  .todos-days .todos-end {
+    display: contents;
+  }
+  .todos-days .day-chip + .todos-end > :is(.todos-note, .todos-list) {
+    margin-left: 0;
+  }
+  /* From the edge of the page, not of the button, which can be anywhere along the line. */
+  .todos-add .day-button .day-picker {
+    right: auto;
+    left: 0;
+  }
+}
