@@ -158,6 +158,10 @@ export class Sitting {
   /** Whose it is, so that what one person typed is never sent as somebody else. */
   readonly account = account;
 
+  get isCurrentAccount(): boolean {
+    return this.account === account;
+  }
+
   private id = newId();
   private number = 0;
   /** The page the host has, as far as anybody here knows, and which version that is. */

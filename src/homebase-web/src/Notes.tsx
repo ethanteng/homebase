@@ -380,27 +380,28 @@ export default function Notes({
    * Saves the open note and lets go of it, so its file is where and what it will be, then does something
    * with that, and opens the note again wherever it is now.
    */
-  async function act(work: (path: string) => Promise<string | null>) {
+  async function act(work: (path: string, sitting: Sitting) => Promise<string | null>) {
     const sitting = open;
-    if (!sitting || busy) return;
+    if (!sitting || busy || sitting.account !== userId || !sitting.isCurrentAccount) return;
     setBusy(true);
     setError("");
     let path: string | null = null;
     try {
       path = await sitting.end();
+      if (!sitting.isCurrentAccount) return;
       if (path === null) return setError(CANT);
-      const now = await work(path);
+      const now = await work(path, sitting);
       if (now === null) return;
       path = now;
     } catch (failure) {
-      failed(failure);
+      if (sitting.isCurrentAccount) failed(failure);
     } finally {
       setBusy(false);
     }
-    if (path === null) return;
+    if (path === null || !sitting.isCurrentAccount) return;
     const reopened = openPage(host, path);
     await reopened.open();
-    if (opened.current === sitting) setOpen(reopened);
+    if (sitting.isCurrentAccount && opened.current === sitting) setOpen(reopened);
     // Another note was opened meanwhile.
     else reopened.unseen();
   }
@@ -426,8 +427,9 @@ export default function Notes({
     });
   const move = (to: string | null) => {
     setDialog(null);
-    void act(async (path) => {
-      const placed = await moveNote(path, to);
+    void act(async (path, sitting) => {
+      const placed = await moveNote(path, to, userId);
+      if (!sitting.isCurrentAccount) return null;
       changes.current++;
       setNotes(
         (before) =>
@@ -444,21 +446,24 @@ export default function Notes({
   async function remove() {
     const sitting = open;
     setDialog(null);
-    if (!sitting || busy) return;
+    if (!sitting || busy || sitting.account !== userId || !sitting.isCurrentAccount) return;
     setBusy(true);
     setError("");
     // Where it is in the list now, before it's named for its title, so the one after it can be opened.
     const was = sitting.path;
     const at = rows.findIndex((note) => note.path === was);
     // What's just been typed goes to Trash with the rest of it, if it can be saved.
-    const path = (await sitting.end()) ?? sitting.path;
-    const left = rows.filter((note) => note.path !== path && note.path !== was);
+    let path: string | null = null;
     try {
+      path = (await sitting.end()) ?? sitting.path;
+      if (!sitting.isCurrentAccount) return;
+      const left = rows.filter((note) => note.path !== path && note.path !== was);
       if (path !== null)
-        await deleteNote(path).catch((failure: unknown) => {
+        await deleteNote(path, userId).catch((failure: unknown) => {
           // It's gone already.
           if (!(failure instanceof ProblemError && failure.status === 404)) throw failure;
         });
+      if (!sitting.isCurrentAccount) return;
       sitting.abandon();
       changes.current++;
       setNotes((before) => before && before.filter((note) => note.path !== path && note.path !== was));
@@ -470,6 +475,7 @@ export default function Notes({
       again();
       onChanged();
     } catch (failure) {
+      if (!sitting.isCurrentAccount) return;
       failed(failure);
       if (path !== null) setOpen(openPage(host, path));
     } finally {

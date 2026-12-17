@@ -332,6 +332,25 @@ describe("a note", () => {
     expect(await screen.findByText("Moved to Trash.")).toBeInTheDocument();
   });
 
+  it.each(["Move to…", "Delete"])("cancels %s if the account changed while the editor was closing", async (action) => {
+    some();
+    await openNotes();
+    await editor();
+    const sitting = openSittings("own").find((one) => one.attached)!;
+    let finish!: (path: string | null) => void;
+    const ending = vi.spyOn(sitting, "end").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+
+    await choose("More", action);
+    const dialog = screen.getByRole("dialog", { name: action === "Delete" ? /^Delete/ : /^Move/ });
+    fireEvent.click(within(dialog).getByRole("button", { name: action === "Delete" ? "Delete" : "Recipes" }));
+    expect(ending).toHaveBeenCalledOnce();
+
+    unsavedWork.signedInAs("replacement");
+    await act(async () => finish(sitting.path));
+    expect(asked.some((one) => /^(POST \/notes\/move|DELETE \/notes\?)/.test(one))).toBe(false);
+    unsavedWork.signedInAs(`u${person}`);
+  });
+
   it("gives way to the next one when it's deleted, even just made and not yet named", async () => {
     some();
     await openNotes();
