@@ -19,7 +19,6 @@ struct FilesView: View {
     var body: some View {
         NavigationStack(path: $folders) {
             FolderView(folder: .top) { showingSettings = true }
-
                 .navigationDestination(for: Folder.self) { folder in
                     FolderView(folder: folder)
                 }
