@@ -15,7 +15,7 @@ namespace Homebase.Core.Calendar;
 internal static partial class CalendarReading
 {
     /// <summary>Raised when events are read differently, so copies from before are read again from what was sent.</summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     public const string Ics = "ics";
     public const string Google = "google";
@@ -126,7 +126,8 @@ internal static partial class CalendarReading
         var location = Blank(each.Location);
         string? Extra(string name) => Blank(each.Properties.FirstOrDefault(property => property.Name == name)?.Value?.ToString());
         var link = Web(each.Url?.ToString());
-        var also = each.RecurrenceDates.GetAllDates().Concat(each.RecurrenceDates.GetAllPeriods().Select(period => period.StartTime)).Select(zones.Time).ToList();
+        var periods = each.RecurrenceDates.GetAllPeriods().ToList();
+        var also = each.RecurrenceDates.GetAllDates().Concat(periods.Select(period => period.StartTime)).Select(zones.Time).ToList();
         var shown = string.Equals(each.Transparency, "OPAQUE", StringComparison.OrdinalIgnoreCase);
         var free = string.Equals(each.Transparency, "TRANSPARENT", StringComparison.OrdinalIgnoreCase);
         return new ReadEvent
@@ -148,7 +149,8 @@ internal static partial class CalendarReading
             Rules = [.. each.Properties.AllOf("RRULE").Select(rule => rule.Value?.ToString()).OfType<string>()],
             Also = [.. also.OfType<EventTime>().Where(time => time.Day == start.Day)],
             // A day, for an event at a time, doesn't say when that day it is.
-            Unclear = also.Any(time => time?.Day != start.Day),
+            // A recurrence period can end at a different time than the duration we use for a listed start.
+            Unclear = periods.Count > 0 || also.Any(time => time?.Day != start.Day),
             Except = [.. each.ExceptionDates.GetAllDates().Select(zones.Time).OfType<EventTime>()],
             Original = zones.Time(each.RecurrenceIdentifier?.StartTime),
         };

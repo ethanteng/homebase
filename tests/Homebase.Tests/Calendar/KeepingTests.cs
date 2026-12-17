@@ -578,6 +578,26 @@ public sealed class KeepingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_CalDAV_recurrence_with_its_own_duration_is_spared()
+    {
+        var home = _home.Dav.Calendars["home"] = new TestDavCalendar("Home")
+            .Put("period.ics", TestCalDav.Event("period", ":20270101T180000Z", "Period",
+                "DTEND:20270101T190000Z", "RDATE;VALUE=PERIOD:20270110T180000Z/20270302T180000Z"))
+            .Put("date.ics", TestCalDav.Event("date", ":20270101T180000Z", "Date",
+                "DTEND:20270101T190000Z", "RDATE:20270110T180000Z"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var account = await ConnectAsync(host, owner, _home.ICloud());
+        _home.Backups = new MailBackups(true, null);
+        await Ok(await KeepAsync(owner, account, new { deleting = After30Days }));
+
+        await BackUpAsync(host, account);
+
+        Assert.Equal(["period.ics"], home.Events.Keys);
+        Assert.Equal(["Date", "Date"], await OwnAsync(owner));
+    }
+
+    [Fact]
     public async Task Over_CalDAV_nobody_is_told_and_a_calendar_put_back_from_a_backup_loses_nothing()
     {
         var home = _home.Dav.Calendars["home"] = new TestDavCalendar("Home")
