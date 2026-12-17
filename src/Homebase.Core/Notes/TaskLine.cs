@@ -310,7 +310,7 @@ internal static partial class TaskLines
                 ? lines[key.Number]
                 : null);
         if (line is null) return html;
-        if (change.Removes) return Remove(html, line);
+        if (change.Removes && change.Next is null) return Remove(html, line);
         if (change.Beside is { } beside) return Find(lines, beside) is { } other ? Move(html, line, other, change.Below) : html;
 
         var marks = line.Marks;
@@ -320,6 +320,13 @@ internal static partial class TaskLines
         if (change.ChangesTime) marks = marks with { Time = change.Time };
         if (change.ChangesRepeat) marks = marks with { Repeat = change.Repeat };
         if (change.Order is { } order) marks = marks with { Order = order };
+        if (change.Removes)
+        {
+            var successor = change.Next is { } next && change.Done == true && !line.Done && marks is { Repeat: not null, Day: not null }
+                ? Coming(html, line, marks, next)
+                : "";
+            return Remove(html, line, successor);
+        }
         // From the last of them to the first, so each is still where it was found.
         var page = html;
         if (change.Done == true && !line.Done && marks is { Repeat: not null, Day: not null })
@@ -402,11 +409,11 @@ internal static partial class TaskLines
     }
 
     /// <summary>Takes a line out, leaving any lines under it in its place, and no list with nothing in it.</summary>
-    private static string Remove(string html, TaskLine line)
+    private static string Remove(string html, TaskLine line, string successor = "")
     {
         var under = string.Concat(line.At.Under.Select(list => html[list]));
         var (from, to) = (line.At.Whole.Start.Value, line.At.Whole.End.Value);
-        return under.Length == 0 ? Cut(html, from, to) : html[..from] + under + html[to..];
+        return under.Length == 0 && successor.Length == 0 ? Cut(html, from, to) : html[..from] + under + successor + html[to..];
     }
 
     /// <summary>Takes out a whole line, and the list it's in if that's all there was in it.</summary>

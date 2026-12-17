@@ -75,6 +75,23 @@ public sealed class TodoPlansTests : IDisposable
 
     // ───────────────────────────── How it comes back ─────────────────────────────
 
+    [Fact]
+    public async Task Completing_and_moving_a_repeat_keeps_its_next_occurrence_in_the_original_list()
+    {
+        var source = (await _notes.CreateListAsync("House", None)).Path;
+        var destination = (await _notes.CreateListAsync("Filed", None)).Path;
+        var task = await Add("Bins", 16, source, "19:00", Wednesdays);
+
+        var done = await _notes.ChangeAsync(task.Id, new TodoChange(true, false, null, null, destination) { Today = Today }, None);
+
+        Assert.Equal((destination, true, Day(16), null), (done.Path, done.Done, done.Day, done.Repeat));
+        var kept = Assert.Single(TaskLines.Read(Text(source)));
+        Assert.Equal(("Bins", false, Day(23), "19:00", Wednesdays),
+            (kept.Words, kept.Done, kept.Day, kept.Marks.Time, kept.Marks.Repeat));
+        var moved = Assert.Single(TaskLines.Read(Text(destination)));
+        Assert.Equal(("Bins", true, Day(16), null), (moved.Words, moved.Done, moved.Day, moved.Marks.Repeat));
+    }
+
     [Theory]
     [InlineData("FREQ=DAILY", "2026-12-16", "2026-12-16", "2026-12-17")]
     [InlineData("FREQ=DAILY;INTERVAL=3", "2026-12-17", "2026-12-16", "2026-12-20")]

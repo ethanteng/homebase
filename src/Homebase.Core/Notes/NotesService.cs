@@ -601,7 +601,8 @@ public sealed class NotesService : IDisposable
         var lines = TaskLines.Read(html);
         var line = Line(lines, todo);
         // As it's to be, with everything it holds but the lines under it, which stay.
-        var changed = TaskLines.Apply(html, Changed(line, lines, change), loosely: false);
+        var completion = Changed(line, lines, change);
+        var changed = TaskLines.Apply(html, completion with { Next = null }, loosely: false);
         var now = TaskLines.Read(changed)[line.Number];
         var added = await AddAsync(to, new LineChange(Line: null)
         {
@@ -613,7 +614,8 @@ public sealed class NotesService : IDisposable
             Repeat = now.Marks.Repeat,
             Order = now.Marks.Order
         }, cancellationToken);
-        try { await RemoveLineAsync(todo, keep: false, cancellationToken, read: line); }
+        // The next occurrence belongs to the original list. Save it with the removal so a failed move can't create it twice.
+        try { await RemoveLineAsync(todo, keep: false, cancellationToken, read: line, completion: completion); }
         catch
         {
             await RemoveLineAsync(added, keep: false, CancellationToken.None);
@@ -624,14 +626,17 @@ public sealed class NotesService : IDisposable
 
     /// <param name="read">The line as it was read, to take out only if it's still that: ticked since, say, it would be lost.</param>
     private Task<string> RemoveLineAsync(Todo todo, bool keep, CancellationToken cancellationToken, TaskLine? read = null,
-        Action<IReadOnlyList<TaskLine>, TaskLine>? removing = null) =>
+        Action<IReadOnlyList<TaskLine>, TaskLine>? removing = null, LineChange? completion = null) =>
         _library.ChangeLineAsync(todo.Path, lines =>
         {
             var line = Line(lines, todo);
             if (read is not null && line.Marks with { Order = null } != read.Marks with { Order = null })
                 throw new LibraryException("This to-do is being changed somewhere else. Try again in a moment.", "busy");
             removing?.Invoke(lines, line);
-            return new LineChange(line.Key(lines)) { Removes = true };
+            var key = line.Key(lines);
+            return completion?.Next is not null
+                ? completion with { Line = key, Removes = true }
+                : new LineChange(key) { Removes = true };
         }, keep, cancellationToken);
 
     /// <summary>What's to be done to a line for this, and when it was done if that's what it is.</summary>
