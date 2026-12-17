@@ -172,9 +172,14 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
     private static EventTime? First(ReadSeries series, DateTimeZone viewer)
     {
         var from = series.Main!.Start.ToInstant(viewer) - NodaTime.Duration.FromDays(1);
-        for (var days = 32; days <= 32 * 400; days *= 4)
-            if (CalendarRepeats.Between(series, from, from + NodaTime.Duration.FromDays(days), viewer).FirstOrDefault()?.Original is { } first)
-                return first;
+        // A little at first, which is nearly always enough, and then as far as anything can be: every 99 years is a way to repeat.
+        var last = Instant.FromUtc(CalendarRepeats.LastYear, 1, 1, 0, 0);
+        for (var days = 32; from < last; days *= 4)
+        {
+            var to = from + NodaTime.Duration.FromDays(days);
+            if (CalendarRepeats.Between(series, from, Instant.Min(to, last), viewer).FirstOrDefault()?.Original is { } first) return first;
+            if (to >= last) break;
+        }
         return series.Changed.FirstOrDefault(each => !each.Cancelled)?.Original;
     }
 

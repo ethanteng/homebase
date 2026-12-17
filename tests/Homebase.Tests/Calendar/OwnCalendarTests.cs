@@ -171,6 +171,25 @@ public sealed class OwnCalendarTests : IAsyncDisposable
         Assert.Equal(["2027-03-09T16:30:00Z Dentist", "2027-03-10T16:30:00Z Dentist"], await ScheduleAsync(owner, "2027-03-09", "2027-03-11"));
     }
 
+    /// <summary>Its first time deleted, the next can be a lifetime away, or for the 29th of February every 99 years, four.</summary>
+    [Theory]
+    [InlineData("2027-03-02", "FREQ=YEARLY;INTERVAL=30;BYMONTH=3;BYMONTHDAY=2", "2057-03-02")]
+    [InlineData("2028-02-29", "FREQ=YEARLY;INTERVAL=99;BYMONTH=2;BYMONTHDAY=29", "2424-02-29")]
+    public async Task One_that_is_next_a_long_way_off_is_still_found(string day, string repeat, string next)
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var draft = new { id = new string('a', 32), title = "Anniversary", allDay = true, start = day, end = DateOnly.Parse(day).AddDays(1).ToString("yyyy-MM-dd"), repeat };
+        var made = await Ok(await AddAsync(owner, draft));
+        await Ok(await DeleteAsync(owner, Text(made, "id"), "&which=one"));
+
+        // Sent again, and then changed, it's answered by the time it's next at.
+        var again = await Ok(await AddAsync(owner, draft));
+        Assert.Equal(next, Text(again, "start"));
+        var changed = await Ok(await ChangeAsync(owner, Text(again, "id"), new { which = "all", title = "Golden anniversary" }));
+        Assert.Equal((next, "Golden anniversary"), (Text(changed, "start"), Text(changed, "title")));
+    }
+
     [Fact]
     public async Task Changing_the_whole_series_returns_the_remaining_override()
     {
