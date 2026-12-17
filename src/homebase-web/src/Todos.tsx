@@ -484,7 +484,7 @@ function WhenButton({
   when: When;
   onChange?: (when: When) => void;
   /** Told what it's come to once that's everything. */
-  onClose?: (when: When) => void;
+  onClose?: (when: When, initial: When) => void;
   className: string;
   label: string;
   children: ReactNode;
@@ -495,15 +495,16 @@ function WhenButton({
   const button = useRef<HTMLButtonElement>(null);
   // What's been chosen since it was opened, for when it's shut by its own button.
   const latest = useRef(when);
+  const initial = useRef(when);
   useLayoutEffect(() => {
-    if (open) latest.current = when;
+    if (open) initial.current = latest.current = when;
     // Only as it opens: after that it's what's been chosen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const shut = (chosen: When) => {
     setOpen(false);
     onChange?.(chosen);
-    onClose?.(chosen);
+    onClose?.(chosen, initial.current);
   };
   // Over the button rather than under it, near the foot of the window.
   const [over, setOver] = useState(false);
@@ -685,11 +686,11 @@ function TodoRow({
   const change = (what: TodoChange) => store.change(row.key, what);
   const late = row.day !== null && overdue(row.day) && !row.done;
   // Its own line has gone by the time it's shut, if it's for another day.
-  const given = ({ day, time, repeat }: When) => {
+  const given = ({ day, time, repeat }: When, initial: When) => {
     const what: TodoChange = {
-      ...(day !== row.day && { day }),
-      ...(day !== null && time !== row.time && { time }),
-      ...(day !== null && repeat !== row.repeat && { repeat }),
+      ...(day !== initial.day && { day }),
+      ...(day !== null && time !== initial.time && { time }),
+      ...(day !== null && repeat !== initial.repeat && { repeat }),
     };
     if (Object.keys(what).length > 0) change(what);
   };

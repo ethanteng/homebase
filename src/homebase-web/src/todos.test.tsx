@@ -357,6 +357,24 @@ describe("To-dos", () => {
     expect(changes().map((one) => one.split(" {")[1])).toEqual(['"day":"2026-12-18","time":"09:30"}', '"day":null}']);
   });
 
+  it.each([false, true])("keeps a polled time when closing a picker that did not edit it (day edit: %s)", async (editDay) => {
+    todos = [inList("Early", "House", "2026-12-16", { time: "09:00" })];
+    open();
+    const row = within((await within(await under("House")).findByRole("checkbox", { name: "Early" })).closest("li")!);
+    fireEvent.click(row.getByRole("button", { name: "Change the day" }));
+    todos[0].time = "10:00";
+    const store = todoStore(`u${person}`);
+    await act(() => store.load());
+    expect(row.getByText("Today, 10 AM")).toBeInTheDocument();
+
+    if (editDay) fireEvent.click(row.getByRole("button", { name: "Tomorrow" }));
+    fireEvent.pointerDown(document.body);
+    await act(async () => { await store.settle(); });
+
+    expect(changes().map((one) => one.split(" {")[1])).toEqual(editDay ? ['"day":"2026-12-17"}'] : []);
+    expect(todos[0].time).toBe("10:00");
+  });
+
   it("say when their time has gone by, and that they come back", async () => {
     todos = [
       inList("Early", "House", "2026-12-16", { time: "09:00" }),
