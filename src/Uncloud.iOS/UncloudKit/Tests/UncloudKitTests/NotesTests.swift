@@ -118,6 +118,22 @@ struct NotesTests {
         #expect(request.value(forHTTPHeaderField: "X-Homebase-Request") == "1" && request.value(forHTTPHeaderField: "Origin") == nil)
     }
 
+    @Test func tellsWhichToDoIsWhichOnceTheirListIsRenamed() {
+        func todo(_ id: String, _ text: String, _ path: String = "To-dos/House.html", day: String? = nil, done: Bool = false) -> Todo {
+            Todo(id: id, text: text, done: done, day: day.flatMap { CalendarDay($0) }, path: path, list: "House")
+        }
+        func page(_ todos: [Todo]) -> TodosPage { TodosPage(todos: todos, lists: [], reading: 0) }
+        let home = "To-dos/Home.html"
+        let before = page([todo("1", "Milk", day: "2026-12-18"), todo("x", "Milk", "To-dos/Shop.html"), todo("2", "Milk"), todo("3", "Eggs", done: true)])
+        // Two that say the same are told apart by their order, and another list's are no part of it.
+        let after = page([todo("a", "Milk", home, day: "2026-12-18"), todo("x", "Milk", "To-dos/Shop.html"), todo("b", "Milk", home), todo("c", "Eggs", home, done: true)])
+        #expect(before.ids(in: "To-dos/House.html", after: after, to: home) == ["1": "a", "2": "b", "3": "c"])
+        // Somebody took one of the two out meanwhile. Which it was can't be told, so neither is taken for the other.
+        let changed = page([todo("b", "Milk", home), todo("c", "Eggs", home), todo("d", "Bread", home)])
+        #expect(before.ids(in: "To-dos/House.html", after: changed, to: home) == ["3": "c"])
+        #expect(before.ids(in: "To-dos/House.html", after: page([]), to: home).isEmpty)
+    }
+
     @Test func readsAnAddressAsAWebPageWritesIt() {
         let query = "path=Notes%2FC%2B%2B+%26+tea.html&name=a%3Db&empty=&uploadId=1"
         #expect(UncloudClient.given("path", in: query) == "Notes/C++ & tea.html")

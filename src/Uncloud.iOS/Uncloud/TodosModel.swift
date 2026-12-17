@@ -39,6 +39,8 @@ final class TodosModel {
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var loads = 0
     @ObservationIgnored private var made = 0
+    /// Where lists that were renamed here have gone, by where they were, for whatever was asked of one meanwhile.
+    @ObservationIgnored private var renamed: [String: String] = [:]
 
     init(client: UncloudClient, cache: MailCache, signedOut: @escaping (String) -> Void) {
         self.client = client
@@ -196,7 +198,7 @@ final class TodosModel {
     /// - Parameter id: Which one this is, the same each time the same thing is tried, so that it's added once.
     func add(_ text: String, day: CalendarDay?, list: String?, id: String) async throws {
         try await asking {
-            let todo = try await self.client.addTodo(text, day: day, list: list, id: id)
+            let todo = try await self.client.addTodo(text, day: day, list: list.map(self.place), id: id)
             self.changes += 1
             if self.rows?.contains(where: { $0.todo.id == todo.id }) != true { self.rows = (self.rows ?? []) + [Row(id: self.next(), todo: todo)] }
         }
@@ -206,6 +208,8 @@ final class TodosModel {
     func save(_ row: Row, _ change: TodoChange) async throws {
         try await asking {
             guard let id = self.now(row.id)?.id else { throw Refusal(String(localized: "That to-do isn’t there any more.")) }
+            var change = change
+            change.list = change.list.map(self.place)
             self.took(try await self.client.changeTodo(id, change), for: row.id)
         }
     }
@@ -223,23 +227,37 @@ final class TodosModel {
 
     func makeList(_ name: String) async throws { try await asking { try await self.client.makeList(name) } }
 
-    /// Says where it is now, which is how it's known.
+    /// Says where it is now, which is how it's known. Its to-dos are known by other ids from then on, which they're given
+    /// before anything that's waiting is done: a tick made meanwhile goes by the one its to-do has by then.
     func renameList(_ path: String, to name: String) async throws -> String {
         var placed = path
         try await asking {
+            let path = self.place(path)
+            let since = self.days.today.start(in: .current)
+            let before = try await self.client.todos(doneSince: since)
             placed = try await self.client.renameList(path, to: name).path
+            let after = try? await self.client.todos(doneSince: since)
+            let ids = after.map { before.ids(in: path, after: $0, to: placed) } ?? [:]
             self.changes += 1
+            if placed != path { (self.renamed[path], self.renamed[placed]) = (placed, nil) }
             self.lists = self.lists.map { $0.path == path ? TodoList(path: placed, name: name, shared: $0.shared, open: $0.open) : $0 }
             for at in (self.rows ?? []).indices where self.rows![at].todo.path == path {
-                self.rows![at].todo.path = placed
-                self.rows![at].todo.list = name
+                let id = self.rows![at].todo.id
+                (self.rows![at].todo.id, self.rows![at].todo.path, self.rows![at].todo.list) = (ids[id] ?? id, placed, name)
             }
         }
         return placed
     }
 
+    /// Where a list is by now, if it's been renamed here since that was where it was.
+    private func place(_ path: String) -> String {
+        var path = path
+        while !lists.contains(where: { $0.path == path }), let now = renamed[path] { path = now }
+        return path
+    }
+
     func deleteList(_ path: String) async throws {
-        try await asking { try await self.client.deleteList(path) }
+        try await asking { try await self.client.deleteList(self.place(path)) }
         notice = String(localized: "Moved to Trash.")
     }
 

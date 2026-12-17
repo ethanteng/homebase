@@ -139,6 +139,24 @@ public struct TodosPage: Codable, Sendable, Equatable {
         self.lists = lists
         self.reading = reading
     }
+
+    /// The ids a list's to-dos have now that it's been renamed, by those they had. An id is made from where the list is as
+    /// well as from the words, so every one of them is another, and nothing else about them is. One that can't be told for
+    /// sure, as the list was changed somewhere else in that moment, is left out.
+    public func ids(in list: String, after renamed: TodosPage, to now: String) -> [String: String] {
+        let were = todos.filter { $0.path == list && $0.list != nil }
+        let are = renamed.todos.filter { $0.path == now && $0.list != nil }
+        // Two can say the same, and then it's their order that tells them apart, which the host keeps.
+        if were.elementsEqual(are, by: { $0.text == $1.text && $0.day == $1.day && $0.done == $1.done }) {
+            return Dictionary(zip(were.map(\.id), are.map(\.id))) { first, _ in first }
+        }
+        let before = Dictionary(grouping: were, by: \.text)
+        let after = Dictionary(grouping: are, by: \.text)
+        return Dictionary(uniqueKeysWithValues: before.compactMap { text, same in
+            guard same.count == 1, let found = after[text], found.count == 1 else { return nil }
+            return (same[0].id, found[0].id)
+        })
+    }
 }
 
 public struct DoneTodos: Decodable, Sendable, Equatable {

@@ -1136,6 +1136,25 @@ public sealed class NotesTests : IDisposable
         Assert.Contains((await _library.BinAsync(None)).Entries, entry => entry.Path == "To-dos/Groceries.html");
     }
 
+    /// <summary>Which is how the iPhone app tells which is which by then, for a tick made while the list was being renamed.</summary>
+    [Fact]
+    public async Task A_renamed_list_has_the_same_to_dos_in_the_same_order_by_other_ids_at_once()
+    {
+        var list = await _notes.CreateListAsync("House", None);
+        foreach (var (words, day) in new (string, DateOnly?)[] { ("Milk", null), ("Eggs", new(2026, 12, 18)), ("Milk", new(2026, 12, 17)), ("Milk", null) })
+            await _notes.AddAsync(words, day, list.Path, None);
+        var before = await Todos();
+        var renamed = await _notes.RenameListAsync(list.Path, "Aardvark", [], None);
+        var after = await Todos();
+
+        Assert.Equal(4, after.Count());
+        Assert.Equal(before.Select(todo => (todo.Text, todo.Day)), after.Select(todo => (todo.Text, todo.Day)));
+        Assert.Empty(before.Select(todo => todo.Id).Intersect(after.Select(todo => todo.Id)));
+        // Each is the one its id says: the last of three that say the same.
+        await _notes.ChangeAsync(after.Last().Id, new TodoChange(true, false, null, null, null), None);
+        Assert.Equal([false, false, false, true], TaskLines.Read(Text(renamed.Path)).Select(line => line.Done));
+    }
+
     [Fact]
     public async Task Done_is_the_last_done_first_a_page_at_a_time()
     {
