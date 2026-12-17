@@ -252,6 +252,10 @@ or not anybody is still looking.
   after somebody else has signed in isn't acted on until whoever it's for is back.
 - **Left without choosing**, a note that changed elsewhere is kept as a copy beside it, and one that was deleted or
   renamed as a new note. It goes on trying until it is.
+- **A page that isn't a note**, in My files or through a link, has nowhere to be kept once it's gone. What was typed
+  stays in the window, and the top of every page offers **Download draft** and **Discard draft**. Through a link
+  that's so when the page is renamed too: which page it is now isn't guessed, since a link can share several and the
+  one that's left may be another.
 
 ## Pictures
 
@@ -269,6 +273,8 @@ imports put theirs and what a shared page is already allowed to show from (`Page
   names a picture that isn't there. One that can't be added says why there, with **Try again**.
 - The answer is the address to put in the page, such as `Lisbon%20in%20March%20files/tram.jpg`. The picture
   is in the note once the editor saves it.
+- The app gives each picture an id, the same each time it's sent (`uploadId`). The file's name ends with it, so a
+  picture whose answer was lost is found when it's sent again, after the host has restarted too, and not added twice.
 - A picture from an iPhone (HEIC) is kept as it is and shown as a JPEG where the browser can't draw it, as
   in My files.
 
@@ -457,7 +463,7 @@ answered `401` when somebody else is signed in.
 | `DELETE /?path=` | To Trash, with its pictures. |
 | `POST /name?path=` | Names the file for its title ([A note's name](#a-notes-name)), answering with where it is now, changed or not, and its `etag`. |
 | `POST /move?path=` | `{ notebook }`: to another notebook, or to none. |
-| `POST /pictures?path=&name=` | A picture, as the request body, kept beside the note. Answers with its `src` for the page, and its `path`. |
+| `POST /pictures?path=&name=&uploadId=` | A picture, as the request body, kept beside the note. With an `uploadId`, a GUID, sending it again answers with the one that's there. Answers with its `src` for the page, and its `path`. |
 | `GET`, `POST /notebooks` | Every notebook: `path`, `name`, `from` (`notes`, `evernote` or `notion`) and how many `notes`, with how many there are in all; and making one, `{ name }`. |
 | `GET /todos?since=` | Every to-do still to do, and those ticked since that moment, by day, with the undated last; and the `lists`, each with `path`, `name`, `shared` and how many are `open`. A to-do has `id`, `text`, `done`, `doneAt`, `day`, the `path` of its page, and `list` or `note` with that page's name. |
 | `GET /todos/done?before=&limit=` | What's been done, the last first, at most 500. |
@@ -472,7 +478,7 @@ And on the routes pages already have, `/api/files/page` and `/api/shared/{token}
 | --- | --- |
 | `GET` with `If-None-Match` | 304 when the page is the version named. |
 | `PUT` with `{ content, sitting, number }` | A save [as it's typed](#saving-as-its-typed). Answers with `etag`, and `merged` when changes to single lines were made to it. Without a sitting, as it is today. |
-| `POST …/copy` with `{ content, sitting }` | What was typed, kept as a page beside one that changed. The same sitting asking again to keep the same thing is told where it is, rather than given another. |
+| `POST …/copy` with `{ content, sitting }` | What was typed, kept as a page beside one that changed. The same sitting asking again to keep the same thing beside the same page, through the same link if it's through one, is told where it is, rather than given another. |
 
 ## The web app
 

@@ -7,6 +7,7 @@ import type { PageData, PageKind, PageSave, SavedPage } from "../api";
 import { keepWork } from "../unsaved";
 import { editing } from "./commands";
 import type { Simplified } from "./clean";
+import { pageDrafts } from "./drafts";
 import { bring } from "./merge";
 import { arrivingPictures, dropArriving, previewOf, putPicture, showArriving } from "./pictures";
 import type { Arriving } from "./pictures";
@@ -23,8 +24,6 @@ export interface PageHost {
   id: string;
   /** A page as it is now; or, given the version already here, null when it's still that. */
   load: (path: string, known?: string) => Promise<PageData | null>;
-  /** Where a page is now that's no longer where it was, if that can be told. */
-  moved?: (path: string) => Promise<string | null>;
   /** Where a picture beside the page is shown from. */
   picture: (page: string, src: string, resolved: string) => string;
   /** Where a link to a file beside the page opens, or null when it can't be. */
@@ -224,6 +223,7 @@ export class Sitting {
 
   private emit() {
     this.version++;
+    pageDrafts.update(this);
     for (const listener of [...this.listeners]) listener();
     for (const listener of [...watching]) listener(this);
   }
@@ -365,7 +365,8 @@ export class Sitting {
     }, LATE);
     if (this.sending) return;
     if (this.stuck) {
-      if (this.leaving && !this.locked && this.account === account && this.trouble?.kind !== "ended" && !this.needsDraftRecovery)
+      const canRescue = this.trouble?.kind === "gone" ? this.canKeepAsNote : this.trouble?.kind === "changed" && !!this.host.saveCopy;
+      if (canRescue && this.leaving && !this.locked && this.account === account)
         this.timer = window.setTimeout(() => void this.rescue(), Math.max(0, this.retryAt - now));
       return;
     }
@@ -495,7 +496,6 @@ export class Sitting {
     }
     if (error instanceof StalePageError) return this.refused(doc, latest);
     if (error instanceof ProblemError && error.status === 404 && (this.path ?? this.notebook) !== null) {
-      if (await this.follow()) return;
       if (this.path !== null) this.trouble = { kind: "gone" };
       // The notebook a new note was going in has gone. The note hasn't.
       else this.notebook = null;
@@ -535,15 +535,6 @@ export class Sitting {
     } catch (error) {
       if (latest()) await this.failed(error, doc, latest);
     }
-  }
-
-  /** Finds the page where it's been moved to, if it has been and that can be told. */
-  private async follow(): Promise<boolean> {
-    const from = this.path;
-    const to = from === null || !this.host.moved ? null : await this.ask(0, () => this.host.moved!(from)).catch(() => null);
-    if (!to || to === this.path) return false;
-    this.path = to;
-    return true;
   }
 
   /** Sends what isn't on its way yet, at once: the page may be about to go. */
@@ -603,8 +594,7 @@ export class Sitting {
       if (error instanceof SignedOutError) {
         if (this.account === account) this.host.signedOut?.();
       } else if (error instanceof ProblemError && error.status === 404) {
-        // Looked at again where it is now, the next time.
-        if (!(await this.follow())) this.trouble = { kind: "gone" };
+        this.trouble = { kind: "gone" };
         this.emit();
       }
       // Out of reach for a moment: what's here stays, and it's looked at again later.
@@ -661,14 +651,19 @@ export class Sitting {
     this.take(data);
   }
 
-  get canKeepAsNew(): boolean {
-    return this.path !== null && this.host.notes?.has(this.path) === true;
+  /** Whether it was a note, so that what's typed in it can be one again when it's gone. */
+  get canKeepAsNote(): boolean {
+    return this.path !== null && !!this.host.notes?.has(this.path);
   }
 
-  /** A draft the editor can no longer save to the host on its own. */
-  get needsDraftRecovery(): boolean {
-    return this.unsaved && !this.canKeepAsNew &&
-      (this.trouble?.kind === "gone" || (this.trouble?.kind === "changed" && !this.host.saveCopy));
+  /** A draft that needs somebody to recover it after leaving the editor. */
+  get needsRecovery(): boolean {
+    if (this.closed || !this.leaving || !this.ahead) return false;
+    return this.trouble?.kind === "gone" ? !this.canKeepAsNote : this.trouble?.kind === "changed" && !this.host.saveCopy;
+  }
+
+  draftContent(): string | null {
+    return this.state ? toXhtml(this.state.doc) : null;
   }
 
   /** Makes a note of what's here, when the one it was has gone. */
@@ -690,11 +685,9 @@ export class Sitting {
    */
   private async rescue() {
     if (!this.leaving || this.locked || this.closed || !this.ahead || this.account !== account) return;
-    const gone = this.trouble?.kind === "gone" || !this.host.saveCopy;
-    if (gone && !this.canKeepAsNew) return;
     try {
-      if (gone) await this.keepAsNew();
-      else await this.keepCopy();
+      if (this.trouble?.kind === "gone" && this.canKeepAsNote) await this.keepAsNew();
+      else if (this.trouble?.kind === "changed" && this.host.saveCopy) await this.keepCopy();
     } catch {
       this.later();
       this.schedule();
@@ -794,7 +787,9 @@ export class Sitting {
   /** It's on the screen: looked at again now and then, until it's left. Says how to leave it. */
   attach(): () => void {
     this.shown++;
+    const recovering = this.needsRecovery;
     this.leaving = false;
+    if (recovering) this.emit();
     // Opened a while ago, and come back to.
     if (this.shown === 1 && this.state) void this.look();
     if (this.shown === 1)
@@ -814,7 +809,7 @@ export class Sitting {
         this.leaving = true;
         this.retryAt = Math.min(this.retryAt, Date.now());
         this.schedule();
-        this.emit();
+        if (this.needsRecovery) this.emit();
       }, 0);
     };
   }

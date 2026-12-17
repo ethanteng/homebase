@@ -20,7 +20,7 @@ import { sharedComments } from "./comments";
 import { useFolderSizes } from "./folderSizes";
 import { EntryIcon, Preview, Viewer } from "./Preview";
 import { sharedPages } from "./pages/hosts";
-import { PageDrafts } from "./pages/PageDrafts";
+import PageDrafts from "./pages/PageDrafts";
 import { useTheme } from "./theme";
 
 interface Props {
@@ -70,7 +70,7 @@ function Frame({ children, host }: { children: ReactNode; host: string }) {
       <SharedHeader />
       <main>
         <div className="main-content">
-          <PageDrafts host={host} />
+          <PageDrafts host={host} account={null} />
           {children}
         </div>
       </main>

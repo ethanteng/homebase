@@ -337,6 +337,61 @@ describe("a shared page", () => {
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 
+  it("keeps pending edits to a removed shared page without writing to the surviving page", async () => {
+    const original = entry("Groceries.html", "page");
+    const other = entry("Copy.html", "page");
+    let items = [original, other];
+    const saved: string[] = [];
+    let refuseSave = () => {};
+    const gone = new Promise<Response>((resolve) => {
+      refuseSave = () => resolve(Response.json({ detail: "That isn’t in what was shared." }, { status: 404 }));
+    });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      const path = url.searchParams.get("path") ?? "";
+      if (init?.method === "PUT") {
+        saved.push(path);
+        if (path === original.path) return gone;
+        return Response.json({ etag: '"updated"', merged: false }, { headers: { ETag: '"updated"' } });
+      }
+      if (url.pathname.endsWith("/page"))
+        return Response.json({ html: LIST, kind: "uncloud", editable: true }, { headers: { ETag: '"same-content"' } });
+      if (url.pathname.endsWith("/comments")) return Response.json({ comments: [] });
+      if (url.pathname.endsWith("/files")) return Response.json({ entries: items });
+      return Response.json({ sharedBy: "Ethan", access: "edit", items });
+    });
+    render(<SharedPage token="abc" />);
+    await click(await screen.findByRole("button", { name: "View Groceries.html" }));
+    const viewer = screen.getByRole("dialog");
+    await click((await within(viewer).findAllByRole("checkbox", { name: "Done" }))[0]);
+    await vi.waitFor(() => expect(saved).toEqual([original.path]), { timeout: 3000 });
+    await click(within(viewer).getByRole("button", { name: "Close" }));
+    items = [other];
+    await act(async () => refuseSave());
+
+    const download = await screen.findByRole("button", { name: "Download draft" });
+    const blobs: Blob[] = [];
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL(blob: Blob) {
+        blobs.push(blob);
+        return "blob:draft";
+      }
+      static revokeObjectURL() {}
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await click(download);
+    expect(await blobs[0].text()).toMatch(/data-checked="true"[^>]*><p>Buy leeks/);
+    expect(await blobs[0].text()).toContain("default-src 'none'");
+    expect(saved).toEqual([original.path]);
+    // It's the only copy there is, so letting go of it is asked about.
+    const asking = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(screen.getByRole("button", { name: "Download draft" })).toBeInTheDocument();
+    asking.mockReturnValue(true);
+    await click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(screen.queryByRole("button", { name: "Download draft" })).toBeNull();
+  });
+
   it("is changed as it's typed through an Editor link, with sittings, and no way to add pictures", async () => {
     const sent: { content: string; sitting: string; number: number }[] = [];
     const answer = (body: unknown, etag?: string) =>

@@ -54,6 +54,7 @@ import { useUnseenComments } from "./comments";
 import { useCalendarSettings } from "./calendarSettings";
 import type { GoogleOutcome } from "./Calendar";
 import { useTheme } from "./theme";
+import PageDrafts from "./pages/PageDrafts";
 import { unsavedWork } from "./unsaved";
 import { versionLabel } from "./version";
 
@@ -949,6 +950,7 @@ export default function App() {
         </aside>
         <main>
           <div className={`main-content${view === "mail" || view === "calendar" ? " mail-content" : view === "chat" || view === "notes" ? " mail-content chat-content" : ""}`}>
+            <PageDrafts host="own" account={me.id} />
             {view === "account" ? (
               <>
                 <div className="page-heading">

@@ -1,5 +1,4 @@
 import {
-  api,
   downloadUrl,
   fileUrl,
   loadPage,
@@ -11,7 +10,7 @@ import {
   sharedPageFileUrl,
   sharedPageUrl,
 } from "../api";
-import type { ShareAccess, SharedLinkInfo } from "../api";
+import type { ShareAccess } from "../api";
 import { addPicture, makeNote, nameNote } from "../notesApi";
 import type { PageHost } from "./sitting";
 import { shown } from "./urls";
@@ -49,11 +48,6 @@ export function sharedPages(token: string, access: ShareAccess): PageHost {
   return {
     id: `shared ${token}`,
     load: (path, known) => loadPage(sharedPageUrl(token, path), known),
-    // A page shared on its own goes on being shared when its owner renames it, under its new name.
-    moved: async (path) => {
-      const { items } = await api<SharedLinkInfo>(`/shared/${encodeURIComponent(token)}`);
-      return !path.includes("/") && items.length === 1 && items[0].preview === "page" ? items[0].path : null;
-    },
     picture: (page, src) => sharedPageFileUrl(token, page, src),
     file: (page, href, resolved) =>
       shown(resolved) ? sharedPageFileUrl(token, page, href) : editor ? sharedPageFileUrl(token, page, href, true) : null,

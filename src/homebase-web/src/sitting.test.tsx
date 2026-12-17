@@ -448,10 +448,14 @@ describe("a page changed somewhere else", () => {
     finish();
     await pass(10_000);
 
-    expect(sitting).toMatchObject({ attached: false, closed: false, needsDraftRecovery: true });
+    expect(sitting).toMatchObject({ attached: false, closed: false, needsRecovery: true, unsaved: true });
     expect(openSittings(host.id)).toContain(sitting);
     expect(openPage(host, path)).toBe(sitting);
     expect(said(sitting)).toContain("<p>Pack a hat</p>");
+    // Signing out asks first, and letting go of it is for somebody to choose.
+    expect(await sitting.settle()).toBe(false);
+    sitting.abandon();
+    expect(openSittings(host.id)).toEqual([]);
   });
 
   it("is kept as one copy, even if it's left while that's being made", async () => {
@@ -526,21 +530,6 @@ describe("a page changed somewhere else", () => {
     await sitting.keepAsNew();
     expect(server.says("Notes/Travel/Trip.html")).toBe("<h1>Trip</h1><p>Pack a hat</p>");
     expect(sitting).toMatchObject({ trouble: null, unsaved: false, path: "Notes/Travel/Trip.html" });
-  });
-});
-
-describe("a page its owner renames while somebody types in it through a link", () => {
-  it("is found under its new name, and nothing typed is lost", async () => {
-    server.put("Trip.html", "<h1>Trip</h1><p>Pack</p>");
-    const { sitting } = await open("Trip.html", server.host({ notes: undefined, moved: async () => "Lisbon.html" }));
-    const page = server.pages.get("Trip.html")!;
-    server.pages.delete("Trip.html");
-    // Named for its title by the host, which no editor still at the old name can know.
-    server.pages.set("Lisbon.html", Object.assign(page, { etag: '"renamed"', steps: [], last: null }));
-    type(sitting, "Pack", " a hat");
-    await pass(2000);
-    expect(sitting).toMatchObject({ path: "Lisbon.html", trouble: null, unsaved: false });
-    expect(server.says("Lisbon.html")).toBe("<h1>Trip</h1><p>Pack a hat</p>");
   });
 });
 
