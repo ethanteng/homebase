@@ -153,17 +153,18 @@ public sealed class NotesService : IDisposable
     /// <summary>Makes a note saying what's been typed so far, named for its title.</summary>
     /// <param name="notebook">A notebook's folder, or null for none.</param>
     /// <param name="sitting">
-    /// The editor it's open in. One that asks again never heard that its note was made, and gets that one, saying what it
-    /// says now, rather than a second.
+    /// The editor it's open in. One that asks again never heard that its note was made, and gets that one, saying what's
+    /// typed now, rather than a second. It's saved as any save from the version it was made as is: after a later try it's
+    /// refused, and a line ticked meanwhile stays ticked.
     /// </param>
     public async Task<PlacedPage> CreateAsync(
         string? notebook, string? content, string? sitting, long number, CancellationToken cancellationToken)
     {
-        if (await _library.MadeByAsync(sitting, cancellationToken) is { } made)
+        if (await _library.MadeByAsync(sitting, number, cancellationToken) is { } made)
             try
             {
                 var saved = await _library.SavePageAsync(made.Path, content ?? "", made.Tag, sitting, number, cancellationToken, making: true);
-                return new PlacedPage(made.Path, saved.Tag, []);
+                return new PlacedPage(made.Path, saved.Tag, [], saved.Merged);
             }
             catch (LibraryException error) when (error.Code is "stale" or "not_found")
             {

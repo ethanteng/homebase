@@ -600,15 +600,44 @@ public sealed class NotesTests : IDisposable
         Assert.Equal(first.Path, (await _notes.CreateAsync(null, "<h1>Trip</h1><p>More still</p>", "laptop", 2, None)).Path);
         Assert.Single(await Notes());
 
-        // Once it has saved its note it knows which it is, so another is another.
+        // Once it has saved its note it knows which it is, so a first try arriving only now makes no second, and another is another.
         var tag = (await _library.ReadPageAsync(first.Path, None)).Tag;
         await Save(first.Path, "<h1>Trip</h1><p>Saved</p>", tag, number: 3);
-        Assert.Equal("Notes/Other.html", (await _notes.CreateAsync(null, "<h1>Other</h1>", "laptop", 0, None)).Path);
+        Assert.Equal("conflict", await Refused(() => _notes.CreateAsync(null, "<h1>Trip</h1>", "laptop", 0, None)));
+        Assert.Single(await Notes());
+        Assert.Equal("Notes/Other.html", (await _notes.CreateAsync(null, "<h1>Other</h1>", "laptop", 4, None)).Path);
         // And one changed by something else since isn't written over.
         var third = await _notes.CreateAsync(null, "<h1>Third</h1>", "phone", 0, None);
         Write(third.Path, Text(third.Path).Replace("Third", "Synced"));
         Assert.Equal("Notes/Third 2.html", (await _notes.CreateAsync(null, "<h1>Third</h1>", "phone", 1, None)).Path);
         Assert.Contains("Synced", Text(third.Path));
+    }
+
+    [Fact]
+    public async Task Asking_again_for_a_new_note_undoes_nothing_done_to_it_since()
+    {
+        // A try it gave up on, arriving after the one that followed, whichever of them made the note.
+        await _notes.CreateAsync(null, "<h1>Trip</h1>", "laptop", 0, None);
+        await _notes.CreateAsync(null, "<h1>Trip</h1><p>Newer</p>", "laptop", 1, None);
+        Assert.Equal("conflict", await Refused(() => _notes.CreateAsync(null, "<h1>Trip</h1>", "laptop", 0, None)));
+        await _notes.CreateAsync(null, "<h1>Pack</h1><p>Newer</p>", "phone", 1, None);
+        Assert.Equal("conflict", await Refused(() => _notes.CreateAsync(null, "<h1>Pack</h1>", "phone", 0, None)));
+        Assert.Equal(["Pack", "Trip"], (await Notes()).Select(note => note.Title).Order());
+        Assert.All(await Notes(), note => Assert.Equal("Newer", note.Words));
+        // The very same one twice is only that one.
+        await _notes.CreateAsync(null, "<h1>Pack</h1><p>Newer</p>", "phone", 1, None);
+        Assert.Equal(2, (await Notes()).Count);
+
+        // Ticked elsewhere before the editor has heard there's a note at all, it's still ticked, and the editor is told.
+        string Shop(string more) => $"<h1>Shop</h1><ul>{Line("Limes", "2026-12-16")}</ul><p>{more}</p>";
+        var shop = await _notes.CreateAsync(null, Shop("a"), "tablet", 0, None);
+        Assert.False(shop.Merged);
+        await _notes.ChangeAsync(Assert.Single(await Todos()).Id, new TodoChange(true, false, null, null, null), None);
+        var again = await _notes.CreateAsync(null, Shop("ab"), "tablet", 1, None);
+        Assert.Equal((shop.Path, true), (again.Path, again.Merged));
+        Assert.True((await _notes.CreateAsync(null, Shop("abc"), "tablet", 2, None)).Merged);
+        Assert.True(Assert.Single(TaskLines.Read(Text(shop.Path))).Done);
+        Assert.Contains("<p>abc</p>", Text(shop.Path));
     }
 
     [Fact]

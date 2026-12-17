@@ -53,7 +53,10 @@ public sealed partial class LibraryService
     /// whose answer was lost, and the second is made again to what arrived.
     /// </param>
     /// <param name="number">Which of that editor's saves this is, each more than the last, so one that arrives late undoes nothing.</param>
-    /// <param name="making">Whether it's the note the editor asked to have made, which it hasn't heard it has.</param>
+    /// <param name="making">
+    /// Whether the editor is asking to have its note made, not having heard that it was. What it expects is then the version
+    /// it was made as, and one that arrives after a later try is refused as a conflict, and not as a page that has changed.
+    /// </param>
     public async Task<SavedPage> SavePageAsync(
         string path, string content, string? expected, string? sitting, long number, CancellationToken cancellationToken,
         bool making = false)
@@ -83,6 +86,8 @@ public sealed partial class LibraryService
                     "Uncloud can only edit pages imported from Evernote or Notion, or saved here.", "forbidden");
             var trail = Trail(item.Relative, before.Tag);
             var sent = PageSource.Tag(Encoding.UTF8.GetBytes(content));
+            if (making && sitting is not null && trail.Late(sitting, number, sent))
+                throw SavedAlready();
             var changes = trail.Since(expected, sitting, number, sent)
                 ?? throw new LibraryException("This page changed since you opened it.", "stale");
             var merged = changes.Aggregate(body, (page, change) => TaskLines.Apply(page, change, loosely: true));
@@ -105,8 +110,9 @@ public sealed partial class LibraryService
                 throw new LibraryException("This page changed since you opened it.", "stale");
             var tag = PageSource.Tag(bytes);
             trail.Saved(tag, sitting, number, sent, now, kept: bin is not null);
-            // It knows what its note is, so it won't ask for it to be made again.
-            if (sitting is not null && !making) _madeBy.Remove(sitting);
+            // One that saves its note by name knows what it is, so it won't ask for it to be made again.
+            if (sitting is not null && _madeBy.TryGetValue(sitting, out var made))
+                _madeBy[sitting] = made with { Number = Math.Max(made.Number, number), Done = made.Done || !making };
             return new SavedPage(tag, merged != body);
         }
         finally

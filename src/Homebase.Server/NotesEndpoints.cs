@@ -51,7 +51,7 @@ internal static class NotesEndpoints
             var made = await workspace.Notes.CreateAsync(request.Notebook, request.Content, request.Sitting, request.Number, cancellationToken);
             usage.Invalidate(workspace.Root);
             context.Response.Headers.ETag = made.Tag;
-            return Results.Ok(new { made.Path, etag = made.Tag });
+            return Results.Ok(new { made.Path, etag = made.Tag, made.Merged });
         });
 
         // To Trash, with its pictures. It stops being shared, and its comments go with it, as for any file.

@@ -49,11 +49,17 @@ internal sealed class PageTrail(string tag)
         if (from < 0) return null;
         var since = _steps.Skip(from).ToArray();
         if (since.Any(step => step.Changes is null && step.Sitting != sitting)) return null;
-        // This editor has saved since. Unless this save is a newer one, it's one it gave up on, arriving late; or its last
-        // one again, sent by a phone that never heard the first had arrived, which says nothing new.
-        if (since.Any(step => step.Changes is null) && number <= _number && (number != _number || sent != _sent)) return null;
+        // This editor has saved since, so unless this save is a newer one it's one it gave up on.
+        if (since.Any(step => step.Changes is null) && Late(sitting, number, sent)) return null;
         return since.SelectMany(step => step.Changes ?? []).ToArray();
     }
+
+    /// <summary>
+    /// Whether a save is one its sitting gave up on, arriving after one it sent later. Its last one again isn't: a phone
+    /// can send it twice by itself, never having heard the first had arrived, and it says nothing new.
+    /// </summary>
+    public bool Late(string sitting, long number, string sent) =>
+        sitting == _sitting && number <= _number && (number != _number || sent != _sent);
 
     /// <summary>
     /// Whether the version about to be replaced may be one to keep: anything but what this same sitting wrote within

@@ -194,7 +194,9 @@ arrives, its number is lower than one already written, so it doesn't undo what c
 save sent again, as a phone can do by itself, is taken.
 
 Making a note has the same problem, and the same answer: an editor that asks again for its sitting's note,
-because it never heard that it was made, gets that one and not a second.
+because it never heard that it was made, gets that one and not a second. What it sends is saved as any save
+from the version the note was made as: one that arrives after a later try is refused (409), and a line
+ticked in the meantime stays ticked.
 
 ### A note that changed meanwhile
 
@@ -405,7 +407,7 @@ them.
 | | |
 | --- | --- |
 | `GET /?notebook=&q=&before=&limit=` | Notes, newest first, at most 500 (200 unless it says): `path`, `title`, `words`, `notebook`, `changed`, `kind` (`uncloud`, `evernote`, `notion` or `other`), `editable`, `shared`, and `conflict` for Syncthing's copies. `notebook` is a path from `/notebooks`, and `q` is searched for. `next` goes in `before` for the next page. `reading` is how many are still to be read. |
-| `POST /` | `{ notebook, content, sitting, number }`: a new note, with what's typed so far. Answers with `path` and `etag`. |
+| `POST /` | `{ notebook, content, sitting, number }`: a new note, with what's typed so far. Answers with `path`, `etag` and `merged`. |
 | `DELETE /?path=` | To Trash, with its pictures. |
 | `POST /name?path=` | Names the file for its title ([A note's name](#a-notes-name)), answering with where it is now, changed or not, and its `etag`. |
 | `POST /move?path=` | `{ notebook }`: to another notebook, or to none. |

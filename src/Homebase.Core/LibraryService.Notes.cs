@@ -13,7 +13,8 @@ public sealed record NotePicture(string Path, string Src);
 
 /// <summary>A page that was made, or has a new name or place.</summary>
 /// <param name="Moved">What went where, the page and any folder of its own, for shared links and comments to follow.</param>
-public sealed record PlacedPage(string Path, string Tag, IReadOnlyList<EditedEntry> Moved);
+/// <param name="Merged">As for <see cref="SavedPage"/>, of a page that had been made already.</param>
+public sealed record PlacedPage(string Path, string Tag, IReadOnlyList<EditedEntry> Moved, bool Merged = false);
 
 /// <summary>
 /// What Notes and To-Dos do to files (docs/notes.md): making pages, changing one line of one, keeping pictures beside
@@ -45,8 +46,13 @@ public sealed partial class LibraryService
     // Read and written only with a turn at the edits.
     private readonly Dictionary<string, PageTrail> _trails = new(StringComparer.Ordinal);
     private long _trailUses;
-    // The note each sitting that made one made, so that asking twice, having never heard the answer, makes one note.
-    private readonly Dictionary<string, string> _madeBy = new(StringComparer.Ordinal);
+    /// <summary>The note a sitting made, so that asking twice, having never heard the answer, makes one note.</summary>
+    /// <param name="Tag">The version it was made as.</param>
+    /// <param name="Number">The highest of the sitting's saves so far.</param>
+    /// <param name="Done">Whether there's no asking for it again: the editor has saved it, so it knows, or it's been renamed.</param>
+    private sealed record Made(string Path, string Tag, long Number, bool Done);
+
+    private readonly Dictionary<string, Made> _madeBy = new(StringComparer.Ordinal);
 
     /// <summary>
     /// What a folder at the top of My files is really called, or null when there isn't one. On a drive that ignores
@@ -118,7 +124,7 @@ public sealed partial class LibraryService
                 if (sitting is not null)
                 {
                     if (_madeBy.Count >= TrailsKept) _madeBy.Clear();
-                    _madeBy[sitting] = path;
+                    _madeBy[sitting] = new Made(path, tag, number, Done: false);
                 }
                 return new PlacedPage(path, tag, []);
             }
@@ -136,18 +142,21 @@ public sealed partial class LibraryService
     }
 
     /// <summary>
-    /// The note a sitting has made already and is the last to have saved, with the version it is now, or null. An editor
-    /// asking again for a new note never heard that it has one.
+    /// The note a sitting has made already and is the last to have saved, with the version it was made as, or null. An editor
+    /// asking again for a new note never heard that it has one, nor of anything done to it since. Refused when it's a try
+    /// the editor gave up on, arriving after a later one: it would only make a second note.
     /// </summary>
-    public async Task<(string Path, string Tag)?> MadeByAsync(string? sitting, CancellationToken cancellationToken)
+    public async Task<(string Path, string Tag)?> MadeByAsync(string? sitting, long number, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(sitting)) return null;
         await _edits.WaitAsync(cancellationToken);
         try
         {
-            return _madeBy.GetValueOrDefault(sitting) is { } path && _trails.GetValueOrDefault(path) is { } trail && trail.Ends(sitting)
-                && File.Exists(PathPolicy.Resolve(root, path))
-                    ? (path, trail.Tag)
+            if (!_madeBy.TryGetValue(sitting, out var made)) return null;
+            if (number < made.Number || (made.Done && number == made.Number)) throw SavedAlready();
+            return !made.Done && _trails.GetValueOrDefault(made.Path) is { } trail && trail.Ends(sitting)
+                && File.Exists(PathPolicy.Resolve(root, made.Path))
+                    ? (made.Path, made.Tag)
                     : null;
         }
         finally { _edits.Release(); }
@@ -403,8 +412,10 @@ public sealed partial class LibraryService
             {
                 trail.Renamed(tag);
                 _trails[Relative(to)] = trail;
-                foreach (var sitting in _madeBy.Where(made => made.Value == item.Relative).Select(made => made.Key).ToArray())
-                    _madeBy[sitting] = Relative(to);
+                // What's been done to it since it was made is forgotten with its old name, so it can't be told any more what an
+                // editor that never heard of it would undo. That editor gets a note of its own.
+                foreach (var sitting in _madeBy.Where(made => made.Value.Path == item.Relative).Select(made => made.Key).ToArray())
+                    _madeBy[sitting] = _madeBy[sitting] with { Done = true };
             }
             return new PlacedPage(Relative(to), tag, moved);
         }
@@ -522,6 +533,8 @@ public sealed partial class LibraryService
         trail.Used = ++_trailUses;
         return trail;
     }
+
+    private static LibraryException SavedAlready() => new("More of this note has been saved already.", "conflict");
 
     private static string? Sitting(string? id) =>
         string.IsNullOrEmpty(id) ? null
