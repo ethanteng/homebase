@@ -211,6 +211,14 @@ public sealed class OwnSeriesTests
     }
 
     [Fact]
+    public void The_cutoff_does_not_move_forward_on_the_day_clocks_skip_an_hour()
+    {
+        var series = Piano("FREQ=DAILY;BYHOUR=1,3;BYMINUTE=0", "2027-03-13T01:00", "2027-03-13T01:30");
+        var before = Kept(OwnSeries.Without(series, Seen(series, "2027-03-14T03:00"), Which.Later)!);
+        Assert.Equal(["03-13 01:00 Piano", "03-13 03:00 Piano", "03-14 01:00 Piano"], Times(before, "2027-03-16"));
+    }
+
+    [Fact]
     public void How_it_repeats_can_change_start_and_stop()
     {
         var once = Piano("");

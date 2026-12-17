@@ -132,18 +132,21 @@ internal static class CalendarRepeats
     /// <summary>A rule that gives no time at or after a split, without moving an earlier end.</summary>
     public static string NoLaterThan(string rule, EventTime start, EventTime first)
     {
-        var last = first.At.AddTicks(-1);
+        // Subtract on the timeline for a zoned event, so a skipped clock hour doesn't move the cutoff forward.
+        var last = first.Zone is null || first.Day
+            ? first with { At = first.At.AddTicks(-1) }
+            : EventTime.From(first.ToInstant(DateTimeZone.Utc) - NodaTime.Duration.FromTicks(1), first.Zone, DateTimeZone.Utc);
         if (Rule(rule, start) is { } read)
         {
-            if (read.Until is { } until && until.Value <= last) return rule;
+            if (read.Until is { } until && until.Value <= last.At) return rule;
             if (read.Count is > 0)
             {
                 // When the rule already gives all its times before the split, keep its count.
-                var prior = Given(rule, start, start.At, last, out _);
+                var prior = Given(rule, start, start.At, last.At, out _);
                 if (prior.Count == read.Count) return rule;
             }
         }
-        return start.Day ? EndingOn(rule, DateOnly.FromDateTime(last)) : EndingAt(rule, first with { At = last, OffsetSeconds = null });
+        return start.Day ? EndingOn(rule, DateOnly.FromDateTime(last.At)) : EndingAt(rule, last);
     }
 
     /// <summary>A rule that ends on a day, wherever it ended before.</summary>
