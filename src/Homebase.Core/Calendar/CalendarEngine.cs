@@ -191,8 +191,12 @@ public sealed class CalendarEngine(CalendarAccountStore accounts, CalendarConnec
         await ConnectedAsync(await connector.ConnectAsync(userId, request, cancellationToken));
 
     /// <summary>Finishes signing in through Google, and starts the account's copy.</summary>
-    public async Task<CalendarAccount> FinishGoogleAsync(string userId, string? address, string? state, CancellationToken cancellationToken) =>
-        await ConnectedAsync(await connector.FinishGoogleAsync(userId, address, state, cancellationToken));
+    public async Task<GoogleConnection> FinishGoogleAsync(string userId, string? address, string? state, CancellationToken cancellationToken)
+    {
+        var connection = await connector.FinishGoogleAsync(userId, address, state, cancellationToken);
+        await ConnectedAsync(connection.Account);
+        return connection;
+    }
 
     private async Task<CalendarAccount> ConnectedAsync(CalendarAccount account)
     {

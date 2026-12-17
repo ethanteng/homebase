@@ -11,6 +11,9 @@ namespace Homebase.Core.Calendar;
 /// <param name="Redirect">Where Google sends the browser afterwards, for an app that listens there.</param>
 public sealed record GoogleStart(string Url, string State, string Redirect);
 
+/// <summary>The account a Google sign-in completed for, and whether this sign-in first connected it.</summary>
+public sealed record GoogleConnection(CalendarAccount Account, bool Added);
+
 /// <summary>What came back from Google, from whatever somebody pasted or an app caught.</summary>
 internal sealed record GoogleReturn(string? Code, string? State, string? Error)
 {
@@ -80,7 +83,7 @@ public sealed class GoogleSignIn : IDisposable
     private sealed record Pending(string UserId, string State, string Verifier, string Redirect, GoogleApp App, string? ReturnTo, DateTimeOffset At)
     {
         /// <summary>The code being finished with now, and how that goes, so the same one sent twice is used once.</summary>
-        public (string Code, Task<CalendarAccount> Finishing)? Finishing { get; set; }
+        public (string Code, Task<GoogleConnection> Finishing)? Finishing { get; set; }
     }
 
     public GoogleSignIn(CalendarOptions options)
@@ -152,7 +155,7 @@ public sealed class GoogleSignIn : IDisposable
         lock (_lock)
         {
             if (state is null || !_pending.TryGetValue(state, out var pending) || pending.UserId != userId) throw Expired();
-            if (pending.Finishing is { Finishing: { IsCompletedSuccessfully: true } finished }) return finished.Result;
+            if (pending.Finishing is { Finishing: { IsCompletedSuccessfully: true } finished }) return finished.Result.Account;
             return Alive(pending) ? null : throw Expired();
         }
     }
@@ -209,8 +212,8 @@ public sealed class GoogleSignIn : IDisposable
     /// is finished once and answered twice: Google ends a sign-in whose code is used again.
     /// </summary>
     /// <param name="keep">Keeps the account Google signed in to, with what it gave.</param>
-    internal async Task<CalendarAccount> FinishAsync(string userId, string? address, string? state,
-        Func<GoogleTokens, GoogleApp, CancellationToken, Task<CalendarAccount>> keep, CancellationToken cancellationToken)
+    internal async Task<GoogleConnection> FinishAsync(string userId, string? address, string? state,
+        Func<GoogleTokens, GoogleApp, CancellationToken, Task<GoogleConnection>> keep, CancellationToken cancellationToken)
     {
         var returned = GoogleReturn.Parse(address);
         if (returned.Error is not null)
@@ -221,8 +224,8 @@ public sealed class GoogleSignIn : IDisposable
             throw new LibraryException("That isn’t the address Google sent you back to. Copy the whole address of the page that didn’t open, " +
                                        "which starts with http://127.0.0.1.", "calendar_sign_in");
         Pending pending;
-        TaskCompletionSource<CalendarAccount> finishing;
-        Task<CalendarAccount>? joined = null;
+        TaskCompletionSource<GoogleConnection> finishing;
+        Task<GoogleConnection>? joined = null;
         lock (_lock)
         {
             var wanted = returned.State ?? state;
@@ -233,7 +236,7 @@ public sealed class GoogleSignIn : IDisposable
             if (found is null || found.UserId != userId || !Alive(found))
                 throw Expired("calendar_sign_in");
             pending = found;
-            finishing = new TaskCompletionSource<CalendarAccount>(TaskCreationOptions.RunContinuationsAsynchronously);
+            finishing = new TaskCompletionSource<GoogleConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (pending.Finishing is { } going && going.Code == code) joined = going.Finishing;
             else if (pending.Finishing is { Finishing.IsCompleted: false })
                 throw new LibraryException("That sign-in is being finished already.", "busy");
@@ -243,19 +246,19 @@ public sealed class GoogleSignIn : IDisposable
         try
         {
             await GrantChanges.WaitAsync(cancellationToken);
-            CalendarAccount account;
+            GoogleConnection connection;
             try
             {
                 lock (_lock)
                     if (!_pending.ContainsKey(pending.State) || !Alive(pending)) throw Expired("calendar_sign_in");
                 // Goes on though whoever asked stops waiting: the code is spent once Google has it.
                 using var limit = new CancellationTokenSource(_options.Timeout * 2);
-                account = await keep(await ExchangeAsync(pending, code, limit.Token), pending.App, limit.Token);
+                connection = await keep(await ExchangeAsync(pending, code, limit.Token), pending.App, limit.Token);
             }
             finally { GrantChanges.Release(); }
-            finishing.SetResult(account);
+            finishing.SetResult(connection);
             lock (_lock) Changed();
-            return account;
+            return connection;
         }
         catch (Exception error)
         {

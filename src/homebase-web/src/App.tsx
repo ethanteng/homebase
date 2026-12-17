@@ -311,14 +311,17 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const said = params.get("calendar");
     if (said === null) return null;
+    const newAccount = said === "connected" ? params.get("calendarAccount") : null;
     params.delete("calendar");
+    params.delete("calendarAccount");
     const rest = params.toString();
     window.history.replaceState(
       null,
       "",
       window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash,
     );
-    return said === "connected" || said === "denied" || said === "expired" ? said : "failed";
+    const result = said === "connected" || said === "denied" || said === "expired" ? said : "failed";
+    return { result, newAccount };
   });
   const googleSaid = useCallback(() => setGoogled(null), []);
   const [view, setView] = useState<View>(() =>

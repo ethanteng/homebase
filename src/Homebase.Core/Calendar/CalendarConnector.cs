@@ -113,7 +113,7 @@ public sealed class CalendarConnector : IDisposable
     }
 
     /// <summary>Finishes signing in through Google with the address the browser came back to, and keeps the account.</summary>
-    public Task<CalendarAccount> FinishGoogleAsync(string userId, string? address, string? state, CancellationToken cancellationToken) =>
+    public Task<GoogleConnection> FinishGoogleAsync(string userId, string? address, string? state, CancellationToken cancellationToken) =>
         _google.FinishAsync(userId, address, state, async (tokens, app, stop) =>
         {
             string? whose = null;
@@ -129,8 +129,8 @@ public sealed class CalendarConnector : IDisposable
                     var here = _accounts.For(userId).FirstOrDefault(account => account.Kind == CalendarKind.Google
                         && account.Address.Equals(whose, StringComparison.OrdinalIgnoreCase));
                     return here is not null
-                        ? _accounts.Renew(here, refresh, null, app.Kind)
-                        : _accounts.Add(userId, CalendarProviders.Find(CalendarProviders.Google)!, whose, refresh, googleApp: app.Kind);
+                        ? new GoogleConnection(_accounts.Renew(here, refresh, null, app.Kind), Added: false)
+                        : new GoogleConnection(_accounts.Add(userId, CalendarProviders.Find(CalendarProviders.Google)!, whose, refresh, googleApp: app.Kind), Added: true);
                 }
             }
             catch (Exception error)

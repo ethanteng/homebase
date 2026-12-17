@@ -151,8 +151,14 @@ public sealed class CalendarGoogleTests : IAsyncDisposable
         Assert.EndsWith("/?calendar=failed", (await stranger.GetAsync("http://localhost" + caught)).Headers.Location!.ToString());
         Assert.Empty(await AccountsAsync(browser));
 
-        Assert.EndsWith("/?calendar=connected", (await browser.GetAsync("http://localhost" + caught)).Headers.Location!.ToString());
-        Assert.Single(await AccountsAsync(browser));
+        var connected = (await browser.GetAsync("http://localhost" + caught)).Headers.Location;
+        var account = Assert.Single(await AccountsAsync(browser));
+        Assert.EndsWith($"/?calendar=connected&calendarAccount={account.GetProperty("id").GetString()}", connected!.ToString());
+        // Reopening the same callback returns the same result without using the code twice.
+        Assert.Equal(connected, (await browser.GetAsync("http://localhost" + caught)).Headers.Location);
+        var reconnect = new Uri(_home.Google.Approve(Page(await StartAsync(browser)))).PathAndQuery;
+        Assert.EndsWith("/?calendar=connected", (await browser.GetAsync("http://localhost" + reconnect)).Headers.Location!.ToString());
+        Assert.Equal(account.GetProperty("id").GetString(), Assert.Single(await AccountsAsync(browser)).GetProperty("id").GetString());
         Assert.EndsWith("/?calendar=expired", (await browser.GetAsync("/api/calendar/accounts/google/return?state=made-up&code=4/0A")).Headers.Location!.ToString());
         var start = await StartAsync(browser);
         Assert.EndsWith("/?calendar=denied", (await browser.GetAsync(

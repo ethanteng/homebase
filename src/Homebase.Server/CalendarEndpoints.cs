@@ -66,7 +66,7 @@ internal static class CalendarEndpoints
         // Finishes it, with the whole address the browser came back to: pasted, or caught by an app.
         app.MapPost("/api/calendar/accounts/google/finish", async (FinishGoogle request, CurrentUser user, CalendarEngine engine,
             CancellationToken cancellationToken) =>
-            Results.Ok(Describe(await engine.FinishGoogleAsync(user.Id, request.Address, request.State, cancellationToken), engine)));
+            Results.Ok(Describe((await engine.FinishGoogleAsync(user.Id, request.Address, request.State, cancellationToken)).Account, engine)));
 
         // How one that was started stands, for the page waiting on it: it may be finished in another tab, the one Google
         // sent back to this computer. account is null until it is.
@@ -210,8 +210,10 @@ internal static class CalendarEndpoints
             if (!people.IsOn(user.Id)) return Back(null, "failed");
             try
             {
-                await engine.FinishGoogleAsync(user.Id, $"{here}{context.Request.Path}{context.Request.QueryString}", null, context.RequestAborted);
-                return Back(null, "connected");
+                var connection = await engine.FinishGoogleAsync(user.Id, $"{here}{context.Request.Path}{context.Request.QueryString}", null, context.RequestAborted);
+                return connection.Added
+                    ? Results.Redirect($"/?calendar=connected&calendarAccount={Uri.EscapeDataString(connection.Account.Id)}")
+                    : Back(null, "connected");
             }
             catch (LibraryException error)
             {

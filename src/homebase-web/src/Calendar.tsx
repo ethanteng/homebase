@@ -57,12 +57,10 @@ function rangeOf(view: ViewName, day: string, listed: number, first: number) {
 }
 
 /** What came back with a browser from Google, on the host's own computer. */
-export type GoogleOutcome = "connected" | "denied" | "expired" | "failed";
+type GoogleResult = "connected" | "denied" | "expired" | "failed";
+export type GoogleOutcome = { result: GoogleResult; newAccount: string | null };
 
-/** How long ago an account can have been connected for a browser that has just come back from Google to be back from connecting it. */
-const NEW_FOR = 5 * 60_000;
-
-const OUTCOMES: Record<GoogleOutcome, string> = {
+const OUTCOMES: Record<GoogleResult, string> = {
   connected: "Google is connected.",
   denied: "Google says you didn’t allow it, so nothing was connected.",
   expired: "That sign-in took too long. Connect Google again.",
@@ -129,7 +127,7 @@ export default function Calendar({
   // One just connected, whose person is being asked what's to become of its events, as it was then.
   const [keeping, setKeeping] = useState<CalendarAccount | null>(null);
   // Google has just sent this browser back, having connected one the page hasn't heard of yet.
-  const [arrived, setArrived] = useState(false);
+  const [arrived, setArrived] = useState<string | null>(null);
   // A new event while it's being made: beside where it was clicked, or with all there is to one, in the panel.
   const [making, setMaking] = useState<{ creation: EventCreation; draft: Draft; whole: boolean } | null>(null);
   const [editing, setEditing] = useState<CalendarEventWhole | null>(null);
@@ -147,10 +145,10 @@ export default function Calendar({
 
   useEffect(() => {
     if (!outcome) return;
-    if (outcome === "connected") {
+    if (outcome.result === "connected") {
       setNotice(OUTCOMES.connected);
-      setArrived(true);
-    } else setError(OUTCOMES[outcome]);
+      setArrived(outcome.newAccount);
+    } else setError(OUTCOMES[outcome.result]);
     onOutcome?.();
   }, [outcome, onOutcome]);
 
@@ -178,10 +176,9 @@ export default function Calendar({
   }, [load, filling, keeping]);
   useEffect(() => {
     if (!arrived || !accounts) return;
-    setArrived(false);
-    // Connected again, it's been here a while, and what's to become of its events has been said.
-    const newest = accounts.filter((account) => account.kind === "google").sort((one, other) => other.addedAt.localeCompare(one.addedAt))[0];
-    if (newest?.keeping && Date.now() - Date.parse(newest.addedAt) < NEW_FOR) setKeeping(newest);
+    setArrived(null);
+    const account = accounts.find((account) => account.id === arrived && account.kind === "google");
+    if (account?.keeping) setKeeping(account);
   }, [arrived, accounts]);
   const asked = keeping && (accounts?.find((account) => account.id === keeping.id) ?? keeping);
 

@@ -496,7 +496,7 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         };
 
         var deleting = owner.DeleteAsync($"/api/users/{id}");
-        Task<CalendarAccount> connecting;
+        Task<GoogleConnection> connecting;
         bool overlapped;
         try
         {
@@ -508,7 +508,7 @@ public sealed class CalendarPeopleTests : IAsyncDisposable
         finally { finishRevocation.TrySetResult(); }
 
         await Ok(await deleting);
-        Assert.Equal(_home.Google.Address, (await connecting).Address);
+        Assert.Equal(_home.Google.Address, (await connecting).Account.Address);
         Assert.Single(_home.Google.Revoked);
         Assert.False(overlapped);
     }

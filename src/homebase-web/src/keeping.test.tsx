@@ -191,16 +191,22 @@ describe("the step after connecting", () => {
     expect(step().getByText(/backups have to be on first/)).toBeInTheDocument();
   });
 
-  it("is there for a browser that Google has sent back, for an account that's new", async () => {
-    accounts = [{ ...ACCOUNT, addedAt: "2026-12-17T17:59:00Z" }];
-    await open("", "?calendar=connected");
+  it("opens the wizard for the account returned by Google when another account was added more recently", async () => {
+    accounts = [ACCOUNT, { ...ACCOUNT, id: "g2", address: "other@example.com", addedAt: "2026-12-17T17:59:00Z" }];
+    await open("", "?calendar=connected&calendarAccount=g1");
     expect(await screen.findByText("sam@riverastudio.com is connected")).toBeInTheDocument();
-    cleanup();
-    // Connected again, what's to become of its events has been said.
-    accounts = [ACCOUNT];
+    expect(window.location.search).toBe("");
+    const wizard = within(screen.getByRole("dialog", { name: "Google" }));
+    fireEvent.click(wizard.getByRole("switch", { name: "Add events to Uncloud" }));
+    fireEvent.click(wizard.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(sent.filter(({ method }) => method === "PATCH").map(({ path }) => path)).toEqual(["/calendar/accounts/g1"]));
+  });
+
+  it("reports a reconnect or a legacy callback without opening a wizard for a recently added account", async () => {
+    accounts = [ACCOUNT, { ...ACCOUNT, id: "g2", address: "other@example.com", addedAt: "2026-12-17T17:59:00Z" }];
     await open("", "?calendar=connected");
     expect(await screen.findByText("Google is connected.")).toBeInTheDocument();
-    await main().findByRole("region", { name: "sam@riverastudio.com" });
+    await main().findByRole("region", { name: "other@example.com" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
