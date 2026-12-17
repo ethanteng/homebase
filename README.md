@@ -310,7 +310,7 @@ the backup and open in any browser.
 Notes from Evernote and pages from Notion are in the same list, with their notebooks in the same menu,
 including ones added before Uncloud could do this. They open to read. Click **Edit** to change one.
 
-In the iPhone app, notes and to-dos are both in the **Notes** tab. What you type in a note while Uncloud can't be
+In the iPhone app, notes and to-dos are both in the **Notes** tab. Swipe a note right to make it a favorite. What you type in a note while Uncloud can't be
 reached is kept on the phone, and saved once it can be.
 
 Good to know:
@@ -354,6 +354,9 @@ Your lists are beside them: click one to see everything in it, with its day if i
   off in the shop.
 - **Archive** a list, also under **⋯**, to put it out of sight with everything in it. It's under **Archived**,
   below the lists, until you put it back.
+
+In the iPhone app, tap one to change it, or hold it and drag to move it up or down. Swipe left for its day or to
+delete it, and right to skip one that repeats. Swipe a list left to archive it. **Show Completed** is under **•••**.
 
 A list is a file in a **To-dos** folder in **My files**, as a note is. To-dos in no list are in one there too,
 called **To-dos**. There are no reminders yet, and no giving a to-do to somebody.

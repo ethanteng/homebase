@@ -13,6 +13,8 @@ final class NotesModel {
     private(set) var books: NotebookList?
     /// The notebook that's listed, or nil for every note.
     private(set) var notebook: String?
+    /// Whether it's the favorites that are listed, whatever notebook they're in.
+    private(set) var favorites = false
     /// What's searched for.
     var query = ""
     /// What `notes` is a list of. Something else asked for takes its place once it's been read.
@@ -37,6 +39,7 @@ final class NotesModel {
 
     struct Listing: Hashable {
         var notebook: String?
+        var favorites = false
         var query = ""
     }
 
@@ -92,13 +95,14 @@ final class NotesModel {
 
     // MARK: The list
 
-    var listing: Listing { Listing(notebook: notebook, query: query.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    var listing: Listing { Listing(notebook: notebook, favorites: favorites, query: query.trimmingCharacters(in: .whitespacesAndNewlines)) }
     /// Whether what's listed is what's asked for.
     var isCurrent: Bool { listed == listing }
-    var title: String { books?.notebooks.first { $0.path == notebook }?.name ?? String(localized: "All Notes") }
+    var title: String { favorites ? String(localized: "Favorites") : books?.notebooks.first { $0.path == notebook }?.name ?? String(localized: "All Notes") }
 
-    func show(_ notebook: String?) {
+    func show(_ notebook: String?, favorites: Bool = false) {
         self.notebook = notebook
+        self.favorites = favorites
         query = ""
     }
 
@@ -112,7 +116,7 @@ final class NotesModel {
         if books == nil { books = await cache.kept(NotebookList.self, named: "notebooks")?.value }
         do {
             let count = listed == asked ? max(notes?.count ?? 0, Self.page) : Self.page
-            async let reading = client.notes(in: asked.notebook, saying: asked.query.isEmpty ? nil : asked.query, keeping: count)
+            async let reading = client.notes(in: asked.notebook, favorites: asked.favorites, saying: asked.query.isEmpty ? nil : asked.query, keeping: count)
             async let shelves = client.notebooks()
             let (page, shelf) = try await (reading, shelves)
             try Task.checkCancellation()
@@ -147,7 +151,7 @@ final class NotesModel {
         loadingMore = true
         defer { loadingMore = false }
         do {
-            let page = try await client.notes(in: asked.notebook, saying: asked.query.isEmpty ? nil : asked.query, before: next)
+            let page = try await client.notes(in: asked.notebook, favorites: asked.favorites, saying: asked.query.isEmpty ? nil : asked.query, before: next)
             guard listing == asked, self.next == next else { return }
             let here = Set((notes ?? []).map(\.path))
             notes = (notes ?? []) + page.notes.filter { !here.contains($0.path) }
@@ -168,7 +172,7 @@ final class NotesModel {
         }
     }
 
-    private static func name(_ listing: Listing) -> String { "lists/\(listing.notebook ?? "")" }
+    private static func name(_ listing: Listing) -> String { listing.favorites ? "favorites" : "lists/\(listing.notebook ?? "")" }
 
     /// Something in the editor: the list says so at once, rather than when it's next read.
     private func take(_ happened: NoteEditor.Happened) {
@@ -177,7 +181,7 @@ final class NotesModel {
             let there = notes?.firstIndex { $0.path == path }
             var note = there.map { notes![$0] } ?? Note(path: path, title: title, words: words, notebook: Self.notebook(of: path), changed: .now)
             (note.title, note.words, note.changed, note.kind) = (title, words, .now, "uncloud")
-            if let there { notes?.remove(at: there) } else if !(listing.query.isEmpty && (notebook == nil || notebook == note.notebook)) { return }
+            if let there { notes?.remove(at: there) } else if favorites || !(listing.query.isEmpty && (notebook == nil || notebook == note.notebook)) { return }
             notes?.insert(note, at: 0)
         case .moved(let from, let to):
             if let at = notes?.firstIndex(where: { $0.path == from }) { notes?[at].path = to }
@@ -219,6 +223,22 @@ final class NotesModel {
             notice = String(localized: "Moved to \(books?.notebooks.first { $0.path == notebook }?.name ?? String(localized: "no notebook")).")
             await load()
             return placed
+        }
+    }
+
+    /// Makes a note a favorite, or no longer one, at once. One let go of among the favorites stays there until they're read
+    /// again, for changing one's mind.
+    func favorite(_ path: String, _ favorite: Bool) async {
+        func mark(_ favorite: Bool) {
+            if let at = notes?.firstIndex(where: { $0.path == path }) { notes?[at].favorite = favorite }
+            made?.mark(path, favorite: favorite)
+        }
+        mark(favorite)
+        do {
+            try await client.favoriteNote(path, favorite)
+        } catch {
+            mark(!favorite)
+            say(error)
         }
     }
 

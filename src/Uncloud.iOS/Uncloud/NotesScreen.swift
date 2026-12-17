@@ -36,7 +36,7 @@ struct NotesScreen: View {
                 switch route {
                 case .note(let note): NoteScreen(route: note) { path.append(.note(.note($0))) }
                 case .list(let list): TodoListScreen(path: list, open: open)
-                case .done: DoneScreen(open: open)
+                case .archived: ArchivedScreen()
                 }
             }
         }
@@ -85,7 +85,7 @@ struct NotesScreen: View {
 enum NotesRoute: Hashable {
     case note(NoteRoute)
     case list(String)
-    case done
+    case archived
 }
 
 /// What couldn't be done, over whatever's showing.
@@ -145,6 +145,8 @@ private struct NotesList: View {
             ForEach(shown) { note in
                 Button { open(.note(.note(note.path))) } label: { NoteRow(note: note, days: notes.days) }
                     .tint(.primary)
+                    .swipeActions(edge: .leading) { if note.canBeFavorite { favorite(note).tint(.favorite) } }
+                    .contextMenu { if note.canBeFavorite { favorite(note) } }
                     .task { if note.id == shown.last?.id { await notes.more() } }
             }
             if notes.loadingMore { ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden) }
@@ -176,10 +178,20 @@ private struct NotesList: View {
 
     private var shown: [Note] { notes.isCurrent ? notes.notes ?? [] : [] }
 
+    private func favorite(_ note: Note) -> some View {
+        let on = note.favorite == true
+        return Button(on ? "Remove Favorite" : "Favorite", systemImage: on ? "star.slash" : "star") {
+            Task { await notes.favorite(note.path, !on) }
+        }
+    }
+
     /// The list's name, which opens the notebooks to choose another from.
     private var title: some View {
         Menu {
             book(nil, "All Notes", "doc.on.doc")
+            if notes.todos.plans {
+                Toggle("Favorites", systemImage: "star", isOn: Binding(get: { notes.favorites }, set: { _ in notes.show(nil, favorites: true) }))
+            }
             let own = books("notes")
             if !own.isEmpty { Section { ForEach(own) { book($0.path, $0.name, "text.book.closed") } } }
             ForEach([("evernote", "Evernote"), ("notion", "Notion")], id: \.0) { from, name in
@@ -204,7 +216,7 @@ private struct NotesList: View {
     private func books(_ from: String) -> [Notebook] { notes.books?.notebooks.filter { $0.from == from } ?? [] }
 
     private func book(_ path: String?, _ name: String, _ symbol: String) -> some View {
-        Toggle(name, systemImage: symbol, isOn: Binding(get: { notes.notebook == path }, set: { _ in notes.show(path) }))
+        Toggle(name, systemImage: symbol, isOn: Binding(get: { !notes.favorites && notes.notebook == path }, set: { _ in notes.show(path) }))
     }
 
     @ViewBuilder
@@ -223,12 +235,22 @@ private struct NotesList: View {
             }
         } else if shown.isEmpty {
             if notes.listing.query.isEmpty {
-                ContentUnavailableView("No Notes Yet", systemImage: "note.text")
+                ContentUnavailableView(notes.favorites ? "No Favorites Yet" : "No Notes Yet", systemImage: notes.favorites ? "star" : "note.text")
             } else {
                 ContentUnavailableView.search(text: notes.listing.query)
             }
         }
     }
+}
+
+extension Note {
+    /// A page from somewhere else has nowhere to say so, and an older host doesn't keep it.
+    var canBeFavorite: Bool { favorite != nil && kind != "other" }
+}
+
+extension ShapeStyle where Self == Color {
+    /// The colour of a star.
+    static var favorite: Color { Color(red: 0.91, green: 0.66, blue: 0) }
 }
 
 private struct NoteRow: View {
@@ -241,6 +263,7 @@ private struct NoteRow: View {
                 Text(note.title)
                     .font(.headline)
                     .lineLimit(1)
+                if note.favorite == true { Image(systemName: "star.fill").font(.caption).foregroundStyle(.favorite).accessibilityLabel("Favorite") }
                 if note.shared { Image(systemName: "link").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Shared") }
                 Spacer()
                 Text(days.changed(note.changed))

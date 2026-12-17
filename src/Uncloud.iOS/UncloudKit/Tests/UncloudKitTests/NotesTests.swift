@@ -103,12 +103,14 @@ struct NotesTests {
 
     @Test func addsATodoAsWhichOneItIs() async throws {
         let host = StubHost { _ in .json(#"{"id":"1","text":"Rice","done":false,"doneAt":null,"day":null,"path":"To-dos/To-dos.html","list":"To-dos","note":null}"#) }
-        _ = try await host.client().addTodo("Rice", day: nil, list: nil, id: "one")
+        _ = try await host.client().addTodo("Rice", when: TodoWhen(), list: nil, id: "one")
         #expect(try sent(host.requests[0])["adding"] as? String == "one")
         let page = StubHost { _ in .json(#"{"todos":[],"lists":[{"path":"To-dos/House.html","name":"House","shared":true,"open":3}],"reading":0}"#) }
-        let read = try await page.client().todos(doneSince: Date(timeIntervalSince1970: 1_797_408_000))
+        let read = try await page.client().todos(doneSince: Date(timeIntervalSince1970: 1_797_408_000), today: CalendarDay("2026-12-16")!)
         #expect(read.lists[0].open == 3 && read.lists[0].shared)
-        #expect(query(page.requests[0]) == ["since": "2026-12-16T08:00:00Z"])
+        #expect(query(page.requests[0]) == ["since": "2026-12-16T08:00:00Z", "today": "2026-12-16"])
+        // From a host that doesn't know of any of that.
+        #expect(read.archived == nil && read.lists[0].noList == nil)
     }
 
     @Test func sharesANoteAndFindsItsLink() async throws {

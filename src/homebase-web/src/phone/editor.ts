@@ -3,6 +3,7 @@ import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import type { Node as PageNode } from "prosemirror-model";
 import { liftListItem, sinkListItem, wrapInList } from "prosemirror-schema-list";
 import type { Command, EditorState } from "prosemirror-state";
+import type { When } from "../days";
 import { noteWords } from "../noteWords";
 import { bullets, checklist, itemAround, within } from "../pages/commands";
 import { pageSchema } from "../pages/schema";
@@ -112,13 +113,14 @@ export function linkTo(address: string | null): Command {
   };
 }
 
-/** Gives a checklist line a day, with the time and repeat it has, or takes all of it away. */
-export const setDay = (at: number, day: string | null): Command => (state, dispatch) => {
+/** Says when a checklist line is for. With no day, it's for no time and has nothing to come back after. */
+export const setWhen = (at: number, { day, time, repeat }: When): Command => (state, dispatch) => {
   const line: PageNode | null = state.doc.nodeAt(at);
   if (line?.type !== nodes.list_item || line.attrs.checked === null) return false;
-  const { time, repeat, order } = line.attrs;
-  const kept = day === null ? { time: null, repeat: null, order: null } : { time, repeat, order: day === line.attrs.day ? order : null };
-  dispatch?.(state.tr.setNodeMarkup(at, undefined, { ...line.attrs, day, ...kept }));
+  const when = day === null ? { day, time: null, repeat: null } : { day, time, repeat };
+  // Where it was among one day's says nothing of where it is among another's.
+  const order = day !== null && line.attrs.day === day ? (line.attrs.order as string | null) : null;
+  dispatch?.(state.tr.setNodeMarkup(at, undefined, { ...line.attrs, ...when, order }));
   return true;
 };
 
@@ -137,6 +139,7 @@ export function reported(sitting: Sitting) {
     ready: state !== null,
     failure: sitting.failure,
     page: sitting.kind,
+    favorite: sitting.favorite,
     editable: sitting.editable,
     editing: sitting.editing,
     locked: sitting.locked,

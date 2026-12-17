@@ -258,7 +258,8 @@ src/Uncloud.iOS/
     NoteScreen.swift         an open note, the bar over its keyboard, and the camera
     NoteEditor.swift         the web app's editor in a web view, and all it may ask of the host
     TodosModel.swift         to-dos: by day and by list, and changing them in order
-    TodosScreen.swift        To-Dos, a list, what's done, and the sheets for a to-do and its day
+    TodosScreen.swift        To-Dos, a list, what's archived and completed, and the sheet for a to-do
+    TodoWhenViews.swift      choosing when one is for: a day, a time, and how it comes back
     Editor/                  the note editor, made by `npm run build:phone` and not in the repository
     MailModel.swift          the Mail tab's state: lists, conversations, actions, staying current
     MailView.swift           the tab and the mailboxes
@@ -291,7 +292,8 @@ src/Uncloud.iOS/
       Chat.swift             the chat endpoints and their types (docs/chat.md)
       ChatMarkup.swift       a message's formatting and mentions, by the web app's rules
       Notes.swift            the notes and to-dos endpoints and their types, and what the editor may ask (docs/notes.md)
-      NoteDays.swift         a to-do's day in words, by the web app's rules
+      NoteDays.swift         a to-do's day and time in words, by the web app's rules
+      Repeat.swift           how a to-do comes back, in words and as a page says it, by the web app's rules
       NoteDrafts.swift       what's typed in notes and isn't saved, kept on this phone until it is
       UncloudError.swift     every refusal, worded for the person holding the device
       Models.swift           User, SessionState, DirectoryListing, LibraryEntry

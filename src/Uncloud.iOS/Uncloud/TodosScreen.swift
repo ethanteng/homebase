@@ -2,10 +2,12 @@ import SwiftUI
 import UncloudKit
 
 /// Everything to do (docs/notes.md, The iPhone app): what's for today, with what's overdue, then each day after it, then
-/// the lists.
+/// what's been completed if that's asked for, then the lists. Each is in the order somebody has put it in.
 struct TodosList: View {
     let open: (NotesRoute) -> Void
     @Environment(TodosModel.self) private var todos
+    @AppStorage(Completed.key) private var completed = false
+    @State private var done = Completed(list: nil)
     @State private var adding = false
     @State private var naming = false
     @State private var name = ""
@@ -16,7 +18,7 @@ struct TodosList: View {
                 let days = todos.byDay
                 Section {
                     if let today = days.first, today.day == todos.days.today {
-                        ForEach(today.rows) { TodoRowView(row: $0, open: open) }
+                        rows(today)
                     } else {
                         Text("Nothing for today").foregroundStyle(.secondary)
                     }
@@ -26,17 +28,21 @@ struct TodosList: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 0))
                 }
                 ForEach(days.filter { $0.day > todos.days.today }) { day in
-                    Section(todos.days.heading(day.day)) { ForEach(day.rows) { TodoRowView(row: $0, open: open) } }
+                    Section(todos.days.heading(day.day)) { rows(day) }
                 }
+                if completed { CompletedSections(done: done, open: open) }
                 Section("Lists") {
                     ForEach(todos.lists) { list in
-                        NavigationLink(value: NotesRoute.list(list.path)) {
-                            HStack(spacing: 8) {
-                                Text(list.name)
-                                if list.shared { Image(systemName: "link").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Shared") }
-                                Spacer()
-                                Text(list.open.formatted()).foregroundStyle(.secondary).monospacedDigit()
-                            }
+                        NavigationLink(value: NotesRoute.list(list.path)) { ListRow(list: list) }
+                            .swipeActions(edge: .trailing) { if todos.plans, list.noList != true { archive(list) } }
+                            .moveDisabled(!todos.plans || list.noList == true)
+                    }
+                    .onMove(perform: todos.moveLists)
+                }
+                Section {
+                    if !todos.archived.isEmpty {
+                        NavigationLink(value: NotesRoute.archived) {
+                            LabeledContent("Archived") { Text(todos.archived.count.formatted()).monospacedDigit() }
                         }
                     }
                     Button("New List", systemImage: "plus") {
@@ -44,13 +50,16 @@ struct TodosList: View {
                         naming = true
                     }
                 }
-                Section { NavigationLink("Done", value: NotesRoute.done) }
             }
         }
         .listStyle(.insetGrouped)
         .refreshable { await todos.load() }
+        .task(id: Completed.Reading(shown: completed, reads: todos.reads)) { if completed { await done.read(todos) } }
+        .onDisappear(perform: todos.tidy)
         .overlay { placeholder }
         .toolbar {
+            // One on each side, so that what's between them stays in the middle, where it is beside the notes.
+            ToolbarItem(placement: .topBarLeading) { Menu("More", systemImage: "ellipsis") { ShowCompleted() } }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New To-Do", systemImage: "plus") { adding = true }
             }
@@ -61,6 +70,15 @@ struct TodosList: View {
             Button("Cancel", role: .cancel) {}
             Button("Create") { todos.named(name) { try await todos.makeList($0) } }
         }
+    }
+
+    private func rows(_ day: TodosModel.Day) -> some View {
+        ForEach(day.rows) { TodoRowView(row: $0, open: open).moveDisabled(!todos.plans || $0.todo.done) }
+            .onMove { todos.move(day.rows, $0, $1, on: day.day) }
+    }
+
+    private func archive(_ list: TodoList) -> some View {
+        Button("Archive", systemImage: "archivebox") { todos.archive(list) }.tint(.gray)
     }
 
     @ViewBuilder
@@ -81,7 +99,34 @@ struct TodosList: View {
     }
 }
 
+/// A list among the rest: its name, whether it's shared, and how many are still to do.
+private struct ListRow: View {
+    let list: TodoList
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(list.title)
+            if list.shared { Image(systemName: "link").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Shared") }
+            Spacer()
+            Text(list.open.formatted()).foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+}
+
+extension TodoList {
+    /// Its name as somebody sees it, which the one that's no list hasn't got.
+    var title: String { noList == true ? String(localized: "No List") : name }
+}
+
 extension TodosModel {
+    /// Puts one that's been held and dragged where it was let go of, among those for a day or of a list.
+    func move(_ group: [Row], _ from: IndexSet, _ to: Int, on day: CalendarDay? = nil, in list: String? = nil) {
+        guard let row = from.first.map({ group[$0].id }) else { return }
+        var now = group
+        now.move(fromOffsets: from, toOffset: to)
+        if now != group { place(row, among: now, on: day, in: list) }
+    }
+
     /// Does something with a name that's been typed, if it is one, and says why if it can't be.
     func named(_ name: String, _ work: @escaping (String) async throws -> Void) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -90,7 +135,8 @@ extension TodosModel {
     }
 }
 
-/// One to do: its box, its words, where it's from, and its day when that's gone by, or wherever it isn't said above it.
+/// One to do: its box, its words, where it's from, whether it comes back, and its time; and its day when that's gone by, or
+/// wherever it isn't said above it.
 struct TodoRowView: View {
     let row: TodosModel.Row
     /// Whether it's among others in its own list.
@@ -122,13 +168,22 @@ struct TodoRowView: View {
                             }
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        } else if !inList, let list = todo.list {
+                        } else if !inList, let list = todo.list, !todos.isNoList(todo.path) {
                             Text(list).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 8)
-                    if let day = todo.day, inList || (todos.days.isOverdue(day) && !todo.done) {
-                        DayChip(day: day, overdue: todos.days.isOverdue(day) && !todo.done)
+                    if todo.repeats != nil {
+                        Image(systemName: "repeat").font(.subheadline).foregroundStyle(.secondary)
+                            .accessibilityLabel(Repeat(todo.repeats)?.words() ?? "Repeats")
+                    }
+                    if let day = todo.day {
+                        let past = todos.days.isPast(todo.when) && !todo.done
+                        if inList || (todos.days.isOverdue(day) && !todo.done) {
+                            WhenChip(symbol: "calendar", words: todos.days.name(day, at: todo.time), past: past)
+                        } else if let time = todo.time {
+                            WhenChip(symbol: "clock", words: todos.days.time(time), past: past)
+                        }
                     }
                 }
                 .contentShape(.rect)
@@ -141,15 +196,18 @@ struct TodoRowView: View {
             if todo.list != nil { deleteButton }
             Button("Day", systemImage: "calendar") { pickingDay = true }.tint(.orange).disabled(todos.isChanging(row))
         }
-        .contextMenu {
-            Button("Day…", systemImage: "calendar") { pickingDay = true }.disabled(todos.isChanging(row))
-            if todo.list != nil {
-                Button("Edit…", systemImage: "pencil") { editing = true }
-                deleteButton
+        // Holding one moves it, so what else there is to do is swiped to, or in the sheet it opens.
+        .swipeActions(edge: .leading) {
+            if let next = todo.next, !todo.done {
+                Button("Skip to \(todos.days.name(next))", systemImage: "forward.end") {
+                    todos.setWhen(row, to: TodoWhen(day: next, time: todo.time, repeats: todo.repeats))
+                }
+                .tint(.indigo)
+                .disabled(todos.isChanging(row))
             }
         }
         .sheet(isPresented: $editing) { TodoSheet(row: row) }
-        .sheet(isPresented: $pickingDay) { DaySheet(day: todo.day) { todos.setDay(row, to: $0) } }
+        .sheet(isPresented: $pickingDay) { WhenSheet(when: todo.when, plans: todos.plans) { todos.setWhen(row, to: $0) } }
     }
 
     private var deleteButton: some View {
@@ -179,20 +237,21 @@ struct TickBox: View {
     }
 }
 
-struct DayChip: View {
-    let day: CalendarDay
-    let overdue: Bool
-    @Environment(TodosModel.self) private var todos
+/// When a to-do is for, beside it, in red once that's gone by.
+struct WhenChip: View {
+    let symbol: String
+    let words: String
+    let past: Bool
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: "calendar").font(.caption)
-            Text(todos.days.name(day)).font(.subheadline)
+            Image(systemName: symbol).font(.caption)
+            Text(words).font(.subheadline)
         }
-        .foregroundStyle(overdue ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .foregroundStyle(past ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(overdue ? AnyShapeStyle(.red.opacity(0.12)) : AnyShapeStyle(Color(.secondarySystemFill)), in: .capsule)
+        .background(past ? AnyShapeStyle(.red.opacity(0.12)) : AnyShapeStyle(Color(.secondarySystemFill)), in: .capsule)
         .fixedSize()
     }
 }
@@ -201,47 +260,82 @@ struct DayChip: View {
 
 struct TodoListScreen: View {
     /// Where it is, which changes with its name.
-    @State var path: String
+    @State private var path: String
     let open: (NotesRoute) -> Void
     @Environment(TodosModel.self) private var todos
     @Environment(\.dismiss) private var dismiss
     @State private var typed = ""
     @State private var sent: Sending?
-    @State private var busy = false
-    @State private var failure: String?
+    /// How many are on their way.
+    @State private var adding = 0
     @State private var name = ""
     @State private var renaming = false
     @State private var confirmingDelete = false
     @State private var sharing = false
+    @AppStorage(Completed.key) private var completed = false
+    @State private var done: Completed
     @FocusState private var typing: Bool
+
+    init(path: String, open: @escaping (NotesRoute) -> Void) {
+        _path = State(initialValue: path)
+        _done = State(initialValue: Completed(list: path))
+        self.open = open
+    }
 
     var body: some View {
         let list = todos.list(at: path)
+        let rows = todos.rows(in: path)
         List {
-            ForEach(todos.rows(in: path)) { TodoRowView(row: $0, inList: true, open: open) }
+            ForEach(rows) { TodoRowView(row: $0, inList: true, open: open).moveDisabled(!todos.plans || $0.todo.done) }
+                .onMove { todos.move(rows, $0, $1, in: path) }
             HStack(spacing: 13) {
                 Image(systemName: "plus").foregroundStyle(.secondary).frame(width: 28, height: 44)
                 TextField("Add", text: $typed)
                     .focused($typing)
                     .submitLabel(.next)
-                    .onSubmit { Task { await add() } }
-                if busy { ProgressView() }
+                    // The keyboard stays for the next one, whenever this one gets there.
+                    .onSubmit {
+                        add()
+                        typing = true
+                    }
+                    // Left there, it would look like one that's in the list and isn't.
+                    .onChange(of: typing) { if !typing { add() } }
+                if adding > 0 { ProgressView() }
             }
-            if let failure { Text(failure).font(.subheadline).foregroundStyle(.red) }
+            if completed { CompletedSections(done: done, open: open) }
         }
         .listStyle(.plain)
         .refreshable { await todos.load() }
-        .navigationTitle(list?.name ?? "")
+        .task(id: Completed.Reading(shown: completed, reads: todos.reads, list: path)) {
+            done.list = path
+            if completed { await done.read(todos) }
+        }
+        .onDisappear {
+            todos.tidy()
+            add()
+        }
+        .navigationTitle(list?.title ?? "")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
-                    Button("Share…", systemImage: "square.and.arrow.up") { sharing = true }
-                    Button("Rename…", systemImage: "pencil") {
-                        name = list?.name ?? ""
-                        renaming = true
+                    ShowCompleted()
+                    if let list, list.noList != true {
+                        Section {
+                            Button("Share…", systemImage: "square.and.arrow.up") { sharing = true }
+                            Button("Rename…", systemImage: "pencil") {
+                                name = list.name
+                                renaming = true
+                            }
+                            if todos.plans {
+                                Button("Archive", systemImage: "archivebox") {
+                                    todos.archive(list)
+                                    dismiss()
+                                }
+                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        }
                     }
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                 }
                 .confirmationDialog("Delete “\(list?.name ?? "")”?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                     Button("Delete", role: .destructive) {
@@ -265,58 +359,64 @@ struct TodoListScreen: View {
         }
     }
 
-    private func add() async {
+    /// Adds what's in the line, which is empty for the next one at once. If it can't be added that's said over whatever's
+    /// showing by then, and it's back in the line to try again unless there's something else there.
+    private func add() {
         let words = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, !busy else { return }
-        let sending = Sending.of(words, day: nil, list: path, after: sent)
-        sent = sending
-        busy = true
-        do {
-            try await todos.add(words, day: nil, list: path, id: sending.id)
-            // What's been typed since stays.
-            if typed.trimmingCharacters(in: .whitespacesAndNewlines) == words { typed = "" }
-            sent = nil
-            failure = nil
-        } catch is CancellationError {
-        } catch {
-            failure = error.localizedDescription
+        guard !words.isEmpty else { return }
+        let (todos, path, sending) = (todos, path, Sending.of(words, when: TodoWhen(), list: path, after: sent))
+        typed = ""
+        sent = nil
+        adding += 1
+        Task {
+            do {
+                try await todos.add(words, when: TodoWhen(), list: path, id: sending.id)
+            } catch is CancellationError {
+            } catch {
+                todos.failure = String(localized: "“\(words)” wasn’t added. \(error.localizedDescription)")
+                if typed.isEmpty { (typed, sent) = (words, sending) }
+            }
+            adding -= 1
         }
-        busy = false
-        typing = true
     }
 }
 
 /// A to-do being added, as which one: the same each time the same thing is tried, and another once it's changed.
 struct Sending: Equatable {
     let text: String
-    let day: CalendarDay?
+    let when: TodoWhen
     let list: String?
     let id: String
 
-    static func of(_ text: String, day: CalendarDay?, list: String?, after last: Sending?) -> Sending {
-        if let last, (last.text, last.day, last.list) == (text, day, list) { return last }
-        return Sending(text: text, day: day, list: list, id: UUID().uuidString)
+    static func of(_ text: String, when: TodoWhen, list: String?, after last: Sending?) -> Sending {
+        if let last, (last.text, last.when, last.list) == (text, when, list) { return last }
+        return Sending(text: text, when: when, list: list, id: UUID().uuidString)
     }
 }
 
 // MARK: - A new one, or one changed
 
-/// A to-do's words, its list and its day.
+/// A to-do's words, when it's for and its list.
 struct TodoSheet: View {
     /// The one changed, or nil for a new one.
     let row: TodosModel.Row?
     @Environment(TodosModel.self) private var todos
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("todos.list") private var lastList = ""
     @State private var text = ""
+    /// The list's page, or empty for none.
     @State private var list = ""
-    @State private var day: CalendarDay?
+    @State private var when: TodoWhen
     @State private var sent: Sending?
     @State private var busy = false
     @State private var failure: String?
     @FocusState private var typing: Bool
 
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    init(row: TodosModel.Row?) {
+        self.row = row
+        _when = State(initialValue: row?.todo.when ?? TodoWhen(day: .today()))
+    }
 
     var body: some View {
         NavigationStack {
@@ -335,13 +435,15 @@ struct TodoSheet: View {
                 } footer: {
                     if let failure { Text(failure).foregroundStyle(.red) }
                 }
+                WhenChoice(when: $when, plans: todos.plans)
                 Section {
-                    Picker("List", selection: $list) {
-                        if todos.lists.isEmpty { Text("To-dos").tag("") }
-                        ForEach(todos.lists) { Text($0.name).tag($0.path) }
+                    Picker(selection: $list) {
+                        if todos.plans { Text("None").tag("") } else if todos.lists.isEmpty { Text("To-dos").tag("") }
+                        ForEach(todos.named) { Text($0.name).tag($0.path) }
+                    } label: {
+                        Label("List", systemImage: "checklist").foregroundStyle(.primary)
                     }
                 }
-                DayChoice(day: $day)
                 if let row {
                     Section {
                         Button("Delete", role: .destructive) {
@@ -355,6 +457,9 @@ struct TodoSheet: View {
             }
             .listSectionSpacing(12)
             .contentMargins(.top, 8, for: .scrollContent)
+            // What's under the keyboard is what's chosen next.
+            .scrollDismissesKeyboard(.immediately)
+            .onChange(of: when) { typing = false }
             .disabled(busy)
             .navigationTitle(row == nil ? "New To-Do" : "To-Do")
             .navigationBarTitleDisplayMode(.inline)
@@ -371,10 +476,15 @@ struct TodoSheet: View {
         .interactiveDismissDisabled(busy || words != (row?.todo.text ?? ""))
         .onAppear {
             text = row?.todo.text ?? ""
-            day = row.map(\.todo.day) ?? todos.days.today
-            list = row?.todo.path ?? (todos.list(at: lastList) != nil ? lastList : todos.lists.first?.path ?? "")
+            list = home
             typing = row == nil
         }
+    }
+
+    /// The list it's in, or a new one starts in.
+    private var home: String {
+        guard let row else { return todos.plans ? "" : todos.lists.first?.path ?? "" }
+        return todos.isNoList(row.todo.path) ? "" : row.todo.path
     }
 
     private func save() async {
@@ -384,13 +494,14 @@ struct TodoSheet: View {
         defer { busy = false }
         do {
             if let row {
-                let change = TodoChange(day: day == row.todo.day ? nil : .some(day), text: words == row.todo.text ? nil : words, list: list == row.todo.path ? nil : list)
+                var change = TodoChange(from: row.todo.when, to: when)
+                if words != row.todo.text { change.text = words }
+                if list != home { change.list = list }
                 if change != TodoChange() { try await todos.save(row, change) }
             } else {
-                let sending = Sending.of(words, day: day, list: list.isEmpty ? nil : list, after: sent)
+                let sending = Sending.of(words, when: when, list: list.isEmpty ? nil : list, after: sent)
                 sent = sending
-                try await todos.add(sending.text, day: sending.day, list: sending.list, id: sending.id)
-                lastList = list
+                try await todos.add(sending.text, when: sending.when, list: sending.list, id: sending.id)
             }
             dismiss()
         } catch is CancellationError {
@@ -400,134 +511,69 @@ struct TodoSheet: View {
     }
 }
 
-/// A day, chosen on its own: for a line of a note, or a to-do where it is.
-struct DaySheet: View {
-    let day: CalendarDay?
-    let pick: (CalendarDay?) -> Void
-    @Environment(\.dismiss) private var dismiss
+// MARK: - Lists that have been put away
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                DayChoice(day: Binding(get: { day }, set: { chosen in
-                    pick(chosen)
-                    dismiss()
-                }))
-            }
-            .listSectionSpacing(12)
-            .contentMargins(.top, 8, for: .scrollContent)
-            .navigationTitle("Day")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
-        }
-        .presentationDetents([.height(520), .large])
-    }
-}
-
-/// Today, tomorrow, the end of the week or no day, and a month to pick from. Days gone by can't be picked.
-private struct DayChoice: View {
-    @Binding var day: CalendarDay?
-    private let days = NoteDays()
-
-    var body: some View {
-        Section {
-            HStack(spacing: 8) {
-                ForEach(days.quick, id: \.name) { quick in chip(quick.name, quick.day) }
-                chip(String(localized: "No Day"), nil)
-            }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        }
-        Section {
-            MultiDatePicker("Day", selection: picked, in: days.today.start(in: .current)...)
-                .tint(.accentColor)
-        }
-    }
-
-    private func chip(_ name: String, _ its: CalendarDay?) -> some View {
-        let on = its == day
-        return Button { day = its } label: {
-            Text(name)
-                .font(.subheadline.weight(on ? .semibold : .regular))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .foregroundStyle(on ? Color.white : .primary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)), in: .capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    /// The month's own picker takes any number of days, none among them. Only the last picked counts.
-    private var picked: Binding<Set<DateComponents>> {
-        Binding {
-            Set([day].compactMap(\.self).map { Calendar.current.dateComponents([.calendar, .era, .year, .month, .day], from: $0.start(in: .current)) })
-        } set: { chosen in
-            let all = chosen.compactMap { one in Calendar.current.date(from: one).map { CalendarDay($0, in: .current) } }
-            if let new = all.first(where: { $0 != day }) ?? day { day = new }
-        }
-    }
-}
-
-// MARK: - Done
-
-/// What's been done, the last first, to put back.
-struct DoneScreen: View {
-    let open: (NotesRoute) -> Void
+/// The lists that have been archived, to put back or to let go of for good.
+struct ArchivedScreen: View {
     @Environment(TodosModel.self) private var todos
-    @State private var done: [Todo]?
-    @State private var next: String?
-    @State private var failure: String?
+    @State private var deleting: TodoList?
 
     var body: some View {
         List {
-            ForEach(byDay, id: \.name) { day in
-                Section(day.name) {
-                    ForEach(day.todos) { todo in
-                        HStack(spacing: 13) {
-                            TickBox(done: true, title: todo.text) { Task { await untick(todo) } }
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(todo.text).foregroundStyle(.secondary)
-                                Text(todo.note ?? todo.list ?? "").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                        .task { if todo.id == done?.last?.id, next != nil { await read(on: true) } }
-                    }
+            ForEach(todos.archived) { list in
+                HStack {
+                    Text("\(list.name) \(Text(list.open.formatted()).foregroundStyle(.secondary))")
+                    Spacer()
+                    Button("Put Back") { todos.archive(list, false) }
+                        .fontWeight(.semibold)
+                        .buttonStyle(.borderless)
+                }
+                .swipeActions(edge: .trailing) {
+                    Button("Delete", systemImage: "trash") { deleting = list }.tint(.red)
                 }
             }
-            if let failure, done != nil { Text(failure).font(.subheadline).foregroundStyle(.red) }
         }
-        .listStyle(.plain)
-        .navigationTitle("Done")
+        .listStyle(.insetGrouped)
+        .navigationTitle("Archived")
         .navigationBarTitleDisplayMode(.large)
-        .refreshable { await read() }
-        .task { await read() }
-        .overlay {
-            if let done {
-                if done.isEmpty { ContentUnavailableView("Nothing Done Yet", systemImage: "checkmark.circle") }
-            } else if let failure {
-                ContentUnavailableView("Can’t Show What’s Done", systemImage: "exclamationmark.triangle", description: Text(failure))
-            } else {
-                ProgressView()
-            }
+        .refreshable { await todos.load() }
+        .overlay { if todos.archived.isEmpty { ContentUnavailableView("No Archived Lists", systemImage: "archivebox") } }
+        .confirmationDialog("Delete “\(deleting?.name ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { list in
+            Button("Delete", role: .destructive) { todos.named("delete") { _ in try await todos.deleteList(list.path) } }
+        } message: { _ in
+            Text("It moves to Trash with everything in it.")
         }
     }
+}
 
-    private var byDay: [(name: String, todos: [Todo])] {
-        var days: [(name: String, todos: [Todo])] = []
-        for todo in done ?? [] {
-            let name = todo.doneAt.map { todos.days.name(CalendarDay($0, in: .current)) } ?? String(localized: "Earlier")
-            if days.last?.name == name { days[days.count - 1].todos.append(todo) } else { days.append((name, [todo])) }
-        }
-        return days
-    }
+// MARK: - What's been completed
 
-    private func read(on: Bool = false) async {
+/// What's been completed, the last first, read while it's shown: what was in a list, or everywhere what had a day.
+@MainActor
+@Observable
+final class Completed {
+    static let key = "todos.completed"
+    /// What it's read again for.
+    struct Reading: Equatable { let shown: Bool, reads: Int; var list: String? }
+
+    var list: String?
+    private(set) var todos: [Todo] = []
+    private(set) var next: String?
+    private(set) var failure: String?
+
+    init(list: String?) { self.list = list }
+
+    /// As many as are here already, so that what somebody has scrolled to stays.
+    func read(_ model: TodosModel) async { await read(model, from: nil) }
+    func more(_ model: TodosModel) async { if let next { await read(model, from: next) } }
+
+    private func read(_ model: TodosModel, from: String?) async {
         do {
-            let page = try await todos.done(before: on ? next : nil)
-            let here = on ? done ?? [] : []
-            done = here + page.todos.filter { new in !here.contains { $0.id == new.id } }
+            let page = try await model.done(in: list, before: from, limit: from == nil && !todos.isEmpty ? min(todos.count, 500) : nil)
+            let here = from == nil ? [] : todos
+            // A host from before lists had their own says all of it.
+            todos = here + page.todos.filter { new in (list == nil || new.path == list) && !here.contains { $0.id == new.id } }
             next = page.next
             failure = nil
         } catch is CancellationError {
@@ -536,15 +582,67 @@ struct DoneScreen: View {
         }
     }
 
-    private func untick(_ todo: Todo) async {
-        let before = done
-        done?.removeAll { $0.id == todo.id }
+    func untick(_ todo: Todo, _ model: TodosModel) async {
+        let before = todos
+        todos.removeAll { $0.id == todo.id }
         do {
-            try await todos.untick(todo)
+            try await model.untick(todo)
         } catch is CancellationError {
         } catch {
-            done = before
-            failure = error.localizedDescription
+            todos = before
+            model.failure = error.localizedDescription
         }
+    }
+}
+
+/// Whether it's shown, in the menu of a screen that can.
+private struct ShowCompleted: View {
+    @AppStorage(Completed.key) private var completed = false
+    @Environment(TodosModel.self) private var todos
+
+    var body: some View {
+        Toggle("Show Completed", isOn: Binding { completed } set: {
+            todos.tidy()
+            completed = $0
+        })
+    }
+}
+
+/// What's been completed, by the day it was, to put back.
+private struct CompletedSections: View {
+    let done: Completed
+    let open: (NotesRoute) -> Void
+    @Environment(TodosModel.self) private var todos
+
+    var body: some View {
+        // What's been ticked just now is still where it was.
+        let still = Set((todos.rows ?? []).filter(\.justDone).map(\.todo.id))
+        let shown = done.todos.filter { !still.contains($0.id) }
+        ForEach(byDay(shown), id: \.name) { day in
+            Section("Completed \(day.name)") {
+                ForEach(day.todos) { todo in
+                    HStack(spacing: 13) {
+                        TickBox(done: true, title: todo.text) { Task { await done.untick(todo, todos) } }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(todo.text).strikethrough()
+                            if let place = todo.note ?? (done.list == nil && !todos.isNoList(todo.path) ? todo.list : nil) { Text(place).font(.subheadline) }
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                    .task { if todo.id == shown.last?.id { await done.more(todos) } }
+                }
+            }
+        }
+        // That the host can't be reached is said already.
+        if let failure = done.failure, !todos.unreachable { Text(failure).font(.subheadline).foregroundStyle(.red) }
+    }
+
+    private func byDay(_ done: [Todo]) -> [(name: String, todos: [Todo])] {
+        var days: [(name: String, todos: [Todo])] = []
+        for todo in done {
+            let name = todo.doneAt.map { todos.days.name(CalendarDay($0, in: .current)) } ?? String(localized: "Earlier")
+            if days.last?.name == name { days[days.count - 1].todos.append(todo) } else { days.append((name, [todo])) }
+        }
+        return days
     }
 }

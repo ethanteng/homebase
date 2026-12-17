@@ -5,7 +5,7 @@ import { FakeHost, ticked } from "./pages/fakeHost";
 import { abandonAll, newNote, openPage, openSittings, resumeDraft, signedInAs } from "./pages/sitting";
 import type { Draft, PageHost, Sitting } from "./pages/sitting";
 import { toXhtml } from "./pages/serialize";
-import { linkTo, reported, setDay, TOOLS } from "./phone/editor";
+import { linkTo, reported, setWhen, TOOLS } from "./phone/editor";
 import { keepDrafts, keyOf, resumeDrafts, withKey } from "./phone/keeping";
 import type { Told } from "./phone/keeping";
 
@@ -350,27 +350,22 @@ describe("the app's buttons", () => {
     expect(sitting.state!.selection.empty).toBe(true);
   });
 
-  it("give a checklist line a day, and no other", async () => {
-    const { sitting } = await editing('<ul><li data-checked="false"><p>Pack</p></li><li><p>Rest</p></li></ul>', "Pack");
-    const set = (at: number, day: string | null) => setDay(at, day)(sitting.state!, (tr) => sitting.dispatch(tr));
-    expect(set(1, "2026-12-18")).toBe(true);
-    expect(said(sitting)).toContain('data-day="2026-12-18"');
-    expect(set(1, null)).toBe(true);
-    expect(said(sitting)).not.toContain("data-day");
+  it("say when a checklist line is for, and no other", async () => {
+    const line = 'data-day="2026-12-18" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=FR" data-order="2026-12-18/1024"';
+    const { sitting } = await editing(`<ul><li data-checked="false" ${line}><p>Bins</p></li><li><p>Rest</p></li></ul>`, "Bins");
+    const set = (at: number, day: string | null, time: string | null = null, repeat: string | null = null) =>
+      setWhen(at, { day, time, repeat })(sitting.state!, (tr) => sitting.dispatch(tr));
+    const attrs = () => sitting.state!.doc.nodeAt(1)!.attrs;
+    // It has its place among a day's for as long as it's for that day.
+    expect(set(1, "2026-12-18", "20:00", "FREQ=DAILY")).toBe(true);
+    expect(attrs()).toMatchObject({ day: "2026-12-18", time: "20:00", repeat: "FREQ=DAILY", order: "2026-12-18/1024" });
+    set(1, "2026-12-25", "20:00");
+    expect(attrs()).toMatchObject({ day: "2026-12-25", time: "20:00", repeat: null, order: null });
+    expect(said(sitting)).toContain('data-time="20:00"');
+    // With no day there's nothing for a time to be on.
+    set(1, null, "20:00", "FREQ=DAILY");
+    expect(attrs()).toMatchObject({ checked: false, day: null, time: null, repeat: null, order: null });
     const second = 1 + sitting.state!.doc.nodeAt(1)!.nodeSize;
     expect(set(second, "2026-12-18")).toBe(false);
-  });
-
-  it("keep a line's time and repeat with another day, and take them away with it", async () => {
-    const line = 'data-day="2026-12-18" data-time="19:00" data-repeat="FREQ=WEEKLY;BYDAY=FR" data-order="2026-12-18/1024"';
-    const { sitting } = await editing(`<ul><li data-checked="false" ${line}><p>Bins</p></li></ul>`, "Bins");
-    const set = (day: string | null) => setDay(1, day)(sitting.state!, (tr) => sitting.dispatch(tr));
-    const attrs = () => sitting.state!.doc.nodeAt(1)!.attrs;
-    set("2026-12-18");
-    expect(attrs()).toMatchObject({ time: "19:00", repeat: "FREQ=WEEKLY;BYDAY=FR", order: "2026-12-18/1024" });
-    set("2026-12-25");
-    expect(attrs()).toMatchObject({ day: "2026-12-25", time: "19:00", repeat: "FREQ=WEEKLY;BYDAY=FR", order: null });
-    set(null);
-    expect(attrs()).toMatchObject({ checked: false, day: null, time: null, repeat: null, order: null });
   });
 });
