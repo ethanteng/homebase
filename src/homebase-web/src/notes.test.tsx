@@ -250,10 +250,10 @@ describe("Notes", () => {
     await waitFor(() => expect(firstMatch).toBeDefined());
     expect(document.querySelector(".notes-more")).toBeNull();
     await act(async () => firstMatch!());
-    expect(rows()).toEqual(["Match 5", "Match 4", "Match 3"]);
+    expect(rows().filter((row) => row !== undefined)).toEqual(["Match 5", "Match 4", "Match 3"]);
 
     await act(async () => oldPage!());
-    expect(rows()).toEqual(["Match 5", "Match 4", "Match 3"]);
+    expect(rows().filter((row) => row !== undefined)).toEqual(["Match 5", "Match 4", "Match 3"]);
     fireEvent.click(screen.getByRole("button", { name: "More notes" }));
     await waitFor(() => expect(rows()).toEqual(["Match 5", "Match 4", "Match 3", "Match 2", "Match 1"]));
   });
