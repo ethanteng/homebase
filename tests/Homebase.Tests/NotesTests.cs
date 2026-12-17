@@ -475,6 +475,98 @@ public sealed class NotesTests : IDisposable
         Assert.Equal(2, gone.Count);
     }
 
+    /// <summary>A note from Evernote with a picture and a web page attached, moved out of where Evernote's notes land.</summary>
+    private async Task<string> MovedBrief(string to = "Notes/One")
+    {
+        Write("Evernote/Work/Brief.html", EvernotePage.Render(new EnexNote("Brief", null, null, [], null, null, "<en-note>The lobby</en-note>",
+                [new EnexResource("page.html", "text/html", 5, "00", null), new EnexResource("photo.jpg", "image/jpeg", 5, "01", null)], []),
+            "Work", "Work.enex",
+            [new EvernotePage.Attachment("Brief%20files/page.html", "page.html", "text/html", 5),
+             new EvernotePage.Attachment("Brief%20files/photo.jpg", "photo.jpg", "image/jpeg", 5)]));
+        Write("Evernote/Work/Brief files/page.html", "<html><head><title>Saved</title></head><body><p>A page from the web</p></body></html>");
+        Write("Evernote/Work/Brief files/photo.jpg", "picture");
+        foreach (var name in new[] { "One", "Two" })
+            if (!Directory.Exists(Local($"Notes/{name}"))) await _notes.CreateNotebookAsync(name, None);
+        return (await _notes.MoveAsync("Evernote/Work/Brief.html", to, [], None)).Path;
+    }
+
+    [Fact]
+    public async Task A_note_from_Evernote_keeps_what_was_attached_to_it_however_often_it_is_moved()
+    {
+        var path = await MovedBrief();
+        Assert.Equal("Notes/One/Brief.html", path);
+        // Wherever it is, what's attached is the note's: no note, nor a notebook, of its own.
+        Assert.Equal("Brief", Assert.Single(await Notes()).Title);
+        Assert.Empty(await Notes(query: "web"));
+        Assert.Equal("not_found", await Refused(() => _notes.DeleteAsync("Notes/One/Brief files/page.html", [], _ => { }, None)));
+
+        var moved = await _notes.MoveAsync(path, "Notes/Two", [], None);
+        Assert.Equal(["Notes/Two/Brief.html", "Notes/Two/Brief files"], moved.Moved.Select(move => move.To));
+        Assert.Empty(Directory.GetFileSystemEntries(Local("Notes/One")));
+
+        // Changed here, it's Uncloud's page and not Evernote's any more, and they're still attached to it.
+        var tag = (await _library.ReadPageAsync(moved.Path, None)).Tag;
+        await Save(moved.Path, "<h1>Brief</h1><p>The lobby <a href=\"Brief%20files/page.html\">page.html</a></p>", tag);
+        await _library.RenameAsync("Notes/Two", "Three", [], None);
+        var top = await _notes.MoveAsync("Notes/Three/Brief.html", null, [], None);
+        Assert.True(File.Exists(Local("Notes/Brief files/page.html")) && File.Exists(Local("Notes/Brief files/photo.jpg")));
+        Assert.Equal("Brief", Assert.Single(await Notes()).Title);
+        Assert.Equal(["One", "Three"], (await _notes.NotebooksAsync(None)).Notebooks.Select(one => one.Name));
+        Assert.Equal(1, (await _notes.NotebooksAsync(None)).Notes);
+
+        // A name already taken where it goes is changed for both, and its links with it.
+        Write("Notes/One/Brief.html", PageDocument.Write("<h1>Another</h1>", "", "Brief.html", _clock.GetUtcNow()));
+        var numbered = await _notes.MoveAsync(top.Path, "Notes/One", [], None);
+        Assert.Equal("Notes/One/Brief 2.html", numbered.Path);
+        Assert.Contains("href=\"Brief%202%20files/page.html\"", Text(numbered.Path));
+        Assert.True(File.Exists(Local("Notes/One/Brief 2 files/page.html")));
+    }
+
+    [Fact]
+    public async Task A_moved_note_from_Evernote_takes_pictures_and_goes_to_Trash_with_what_was_attached()
+    {
+        var path = await MovedBrief();
+        Assert.Equal("Notes/One/Brief files/tram.jpg", (await AddPicture(path, "tram.jpg")).Path);
+        var gone = new List<string>();
+        await _notes.DeleteAsync(path, [], gone.Add, None);
+        Assert.Equal(["Notes/One/Brief.html", "Notes/One/Brief files"], gone);
+        Assert.Empty(await Notes());
+        Assert.Equal(2, (await _library.BinAsync(None)).Entries.Count);
+    }
+
+    [Fact]
+    public async Task A_folder_with_a_note_in_it_is_never_taken_for_what_was_attached()
+    {
+        // Each of these is somebody's note: written here, from Evernote, or from Notion.
+        foreach (var (name, page) in new[]
+                 {
+                     ("Uncloud", PageDocument.Write("<h1>Receipts</h1>", "", "Receipts.html", _clock.GetUtcNow())),
+                     ("Evernote", Evernote("Receipts", "Tax", "<div>Receipts</div>")), ("Notion", Notion("Receipts", "<p>Receipts</p>"))
+                 })
+        {
+            var path = await MovedBrief($"Notes/{(name == "Uncloud" ? "One" : "Two")}");
+            var files = path.Replace(".html", " files");
+            Write($"{files}/Receipts.html", page);
+            Assert.Contains(await Notes(), note => note.Path == $"{files}/Receipts.html");
+            Assert.Equal("conflict", await Refused(() => AddPicture(path, "tram.jpg")));
+            Assert.Single((await _notes.MoveAsync(path, null, [], None)).Moved);
+            var gone = new List<string>();
+            await _notes.DeleteAsync("Notes/Brief.html", [], gone.Add, None);
+            Assert.Equal(["Notes/Brief.html"], gone);
+            Assert.True(File.Exists(Local($"{files}/Receipts.html")));
+            Directory.Delete(Local(files), recursive: true);
+        }
+
+        // Nor one with web pages somebody saved, beside a note made here, which only ever has pictures put beside it.
+        var tax = await _notes.CreateAsync(null, "<h1>Tax</h1><p><a href=\"Tax%20files/Rates.html\">Rates</a></p>", null, 0, None);
+        Write("Notes/Tax files/Rates.html", "<html><head><title>Rates</title></head><body><p>20%</p></body></html>");
+        Assert.Equal(["Rates", "Tax"], (await Notes()).Select(note => note.Title).Order());
+        Assert.Contains((await _notes.NotebooksAsync(None)).Notebooks, one => one.Name == "Tax files");
+        Assert.Equal("conflict", await Refused(() => AddPicture(tax.Path, "receipt.jpg")));
+        await _notes.DeleteAsync(tax.Path, [], _ => { }, None);
+        Assert.Equal("Rates", Assert.Single(await Notes()).Title);
+    }
+
     [Fact]
     public async Task Only_notes_and_lists_are_reached_and_only_as_the_drive_spells_them()
     {

@@ -105,7 +105,8 @@ A notebook is a folder directly in `Notes`, `Evernote` or `Notion`:
 
 A folder holding only files, such as a note's pictures, isn't one. Notes directly in `Notes`, in no
 notebook, are under **All notes**. Those directly in `Evernote` or `Notion` are under a notebook of that
-name. A web page that was attached to an Evernote note is the note's, and isn't one itself.
+name. A web page that was attached to an Evernote note is the note's, and isn't one itself, wherever the note
+is moved to ([Moving and deleting](#moving-and-deleting)).
 
 Renaming and deleting a notebook is renaming and deleting a folder, in My files. New notes can go into any
 notebook, Evernote's and Notion's too: an import never overwrites what's there.
@@ -155,6 +156,12 @@ then, their checklists can't hold days, so nothing in them is in To-dos.
 - **Moving a note** to another notebook takes its pictures' folder with it. A name taken there becomes the
   next free one, for both.
 - **Deleting** puts the note and its pictures in Trash, where they can be put back for 30 days.
+- **What was attached in Evernote** is in the same folder, and can be anything, web pages included. It goes
+  along too, however often the note is moved and once it's been changed here. A folder with web pages in it
+  could also be a notebook somebody called `Tax files`, beside a note called `Tax`. It's the note's only if
+  the note links into it, nothing in it is a note Uncloud brought in or saved, and the note wasn't made here,
+  since only pictures can be added to one. Otherwise it stays where it is, its pages are listed, and adding a
+  picture to the note is refused until one of the two is renamed.
 - A page from Notion keeps its pictures in a folder that holds the pages inside it too. Moving the page
   takes that folder along, pages and all. Deleting it leaves the folder when there are pages in it: somebody
   deleting one note hasn't asked to delete others.
@@ -361,7 +368,8 @@ folders:
 ```sql
 note_pages(id, path, area, notebook, size, changed,    -- the file, as it was when last seen
            conflict, read_by, read_at,                 -- read_by: the version of the reader that read it,
-           title, words, dated, kind)                  -- 0 for not yet; a newer Uncloud reads again
+           title, words, dated, kind,                  -- 0 for not yet; a newer Uncloud reads again
+           attached)                                   -- a web page attached to a note, so no note itself
 note_todos(page, line, id, words, done, done_at, day)  -- every checklist line of a list, and those of a
                                                        -- note that have a day
 note_search(title, words)                              -- what to find a note by, with no copy of its words

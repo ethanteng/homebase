@@ -71,9 +71,16 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
             // A drive unplugged partway looks like everything having been deleted.
             PathPolicy.Resolve(library.Root, "");
             using var connection = Open();
-            Match(connection, pages, cancellationToken);
+            var changed = Match(connection, pages, cancellationToken);
             var until = Environment.TickCount64 + (long)ReadFor.TotalMilliseconds;
-            while (ReadSome(connection, AtOnce, until, cancellationToken) == AtOnce && Environment.TickCount64 < until) { }
+            int read;
+            do
+            {
+                read = ReadSome(connection, AtOnce, until, cancellationToken);
+                changed |= read > 0;
+            }
+            while (read == AtOnce && Environment.TickCount64 < until);
+            if (changed) await AttachAsync(connection, cancellationToken);
             var reading = (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM note_pages WHERE read_by NOT IN ($by, $not)",
                 ("$by", NoteReading.Version), ("$not", NotJustNow));
             var answer = ask(connection, new NotesSeen(folders, empty, reading));
@@ -156,8 +163,11 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
     private (List<Page> Pages, List<string> Empty) Walk(IReadOnlyDictionary<string, string> areas, CancellationToken cancellationToken) =>
         Walk(areas, library.Root, cancellationToken);
 
-    /// <summary>Has the index hold these pages and no others, with any that aren't as they were when read to be read again.</summary>
-    private void Match(SqliteConnection connection, List<Page> pages, CancellationToken cancellationToken)
+    /// <summary>
+    /// Has the index hold these pages and no others, with any that aren't as they were when read to be read again, and says
+    /// whether anything was different.
+    /// </summary>
+    private bool Match(SqliteConnection connection, List<Page> pages, CancellationToken cancellationToken)
     {
         var kept = new Dictionary<string, Kept>(StringComparer.Ordinal);
         using (var command = Sql.Command(connection, null, "SELECT path, id, area, notebook, size, changed, read_by, read_at FROM note_pages"))
@@ -176,7 +186,7 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                     : was.ReadBy != 0 && Math.Abs(was.ReadAt - page.Changed) < SameMoment.Ticks))
                 different.Add((page, was));
         }
-        if (different.Count == 0 && kept.Count == 0) return;
+        if (different.Count == 0 && kept.Count == 0) return false;
 
         using var transaction = connection.BeginTransaction();
         foreach (var gone in kept.Values)
@@ -204,6 +214,32 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                     """, ("$area", page.Area), ("$notebook", page.Notebook), ("$size", page.Size), ("$changed", page.Changed), ("$id", was.Id));
         }
         transaction.Commit();
+        return true;
+    }
+
+    /// <summary>
+    /// Marks the web pages that are attached to a note, which aren't notes themselves: a note from Evernote can have any
+    /// file attached, and takes them along wherever it's moved. Whether they are is the library's to say, so that what's
+    /// listed and what goes with the note are never at odds. Those still where Evernote's notes land aren't here at all.
+    /// </summary>
+    private async Task AttachAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        var pages = Sql.Rows(connection, null,
+            "SELECT id, path, attached FROM note_pages WHERE area != $lists AND (attached = 1 OR path LIKE '% files/%')",
+            row => (Id: row.GetInt64(0), Path: row.GetString(1), Attached: row.GetInt64(2) != 0), ("$lists", NoteAreas.Lists));
+        foreach (var folder in pages.GroupBy(page => page.Path[..page.Path.LastIndexOf('/')], StringComparer.Ordinal))
+        {
+            var attached = false;
+            if (folder.Key.EndsWith(" files", StringComparison.Ordinal))
+            {
+                var note = folder.Key[..^6] + ".";
+                foreach (var beside in Sql.Rows(connection, null, "SELECT path FROM note_pages WHERE path COLLATE NOCASE IN ($html, $htm)",
+                             row => row.GetString(0), ("$html", note + "html"), ("$htm", note + "htm")))
+                    attached |= beside.StartsWith(note, StringComparison.Ordinal) && await library.HasPagesAttachedAsync(beside, cancellationToken);
+            }
+            foreach (var page in folder.Where(page => page.Attached != attached))
+                Sql.Run(connection, null, "UPDATE note_pages SET attached = $attached WHERE id = $id", ("$attached", attached ? 1 : 0), ("$id", page.Id));
+        }
     }
 
     /// <summary>Reads pages the index has yet to, the newest first, and says how many.</summary>
@@ -302,6 +338,7 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                     {
                         using var connection = Open();
                         if (ReadSome(connection, AtOnce, long.MaxValue, _stop.Token) == 0) return;
+                        await AttachAsync(connection, _stop.Token);
                     }
                     finally { _turn.Release(); }
                 }
@@ -326,7 +363,8 @@ internal sealed partial class NotesIndex(LibraryService library) : IDisposable
                     id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, area TEXT NOT NULL, notebook TEXT,
                     size INTEGER NOT NULL, changed INTEGER NOT NULL, conflict INTEGER NOT NULL,
                     read_by INTEGER NOT NULL, read_at INTEGER NOT NULL,
-                    title TEXT NOT NULL, words TEXT NOT NULL, dated INTEGER NOT NULL, kind TEXT NOT NULL
+                    title TEXT NOT NULL, words TEXT NOT NULL, dated INTEGER NOT NULL, kind TEXT NOT NULL,
+                    attached INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS ix_note_pages_dated ON note_pages(dated, id);
                 CREATE TABLE IF NOT EXISTS note_todos (

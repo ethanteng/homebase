@@ -23,7 +23,7 @@ public enum PageKind
 public sealed record PageRead(string Html, PageKind Kind, string Tag)
 {
     /// <summary>Whether Uncloud's editor may change it: only the pages Uncloud itself brought in or saved.</summary>
-    public bool Editable => Kind is PageKind.Evernote or PageKind.Notion or PageKind.Uncloud;
+    public bool Editable => PageSource.IsEditable(Kind);
 }
 
 /// <summary>
@@ -47,6 +47,9 @@ public static partial class PageSource
     private const string AlbumGenerator = "Uncloud, from an export of ";
 
     private static readonly UTF8Encoding Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>Whether a page from here is one Uncloud's editor may change: one it brought in, or saved.</summary>
+    public static bool IsEditable(PageKind kind) => kind is PageKind.Evernote or PageKind.Notion or PageKind.Uncloud;
 
     /// <summary>Whether a file of this name is a web page.</summary>
     public static bool IsPage(string name) =>

@@ -99,7 +99,7 @@ public sealed class NotesService : IDisposable
         var nothing = match is null && !string.IsNullOrWhiteSpace(query);
         return _index.AskAsync((connection, seen) =>
         {
-            var where = new List<string> { "area != $lists" };
+            var where = new List<string> { "area != $lists", "attached = 0" };
             var values = new List<(string, object?)> { ("$lists", NoteAreas.Lists), ("$most", most + 1) };
             if (!string.IsNullOrEmpty(notebook))
             {
@@ -141,7 +141,7 @@ public sealed class NotesService : IDisposable
     /// <summary>Every notebook, by where it's from and then by name.</summary>
     public Task<NotebookList> NotebooksAsync(CancellationToken cancellationToken) =>
         _index.AskAsync((connection, seen) => new NotebookList(Notebooks(connection, seen),
-            (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM note_pages WHERE area != $lists", ("$lists", NoteAreas.Lists)),
+            (int)Sql.Number(connection, null, "SELECT COUNT(*) FROM note_pages WHERE area != $lists AND attached = 0", ("$lists", NoteAreas.Lists)),
             seen.Reading), cancellationToken);
 
     /// <summary>Makes an empty notebook, which is a folder in Notes.</summary>
@@ -306,7 +306,7 @@ public sealed class NotesService : IDisposable
     {
         var asked = (path ?? "").Trim('/');
         var found = await _index.AskAsync((connection, _) => Sql.Number(connection, null,
-            $"SELECT COUNT(*) FROM note_pages WHERE path = $path AND area {(list ? "=" : "!=")} $lists",
+            $"SELECT COUNT(*) FROM note_pages WHERE path = $path AND attached = 0 AND area {(list ? "=" : "!=")} $lists",
             ("$path", asked), ("$lists", NoteAreas.Lists)), cancellationToken);
         return found > 0 ? asked
             : throw new LibraryException(list ? "This list is no longer here." : "This note is no longer here.", "not_found");
@@ -326,7 +326,7 @@ public sealed class NotesService : IDisposable
     private static List<Notebook> Notebooks(SqliteConnection connection, NotesSeen seen)
     {
         var found = Sql.Rows(connection, null,
-            "SELECT notebook, area, COUNT(*) FROM note_pages WHERE notebook IS NOT NULL AND area != $lists GROUP BY notebook, area",
+            "SELECT notebook, area, COUNT(*) FROM note_pages WHERE notebook IS NOT NULL AND attached = 0 AND area != $lists GROUP BY notebook, area",
             row => (Path: row.GetString(0), Area: row.GetString(1), Notes: (int)row.GetInt64(2)), ("$lists", NoteAreas.Lists));
         var named = found.Select(one => one.Path).ToHashSet(StringComparer.Ordinal);
         var order = Areas.Select(area => area.Area).ToList();

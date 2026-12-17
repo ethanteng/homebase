@@ -636,9 +636,9 @@ public sealed partial class LibraryService
 
     /// <summary>
     /// The folders beside a page that are its own, by what their names add to its: “ files”, where Uncloud keeps a note's
-    /// pictures, unless it's a notebook somebody called that, with notes this one knows nothing of; and for a page from Notion the one of its own name, if it shows or links to something in it. That could
-    /// also be a notebook beside a note of the same name at the top of Notes: there, only one with no pages in it is the
-    /// note's.
+    /// pictures and what was attached to it, unless it's a notebook somebody called that (<see cref="CanKeepPicturesIn"/>);
+    /// and for a page from Notion the one of its own name, if it shows or links to something in it. That could also be a
+    /// notebook beside a note of the same name at the top of Notes: there, only one with no pages in it is the note's.
     /// </summary>
     private IEnumerable<string> Beside(string page, string html)
     {
@@ -654,13 +654,68 @@ public sealed partial class LibraryService
             yield return "";
     }
 
-    // The index treats matching folders in the Evernote import area as attachments, which can include HTML.
-    // A reference from a page elsewhere is insufficient to claim a folder that holds other pages.
+    /// <summary>
+    /// Whether the “ files” folder beside a page is the page's, and not a notebook somebody called that. One with no web
+    /// pages in it is. One with some can be too, since anything at all may have been attached to a note in Evernote, and it
+    /// stays the note's wherever the note is moved to and once it's been changed here; but only if the page links into it,
+    /// nothing in it is a note, and the page wasn't made here, where only pictures are ever put beside one.
+    /// </summary>
+    /// <remarks>
+    /// Where Evernote's notes land, a page's link alone is enough: the index leaves those folders out without looking in
+    /// them (<see cref="NotesIndex"/>).
+    /// </remarks>
     private bool CanKeepPicturesIn(string page, string html, string folder) =>
         !HoldsPages(folder)
         || (RefersInto(html, Path.GetFileName(folder))
-            && TopFolder(EvernoteSource.FolderName) is { } evernote
-            && Relative(page).StartsWith(evernote + "/", StringComparison.Ordinal));
+            && ((TopFolder(EvernoteSource.FolderName) is { } evernote
+                    && Relative(page).StartsWith(evernote + "/", StringComparison.Ordinal))
+                || (PageDocument.Said(PageSource.Head(html), "filename") is null && !HoldsNotes(folder))));
+
+    /// <summary>
+    /// Whether the web pages beside a page, in the folder that would be its, are attached to it rather than notes
+    /// themselves. The same answer moving and deleting the page goes by.
+    /// </summary>
+    /// <param name="path">A page the index has, in My files.</param>
+    internal async Task<bool> HasPagesAttachedAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var page = PathPolicy.Resolve(root, path);
+            var folder = Path.Combine(Path.GetDirectoryName(page)!, Path.GetFileNameWithoutExtension(page) + PicturesSuffix);
+            return Directory.Exists(folder) && !IsLink(folder) && HoldsPages(folder)
+                && CanKeepPicturesIn(page, PageSource.Read(await ReadPage(page, cancellationToken)).Html, folder);
+        }
+        // Not known to be attached, they're listed: a note is never to go missing.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException) { return false; }
+    }
+
+    /// <summary>
+    /// Whether any web page in a folder is a note: one Uncloud brought in or saved. So is one that can't be read, for all
+    /// anybody knows, and one in a folder inside it, since what's attached to a note is never any deeper.
+    /// </summary>
+    private static bool HoldsNotes(string folder)
+    {
+        try
+        {
+            foreach (var entry in new DirectoryInfo(folder).GetFileSystemInfos("*", Children))
+            {
+                if (Unseen(entry)) continue;
+                if (entry is DirectoryInfo ? HoldsPages(entry.FullName) : PageSource.IsPage(entry.Name) && IsNote(entry.FullName)) return true;
+            }
+            return false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>Whether a web page says, at its start, that it's one Uncloud's editor may change.</summary>
+    private static bool IsNote(string page)
+    {
+        using var file = new FileStream(page, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        // What says so is first in the head of every page Uncloud writes, so a long one needn't all be read.
+        var start = new byte[Math.Min(file.Length, 128 * 1024)];
+        var length = file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+        return PageSource.IsEditable(PageSource.KindOf(Encoding.UTF8.GetString(start, 0, length)));
+    }
 
     private static bool HoldsPages(string folder)
     {
