@@ -67,7 +67,9 @@ export const addTodo = (text: string, day: string | null, list: string | null, a
 export const changeTodo = (id: string, change: TodoChange) =>
   ask<Todo>(`/notes/todos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) });
 
-export const deleteTodo = (id: string) => ask(`/notes/todos/${encodeURIComponent(id)}`, { method: "DELETE" });
+/** Says which ids others in the list that say the same have now, by those they had, or null when it can't be sure. */
+export const deleteTodo = (id: string) =>
+  ask<{ updatedIds?: Record<string, string> | null }>(`/notes/todos/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const makeList = (name: string) => ask<TodoList>("/notes/lists", { method: "POST", body: JSON.stringify({ name }) });
 

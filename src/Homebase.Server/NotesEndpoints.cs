@@ -132,9 +132,9 @@ internal static class NotesEndpoints
             CancellationToken cancellationToken) =>
         {
             var workspace = workspaces.For(user.Account);
-            await workspace.Notes.RemoveAsync(id, cancellationToken);
+            var updatedIds = await workspace.Notes.RemoveAsync(id, cancellationToken);
             usage.Invalidate(workspace.Root);
-            return Results.Ok(new { deleted = true });
+            return Results.Ok(new { deleted = true, updatedIds });
         });
 
         app.MapPost("/api/notes/lists", async (NameIt request, CurrentUser user, UserWorkspaces workspaces, UsageService usage,

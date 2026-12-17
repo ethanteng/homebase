@@ -95,7 +95,9 @@ export class ItemView implements NodeView {
     const done = this.node.attrs.checked as boolean;
     this.box.checked = done;
     this.box.disabled = !this.view.editable;
-    this.dom.className = done ? "page-task done" : "page-task";
+    // One class at a time: the editor puts its own on the line too.
+    this.dom.classList.add("page-task");
+    this.dom.classList.toggle("done", done);
 
     const day = this.node.attrs.day as string | null;
     const pick = this.view.editable ? this.pick : null;

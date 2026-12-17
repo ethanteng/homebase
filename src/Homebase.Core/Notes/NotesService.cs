@@ -293,13 +293,21 @@ public sealed class NotesService : IDisposable
         return As(todo, now);
     }
 
-    /// <summary>Takes a to-do out of its list.</summary>
-    public async Task RemoveAsync(string id, CancellationToken cancellationToken)
+    /// <summary>Takes a to-do out of its list and returns any new IDs for surviving duplicates.</summary>
+    public async Task<IReadOnlyDictionary<string, string>?> RemoveAsync(string id, CancellationToken cancellationToken)
     {
         var todo = await TodoAsync(id, cancellationToken);
         if (todo.List is null)
             throw new LibraryException("This to-do is in a note. Open the note to delete it, or take its day away.", "conflict");
-        await RemoveLineAsync(todo, keep: true, cancellationToken);
+        string[] siblings = [];
+        var page = await RemoveLineAsync(todo, keep: true, cancellationToken, removing: (lines, line) =>
+            siblings = lines.Where(other => other.Number != line.Number && other.Words == line.Words)
+                .Select(other => NotesIndex.TodoId(todo.Path, other)).ToArray());
+        if (siblings.Length == 0) return new Dictionary<string, string>();
+        var remaining = TaskLines.Read(page).Where(line => line.Words == todo.Text).ToArray();
+        if (remaining.Length != siblings.Length) return null;
+        return siblings.Zip(remaining, (from, line) => (From: from, To: NotesIndex.TodoId(todo.Path, line)))
+            .Where(pair => pair.From != pair.To).ToDictionary(pair => pair.From, pair => pair.To);
     }
 
     /// <summary>Makes an empty list.</summary>
@@ -415,12 +423,14 @@ public sealed class NotesService : IDisposable
     }
 
     /// <param name="read">The line as it was read, to take out only if it's still that: ticked since, say, it would be lost.</param>
-    private Task RemoveLineAsync(Todo todo, bool keep, CancellationToken cancellationToken, TaskLine? read = null) =>
+    private Task<string> RemoveLineAsync(Todo todo, bool keep, CancellationToken cancellationToken, TaskLine? read = null,
+        Action<IReadOnlyList<TaskLine>, TaskLine>? removing = null) =>
         _library.ChangeLineAsync(todo.Path, lines =>
         {
             var line = Line(lines, todo);
             if (read is not null && (line.Done, line.DoneAt, line.Day) != (read.Done, read.DoneAt, read.Day))
                 throw new LibraryException("This to-do is being changed somewhere else. Try again in a moment.", "busy");
+            removing?.Invoke(lines, line);
             return new LineChange(line.Key(lines)) { Removes = true };
         }, keep, cancellationToken);
 

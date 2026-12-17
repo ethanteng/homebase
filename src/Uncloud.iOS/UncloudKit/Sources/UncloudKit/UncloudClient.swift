@@ -150,11 +150,12 @@ public struct UncloudClient: Sendable {
         return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
     }
 
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    /// - Parameter file: What to send as the request's body, from where it is on this phone.
+    func send(_ request: URLRequest, from file: URL? = nil) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = if let file { try await session.upload(for: request, fromFile: file) } else { try await session.data(for: request) }
         } catch {
             throw UncloudError.transport(error, host: address.displayHost)
         }

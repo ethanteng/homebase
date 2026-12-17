@@ -1,0 +1,122 @@
+/* The page editor in the iPhone app (docs/notes.md, The iPhone app): the app's own letters, colours and sizes, and
+   the whole screen to scroll in. After the web app's styles, which draw everything else. */
+:root {
+  font-family: -apple-system, system-ui, sans-serif;
+  font-size: 17px;
+  --bg: #ffffff;
+  --paper: #ffffff;
+  --text: #000000;
+  --muted: #66666b;
+  --field: #eeeef3;
+  --surface: #f2f2f7;
+  --line: #e3e3e8;
+  --line-strong: #c6c6cc;
+  --accent: #206ee6;
+  --accent-text: #206ee6;
+  --danger-bg: #fde9e9;
+  --danger-text: #c2281c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #000000;
+    --paper: #000000;
+    --text: #ffffff;
+    --muted: #98989f;
+    --field: #2c2c2e;
+    --surface: #1c1c1e;
+    --surface-2: #2c2c2e;
+    --line: #2c2c2e;
+    --line-strong: #48484a;
+    --accent: #3d86f5;
+    --accent-text: #6ea8ff;
+    --warn: #ffc76b;
+    --warn-bg: #3a2b12;
+    --danger-bg: #43201e;
+    --danger-line: #7a3430;
+    --danger-text: #ff8a80;
+  }
+}
+html,
+body {
+  height: auto;
+  min-height: 100%;
+  margin: 0;
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+.page-view {
+  display: block;
+  background: none;
+}
+.page-scroll {
+  position: relative;
+  overflow: visible;
+}
+.page-sheet {
+  max-width: 42rem;
+  /* Anywhere under the last line can be tapped to go on from it. */
+  padding: 8px 20px 45vh;
+}
+.page-content {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.page-content h1 {
+  font-size: 1.65rem;
+  margin-bottom: 0.4rem;
+}
+.page-content li.page-task > input {
+  appearance: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0.53rem 0 0;
+  border: 2px solid #8e8e93;
+  border-radius: 50%;
+}
+.page-content li.page-task > input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.page-content li.page-task > input:checked::after {
+  content: "";
+  width: 5px;
+  height: 10px;
+  margin-top: -2px;
+  border: solid #ffffff;
+  border-width: 0 2.2px 2.2px 0;
+  transform: rotate(45deg);
+}
+.page-content li.page-task > div > p:first-child {
+  margin: 0.5rem 0;
+}
+/* Room for a finger around the box. */
+.page-content li.page-task > input::before {
+  content: "";
+  position: absolute;
+  width: 44px;
+  height: 44px;
+}
+.page-day {
+  margin-top: 0.5rem;
+}
+/* A line with no day offers one only while it's being typed in. */
+.page-day.none {
+  display: none;
+}
+.ProseMirror-focused li.here > .page-day.none {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  margin-top: 0.3rem;
+}
+.page-notice {
+  margin: 8px 16px;
+}
+.file-loading {
+  min-height: 60vh;
+}

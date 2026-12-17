@@ -26,10 +26,13 @@ function read(html: string, ours: boolean): { doc: PageNode; simplified: Simplif
   return { doc: fixTables(state)?.doc ?? doc, simplified };
 }
 
+/** What an editor here wrote (`toXhtml`), read again. */
+export const readWritten = (content: string): PageNode => read(content, true).doc;
+
 /**
  * Whether a page says what this does: the same page, or the same once it's been saved and read again,
  * which can leave out what a page doesn't keep.
  */
 export function says(page: PageNode, doc: PageNode): boolean {
-  return page.eq(doc) || page.eq(read(toXhtml(doc), true).doc);
+  return page.eq(doc) || page.eq(readWritten(toXhtml(doc)));
 }

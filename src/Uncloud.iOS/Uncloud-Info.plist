@@ -6,6 +6,9 @@
 	     answering the question for every TestFlight build. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- Take Photo, in a note. Choosing photos needs no permission: iOS hands over only those picked. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Uncloud adds the photos you take to your notes.</string>
 	<!-- Quick Look's share sheet offers Save Image and Save Video, which crash without this. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Uncloud saves the photos and videos you choose to your photo library.</string>
