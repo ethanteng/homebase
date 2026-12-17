@@ -5,6 +5,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import { ProblemError, SignedOutError } from "./api";
 import { FakeHost, ticked, written } from "./pages/fakeHost";
 import { bring } from "./pages/merge";
+import { afterBlock } from "./pages/pictures";
 import { readPage } from "./pages/read";
 import { toXhtml } from "./pages/serialize";
 import { abandonAll, newNote, openPage, openSittings, signedInAs } from "./pages/sitting";
@@ -818,6 +819,25 @@ describe("pictures", () => {
     await pass(100);
     expect(server.says("Notes/Trip.html")).toBe('<h1>Trip</h1><p>Before it</p><p><img src="Trip%20files/tram.jpg"/></p><p>After</p>');
     expect(server.asked.at(-1)).toBe("name Notes/Trip.html");
+  });
+
+  it.each([
+    ["a list", "<ul><li><p>Pack</p></li></ul>", '<ul><li><p>Pack</p><p><img src="Trip%20files/tram.jpg"/></p>'],
+    ["a checklist", '<ul><li data-checked="false"><p>Pack</p></li></ul>', '<p>Pack</p><p><img src="Trip%20files/tram.jpg"/></p>'],
+    ["a quote", "<blockquote><p>Pack</p></blockquote>", '<blockquote><p>Pack</p><p><img src="Trip%20files/tram.jpg"/></p>'],
+  ])("are put in %s, once there's something to show of them and then they've arrived", async (_, page, after) => {
+    server.put("Notes/Trip.html", page);
+    const host = server.host();
+    const { sitting } = await open("Notes/Trip.html", { ...host, notes: { ...host.notes!, preview: async () => "data:image/jpeg;base64,AA==" } });
+    let arrive = () => {};
+    server.after = (what) => (what.startsWith("picture") ? new Promise((resolve) => (arrive = resolve)) : undefined);
+    sitting.addPictures([photo()], afterBlock(sitting.state!, 4));
+    await pass(10);
+    expect(sitting.pictures).toMatchObject([{ preview: "data:image/jpeg;base64,AA==" }]);
+    server.after = null;
+    arrive();
+    await pass(1000);
+    expect(server.says("Notes/Trip.html")).toContain(after);
   });
 
   it("still arrive when the paragraphs either side of one are joined", async () => {

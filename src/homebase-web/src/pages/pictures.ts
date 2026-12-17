@@ -95,9 +95,11 @@ export function arrivingPictures(act: { retry: (id: string) => void; forget: (id
         if (!placing) return set;
         const id = "drop" in placing ? placing.drop : placing.show.id;
         const there = set.find(undefined, undefined, (spec) => spec.id === id);
+        // Read first: taking out one that's in a list or a quote empties what was found.
+        const was = there[0]?.from;
         const left = set.remove(there);
         if ("drop" in placing) return left;
-        const at = there[0]?.from ?? placing.at;
+        const at = was ?? placing.at;
         if (at === undefined) return left;
         const { show } = placing;
         return left.add(tr.doc, [shownAt(at, show)]);
