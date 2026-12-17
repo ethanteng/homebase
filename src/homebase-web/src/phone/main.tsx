@@ -1,0 +1,217 @@
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import type { EditorView } from "prosemirror-view";
+import "prosemirror-view/style/prosemirror.css";
+import "prosemirror-tables/style/tables.css";
+import "prosemirror-gapcursor/style/gapcursor.css";
+import "../styles.css";
+import "./phone.css";
+import { loadPage, ownApi } from "../api";
+import { ownNotes } from "../pages/hosts";
+import { PageEditor, useSitting } from "../pages/PageEditor";
+import { afterBlock } from "../pages/pictures";
+import { newNote, openPage, watchMoves } from "../pages/sitting";
+import type { PageHost, Sitting } from "../pages/sitting";
+import type { Picking } from "../pages/views";
+import { unsavedWork } from "../unsaved";
+import { linkTo, reported, setDay, TOOLS } from "./editor";
+import { keepDrafts, keyOf, resumeDrafts, withKey } from "./keeping";
+
+/**
+ * The page editor as the iPhone app carries it (docs/notes.md, The iPhone app): one note at a time, with the app's
+ * own bars and day picker around it. The app answers everything this asks for, as its own session, and is told what
+ * it needs to draw by. How a note is read, saved and kept from being lost is the web app's, all of it.
+ */
+
+interface App {
+  postMessage: (said: string) => void;
+}
+declare global {
+  interface Window {
+    webkit?: { messageHandlers?: { note?: App } };
+    phone: typeof phone;
+  }
+}
+
+const tell = (said: object) => window.webkit?.messageHandlers?.note?.postMessage(JSON.stringify(said));
+
+// ───────────────────────────── The host ─────────────────────────────
+
+/** Pictures the app holds, which it sends itself: this has only their names, and something to show meanwhile. */
+const held = new WeakMap<File, { token: string; preview: string | null }>();
+
+/** Gives the app a picture that was pasted here, since a web view doesn't hand over a file it sends. */
+async function give(picture: File): Promise<string> {
+  const address = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error ?? new Error());
+    reader.readAsDataURL(picture);
+  });
+  const response = await fetch("/picked", { method: "POST", body: address.slice(address.indexOf(",") + 1) });
+  return ((await response.json()) as { token: string }).token;
+}
+
+const host: PageHost = {
+  ...ownNotes,
+  kept: (path) => loadPage(`/kept?${new URLSearchParams({ path })}`),
+  signedOut: () => tell({ kind: "signedOut" }),
+  notes: {
+    ...ownNotes.notes!,
+    addPicture: async (path, picture, id, signal) => {
+      const token = held.get(picture)?.token ?? (await give(picture));
+      const query = new URLSearchParams({ path, name: picture.name, uploadId: id });
+      const { src } = await ownApi<{ src: string }>(`/notes/pictures?${query}`, { method: "POST", signal, headers: { "X-Picked": token } });
+      return src;
+    },
+    preview: async (picture) => held.get(picture)?.preview ?? null,
+  },
+};
+
+// ───────────────────────────── What's on the screen ─────────────────────────────
+
+interface Shown {
+  sitting: Sitting;
+  fresh: boolean;
+  /** Which of the app's screens it's on, so that what's said of it is never taken to be of the one after. */
+  screen: string;
+}
+
+let show: (shown: Shown | null) => void = () => undefined;
+let shown: Shown | null = null;
+let editor: EditorView | null = null;
+let picking: Picking | null = null;
+let last = "";
+
+function Note({ sitting, fresh, screen }: Shown) {
+  useSitting(sitting);
+  useEffect(() => sitting.attach(), [sitting]);
+  // The app draws its bars by this, so it's told only when something in it is different.
+  useEffect(() => {
+    const said = { kind: "state", screen, key: keyOf(sitting), ...reported(sitting) };
+    const text = JSON.stringify(said);
+    if (text === last) return;
+    last = text;
+    tell(said);
+  });
+  if (sitting.failure !== null) return null;
+  return (
+    <PageEditor
+      sitting={sitting}
+      focus={fresh}
+      onOpen={() => undefined}
+      around={{
+        onEditor: (now) => (editor = now),
+        onPickDay: (line) => {
+          picking = line;
+          tell({ kind: "pickDay", day: line.when.day });
+        },
+        onFollow: (target) => tell({ kind: "follow", target }),
+      }}
+    />
+  );
+}
+
+function Phone() {
+  const [now, setNow] = useState<Shown | null>(null);
+  useEffect(() => {
+    show = setNow;
+    tell({ kind: "ready" });
+  }, []);
+  return now && <Note key={now.sitting.path ?? "new"} {...now} />;
+}
+
+const put = (next: Shown | null) => {
+  last = "";
+  picking = null;
+  shown = next;
+  flushSync(() => show(next));
+};
+
+// ───────────────────────────── What the app asks for ─────────────────────────────
+
+const phone = {
+  /** Who's signed in, before anything else; and what they'd typed that wasn't saved when the app was last open. */
+  signedIn(account: string, drafts: { key: string; draft: string }[]) {
+    unsavedWork.signedInAs(account);
+    resumeDrafts(host, drafts);
+    return true;
+  },
+  open(path: string, screen: string) {
+    const sitting = openPage(host, path);
+    put({ sitting, fresh: false, screen });
+    void sitting.open();
+  },
+  /** Shows a page by its key: one that's been gone back to while it's still open here. Says whether it is. */
+  show(key: string, screen: string): boolean {
+    const sitting = withKey(key);
+    if (sitting) put({ sitting, fresh: false, screen });
+    return sitting !== null;
+  },
+  create: (notebook: string | null, screen: string) => put({ sitting: newNote(host, notebook), fresh: true, screen }),
+  /** The note is left. It goes on being saved, and is named for its title once it has been. */
+  leave: () => put(null),
+  again: () => void shown?.sitting.open(),
+  edit: () => shown?.sitting.edit(),
+  run(name: string) {
+    const tool = TOOLS[name];
+    if (!editor || !tool) return;
+    tool.run(editor.state, editor.dispatch, editor);
+    editor.focus();
+  },
+  link(address: string | null): boolean {
+    const done = !!editor && linkTo(address)(editor.state, editor.dispatch);
+    editor?.focus();
+    return done;
+  },
+  day(day: string | null) {
+    const at = picking?.at();
+    picking = null;
+    if (editor && at !== undefined) setDay(at, day)(editor.state, editor.dispatch);
+  },
+  /**
+   * Adds pictures the app holds to the note on a screen, where the cursor is. Says whether it did: it can't while the
+   * note is still being read, or once another screen's is shown.
+   */
+  pictures(screen: string, pictures: { token: string; name: string; type: string; size: number; preview: string | null }[]) {
+    if (!editor || shown?.screen !== screen) return false;
+    const { editing, locked, holdsPictures } = shown.sitting;
+    if (!editing || locked || !holdsPictures) return false;
+    const files = pictures.map(({ token, name, type, size, preview }) => {
+      const file = new File([], name, { type });
+      // How long it may take to send goes by how large it is.
+      Object.defineProperty(file, "size", { value: size });
+      held.set(file, { token, preview });
+      return file;
+    });
+    shown.sitting.addPictures(files, afterBlock(editor.state, editor.state.selection.from));
+    return true;
+  },
+  /** Saves the note, names it and lets go of it, for moving it or sharing it. Where it is then, or null when it can't be saved. */
+  end: (key?: string) => (key === undefined ? shown?.sitting : withKey(key))?.end() ?? null,
+  /** Lets go of a note that's been deleted. */
+  abandon(key: string) {
+    const sitting = withKey(key);
+    if (!sitting) return;
+    sitting.abandon();
+    if (shown?.sitting === sitting) put(null);
+  },
+  flushDrafts() {
+    flushDrafts();
+    tell({ kind: "flushed" });
+  },
+  /** Saves everything that isn't, and says whether it could in this long. */
+  settle: (most: number) => unsavedWork.settle(most),
+};
+window.phone = phone;
+
+const flushDrafts = keepDrafts(tell);
+watchMoves((from, to) => tell({ kind: "moved", from, to }));
+window.addEventListener("error", (event) => tell({ kind: "broken", said: String(event.message) }));
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <Phone />
+  </StrictMode>,
+);

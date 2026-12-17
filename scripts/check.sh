@@ -5,6 +5,8 @@ if [[ ! -d src/homebase-web/node_modules ]]; then
   npm --prefix src/homebase-web ci
 fi
 npm --prefix src/homebase-web run build
+# The note editor the iPhone app carries, for Xcode to find in the app's folder.
+npm --prefix src/homebase-web run build:phone
 # The app's own return path: what it does when a browser comes back from Dropbox carrying how the
 # sign-in went. Everything that has gone wrong there was in React's lifecycle rather than in any
 # function worth calling directly, so these render the app.

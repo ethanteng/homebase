@@ -129,8 +129,10 @@ function respond(url: URL, path: string, method: string, body: Record<string, ne
     const todo = todos.find((one) => idOf(one) === decodeURIComponent(id));
     if (!todo) return gone();
     if (method === "DELETE") {
+      const twins = todos.filter((one) => one !== todo && one.path === todo.path && one.text === todo.text);
+      const were = twins.map(idOf);
       todos = todos.filter((one) => one !== todo);
-      return json({ deleted: true });
+      return json({ deleted: true, updatedIds: Object.fromEntries(twins.map((one, at) => [were[at], idOf(one)]).filter(([from, to]) => from !== to)) });
     }
     const { list, today: _, ...rest } = body as unknown as { list?: string; today: string } & Partial<Todo>;
     if (rest.done && todo.repeat) {
@@ -713,13 +715,93 @@ describe("lists", () => {
 });
 
 describe("a list being renamed", () => {
-  const rename = async () => {
-    fireEvent.click(await screen.findByRole("button", { name: "More for Groceries" }));
+  const store = () => todoStore(`u${person}`);
+  const row = (text: string) => store().rows!.find((one) => one.text === text)!;
+  const inHome = () => todos.filter((todo) => todo.path === "To-dos/Home.html").map((todo) => `${todo.text}${todo.done ? " ✓" : ""}`);
+  const rename = (from: string, to: string) => {
+    fireEvent.click(screen.getByRole("button", { name: `More for ${from}` }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
-    const dialog = screen.getByRole("dialog", { name: "Rename “Groceries”" });
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Shopping" } });
+    const dialog = screen.getByRole("dialog", { name: `Rename “${from}”` });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: to } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
   };
+  /** Renamed on the host, with the to-dos not read again yet. */
+  const renamed = async () => {
+    const waiting: (() => void)[] = [];
+    before = (what) => (what === "GET /notes/todos" && changes().length > 0 ? new Promise((resolve) => waiting.push(resolve)) : undefined);
+    rename("House", "Home");
+    await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+    expect(inHome()).not.toHaveLength(0);
+    return async () => {
+      before = null;
+      await act(async () => {
+        for (const go of waiting) go();
+        await store().settle();
+      });
+    };
+  };
+
+  it("has what's done to its to-dos meanwhile done to them, each the one it was meant for", async () => {
+    todos.push(inList("Fix the gate latch", "House"));
+    open();
+    await box("Call the plumber");
+    const arrive = await renamed();
+    const twin = store().rows!.filter((one) => one.text === "Fix the gate latch")[1];
+    act(() => {
+      store().change(row("Call the plumber").key, { done: true });
+      store().remove(row("Order firewood").key);
+      store().change(twin.key, { text: "Fix the shed door" });
+    });
+    await arrive();
+    await waitFor(() => expect(inHome()).toEqual(["Call the plumber ✓", "Pay the studio rent", "Fix the gate latch", "Fix the shed door"]));
+    expect(store().error).toBe("");
+    expect(row("Fix the shed door").key).toBe(twin.key);
+    expect(words(await under("Home"))).toEqual(["Call the plumber", "Pay the studio rent", "Fix the gate latch", "Fix the shed door"]);
+  });
+
+  it("has what's added or moved to it meanwhile, and lets go of what's moved out", async () => {
+    open();
+    await box("Call the plumber");
+    const house = store().lists.find((list) => list.name === "House")!;
+    const arrive = await renamed();
+    act(() => {
+      store().add("Paint", { day: null, time: null, repeat: null }, house);
+      store().change(row("Oat milk").key, { list: house.path });
+      store().change(row("Fix the gate latch").key, { list: "To-dos/Groceries.html" });
+    });
+    await arrive();
+    await waitFor(() => expect(inHome()).toEqual(expect.arrayContaining(["Paint", "Oat milk"])));
+    expect(inHome()).not.toContain("Fix the gate latch");
+    expect(store().error).toBe("");
+    expect(store().rows!.some((one) => one.adding)).toBe(false);
+  });
+
+  it("keeps what's half typed to add to it", async () => {
+    open();
+    const field = within(await under("House")).getByRole("textbox", { name: /Add/ });
+    fireEvent.change(field, { target: { value: "Buy sta" } });
+    rename("House", "Home");
+    await waitFor(async () => expect(within(await under("Home")).getByRole("textbox", { name: /Add/ })).toHaveValue("Buy sta"));
+  });
+
+  it("says so rather than take one for gone, when they couldn't be read again", async () => {
+    open();
+    await box("Call the plumber");
+    let failing = true;
+    before = (what) => (what === "GET /notes/todos" && changes().length > 0 && failing ? unreachable() : undefined);
+    rename("House", "Home");
+    await waitFor(() => expect(inHome()).toHaveLength(4));
+    await act(async () => void (await store().settle()));
+    act(() => store().remove(row("Fix the gate latch").key));
+    await act(async () => void (await store().settle()));
+    expect(inHome()).toContain("Fix the gate latch");
+    expect(row("Fix the gate latch")).toBeDefined();
+    expect(store().error).not.toBe("");
+    failing = false;
+    await act(async () => void (await store().load()));
+    act(() => store().remove(row("Fix the gate latch").key));
+    await waitFor(() => expect(inHome()).not.toContain("Fix the gate latch"));
+  });
 
   it("takes what's done to its to-dos meanwhile with it", async () => {
     todos.push(inList("Rice noodles", "Groceries"));
@@ -727,7 +809,7 @@ describe("a list being renamed", () => {
     await box("Oat milk");
     let arrive = () => {};
     before = (what) => (what === "PATCH /notes/lists" ? new Promise((resolve) => (arrive = resolve)) : undefined);
-    await rename();
+    rename("Groceries", "Shopping");
     await waitFor(() => expect(changes()).toHaveLength(1));
     // All by the name it had, which it hasn't by the time they're sent.
     fireEvent.click(await box("Oat milk"));
@@ -745,6 +827,39 @@ describe("a list being renamed", () => {
     expect(todos.map((todo) => todo.text)).not.toContain("Rice noodles");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(words(await under("Shopping"))).toEqual(["Oat milk", "Rice"]);
+  });
+});
+
+describe("two that say the same", () => {
+  it("are both deleted, one straight after the other", async () => {
+    todos.push(inList("Oat milk", "Groceries"));
+    open();
+    await waitFor(() => expect(screen.queryAllByRole("checkbox", { name: "Oat milk" })).toHaveLength(2));
+    const store = todoStore(`u${person}`);
+    const twins = store.rows!.filter((row) => row.text === "Oat milk");
+    act(() => twins.forEach((row) => store.remove(row.key)));
+    await act(async () => void (await store.settle()));
+    expect(todos.some((todo) => todo.text === "Oat milk")).toBe(false);
+  });
+
+  it("aren't taken for each other once one has been moved, until they've been read again", async () => {
+    todos.push(inList("Oat milk", "Groceries", "2026-12-18"));
+    open();
+    await waitFor(async () => expect(words(await under("Groceries"))).toEqual(["Oat milk", "Oat milk"]));
+    const store = todoStore(`u${person}`);
+    const [first, second] = store.rows!.filter((row) => row.text === "Oat milk").sort((a, b) => a.line - b.line);
+    const groceries = store.lists.find((list) => list.name === "Groceries")!;
+    act(() => {
+      store.place(first.key, [second.key, first.key], { list: groceries });
+      store.change(second.key, { done: true });
+    });
+    await act(async () => void (await store.settle()));
+    expect(todos.some((todo) => todo.text === "Oat milk" && todo.done)).toBe(false);
+    expect(store.error).toBe("This to-do has changed. Try again in a moment.");
+    await waitFor(() => expect(store.rows!.every((row) => row.id !== "")).toBe(true));
+    act(() => store.change(store.rows!.find((row) => row.day === "2026-12-18" && row.text === "Oat milk")!.key, { done: true }));
+    await act(async () => void (await store.settle()));
+    expect(todos.filter((todo) => todo.text === "Oat milk" && todo.done).map((todo) => todo.day)).toEqual(["2026-12-18"]);
   });
 });
 

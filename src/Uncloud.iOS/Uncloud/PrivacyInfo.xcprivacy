@@ -23,6 +23,16 @@
 				<string>CA92.1</string>
 			</array>
 		</dict>
+		<!-- When mail, notes and their pictures kept on this device were last used, to let the oldest go first:
+		     files of the app's own, in its own folders. -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

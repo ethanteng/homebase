@@ -33,12 +33,13 @@ import type { When } from "../days";
 import { findPassage, MAX_QUOTE, pageText, passageBetween } from "./anchors";
 import { cleanPage, unstyled } from "./clean";
 import type { Simplified } from "./clean";
-import { atTitle, itemAround, toggleChecklist, within } from "./commands";
+import { atTitle, checklist, within } from "./commands";
 import { DownloadPageDraft } from "./PageDrafts";
 import { afterBlock, isPicture, PICTURES } from "./pictures";
 import { pageSchema } from "./schema";
 import type { Sitting } from "./sitting";
 import { allowedLink, isPage, linkTarget } from "./urls";
+import type { LinkTarget } from "./urls";
 import { ItemView, PictureView } from "./views";
 import type { Picking } from "./views";
 
@@ -70,12 +71,31 @@ export interface Annotations {
   onComment?: (passage: Passage) => void;
 }
 
+/** What an app around the editor does itself, as the iPhone app does: the buttons, the days and opening links. */
+export interface Around {
+  /** The editor, for its buttons to change, and null once it's gone. */
+  onEditor: (editor: EditorView | null) => void;
+  /** Picks a checklist line's day. */
+  onPickDay: (line: Picking) => void;
+  /** Opens what a link in the page leads to. */
+  onFollow: (target: LinkTarget) => void;
+}
+
 /** Draws again whenever anything about an open page changes. */
 export function useSitting(sitting: Sitting | null): number {
   return useSyncExternalStore(
     useCallback((listener: () => void) => sitting?.subscribe(listener) ?? (() => undefined), [sitting]),
     () => sitting?.version ?? 0,
   );
+}
+
+/** The checklist line the cursor is in, which an app without a pointer to hover with offers a day on. */
+function lineHere(state: EditorState): DecorationSet {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--)
+    if ($from.node(depth).type === nodes.list_item)
+      return DecorationSet.create(state.doc, [Decoration.node($from.before(depth), $from.after(depth), { class: "here" })]);
+  return DecorationSet.empty;
 }
 
 type NodeViews = NonNullable<DirectEditorProps["nodeViews"]>;
@@ -118,6 +138,7 @@ export function PageEditor({
   lead,
   actions,
   focus = false,
+  around,
 }: {
   sitting: Sitting;
   /** Opens another page this one links to. */
@@ -129,6 +150,8 @@ export function PageEditor({
   actions?: ReactNode;
   /** Starts with the cursor in it. */
   focus?: boolean;
+  /** Does without buttons and days of its own. */
+  around?: Around;
 }) {
   useSitting(sitting);
   const { host, state, editing, trouble } = sitting;
@@ -181,10 +204,13 @@ export function PageEditor({
 
   const opens = useRef(onOpen);
   opens.current = onOpen;
+  const outside = useRef(around);
+  outside.current = around;
   const follow = useCallback(
     (href: string) => {
       const path = sitting.path ?? "";
       const target = linkTarget(path, href);
+      if (target && outside.current) return outside.current.onFollow(target);
       if (target?.kind === "web") {
         window.open(target.href, "_blank", "noopener,noreferrer");
         return;
@@ -216,6 +242,7 @@ export function PageEditor({
       };
     };
     const pick = (line: Picking) => {
+      if (outside.current) return outside.current.onPickDay(line);
       // The button that opened it shuts it, with whatever's been chosen.
       if (choosing.current) return finish.current(choosing.current);
       const box = line.anchor.getBoundingClientRect();
@@ -244,7 +271,7 @@ export function PageEditor({
     const editor: EditorView = new EditorView(mount.current, {
       state: sitting.state!,
       editable: () => sitting.editing && !sitting.locked,
-      decorations: () => highlights.current,
+      decorations: (state) => (outside.current ? lineHere(state) : highlights.current),
       attributes: { class: "page-content", "aria-label": "Page", ...(editing ? { role: "textbox", "aria-multiline": "true" } : {}) },
       nodeViews: views(),
       // A picture is copied with the page it's in, which is the only one its address means anything from.
@@ -305,6 +332,7 @@ export function PageEditor({
       dispatchTransaction: (tr) => sitting.dispatch(tr),
     });
     view.current = editor;
+    outside.current?.onEditor(editor);
 
     const linkAt = (shown: EditorState) => {
       const { $from, empty } = shown.selection;
@@ -344,7 +372,10 @@ export function PageEditor({
       setPicking(null);
       setLink(null);
       editor.destroy();
-      if (view.current === editor) view.current = null;
+      if (view.current === editor) {
+        view.current = null;
+        outside.current?.onEditor(null);
+      }
     };
   }, [sitting, ready, editing, host, follow, paint]);
 
@@ -501,7 +532,7 @@ export function PageEditor({
   };
 
   const { locked } = sitting;
-  const bar = !!lead || !!actions || editing || sitting.editable;
+  const bar = !around && (!!lead || !!actions || editing || sitting.editable);
   const first = state?.doc.firstChild;
   const untitled = editing && first?.type === nodes.heading && first.content.size === 0;
 
@@ -531,10 +562,7 @@ export function PageEditor({
                 <ToolButton
                   disabled={locked}
                   label="Checklist"
-                  onClick={() => {
-                    if (!itemAround(state)) run(wrapInList(nodes.bullet_list));
-                    run(toggleChecklist);
-                  }}
+                  onClick={() => run(checklist)}
                   icon={<ListChecks size={17} />}
                 />
               </span>
