@@ -76,7 +76,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
     private Task? _running;
     private Task? _stopping;
     /// <summary>Deletes an event from the account's calendars, where that can be done. False when it isn't as it was copied.</summary>
-    private delegate Task<bool> Deleting(LeavingEvent leaving, CancellationToken cancellationToken);
+    private delegate Task<bool> Deleting(LeavingEvent leaving, Func<bool> spare, CancellationToken cancellationToken);
     /// <summary>Events that had changed at the provider since they were copied, as they were here.</summary>
     private readonly HashSet<(long, string, string)> _differing = [];
     /// <summary>An event as it was copied: for one that repeats, with each time of it that's kept apart, and how far its calendar's changes had got.</summary>
@@ -325,17 +325,34 @@ internal sealed class CalendarCopy : IAsyncDisposable
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(_options.WriteLimit);
+        var spared = false;
+        bool Spare()
+        {
+            limit.Token.ThrowIfCancellationRequested();
+            // Keep the UID before the request. A lost response (or process exit) can't tell us whether it went.
+            return spared = index.Spare(_account.Id, each.Uid!);
+        }
+        void AllowRetry()
+        {
+            if (spared) index.AllowDeletion(_account.Id, each.Uid!);
+        }
+
         try
         {
-            if (await delete(each, limit.Token)) return true;
+            if (await delete(each, Spare, limit.Token)) return true;
+            AllowRetry();
             // Not asked for again as it was here: a server that goes on saying it has changed has others to get to.
             _differing.Add(Version(each));
             return false;
         }
+        catch (CalendarBusyException busy) when (busy.Rejected)
+        {
+            AllowRetry();
+            throw;
+        }
         catch (LibraryException refused) when (refused.Code == "calendar_refused")
         {
             _logger.LogWarning(refused, "An event of calendar account {Account} can't be deleted from its provider", _account.Id);
-            index.Spare(_account.Id, each.Uid!);
             return false;
         }
     }
@@ -436,8 +453,8 @@ internal sealed class CalendarCopy : IAsyncDisposable
         index.SetAccount(_account.Id, new StoredAccount([_account.Address], []));
         Found(index, await google.CalendarsAsync(_account.Address, _access!.Value.Tokens.Scopes.Contains(GoogleSignIn.Write), stop));
         await EachAsync(index, calendar => GoogleCalendarAsync(index, google, calendar, forBooking, stop));
-        return async (each, limit) => (each.Series.Main is not { Repeats: true } || await IsAsCopiedAsync(google, each, limit))
-            && await google.DeleteAsync(each.Calendar.Remote, each.Remote, each.Tag!, limit, tell: false);
+        return async (each, spare, limit) => (each.Series.Main is not { Repeats: true } || await IsAsCopiedAsync(google, each, limit))
+            && spare() && await google.DeleteAsync(each.Calendar.Remote, each.Remote, each.Tag!, limit, tell: false);
     }
 
     /// <summary>
@@ -544,7 +561,7 @@ internal sealed class CalendarCopy : IAsyncDisposable
             ? CalDavCalendarAsync(index, dav, calendar, now, account!.Addresses, stop)
             : throw new LibraryException($"{_account.Provider.Name} couldn’t say anything about this calendar just now. What was copied " +
                                          "is still here, and it will ask again.", "calendar_unreachable"));
-        return (each, limit) => dav.DeleteAsync(each.Calendar.Remote, each.Remote, each.Tag!, limit, tell: false);
+        return async (each, spare, limit) => spare() && await dav.DeleteAsync(each.Calendar.Remote, each.Remote, each.Tag!, limit, tell: false);
     }
 
     /// <summary>

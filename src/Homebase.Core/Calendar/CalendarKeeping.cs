@@ -342,8 +342,12 @@ internal sealed partial class CalendarIndex
     });
 
     /// <summary>Doesn't delete this one from its provider, again or at all.</summary>
-    public void Spare(string account, string uid) =>
-        Execute("INSERT OR IGNORE INTO spared(account, uid) VALUES ($account, $uid)", ("$account", account), ("$uid", uid));
+    public bool Spare(string account, string uid) =>
+        Execute("INSERT OR IGNORE INTO spared(account, uid) VALUES ($account, $uid)", ("$account", account), ("$uid", uid)) > 0;
+
+    /// <summary>The provider explicitly declined deletion, so the event can be tried again when eligible.</summary>
+    public void AllowDeletion(string account, string uid) =>
+        Execute("DELETE FROM spared WHERE account = $account AND uid = $uid", ("$account", account), ("$uid", uid));
 
     /// <summary>Writes down when each of an account's events was seen to be here as it is, for a backup that starts later to have it.</summary>
     public void Note(string account, DateTimeOffset now) => Execute("""
@@ -384,6 +388,5 @@ internal sealed partial class CalendarIndex
     {
         foreach (var sent in each.Sent) Delete(each.Calendar.Id, sent.Remote);
         if (adding && !IsBlock(Blocks(), each)) Adopt([each], now);
-        Spare(each.Calendar.Account, each.Uid!);
     });
 }

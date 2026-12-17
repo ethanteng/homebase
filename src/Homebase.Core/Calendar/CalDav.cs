@@ -264,7 +264,8 @@ internal sealed class CalDav(CalendarHttp http, CalendarProvider provider, Uri s
         if (answer.Status == HttpStatusCode.Unauthorized)
             throw new CalendarRefusedException($"{Name} didn’t accept that address and password. {provider.Hint}");
         if (answer.Status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
-            throw new CalendarBusyException($"{Name} asked Uncloud to wait before trying again.", answer.RetryAfter);
+            throw new CalendarBusyException($"{Name} asked Uncloud to wait before trying again.", answer.RetryAfter,
+                rejected: answer.Status == HttpStatusCode.TooManyRequests);
         return answer;
     }
 

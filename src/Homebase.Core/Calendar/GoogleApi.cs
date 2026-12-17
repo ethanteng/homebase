@@ -165,7 +165,7 @@ internal sealed class GoogleApi(CalendarHttp http, Func<bool, CancellationToken,
         if (reason is "insufficientPermissions" or "ACCESS_TOKEN_SCOPE_INSUFFICIENT") throw new CalendarRefusedException(Unticked, final: true);
         if (answer.Status == HttpStatusCode.TooManyRequests || (int)answer.Status >= 500
             || reason is "rateLimitExceeded" or "userRateLimitExceeded" or "quotaExceeded" or "dailyLimitExceeded")
-            throw new CalendarBusyException("Google asked Uncloud to wait before trying again.", answer.RetryAfter);
+            throw new CalendarBusyException("Google asked Uncloud to wait before trying again.", answer.RetryAfter, rejected: (int)answer.Status < 500);
         throw new LibraryException($"Google Calendar returned an error: {Describe(json, answer.Status)}", "calendar_unreachable");
     }
 

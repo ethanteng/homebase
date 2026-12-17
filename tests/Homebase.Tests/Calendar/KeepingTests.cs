@@ -487,6 +487,38 @@ public sealed class KeepingTests : IAsyncDisposable
         Assert.Equal(5, (await ScheduleAsync(owner)).Length);
     }
 
+    [Fact]
+    public async Task An_event_restored_after_a_lost_delete_response_is_spared()
+    {
+        Event(_work, "old", "2026-11-10", "Old");
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var account = await _home.ConnectGoogleAsync(host, owner);
+        _home.Backups = new MailBackups(true, null);
+        await Ok(await KeepAsync(owner, account, new { deleting = After30Days }));
+
+        _home.Google.Instead = request =>
+        {
+            if (request.Method != "DELETE") return null;
+            _work.Delete("old");
+            throw new HttpRequestException("The connection closed before the response arrived.");
+        };
+        await BackUpAsync(host, account);
+        Assert.Empty(There(_work));
+        Assert.Equal(["Old"], await OwnAsync(owner));
+
+        _home.Google.Instead = null;
+        Event(_work, "restored", "2026-11-10", "Old", new { iCalUID = "old@google.com" });
+        Event(_work, "another", "2026-11-11", "Another");
+        await LooksAsync(host, account);
+        var candidates = await GetAsync(owner, $"accounts/{account}/past?unit=days&amount=30");
+        Assert.Equal(1, candidates.GetProperty("events").GetInt32());
+        await BackUpAsync(host, account);
+
+        Assert.Equal(["restored"], There(_work));
+        Assert.Equal(["Another"], await OwnAsync(owner));
+    }
+
     /// <summary>Google keeps a time of a repeating event that has been changed as an event of its own, whose changing is nothing to the rest.</summary>
     [Fact]
     public async Task One_time_of_a_series_put_off_at_that_very_moment_stops_the_rest_being_deleted()

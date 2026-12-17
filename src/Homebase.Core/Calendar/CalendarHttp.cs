@@ -25,9 +25,11 @@ internal sealed record CalendarAnswer(Uri Url, HttpStatusCode Status, string Bod
 }
 
 /// <summary>A server that asked not to be asked again for a while.</summary>
-internal sealed class CalendarBusyException(string message, TimeSpan? after) : Exception(message)
+internal sealed class CalendarBusyException(string message, TimeSpan? after, bool rejected = false) : Exception(message)
 {
     public TimeSpan? After { get; } = after;
+    /// <summary>The server explicitly rejected the request, as with a rate limit.</summary>
+    public bool Rejected { get; } = rejected;
 }
 
 /// <summary>A server that won't take what Uncloud signs in with.</summary>
