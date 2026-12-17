@@ -20,6 +20,8 @@ final class TodosModel {
     private(set) var days = NoteDays()
     private(set) var loadFailure: String?
     private(set) var unreachable = false
+    private var changing: Set<Int> = []
+    @ObservationIgnored private var stale: Set<Int> = []
     /// Why the last thing done didn't work.
     var failure: String?
     var notice: String?
@@ -84,6 +86,7 @@ final class TodosModel {
         let known = Dictionary((rows ?? []).map { ($0.todo.id, $0.id) }) { first, _ in first }
         rows = page.todos.map { Row(id: known[$0.id] ?? next(), todo: $0) }
         lists = page.lists
+        stale.removeAll()
     }
 
     private func next() -> Int {
@@ -134,22 +137,35 @@ final class TodosModel {
 
     private func now(_ row: Int) -> Todo? { rows?.first { $0.id == row }?.todo }
 
+    func isChanging(_ row: Row) -> Bool { changing.contains(row.id) }
+
+    private func current(_ row: Int) throws -> Todo {
+        if stale.contains(row) { throw Refusal(String(localized: "This to-do changed. Refresh the list and try again.")) }
+        guard let todo = now(row) else { throw Refusal(String(localized: "That to-do isn’t there any more.")) }
+        return todo
+    }
+
     func tick(_ row: Row) {
-        let done = !row.todo.done
-        change(row, TodoChange(done: done)) { $0.done = done; $0.doneAt = done ? .now : nil } back: { $0.done = row.todo.done; $0.doneAt = row.todo.doneAt }
+        guard let previous = now(row.id) else { return }
+        let done = !previous.done
+        change(row, TodoChange(done: done)) { $0.done = done; $0.doneAt = done ? .now : nil } back: {
+            $0.done = previous.done; $0.doneAt = previous.doneAt
+        }
     }
 
     func setDay(_ row: Row, to day: CalendarDay?) {
-        guard day != row.todo.day else { return }
-        change(row, TodoChange(day: .some(day))) { $0.day = day } back: { $0.day = row.todo.day }
+        guard let previous = now(row.id), day != previous.day else { return }
+        change(row, TodoChange(day: .some(day))) { $0.day = day } back: { $0.day = previous.day }
     }
 
     private func change(_ row: Row, _ change: TodoChange, show: (inout Todo) -> Void, back: @escaping (inout Todo) -> Void) {
+        guard changing.insert(row.id).inserted else { return }
         set(row.id, show)
         Task {
+            defer { changing.remove(row.id) }
             do {
                 try await queue { [self] in
-                    guard let id = now(row.id)?.id else { return }
+                    let id = try current(row.id).id
                     took(try await client.changeTodo(id, change), for: row.id)
                 }
             } catch {
@@ -159,7 +175,7 @@ final class TodosModel {
         }
     }
 
-    /// What the host says of one, but for what's been changed again here and not sent yet.
+    /// What the host says of one.
     private func took(_ now: Todo, for row: Int) {
         // Without a day, a line of a note isn't a to-do any more.
         if now.note != nil, now.day == nil {
@@ -167,28 +183,36 @@ final class TodosModel {
             rows?.removeAll { $0.id == row }
             return
         }
-        set(row) { todo in
-            if waiting <= 1 { todo = now } else { (todo.id, todo.path, todo.list, todo.note) = (now.id, now.path, now.list, now.note) }
-        }
+        set(row) { $0 = now }
     }
 
     func delete(_ row: Row) {
-        guard let at = rows?.firstIndex(where: { $0.id == row.id }) else { return }
-        // Its id as things before this leave it.
-        var id = row.todo.id
-        changes += 1
-        let pending = waiting > 0
-        if !pending { rows?.remove(at: at) }
+        guard changing.insert(row.id).inserted else { return }
         Task {
+            defer { changing.remove(row.id) }
             do {
                 try await queue { [self] in
-                    id = now(row.id)?.id ?? id
-                    if pending { changes += 1; rows?.removeAll { $0.id == row.id } }
-                    do { try await client.deleteTodo(id) } catch UncloudError.refused(status: 404, _) {} // It's gone, as was asked.
+                    let todo = try current(row.id)
+                    guard let at = rows?.firstIndex(where: { $0.id == row.id }) else { return }
+                    changes += 1
+                    rows?.remove(at: at)
+                    do {
+                        let ids = try await client.deleteTodo(todo.id)
+                        for sibling in rows ?? [] where sibling.todo.path == todo.path && sibling.todo.text == todo.text {
+                            // Without a mapping, a duplicate's old ID can no longer be used safely.
+                            if let ids {
+                                if let id = ids[sibling.todo.id] { set(sibling.id) { $0.id = id } }
+                            } else {
+                                stale.insert(sibling.id)
+                            }
+                        }
+                    } catch {
+                        changes += 1
+                        rows?.insert(Row(id: row.id, todo: todo), at: min(at, rows?.count ?? 0))
+                        throw error
+                    }
                 }
             } catch {
-                changes += 1
-                if now(row.id) == nil { rows?.insert(row, at: min(at, rows?.count ?? 0)) }
                 say(error)
             }
         }
@@ -206,8 +230,10 @@ final class TodosModel {
 
     /// Changes one's words, its day and its list together, and waits for the host to have it.
     func save(_ row: Row, _ change: TodoChange) async throws {
+        guard changing.insert(row.id).inserted else { throw Refusal(String(localized: "This to-do is still being changed. Try again in a moment.")) }
+        defer { changing.remove(row.id) }
         try await asking {
-            guard let id = self.now(row.id)?.id else { throw Refusal(String(localized: "That to-do isn’t there any more.")) }
+            let id = try self.current(row.id).id
             var change = change
             change.list = change.list.map(self.place)
             self.took(try await self.client.changeTodo(id, change), for: row.id)

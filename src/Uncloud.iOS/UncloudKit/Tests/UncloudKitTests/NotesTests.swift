@@ -72,6 +72,16 @@ struct NotesTests {
         }
     }
 
+    @Test func getsNewIdsOfSurvivingDuplicatesAfterDeletingATodo() async throws {
+        let updated = StubHost { _ in .json(#"{"deleted":true,"updatedIds":{"before":"after"}}"#) }
+        #expect(try await updated.client().deleteTodo("a/1") == ["before": "after"])
+        #expect(updated.requests[0].httpMethod == "DELETE")
+        #expect(updated.requests[0].url!.absoluteString.hasSuffix("/api/notes/todos/a%2F1"))
+
+        let older = StubHost { _ in .json(#"{"deleted":true}"#) }
+        #expect(try await older.client().deleteTodo("a") == nil)
+    }
+
     @Test func changesOnlyWhatIsSaidOfATodo() async throws {
         let host = StubHost { _ in
             .json(#"{"id":"b/2","text":"Book flights","done":true,"doneAt":"2026-12-16T17:42:05+00:00","day":"2026-12-18","path":"Notes/Trip.html","list":null,"note":"Trip"}"#)

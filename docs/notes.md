@@ -470,7 +470,7 @@ answered `401` when somebody else is signed in.
 | `GET /todos/done?before=&limit=` | What's been done, the last first, at most 500. |
 | `POST /todos` | `{ text, day, list, adding }`: at the end of a list. `adding` is an id for this one to-do, the same each time it's sent: asked for again by somebody who never heard, it's answered with the one that was added. Remembered as sittings are. |
 | `PATCH /todos/{id}` | `{ done, day, text, list }`. What's said is changed, `day: null` included, and the rest stays. Answers with it as it is now, whose id may be new. |
-| `DELETE /todos/{id}` | Out of its list, leaving any lines under it there. |
+| `DELETE /todos/{id}` | Out of its list, leaving any lines under it there. Answers with `deleted` and `updatedIds`, a map from the previous IDs of surviving duplicates to their new IDs. `updatedIds` is null if the mapping is unavailable. |
 | `POST /lists`, `PATCH`, `DELETE /lists?path=` | `{ name }`: making a list and renaming one; and deleting one, to Trash. |
 
 And on the routes pages already have, `/api/files/page` and `/api/shared/{token}/page`:

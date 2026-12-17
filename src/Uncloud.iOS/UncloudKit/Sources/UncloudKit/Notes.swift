@@ -304,8 +304,12 @@ extension UncloudClient {
         try await get(request("PATCH", "/api/notes/todos/\(Self.encodeOne(id))", body: try JSONEncoder().encode(change)))
     }
 
-    public func deleteTodo(_ id: String) async throws {
-        try await done(request("DELETE", "/api/notes/todos/\(Self.encodeOne(id))"))
+    /// Returns changed IDs for surviving duplicates when the host supplies them.
+    @discardableResult
+    public func deleteTodo(_ id: String) async throws -> [String: String]? {
+        struct Deleted: Decodable { let updatedIds: [String: String]? }
+        let result: Deleted = try await get(request("DELETE", "/api/notes/todos/\(Self.encodeOne(id))"))
+        return result.updatedIds
     }
 
     public func makeList(_ name: String) async throws {

@@ -1036,6 +1036,28 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public async Task Deleting_a_duplicate_gives_the_survivors_new_ids_for_queued_changes()
+    {
+        var list = await _notes.CreateListAsync("Groceries", None);
+        var tag = (await _library.ReadPageAsync(list.Path, None)).Tag;
+        await Save(list.Path, $"<ul>{Line("Milk", "2026-12-18")}{Line("Eggs")}{Line("Milk", "2026-12-16")}{Line("Milk", "2026-12-17")}</ul>", tag);
+
+        var before = await Todos();
+        var removed = before.Single(todo => todo.Day == new DateOnly(2026, 12, 16));
+        var first = before.Single(todo => todo.Day == new DateOnly(2026, 12, 18));
+        var last = before.Single(todo => todo.Day == new DateOnly(2026, 12, 17));
+        var remapped = Assert.IsAssignableFrom<IReadOnlyDictionary<string, string>>(await _notes.RemoveAsync(removed.Id, None));
+
+        Assert.Equal(2, remapped.Count);
+        Assert.DoesNotContain(removed.Id, remapped.Keys);
+        Assert.DoesNotContain(before.Single(todo => todo.Text == "Eggs").Id, remapped.Keys);
+        var ticked = await _notes.ChangeAsync(remapped[last.Id], new TodoChange(true, false, null, null, null), None);
+        Assert.True(ticked.Done);
+        Assert.Equal(last.Day, ticked.Day);
+        Assert.False((await Todos()).Single(todo => todo.Id == remapped[first.Id]).Done);
+    }
+
+    [Fact]
     public async Task A_to_do_moved_to_another_list_takes_all_it_holds_but_the_lines_under_it()
     {
         var from = await _notes.CreateListAsync("House", None);
