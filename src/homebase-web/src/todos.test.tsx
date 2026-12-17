@@ -399,6 +399,21 @@ describe("To-dos", () => {
     expect(within(await under("Today")).getByText("3:47 PM")).toBeInTheDocument();
   });
 
+  it("are added without a time that was thought better of, though Escape puts the cursor back on its button", async () => {
+    open();
+    const day = await screen.findByRole("button", { name: "Day: Today" });
+    act(() => day.focus());
+    fireEvent.click(day);
+    const time = screen.getByRole("textbox", { name: "Time" });
+    act(() => time.focus());
+    fireEvent.change(time, { target: { value: "3p" } });
+    expect(day).toHaveAccessibleName("Day: Today, 3 PM");
+    fireEvent.keyDown(time, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(day).toHaveFocus();
+    expect(day).toHaveAccessibleName("Day: Today");
+  });
+
   it("have their time taken away with the day left, by its button or by typing nothing", async () => {
     todos = [inList("Take the pie out", "House", "2026-12-16", { time: "14:00" }), inList("Call Sam", "House", "2026-12-16", { time: "15:00" })];
     open();

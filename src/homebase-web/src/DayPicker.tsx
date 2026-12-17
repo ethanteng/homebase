@@ -45,8 +45,12 @@ export default function DayPicker({
   const timeField = useId();
   const field = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const closed = useRef(false);
   const close = useRef<(keep: boolean) => void>(() => {});
-  close.current = (keep) => onClose(keep ? withTime(typed) : chosen);
+  close.current = (keep) => {
+    closed.current = true;
+    onClose(keep ? withTime(typed) : chosen);
+  };
   const opened = useRef(opener);
   opened.current = opener;
 
@@ -63,7 +67,8 @@ export default function DayPicker({
     setChosen(next);
     onChange?.(next);
   };
-  const leaveTime = () => typed !== null && choose({});
+  // Not as it's shut, when the cursor going elsewhere leaves the time too: what it came to has been said.
+  const leaveTime = () => typed !== null && !closed.current && choose({});
   // Typing over what it's been read as, rather than after it.
   useLayoutEffect(() => {
     if (typed === null && document.activeElement === field.current) field.current?.select();
