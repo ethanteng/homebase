@@ -4643,6 +4643,10 @@ dialog.side-sheet::backdrop {
 .page-notice p {
   margin: 0;
 }
+/* Above a page of the app rather than in the editor. */
+.main-content > .page-notice {
+  margin: 0 0 20px;
+}
 .page-warning {
   background: var(--warn-bg);
   color: var(--warn);
