@@ -374,8 +374,9 @@ Five things to get right, each with a test:
     has to be up, with something in it, while each version is reviewed. Only needed once the app
     goes past the household.
 - **A build stops opening 90 days after it was uploaded.** CI's TestFlight job uploads one from
-  every push to `main`, so nobody's app expires because nothing changed for three months. It is off
-  until it has been set up ([below](#turning-on-testflight)).
+  every push to `main` that changes the app ([how it tells](technical.md#check)), and from the first push
+  after the last one is 60 days old, so nobody's app expires while `main` is moving. Running CI by hand
+  uploads one whatever changed. It is off until it has been set up ([below](#turning-on-testflight)).
 - **iPhone and iPad, one app.** The same screens on both for now; a two-column layout on iPad can
   come later. A share sheet the app opens itself, rather than Quick Look's, is a SwiftUI `ShareLink`:
   on iPad a share sheet must be anchored to what was tapped, and one shown without an anchor crashes.
@@ -421,7 +422,7 @@ Once, in this order:
    `true`.
 5. Run **CI** by hand from the Actions tab to upload the first build, then add the household as
    internal testers in App Store Connect under **TestFlight**. After that every push to `main`
-   uploads a build, numbered by the run.
+   that changes the app uploads a build, numbered by the run.
    Each build carries `MARKETING_VERSION` from the Xcode project as its version. Once App Review
    approves a version, App Store Connect takes no more builds of it ("the train version is closed"),
    so raise `MARKETING_VERSION` then, and give the store's next version the same number; until it's
