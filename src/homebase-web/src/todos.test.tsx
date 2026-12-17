@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
+import * as calendarTime from "./calendarTime";
 import { dayHeading, dayName, quickDays } from "./days";
 import { todoStore } from "./todoStore";
 import Todos from "./Todos";
@@ -421,6 +422,25 @@ describe("To-dos", () => {
     expect(within(row).queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"time":"15:47"}']));
     expect(within(await under("Today")).getByText("3:47 PM")).toBeInTheDocument();
+  });
+
+  it("show localized times beside a format that can be edited", async () => {
+    const format = new Intl.DateTimeFormat("zh-TW", { hour: "numeric", minute: "2-digit" });
+    const localTime = vi.spyOn(calendarTime, "timeWords").mockImplementation((date) => format.format(date));
+    try {
+      todos = [inList("Take the pie out", "House", "2026-12-16", { time: "15:40" })];
+      open();
+      const row = within((await box("Take the pie out")).closest("li")!);
+      fireEvent.click(row.getByRole("button", { name: "Change the day" }));
+      const time = row.getByRole("textbox", { name: "Time" }) as HTMLInputElement;
+      expect(time).toHaveValue("3:40 PM");
+      fireEvent.change(time, { target: { value: time.value.replace(":40", ":45") } });
+      expect(row.getByRole("status")).toHaveTextContent("下午3:45");
+      fireEvent.pointerDown(document.body);
+      await waitFor(() => expect(changes().map((one) => one.split(" {")[1])).toEqual(['"time":"15:45"}']));
+    } finally {
+      localTime.mockRestore();
+    }
   });
 
   it("are added without a time that was thought better of, though Escape puts the cursor back on its button", async () => {

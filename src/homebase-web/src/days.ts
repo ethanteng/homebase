@@ -64,6 +64,15 @@ export function timeName(time: string): string {
   return minute === 0 && twelve() ? hourWords(at) : timeWords(at);
 }
 
+/** The time field uses the local hour cycle and the syntax readTime accepts. */
+export function timeInputName(time: string): string {
+  if (!twelve()) return time;
+  const [hours, minutes] = time.split(":");
+  const hour = Number(hours);
+  const minute = minutes === "00" ? "" : `:${minutes}`;
+  return `${hour % 12 || 12}${minute} ${hour < 12 ? "AM" : "PM"}`;
+}
+
 /**
  * A time as somebody types it, as "15:40", or null for what isn't one: "3:40 pm", "340p", "15:40", "1540", "noon".
  * With nothing to say which half of the day, 1 to 6 are in the afternoon, where the clock here has two halves.

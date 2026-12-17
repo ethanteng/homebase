@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { past, readTime, startsTime, timeName, whenName } from "./days";
+import { past, readTime, startsTime, timeInputName, timeName, whenName } from "./days";
 import { followDay, kindOf, readRepeat, repeatOf, repeatShort, repeatWords, writeRepeat } from "./repeats";
 
 /** How often a to-do comes back, in words and as it's chosen (docs/notes.md, Repeats). */
@@ -79,8 +79,8 @@ describe("a time", () => {
     // With nothing to say which half of the day it's in, it's when somebody is likely to be up.
     expect(read(["1", "6", "7", "11", "06:00", "6am"])).toEqual(["13:00", "18:00", "07:00", "11:00", "06:00", "06:00"]);
     expect(read(["", "25", "3:75", "13pm", "0am", "10:1", "12345", "banana", "-3"])).toEqual(Array(9).fill(null));
-    // What it's said as is read as what it was.
-    for (const time of ["00:00", "05:07", "09:00", "12:00", "15:40", "23:59"]) expect(readTime(timeName(time))).toBe(time);
+    // What's shown in the field is read as what it was.
+    for (const time of ["00:00", "05:07", "09:00", "12:00", "15:40", "23:59"]) expect(readTime(timeInputName(time))).toBe(time);
   });
 
   it("is the hour that's typed, where the clock has no halves", () => {
@@ -88,6 +88,7 @@ describe("a time", () => {
     vi.useRealTimers();
     const clock = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ hour12: false } as Intl.ResolvedDateTimeFormatOptions);
     expect(["3", "3:10", "15", "3pm"].map(readTime)).toEqual(["03:00", "03:10", "15:00", "15:00"]);
+    expect(["00:00", "03:10", "15:40"].map(timeInputName)).toEqual(["00:00", "03:10", "15:40"]);
     clock.mockRestore();
   });
 

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Clock, Pencil, Repeat as RepeatIcon, X } from "lucide-react";
 import { addDays, addMonths, dateOf, dateWords, daysFrom, firstWeekday, monthPage, today } from "./calendarTime";
-import { quickDays, readTime, startsTime, timeName } from "./days";
+import { quickDays, readTime, startsTime, timeInputName, timeName } from "./days";
 import type { When } from "./days";
 import { followDay, kindOf, readRepeat, repeatFrom, repeatOf, repeatWords, weekdayInitial, weekdayName, writeRepeat } from "./repeats";
 import type { Kind, Repeat, Unit } from "./repeats";
@@ -184,7 +184,7 @@ export default function DayPicker({
             id={timeField}
             ref={field}
             placeholder="Add time"
-            value={typed ?? (time === null ? "" : timeName(time))}
+            value={typed ?? (time === null ? "" : timeInputName(time))}
             aria-invalid={(!!typed?.trim() && reads === null && !startsTime(typed)) || undefined}
             autoComplete="off"
             enterKeyHint="done"
