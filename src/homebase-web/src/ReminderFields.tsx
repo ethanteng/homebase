@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { inDays, inMinutes, inUnits, LONGEST, MOST_REMINDERS, namedReminders, onDayBefore, reminderWords } from "./reminding";
 import type { ReminderUnit } from "./reminding";
@@ -12,19 +12,23 @@ function OwnReminder({ minutes, allDay, of, onChange }: { minutes: number; allDa
   // As it's typed, which can be nothing for a moment, and in the unit it was typed in: 60 minutes are still minutes.
   const [typed, setTyped] = useState(String(said.amount));
   const [unit, setUnit] = useState(said.unit);
-  // Not what was said here, because it couldn't be kept: it's as it is.
-  const mine = useRef(minutes);
-  useEffect(() => {
-    if (mine.current === minutes) return;
-    mine.current = minutes;
-    setTyped(String(said.amount));
-    setUnit(said.unit);
-  }, [minutes, said.amount, said.unit]);
+  // What was said here last, and what it's been told it is. Told something else, because what was said couldn't be kept, it's
+  // as it is, in the same render as whatever says so.
+  const [mine, setMine] = useState(minutes);
+  const [told, setTold] = useState(minutes);
+  if (told !== minutes) {
+    setTold(minutes);
+    if (mine !== minutes) {
+      setMine(minutes);
+      setTyped(String(said.amount));
+      setUnit(said.unit);
+    }
+  }
   const set = (amount: string, next: ReminderUnit, at = time) => {
     const number = Number(amount);
     const total = allDay ? onDayBefore(number, at) : inMinutes(number, next);
     if (amount === "" || !Number.isInteger(number) || number < 0 || total > LONGEST) return;
-    mine.current = total;
+    setMine(total);
     onChange(total);
   };
   return (
