@@ -300,16 +300,51 @@ public sealed class GuestsTests : IAsyncDisposable
         await using var host = Host();
         var owner = await OwnerWithMailAsync(host);
         _mail.RefuseRecipient = "nobody@nowhere.test";
-        _mail.DeferMessagesWith = "jordan@parkfamily.net";
+        _mail.DeferRecipient = "jordan@parkfamily.net";
         var id = Text(await AddAsync(owner, Dinner([new { email = "nobody@nowhere.test" }, new { email = "jordan@parkfamily.net" }])), "id");
         await Until(() => EventAsync(owner, id).Result.GetProperty("guests").EnumerateArray().Any(guest => guest.TryGetProperty("unsent", out var why) && why.ValueKind == JsonValueKind.String),
             () => "Nothing was said of the address that was refused.");
         var guests = (await EventAsync(owner, id)).GetProperty("guests").EnumerateArray().ToList();
         Assert.Contains("nobody@nowhere.test", Text(guests.Single(guest => guest.GetProperty("email").GetString() == "nobody@nowhere.test"), "unsent"));
-        _mail.DeferMessagesWith = null;
+        _mail.DeferRecipient = null;
         var sent = await SentAsync(1);
         Assert.Equal("jordan@parkfamily.net", Assert.Single(sent).To);
         Assert.Equal(JsonValueKind.Null, guests.Single(guest => guest.GetProperty("email").GetString() == "jordan@parkfamily.net").GetProperty("unsent").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("mail")]
+    [InlineData("calendar")]
+    public async Task Pending_invitations_wait_for_the_service_to_be_turned_back_on(string service)
+    {
+        await using var host = Host();
+        var owner = await OwnerWithMailAsync(host);
+        var user = Text((await owner.GetFromJsonAsync<JsonElement>("/api/session")).GetProperty("user"), "id");
+        var store = host.Services.GetRequiredService<CalendarEngine>().StoreFor(user);
+        var recipient = "jordan@parkfamily.net";
+        _mail.DeferRecipient = recipient;
+        await AddAsync(owner, Dinner([new { email = recipient }]));
+        int Tries()
+        {
+            using var index = store.Open();
+            return index.Letters(NodaTime.Instant.MaxValue, 25).Due.SingleOrDefault()?.Tries ?? 0;
+        }
+        await Until(() => Tries() > 0, () => "The invitation was not queued for retry.");
+
+        Func<bool, Task> turn = service == "mail"
+            ? on => TestHost.TurnMailAsync(owner, "owner", on)
+            : on => TestHost.TurnCalendarAsync(owner, "owner", on);
+        await turn(false);
+        _mail.DeferRecipient = null;
+        // The deadline passes while the service is off. Run the outbox now as well, as another event saving can do.
+        _home.Clock.Advance(TimeSpan.FromHours(4));
+        host.Services.GetRequiredService<CalendarPost>().Poke(user);
+        await Task.Delay(300);
+        Assert.Empty(_mail.Sent);
+        Assert.True(Tries() > 0);
+
+        await turn(true);
+        Assert.Equal(recipient, Assert.Single(await SentAsync(1)).To);
     }
 
     /// <summary>The id of the time of an event on a day, as the schedule has it.</summary>

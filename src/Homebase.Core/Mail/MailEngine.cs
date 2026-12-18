@@ -27,7 +27,7 @@ public sealed record MailProgress(
 /// </summary>
 /// <param name="allotment">How much of the drive Uncloud may fill, which mail keeps within as uploads and imports do.</param>
 /// <param name="push">What tells people's phones of new mail, if anything does.</param>
-public sealed class MailEngine(MailAccountStore accounts, HostService host, MailOptions options, ILoggerFactory loggers,
+public sealed class MailEngine(MailAccountStore accounts, HostService host, MailOptions options, ILoggerFactory loggers, MailPeople people,
     StorageAllotment? allotment = null, MailPush? push = null, MailAnswers? answers = null)
     : IAsyncDisposable
 {
@@ -636,6 +636,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     public async Task<string> SendWrittenAsync(string userId, string from, string? name, Func<MimeKit.MailboxAddress, MimeKit.MimeMessage> write,
         CancellationToken cancellationToken)
     {
+        EnsureMailIsOn(userId);
         var (account, _, _) = Senders(userId).FirstOrDefault(each => each.Address.Equals(from, StringComparison.OrdinalIgnoreCase));
         if (account is null) throw new LibraryException($"There’s no mail account to send from as {from} any more.", "mail_refused");
         var password = accounts.Password(account) ?? throw new LibraryException(
@@ -680,7 +681,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// Sends a message through the account's own server. Whatever its From says, the envelope's sender is the account's
     /// own address, which the provider's servers are the ones to send for: bounces come back to the account, and a
     /// message from an alias at another domain isn't sent in that domain's name. Refusing who it's from is
-    /// <c>mail_refused</c>; refusing who it's to, <c>mail_recipient</c>.
+    /// <c>mail_refused</c>; refusing who it's to, <c>mail_recipient</c>. A temporary SMTP refusal is <c>mail_deferred</c>.
     /// </summary>
     private async Task SendAsync(MailAccount account, string password, MimeKit.MimeMessage message, CancellationToken cancellationToken)
     {
@@ -694,26 +695,31 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             smtp.Timeout = (int)Math.Min(options.SendTimeout.TotalMilliseconds, int.MaxValue);
             var recipients = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes)
                 .DistinctBy(mailbox => mailbox.Address, StringComparer.OrdinalIgnoreCase).ToList();
+            EnsureMailIsOn(account.UserId);
             await smtp.SendAsync(new MailKit.SendRequest(message, new MimeKit.MailboxAddress(null, account.Address), recipients),
                 cancellationToken);
             await MailSignIn.Quietly(() => smtp.DisconnectAsync(quit: true, CancellationToken.None));
         }
-        catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode == MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted)
-        {
-            throw new LibraryException($"{provider.Named(account.Smtp)} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_recipient");
-        }
-        catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode is MailKit.Net.Smtp.SmtpErrorCode.MessageNotAccepted
+        catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode is MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted
+                                                                      or MailKit.Net.Smtp.SmtpErrorCode.MessageNotAccepted
                                                                       or MailKit.Net.Smtp.SmtpErrorCode.SenderNotAccepted)
         {
             // A 4xx answer only asks for it again later; a 5xx refuses it.
             if ((int)error.StatusCode is >= 400 and < 500)
                 throw new LibraryException($"{provider.Named(account.Smtp)} couldn’t send it just now: {error.Message} Try again in a while.", "mail_deferred");
+            if (error.ErrorCode == MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted)
+                throw new LibraryException($"{provider.Named(account.Smtp)} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_recipient");
             throw new LibraryException($"{provider.Named(account.Smtp)} wouldn’t send it: {error.Message}", "mail_refused");
         }
         catch (Exception error) when (error is not LibraryException && !cancellationToken.IsCancellationRequested)
         {
             throw MailSignIn.Explain(error, provider, account.Smtp, "sending", []);
         }
+    }
+
+    private void EnsureMailIsOn(string userId)
+    {
+        if (!people.IsOn(userId)) throw new LibraryException("Mail is turned off for this person.", "mail_paused");
     }
 
     /// <summary>

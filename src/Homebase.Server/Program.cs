@@ -2328,11 +2328,16 @@ app.MapPut("/api/users/{id}/chat", (string id, TurnPersonChat request, UserStore
 // Mail for one person (docs/mail.md, Everybody's own): on, which starts copying whatever accounts they've
 // connected; or off, which stops their accounts copying and sending and keeps what's copied, and the accounts.
 app.MapPut("/api/users/{id}/mail", async (string id, TurnPersonMail request, UserStore users,
-    Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts, Homebase.Core.Mail.MailEngine mail) =>
+    Homebase.Core.Mail.MailPeople mailPeople, Homebase.Core.Mail.MailAccountStore mailAccounts, Homebase.Core.Mail.MailEngine mail,
+    Homebase.Core.Calendar.CalendarPost calendarPost) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     mailPeople.Turn(id, request.On);
-    if (request.On) mail.StartFor(id);
+    if (request.On)
+    {
+        mail.StartFor(id);
+        calendarPost.Poke(id);
+    }
     else await mail.StopForAsync(id);
     return Results.Ok(new { on = request.On, accounts = mailAccounts.For(id).Count });
 });
@@ -2341,11 +2346,15 @@ app.MapPut("/api/users/{id}/mail", async (string id, TurnPersonMail request, Use
 // they've connected; or off, which stops them and keeps what's copied, and the accounts.
 app.MapPut("/api/users/{id}/calendar", async (string id, TurnPersonCalendar request, UserStore users,
     Homebase.Core.Calendar.CalendarPeople calendarPeople, Homebase.Core.Calendar.CalendarAccountStore calendarAccounts,
-    Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Calendar.OwnGuests guests) =>
+    Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Calendar.OwnGuests guests, Homebase.Core.Calendar.CalendarPost calendarPost) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     calendarPeople.Turn(id, request.On);
-    if (request.On) calendar.StartFor(id);
+    if (request.On)
+    {
+        calendar.StartFor(id);
+        calendarPost.Poke(id);
+    }
     else await calendar.StopForAsync(id);
     // Copies of their events in other people's calendars go with it; and theirs of others' that went meanwhile.
     guests.TidySoon();
@@ -2386,7 +2395,7 @@ void StopReadingFoldersOf(IEnumerable<ImportPlace> theirs, UserWorkspaces worksp
     foreach (var place in theirs) workspaces.CancelImportsFrom(place.Id);
 }
 
-app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, Homebase.Core.Calendar.OwnGuests guests, CancellationToken cancellationToken) =>
+app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUser actor, UserStore users, SessionStore sessions, UserWorkspaces workspaces, DropboxAuthFlow flow, SyncService sync, ImportPlaces places, VaultPeople vaultPeople, Homebase.Core.Mail.MailEngine mail, Homebase.Core.Calendar.CalendarEngine calendar, Homebase.Core.Chat.ChatService chat, Homebase.Core.Calendar.OwnGuests guests, Homebase.Core.Calendar.CalendarPost calendarPost, CancellationToken cancellationToken) =>
 {
     if (users.Find(id) is null) throw new LibraryException("There’s no such account.", "not_found");
     if (request.DisplayName is not null) users.SetDisplayName(id, request.DisplayName);
@@ -2415,6 +2424,7 @@ app.MapPatch("/api/users/{id}", async (string id, UpdateUser request, CurrentUse
         {
             mail.StartFor(id);
             calendar.StartFor(id);
+            calendarPost.Poke(id);
         }
         // A disabled account's computers stop syncing too, and start again when it is enabled.
         // The account has changed either way; a Syncthing that refuses is caught up on next start.

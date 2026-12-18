@@ -102,6 +102,7 @@ public sealed class CalendarPost(UserStore users, CalendarPeople people, Calenda
         Instant? next;
         using (var index = store.Open()) (due, next) = index.Letters(Now, 25);
         var said = false;
+        var paused = false;
         foreach (var letter in due)
         {
             if (_stopping.IsCancellationRequested) return next;
@@ -113,6 +114,12 @@ public sealed class CalendarPost(UserStore users, CalendarPeople people, Calenda
                     from => CalendarLetters.Write(letter, from, options.Clock.GetUtcNow()), _stopping.Token);
             }
             catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { return next; }
+            // Leave the letter pending, without counting a try. Switching Mail back on wakes the outbox.
+            catch (LibraryException error) when (error.Code == "mail_paused")
+            {
+                paused = true;
+                break;
+            }
             catch (LibraryException refused) when (refused.Code is "mail_recipient" or "mail_refused" or "host_key" or "invalid")
             {
                 why = refused.Message;
@@ -136,7 +143,7 @@ public sealed class CalendarPost(UserStore users, CalendarPeople people, Calenda
         }
         // Their event says who it couldn't go to.
         if (said) engine.Changed(userId);
-        return due.Count == 25 ? Now : next;
+        return paused ? null : due.Count == 25 ? Now : next;
     }
 
     /// <summary>Stops, once, however many ask: the host stopping and its services going both do.</summary>
