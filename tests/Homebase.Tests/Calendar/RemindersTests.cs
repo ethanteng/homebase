@@ -289,6 +289,26 @@ public sealed class RemindersTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Dismissals_follow_both_exceptions_when_their_old_and_new_recurrence_ids_overlap()
+    {
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        await AddAsync(owner, Timed("Stand-up", "2027-03-08T09:00", "2027-03-08T09:15", [2880], "FREQ=DAILY"));
+        await Ok(await ChangeAsync(owner, await OnAsync(owner, 10), new { which = "one", allDay = false, start = "2027-03-10T11:00", end = "2027-03-10T11:15", zone = Here }));
+        await Ok(await ChangeAsync(owner, await OnAsync(owner, 11), new { which = "one", allDay = false, start = "2027-03-11T11:00", end = "2027-03-11T11:15", zone = Here }));
+        At("2027-03-09T19:05:00Z");
+        Assert.Contains("2027-03-08T19:00:00Z Stand-up", await DueAsync(owner));
+        Assert.Contains("2027-03-09T19:00:00Z Stand-up", await DueAsync(owner));
+        await SeenAsync(owner, await OnAsync(owner, 10), "2027-03-08T19:00:00Z");
+        await SeenAsync(owner, await OnAsync(owner, 11), "2027-03-09T19:00:00Z");
+
+        await Ok(await ChangeAsync(owner, await OnAsync(owner, 12), new { which = "all", allDay = false, start = "2027-03-13T09:00", end = "2027-03-13T09:15", zone = Here }));
+        var due = await DueAsync(owner);
+        Assert.DoesNotContain("2027-03-08T19:00:00Z Stand-up", due);
+        Assert.DoesNotContain("2027-03-09T19:00:00Z Stand-up", due);
+    }
+
+    [Fact]
     public async Task One_seen_of_a_time_that_stays_where_it_was_stays_seen_when_the_rest_move()
     {
         await using var host = _home.Host();
