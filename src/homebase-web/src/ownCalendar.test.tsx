@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
+import { GuestsField } from "./CalendarGuests";
 import type { CalendarAccount, CalendarEvent, CalendarEventWhole, CalendarGroup, CalendarView } from "./calendarApi";
 import { draftAt, draftBody, draftChanges, draftOf, draftOn, draftProblem, draftSlot, repeatsOtherwise, startingAt } from "./calendarDraft";
 
@@ -119,6 +120,28 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it("never adds a guest offered for the previous query", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path.endsWith("?q=da")) return json([{ email: "dana@example.test", name: "Dana" }]);
+    return json([{ email: "eli@example.test", name: "Eli" }]);
+  }));
+  const change = vi.fn();
+  render(<GuestsField guests={[]} senders={null} onChange={change} />);
+  const input = screen.getByRole("combobox", { name: "Guests" });
+  type(input, "da");
+  await screen.findByRole("option", { name: /Dana/ });
+
+  type(input, "el");
+  expect(screen.queryByRole("option", { name: /Dana/ })).toBeNull();
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.keyDown(input, { key: "Tab" });
+  expect(change).not.toHaveBeenCalled();
+
+  await screen.findByRole("option", { name: /Eli/ });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(change).toHaveBeenCalledWith([{ email: "eli@example.test", name: "Eli" }]);
 });
 
 describe("a new event", () => {

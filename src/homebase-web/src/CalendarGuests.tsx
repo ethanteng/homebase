@@ -37,22 +37,20 @@ export function GuestsField({
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState("");
-  const [offers, setOffers] = useState<GuestOffer[]>([]);
+  const [offers, setOffers] = useState<{ query: string; people: GuestOffer[] } | null>(null);
   const [active, setActive] = useState(0);
-  const listed = offers.filter((offer) => !guests.some((guest) => guestKey(guest) === guestKey(offer)));
+  const query = typed.trim();
+  const listed = offers?.query === query ? offers.people.filter((offer) => !guests.some((guest) => guestKey(guest) === guestKey(offer))) : [];
 
   // A moment after typing pauses, as Mail's addresses are.
   useEffect(() => {
-    const query = typed.trim();
-    if (!query || typedAddress(query)) {
-      setOffers([]);
-      return;
-    }
+    if (!query || typedAddress(query)) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       api<GuestOffer[]>(`/calendar/guests?q=${encodeURIComponent(query)}`, { signal: controller.signal })
         .then((answer) => {
-          setOffers(answer);
+          if (controller.signal.aborted) return;
+          setOffers({ query, people: answer });
           setActive(0);
         })
         .catch(() => {
@@ -63,12 +61,12 @@ export function GuestsField({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [typed]);
+  }, [query]);
 
   const add = (guest: GuestChoice) => {
     if (!guests.some((each) => guestKey(each) === guestKey(guest))) onChange([...guests, guest]);
     setTyped("");
-    setOffers([]);
+    setOffers(null);
     input.current?.focus();
   };
   const take = () => {
@@ -115,6 +113,7 @@ export function GuestsField({
           onChange={(event) => {
             // Pasted with commas, each is its own.
             const parts = event.target.value.split(/[,;\n]/);
+            if (parts.at(-1)!.trim() !== query) setOffers(null);
             if (parts.length > 1) {
               const found = parts.slice(0, -1).map(typedAddress).filter((each): each is GuestChoice => each !== null);
               if (found.length > 0) onChange([...guests, ...found.filter((each) => !guests.some((guest) => guestKey(guest) === guestKey(each)))]);
@@ -133,7 +132,7 @@ export function GuestsField({
             } else if (event.key === "Escape" && open) {
               event.preventDefault();
               event.stopPropagation();
-              setOffers([]);
+              setOffers(null);
             } else if (event.key === "Backspace" && typed === "" && guests.length > 0) onChange(guests.slice(0, -1));
           }}
           onBlur={() => {
