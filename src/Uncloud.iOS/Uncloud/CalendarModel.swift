@@ -276,6 +276,7 @@ final class CalendarModel {
     func load() async -> Bool {
         listEpoch += 1
         let mine = listEpoch
+        let usualAtStart = usualSaving == nil ? usualEpoch : nil
         do {
             async let accounts = ask { try await $0.calendarAccounts() }
             async let groups = ask { try await $0.calendarGroups() }
@@ -289,8 +290,11 @@ final class CalendarModel {
             case "monday": 1
             default: nil
             }
-            usualReminders = read.2.reminders
-            usualKept = read.2.reminders
+            // A read begun during or before a choice mustn't put back the old reminders when it returns.
+            if usualAtStart == usualEpoch {
+                usualReminders = read.2.reminders
+                usualKept = read.2.reminders
+            }
             unreachable = false
             loadFailure = nil
             return true
@@ -469,6 +473,7 @@ final class CalendarModel {
         }
         usualSaving = saving
         await saving.value
+        if mine == usualEpoch { usualSaving = nil }
     }
 
     @ObservationIgnored private var usualSaving: Task<Void, Never>?
