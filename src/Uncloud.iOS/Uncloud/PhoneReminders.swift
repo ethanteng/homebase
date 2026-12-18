@@ -193,8 +193,12 @@ final class PhoneReminders {
                 parts.timeZone = calendar.timeZone
                 return UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
             }
-            try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
-            made[reminder.key] = reminder.date?.timeIntervalSince1970 ?? now.timeIntervalSince1970
+            do {
+                try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+                made[reminder.key] = reminder.date?.timeIntervalSince1970 ?? now.timeIntervalSince1970
+            } catch {
+                // A reminder iOS didn't accept hasn't been seen. Try making it again on the next refresh.
+            }
         }
         // Kept for two days after each was for, by when the host has stopped telling of it.
         made = made.filter { $0.value > now.addingTimeInterval(-2 * 86_400).timeIntervalSince1970 }
