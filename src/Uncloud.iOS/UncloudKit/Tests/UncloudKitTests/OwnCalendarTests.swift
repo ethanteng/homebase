@@ -87,6 +87,30 @@ struct OwnCalendarTests {
         #expect(invited.newGuests(than: was).map(\.id) == ["email:jo@lindqvist.co"])
     }
 
+    @Test func aRetriedOneChangesOnlyWhatWasChangedHereSince() throws {
+        // Sent, and no answer came; meanwhile it was renamed elsewhere, and given a place here.
+        var submitted = EventDraft(on: CalendarDay("2026-12-16")!, at: 14 * 60, in: Self.here, reminders: [10])
+        submitted.title = "Tree"
+        var current = submitted
+        current.title = "Pick up the tree"
+        var draft = submitted
+        #expect(draft.retryChanges(submitted: submitted, current: current)?.isEmpty == true)
+        draft.location = "Cedar Lot"
+        #expect(draft.retryChanges(submitted: submitted, current: current) == EventBody(location: "Cedar Lot"))
+        // Renamed here as well, to something else: the two can't both be kept.
+        draft.title = "Get the tree"
+        #expect(draft.retryChanges(submitted: submitted, current: current) == nil)
+        // To the same: nothing to do for it.
+        draft.title = "Pick up the tree"
+        #expect(draft.retryChanges(submitted: submitted, current: current) == EventBody(location: "Cedar Lot"))
+        // Moved here, and not there: moved.
+        let moved = draft.starting(on: CalendarDay("2026-12-17")!)
+        #expect(moved.retryChanges(submitted: submitted, current: current)?.start == "2026-12-17T14:00")
+        // Moved there too, elsewhere: it can't be.
+        let away = current.starting(on: CalendarDay("2026-12-18")!)
+        #expect(moved.retryChanges(submitted: submitted, current: away) == nil)
+    }
+
     @Test func movedToAnotherDayItRepeatsOnThatOne() {
         var draft = EventDraft(on: CalendarDay("2026-12-16")!, at: 23 * 60, in: Self.here)
         draft.repeat = Repeat(.weeks, from: draft.day).text

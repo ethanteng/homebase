@@ -23,8 +23,8 @@ struct CalendarEventForm: View {
     @State private var askingWhich = false
     /// The version it was opened as: a change made elsewhere meanwhile is refused, not written over.
     @State private var version: String?
-    /// A new one was sent and no answer came: it may have been made, and is asked for again by its id.
-    @State private var unanswered = false
+    /// A new one was sent as this and no answer came: it may have been made, and is asked for again by its id.
+    @State private var submitted: EventDraft?
 
     init(editing: CalendarEventWhole?, draft: EventDraft) {
         self.editing = editing
@@ -173,26 +173,32 @@ struct CalendarEventForm: View {
             Task {
                 defer { saving = false }
                 do {
-                    let made = try await calendar.add(draft, id: id)
-                    // Made the first time, as it was then: what's been changed since is changed now.
-                    if unanswered {
-                        var rest = draft.changes(from: EventDraft(of: made, here: calendar.zone))
+                    // Asked again as it was first sent, it's made once; what's been changed here since is changed in it
+                    // then, and nothing anybody changed elsewhere meanwhile is undone.
+                    let sent = submitted ?? draft
+                    let made = try await calendar.add(sent, id: id)
+                    if submitted != nil {
+                        guard var rest = draft.retryChanges(submitted: sent, current: EventDraft(of: made, here: calendar.zone)) else {
+                            submitted = nil
+                            failure = "It was made, and changed somewhere else since. Close this and look at it again."
+                            return
+                        }
                         if !rest.isEmpty {
                             rest.which = EventWhich.all.rawValue
                             rest.version = made.version
                             _ = try await calendar.change(made.id, rest)
                         }
                     }
-                    unanswered = false
+                    submitted = nil
                     if (draft.reminders ?? calendar.usualReminders ?? Reminding.usual).isEmpty == false {
                         await PhoneReminders.shared.askFirstTime()
                     }
                     dismiss()
                 } catch is CancellationError {
                 } catch {
-                    // Refused, it wasn't made; otherwise it may have been, and the same id finds it.
-                    // A refusal it gave reasons for wasn't made; a server that failed may have made it first.
-                    if case .refused(let status, _)? = error as? UncloudError, status < 500 {} else { unanswered = true }
+                    // A refusal it gave reasons for wasn't made; otherwise it may have been, a server that failed may have made it
+                    // first, and the same id finds it.
+                    if case .refused(let status, _)? = error as? UncloudError, status < 500 {} else if submitted == nil { submitted = draft }
                     failure = CalendarModel.words(error)
                 }
             }

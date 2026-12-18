@@ -286,6 +286,54 @@ public struct EventDraft: Equatable, Sendable {
         return changes
     }
 
+    /// What's been changed here since a new one was sent whose answer never came (`submitted`), as it's to be changed in the one
+    /// that was made (`current`, as it is now): only what's changed here, and nothing changed elsewhere meanwhile is undone. Nil
+    /// when the same thing was changed there too.
+    public func retryChanges(submitted: EventDraft, current: EventDraft) -> EventBody? {
+        var changes = changes(from: submitted)
+        func line(_ text: String) -> String {
+            text.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined()
+                .split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+        }
+        func notes(_ text: String) -> String {
+            text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").unicodeScalars
+                .filter { $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0) }
+                .map(String.init).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // Each by what the host keeps of it.
+        let words: [(changed: Bool, value: (EventDraft) -> String, drop: (inout EventBody) -> Void, usual: Bool)] = [
+            (changes.title != nil, { line($0.title) }, { $0.title = nil }, false),
+            (changes.location != nil, { line($0.location) }, { $0.location = nil }, false),
+            (changes.notes != nil, { notes($0.notes) }, { $0.notes = nil }, false),
+            (changes.busy != nil, { "\($0.busy)" }, { $0.busy = nil }, false),
+            (changes.reminders != nil, { "\($0.allDay) \(Reminding.inOrder($0.reminders ?? []))" }, { $0.reminders = nil }, true),
+            (changes.guests != nil, { $0.guests.map(\.id).sorted().joined(separator: ",") }, { $0.guests = nil }, false),
+        ]
+        for each in words where each.changed {
+            if each.value(current) == each.value(self) {
+                each.drop(&changes)
+            } else if each.usual && submitted.reminders == nil {
+                // Sent as new events usually are, whatever it has is the host's doing and nobody's change.
+                continue
+            } else if each.value(current) != each.value(submitted) {
+                return nil
+            }
+        }
+        if changes.start != nil || changes.repeat != nil {
+            // How it repeats and when it is go together, so a rule isn't put on a day somebody else chose.
+            func schedule(_ of: EventDraft) -> String {
+                let when = of.when
+                return "\(of.repeat ?? "") \(when.allDay) \(when.start) \(when.end) \(when.zone ?? "")"
+            }
+            if schedule(current) == schedule(self) {
+                (changes.repeat, changes.allDay, changes.start, changes.end, changes.zone) = (nil, nil, nil, nil, nil)
+            } else if schedule(current) != schedule(submitted) {
+                return nil
+            }
+        }
+        return changes
+    }
+
     /// What guests would see that's changed: when it is and how it repeats, what it's called, where, and its notes.
     public func seenChanges(from was: EventDraft) -> Bool {
         let changes = changes(from: was)
