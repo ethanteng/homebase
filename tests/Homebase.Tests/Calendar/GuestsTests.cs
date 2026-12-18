@@ -223,7 +223,14 @@ public sealed class GuestsTests : IAsyncDisposable
         _mail.Deliver("INBOX", Reply("dana@parkfamily.net", "TENTATIVE", "20270301T120300Z"));
         await Until(() => Answers(EventAsync(owner, moved).Result).Contains("dana@parkfamily.net tentative"), () => string.Join(", ", Answers(EventAsync(owner, moved).Result)));
         Assert.Equal(["owner accepted", "dana@parkfamily.net tentative", "jo@lindqvist.co accepted"], Answers(await EventAsync(owner, moved)));
-        Assert.Equal(["owner accepted", "dana@parkfamily.net tentative", "jo@lindqvist.co accepted"], Answers(await EventAsync(owner, await OnAsync(owner, "Lesson", "2027-03-22"))));
+        var unchanged = await OnAsync(owner, "Lesson", "2027-03-22");
+        Assert.Equal(["owner accepted", "dana@parkfamily.net tentative", "jo@lindqvist.co accepted"], Answers(await EventAsync(owner, unchanged)));
+        // A reply for a time outside the recurrence rule must not create an event.
+        _mail.Deliver("INBOX", Reply("dana@parkfamily.net", "DECLINED", "20270301T120400Z", time: "20270323T090000"));
+        _mail.Deliver("INBOX", Reply("dana@parkfamily.net", "DECLINED", "20270301T120500Z", time: "20270322T090000"));
+        await Until(() => Answers(EventAsync(owner, unchanged).Result).Contains("dana@parkfamily.net declined"), () => "The generated occurrence did not receive the answer.");
+        Assert.Empty(await ScheduleAsync(owner, "2027-03-23", "2027-03-24"));
+        Assert.Contains("dana@parkfamily.net tentative", Answers(await EventAsync(owner, await OnAsync(owner, "Lesson", "2027-03-29"))));
     }
 
     [Fact]
@@ -257,9 +264,17 @@ public sealed class GuestsTests : IAsyncDisposable
         Assert.Equal(["owner accepted", "jamie accepted"], Answers(await EventAsync(owner, Text(made, "id"))));
         Assert.Equal(["owner accepted", "jamie accepted"], Answers(await EventAsync(member, Text(theirs, "id"))));
 
+        await Ok(await ChangeAsync(owner, Text(made, "id"), new { busy = false }));
+        Assert.False((await EventAsync(owner, Text(made, "id"))).GetProperty("busy").GetBoolean());
+        Assert.True((await EventAsync(member, Text(theirs, "id"))).GetProperty("busy").GetBoolean());
+
+        // The attendee's reminder follows the event type, independently of the organizer's reminder.
+        await Ok(await ChangeAsync(owner, Text(made, "id"), new { allDay = true, start = "2027-03-06", end = "2027-03-07", zone = Here }));
+        Assert.Equal(-540, (await EventAsync(member, Text(theirs, "id"))).GetProperty("reminders")[0].GetInt32());
         // Moved, it's moved for them; no longer invited, or deleted, it's gone from theirs.
         await Ok(await ChangeAsync(owner, Text(made, "id"), new { allDay = false, start = "2027-03-06T19:00", end = "2027-03-06T21:00", zone = Here }));
         Assert.Equal(["2027-03-07T03:00:00Z Dinner with the Parks"], await ScheduleAsync(member, "2027-03-06", "2027-03-07"));
+        Assert.Equal(10, (await EventAsync(member, Text(theirs, "id"))).GetProperty("reminders")[0].GetInt32());
         await Ok(await ChangeAsync(owner, Text(made, "id"), new { guests = Array.Empty<object>() }));
         Assert.Empty(await ScheduleAsync(member, "2027-03-06", "2027-03-07"));
         Assert.Empty((await EventAsync(owner, Text(made, "id"))).GetProperty("guests").EnumerateArray());

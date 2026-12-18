@@ -297,12 +297,16 @@ public sealed class OwnGuests(UserStore users, CalendarPeople people, MailPeople
                 ReadEvent Theirs(ReadEvent part)
                 {
                     var had = there?.All.FirstOrDefault(each => Equals(each.Original, part.Original));
+                    var previous = had ?? there?.Main;
                     return part with
                     {
                         Inviter = organizerId,
                         Guests = [.. part.Guests.Select(guest => guest with { Self = guest.User == user && !guest.Organizer })],
-                        Reminders = had?.Reminders ?? Reminding.For(part.Start.Day, false, usual),
-                        Saved = had?.Saved ?? now.ToUnixTimeSeconds(),
+                        // The invitee has a read-only event with the usual busy default, independent of the organizer.
+                        Busy = true,
+                        Reminders = previous is null ? Reminding.For(part.Start.Day, false, usual)
+                            : Reminding.For(part.Start.Day, previous.Start.Day, previous.Reminders),
+                        Saved = had is not null && had.Start == part.Start ? had.Saved : now.ToUnixTimeSeconds(),
                     };
                 }
                 var copy = new ReadSeries(series!.Main is null ? null : Theirs(series.Main), [.. series.Changed.Select(Theirs)]);
@@ -487,6 +491,7 @@ public sealed class OwnGuests(UserStore users, CalendarPeople people, MailPeople
                         var changed = false;
                         ReadEvent Answered(ReadEvent part)
                         {
+                            if (part.Cancelled) return part;
                             // None for this part, such as all of it when only one time of it was answered: nothing.
                             var said = group.Where(each => each.Original is null || (part.Original is { } original && Same(original, each.Original)))
                                 .OrderByDescending(each => each.At).FirstOrDefault();
@@ -504,9 +509,19 @@ public sealed class OwnGuests(UserStore users, CalendarPeople people, MailPeople
                                 })],
                             };
                         }
-                        var now = new ReadSeries(series.Main is null ? null : Answered(series.Main), [.. series.Changed.Select(Answered)]);
+                        var main = series.Main is null ? null : Answered(series.Main);
+                        var overrides = series.Changed.Select(Answered).ToList();
+                        if (series.Main is { Repeats: true } master)
+                            foreach (var original in group.Select(each => each.Original).OfType<EventTime>())
+                            {
+                                if (original.Day != master.Start.Day || overrides.Any(part => part.Original is { } was && Same(original, was))) continue;
+                                if (CalendarRepeats.Find(series, original, DateTimeZone.Utc) is not { Original: { } occurrence } seen) continue;
+                                var one = master with { Start = seen.Start, End = seen.End, Original = occurrence, Rules = [], Also = [], Except = [] };
+                                var answered = Answered(one);
+                                if (!answered.Guests.SequenceEqual(one.Guests)) overrides.Add(answered);
+                            }
                         if (!changed) continue;
-                        Keep(index, own, group.Key, now);
+                        Keep(index, own, group.Key, new ReadSeries(main, overrides));
                         heard.Add((group.Key, series.All.SelectMany(part => part.Guests).Where(guest => guest.User is not null && !guest.Organizer)
                             .Select(guest => guest.User!).ToHashSet(StringComparer.Ordinal)));
                     }
@@ -524,9 +539,9 @@ public sealed class OwnGuests(UserStore users, CalendarPeople people, MailPeople
     private void Keep(CalendarIndex index, StoredCalendar own, string remote, ReadSeries series) =>
         index.Keep(own.Id, new RemoteEvent(remote, OwnWriting.NewTag(), CalendarReading.Ics, CalendarIcs.Own(remote, series, options.Clock.GetUtcNow())));
 
-    private static bool Same(EventTime one, EventTime other) => one.Day || other.Day
-        ? one.At.Date == other.At.Date
-        : one.Zone is null || other.Zone is null ? one.At == other.At : one.ToInstant(DateTimeZone.Utc) == other.ToInstant(DateTimeZone.Utc);
+    private static bool Same(EventTime one, EventTime other) => one.Day == other.Day &&
+        (one.Day ? one.At.Date == other.At.Date
+            : one.Zone is null || other.Zone is null ? one.At == other.At : one.ToInstant(DateTimeZone.Utc) == other.ToInstant(DateTimeZone.Utc));
 
     private static LibraryException Invalid(string why) => new(why, "invalid");
 }
