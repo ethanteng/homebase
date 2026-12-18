@@ -141,6 +141,9 @@ public sealed class GuestsTests : IAsyncDisposable
     [Fact]
     public async Task What_guests_answer_in_their_mail_is_in_the_event_and_only_from_them()
     {
+        _mail.AddFolder("Junk", "\\Junk");
+        _mail.AddFolder("All Mail", "\\All");
+        _mail.AddFolder("Trash", "\\Trash");
         await using var host = Host();
         var owner = await OwnerWithMailAsync(host);
         var id = Text(await AddAsync(owner, Dinner([new { email = "dana@parkfamily.net", name = "Dana Park" }, new { email = "jordan@parkfamily.net" }])), "id");
@@ -166,6 +169,15 @@ public sealed class GuestsTests : IAsyncDisposable
         // Somebody else can't answer for Jordan, nor an answer from before one that's been heard change it back.
         _mail.Deliver("INBOX", Reply("mallory@example.com", "jordan@parkfamily.net", "DECLINED", "20270301T120600Z"));
         _mail.Deliver("INBOX", Reply("dana@parkfamily.net", "dana@parkfamily.net", "DECLINED", "20270301T120000Z"));
+        // Quarantined replies are kept as mail, without applying their calendar changes.
+        _mail.Deliver(Reply("dana@parkfamily.net", "dana@parkfamily.net", "DECLINED", "20270301T120800Z"), "Junk", "All Mail");
+        _mail.Deliver(Reply("dana@parkfamily.net", "dana@parkfamily.net", "DECLINED", "20270301T120900Z"), "Trash", "All Mail");
+        await Until(() => _mail.BodyBytesServed > 0, () => "The copy has not fetched any message bodies.");
+        var account = host.Services.GetRequiredService<MailAccountStore>().Active().Single();
+        var mail = host.Services.GetRequiredService<MailEngine>();
+        var passes = mail.Status(account.Id)!.Passes;
+        mail.Poke(account.Id);
+        await MailCopyTests.PassesAsync(host, account.Id, passes + 1);
         _mail.Deliver("INBOX", Reply("jordan@parkfamily.net", "jordan@parkfamily.net", "TENTATIVE", "20270301T120700Z"));
         await Until(() => Answers(EventAsync(owner, id).Result).Contains("jordan@parkfamily.net tentative"), () => string.Join(", ", Answers(EventAsync(owner, id).Result)));
         Assert.Equal(["owner accepted", "Dana Park accepted", "jordan@parkfamily.net tentative"], Answers(await EventAsync(owner, id)));

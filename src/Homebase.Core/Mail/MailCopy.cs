@@ -1284,10 +1284,13 @@ internal sealed class MailCopy : IAsyncDisposable
         return false;
     }
 
-    private void Answered(MailRead read)
+    private void Answered(MailIndex index, long id, MailRead read)
     {
         if (read.Answer is not { } answer) return;
-        try { _answered(answer.Calendar, answer.From); }
+        try
+        {
+            if (index.MayApplyCalendarReply(id)) _answered(answer.Calendar, answer.From);
+        }
         // Whatever becomes of it, the message is kept as it came.
         catch (Exception error) when (error is not OperationCanceledException) { _logger.LogWarning(error, "Couldn't hear an answer to an invitation"); }
     }
@@ -1306,7 +1309,7 @@ internal sealed class MailCopy : IAsyncDisposable
             {
                 var read = await MailText.ReadAsync(path, stop);
                 index.Downloaded(message.Id, read.Body, read.Attachments, new FileInfo(path).Length, read.References);
-                Answered(read);
+                Answered(index, message.Id, read);
                 given.Add(message.Id);
             }
             else
@@ -1339,7 +1342,7 @@ internal sealed class MailCopy : IAsyncDisposable
                     File.Move(partial, path, overwrite: true);
                     var read = await MailText.ReadAsync(path, cancellation);
                     index.Downloaded(message.Id, read.Body, read.Attachments, length, read.References);
-                    Answered(read);
+                    Answered(index, message.Id, read);
                     given.Add(message.Id);
                     if (gmail) index.Spent(_account.Id, Today, length);
                 }, stop);
