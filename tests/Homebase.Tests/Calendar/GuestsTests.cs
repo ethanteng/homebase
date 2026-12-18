@@ -178,6 +178,11 @@ public sealed class GuestsTests : IAsyncDisposable
         var passes = mail.Status(account.Id)!.Passes;
         mail.Poke(account.Id);
         await MailCopyTests.PassesAsync(host, account.Id, passes + 1);
+        // Nor one the server it came to says isn't from them, whatever it says below that.
+        var forged = Reply("dana@parkfamily.net", "dana@parkfamily.net", "DECLINED", "20270301T120650Z");
+        forged.Headers.Insert(0, new Header("Authentication-Results", "mx.riverastudio.com; dkim=none; spf=fail smtp.mailfrom=parkfamily.net; dmarc=fail header.from=parkfamily.net"));
+        forged.Headers.Add("Authentication-Results", "mx.parkfamily.net; dkim=pass; spf=pass; dmarc=pass");
+        _mail.Deliver("INBOX", forged);
         _mail.Deliver("INBOX", Reply("jordan@parkfamily.net", "jordan@parkfamily.net", "TENTATIVE", "20270301T120700Z"));
         await Until(() => Answers(EventAsync(owner, id).Result).Contains("jordan@parkfamily.net tentative"), () => string.Join(", ", Answers(EventAsync(owner, id).Result)));
         Assert.Equal(["owner accepted", "Dana Park accepted", "jordan@parkfamily.net tentative"], Answers(await EventAsync(owner, id)));
@@ -231,6 +236,23 @@ public sealed class GuestsTests : IAsyncDisposable
         await Until(() => Answers(EventAsync(owner, unchanged).Result).Contains("dana@parkfamily.net declined"), () => "The generated occurrence did not receive the answer.");
         Assert.Empty(await ScheduleAsync(owner, "2027-03-23", "2027-03-24"));
         Assert.Contains("dana@parkfamily.net tentative", Answers(await EventAsync(owner, await OnAsync(owner, "Lesson", "2027-03-29"))));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("mx.example; dkim=pass header.i=@parkfamily.net; spf=pass smtp.mailfrom=parkfamily.net; dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=parkfamily.net", false)]
+    [InlineData("mx.example; dkim=pass header.i=@parkfamily.net; spf=fail smtp.mailfrom=parkfamily.net", false)]
+    [InlineData("mx.example; dkim=none; spf=fail smtp.mailfrom=parkfamily.net", true)]
+    [InlineData("mx.example; dkim=fail; dkim=pass; spf=softfail; dmarc=fail (p=REJECT) header.from=parkfamily.net", true)]
+    [InlineData("mx.example; spf=softfail smtp.mailfrom=parkfamily.net", false)]
+    public void A_message_the_server_says_is_not_from_who_it_says_is_disowned(string? results, bool disowned)
+    {
+        var message = new MimeMessage();
+        if (results is not null) message.Headers.Add("Authentication-Results", results);
+        // Below what the server added, the message's own say has no weight.
+        message.Headers.Add("Authentication-Results", "mx.parkfamily.net; dmarc=fail");
+        if (results is null) message.Headers.RemoveAll("Authentication-Results");
+        Assert.Equal(disowned, Homebase.Core.Mail.MailText.Disowned(message));
     }
 
     [Fact]

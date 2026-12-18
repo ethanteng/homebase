@@ -531,7 +531,9 @@ An event of Uncloud's own can have guests (`OwnGuests`, `CalendarPost`). Built f
 - **Everybody else is emailed** from the person's own Mail account, as an invitation from a provider is: a calendar file in the
   message (`METHOD:REQUEST`) and attached, with the event's name, when it is on its own clock, where, the notes and who's invited, so
   any mail app shows Yes, No and Maybe. What they answer comes back to that account, and the event shows it. An answer is taken only
-  from the address it was sent to, and only one newer than the last.
+  from the address it was sent to, and only one newer than the last; not from mail in Junk or Trash, nor from mail that the server it
+  came to says failed its checks of who sent it (DMARC, or SPF with no DKIM signature). Somebody else would also need the event's own
+  name for it, which only its guests are sent.
 - **From which address**, when the person has more than one account or alias that can send: **Send invitations from**. It's kept,
   and its replies are read wherever they come in. Once it's disconnected, what's sent goes from the first address there is.
 - **Everybody's invited to all of it.** Who's invited to one that repeats is who's invited to every time of it, however many of them a

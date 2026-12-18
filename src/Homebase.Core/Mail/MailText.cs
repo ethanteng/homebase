@@ -57,10 +57,12 @@ internal static partial class MailText
 
     /// <summary>
     /// An answer to an invitation, as a mail app sends one when somebody presses Yes, Maybe or No: a calendar part that
-    /// says it's a REPLY. Null for any other message, invitations included.
+    /// says it's a REPLY. Null for any other message, invitations included, and for one the server it came to says isn't
+    /// from who it says it's from.
     /// </summary>
     private static (string Calendar, string? From)? AnswerIn(MimeMessage message)
     {
+        if (Disowned(message)) return null;
         foreach (var part in message.BodyParts.OfType<TextPart>())
         {
             if (!part.ContentType.IsMimeType("text", "calendar") && !part.ContentType.IsMimeType("application", "ics")) continue;
@@ -73,6 +75,28 @@ internal static partial class MailText
         }
         return null;
     }
+
+    /// <summary>
+    /// Whether the server that took a message in found it isn't from who it says: DMARC failed, or SPF failed and no DKIM
+    /// signature passed. Only by the topmost Authentication-Results, which that server added; any below it could have come
+    /// with the message. A server that says nothing leaves it to what else there is: an answer is only heard for an event
+    /// whose name was only ever sent to its guests.
+    /// </summary>
+    internal static bool Disowned(MimeMessage message)
+    {
+        var said = message.Headers.FirstOrDefault(header => header.Field.Equals("Authentication-Results", StringComparison.OrdinalIgnoreCase))?.Value;
+        if (said is null) return false;
+        return Result(said, "dmarc") == "fail" || (Result(said, "spf") == "fail" && !Results(said, "dkim").Contains("pass"));
+    }
+
+    private static string? Result(string said, string method) => Results(said, method).FirstOrDefault();
+
+    private static IEnumerable<string> Results(string said, string method) =>
+        AuthenticationResult().Matches(said).Where(match => match.Groups[1].Value.Equals(method, StringComparison.OrdinalIgnoreCase))
+            .Select(match => match.Groups[2].Value.ToLowerInvariant());
+
+    [GeneratedRegex(@"(?:^|[;\s])([a-z]+)\s*=\s*([a-z]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthenticationResult();
 
     /// <summary>A kept message for somebody to read, or null when MimeKit can't read it.</summary>
     public static async Task<MailView?> ViewAsync(string path, CancellationToken cancellationToken)
