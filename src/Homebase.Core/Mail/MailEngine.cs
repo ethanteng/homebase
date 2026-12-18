@@ -27,8 +27,8 @@ public sealed record MailProgress(
 /// </summary>
 /// <param name="allotment">How much of the drive Uncloud may fill, which mail keeps within as uploads and imports do.</param>
 /// <param name="push">What tells people's phones of new mail, if anything does.</param>
-public sealed class MailEngine(MailAccountStore accounts, HostService host, MailOptions options, ILoggerFactory loggers,
-    StorageAllotment? allotment = null, MailPush? push = null)
+public sealed class MailEngine(MailAccountStore accounts, HostService host, MailOptions options, ILoggerFactory loggers, MailPeople people,
+    StorageAllotment? allotment = null, MailPush? push = null, MailAnswers? answers = null)
     : IAsyncDisposable
 {
     private readonly Dictionary<string, MailCopy> _copies = new(StringComparer.Ordinal);
@@ -106,7 +106,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             if (_disposed || _copies.ContainsKey(account.Id)) return;
             var copy = new MailCopy(account, accounts, () => StoreFor(account.UserId), options,
                 loggers.CreateLogger<MailCopy>(), options.Space ?? (allotment is null ? Storage.For : allotment.Space),
-                () => Changed(account.UserId), () => push?.Arrived(account.UserId));
+                () => Changed(account.UserId), () => push?.Arrived(account.UserId), (calendar, from) => answers?.Hear(account.UserId, calendar, from));
             _copies[account.Id] = copy;
             copy.Start();
         }
@@ -580,17 +580,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             // Neither is a reason to say it wasn't sent: asked again, it would be sent twice.
             try
             {
-                using (var index = store.OpenIndex())
-                {
-                    if (!index.IsGmail(account.Id) && index.KeepsSent(account.Id) != true)
-                    {
-                        var file = System.Security.Cryptography.RandomNumberGenerator.GetHexString(32, lowercase: true);
-                        await message.WriteToAsync(Path.Combine(store.OutgoingOf(account.Id), file + ".eml"), CancellationToken.None);
-                        index.QueueFiling(account.Id, file, now);
-                        // The first time, the copy waits to see whether the provider filed it.
-                        if (index.KeepsSent(account.Id) is null) _ = PokeLaterAsync(account.Id, options.SentSettle);
-                    }
-                }
+                await FileAsync(store, account, message, now);
                 foreach (var (_, upload) in uploads) store.Forget(upload);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException
@@ -613,6 +603,53 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             return new MailSent(account.Id, message.MessageId!,
                 [.. message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes).Select(mailbox => mailbox.Address)]);
         }
+    }
+
+    /// <summary>Keeps a message that's been sent to be filed in Sent, where the provider doesn't file it itself.</summary>
+    private async Task FileAsync(MailStore store, MailAccount account, MimeKit.MimeMessage message, DateTimeOffset now)
+    {
+        using var index = store.OpenIndex();
+        if (index.IsGmail(account.Id) || index.KeepsSent(account.Id) == true) return;
+        var file = System.Security.Cryptography.RandomNumberGenerator.GetHexString(32, lowercase: true);
+        await message.WriteToAsync(Path.Combine(store.OutgoingOf(account.Id), file + ".eml"), CancellationToken.None);
+        index.QueueFiling(account.Id, file, now);
+        // The first time, the copy waits to see whether the provider filed it.
+        if (index.KeepsSent(account.Id) is null) _ = PokeLaterAsync(account.Id, options.SentSettle);
+    }
+
+    /// <summary>
+    /// The addresses a person can send from: each account's own, and its aliases that work, with the name each goes out under.
+    /// </summary>
+    public IReadOnlyList<(MailAccount Account, string Address, string? Name)> Senders(string userId) =>
+    [
+        .. accounts.For(userId).SelectMany(account => Aliases(account).Where(alias => alias.State == MailAliasStates.Works)
+            .Select(alias => (account, alias.Address, alias.Name)).Prepend((account, account.Address, (string?)null))),
+    ];
+
+    /// <summary>
+    /// Sends a message Uncloud writes for the person rather than one they wrote, such as a calendar invitation: from one of
+    /// their addresses, through that account's own server, and filed in Sent as anything else they send is. What goes
+    /// wrong is said as sending says it: <c>mail_recipient</c> and <c>mail_refused</c> are for good, and anything else may
+    /// pass if it's tried later.
+    /// </summary>
+    /// <param name="write">Writes it, from who it's to be from.</param>
+    public async Task<string> SendWrittenAsync(string userId, string from, string? name, Func<MimeKit.MailboxAddress, MimeKit.MimeMessage> write,
+        CancellationToken cancellationToken)
+    {
+        EnsureMailIsOn(userId);
+        var (account, _, _) = Senders(userId).FirstOrDefault(each => each.Address.Equals(from, StringComparison.OrdinalIgnoreCase));
+        if (account is null) throw new LibraryException($"There’s no mail account to send from as {from} any more.", "mail_refused");
+        var password = accounts.Password(account) ?? throw new LibraryException(
+            "Uncloud can no longer read the password it saved for this account. Disconnect the account and connect it again.", "host_key");
+        using var message = write(Sender(account, from, name));
+        await SendAsync(account, password, message, cancellationToken);
+        try { await FileAsync(StoreFor(userId), account, message, options.Clock.GetUtcNow()); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or LibraryException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            loggers.CreateLogger<MailEngine>().LogWarning(error, "Sent a message from mail account {Account} but couldn't keep it to file in Sent", account.Id);
+        }
+        Poke(account.Id);
+        return message.MessageId!;
     }
 
     /// <summary>
@@ -644,7 +681,7 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
     /// Sends a message through the account's own server. Whatever its From says, the envelope's sender is the account's
     /// own address, which the provider's servers are the ones to send for: bounces come back to the account, and a
     /// message from an alias at another domain isn't sent in that domain's name. Refusing who it's from is
-    /// <c>mail_refused</c>; refusing who it's to, <c>mail_recipient</c>.
+    /// <c>mail_refused</c>; refusing who it's to, <c>mail_recipient</c>. A temporary SMTP refusal is <c>mail_deferred</c>.
     /// </summary>
     private async Task SendAsync(MailAccount account, string password, MimeKit.MimeMessage message, CancellationToken cancellationToken)
     {
@@ -658,26 +695,31 @@ public sealed class MailEngine(MailAccountStore accounts, HostService host, Mail
             smtp.Timeout = (int)Math.Min(options.SendTimeout.TotalMilliseconds, int.MaxValue);
             var recipients = message.To.Mailboxes.Concat(message.Cc.Mailboxes).Concat(message.Bcc.Mailboxes)
                 .DistinctBy(mailbox => mailbox.Address, StringComparer.OrdinalIgnoreCase).ToList();
+            EnsureMailIsOn(account.UserId);
             await smtp.SendAsync(new MailKit.SendRequest(message, new MimeKit.MailboxAddress(null, account.Address), recipients),
                 cancellationToken);
             await MailSignIn.Quietly(() => smtp.DisconnectAsync(quit: true, CancellationToken.None));
         }
-        catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode == MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted)
-        {
-            throw new LibraryException($"{provider.Named(account.Smtp)} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_recipient");
-        }
-        catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode is MailKit.Net.Smtp.SmtpErrorCode.MessageNotAccepted
+        catch (MailKit.Net.Smtp.SmtpCommandException error) when (error.ErrorCode is MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted
+                                                                      or MailKit.Net.Smtp.SmtpErrorCode.MessageNotAccepted
                                                                       or MailKit.Net.Smtp.SmtpErrorCode.SenderNotAccepted)
         {
             // A 4xx answer only asks for it again later; a 5xx refuses it.
             if ((int)error.StatusCode is >= 400 and < 500)
                 throw new LibraryException($"{provider.Named(account.Smtp)} couldn’t send it just now: {error.Message} Try again in a while.", "mail_deferred");
+            if (error.ErrorCode == MailKit.Net.Smtp.SmtpErrorCode.RecipientNotAccepted)
+                throw new LibraryException($"{provider.Named(account.Smtp)} wouldn’t send to {error.Mailbox?.Address}: {error.Message}", "mail_recipient");
             throw new LibraryException($"{provider.Named(account.Smtp)} wouldn’t send it: {error.Message}", "mail_refused");
         }
         catch (Exception error) when (error is not LibraryException && !cancellationToken.IsCancellationRequested)
         {
             throw MailSignIn.Explain(error, provider, account.Smtp, "sending", []);
         }
+    }
+
+    private void EnsureMailIsOn(string userId)
+    {
+        if (!people.IsOn(userId)) throw new LibraryException("Mail is turned off for this person.", "mail_paused");
     }
 
     /// <summary>

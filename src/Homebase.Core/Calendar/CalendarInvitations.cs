@@ -9,7 +9,7 @@ namespace Homebase.Core.Calendar;
 /// since is shown to them again instead.
 /// </summary>
 public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer, CalendarOptions options,
-    ILogger<CalendarInvitations> logger)
+    OwnGuests home, ILogger<CalendarInvitations> logger)
 {
     /// <param name="id">The event as the schedule has it, which for a repeating one says which time.</param>
     /// <param name="answer"><c>accepted</c>, <c>tentative</c> or <c>declined</c>.</param>
@@ -23,6 +23,13 @@ public sealed class CalendarInvitations(CalendarAccountStore accounts, CalendarE
         using var index = engine.StoreFor(userId).Open();
         var (row, series, seen) = CalendarReader.Find(index, id, viewer);
         var calendar = index.Calendar(row.Calendar) ?? throw CalendarReader.Missing();
+        // From somebody else at home, it's in their event that it's answered.
+        if (calendar.Account == CalendarAccount.OwnId && CalendarReader.CanAnswer(calendar, seen.Event))
+        {
+            if ((start is not null && start != CalendarReader.Said(seen.Start, seen.From)) || (end is not null && end != CalendarReader.Said(seen.End, seen.To))) throw Changed();
+            index.Dispose();
+            return home.Answer(userId, id, answer, zone);
+        }
         if (!CalendarReader.CanAnswer(calendar, seen.Event) || accounts.Find(userId, calendar.Account) is not { } account)
             throw new LibraryException("This event can’t be answered from here.", "invalid");
         // The copy can have heard it moved before the page did.

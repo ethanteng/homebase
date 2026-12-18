@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bell, ExternalLink, History, MapPin, Pencil, Repeat, TriangleAlert, Video } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
+import { Ask } from "./CalendarKeeping";
+import { invitedHere } from "./calendarDraft";
 import CalendarSheet from "./CalendarSheet";
 import { calendarMark, webAddress } from "./calendarApi";
 import type { Which } from "./calendarDraft";
@@ -15,6 +17,12 @@ const ANSWERS: Record<CalendarGuest["answer"], string> = {
   tentative: "Maybe",
   declined: "Not going",
   none: "No answer",
+};
+
+/** That deleting it tells its guests: "Its 3 guests are told it’s cancelled." Of one that repeats, what's still to come is. */
+const told = (count: number, repeating = false) => {
+  const who = count === 1 ? "Its guest is" : `Its ${count} guests are`;
+  return repeating ? `${who} told of any still to come.` : `${who} told it’s cancelled.`;
 };
 
 /** How many guests are listed before the rest are asked for. */
@@ -65,11 +73,14 @@ const ANSWER_WITH = [
  */
 function Answer({
   event,
+  whole = false,
   onAnswered,
   onChanged,
   onError,
 }: {
   event: CalendarEventWhole;
+  /** Whether it's to all of it, as an invitation from somebody at home is, rather than asked of one that repeats. */
+  whole?: boolean;
   onAnswered: (event: CalendarEventWhole) => void;
   /** It's not as it was when it was opened: read it again. */
   onChanged: () => void;
@@ -108,7 +119,7 @@ function Answer({
             className="button secondary"
             aria-pressed={shown === answer}
             disabled={sending !== null}
-            onClick={() => (event.repeating ? setAsking(answer) : event.answer !== answer && void send(answer, false))}
+            onClick={() => (event.repeating && !whole ? setAsking(answer) : event.answer !== answer && void send(answer, whole))}
           >
             {words}
           </button>
@@ -163,6 +174,7 @@ export default function CalendarEventSheet({
   const [busy, setBusy] = useState(false);
   // Deleted, one that repeats asks which of them.
   const [deleting, setDeleting] = useState(false);
+  const [askingDelete, setAskingDelete] = useState(false);
   // Goes up to read it again when it's found to have changed.
   const [again, setAgain] = useState(0);
   const fail = useCallback(
@@ -232,6 +244,9 @@ export default function CalendarEventSheet({
   const video = webAddress(shown.video);
   const link = webAddress(whole?.link);
   const guests = whole?.guests ?? [];
+  // Deleting one still to come tells its guests it's off; one that's been, nobody.
+  const guestsTold =
+    whole?.canEdit && invitedHere(whole) && (whole.repeating || new Date(whole.end) > new Date()) ? guests.filter((guest) => !guest.organizer).length : 0;
   return (
     <CalendarSheet
       className="calendar-event-sheet"
@@ -268,6 +283,7 @@ export default function CalendarEventSheet({
       {whole?.canAnswer && (
         <Answer
           event={whole}
+          whole={calendar?.account === "uncloud"}
           onAnswered={(answered) => {
             setError("");
             setWhole(answered);
@@ -308,7 +324,13 @@ export default function CalendarEventSheet({
                 {guest.name ?? guest.email ?? "Somebody"}
                 {guest.self ? <span className="muted"> (you)</span> : guest.organizer && <span className="muted"> · organizer</span>}
               </span>
-              <span className={guest.answer === "accepted" ? "calendar-going" : "muted"}>{ANSWERS[guest.answer]}</span>
+              {guest.unsent ? (
+                <span className="calendar-unsent" title={guest.unsent}>
+                  Not sent
+                </span>
+              ) : (
+                <span className={guest.answer === "accepted" ? "calendar-going" : "muted"}>{ANSWERS[guest.answer]}</span>
+              )}
             </li>
           ))}
           {!everybody && guests.length > GUESTS && (
@@ -334,7 +356,10 @@ export default function CalendarEventSheet({
       )}
       {whole?.canEdit &&
         (deleting ? (
-          <WhichOnes asks="Delete which ones?" busy={busy} onChoose={(which) => void remove(which)} />
+          <>
+            {guestsTold > 0 && <p className="muted">{told(guestsTold, true)}</p>}
+            <WhichOnes asks="Delete which ones?" busy={busy} onChoose={(which) => void remove(which)} />
+          </>
         ) : (
           <div className="side-sheet-actions even">
             <button type="button" className="button secondary" disabled={busy} onClick={() => onEdit(whole)}>
@@ -347,6 +372,7 @@ export default function CalendarEventSheet({
               disabled={busy}
               onClick={() => {
                 if (whole.repeating) setDeleting(true);
+                else if (guestsTold > 0) setAskingDelete(true);
                 else if (window.confirm(`Delete ${whole.title || "this event"}?`)) void remove("all");
               }}
             >
@@ -354,6 +380,25 @@ export default function CalendarEventSheet({
             </button>
           </div>
         ))}
+      {askingDelete && whole && (
+        <Ask title={`Delete ${whole.title || "this event"}?`} lines={[told(guestsTold)]} onClose={() => setAskingDelete(false)}>
+          <div className="calendar-ask-actions">
+            <button type="button" className="button secondary" onClick={() => setAskingDelete(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="button danger"
+              onClick={() => {
+                setAskingDelete(false);
+                void remove("all");
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </Ask>
+      )}
       {link && (
         <a className="calendar-event-open" href={link.href} target="_blank" rel="noopener noreferrer">
           {account?.kind === "google" ? "Open in Google Calendar" : `Open ${link.hostname.replace(/^www\./, "")}`}

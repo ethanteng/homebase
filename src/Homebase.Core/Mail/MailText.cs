@@ -5,7 +5,9 @@ using MimeKit;
 namespace Homebase.Core.Mail;
 
 /// <summary>A kept message read from its file: its details as the index keeps them, its words, and what it answers.</summary>
-internal sealed record MailRead(MessageDetails? Details, string Body, string Attachments, IReadOnlyList<string> References);
+/// <param name="Answer">An answer to an invitation in it, as a calendar writes one (iTIP's REPLY), and the address it's from.</param>
+internal sealed record MailRead(MessageDetails? Details, string Body, string Attachments, IReadOnlyList<string> References,
+    (string Calendar, string? From)? Answer = null);
 
 /// <summary>A kept message read from its file for somebody to read: who, when, its words, and what's attached.</summary>
 internal sealed record MailView(
@@ -44,7 +46,7 @@ internal static partial class MailText
             var details = new MessageDetails(0, message.MessageId, message.InReplyTo, null, null, message.Subject,
                 Join(message.From), Join(message.To), sent, sent ?? File.GetLastWriteTimeUtc(path), stream.Length,
                 MailKit.MessageFlags.None, null, null, Join(message.Cc));
-            return new MailRead(details, body.Length > Longest ? body[..Longest] : body, attachments, [.. message.References]);
+            return new MailRead(details, body.Length > Longest ? body[..Longest] : body, attachments, [.. message.References], AnswerIn(message));
         }
         catch (FormatException)
         {
@@ -52,6 +54,49 @@ internal static partial class MailText
             return new MailRead(null, "", "", []);
         }
     }
+
+    /// <summary>
+    /// An answer to an invitation, as a mail app sends one when somebody presses Yes, Maybe or No: a calendar part that
+    /// says it's a REPLY. Null for any other message, invitations included, and for one the server it came to says isn't
+    /// from who it says it's from.
+    /// </summary>
+    private static (string Calendar, string? From)? AnswerIn(MimeMessage message)
+    {
+        if (Disowned(message)) return null;
+        foreach (var part in message.BodyParts.OfType<TextPart>())
+        {
+            if (!part.ContentType.IsMimeType("text", "calendar") && !part.ContentType.IsMimeType("application", "ics")) continue;
+            var text = part.Text;
+            if (text is null || text.Length > 1_000_000) continue;
+            var method = part.ContentType.Parameters["method"];
+            if (string.Equals(method, "REPLY", StringComparison.OrdinalIgnoreCase)
+                || (method is null && text.Contains("METHOD:REPLY", StringComparison.OrdinalIgnoreCase)))
+                return (text, message.From.Mailboxes.FirstOrDefault()?.Address);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the server that took a message in found it isn't from who it says: DMARC failed, or SPF failed and no DKIM
+    /// signature passed. Only by the topmost Authentication-Results, which that server added; any below it could have come
+    /// with the message. A server that says nothing leaves it to what else there is: an answer is only heard for an event
+    /// whose name was only ever sent to its guests.
+    /// </summary>
+    internal static bool Disowned(MimeMessage message)
+    {
+        var said = message.Headers.FirstOrDefault(header => header.Field.Equals("Authentication-Results", StringComparison.OrdinalIgnoreCase))?.Value;
+        if (said is null) return false;
+        return Result(said, "dmarc") == "fail" || (Result(said, "spf") == "fail" && !Results(said, "dkim").Contains("pass"));
+    }
+
+    private static string? Result(string said, string method) => Results(said, method).FirstOrDefault();
+
+    private static IEnumerable<string> Results(string said, string method) =>
+        AuthenticationResult().Matches(said).Where(match => match.Groups[1].Value.Equals(method, StringComparison.OrdinalIgnoreCase))
+            .Select(match => match.Groups[2].Value.ToLowerInvariant());
+
+    [GeneratedRegex(@"(?:^|[;\s])([a-z]+)\s*=\s*([a-z]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthenticationResult();
 
     /// <summary>A kept message for somebody to read, or null when MimeKit can't read it.</summary>
     public static async Task<MailView?> ViewAsync(string path, CancellationToken cancellationToken)

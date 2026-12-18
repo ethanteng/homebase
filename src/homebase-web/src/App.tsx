@@ -1055,6 +1055,7 @@ export default function App() {
                   onOpened={remindedOpened}
                   onQuickEventOpen={setQuickEventOpen}
                   onEvents={onEvents}
+                  onConnectMail={mailOn ? () => show("mailAccounts") : undefined}
                 />
               </Suspense>
             ) : hasFolder && view === "chat" ? (

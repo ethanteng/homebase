@@ -51,7 +51,7 @@ public sealed record BookedMeeting(string With, string Type, string About, strin
 /// </summary>
 public sealed partial class BookingService(UserStore users, CalendarPeople people, CalendarAccountStore accounts, CalendarEngine engine, CalendarWriter writer,
     BookingNames names, BookingLimits limits, SecretProtector protector, CalendarOptions options, ILogger<BookingService> logger, BookingPush? push = null,
-    BookingBlocks? blocks = null)
+    BookingBlocks? blocks = null, OwnGuests? guests = null)
 {
     /// <summary>The most days of free times asked for at once: a month, and the weeks either side that its page shows.</summary>
     public const int MostDays = 42;
@@ -198,6 +198,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         // Whose doing it is, and why, kept before it's done: when the provider's answer is lost, the copy finds it gone.
         booking = booking with { CancelledBy = by, Reason = Lines(reason, 500) is { Length: > 0 } why ? why : null };
         index.SetBooking(booking);
+        // As it was, for whoever booked it to be told it's off: in the person's own calendar, it's gone once it's removed.
+        var was = calendar.Remote == CalendarAccount.OwnId ? index.Event(calendar.Id, now.Remote)?.Read : null;
         bool there;
         try
         {
@@ -220,6 +222,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var cancelled = booking with { State = StoredBooking.Cancelled, Start = now.Start.ToDateTimeOffset(), End = now.End.ToDateTimeOffset(), CancelledAt = Now };
         index.Together(() =>
         {
+            if (booking.Details.Emailed is { } from && was is not null && users.Find(userId) is { } owner)
+                guests?.Booked(index, userId, from, now.Remote, $"{booking.Details.Type} – {Shown(owner)}", booking.Details.Zone, CalendarLetters.Kind.Cancelled, was);
             // One whose provider turns out never to have had it was never a booking to have cancelled.
             if (!there && booking.State == StoredBooking.Writing) index.RemoveBooking(booking.Id);
             else index.SetBooking(cancelled);
@@ -428,8 +432,11 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var read = CalendarReading.Read(written.Format, written.Body, [], reading.Calendar.Zone)?.Main;
         var video = details.Where == MeetingPlaces.Meet ? read?.Video : null;
         var zone = CalendarZones.Find(details.Zone) ?? DateTimeZone.Utc;
+        // Booked into the person's own calendar, whoever booked it is emailed from the person's own Mail, where they have it.
+        var emailed = reading.Calendar.Remote == CalendarAccount.OwnId && before?.Details.Emailed is null ? guests?.Senders(owner.Id).FirstOrDefault()?.Address
+            : before?.Details.Emailed;
         booking = booking with { State = StoredBooking.Booked, Calendar = reading.Calendar.Id, CalendarRemote = reading.Calendar.Remote,
-            Remote = written.Remote, WrittenAt = Now, Details = details with { Video = video },
+            Remote = written.Remote, WrittenAt = Now, Details = details with { Video = video, Emailed = emailed },
             Start = read?.Start.ToInstant(zone).ToDateTimeOffset() ?? booking.Start, End = read?.End.ToInstant(zone).ToDateTimeOffset() ?? booking.End };
         index.Together(() =>
         {
@@ -438,6 +445,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
             // Still being made, it isn't refused: the copy has it once it's there.
             if (details.Where == MeetingPlaces.Meet && type.Settings.Where == MeetingPlaces.Meet && !making)
                 index.SetMeetRefused(type.Id, video is null);
+            if (emailed is not null && before?.Details.Emailed is null)
+                guests?.Booked(index, owner.Id, emailed, written.Remote, $"{details.Type} – {Shown(owner)}", details.Zone, CalendarLetters.Kind.New, null);
         });
         engine.Changed(owner.Id);
         push?.Arrived(owner.Id);
@@ -549,6 +558,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         {
             index.SetBooking(booking);
             index.Keep(calendar.Id, moved);
+            if (booking.Details.Emailed is { } from && calendar.Remote == CalendarAccount.OwnId)
+                guests?.Booked(index, owner.Id, from, moved.Remote, $"{booking.Details.Type} – {Shown(owner)}", booking.Details.Zone, CalendarLetters.Kind.Changed, null);
         });
         engine.Changed(owner.Id);
         return Booked(index, owner, Of(index, booking));
@@ -567,7 +578,8 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
         var details = state.Booking.Details;
         var place = Agreed(details, state.Event);
         // The id Google gives what's added with one, so the invitation and this are one event in the booker's calendar.
-        var invited = Invited(state);
+        // Invited by a provider, rather than from the person's own Mail with the event's own name and their link in it.
+        var invited = state.Booking.CalendarRemote != CalendarAccount.OwnId;
         var uid = invited && state.Booking.Remote == id ? $"{id}@google.com" : id;
         return CalendarIcs.ToKeep(uid, $"{details.Type} – {Shown(owner)}", state.Start, state.End, place.Text,
             invited ? details.About : Notes(details with { Answers = [] }, $"{at}/book/manage/{token}"),
@@ -587,7 +599,7 @@ public sealed partial class BookingService(UserStore users, CalendarPeople peopl
     }
 
     /// <summary>Whether whoever booked it hears of it, and of what becomes of it, from the calendar it's in.</summary>
-    internal static bool Invited(BookingState state) => state.Booking.CalendarRemote != CalendarAccount.OwnId;
+    internal static bool Invited(BookingState state) => state.Booking.CalendarRemote != CalendarAccount.OwnId || state.Booking.Details.Emailed is not null;
 
     /// <summary>What to call the person to whoever is booking them. They have a name by the time anybody can.</summary>
     private string Shown(UserAccount owner) => names.Shown(owner) ?? "";

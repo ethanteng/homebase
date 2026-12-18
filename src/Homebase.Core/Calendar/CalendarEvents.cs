@@ -19,7 +19,20 @@ public static class CalendarAnswers
 
 /// <summary>Somebody asked to an event, or who asked them.</summary>
 /// <param name="Self">Whether it's the person whose calendar this is.</param>
-public sealed record CalendarGuest(string? Name, string? Email, string Answer, bool Organizer, bool Self, bool Optional);
+public sealed record CalendarGuest(string? Name, string? Email, string Answer, bool Organizer, bool Self, bool Optional)
+{
+    /// <summary>For somebody at home, invited in Uncloud rather than by email, who they are here.</summary>
+    public string? User { get; init; }
+    /// <summary>When their answer was had, in seconds since 1970, for one older than it that comes later.</summary>
+    public long Answered { get; init; }
+    /// <summary>Why their invitation couldn't be emailed, in the person's own calendar, while it can't.</summary>
+    public string? Unsent { get; init; }
+
+    /// <summary>Whether two are the same person: by who they are here, or by their address.</summary>
+    public bool Is(CalendarGuest other) => User is not null || other.User is not null
+        ? User == other.User
+        : Email is not null && Email.Equals(other.Email, StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>
 /// An event as Uncloud reads it from what its provider sent: what the schedule needs, the same whichever provider it
@@ -57,6 +70,11 @@ internal sealed record ReadEvent
 
     /// <summary>How many minutes before it starts its person is reminded of it (<see cref="Reminding"/>), in their own calendar. What's elsewhere is its provider's to remind of.</summary>
     public IReadOnlyList<int> Reminders { get; init; } = [];
+    /// <summary>How many times its guests have been told it changed, which tells their calendars which is newer.</summary>
+    public int Sequence { get; init; }
+    /// <summary>For an invitation from somebody else at home, kept in the person's own calendar, who that is.</summary>
+    public string? Inviter { get; init; }
+
     /// <summary>
     /// When one that has any was last said to be when it is, or to remind as it does, in seconds since 1970. A reminder whose
     /// time had gone by then has nothing to tell them.

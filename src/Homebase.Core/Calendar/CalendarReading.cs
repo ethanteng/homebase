@@ -15,7 +15,7 @@ namespace Homebase.Core.Calendar;
 internal static partial class CalendarReading
 {
     /// <summary>Raised when events are read differently, so copies from before are read again from what was sent.</summary>
-    public const int Version = 5;
+    public const int Version = 6;
 
     public const string Ics = "ics";
     public const string Google = "google";
@@ -108,16 +108,24 @@ internal static partial class CalendarReading
         else end = start.Day ? start with { At = start.At.AddDays(1) } : start;
 
         var organizer = Address(each.Organizer?.Value, each.Organizer);
+        var organizing = each.Organizer?.Parameters.Get(CalendarIcs.User);
         bool IsOwn(string? address) => address is not null && own.Contains(address, StringComparer.OrdinalIgnoreCase);
-        var guests = each.Attendees.Select(guest =>
+        // From their lines: Ical.Net's own list of them can't be read at all when one of them isn't an address it knows.
+        var attendees = each.Properties.AllOf("ATTENDEE").SelectMany(property => property.Values ?? []).OfType<Attendee>().ToList();
+        var guests = attendees.Select(guest =>
         {
             var email = Address(guest.Value, guest);
+            var user = guest.Parameters.Get(CalendarIcs.User);
             return new CalendarGuest(Blank(guest.CommonName) is { } name && !name.Equals(email, StringComparison.OrdinalIgnoreCase) ? name : null,
                 email, CalendarAnswers.Of(guest.ParticipationStatus),
-                organizer is not null && organizer.Equals(email, StringComparison.OrdinalIgnoreCase),
+                (organizer is not null && organizer.Equals(email, StringComparison.OrdinalIgnoreCase)) || (organizing is not null && organizing == user),
                 // In the person's own calendar, which has no address of theirs to go by, it's said.
                 IsOwn(email) || guest.Parameters.Get(CalendarIcs.Self) is not null,
-                string.Equals(guest.Role, "OPT-PARTICIPANT", StringComparison.OrdinalIgnoreCase));
+                string.Equals(guest.Role, "OPT-PARTICIPANT", StringComparison.OrdinalIgnoreCase))
+            {
+                User = user,
+                Answered = long.TryParse(guest.Parameters.Get(CalendarIcs.AnsweredAt), NumberStyles.None, CultureInfo.InvariantCulture, out var answered) ? answered : 0,
+            };
         }).ToList();
         if (organizer is not null && guests.Count > 0 && !guests.Any(guest => guest.Organizer))
             guests.Insert(0, new CalendarGuest(Blank(each.Organizer?.CommonName), organizer, CalendarAnswers.Accepted, true, IsOwn(organizer), false));
@@ -155,6 +163,8 @@ internal static partial class CalendarReading
             Except = [.. each.ExceptionDates.GetAllDates().Select(zones.Time).OfType<EventTime>()],
             Original = zones.Time(each.RecurrenceIdentifier?.StartTime),
             Reminders = reminders,
+            Sequence = Math.Max(each.Sequence, 0),
+            Inviter = Extra(CalendarIcs.Inviter),
             Saved = reminders.Count > 0 && DateTimeOffset.TryParseExact(Extra(CalendarIcs.Since), "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var since)
                 ? since.ToUnixTimeSeconds() : 0,
         };
@@ -301,6 +311,8 @@ internal static partial class CalendarReading
         var text = user?.OriginalString ?? "";
         if (text.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) text = text[7..];
         text = Uri.UnescapeDataString(text.Split('?')[0]).Trim();
+        // One that's nobody's, written for a guest who has no address.
+        if (text.EndsWith("@" + CalendarIcs.Nowhere, StringComparison.OrdinalIgnoreCase)) return null;
         if (text.Contains('@')) return text;
         return said?.Parameters.Get("EMAIL")?.Trim('"') is { } email && email.Contains('@') ? email : null;
     }

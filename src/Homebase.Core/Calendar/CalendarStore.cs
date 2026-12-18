@@ -105,6 +105,7 @@ internal sealed partial class CalendarIndex : IDisposable
 
     private readonly SqliteConnection _connection;
     private SqliteTransaction? _transaction;
+    private List<Action> _afterwards = [];
 
     public CalendarIndex(string path)
     {
@@ -129,7 +130,7 @@ internal sealed partial class CalendarIndex : IDisposable
         }
     }
 
-    private const int Layout = 7;
+    private const int Layout = 8;
 
     private void Upgrade()
     {
@@ -141,6 +142,7 @@ internal sealed partial class CalendarIndex : IDisposable
             if (Number("PRAGMA user_version") is < 5) Execute(KeepOwn);
             if (Number("PRAGMA user_version") is < 6) Execute(KeepEvents);
             if (Number("PRAGMA user_version") is < 7) Execute(KeepReminded);
+            if (Number("PRAGMA user_version") is < 8) Execute(KeepLetters);
         });
     }
 
@@ -279,13 +281,30 @@ internal sealed partial class CalendarIndex : IDisposable
         // Locked for writing from the start: two that read first and then both write can't both go on.
         using var transaction = _connection.BeginTransaction(deferred: false);
         _transaction = transaction;
+        List<Action> then;
+        T result;
         try
         {
-            var result = work();
+            result = work();
             transaction.Commit();
-            return result;
         }
-        finally { _transaction = null; }
+        finally
+        {
+            _transaction = null;
+            (then, _afterwards) = (_afterwards, []);
+        }
+        foreach (var each in then) each();
+        return result;
+    }
+
+    /// <summary>
+    /// Does something once what's being written is there for anything else to read: at once outside <see cref="Together{T}"/>,
+    /// and inside it once it's done, unless it isn't.
+    /// </summary>
+    public void Afterwards(Action action)
+    {
+        if (_transaction is null) action();
+        else _afterwards.Add(action);
     }
 
     public void Together(Action work) => Together(() =>
@@ -610,6 +629,18 @@ internal sealed partial class CalendarIndex : IDisposable
         """, ("$from", from), ("$to", to));
 
     public StoredEvent? Event(long id) => Events("WHERE e.id = $id AND e.read IS NOT NULL", ("$id", id)).FirstOrDefault();
+
+    /// <summary>
+    /// What of the person's own calendar may be a copy of somebody else's at home, which they were invited to: those that say
+    /// who invited them, on a line of its own, which a name or notes can't be. Each is read to be sure.
+    /// </summary>
+    public IReadOnlyList<StoredEvent> Copies() =>
+        Events($"WHERE e.calendar = $calendar AND e.body LIKE '%' || char(10) || '{CalendarIcs.Inviter}:%' AND e.read IS NOT NULL", ("$calendar", Own().Id));
+
+    /// <summary>What of the person's own calendar may have guests at home, besides copies: each is read to be sure.</summary>
+    public IReadOnlyList<StoredEvent> Inviting() =>
+        Events($"WHERE e.calendar = $calendar AND e.body LIKE '%{CalendarIcs.User}=%' AND e.body NOT LIKE '%' || char(10) || '{CalendarIcs.Inviter}:%' AND e.read IS NOT NULL",
+            ("$calendar", Own().Id));
 
     /// <summary>The event of a calendar that its provider knows by this.</summary>
     public StoredEvent? Event(long calendar, string remote) =>

@@ -98,6 +98,9 @@ internal static partial class PastEvents
             Busy = each.Busy && leaving.Calendar.Busy,
             // Google's link is to where it was.
             Link = leaving.Sent[0].Format == CalendarReading.Google ? null : each.Link,
+            // What Uncloud says of its own events, said of one from somewhere else, is nothing: anybody could have.
+            Inviter = null,
+            Guests = [.. each.Guests.Select(guest => guest with { User = null, Answered = 0 })],
             // Where it was reminds them of it as that always has, and may go on to.
             Reminders = [],
         };

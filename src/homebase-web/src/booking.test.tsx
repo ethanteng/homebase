@@ -332,6 +332,7 @@ describe("the person's own", () => {
   let bookings: Booking[];
   let whole: CalendarEventWhole;
   let connected: boolean;
+  let senders: { address: string; name: string | null }[];
   const type = (fields: Partial<MeetingType> = {}): MeetingType => ({
     id: "t1", path: "coffee", link: "https://home.example/book/sam/coffee", problem: null, name: "Coffee", about: "", minutes: 60, where: "meet", address: "",
     zone: "America/Los_Angeles", hours: [{ day: "monday", from: "09:00", to: "24:00" }], days: [], busy: null, block: false, calendar: 1, before: 0, after: 0, notice: 240,
@@ -343,6 +344,7 @@ describe("the person's own", () => {
     types = [type()];
     bookings = [];
     connected = true;
+    senders = [];
     whole = {
       id: "7-20261214T180000Z", calendar: 1, title: "Planning", allDay: false, start: "2026-12-14T18:00:00Z", end: "2026-12-14T19:00:00Z",
       timeZone: "America/Los_Angeles", location: null, busy: true, tentative: false, answer: "none", repeating: true, booking: false, video: null, notes: null,
@@ -362,6 +364,7 @@ describe("the person's own", () => {
       if (path.startsWith("/files")) return json({ path: "", entries: [], parent: null });
       if (path === "/uploads") return json([]);
       if (path === "/calendar/settings") return json({ weekStart: "sunday" });
+      if (path === "/calendar/senders") return json(senders);
       if (path === "/calendar/accounts")
         return json([{ id: "a1", address: "sam@gmail.com", name: null, provider: "google", providerName: "Google Calendar", kind: "google", addedAt: "", copy: { state: "current", events: 1, problem: null, checkedAt: null } }]);
       if (path === "/calendar/calendars")
@@ -435,6 +438,14 @@ describe("the person's own", () => {
     expect(sheet().queryByText(help)).toBeNull();
     fireEvent.change(sheet().getByLabelText("Add to calendar"), { target: { value: "3" } });
     expect(sheet().getByText(help)).toBeInTheDocument();
+  });
+
+  it("doesn't say so when the person's Mail emails them", async () => {
+    senders = [{ address: "sam@riverastudio.com", name: null }];
+    await arrive("Booking links");
+    fireEvent.click(await screen.findByRole("button", { name: "New link" }));
+    fireEvent.change(sheet().getByLabelText("Add to calendar"), { target: { value: "3" } });
+    await waitFor(() => expect(sheet().queryByText("Bookers get a calendar file, not an emailed invitation.")).toBeNull());
   });
 
   it("starts a link in Uncloud's own calendar with nothing else connected", async () => {

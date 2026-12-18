@@ -148,6 +148,8 @@ public sealed class TestMailServer : IAsyncDisposable
     public ConcurrentQueue<string[]> SentTo { get; } = new();
     /// <summary>When set, RCPT TO this address is refused, as for somebody who doesn't exist.</summary>
     public string? RefuseRecipient { get; set; }
+    /// <summary>When set, RCPT TO this address is temporarily deferred, as with greylisting.</summary>
+    public string? DeferRecipient { get; set; }
     /// <summary>Files a copy of each message sent in Sent itself, as Gmail, Zoho and Proton do; on Gmail, in All Mail labelled \Sent.</summary>
     public bool FilesSent { get; set; }
     /// <summary>Who each message sent was from, as SMTP was told (MAIL FROM), whatever its From says.</summary>
@@ -1241,6 +1243,9 @@ public sealed class TestMailServer : IAsyncDisposable
                         break;
                     case "RCPT" when server.RefuseRecipient is { } refused && Address(line).Equals(refused, StringComparison.OrdinalIgnoreCase):
                         await _wire.WriteAsync("550 5.1.1 Nobody by that name here\r\n", stop);
+                        break;
+                    case "RCPT" when server.DeferRecipient is { } deferred && Address(line).Equals(deferred, StringComparison.OrdinalIgnoreCase):
+                        await _wire.WriteAsync("450 4.7.1 Please try again later\r\n", stop);
                         break;
                     case "RCPT":
                         _to.Add(Address(line));

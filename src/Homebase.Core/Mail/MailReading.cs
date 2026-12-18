@@ -300,6 +300,13 @@ internal sealed partial class MailIndex
                                         AND {m}z.kind IN ('{MailActionKinds.NotSpam}', '{MailActionKinds.Move}')))
         """;
 
+    /// <summary>Whether mail is outside the provider's quarantined folders and may have calendar replies read.</summary>
+    internal bool MayApplyCalendarReply(long id) => Scalar($"""
+        SELECT 1 FROM messages m WHERE m.id = $id AND {InAllMail("m")}
+        AND NOT EXISTS (SELECT 1 FROM locations l JOIN folders f ON f.account = l.account AND f.name = l.folder
+                        WHERE l.message = m.id AND f.role = '{MailRoles.Trash}')
+        """, ("$id", id)) is not null;
+
     /// <summary>
     /// A page of All Mail, as <see cref="Page"/> gives one. All Mail together may be every message in the copy, so this
     /// doesn't group them all to find each conversation's newest: it reads messages newest first by when they arrived,

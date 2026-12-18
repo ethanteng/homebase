@@ -164,7 +164,7 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
             // The booker's own link is in the invitation for them. The person it's with cancels it here as themself.
             happening.Event.Notes is { } said && (booking is null ? said : BookersLink().Replace(said, "")) is { Length: > 0 } notes
                 ? calendar?.Account == CalendarAccount.OwnId ? Plain(notes) : Notes(notes) : null,
-            happening.Event.Guests, happening.Event.Link,
+            Guests(index, calendar, row, happening.Event), happening.Event.Link,
             calendar is not null && CanAnswer(calendar, happening.Event),
             booking is null ? null : BookingView.Of(index, BookingState.Of(index, booking, options.Clock.GetUtcNow(), options.JustWritten)),
             series.Main is { Rules: [var rule], Also.Count: 0 } main ? CalendarRepeats.Plain(rule, main.Start)?.Text : null,
@@ -173,6 +173,15 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
             From = canEdit ? index.KeptFrom(row.Remote) : null,
             Reminders = calendar?.Account == CalendarAccount.OwnId ? happening.Event.Reminders : [],
         };
+    }
+
+    /// <summary>An event's guests, with why the email to any of them won't go, of the person's own: the rest aren't theirs to send.</summary>
+    private static IReadOnlyList<CalendarGuest> Guests(CalendarIndex index, StoredCalendar? calendar, StoredEvent row, ReadEvent read)
+    {
+        if (calendar?.Account != CalendarAccount.OwnId || read.Guests.Count == 0 || read.Inviter is not null) return read.Guests;
+        var unsent = index.Unsent(row.Remote);
+        return unsent.Count == 0 ? read.Guests
+            : [.. read.Guests.Select(guest => guest.Email is { } email && unsent.TryGetValue(email, out var why) && !guest.Organizer ? guest with { Unsent = why } : guest)];
     }
 
     /// <summary>What the schedule knows an event by: for one that repeats, at one of its times, or its first when that isn't said.</summary>
@@ -214,8 +223,9 @@ public sealed partial class CalendarReader(CalendarStore store, CalendarOptions 
     /// Whether an event is one the person was asked to, rather than one of their own, in a calendar of theirs that can be
     /// written to. In somebody else's calendar, shared with them, the answer is that somebody's to give.
     /// </summary>
-    internal static bool CanAnswer(StoredCalendar calendar, ReadEvent read) =>
-        calendar is { Owned: true, Writable: true, Account: not CalendarAccount.OwnId } && read.Guests.Any(guest => guest is { Self: true, Organizer: false });
+    internal static bool CanAnswer(StoredCalendar calendar, ReadEvent read) => read.Guests.Any(guest => guest is { Self: true, Organizer: false })
+        // In their own, only an invitation from somebody else at home, whose answer goes to them.
+        && (calendar.Account == CalendarAccount.OwnId ? read.Inviter is not null : calendar is { Owned: true, Writable: true });
 
     public CalendarChanges Changes(long? since)
     {

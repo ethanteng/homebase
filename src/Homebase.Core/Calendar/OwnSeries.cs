@@ -18,9 +18,12 @@ internal enum Which
 /// <param name="Start">When the one being looked at is to start, with <paramref name="End"/> beside it.</param>
 /// <param name="Reminders">As the one being looked at has them, which for an all-day event aren't what they are for another.</param>
 /// <param name="Now">When it's being changed, in seconds since 1970.</param>
+/// <param name="Guests">Who's invited now, but for the person: those already invited keep what they've answered.</param>
+/// <param name="Organizer">The person, as their guests know them: who sends the invitations, and from which address.</param>
 /// <param name="Repeats">Whether how it repeats is changing: to <paramref name="Repeat"/>, which is null for not at all.</param>
 internal sealed record EventEdit(string? Title = null, string? Location = null, string? Notes = null, bool? Busy = null,
-    EventTime? Start = null, EventTime? End = null, bool Repeats = false, RepeatRule? Repeat = null, IReadOnlyList<int>? Reminders = null, long Now = 0);
+    EventTime? Start = null, EventTime? End = null, bool Repeats = false, RepeatRule? Repeat = null, IReadOnlyList<int>? Reminders = null, long Now = 0,
+    IReadOnlyList<CalendarGuest>? Guests = null, CalendarGuest? Organizer = null);
 
 /// <summary>
 /// Changing events of the person's own calendar, repeating ones among them (docs/calendar.md, Uncloud's own calendar).
@@ -57,7 +60,11 @@ internal static class OwnSeries
             Start = edit.Start ?? seen.Start, End = edit.End ?? seen.End, Original = original, Rules = [], Also = [], Except = [],
         };
         one = one with { Saved = Since(one, seen.Event, seen.Start, edit) };
-        return series with { Changed = [.. series.Changed.Where(each => !Same(each.Original!, original)), one] };
+        var changed = series with { Changed = [.. series.Changed.Where(each => !Same(each.Original!, original)), one] };
+        // Who's invited is who's invited to every time of it, however it's changed: invited to one, a guest would be sent all of it.
+        return edit.Guests is null && edit.Organizer is null ? changed
+            : new ReadSeries(changed.Main is null ? null : changed.Main with { Guests = Invited(changed.Main.Guests, edit) },
+                [.. changed.Changed.Select(each => each with { Guests = Invited(each.Guests, edit) })]);
     }
 
     private static ReadSeries All(ReadSeries series, Happening seen, EventEdit edit)
@@ -102,6 +109,8 @@ internal static class OwnSeries
                 Location = each.Location == main.Location || (looked && edit.Location is not null) ? now.Location : each.Location,
                 Notes = each.Notes == main.Notes || (looked && edit.Notes is not null) ? now.Notes : each.Notes,
                 Busy = each.Busy == main.Busy || (looked && edit.Busy is not null) ? now.Busy : each.Busy,
+                // Who's invited is who's invited to every time of it.
+                Guests = Invited(each.Guests, edit),
             };
             if (edit.Start is not null && looked) one = one with { Start = edit.Start, End = edit.End! };
             else if (edit.Start is not null && asItWas) one = one with { Start = put, End = moving.End(put) };
@@ -168,7 +177,22 @@ internal static class OwnSeries
         Notes = Said(edit.Notes, read.Notes),
         Busy = edit.Busy ?? read.Busy,
         Reminders = edit.Reminders ?? Reminding.For((edit.Start ?? read.Start).Day, read.Start.Day, read.Reminders),
+        Guests = Invited(read.Guests, edit),
     };
+
+    /// <summary>
+    /// Who's invited: as said, each who was already keeping what they answered, with the person first as organizer; or as
+    /// it was, sent from wherever's said now. With nobody else invited, there's no organizer either.
+    /// </summary>
+    internal static IReadOnlyList<CalendarGuest> Invited(IReadOnlyList<CalendarGuest> had, EventEdit edit)
+    {
+        if (edit.Guests is null && edit.Organizer is null) return had;
+        var organizer = edit.Organizer ?? had.FirstOrDefault(guest => guest.Organizer);
+        List<CalendarGuest> others = edit.Guests is { } said
+            ? [.. said.Select(guest => had.FirstOrDefault(was => !was.Organizer && was.Is(guest)) is { } was ? was with { Name = guest.Name ?? was.Name } : guest)]
+            : [.. had.Where(guest => !guest.Organizer)];
+        return others.Count == 0 || organizer is null ? [] : [organizer, .. others];
+    }
 
     /// <summary>
     /// Since when it reminds as it does: now, when when it is or what reminds of it has changed, and otherwise as it was. A

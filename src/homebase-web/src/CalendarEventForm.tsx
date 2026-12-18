@@ -2,11 +2,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { X } from "lucide-react";
 import { api, ProblemError, SignedOutError } from "./api";
-import type { CalendarEventWhole } from "./calendarApi";
+import type { CalendarEventWhole, GuestSender } from "./calendarApi";
+import { GuestsField, SenderField } from "./CalendarGuests";
+import { Ask } from "./CalendarKeeping";
 import { askToNotify, remindersFor } from "./reminding";
+import { invitedHere, newGuests, seenChanges } from "./calendarDraft";
 import { draftBody, draftChanges, draftOf, draftPlace, draftProblem, repeatsOtherwise, retryDraftChanges, startingAt, UNSAID } from "./calendarDraft";
 import type { Draft, Which } from "./calendarDraft";
-import { addDays, dayWords, zoneHere } from "./calendarTime";
+import { addDays, dayWords, timeWords, zoneHere } from "./calendarTime";
 import CalendarSheet from "./CalendarSheet";
 import { OwnSchedule } from "./DayPicker";
 import { RemindersField } from "./ReminderFields";
@@ -47,6 +50,22 @@ export function WhichOnes({
     </div>
   );
 }
+
+/** When it was and when it is now, said where that's what changed: "~~6:00 – 8:00 PM~~ 7:00 – 9:00 PM". */
+function ChangedWhen({ now, was }: { now: Draft; was: Draft }) {
+  const words = (draft: Draft) =>
+    draft.allDay
+      ? draft.day === draft.endDay ? dayWords(draft.day) : `${dayWords(draft.day)} – ${dayWords(draft.endDay)}`
+      : `${draft.day === was.day && draft.day === now.day ? "" : `${dayWords(draft.day)}, `}${clock(draft.time)} – ${clock(draft.endTime)}`;
+  const [before, after] = [words(was), words(now)];
+  if (before === after) return null;
+  return (
+    <p className="calendar-changed-when">
+      <del>{before}</del> {after}
+    </p>
+  );
+}
+const clock = (time: string) => timeWords(new Date(2026, 0, 1, Number(time.slice(0, 2)), Number(time.slice(3, 5))));
 
 /** Where an event is, to be changed, with the zone to answer in. */
 const at = (event = "") => `/calendar/events${event && `/${encodeURIComponent(event)}`}?zone=${encodeURIComponent(zoneHere())}`;
@@ -257,7 +276,10 @@ export default function CalendarEventForm({
   onClose,
   onSaved,
   onSignedOut,
+  onConnectMail,
 }: {
+  /** Takes them to where a mail account is connected, to invite people by email. */
+  onConnectMail?: () => void;
   /** The one being changed, as it was opened; null for a new one. */
   event: CalendarEventWhole | null;
   creation?: EventCreation;
@@ -273,14 +295,24 @@ export default function CalendarEventForm({
   const [edited, setEdited] = useState(was);
   const now = event ? edited : draft!;
   const set = (next: Draft) => {
-    // Asked which, and then something else changed: it's asked again.
+    // Asked which, and then something else changed: it's asked again, as whether to tell its guests is.
     setAsking(false);
+    setTelling(null);
     if (event) setEdited(next);
     else onDraft?.(next);
   };
   const adding = useAdding(creation, onSaved, onSignedOut);
   const [asking, setAsking] = useState(false);
+  // Asked whether its guests are told, and what was said: null until that's asked or needn't be.
+  const [telling, setTelling] = useState<"asking" | boolean | null>(null);
   const [changing, setChanging] = useState(false);
+  // Where invitations can go from, for its guests: none without Mail. Null until it's known.
+  const [senders, setSenders] = useState<GuestSender[] | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<GuestSender[]>("/calendar/senders", { signal: controller.signal }).then(setSenders).catch(() => setSenders([]));
+    return () => controller.abort();
+  }, []);
   const changingNow = useRef(false);
   const close = () => {
     if (!changingNow.current && !creation?.saving) onClose();
@@ -292,7 +324,7 @@ export default function CalendarEventForm({
   // Once the panel is open, which gives its focus to the first thing in it.
   useEffect(() => title.current?.focus(), []);
 
-  async function change(which: Which) {
+  async function change(which: Which, tell = telling !== false) {
     if (!event || changingNow.current) return;
     changingNow.current = true;
     setChanging(true);
@@ -300,13 +332,14 @@ export default function CalendarEventForm({
     try {
       await api(at(event.id), {
         method: "PATCH",
-        body: JSON.stringify({ ...draftChanges(now, was), which, version: event.version }),
+        body: JSON.stringify({ ...draftChanges(now, was), ...(was.guests.length > 0 && { tell }), which, version: event.version }),
       });
       onSaved();
     } catch (failure) {
       if (failure instanceof SignedOutError) onSignedOut();
       else setProblem(failure instanceof Error ? failure.message : "Uncloud couldn’t do that.");
       setAsking(false);
+      setTelling(null);
     } finally {
       changingNow.current = false;
       setChanging(false);
@@ -325,9 +358,21 @@ export default function CalendarEventForm({
     if (wrong) return;
     if (draftChanges(now, was).reminders) askToNotify(now.reminders);
     if (Object.keys(draftChanges(now, was)).length === 0) onClose();
+    // Guests who'll still be invited would see it's changed: whether they're told is asked first.
+    else if (staying > 0 && seenChanges(now, was) && telling === null) setTelling("asking");
     else if (event.repeating) setAsking(true);
     else void change("all");
   }
+  function tell(answer: boolean) {
+    setTelling(answer);
+    if (event?.repeating) setAsking(true);
+    else void change("all", answer);
+  }
+  // Kept from another calendar, its guests are as they were invited from there.
+  const ours = !event || invitedHere(event);
+  /** Guests who were invited and still are, who'd be told it's changed. */
+  const staying = !ours ? 0 : was.guests.filter((guest) => now.guests.some((each) => (each.user ?? each.email) === (guest.user ?? guest.email))).length;
+  const inviting = newGuests(now, event ? was : null).length > 0;
 
   /** Back as it was, it has the reminders it had, rather than what's nearest to those it was given. */
   const turned = useRef<{ from: readonly number[]; to: readonly number[] } | null>(null);
@@ -369,6 +414,10 @@ export default function CalendarEventForm({
             </label>
           </div>
           <RepeatField id={`${id}-repeat`} draft={now} onChange={(repeat) => set({ ...now, repeat })} />
+          {ours && <GuestsField guests={now.guests} senders={senders} onChange={(guests) => set({ ...now, guests })} onConnectMail={onConnectMail} />}
+          {ours && senders && senders.length > 1 && now.guests.some((guest) => !guest.user) && (
+            <SenderField id={`${id}-from`} senders={senders} from={now.from} onChange={(from) => set({ ...now, from })} />
+          )}
           {field(
             "location",
             "Location",
@@ -390,7 +439,7 @@ export default function CalendarEventForm({
           ) : (
             <div className="side-sheet-actions">
               <button className="button primary" disabled={busy}>
-                {busy ? "Saving…" : "Save"}
+                {busy ? "Saving…" : inviting ? "Save and invite" : "Save"}
               </button>
               <button type="button" className="button secondary" disabled={busy} onClick={onClose}>
                 Cancel
@@ -399,6 +448,26 @@ export default function CalendarEventForm({
           )}
         </fieldset>
       </form>
+      {telling === "asking" && (
+        <Ask
+          title={`Tell ${staying === 1 ? "your guest" : `${staying} guests`} it’s changed?`}
+          lines={[]}
+          onClose={() => setTelling(null)}
+        >
+          <ChangedWhen now={now} was={was} />
+          <div className="calendar-ask-choices">
+            <button type="button" className="button primary" onClick={() => tell(true)}>
+              Save and tell them
+            </button>
+            <button type="button" className="button secondary" onClick={() => tell(false)}>
+              Save without telling them
+            </button>
+            <button type="button" className="button secondary" onClick={() => setTelling(null)}>
+              Cancel
+            </button>
+          </div>
+        </Ask>
+      )}
     </CalendarSheet>
   );
 }

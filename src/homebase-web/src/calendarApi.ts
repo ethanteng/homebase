@@ -115,6 +115,30 @@ export interface CalendarGuest {
   organizer: boolean;
   self: boolean;
   optional: boolean;
+  /** For somebody at home, who they are here. */
+  user?: string | null;
+  /** Why their invitation couldn't be emailed, in the person's own calendar. */
+  unsent?: string | null;
+}
+
+/** Somebody invited to an event of the person's own, as it's sent: somebody at home by who they are here, or anybody by their address. */
+export interface GuestChoice {
+  email?: string | null;
+  user?: string | null;
+  name?: string | null;
+}
+
+/** Somebody offered while a name is typed: at home (with a user), or from the person's mail. */
+export interface GuestOffer {
+  name: string | null;
+  email: string | null;
+  user: string | null;
+}
+
+/** An address invitations can go from. */
+export interface GuestSender {
+  address: string;
+  name: string | null;
 }
 
 export interface CalendarEventWhole extends CalendarEvent {

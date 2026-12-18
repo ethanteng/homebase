@@ -9134,6 +9134,143 @@ dialog.side-sheet.mail-compose {
   padding: 0;
   list-style: none;
 }
+/* Who's invited: each a chip in the field, with whoever matches what's typed offered under it. */
+.calendar-guests-field {
+  position: relative;
+}
+.calendar-guest-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px 8px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--paper);
+  cursor: text;
+}
+/* As any field is, while it's being typed in. */
+.calendar-guest-box:focus-within {
+  border-color: var(--accent-text);
+}
+.calendar-guest-box input {
+  flex: 1;
+  min-width: 120px;
+  height: 34px;
+  padding: 0 6px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.calendar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 2px 0 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.calendar-chip.home {
+  padding-left: 4px;
+}
+.calendar-chip button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.calendar-chip button:hover {
+  background: var(--line);
+}
+.calendar-initial {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+.calendar-initial.home,
+.calendar-chip.home .calendar-initial {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+.calendar-people {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 12px 30px var(--shadow-strong);
+}
+.calendar-people li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.calendar-people li[aria-selected="true"] {
+  background: var(--selected);
+}
+.calendar-people .calendar-initial {
+  width: 32px;
+  height: 32px;
+}
+.calendar-people li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.calendar-people .muted {
+  font-size: 14px;
+}
+.calendar-no-mail {
+  color: var(--warn);
+  font-size: 15px;
+}
+.calendar-no-mail .link-button {
+  display: inline;
+  color: var(--accent-text);
+  font-size: inherit;
+  text-decoration: underline;
+}
+.calendar-unsent {
+  color: var(--danger-text);
+  cursor: help;
+}
+.calendar-changed-when {
+  margin: 10px 0 4px;
+  font-size: 17px;
+}
+.calendar-changed-when del {
+  color: var(--muted);
+}
 /* Being reminded of an event: a choice for each, in the form; and what's said when it comes, over whatever page is open. */
 .reminder-fields > span:first-child {
   font-weight: 700;

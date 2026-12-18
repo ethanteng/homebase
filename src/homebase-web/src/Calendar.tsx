@@ -100,7 +100,10 @@ export default function Calendar({
   onOpened,
   onQuickEventOpen,
   onEvents,
+  onConnectMail,
 }: {
+  /** Takes them to where a mail account is connected. */
+  onConnectMail?: () => void;
   page?: "calendar" | "accounts" | "booking";
   /** How a sign-in through Google went, for a browser that's just back from it. */
   outcome?: GoogleOutcome | null;
@@ -520,10 +523,11 @@ export default function Calendar({
           onClose={closeMaking}
           onSaved={made}
           onSignedOut={onSignedOut}
+          onConnectMail={onConnectMail}
         />
       )}
       {editing && (
-        <CalendarEventForm key={editing.id} event={editing} onClose={() => setEditing(null)} onSaved={edited} onSignedOut={onSignedOut} />
+        <CalendarEventForm key={editing.id} event={editing} onClose={() => setEditing(null)} onSaved={edited} onSignedOut={onSignedOut} onConnectMail={onConnectMail} />
       )}
       {notice && <Notice text={notice} onDismiss={dismissNotice} />}
     </>

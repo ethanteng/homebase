@@ -156,6 +156,13 @@ internal static class CalendarEndpoints
             return Results.Ok(new { deleted = true });
         });
 
+        // Who can be invited while a name is typed: people at home whose calendar is on, then people from the person's mail.
+        app.MapGet("/api/calendar/guests", (string? q, CurrentUser user, OwnGuests guests) => Results.Ok(guests.Offer(user.Id, q)));
+
+        // Where invitations can be sent from: the person's mail accounts and their aliases that work, the first first. None
+        // for somebody without Mail, who can invite only people at home.
+        app.MapGet("/api/calendar/senders", (CurrentUser user, OwnGuests guests) => Results.Ok(guests.Senders(user.Id)));
+
         // What to remind the person of, of events of their own calendar: those whose time has come and that haven't been seen,
         // and those coming within the hour, which whatever's open shows on time by now, the host's clock.
         app.MapGet("/api/calendar/reminders", (string? zone, CurrentUser user, CalendarEngine engine) => Results.Ok(engine.ReaderFor(user.Id).Reminders(zone)));

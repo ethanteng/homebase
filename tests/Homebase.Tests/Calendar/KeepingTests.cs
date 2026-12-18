@@ -654,6 +654,28 @@ public sealed class KeepingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task What_somebody_else_wrote_as_Uncloud_would_is_nothing_once_it_is_kept()
+    {
+        // Said by whoever sent it to be an invitation from somebody at home, and somebody here by a name that isn't anybody's.
+        _home.Dav.Calendars["home"] = new TestDavCalendar("Home")
+            .Put("party.ics", TestCalDav.Event("party", ":20270320T020000Z", "Party", "DTEND:20270320T040000Z", "ORGANIZER:mailto:kim@example.com",
+                "X-UNCLOUD-INVITER:../../elsewhere", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:kim@example.com",
+                "ATTENDEE;X-UNCLOUD-USER=../../elsewhere;PARTSTAT=NEEDS-ACTION:mailto:someone@icloud.com"));
+        await using var host = _home.Host();
+        var owner = await _home.OwnerAsync(host);
+        var account = await ConnectAsync(host, owner, _home.ICloud());
+        await Ok(await owner.DeleteAsync($"/api/calendar/accounts/{account}"));
+
+        var party = await WholeAsync(owner, "Party");
+        Assert.Equal((true, false), (party.GetProperty("canEdit").GetBoolean(), party.GetProperty("canAnswer").GetBoolean()));
+        Assert.All(party.GetProperty("guests").EnumerateArray(), guest => Assert.Equal(JsonValueKind.Null, guest.GetProperty("user").ValueKind));
+        await ProblemAsync(await owner.PostAsJsonAsync($"/api/calendar/events/{Text(party, "id")}/answer?zone=America/Los_Angeles", new { answer = "accepted" }),
+            HttpStatusCode.BadRequest);
+        await Ok(await owner.DeleteAsync($"/api/calendar/events/{Text(party, "id")}?zone=America/Los_Angeles"));
+        Assert.False(Directory.Exists(Path.Combine(Path.GetDirectoryName(await TestHost.UserRootAsync(owner))!, "elsewhere")));
+    }
+
+    [Fact]
     public async Task Over_CalDAV_nobody_is_told_and_a_calendar_put_back_from_a_backup_loses_nothing()
     {
         var home = _home.Dav.Calendars["home"] = new TestDavCalendar("Home")

@@ -14,17 +14,22 @@ namespace Homebase.Core.Calendar;
 /// <param name="Zone">Whose clock it is, by its IANA name. A repeating event stays at its time there when the clocks change.</param>
 /// <param name="Repeat">FREQ=WEEKLY;BYDAY=WE, as a to-do's, or empty for not at all.</param>
 /// <param name="Reminders">How many minutes before it starts to remind the person of it; none for not at all. Left out of a new one, it's what they usually have.</param>
+/// <param name="Guests">Who's invited, besides the person, all of them: those already invited keep their answers. Left out, they stay.</param>
+/// <param name="From">The address invitations go from, one of the person's mail accounts or their aliases. Left out, it's where they went from, or the first.</param>
+/// <param name="Tell">Whether the guests already invited are told what's changed. Those invited now always are, and those no longer, that it's off.</param>
 /// <param name="Which">For one that repeats, what's changing: <c>one</c>, <c>later</c> for it and every one after it, or <c>all</c>.</param>
 /// <param name="Version">The event as it was when it was opened: one that has been changed since isn't written over.</param>
 public sealed record EventDraft(string? Id = null, string? Title = null, bool? AllDay = null, string? Start = null, string? End = null, string? Zone = null,
-    string? Repeat = null, string? Location = null, string? Notes = null, bool? Busy = null, IReadOnlyList<int>? Reminders = null, string? Which = null, string? Version = null);
+    string? Repeat = null, string? Location = null, string? Notes = null, bool? Busy = null, IReadOnlyList<int>? Reminders = null, IReadOnlyList<GuestDraft>? Guests = null, string? From = null, bool? Tell = null,
+    string? Which = null, string? Version = null);
 
 /// <summary>
 /// The person's own calendar (docs/calendar.md, Uncloud's own calendar): its events are made, changed and deleted here,
 /// and kept nowhere else. They're in the same database as the copies of their other calendars, so the schedule, free times
 /// and bookings read them as they do any.
 /// </summary>
-public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, BookingService bookings, CalendarPreferences preferences, StorageAllotment? allotment = null)
+public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, BookingService bookings, CalendarPreferences preferences, OwnGuests guests,
+    StorageAllotment? allotment = null)
 {
     private const int LongestTitle = 500, LongestLocation = 1000, LongestNotes = 20_000;
 
@@ -42,6 +47,8 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
         using var index = store.Open();
         var calendar = index.Own();
         var remote = draft.Id ?? Guid.NewGuid().ToString("N");
+        var (invited, organizer) = draft.Guests is { Count: > 0 } ? guests.Read(userId, draft.Guests, draft.From, null) : (null, null);
+        IReadOnlySet<string> home = new HashSet<string>();
         var shown = index.Together(() =>
         {
             // Sent again because the answer was lost, it's there already, as it was made or as it has been changed since.
@@ -57,11 +64,14 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
                 Rules = edit.Repeat is { } repeat ? [repeat.Text] : [],
                 Reminders = edit.Reminders ?? Reminding.For(start.Day, false, preferences.Reminders(userId)),
                 Saved = edit.Now,
+                Guests = invited is { Count: > 0 } ? [organizer!, .. invited] : [],
             };
             Keep(index, calendar, remote, new ReadSeries(made, []));
+            home = guests.Tell(index, userId, remote, null, new ReadSeries(made, []), true);
             return Shown(userId, index, calendar, remote, null, viewer);
         });
         engine.Changed(userId);
+        guests.Home(userId, remote, home);
         return shown;
     }
 
@@ -75,23 +85,44 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
         var viewer = CalendarReader.Viewer(zone);
         using var turn = await bookings.TurnAsync(userId, cancellationToken);
         using var index = store.Open();
+        var home = new HashSet<string>(StringComparer.Ordinal);
+        // The events whose copies at home are to be seen to: it, and what's after it when that's another now.
+        var touched = new List<string>();
         var shown = index.Together(() =>
         {
             var (own, row, series, seen) = Opened(index, id, draft.Version, viewer);
+            touched.Add(row.Remote);
             var which = Asked(seen, draft.Which);
+            if (draft.Guests is not null || draft.From is not null)
+            {
+                var had = series.All.SelectMany(part => part.Guests).FirstOrDefault(guest => guest.Organizer);
+                if (had is { Self: false }) throw Invalid("Who’s invited to this is up to whoever invited you.");
+                // Kept from another calendar, its guests were invited from there.
+                if (had is { User: null } && series.All.SelectMany(part => part.Guests).Any(guest => !guest.Self))
+                    throw Invalid("Who’s invited to this can’t be changed here.");
+                var (invited, organizer) = guests.Read(userId, draft.Guests, draft.From, had);
+                edit = edit with { Guests = invited, Organizer = organizer };
+            }
+            var tell = draft.Tell ?? true;
             if (edit.Repeat?.Until is { } last && last < DateOnly.FromDateTime((edit.Start ?? seen.Start).At)) throw Invalid("It can’t stop repeating before it starts.");
             var (now, before) = OwnSeries.Change(series, seen, which, edit);
             if (!OwnSeries.Any(now)) throw Invalid("It can’t stop repeating before it starts.");
             if (before is null)
             {
+                now = OwnGuests.Newer(series, now);
                 Keep(index, own, row.Remote, now);
                 Renamed(index, row.Id, series, now);
+                home.UnionWith(guests.Tell(index, userId, row.Remote, series, now, tell));
                 return Shown(userId, index, own, row.Remote, which == Which.One ? seen.Original : null, viewer);
             }
             // What was before it stays the event it was, and the rest is another.
+            before = OwnGuests.Newer(series, before);
             Keep(index, own, row.Remote, before);
+            home.UnionWith(guests.Tell(index, userId, row.Remote, series, before, tell));
             var rest = Guid.NewGuid().ToString("N");
             Keep(index, own, rest, now);
+            home.UnionWith(guests.Tell(index, userId, rest, null, now, tell, series));
+            touched.Add(rest);
             // What's been seen of those times has been, whichever event they're part of.
             var other = index.Event(own.Id, rest)!.Id;
             index.RemindedToo(row.Id, other);
@@ -99,6 +130,7 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
             return Shown(userId, index, own, rest, null, viewer);
         });
         engine.Changed(userId);
+        foreach (var remote in touched) guests.Home(userId, remote, home);
         return shown;
     }
 
@@ -106,13 +138,24 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
     public void Remove(string userId, string id, string? which, string? version, string? zone)
     {
         using var index = engine.StoreFor(userId).Open();
-        index.Together(() =>
+        var (remote, home) = index.Together(() =>
         {
             var (own, row, series, seen) = Opened(index, id, version, CalendarReader.Viewer(zone));
-            if (OwnSeries.Without(series, seen, Asked(seen, which)) is { } left) Keep(index, own, row.Remote, left);
-            else index.Drop(own.Id, row.Remote);
+            // What's still to come of it is off for its guests, who are told; what's been isn't anything to them now. That and every
+            // later one is still to come, wherever it's deleted from, while any of it is.
+            var asked = Asked(seen, which);
+            var coming = asked != Which.One || seen.To > NodaTime.Instant.FromDateTimeOffset(options.Clock.GetUtcNow());
+            if (OwnSeries.Without(series, seen, asked) is { } left)
+            {
+                left = OwnGuests.Newer(series, left);
+                Keep(index, own, row.Remote, left);
+                return (row.Remote, guests.Tell(index, userId, row.Remote, series, left, coming));
+            }
+            index.Drop(own.Id, row.Remote);
+            return (row.Remote, guests.Tell(index, userId, row.Remote, series, null, coming));
         });
         engine.Changed(userId);
+        guests.Home(userId, remote, home);
     }
 
     /// <summary>
@@ -120,7 +163,9 @@ public sealed class OwnCalendar(CalendarEngine engine, CalendarOptions options, 
     /// link of theirs, which its booker has been given a time for.
     /// </summary>
     internal static bool CanEdit(CalendarIndex index, StoredCalendar calendar, StoredEvent row) =>
-        calendar.Account == CalendarAccount.OwnId && index.BookingOf(row.Remote) is null;
+        calendar.Account == CalendarAccount.OwnId && index.BookingOf(row.Remote) is null
+        // An invitation from somebody else at home is theirs to change, and the person's to answer.
+        && row.Read.All.FirstOrDefault()?.Inviter is null;
 
     private static (StoredCalendar Own, StoredEvent Row, ReadSeries Series, Happening Seen) Opened(CalendarIndex index, string id, string? version, DateTimeZone viewer)
     {

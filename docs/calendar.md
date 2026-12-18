@@ -50,7 +50,7 @@ Uncloud's app comes last.
 | Uncloud's own calendar | One for each person, there without connecting anything ([Uncloud's own calendar](#unclouds-own-calendar)). A click on the schedule makes an event in a small card where it was clicked (1B), and **More options** opens the rest in the panel at the side. Decided December 2026. |
 | Events from connected calendars | Connecting one asks, as a step after signing in with the real numbers on it (2A), whether to add its events to Uncloud's own (on to start with) and whether to delete past ones from the provider (off), and says what would be lost when the second is on without the first. One choice for each account, under **Accounts** (3A). Both go on being done. Never deleted: what the person invited others to, and what repeats and hasn't ended ([Keeping events](#keeping-events)). Decided December 2026. |
 | Reminders | An event of Uncloud's own reminds its person of it, as many times as they say, with a usual one for new events. On a computer that's in the web app while it's open, and on the iPhone it's a notification ([Reminders](#reminders)). Decided December 2026. The iPhone's isn't built yet. |
-| Guests | An event of Uncloud's own will be able to ask guests, who are emailed from the person's own Mail account, as bookers are when a meeting is booked into it (4B). Decided December 2026, and not built yet. |
+| Guests | An event of Uncloud's own asks guests: people at home have it in their own calendar to answer there, and anybody else is emailed from the person's own Mail account, as bookers are when a meeting is booked into it (4B) ([Guests](#guests)). Decided December 2026. Built for the web. |
 | Whose calendars | Each person's own. Every Uncloud account connects its own calendars, and nobody else can see them, as with Mail. |
 | Which calendars, first | Google, signed in to through Google. iCloud, Fastmail and Zoho over CalDAV, with app passwords. Proton through its share link, read only. Outlook and Microsoft 365 later. Decided December 2026. |
 | The schedule | Day, week, month and a list, every calendar together, each marked with its color. Events of Uncloud's own are made and changed here. Others are in their provider's own app, but for two things: an invitation is answered from here, and a booking cancelled. Decided December 2026. |
@@ -58,7 +58,7 @@ Uncloud's app comes last.
 | Their addresses | Readable: `/book/<name>/<meeting type>`, such as `/book/ethan/30-minutes`, with a name each person chooses, not random tokens ([The booking page](#the-booking-page)). Decided December 2026. |
 | Proton | Part of the schedule and of busy times, and nothing more: nothing is ever written to it. Decided December 2026. |
 | Who has it | Off until an administrator turns it on for a person, under **People**, as Mail is. Decided December 2026. |
-| Confirmations | The provider's own invitation. A booking is written to the calendar the person chose, with the booker as a guest, and Google, iCloud or Fastmail emails the booker an ordinary invitation. One booked into Uncloud's own calendar has the booker's page and a calendar file, until the person's Mail account can send it. Decided December 2026. |
+| Confirmations | The provider's own invitation. A booking is written to the calendar the person chose, with the booker as a guest, and Google, iCloud or Fastmail emails the booker an ordinary invitation. One booked into Uncloud's own calendar is emailed from the person's Mail account, and without one has the booker's page and a calendar file. Decided December 2026. |
 | Video links | Google Meet, made for each booking, when it's booked into a Google calendar. Otherwise a fixed address the person types, such as their Zoom room. Decided December 2026. |
 | Not in the first version | Bookings with several Uncloud people at once or in turn, reminder emails, and paid bookings. Decided December 2026. |
 | Where the work is done | On the host: copying calendars, keeping them current, expanding repeating events, working out free times, and booking. Both apps draw their screens from one API. |
@@ -396,7 +396,8 @@ google_leaving(id, sealed, created_at)               -- a Google sign-in still t
 In `calendar.db` are what becomes of each account's events, in `keeping`; which of the own calendar's were somewhere else, with what that sent,
 in `kept`; those never to be deleted from their provider, in `spared`; the person's `meeting_types`, each with its settings as JSON (`MeetingSettings`); their
 parts of the address, with the ones they had before, in `meeting_paths`; `bookings`, each as it was when it was
-made; `blocks`, where else each one's time is blocked out; and the reminders that have been seen, in `reminded`. All of it built.
+made; `blocks`, where else each one's time is blocked out; the reminders that have been seen, in `reminded`; and what's to be emailed to guests, in `letters`
+([Guests](#guests)). All of it built.
 
 ### What's left to try
 
@@ -465,9 +466,10 @@ drawn options in December 2026 (`OwnCalendar`).
 - **It's a calendar like the rest**: shown or not, busy or not, with a color, under **Accounts**, where it comes first and has nothing to
   disconnect. Its times count against [booking links](#booking-links), which can book into it, and
   [time can be blocked out on it](#blocking-out-the-time).
-- **A meeting booked into it** can be cancelled from here, and moved or cancelled by its booker, as in any other. It can't be
-  changed here until whoever booked it can be told.
-- **Nobody is emailed from it** yet. The booker's page says there's no confirmation email, and has **Add to calendar**
+- **A meeting booked into it** can be cancelled from here, and moved or cancelled by its booker, as in any other. Its booker, and whoever
+  they invited, are emailed from the person's Mail account that it's booked, moved or cancelled, as a provider would
+  ([Guests](#guests)). It can't be changed here, since that's what its booker was given a time for.
+- **Without Mail**, nobody is emailed from it. The booker's page says there's no confirmation email, and has **Add to calendar**
   as its main button: the file has their link in its notes, for cancelling or rescheduling. Choosing it for a meeting type says so, and it's
   what a new one starts with only when there's no other to book into.
 
@@ -515,6 +517,47 @@ each is due, where the person is (`CalendarReader.Reminders`), and the page asks
 within the hour, so one comes on time, by the host's clock, even when the host can't be reached just then. What has been seen is in
 `reminded`, in `calendar.db`: of each event, or each time of one that repeats, every reminder up to a moment. It goes with its event, or some time after that's over. An
 older version put back on the host leaves reminders be, but for those of an event that's changed there, which it loses.
+
+### Guests
+
+An event of Uncloud's own can have guests (`OwnGuests`, `CalendarPost`). Built for the web, as the user chose from drawn options in December 2026.
+
+- **Asked by name or by address**, in one field with each as a chip. Typing offers people at home whose Calendar is on, marked **At home**,
+  and then people from the person's mail. A whole address can be typed or pasted, with or without a name before it. At most 100.
+- **People at home** have it in their own calendar, at once, with **Accept**, **Maybe** and **Decline**, which answer all of it. It's
+  theirs to be reminded of, by their own usual reminder, but not theirs to change, and who's invited is up to whoever invited them. It
+  goes from their calendar when they're no longer invited or it's deleted, and when whoever invited them is gone, disabled or without
+  Calendar, since there's nobody to answer then. It's back when they are.
+- **Everybody else is emailed** from the person's own Mail account, as an invitation from a provider is: a calendar file in the
+  message (`METHOD:REQUEST`) and attached, with the event's name, when it is on its own clock, where, the notes and who's invited, so
+  any mail app shows Yes, No and Maybe. What they answer comes back to that account, and the event shows it. An answer is taken only
+  from the address it was sent to, and only one newer than the last; not from mail in Junk or Trash, nor from mail that the server it
+  came to says failed its checks of who sent it (DMARC, or SPF with no DKIM signature). Somebody else would also need the event's own
+  name for it, which only its guests are sent.
+- **From which address**, when the person has more than one account or alias that can send: **Send invitations from**. It's kept,
+  and its replies are read wherever they come in. Once it's disconnected, what's sent goes from the first address there is.
+- **Everybody's invited to all of it.** Who's invited to one that repeats is who's invited to every time of it, however many of them a
+  change is to.
+- **Without a Mail account**, only people at home can be invited. Typing an address says how to connect one.
+- **Changing it asks whether to tell them**, when it's changed in a way they'd see: its name, when it is, how it repeats, where, or its notes.
+  **Save and tell them** sends an updated invitation, **Save without telling them** sends nothing, and either way whoever's been added is
+  invited and whoever's been taken off is told it's off for them. Reminders, and whether it counts as busy, are the person's own.
+- **Deleting one still to come** tells them it's cancelled, and says so first. One that's been tells nobody. Of one that repeats, they're
+  told of whatever of it was still to come, whichever time it's deleted from.
+- **One that repeats, changed from one time on**, is two events. Told, its guests hear that the first has ended and what the rest is.
+- **What didn't go** is said beside its guest, as **Not sent**, with why. A server that says try later is tried again, a while after and
+  then longer, for about ten hours.
+- **Only those Uncloud invited.** An event kept from another calendar keeps who was invited there, to see, but they were asked by that
+  calendar, by another name for the event: nobody's emailed about it, and who's invited can't be changed here. What such an event
+  says of itself in Uncloud's own words, as if it were an invitation from somebody at home, is left out as it's kept.
+- **Bookers**: a meeting booked into the person's own calendar is emailed from their Mail account, whoever booked it and whoever they
+  invited, as **Booked**, **Moved** and **Cancelled**, at the times they were offered. Its notes have their link, to change or cancel it.
+
+Guests are in the event's own iCalendar text, the person as `ORGANIZER` and each guest as an `ATTENDEE`, with who somebody at home is
+(`X-UNCLOUD-USER`) and when their answer was given. Somebody at home without an address is written as one at `uncloud.invalid`, which is
+read as none, since Ical.Net reads only addresses. What's to be emailed waits in `letters` in `calendar.db`, one for each event and guest,
+the latest replacing what hadn't gone yet, and goes through the person's Mail account in the background, so a slow server holds nothing up.
+An older version put back on the host sends nothing and hears nothing.
 
 ## Keeping events
 
@@ -629,6 +672,8 @@ Built: **Accept**, **Maybe** and **Decline** on an event the person was asked to
   changed and so are kept apart too, those still to come. If only some answers could be saved, the page
   asks the person to try again to finish.
 - **The copy has it at once**, as the provider gives it back, without waiting for the next look.
+- **An invitation from somebody at home**, in the person's own calendar, is answered for all of it, and whoever invited them sees the
+  answer at once ([Guests](#guests)).
 
 ## Booking links
 
@@ -835,8 +880,8 @@ for all of them, so any of them can cancel or reschedule by the link in it:
   outside their own service is the spike's first question.
 - **A calendar whose provider doesn't send** can still be booked into: the booker has the confirmation page, at an
   address of its own, and the meeting as a calendar file from it.
-- **Uncloud's own calendar** doesn't send either, and says so to the booker ([Uncloud's own calendar](#unclouds-own-calendar)).
-  It will, from the person's own address, through Mail ([Phases](#phases)).
+- **Uncloud's own calendar** sends from the person's own address, through Mail ([Guests](#guests)). Without a Mail account it doesn't, and
+  says so to the booker ([Uncloud's own calendar](#unclouds-own-calendar)).
 - **The person** hears of a booking the way they hear of any new meeting in their calendar, and it's
   in the schedule and under **Booking links**. On the iPhone, a notification through the relay Mail uses, which
   says **New booking** and nothing more ([The iPhone app](#the-iphone-app)). Built.
@@ -909,9 +954,11 @@ in words in `detail`, and nothing that isn't the caller's own.
 | `GET /calendars`, `PATCH /calendars/{id}` | Every calendar, by account, Uncloud's own first (`uncloud`, which isn't among `/accounts`); `{ shown, busy, color }`. Each says whether it's the person's own (`owned`), can be written to (`writable`), and why it couldn't be read, if it couldn't (`problem`). Built. |
 | `GET`, `PUT /settings` | How the person likes it: `{ weekStart, reminders }`. `weekStart` is `sunday` or `monday`, null until they've chosen, and `reminders` how many minutes before a new event they're reminded of it, `[10]` until they have and `[]` for not at all. What a change leaves out stays. With the `X-Homebase-Calendar-User` header, answered only if that's who is signed in (409 if not), so a tab left open can't read or change the next person's. Built. |
 | `GET /events?from=&to=&zone=` | What's in that range, at most 400 days, in every shown calendar, repeats expanded, each with its calendar and whether it's a booking. `from` and `to` are days or moments with their offset, and `zone` is where the person is, by its IANA name, which says when their days start. Moments come back in UTC, whole days as days (`allDay`), their `end` the day after the last. `truncated` is true when recurrence expansion reaches a limit and the range may be incomplete. Request shorter ranges for the rest. Built. |
-| `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. `canAnswer` is whether it can be answered here, `canEdit` whether it can be changed and deleted here, `repeat` how one that can be comes back, `version` what to send with a change, `reminders` how many minutes before it starts the person is reminded of it, less than none for an all-day event's own day, `from` the `calendar` and `provider` it was in before it was only here, and `booked` who booked it. Built. |
-| `POST /events?zone=` | `{ id, title, allDay, start, end, zone, repeat, location, notes, busy, reminders }`: a new event in Uncloud's own calendar. `start` and `end` are on the clock in `zone` (`2026-12-16T14:00`), or days, the end the day after the last. `repeat` is a rule as a to-do has (`FREQ=WEEKLY;BYDAY=WE`), of days on that clock. `id` is 32 hex digits of the page's own, the same each time it's sent. Answers with the event. `reminders` are minutes before it starts, the person's usual when left out. Built. |
-| `PATCH`, `DELETE /events/{id}?zone=` | Change one, with only what's changing: empty text is none, and an empty `repeat` is once. `allDay`, `start` and `end` go together. For one that repeats, `which` is `one`, `later` (it and every one after it) or `all`. One that repeats stays in its own time zone (`timeZone`), which `start` and `end` are taken to and `repeat` is about. `version` is the one it was read with: 412 when it has changed since. Deleting takes `which` and `version` in the address. Built. |
+| `GET /events/{id}?zone=` | One event whole: its guests and what each answered, its `link` at its provider, a video call's address (`video`), and its notes, cleaned, as `html` and as `text`. One time of a repeating event has an id of its own, which it keeps if it's moved. `canAnswer` is whether it can be answered here, `canEdit` whether it can be changed and deleted here, `repeat` how one that can be comes back, `version` what to send with a change, `reminders` how many minutes before it starts the person is reminded of it, less than none for an all-day event's own day, `from` the `calendar` and `provider` it was in before it was only here, and `booked` who booked it. A guest at home has their `user`, and one whose invitation couldn't be emailed says why in `unsent`. Built. |
+| `GET /guests?q=` | Who can be invited, as a name is typed: people at home whose Calendar is on (`user`), then people from the person's mail (`email`), each with their `name`. Built. |
+| `GET /senders` | The addresses invitations can go from: those of the person's mail accounts and their aliases. Empty without Mail. Built. |
+| `POST /events?zone=` | `{ id, title, allDay, start, end, zone, repeat, location, notes, busy, reminders, guests, from }`: a new event in Uncloud's own calendar. `start` and `end` are on the clock in `zone` (`2026-12-16T14:00`), or days, the end the day after the last. `repeat` is a rule as a to-do has (`FREQ=WEEKLY;BYDAY=WE`), of days on that clock. `id` is 32 hex digits of the page's own, the same each time it's sent. Answers with the event. `reminders` are minutes before it starts, the person's usual when left out. `guests` are `{ user }` for somebody at home or `{ email, name }`, and `from` the address to invite them from, the first of `/senders` when left out. Built. |
+| `PATCH`, `DELETE /events/{id}?zone=` | Change one, with only what's changing: empty text is none, and an empty `repeat` is once. `allDay`, `start` and `end` go together. For one that repeats, `which` is `one`, `later` (it and every one after it) or `all`. One that repeats stays in its own time zone (`timeZone`), which `start` and `end` are taken to and `repeat` is about. `version` is the one it was read with: 412 when it has changed since. Deleting takes `which` and `version` in the address. `guests` are everybody invited, and `tell` whether those who were are told what's changed, true when left out. Built. |
 | `GET /reminders?zone=` | What to remind the person of, of events of their own calendar: `{ now, reminders }`, each with its `event` as the schedule has it, how many `minutes` before it that is, and when (`at`). Those whose time has come, that they haven't seen and whose event isn't over, and those coming within the hour, to show on time by `now`, the host's clock. Built. |
 | `POST /reminders/seen?zone=` | `{ event, at }`: one has been seen, and any before it of the same event, so nothing shows it again. Built. |
 | `POST /events/{id}/answer?zone=` | `{ answer, all, start, end }`: `accepted`, `tentative` or `declined`, for that one time or `all` of a repeating event. `start` and `end` are when it was as the person saw it: 412 when it has moved since. Answers with the event as it is now. Built. |
@@ -1059,8 +1106,8 @@ Both are in `THIRD_PARTY_NUGET_INVENTORY.json` and the notices with the rest.
    2. **Connecting**: keeping connected calendars' events in it, and deleting past ones from the provider. Built
       ([Keeping events](#keeping-events)). Deleting has been tried only with the stand-ins ([What's left to try](#whats-left-to-try)).
    3. **Reminders**, in the browser. Built ([Reminders](#reminders)). On the iPhone they come with the fifth part.
-   4. **Guests**: inviting people to an event, and hearing what they answer, through the person's Mail account; and emailing whoever
-      books a meeting into it, which ends what the booker's page says about there being no email.
+   4. **Guests**: inviting people to an event, at home or through the person's Mail account, and hearing what they answer; and emailing
+      whoever books a meeting into it. Built ([Guests](#guests)).
    5. **The iPhone app**: all of it, with reminders as notifications there.
 9. **Later**: changing events of connected calendars, Outlook and Microsoft 365, bookings with several people,
    reminder emails, paid bookings, and hearing from Google at once.
