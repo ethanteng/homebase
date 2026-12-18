@@ -270,9 +270,12 @@ src/Uncloud.iOS/
     Compose.swift            a message being written: who it goes to and from, drafts, sending
     ComposeView.swift        the sheet it's written in
     PhoneNotifications.swift notifications of new mail, messages and bookings: asking, the push address, what a tap opens
+    PhoneReminders.swift     reminders of the person's own events, made on the phone from what the host says is coming
     CalendarModel.swift      the Calendar tab's state: what's on, calendars and accounts, booking links, staying current
     CalendarScreen.swift     the tab, and the schedule by day, week, list and month
-    CalendarEventSheet.swift an event opened: answering it, and cancelling a booking
+    CalendarEventSheet.swift an event opened: answering it, changing or deleting one of Uncloud's own, and cancelling a booking
+    CalendarEventForm.swift  an event of Uncloud's own being made or changed, with its guests, reminders and how it repeats
+    CalendarKeepingViews.swift  what becomes of an account's events, and Uncloud's own calendar in Settings
     BookingLinksScreen.swift booking links to share and turn on and off, and what's been booked
     CalendarAccountViews.swift  which calendars are shown, an account from Settings, and adding one
     CalendarWords.swift      days and times in words
@@ -303,7 +306,7 @@ src/Uncloud.iOS/
       FileCache.swift        what's downloaded
       HostAddress.swift      reading a typed address
     Tests/UncloudKitTests/
-  Uncloud-Info.plist  the keys Xcode doesn't write itself
+  Uncloud-Info.plist  the keys Xcode doesn't write itself, and the background look that keeps reminders current
   Uncloud.entitlements  push notifications (aps-environment)
 ```
 

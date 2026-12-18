@@ -16,6 +16,9 @@ struct CalendarEventSheet: View {
     @State private var everybody = false
     @State private var confirmingCancel = false
     @State private var cancelling = false
+    @State private var editing = false
+    @State private var confirmingDelete = false
+    @State private var deleting = false
 
     private var event: CalendarEvent? { whole?.event ?? opened.event }
 
@@ -37,16 +40,30 @@ struct CalendarEventSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
+                if let whole, whole.canEdit {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Edit") { editing = true }.disabled(deleting)
+                    }
+                }
             }
             .navigationBarTitleDisplayMode(.inline)
         }
         // Read again when something in the copy changes: it may be this.
         .task(id: calendar.revision) { await read() }
+        .sheet(isPresented: $editing) {
+            if let whole {
+                CalendarEventForm(editing: whole, draft: EventDraft(of: whole, here: calendar.zone))
+                    .environment(calendar)
+            }
+        }
     }
 
+    /// Whether it's in Uncloud's own calendar.
+    private var own: Bool { whole.map { calendar.calendar($0.event.calendar)?.account == CalendarModel.ownAccount } ?? false }
+
     private func read() async {
-        // Being cancelled, it's on its way out of the calendar.
-        guard !cancelling else { return }
+        // Being cancelled or deleted, it's on its way out of the calendar.
+        guard !cancelling, !deleting else { return }
         do {
             let read = try await calendar.whole(opened.id)
             // An answer on its way has the newer one.
@@ -98,6 +115,10 @@ struct CalendarEventSheet: View {
                 }
                 if let location = event.location, !location.isEmpty { place(location, video: video) }
                 if event.repeating { Label("Repeats", systemImage: "repeat").foregroundStyle(.secondary) }
+                if own, let whole, !whole.reminders.isEmpty {
+                    Label(whole.reminders.map { Reminding.words($0, allDay: event.allDay) }.formatted(.list(type: .and)), systemImage: "bell")
+                        .foregroundStyle(.secondary)
+                }
             }
             if let whole {
                 if let booked = whole.booked { bookedBy(booked) }
@@ -116,11 +137,26 @@ struct CalendarEventSheet: View {
                 }
                 // Made to repeat, it's more than was booked, and is changed where it is.
                 if let booked = whole.booked, !booked.cancelled, !whole.event.repeating, booked.end > Date() { cancel(booked) }
+                if whole.canEdit { delete(whole) }
             }
         }
         .listStyle(.plain)
         .overlay(alignment: .bottom) {
             if whole == nil, failure == nil { ProgressView().padding() }
+        }
+        // Asked of the whole sheet, which stays as it is while it's asked: a row of a list is redrawn from under one.
+        .confirmationDialog(whole?.booked.map { "Cancel this meeting with \($0.name)?" } ?? "", isPresented: $confirmingCancel,
+                            titleVisibility: .visible, presenting: whole?.booked) { booked in
+            Button("Cancel Meeting", role: .destructive) { cancelMeeting(booked) }
+            Button("Keep It", role: .cancel) {}
+        } message: { booked in
+            if booked.invited == false { Text("Uncloud doesn’t email them, so let them know at \(booked.email).") }
+        }
+        .confirmationDialog(whole.map { $0.event.repeating ? "Delete which ones?" : "Delete \($0.event.title ?? "this event")?" } ?? "",
+                            isPresented: $confirmingDelete, titleVisibility: .visible, presenting: whole) { whole in
+            deleteQuestion(whole)
+        } message: { whole in
+            if let told = told(whole) { Text(told) }
         }
     }
 
@@ -131,7 +167,9 @@ struct CalendarEventSheet: View {
         return HStack(spacing: 8) {
             ForEach([(CalendarAnswer.accepted, "Accept"), (.tentative, "Maybe"), (.declined, "Decline")], id: \.0) { answer, words in
                 Button {
-                    if event.repeating { asking = answer } else if event.answer != answer { Task { await send(event, answer, all: false) } }
+                    // An invitation from somebody at home is to all of it, as a calendar's own answer to a repeating one is.
+                    if own { if event.answer != answer { Task { await send(event, answer, all: true) } } }
+                    else if event.repeating { asking = answer } else if event.answer != answer { Task { await send(event, answer, all: false) } }
                 } label: {
                     ZStack {
                         Text(words).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).opacity(sending == answer ? 0 : 1)
@@ -189,10 +227,16 @@ struct CalendarEventSheet: View {
         Section("Guests") {
             ForEach(Array((everybody ? guests : Array(guests.prefix(Self.guests))).enumerated()), id: \.offset) { _, guest in
                 LabeledContent {
-                    Text(Self.answerWords(guest.answer))
+                    if guest.unsent != nil {
+                        Text("Not sent").foregroundStyle(.red)
+                    } else {
+                        Text(Self.answerWords(guest.answer))
+                    }
                 } label: {
                     Text(guest.`self` ? "\(guest.title) (you)" : guest.title)
                     if guest.organizer { Text("Organizer") }
+                    // Why, which a computer shows by pointing at it.
+                    if let unsent = guest.unsent { Text(unsent).foregroundStyle(.red) }
                 }
             }
             if !everybody, guests.count > Self.guests {
@@ -233,24 +277,74 @@ struct CalendarEventSheet: View {
             .foregroundStyle(.red)
             .disabled(cancelling)
             .listRowSeparator(.hidden)
-            .confirmationDialog("Cancel this meeting with \(booked.name)?", isPresented: $confirmingCancel, titleVisibility: .visible) {
-                Button("Cancel Meeting", role: .destructive) {
-                    cancelling = true
-                    failure = nil
-                    Task {
-                        defer { cancelling = false }
-                        do {
-                            try await calendar.cancel(booked)
-                            dismiss()
-                        } catch is CancellationError {
-                        } catch {
-                            failure = CalendarModel.words(error)
-                        }
-                    }
-                }
-                Button("Keep It", role: .cancel) {}
-            } message: {
-                if booked.invited == false { Text("Uncloud doesn’t email them, so let them know at \(booked.email).") }
+        }
+    }
+
+    private func cancelMeeting(_ booked: CalendarBooking) {
+        cancelling = true
+        failure = nil
+        Task {
+            defer { cancelling = false }
+            do {
+                try await calendar.cancel(booked)
+                dismiss()
+            } catch is CancellationError {
+            } catch {
+                failure = CalendarModel.words(error)
+            }
+        }
+    }
+
+    /// Deleting one of the person's own: of one that repeats, which times; of one with guests still to come, that they're told.
+    private func delete(_ whole: CalendarEventWhole) -> some View {
+        Section {
+            Button(role: .destructive) { confirmingDelete = true } label: {
+                Text(deleting ? "Deleting…" : "Delete Event")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(.red.opacity(0.12), in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.red)
+            .disabled(deleting)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    /// What deleting it asks: of one that repeats, which times; and what its guests are told.
+    @ViewBuilder private func deleteQuestion(_ whole: CalendarEventWhole) -> some View {
+        if whole.event.repeating {
+            Button("This One", role: .destructive) { remove(whole, .one) }
+            Button("This One and Later", role: .destructive) { remove(whole, .later) }
+            Button("All of Them", role: .destructive) { remove(whole, .all) }
+        } else {
+            Button("Delete Event", role: .destructive) { remove(whole, nil) }
+        }
+    }
+
+    private func told(_ whole: CalendarEventWhole) -> String? {
+        let guests = whole.invitedHere ? whole.guests.filter { !$0.organizer }.count : 0
+        let upcoming: Bool = switch whole.event.when {
+        case .moments(_, let end): end > Date()
+        case .days(_, let after): after > calendar.today
+        }
+        return guests == 0 ? nil
+            : whole.event.repeating ? (guests == 1 ? "Its guest is told of any still to come." : "Its \(guests) guests are told of any still to come.")
+            : upcoming ? (guests == 1 ? "Its guest is told it’s cancelled." : "Its \(guests) guests are told it’s cancelled.") : nil
+    }
+
+    private func remove(_ whole: CalendarEventWhole, _ which: EventWhich?) {
+        deleting = true
+        failure = nil
+        Task {
+            do {
+                try await calendar.delete(whole.id, which: which, version: whole.version)
+                dismiss()
+            } catch is CancellationError {
+                deleting = false
+            } catch {
+                deleting = false
+                failure = CalendarModel.words(error)
             }
         }
     }

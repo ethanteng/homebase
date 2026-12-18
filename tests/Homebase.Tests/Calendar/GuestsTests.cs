@@ -384,6 +384,8 @@ public sealed class GuestsTests : IAsyncDisposable
             ? on => TestHost.TurnMailAsync(owner, "owner", on)
             : on => TestHost.TurnCalendarAsync(owner, "owner", on);
         await turn(false);
+        // A try already on its way when it was turned off goes on, and is put off again; after it, none starts.
+        await Task.Delay(1500);
         _mail.DeferRecipient = null;
         // The deadline passes while the service is off. Run the outbox now as well, as another event saving can do.
         _home.Clock.Advance(TimeSpan.FromHours(4));

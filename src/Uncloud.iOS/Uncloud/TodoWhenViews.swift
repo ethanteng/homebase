@@ -153,8 +153,9 @@ private struct RepeatRow: View {
     }
 }
 
-/// Every so many days, weeks on some of their days, months or years, with a last day if there's to be one.
-private struct OwnSchedule: View {
+/// Every so many days, weeks on some of their days, months or years, with a last day if there's to be one: a to-do's, or an
+/// event's.
+struct OwnSchedule: View {
     @Binding var schedule: Repeat
     let day: CalendarDay
 

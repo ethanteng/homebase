@@ -50,22 +50,29 @@ struct CalendarScreen: View {
         }
         // What's looked at now, read if it hasn't been.
         .task(id: Looking(look: look, day: calendar.day, listed: calendar.listed,
-                          firstWeekday: calendar.firstWeekday, connected: calendar.accounts?.isEmpty == false)) {
-            guard calendar.accounts?.isEmpty == false else { return }
+                          firstWeekday: calendar.firstWeekday, connected: calendar.accounts != nil && !calendar.empty)) {
+            guard calendar.accounts != nil, !calendar.empty else { return }
             while !Task.isCancelled, !(await calendar.look(look)) { try? await Task.sleep(for: .seconds(3)) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             MainActor.assumeIsolated { calendar.wake() }
         }
-        // The first time Calendar opens, iOS asks whether the app may say when somebody books a time, unless it has already.
-        .task { await PhoneNotifications.calendar.askFirstTime() }
-        // One tapped: what's been booked, from wherever Calendar was.
+        // The first time Calendar opens, iOS asks whether the app may say when somebody books a time, and remind of events,
+        // unless it has already. Allowed, reminders are made at once.
+        .task {
+            await PhoneNotifications.calendar.askFirstTime()
+            await PhoneReminders.shared.askFirstTime()
+        }
+        // One tapped: what's been booked, from wherever Calendar was, once any form already open is finished with. The
+        // latest tap is the one opened.
         .onChange(of: PhoneNotifications.calendar.opened, initial: true) { _, show in
-            guard show else { return }
-            PhoneNotifications.calendar.opened = false
-            calendar.opened = nil
-            sheet = nil
-            calendar.showingLinks = true
+            if show { PhoneReminders.shared.opened = nil }
+            openTapped()
+        }
+        // A reminder tapped: its event, over the schedule, likewise.
+        .onChange(of: PhoneReminders.shared.opened, initial: true) { _, event in
+            if event != nil { PhoneNotifications.calendar.opened = false }
+            openTapped()
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
@@ -77,18 +84,22 @@ struct CalendarScreen: View {
                         .background(.regularMaterial, in: .capsule)
                 }
                 // How the schedule is being read is for the schedule alone, not for the booking links opened over it.
-                if calendar.accounts?.isEmpty == false, !calendar.showingLinks { scheduleStatus }
+                if calendar.accounts != nil, !calendar.empty, !calendar.showingLinks { scheduleStatus }
                 if let notice = calendar.notice {
                     Notice(words: notice) { calendar.notice = nil }
                 }
             }
             .padding(.bottom, 4)
         }
-        .sheet(item: $calendar.opened) { opened in
+        .sheet(item: $calendar.opened, onDismiss: openTapped) { opened in
             CalendarEventSheet(opened: opened)
                 .environment(calendar)
         }
-        .sheet(item: $sheet) { shown in
+        .sheet(item: $calendar.making, onDismiss: openTapped) { making in
+            CalendarEventForm(editing: nil, draft: making.draft)
+                .environment(calendar)
+        }
+        .sheet(item: $sheet, onDismiss: openTapped) { shown in
             switch shown {
             case .calendars: CalendarTicksSheet().environment(calendar)
             case .connect(let account): AddCalendarSheet(again: account).environment(calendar)
@@ -98,6 +109,23 @@ struct CalendarScreen: View {
             Button("OK", role: .cancel) {}
         } message: { failure in
             Text(failure)
+        }
+    }
+
+    /// Leave a tapped notification waiting while a sheet is open: a new event, an edit inside an event's details, or an
+    /// account being connected may be unsaved.
+    private func openTapped() {
+        if let event = PhoneReminders.shared.opened, calendar.opened?.id == event {
+            PhoneReminders.shared.opened = nil
+        }
+        guard calendar.making == nil, calendar.opened == nil, sheet == nil else { return }
+        if PhoneNotifications.calendar.opened {
+            PhoneNotifications.calendar.opened = false
+            calendar.showingLinks = true
+        } else if let event = PhoneReminders.shared.opened {
+            PhoneReminders.shared.opened = nil
+            calendar.showingLinks = false
+            calendar.opened = .init(id: event)
         }
     }
 
@@ -229,6 +257,9 @@ struct CalendarScreen: View {
             }
             Button("Calendars", systemImage: "checklist") { sheet = .calendars }
             Button("Booking Links", systemImage: "link") { calendar.showingLinks = true }
+            if calendar.own != nil {
+                Button("New Event", systemImage: "plus") { calendar.makeEvent() }
+            }
         }
     }
 }

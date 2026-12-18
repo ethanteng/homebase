@@ -73,17 +73,22 @@ public sealed partial class CalendarReader
     /// <summary>How far ahead reminders are told of: what's open shows each on time, though it asks only now and then.</summary>
     private static readonly Duration Ahead = Duration.FromHours(1);
 
+    /// <summary>The furthest ahead they can be asked for, as a phone does that has the system remind for it while it's closed.</summary>
+    public const int MostDaysAhead = 8;
+
     /// <summary>
     /// What to remind somebody of: every reminder whose time has come and that they haven't been shown, of events of their
     /// own calendar that aren't over, and those that come soon. Where an event has had several, the last is the one to show.
     /// </summary>
-    public CalendarRemindersDue Reminders(string? zone)
+    /// <param name="days">How many days ahead, for the system to remind of on its own; none for the next hour.</param>
+    public CalendarRemindersDue Reminders(string? zone, int? days = null)
     {
+        if (days is < 1 or > MostDaysAhead) throw new LibraryException($"Ask for reminders up to {MostDaysAhead} days ahead.", "invalid");
         var viewer = Viewer(zone);
         var now = Instant.FromDateTimeOffset(options.Clock.GetUtcNow());
         if (!store.Exists) return new CalendarRemindersDue(InstantPattern.ExtendedIso.Format(now), []);
         using var index = store.Open();
-        var (last, slack) = (now + Ahead, Duration.FromDays(2));
+        var (last, slack) = (now + (days is { } ahead ? Duration.FromDays(ahead) : Ahead), Duration.FromDays(2));
         var seen = index.Reminded();
         var found = new List<(Instant At, CalendarReminder Reminder)>();
         foreach (var row in index.Touching([index.Own().Id], (now - slack).ToUnixTimeMilliseconds(), (last + Reminding.Furthest + slack).ToUnixTimeMilliseconds()))

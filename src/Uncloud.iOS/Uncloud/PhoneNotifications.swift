@@ -243,14 +243,25 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        await PhoneNotifications.of(thread: notification.request.content.threadIdentifier).presentation
+        // A reminder is said wherever the app is: nothing in it shows one.
+        if notification.request.content.threadIdentifier == PhoneReminders.thread { return [.banner, .list, .sound] }
+        return await PhoneNotifications.of(thread: notification.request.content.threadIdentifier).presentation
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let content = response.notification.request.content
+        // A reminder opened or cleared has been seen, here and everywhere else.
+        if content.threadIdentifier == PhoneReminders.thread {
+            let opened = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            guard opened || response.actionIdentifier == UNNotificationDismissActionIdentifier else { return }
+            guard let event = content.userInfo["event"] as? String, let at = content.userInfo["at"] as? String else { return }
+            await PhoneReminders.shared.answered(event: event, at: at, opened: opened)
+            return
+        }
         // Clearing one from the lock screen or Notification Center isn't asking to see it. Only a tap opens the Inbox, Chat
         // or what's been booked, including a tap that launched the app.
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        await PhoneNotifications.of(thread: response.notification.request.content.threadIdentifier).tapped()
+        await PhoneNotifications.of(thread: content.threadIdentifier).tapped()
     }
 }
 
@@ -260,6 +271,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
+        // A reminder cleared is heard, as well as one opened.
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: PhoneReminders.category, actions: [], intentIdentifiers: [], options: [.customDismissAction]),
+        ])
+        PhoneReminders.registerBackground()
         return true
     }
 

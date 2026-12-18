@@ -93,8 +93,19 @@ public struct CalendarGuest: Decodable, Sendable, Hashable {
     public let organizer: Bool
     /// The person themself.
     public let `self`: Bool
+    /// Somebody at home, who has it in their own calendar: who they are there.
+    public let user: String?
+    /// Why their invitation couldn't be emailed, in the person's own calendar.
+    public let unsent: String?
 
     public var title: String { name ?? email ?? "Somebody" }
+}
+
+/// Where an event of the person's own calendar was before it was only there.
+public struct CalendarKeptFrom: Decodable, Sendable, Hashable {
+    public let calendar: String
+    /// What its service is called: Google, say.
+    public let provider: String
 }
 
 /// An event opened to all it is.
@@ -114,15 +125,30 @@ public struct CalendarEventWhole: Decodable, Sendable, Hashable, Identifiable {
     public let canAnswer: Bool
     /// Who booked it, when it was booked through one of the person's links.
     public let booked: CalendarBooking?
+    /// Whether it's the person's own, in Uncloud's calendar, to change and delete here.
+    public let canEdit: Bool
+    /// What it was read as, to say with a change to it.
+    public let version: String?
+    /// How it repeats, as a to-do does (`Repeat`), when it can be said.
+    public let `repeat`: String?
+    /// How many minutes before it starts the person is reminded of it: less than none for an all-day event's own day.
+    public let reminders: [Int]
+    public let from: CalendarKeptFrom?
 
     public var id: String { event.id }
+
+    /// Whether its guests were invited from here, and are told of it from here: not those of one kept from another
+    /// calendar, who were asked from there.
+    public var invitedHere: Bool {
+        !guests.contains { !$0.`self` } || guests.contains { $0.organizer && $0.`self` && $0.user != nil }
+    }
 
     public var linksToGoogleCalendar: Bool {
         guard let link, let host = URL(string: link)?.host()?.lowercased() else { return false }
         return host == "google.com" || host.hasSuffix(".google.com")
     }
 
-    enum CodingKeys: CodingKey { case notes, guests, link, canAnswer, booked }
+    enum CodingKeys: String, CodingKey { case notes, guests, link, canAnswer, booked, canEdit, version, `repeat`, reminders, from }
 
     public init(from decoder: any Decoder) throws {
         event = try CalendarEvent(from: decoder)
@@ -132,6 +158,11 @@ public struct CalendarEventWhole: Decodable, Sendable, Hashable, Identifiable {
         link = try values.decodeIfPresent(String.self, forKey: .link)
         canAnswer = try values.decodeIfPresent(Bool.self, forKey: .canAnswer) ?? false
         booked = try values.decodeIfPresent(CalendarBooking.self, forKey: .booked)
+        canEdit = try values.decodeIfPresent(Bool.self, forKey: .canEdit) ?? false
+        version = try values.decodeIfPresent(String.self, forKey: .version)
+        `repeat` = try values.decodeIfPresent(String.self, forKey: .repeat)
+        reminders = try values.decodeIfPresent([Int].self, forKey: .reminders) ?? []
+        from = try values.decodeIfPresent(CalendarKeptFrom.self, forKey: .from)
     }
 }
 
@@ -209,9 +240,31 @@ public struct CalendarAccount: Decodable, Sendable, Hashable, Identifiable {
         public let problem: String?
     }
 
-    /// What becomes of its events. Only whether they stay in Uncloud once it's disconnected is needed here.
+    /// What becomes of its events (docs/calendar.md, Keeping events): whether they're added to Uncloud's own calendar, and
+    /// how long after they end past ones are deleted from the provider.
     public struct Keeping: Decodable, Sendable, Hashable {
         public let adding: Bool
+        public let deleting: CalendarDeleting
+        /// How many there are to add: those of calendars that are the person's own.
+        public let events: Int64
+        /// How many of the account's are only in Uncloud now.
+        public let kept: Int64
+        /// Whether any can be deleted at the provider.
+        public let canDelete: Bool
+        /// Whether backups are on, which deleting needs.
+        public let backups: Bool
+
+        enum CodingKeys: CodingKey { case adding, deleting, events, kept, canDelete, backups }
+
+        public init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            adding = try values.decode(Bool.self, forKey: .adding)
+            deleting = try values.decodeIfPresent(CalendarDeleting.self, forKey: .deleting) ?? .never
+            events = try values.decodeIfPresent(Int64.self, forKey: .events) ?? 0
+            kept = try values.decodeIfPresent(Int64.self, forKey: .kept) ?? 0
+            canDelete = try values.decodeIfPresent(Bool.self, forKey: .canDelete) ?? false
+            backups = try values.decodeIfPresent(Bool.self, forKey: .backups) ?? false
+        }
     }
 
     public let id: String
@@ -226,6 +279,8 @@ public struct CalendarAccount: Decodable, Sendable, Hashable, Identifiable {
     public let copy: Copy
     /// Nil from a host too old to keep them.
     public let keeping: Keeping?
+    /// What to call where its events are: Google, iCloud.
+    public let service: String?
 
     /// Its address, or for a calendar kept by a link, what it's called: only its site is kept in the clear.
     public func title(_ calendars: [CalendarView] = []) -> String {
@@ -363,9 +418,26 @@ public struct CalendarBooking: Decodable, Sendable, Hashable, Identifiable {
     public var cancelled: Bool { state == "cancelled" }
 }
 
-/// The day the person's weeks start on; nil until they've said.
+/// The day the person's weeks start on; nil until they've said. And how many minutes before a new event they're reminded
+/// of it, none for not at all; nil from a host too old to remind.
 public struct CalendarSettings: Decodable, Sendable, Equatable {
     public let weekStart: String?
+    public let reminders: [Int]?
+}
+
+/// How long after past events end they're deleted from their provider: never, or so many hours, days, weeks, months or years.
+public struct CalendarDeleting: Codable, Sendable, Hashable {
+    /// `never`, `hours`, `days`, `weeks`, `months` or `years`.
+    public var unit: String
+    public var amount: Int
+
+    public init(unit: String, amount: Int) {
+        self.unit = unit
+        self.amount = amount
+    }
+
+    public static let never = CalendarDeleting(unit: "never", amount: 0)
+    public var isNever: Bool { unit == "never" }
 }
 
 extension UncloudClient {

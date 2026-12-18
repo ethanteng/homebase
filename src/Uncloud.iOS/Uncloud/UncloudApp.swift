@@ -106,6 +106,10 @@ struct SignedInView: View {
         .onChange(of: PhoneNotifications.calendar.opened && model.calendar != nil, initial: true) { _, show in
             if show { shown = .calendar }
         }
+        // A reminder: Calendar, with its event open.
+        .onChange(of: PhoneReminders.shared.opened != nil && model.calendar != nil, initial: true) { _, show in
+            if show { shown = .calendar }
+        }
         .onChange(of: shown == .calendar && model.calendar?.showingLinks == true, initial: true) { _, links in
             PhoneNotifications.calendar.shown = links
         }
